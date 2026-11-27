@@ -3,8 +3,9 @@ import Std
 /-!
 # Shared ownership
 
-This model describes one allocation identity at the linearization points of its
-strong and weak operations. It splits a promotion into acquisition and lookup so
+This model describes one allocation backed by `NcSharedLifetimeState` at the
+linearization points of its strong and weak operations. Standalone strong-only
+providers have their own representation. It splits a promotion into acquisition and lookup so
 ordinary owners may release while the lookup is pending. The caller's borrowed
 weak token stays live through that operation. The model tracks aggregate counts
 under lawful handle use. Atomic ordering, pointer validity, and execution of
@@ -14,7 +15,8 @@ provider code are outside this model.
 namespace ComProof.Shared
 
 /-- The last strong release starts destruction. Returning from the destructor
-releases the implicit storage reference. -/
+leaves the implicit storage reference in place until its weak decrement.
+`.destroyed` starts at that decrement. Explicit weak tokens may remain. -/
 inductive Phase where
   | live
   | destroying
@@ -60,23 +62,27 @@ into its sources.
 
 | Runtime field | Lean expression | What the count includes |
 | --- | --- | --- |
-| `strong_count` | `owners + pending` | Published `ComPtr` owners and acquired owners still being looked up. |
+| `strong_count` | `owners + pending` | Ordinary counted owners, including query results in transit, plus counts acquired during promotion. |
 | `weak_count` | `weakOwners + implicitWeak` | Explicit tokens plus the storage reference kept through destruction. |
 | `type_info` | Provider premise | The live callbacks and interface tables for this allocation. |
 
 The Rust header stores each count as one integer. The Lean model records
-`phase` separately to track destructor entry and return. At construction
+`phase` separately to track the last strong decrement and the later implicit
+weak decrement. At construction
 there is one published strong owner and one implicit weak, so the two
 atomics start at `1` and `1` while Lean starts at `⟨1, 0, 0, .live⟩`.
 -/
 
-/-- `owners` counts published strong owners and `pending` counts strong owners
-already acquired by weak promotions that have yet to negotiate an interface.
-`weakOwners` excludes the implicit storage reference. -/
+/-- Split the common shared header's counters by the operation that holds each
+count. `phase` determines whether the implicit weak still contributes. -/
 structure State where
+  /-- Ordinary counts from retain or promotion handoff, including query output in transit. -/
   owners : Nat
+  /-- Counts acquired by a successful promotion CAS, up to handoff or rollback. -/
   pending : Nat
+  /-- Explicit weak tokens. -/
   weakOwners : Nat
+  /-- Phase of the last strong decrement and subsequent implicit weak decrement. -/
   phase : Phase
   deriving DecidableEq, Repr
 
@@ -91,8 +97,8 @@ def implicitWeak (s : State) : Nat :=
   | .live | .destroying => 1
   | .destroyed => 0
 
-/-- Weak count represented in the shared allocation header. Zero ends all lawful
-access to storage and hands reclamation to the allocating provider. -/
+/-- Weak count in the shared header. Zero ends token-authorized access.
+The final releaser still reads cleanup metadata and invokes the deallocator. -/
 def weak (s : State) : Nat := s.weakOwners + s.implicitWeak
 
 /-- Initialization publishes one strong owner and the implicit weak reference.
@@ -352,23 +358,23 @@ theorem final_strong_release_starts_destruction {limit : Nat} {s t : State}
         omega
       simp [State.closeIfLast, State.strong, noRemaining]
 
-/-- Storage remains retained until the destructor has returned. In `release`,
-the implicit weak count remains present during `destroy_value`, including
-when dropping a weak-to-self field. -/
+/-- Storage remains retained until the implicit weak decrement. It stays held
+through `destroy_value`, including a weak-to-self drop, and after the callback
+returns until `weak_release` decrements it. -/
 theorem destructor_retains_storage {s : State} (destroying : s.phase = .destroying) :
     0 < s.weak := by
   simp [State.weak, State.implicitWeak, destroying]
 
 /-- `release` calls `weak_release` after `destroy_value` returns. The Lean
-transition removes the implicit weak anchor at that boundary. -/
+transition corresponds to the decrement in `release_weak_count`. -/
 theorem finish_destruction_releases_implicit_weak {limit : Nat} {s t : State}
     (transition : Step limit s .finishDestruction t) :
     t.phase = .destroyed ∧ t.weak + 1 = s.weak := by
   cases transition with
   | finishDestruction destroying => simp [State.weak, State.implicitWeak, destroying]
 
-/-- Once the destructor has returned, remaining weak operations cannot run it
-again. -/
+/-- After the implicit weak decrement, operations on remaining tokens cannot
+return to a live value or start another destructor. -/
 theorem destroyed_stays_destroyed {limit : Nat} {s t : State} {action : Action}
     (transition : Step limit s action t) (before : Valid limit s)
     (destroyed : s.phase = .destroyed) : t.phase = .destroyed := by
@@ -380,8 +386,8 @@ theorem destroyed_stays_destroyed {limit : Nat} {s t : State} {action : Action}
 
 /-- Once no storage anchors remain, neither kind of token can be recovered.
 `NcSharedLifetimeState::weak_release` invokes the provider's deallocator when
-the final weak count is consumed. The model proves absence of a subsequent
-lawful transition, under the premise that the real release deallocates. -/
+the final weak count is consumed. Zero rules out later token operations.
+The final releaser can still read the cleanup callback and reclaim storage. -/
 theorem reclaimed_has_no_successful_step {limit : Nat} {s t : State} {action : Action}
     (valid : Valid limit s) (reclaimed : s.weak = 0) : ¬ Step limit s action t := by
   have destroyed : s.phase = .destroyed := by
@@ -392,6 +398,50 @@ theorem reclaimed_has_no_successful_step {limit : Nat} {s t : State} {action : A
     omega
   intro transition
   cases transition <;> simp_all [State.strong, State.weak, State.implicitWeak] <;> omega
+
+/-!
+## A retained query result before publication
+
+The shared query resolves the immutable table under the original owner's
+strong reference. Its successful retain increments `owners` immediately.
+Writing the result transfers that same count to the caller. It leaves the
+counters unchanged. The source is `nc_shared_query_interface` in
+`crates/core/src/lifetime.rs`.
+
+```rust
+unsafe extern "C" fn nc_shared_query_interface(object: *mut c_void, requested: *const NcInterfaceId, out: *mut ComRaw<IUnknown>) -> NcStatus {
+    if out.is_null() {
+        return NC_E_POINTER;
+    }
+    unsafe { *out = ComRaw::null() };
+    if requested.is_null() {
+        return NC_E_POINTER;
+    }
+    let Some(header) = (unsafe { object.cast::<NcSharedLifetimeState>().as_ref() }) else {
+        return NC_E_POINTER;
+    };
+    match unsafe { header.try_cast(&*requested) } {
+        Ok(vtable) => {
+            unsafe {
+                header.retain();
+                *out = ComRaw { object, vtable };
+            }
+            NC_OK
+        }
+        Err(status) => status,
+    }
+}
+```
+
+Start with a sole strong owner and no explicit weak tokens. At the successful
+retain the output still contains `ComRaw::null()`. The Lean step already
+counts the outgoing owner, and the header snapshot is `(2, 1)`.
+-/
+
+example (limit : Nat) (room : 1 < limit) :
+    Step limit State.initial .retainStrong ⟨2, 0, 0, .live⟩ ∧
+    (State.strong ⟨2, 0, 0, .live⟩, State.weak ⟨2, 0, 0, .live⟩) = (2, 1) := by
+  exact ⟨.retainStrong (by decide) room, rfl⟩
 
 /-!
 ## Observing expiration after promotion
@@ -527,10 +577,11 @@ impl NcSharedLifetimeState {
 }
 ```
 
-The release path calls `destroy_value` with the implicit weak reference
-still held. Once that returns it removes that reference. The last weak
-release calls the provider's `deallocate` callback. The implementation
-also checks the bound before recording a new owner.
+The last strong decrement enters `.destroying`. Entering or returning
+from `destroy_value` changes neither counter by itself. The successful
+decrement inside `release_weak_count` removes the implicit weak and enters
+`.destroyed`. If that was the last weak, the final releaser reads the provider's
+`deallocate` callback and frees the storage.
 
 ```rust
 impl<T: ComInterface + ?Sized, M: ThreadingModel> Drop for ComPtr<T, M> {
@@ -733,6 +784,28 @@ example : Trace 3 State.initial
   exact .cons (.releaseWeak (by decide) (by decide)) (.nil _)
 
 /-!
+## The interval before releasing the implicit weak
+
+After `destroy_value` returns and before `Self::weak_release` decrements,
+the caller above still holds the implicit weak. A different thread with
+an explicit weak may clone and drop a token during this interval. Start at
+strong zero with one explicit weak, pass from weak count 2 to 3 to 2, then
+take the implicit decrement to 1. The destructor return is a milestone
+between actual counter operations. It leaves the first snapshot intact.
+-/
+
+example (limit : Nat) (room : 2 < limit) :
+    let before : State := ⟨0, 0, 1, .destroying⟩
+    let cloned : State := ⟨0, 0, 2, .destroying⟩
+    let after : State := ⟨0, 0, 1, .destroyed⟩
+    (before.strong, before.weak) = (0, 2) ∧
+    Step limit before .retainWeak cloned ∧ cloned.weak = 3 ∧
+    Step limit cloned .releaseWeak before ∧
+    Step limit before .finishDestruction after ∧ (after.strong, after.weak) = (0, 1) := by
+  exact ⟨rfl, .retainWeak (Or.inr (by decide)) room, rfl,
+    .releaseWeak (by decide) (Or.inl rfl), .finishDestruction rfl, rfl⟩
+
+/-!
 ## Dropping the last explicit weak in the destructor
 
 The fixture's destructor drops the weak-to-self token and observes that the
@@ -749,6 +822,25 @@ impl<Weak> Drop for Value<Weak> {
         }
         self.observations.destroyed.fetch_add(1, Ordering::SeqCst);
     }
+}
+
+/// Dropping the only explicit weak in the destructor leaves the implicit weak
+/// to free storage after the destructor completes.
+#[test]
+fn final_strong_frees_after_destructor_releases_its_sole_weak() {
+    let (control, observed) = allocation();
+    // SAFETY: the sole strong owner keeps the initialized value live. Move
+    // exactly one newly retained weak into it before consuming the strong owner.
+    unsafe {
+        (*control).weak_retain();
+        (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::WeakComPtr::from_raw_owned(crate::NcSharedWeakRaw { control });
+        assert_eq!((*control).weak_count.load(Ordering::Relaxed), 2);
+        assert_eq!(nc_shared_release(control.cast()), 0);
+    }
+    // The independent observers survive the allocation. Value::drop checked
+    // that dropping the only explicit weak did not free the header early.
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
 ```
 -/

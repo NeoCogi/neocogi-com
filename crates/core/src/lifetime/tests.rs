@@ -166,6 +166,25 @@ fn final_strong_drops_value_before_final_weak_frees_storage() {
     assert_eq!(observations.freed.load(Ordering::SeqCst), 1);
 }
 
+/// Dropping the only explicit weak in the destructor leaves the implicit weak
+/// to free storage after the destructor completes.
+#[test]
+fn final_strong_frees_after_destructor_releases_its_sole_weak() {
+    let (control, observed) = allocation();
+    // SAFETY: the sole strong owner keeps the initialized value live. Move
+    // exactly one newly retained weak into it before consuming the strong owner.
+    unsafe {
+        (*control).weak_retain();
+        (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::WeakComPtr::from_raw_owned(crate::NcSharedWeakRaw { control });
+        assert_eq!((*control).weak_count.load(Ordering::Relaxed), 2);
+        assert_eq!(nc_shared_release(control.cast()), 0);
+    }
+    // The independent observers survive the allocation. Value::drop checked
+    // that dropping the only explicit weak did not free the header early.
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
+}
+
 /// Promotion/query failures do not leak counts, and successes each transfer one owner.
 #[test]
 fn checked_projection_balances_all_ownership_paths() {
