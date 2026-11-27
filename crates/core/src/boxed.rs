@@ -1,4 +1,10 @@
 //! Exclusive COM ownership and borrowing of its live target.
+//!
+//! `proof/ComProof/Boxed.lean` models `ComBox` as the sole owner.
+//! `owner_action_requires_idle` describes the loan restriction on consuming
+//! `query`, `into_raw`, and `Drop`. `destroyed_is_terminal` describes the target
+//! after provider-local destruction. `Borrow.lean` describes the loans made by
+//! `as_com_ref`, `as_com_mut`, `query_ref`, and `query_mut`.
 
 use core::{
     marker::PhantomData,

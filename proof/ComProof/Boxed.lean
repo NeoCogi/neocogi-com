@@ -10,6 +10,39 @@ boxed weak token.
 
 The destroy step represents one logical destruction and reclamation. The
 allocating provider still has to implement both effects with valid pointers.
+
+## Rust correspondence
+
+`ComBox` in `crates/core/src/boxed.rs` is the sole owner. For an ordinary safe
+caller, `as_com_ref`, `as_com_mut`, `query_ref`, and `query_mut` tie the returned
+loan to the owner. The borrow checker prevents moving it into `into_raw`, a
+consuming `query`, or `drop` while a dependent loan is still in use.
+
+```rust
+use neocogi_com::{ComBox, IUnknown};
+
+fn read_then_drop(owner: ComBox<IUnknown>) {
+    {
+        let loan = owner.as_com_ref();
+        assert!(loan.as_raw().is_present());
+    }
+    drop(owner);
+}
+```
+
+The two operations inside the block lend and use shared access. Leaving the
+block ends that loan before `Drop` consumes the owner. Moving `drop(owner)`
+before the assertion is the conflicting move checked with a Rust `Box` in
+`proof/tests/fail/ancestor_move.rs`. The COM test
+`abi_container_transfer_and_removal_preserve_exclusive_ownership` in
+`tests/com/integration-tests/exclusive_com.rs` exercises loan use after native
+return and checks destruction when the container removes the child.
+
+The `Send` implementations of `ComBox` admit an owner move across threads
+when the provider permits use and destruction there. The model records a thread
+change in `.transfer`. A consuming `query` or ABI transfer can also move the
+same token on the same thread. The model tracks ownership, without representing
+interface-selection success or failure. For exact rollback, see `Wire.lean`.
 -/
 
 namespace ComProof.Boxed
@@ -46,7 +79,9 @@ inductive Step (threading : Place → Threading) (root : Place) :
   | destroy : Step threading root (.owned holder .idle) .destroy .destroyed
 
 /-- Moves and drops require that all owner-dependent loans end, including
-read-only loans of separately allocated child fields. -/
+read-only loans of separately allocated child fields. The `.idle` check is a
+premise of the model's move and destroy rules. The Rust implementation uses
+consuming ownership and borrowed types, with no per-owner borrow counter. -/
 theorem owner_action_requires_idle (step : Step threading root (.owned holder loans) action next)
     (ownerAction : action.changesOwner = true) : loans = .idle := by
   cases step with
@@ -55,7 +90,10 @@ theorem owner_action_requires_idle (step : Step threading root (.owned holder lo
   | destroy => rfl
 
 /-- A freed identity cannot be reused or destroyed again. Any new allocation
-that happens to occupy the same address needs a separate identity. -/
+that happens to occupy the same address needs a separate identity. In Rust,
+`ComBox::drop` delegates to `NcBoxedLifetimeState::release` in
+`crates/core/src/lifetime.rs`. The model assumes that the real provider runs
+the destructor and deallocates exactly once for the transferred token. -/
 theorem destroyed_is_terminal : ¬ Step threading root .destroyed action next := by
   intro step
   cases step
@@ -67,7 +105,9 @@ inductive Reachable (threading : Place → Threading) (root : Place) (creator : 
   | next : Reachable threading root creator before → Step threading root before action after →
       Reachable threading root creator after
 
-/-- Every reachable live allocation retains a well-formed borrow tree. -/
+/-- Every reachable live allocation retains a well-formed borrow tree. This
+composes the ordinary loan rules with transfers and drops. Raw callers must
+establish the same provenance and active-loan assumptions as safe callers. -/
 theorem reachable_loans_valid
     (reach : Reachable threading root creator state) :
     match state with

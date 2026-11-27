@@ -25,6 +25,35 @@ private def field : Place := [0]
 /-- The field is reachable only from this parent in the example. -/
 private theorem field_within : Within root field := ⟨[0], rfl⟩
 
+/-!
+## A shared result from a mutable receiver
+
+The COM fixture `Container::child_read` in
+`tests/com/integration-tests/exclusive_com.rs` has a `&mut self` receiver and
+returns `Option<ComRef<'_, IValueAbi, ThreadSafe>>`. The Rust probe
+`proof/tests/fail/read_mutably_borrowed_source.rs` checks the receiver rule.
+
+```rust,compile_fail
+struct Panel(Box<u32>);
+
+impl Panel {
+    fn child(&mut self) -> &u32 { &self.0 }
+    fn inspect(&self) -> u32 { *self.0 }
+}
+
+fn read_parent(mut panel: Panel) {
+    let child = panel.child();
+    let _ = panel.inspect(); // E0502
+    assert_eq!(*child, 42);
+}
+```
+
+Below, `root` is the parent and `field` is the child. After `.nativeReturn`,
+the claim permits only shared child access. There is still no direct use of
+the parent. The model rejects moving or destroying the parent until the child
+loan ends, even when the child occupies separate storage.
+-/
+
 /-- Ordinary native output comes from an exclusive receiver and is read-only.
 The parent can resume only once the new borrower releases the result. -/
 private def readResult : Tree := .writing field .shared .ordinary .idle
@@ -51,6 +80,32 @@ example : Boxed.Reachable mode root 0 .destroyed :=
   .next (.next (.next .publish (.borrow (.writeIdle (returned := .shared) (scope := .ordinary) field_within trivial)))
     (.borrow (Borrow.Step.endWrite (threading := mode) (place := root)
       (target := field) (returned := .shared) (scope := .ordinary)))) .destroy
+
+/-!
+## A visitor with a joined worker
+
+This excerpt uses the generated helper and send-only child from
+`scoped_mutable_result_holds_field_guard_through_joined_worker` in
+`tests/com/integration-tests/exclusive_com.rs`.
+
+```rust
+let visited = IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut loan| {
+    std::thread::scope(|scope| {
+        let mut worker_loan = loan.as_com_mut();
+        scope.spawn(move || worker_loan.set(84)).join().unwrap().unwrap();
+    });
+    assert_eq!(loan.value(), Ok(84));
+}).unwrap();
+assert_eq!(visited, Some(()));
+```
+
+`GuardedCell::child_mut` takes `&self` and holds a `RefCell` guard during
+synchronous delivery. The visitor trace starts after `try_borrow_mut` succeeds.
+Its exclusive root denotes the slot access granted by the guard. The provider
+receiver stays shared and on its calling thread. The trace starts the worker
+with the child's `Send` evidence, joins it, then finishes the visitor. Worker
+completion is a premise. `.finish .ordinary` cannot end the visitor edge.
+-/
 
 /-- The guarded visitor first opens a loan of its own. Within that loan it can
 transfer an exclusive reborrow to a worker, even with Send-only evidence. -/
@@ -81,6 +136,25 @@ example : ¬ Borrow.Step mode .exclusive root visitor (.finish .ordinary) .idle 
 
 example : Trace mode .exclusive root running [.finish .worker, .finish .visitor] .idle :=
   .next (.next .refl (.inWriter .endWrite)) .endWrite
+
+/-!
+## Two readers of one child
+
+`abi_container_transfer_and_removal_preserve_exclusive_ownership` checks
+both loans before requesting a writer.
+
+```rust
+let first = container.child().unwrap();
+let second = container.child().unwrap();
+assert!(first.same_object(second));
+let mut writer = container.child_mut().unwrap();
+assert_eq!(writer.set(57), Ok(()));
+```
+
+The shared claims coexist. `child_mut()` uses `&mut self` and can only follow
+the readers' last use. The trace explicitly finishes both shared edges. Rustc
+chooses where the borrows end in the Rust example.
+-/
 
 /-- Two read borrowers remain independently usable. No writer can start through
 the parent until the last reader releases its loan. -/

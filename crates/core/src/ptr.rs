@@ -13,6 +13,11 @@
 //! | `ComBox`, `ComMut` | `ThreadSend`, `ThreadSafe` | `ThreadSync`, `ThreadSafe` |
 //! | `ComRef` | `ThreadSync`, `ThreadSafe` | `ThreadSync`, `ThreadSafe` |
 //!
+//! `proof/ComProof/Borrow.lean` models the authority carried by `ComRef` and
+//! `ComMut`. `writer_is_only_claim` covers exclusive access in a valid borrow
+//! tree. `read_worker_requires_sync` and `writing_worker_checks_returned_permission`
+//! describe the target evidence behind the `Send` implementations for loans.
+//!
 //! [`ComPtr::query`] preserves the source marker because
 //! `QueryInterface` selects another interface on the same object; it cannot
 //! strengthen that object's threading guarantee. The `into_threading` method
@@ -260,6 +265,8 @@ unsafe impl<T: ComInterface + ?Sized> Sync for ComPtr<T, ThreadSafe> {}
 /// Copying the view leaves ownership unchanged. Shared owners, boxed owners
 /// and call-scoped providers can all supply a live loan. Calls use the
 /// shared target borrow supplied by its lender.
+/// `Trace.shared_never_writes` in `proof/ComProof/Borrow.lean` covers a tree
+/// with shared source permission. A provider may still synchronize its own fields.
 ///
 /// ```compile_fail
 /// use neocogi_com::{ComPtr, ComRef, IUnknown};
@@ -293,6 +300,8 @@ unsafe impl<T: ComInterface + ?Sized> Sync for ComRef<'_, T, ThreadSafe> {}
 ///
 /// The loan holds exclusive authority for its lifetime. It can move between
 /// calls and make shorter shared or exclusive reborrows.
+/// `exclusive_source_suspends_lender` in `proof/ComProof/Borrow.lean` also
+/// applies when an exclusive receiver lends a read-only result.
 pub struct ComMut<'a, T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
     /// Present pair borrowed for the declared lifetime.
     raw: NonNullComRaw<T>,

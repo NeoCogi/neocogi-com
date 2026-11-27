@@ -12,6 +12,41 @@ lifetimes or implement rustc's treatment of disjoint places and two-phase borrow
 The tree records live loans, not object addresses or data. Paths and the movement
 of a linear token stand for proven provenance. All independently callable routes
 to a boxed value must belong to the same tree for the exclusion theorem to apply.
+
+## Rust correspondence
+
+`ComBox::as_com_ref` and `ComBox::as_com_mut` in `crates/core/src/boxed.rs`
+lend from `&self` and `&mut self` respectively. `ComMut::as_com_ref` and
+`ComMut::as_com_mut` in `crates/core/src/ptr.rs` lend again from a live loan.
+The `ComRef<'a, T, M>` and `ComMut<'a, T, M>` types carry the lifetime and
+threading mode. The tree below describes their authority over the target, which
+is assumed to be correctly attached by those constructors and native providers.
+
+```rust
+use neocogi_com::{ComBox, IUnknown};
+
+fn read_then_write(mut owner: ComBox<IUnknown>) {
+    let mut writer = owner.as_com_mut();
+    {
+        let reader = writer.as_com_ref();
+        let _pair = reader.as_raw();
+    }
+    let _writer_again = writer.as_com_mut();
+}
+```
+
+The first call issues an exclusive edge from an idle owner. The inner call
+issues a shared edge below that writer. The writer can lend exclusive access
+again once the shared edge ends. An ordinary native result can keep an edge
+active after the call, as shown in `BorrowExamples.lean`.
+
+`Valid`, `Step.preserves`, and `Trace.preserves` check that every modeled step
+maintains the permission tree. `Within`, `within_self`, `within_trans`, and
+`claim_within` connect a projected loan to its lending root. An interface
+projection such as `ComBox::query_ref` changes the table used for dispatch while
+leaving the allocation and lender intact. A child field can have a separate
+allocation, so these proofs concern authority paths. They assume the Rust or
+native adapter selected a real child and supplied readable live storage.
 -/
 
 namespace ComProof.Borrow
@@ -99,12 +134,17 @@ def lenderAccess (access : Access) : Tree → Option Access
   | .reading .. => some .shared
   | .writing .. => none
 
-/-- Even a read-only result keeps its exclusive receiver suspended. -/
+/-- Even a read-only result keeps its exclusive receiver suspended. The test
+`Container::child_read` in `tests/com/integration-tests/exclusive_com.rs`
+has this shape. `proof/tests/fail/read_mutably_borrowed_source.rs` uses ordinary
+Rust references to check that parent access conflicts with this source loan. -/
 theorem exclusive_source_suspends_lender (place : Place) (returned : Access)
     (scope : Scope) (child : Tree) :
     lenderAccess .exclusive (.writing place returned scope child) = none := rfl
 
-/-- A shared reborrow pauses only the original holder's exclusive access. -/
+/-- A shared reborrow pauses the original holder's exclusive access and leaves
+shared use available. See `ComBox::as_com_ref` and the two-reader trace in
+`BorrowExamples.lean`. -/
 theorem shared_source_allows_lender_read (access : Access) (place : Place)
     (scope : Scope) (child older : Tree) :
     lenderAccess access (.reading place scope child older) = some .shared := rfl
@@ -176,7 +216,10 @@ theorem shared_valid_under (valid : Valid .shared place tree) :
   | reading nested child older => exact .reading nested child older
 
 /-- The frontier of a writer is a singleton. This proves exclusion for independently
-usable reads and writes without assuming pairwise exclusion as a transition guard. -/
+usable reads and writes without assuming pairwise exclusion as a transition guard.
+`ComBox::as_com_mut`, `ComMut::as_com_mut` and generated mutable receivers need this
+authority. The theorem is scoped to one valid tree. A raw address copied outside
+the tree does not establish a second lawful receiver. -/
 theorem writer_is_only_claim {access : Access} {place : Place} {tree : Tree}
     (valid : Valid access place tree) {target : Place}
     (writer : (.exclusive, target) ∈ claims access place tree) :
@@ -250,14 +293,18 @@ theorem Trace.preserves (trace : Trace threading access place first events last)
   | refl => exact valid
   | next _ step ih => exact step.preserves ih
 
-/-- A shared owner can create arbitrary shared reborrow traces but no whole-value writer. -/
+/-- A shared owner can create arbitrary shared reborrow traces but no whole-value
+writer. `ComPtr::as_com_ref` uses this shared path. A shared method can still
+mutate synchronized fields or use interior mutability under its own rules. -/
 theorem Trace.shared_never_writes
     (trace : Trace threading .shared place .idle events last) (target : Place) :
     (.exclusive, target) ∉ claims .shared place last :=
   shared_no_writer (trace.preserves .idle) target
 
 /-- Returning the ordinary result preserves the entire borrow tree, whether the
-return occurs at the root or inside an enclosing borrower. -/
+return occurs at the root or inside an enclosing borrower. The ordinary loan
+branch of `safe_wrapper_method_body` in `crates/idl/src/codegen/interface.rs`
+decodes a pair into a handle with the receiver's lifetime. -/
 theorem Step.native_return_preserves (step : Step threading access place before event after)
     (returned : event = .nativeReturn) : after = before := by
   induction step with
@@ -266,7 +313,10 @@ theorem Step.native_return_preserves (step : Step threading access place before 
   | readIdle | readMore | writeIdle | endRead | endWrite => cases returned
 
 /-- Releasing an exclusive edge requires its matching finish event and an idle
-child. In particular a nested worker must join before a visitor can finish. -/
+child. In particular a nested worker must join before a visitor can finish.
+The `scoped_mutable_result_holds_field_guard_through_joined_worker` Rust test
+shows the `RefCell` guard, synchronous callback, and `std::thread::scope` that
+provide those boundaries in one COM provider. Worker completion is a premise. -/
 theorem ending_exclusive
     (step : Step threading .exclusive place (.writing target returned scope child) event .idle) :
     child = .idle ∧ event = .finish scope := by
@@ -274,7 +324,8 @@ theorem ending_exclusive
   exact ⟨rfl, rfl⟩
 
 /-- Starting a read worker at an idle lender requires Sync evidence for the
-target. The root owner may have different thread permissions. -/
+target. The root owner may have different thread permissions. See the `Send`
+implementations of `ComRef` in `crates/core/src/ptr.rs`. -/
 theorem read_worker_requires_sync
     (step : Step threading access place .idle (.issue .worker)
       (.reading target .worker .idle .idle)) : (threading target).sync = true := by
@@ -282,7 +333,9 @@ theorem read_worker_requires_sync
   | readIdle _ allowed => exact allowed
 
 /-- Starting a worker through an exclusive source checks the returned loan's
-permission. An exclusive source returning a shared loan still needs Sync. -/
+permission. An exclusive source returning a shared loan still needs Sync.
+`ComMut` can move with `ThreadSend` or `ThreadSafe`, and a `ComRef` derived
+from it needs `ThreadSync` or `ThreadSafe` to move. -/
 theorem writing_worker_checks_returned_permission
     (step : Step threading .exclusive place .idle (.issue .worker)
       (.writing target returned .worker .idle)) :
@@ -292,12 +345,15 @@ theorem writing_worker_checks_returned_permission
 
 /-- A send-only target can transfer an exclusive loan. Transferring a shared
 loan would require Sync. An exclusive borrower on the worker can still make a
-local shared reborrow, as with Rust Cell. -/
+local shared reborrow, as with Rust `Cell`. See `transfer_requires_send` in
+`proof/tests/pass.rs` and `proof/tests/fail/send_shared_cell.rs`. -/
 theorem send_only_worker :
     permits ⟨true, false⟩ .exclusive .worker ∧
       ¬ permits ⟨true, false⟩ .shared .worker := by simp [permits, canSend]
 
-/-- A sync-only target can lend shared access while its owner remains pinned. -/
+/-- A sync-only target can lend shared access while its owner remains on its
+thread. See the `MutexGuard` in `sharing_requires_sync` in `proof/tests/pass.rs`
+and the rejected owner transfer in `proof/tests/fail/send_sync_only_owner.rs`. -/
 theorem sync_only_worker :
     permits ⟨false, true⟩ .shared .worker ∧
       ¬ permits ⟨false, true⟩ .exclusive .worker := by simp [permits, canSend]
