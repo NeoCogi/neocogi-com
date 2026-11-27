@@ -374,7 +374,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             fn borrow(&self, value: NcValueRef<'_, Payload>, _object: ComRef<'_, OwnedAbi>) -> Result<(), NcStatus> {
                 assert_eq!(value.to_owned()?.value, 73); Ok(())
             }
-            fn consume(&self, _owner: ComBox<OwnedAbi>) -> Result<(), (NcStatus, ComBox<OwnedAbi>)> { Ok(()) }
+            fn consume(&self, owner: PendingBox<'_, OwnedAbi>) -> Result<(), NcStatus> { drop(owner.commit()); Ok(()) }
             fn number(&self, value: u32) -> Result<u32, NcStatus> { Ok(value) }
             fn shared(&self) -> Result<ComPtr<OwnedAbi>, NcStatus> { Ok(self.shared.clone()) }
             fn exclusive(&self) -> Result<ComBox<OwnedAbi>, NcStatus> {

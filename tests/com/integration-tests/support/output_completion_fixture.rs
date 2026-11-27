@@ -41,17 +41,19 @@ struct Receiver {
     /// Counts actual dispatch independently of preparation and receiver queries.
     calls: Arc<AtomicUsize>,
 }
+/// Admitted inputs in declaration order for the two-owner method.
+type Items<'call> = PendingOwners<'call, (OwnerSlot<'call, IItemAbi>, OwnerSlot<'call, IItemAbi>), (ComBox<IItemAbi>, ComBox<IItemAbi>)>;
+
 impl IComplete for Receiver {
     /// A single commit mutates two converted outputs and stores both input owners.
     fn complete(
         &mut self,
-        first: ComBox<IItemAbi>,
-        second: ComBox<IItemAbi>,
+        inputs: Items<'_>,
         mut choices: NcOutputWriter<'_, Choice>,
         mut flags: NcOutputWriter<'_, bool>,
         reject: bool,
         deny_after_entry: bool,
-    ) -> Result<Choice, (NcStatus, ComBox<IItemAbi>, ComBox<IItemAbi>)> {
+    ) -> Result<Choice, NcStatus> {
         if deny_after_entry {
             allocation_probe::deny_remaining();
         }
@@ -63,25 +65,28 @@ impl IComplete for Receiver {
             flags.push(true).unwrap();
         }
         match reject {
-            true => Err((NC_E_INVALID_ARG, first, second)),
+            true => Err(NC_E_INVALID_ARG),
             false => {
+                let (first, second) = inputs.commit();
                 self.children = [Some(first), Some(second)];
                 Ok(Choice::Filled(Details { flags: [false, true] }))
             }
         }
     }
     /// Direct writable integers require neither staging nor output allocation.
-    fn direct(&mut self, first: ComBox<IItemAbi>, mut values: NcOutputWriter<'_, u64>) -> Result<u32, (NcStatus, ComBox<IItemAbi>)> {
+    fn direct(&mut self, input: PendingBox<'_, IItemAbi>, mut values: NcOutputWriter<'_, u64>) -> Result<u32, NcStatus> {
         self.calls.fetch_add(1, SeqCst);
         for _ in 0..values.capacity() {
             values.push(9).unwrap();
         }
+        let (first,) = input.commit();
         self.children[0] = Some(first);
         Ok(42)
     }
     /// The copied return must fit the logical limit before any owner commits.
-    fn excessive(&mut self, first: ComBox<IItemAbi>) -> Result<Excessive, (NcStatus, ComBox<IItemAbi>)> {
+    fn excessive(&mut self, input: PendingBox<'_, IItemAbi>) -> Result<Excessive, NcStatus> {
         self.calls.fetch_add(1, SeqCst);
+        let (first,) = input.commit();
         self.children[0] = Some(first);
         Ok(excessive_payload())
     }

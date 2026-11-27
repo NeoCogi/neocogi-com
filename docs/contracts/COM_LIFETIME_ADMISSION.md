@@ -47,26 +47,21 @@ invent canonical membership. Policy is already established before either check.
 ### Canonical owner admission and unchanged rejected inputs
 
 Checked boxed-owner results cache the resolved canonical table after both identity
-checks; rejection consumes the transferred owner exactly once. Resolving an owner
-input instead returns that table without changing its caller-owned slot or counts.
-The generator saves the result, validates all other arguments and admits the
-receiver before taking any owner. The implementation then receives a canonical
-owner, and successful transfer leaves the caller's slot null.
+checks. Rejection consumes the transferred result owner exactly once.
 
-On method rejection, each returned owner must still have the admitted allocation
-and canonical table. The thunk verifies that pair before restoring the original
-caller pair, including an equivalent copied table. Replacing either the admitted
-allocation or its table violates the returned-owner contract and terminates at the
-non-unwinding provider boundary before a mismatched pair can be published. Early
-validation/admission rejection never changes the slots. Multiple owners follow
-these rules together, preserving the destination on rejection.
+An admitted input slot keeps its original live owner and pair. The provider
+can borrow a canonical view from the pending group after all argument checks
+and receiver admission. Committing the group clears every slot and moves
+each owner into a canonical Rust `ComBox`. Before commit, rejection leaves
+every incoming slot untouched, including any equivalent copied table.
+A forwarding provider moves the capability into the generated relay, which
+passes the same slots and checks every slot before acquiring outputs.
 
 `ComBox::from_raw_owned` is an unchecked transfer and preserves its caller-proven
-pair. Canonical caching is the checked ABI-adoption rule; it does not replace the
-unsafe constructor's backing, exact-identity, threading and provider/code proofs.
-Regenerate WIP Rust consumers: `__nc_validate_raw_input` now returns the resolved
-canonical table. No C record/slot, interface digest or core-generation change is
-required by canonical table caching.
+pair. Canonical caching in checked provider code retains the unsafe constructor's
+backing, exact-identity, threading and provider/code obligations.
+Regenerate WIP Rust providers and consumers together. The native record, slot
+and interface digest are unchanged.
 
 ## Destruction and weak retention
 

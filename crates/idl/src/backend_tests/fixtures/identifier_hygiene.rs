@@ -357,10 +357,10 @@ mod private_arguments {
             );
             Ok(73)
         }
-        fn owner(&self, status: ComBox<ITokenAbi>, result: bool) -> Result<u32, (NcStatus, ComBox<ITokenAbi>)> {
+        fn owner(&self, status: neocogi_com_sdk::PendingBox<'_, ITokenAbi>, result: bool) -> Result<u32, NcStatus> {
             match result {
-                true => Ok(status.value().unwrap()),
-                false => Err((NC_E_INVALID_ARG, status)),
+                true => Ok(status.commit().0.value().unwrap()),
+                false => Err(NC_E_INVALID_ARG),
             }
         }
     }

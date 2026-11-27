@@ -69,7 +69,7 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
     let native = arg.rust_ty.to_token_stream();
     let contract = match &arg.kind {
         AbiArgKind::ComBox { .. } => {
-            "The writable owner slot transfers one exclusive owner. After full admission the receiver uses canonical dispatch. Success clears the slot. Every error restores the original object/table pair unchanged; the caller decides whether to retry or destroy it. Providers must finish all fallible preparation before committing ownership."
+            "The writable owner slot holds one exclusive owner and is disjoint from all other call accesses. The provider uses canonical dispatch. Success clears the slot. Every error preserves the original live owner with its exact object/table pair. The caller decides whether to retry or destroy it."
         }
         AbiArgKind::BorrowedValue { .. } => "The pointed-to checked representation is borrowed; the receiver acquires owned fields before retaining data.",
         AbiArgKind::Plain => "Passed by value.",
@@ -210,7 +210,7 @@ fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path) -> Vec<proc_macro2::TokenStream> 
     match &arg.kind {
         AbiArgKind::ComBox { .. } => vec![literal_doc(
             format!(
-                "- `{ident}` transfers one exclusive owner. After full admission the receiver uses canonical dispatch. Success clears the writable owner slot. Every error restores the original object/table pair unchanged; the caller decides whether to retry or destroy it. Providers must finish all fallible preparation before committing ownership."
+                "- `{ident}` transfers one exclusive owner. The provider uses canonical dispatch. Success consumes the owner. Every error returns the original live owner with its exact object/table pair. The caller decides whether to retry or destroy it."
             ),
             ident.span(),
         )],

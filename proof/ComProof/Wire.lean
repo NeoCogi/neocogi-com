@@ -323,7 +323,8 @@ inductive OwnerCompletion where
 
 /-- The caller keeps the pre-call words. Every success slot must be null. On
     failure every slot must match both original words, in declaration order.
-    The model assumes the original slots carried distinct lawful owners. -/
+    This comparison is about words. The raw provider's contract also requires
+    the exact original live owners on every ordinary failure. -/
 def completeOwners (originals : List PresentPair) (status : NativeStatus)
     (slots : List RawPair) : Except Error OwnerCompletion :=
   match status with
@@ -341,7 +342,7 @@ theorem owner_success_iff_all_slots_cleared (originals : List PresentPair)
   by_cases cleared : slots = originals.map (fun _ => RawPair.null) <;>
     simp [completeOwners, cleared]
 
-theorem owner_failure_iff_all_original_pairs_returned (originals returned : List PresentPair)
+theorem owner_failure_iff_all_original_words_match (originals returned : List PresentPair)
     (code returnedCode : Nat) (slots : List RawPair) :
     completeOwners originals (.failure code) slots = .ok (.returned returnedCode returned) ↔
       slots = originals.map PresentPair.toRaw ∧ returnedCode = code ∧ returned = originals := by
@@ -352,7 +353,7 @@ theorem owner_failure_iff_all_original_pairs_returned (originals returned : List
 /-- Outcomes of a consuming caller after native return. Output validation runs
 only after a verified commit. Its cleanup can concern the returned owner only. -/
 inductive ConsumingOwnedOutcome where
-  | returnedOwners (code : Nat) (originals : List PresentPair)
+  | unchangedSlots (code : Nat) (originals : List PresentPair)
   | committed (value : Option Capability)
   | invalidOwnerHandshake
   | invalidCommittedOutput (why : Error) (rejectedOwner : Option OwnerToken)
@@ -365,21 +366,21 @@ def completeConsumingOwned (tables : TableLookup) (expected : Identity)
     (status : NativeStatus) (slots : List RawPair) (raw : RawPair) : ConsumingOwnedOutcome :=
   match completeOwners (first :: rest) status slots with
   | .error _ => .invalidOwnerHandshake
-  | .ok (.returned code originals) => .returnedOwners code originals
+  | .ok (.returned code originals) => .unchangedSlots code originals
   | .ok .accepted =>
       let output := completeResult tables expected false (.owned policy) .success raw
       match output.result with
       | .ok value => .committed value
       | .error why => .invalidCommittedOutput why output.rejectedOwner
 
-/-- A verified native failure restores the exact original owners independently
-of the returned pair. The model takes symbolic words, including in this branch
-where the generated caller need not read them at all. -/
-theorem consuming_failure_returns_originals (first : PresentPair) (rest : List PresentPair)
+/-- Given a negative status and exact input slot words, this word-level check
+does not inspect the separate output slot. The trusted raw contract provides
+the original live owners. -/
+theorem consuming_failure_ignores_result_words (first : PresentPair) (rest : List PresentPair)
     (code : Nat) (raw : RawPair) :
     completeConsumingOwned tables expected policy first rest (.failure code)
         ((first :: rest).map PresentPair.toRaw) raw =
-      .returnedOwners code (first :: rest) := by
+      .unchangedSlots code (first :: rest) := by
   simp [completeConsumingOwned, completeOwners]
 
 /-- A committed result is required and owns one transfer of the declared kind. -/
@@ -413,7 +414,7 @@ original owners to the caller. A malformed output is a contract violation. -/
 theorem accepted_consumption_cannot_return_inputs
     (accepted : completeOwners (first :: rest) status slots = .ok .accepted) :
     completeConsumingOwned tables expected policy first rest status slots raw ≠
-      .returnedOwners code originals := by
+      .unchangedSlots code originals := by
   cases decoded : (completeResult tables expected false (.owned policy) .success raw).result <;>
     simp [completeConsumingOwned, accepted, decoded]
 
@@ -914,72 +915,50 @@ example : (completeResult tables expected false (.borrowed .shared) .success
 /-!
 ## Returning a rejected owner
 
-This is the provider fixture for the Rust call below. `insert` receives a
-`ComBox` and either returns that same owner in the error or moves it into
-the container field.
+In `tests/com/integration-tests/exclusive_com.rs`, the container owns
+`child: Option<ComBox<IValueAbi, ThreadSafe>>`. Its generated provider
+method can inspect a canonical view while the original raw slot retains
+the unique token. The grouped commit moves the owner into the container.
 
 ```rust
-#[com_object(IContainer, ownership = exclusive)]
-struct Container {
-    child: Option<ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>>,
-}
-
-impl IContainer for Container {
-    fn insert(
-        &mut self,
-        child: neocogi_com_sdk::ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>,
-        reject: bool,
-    ) -> Result<(), (NcStatus, neocogi_com_sdk::ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>)> {
-        // Admission must give the implementation canonical dispatch, even when
-        // the caller supplies a distinct equivalent table or this method rejects.
-        assert_eq!(child.as_raw().vtable, child.query_ref::<IValueAbi>().unwrap().as_raw().vtable);
+    fn insert(&mut self, input: PendingBox<'_, IValueAbi, ThreadSafe>, reject: bool) -> Result<(), NcStatus> {
+        // Inspect through the selected canonical table even on rejection.
+        assert!(input.inputs().0.as_com_ref().value().is_ok());
         if reject {
-            return Err((NC_E_INVALID_ARG, child));
+            return Err(NC_E_INVALID_ARG);
         }
+        let (child,) = input.commit();
         self.child = Some(child);
         Ok(())
     }
-}
 ```
 
-At the wire boundary, the provider takes the owner from its writable
-`ComRaw` slot. These are the generated-provider template fragments for
-adoption and rejection restoration in `crates/idl/src/codegen/interface.rs`.
+The shared checked call template in `crates/idl/src/codegen/interface.rs`
+saves the original pairs and checks every slot before decoding output.
 
 ```rust
-let #slot = #ident;
-// SAFETY: all inputs and the receiver are admitted. Save only
-// the original wire metadata for rejection; its token now moves
-// into the canonical owner and the caller slot becomes absent.
-let #original = unsafe { ::core::mem::take(&mut *#slot) };
-let #ident = unsafe {
-    <#ty>::from_raw_owned(#nc::ComRaw { object: #original.object, vtable: #table })
-}.expect("validated unique COM owner");
+let (#(#slots,)*) = #lend();
+#(let #originals = *#slots;)*
+*#phase = #nc::OwnerPhase::InFlight;
 
-let #raw_local = #ident.into_raw();
-// Do not pair the original table with a replacement
-// allocation or changed view. Invalid provider returns
-// fail at this non-unwinding boundary before publication.
-::core::assert!(#raw_local.object == #original.object && #raw_local.vtable == #table,
-    "rejected COM method did not return its admitted owner");
-// The same token returns with the caller's exact pair,
-// including a valid noncanonical incoming table.
-unsafe { *#slot = #original; }
+// The native call returns a status here.
+
+#(
+    match #status_local.is_ok() {
+        true => ::core::assert!(#slots.is_null(), "successful COM call did not consume its owner"),
+        false => ::core::assert!(*#slots == #originals, "rejected COM call changed its owner pair"),
+    }
+)*
+if #status_local.is_err() { *#phase = #nc::OwnerPhase::Pending; }
 ```
 
-The caller keeps the pre-call pair in its dormant owner. Its template
-checks the returned slot after the native call.
-
-```rust
-match #status_local.is_ok() {
-    true => ::core::assert!(#slot.is_null(), "successful COM call did not consume its owner"),
-    false => ::core::assert!(#slot.object == #ident.as_raw().object && #slot.vtable == #ident.as_raw().vtable,
-        "rejected COM call did not return its original owner"),
-}
-```
-
-The `Container::insert` case in `tests/com/integration-tests/exclusive_com.rs`
-exercises the generated consuming-call handshake.
+In the generated Rust caller, `from_raw_owned` takes the verified returned
+slot after this check. The caller still holds its ordinary Rust boxes if
+preparation failed before lending slots. In the provider, a checked relay
+uses the same slots and phase, and marks `Committed` after successful
+output acquisition. This handshake verifies both words for each slot,
+including a valid copied table. The foreign producer supplies the separate
+guarantee that the pair still carries the original live token.
 
 ```rust
 let original = child.as_raw();
@@ -988,15 +967,6 @@ assert_eq!(status, NC_E_INVALID_ARG);
 assert_eq!(child.as_raw(), original);
 container.insert(child, false).unwrap();
 ```
-
-`safe_wrapper_method_body` saves the pre-call words and checks each returned
-slot. The `expand_parts` provider emitter validates inputs and selects the
-canonical tables before clearing the slots on adoption. On provider rejection
-it restores the original words. The model checks the handshake over all slots.
-An equivalent table address still differs from the original word. The model
-reports a handshake error, and the generated Rust caller asserts the contract
-before restoring the Rust owners. The model assumes each original token was a
-distinct valid owner and abstracts the provider's preflight and effects.
 -/
 
 example : completeOwners [firstOwner, secondOwner] .success [RawPair.null, RawPair.null] =
@@ -1119,7 +1089,7 @@ example : completeConsumingOwned tables expected .boxed firstOwner [] .success
     [firstOwner.toRaw] secondOwner.toRaw = .invalidOwnerHandshake := rfl
 
 example : completeConsumingOwned tables expected .boxed firstOwner [] (.failure 5)
-    [firstOwner.toRaw] ⟨some 99, none⟩ = .returnedOwners 5 [firstOwner] := rfl
+    [firstOwner.toRaw] ⟨some 99, none⟩ = .unchangedSlots 5 [firstOwner] := rfl
 
 /-- Replay the worked fixture from the same initial state as the theorem. -/
 private def replay := replayVisitor identityAt expected .unvisited

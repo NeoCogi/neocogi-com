@@ -1365,23 +1365,20 @@ interface Widgets {
 
 Owning and borrowed positions have distinct canonical fingerprints and
 inspection passing modes. Boxed ownership transfers follow method slots
-rather than repeatable value fields. A
-consuming Rust parameter returns its original owner on failure. IDL derives the
-Rust error tuple from the parameters: `Result<R, (NcStatus, ComBox<I>)>` for one
-owner, or `(NcStatus, owner1, owner2, ...)` for several, in parameter order.
-Success consumes every owner; rejection preserves them and the destination.
-The raw slot is null on success and unchanged on failure. Forwarding providers
-propagate the complete returned-owner error. There is no public transfer wrapper.
-Shared `ComPtr` inputs retain their existing prohibition; borrow services with `&T`.
+rather than repeatable value fields. The Rust caller gets its original owners on
+failure as `(NcStatus, owner1, owner2, ...)` in declaration order. The provider
+gets one `PendingBox` for a single input or `PendingOwners` for several, followed
+by the remaining arguments. Its error type is `NcStatus`. While the group is
+pending, the implementation can inspect the inputs via borrowed canonical
+views. It can then reject the call, commit the whole group, or hand the group
+to a generated relay for a downstream provider to decide. Shared `ComPtr`
+inputs retain their existing prohibition. Borrow services with `&T`.
 
 Checked owner results and admitted owner inputs use the allocation's canonical
 table after independently validating the incoming IID/full digest. Input lookup
-resolves that table once without changing the caller's slot; adoption waits for
-all argument checks and receiver admission. The implementation must return the
-same admitted canonical owner on rejection. Generated thunks verify it, then
-restore the original caller pair, including any valid equivalent copied table.
-This preserves exact rejected slots while canonicalizing the implementation's
-owner. Unchecked unsafe raw transfers retain their caller-proven table pairing.
+leaves the original slots in place. Commit clears them and ordinary rejection
+leaves their original live owners and exact pairs untouched. Unchecked unsafe
+raw transfers retain their caller-proven table pairing.
 
 Consuming methods may combine owners with checked writable slices and copied
 results. Generated callers and providers reserve conversion storage and admit

@@ -52,7 +52,9 @@ mod metadata;
 mod object;
 pub mod persistence;
 mod ptr;
-pub use boxed::ComBox;
+pub use boxed::{ComBox, OwnerSlot, PendingBox, PendingOwners};
+#[doc(hidden)]
+pub use boxed::OwnerPhase;
 /// Common allocation header and non-generic strong/weak lifetime operations.
 pub mod lifetime;
 mod raw_handle;

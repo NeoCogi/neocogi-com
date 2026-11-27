@@ -40,7 +40,7 @@ fn boxed_owner_identity_rejection_preserves_inputs_and_cleans_outputs() {
         // SAFETY: tables and complete boxed storage remain readable. Identity
         // mismatch is intentional; the input check must not consume its owner.
         unsafe {
-            assert_eq!(crate::ComBox::<T>::__nc_validate_raw_input(&mut raw), Err(expected));
+            assert_eq!(crate::OwnerSlot::<T>::__nc_admit(&mut raw).err(), Some(expected));
             assert_eq!(raw, original);
             assert_eq!(observed.destroyed.load(Ordering::SeqCst), 0);
             assert_eq!(crate::ComBox::<T>::__nc_from_raw_owned_checked(raw).unwrap_err(), expected);
@@ -65,7 +65,11 @@ fn boxed_owner_results_cache_the_canonical_table_and_destroy_once() {
     let mut raw = ComRaw::<IUnknown> { object: control.cast(), vtable: &copied };
     let original = raw;
     // SAFETY: resolution borrows the caller-owned slot without consuming it.
-    let table = unsafe { crate::ComBox::<IUnknown>::__nc_validate_raw_input(&mut raw) }.unwrap();
+    let table = unsafe { crate::OwnerSlot::<IUnknown>::__nc_admit(&mut raw) }
+        .unwrap()
+        .as_com_ref()
+        .as_raw()
+        .vtable;
     assert_eq!(table, &BOX_ROOT as *const _);
     assert_eq!(raw, original);
     // SAFETY: the copied table matches this genuine boxed allocation. Both
@@ -114,7 +118,7 @@ fn absent_and_half_null_boxed_owner_shapes_never_read_either_pointer() {
             unsafe { crate::ComBox::<IUnknown>::__nc_from_raw_owned_checked(raw) }.unwrap_err(),
             NC_E_POINTER
         );
-        assert_eq!(unsafe { crate::ComBox::<IUnknown>::__nc_validate_raw_input(&mut raw) }, Err(NC_E_POINTER));
+        assert_eq!(unsafe { crate::OwnerSlot::<IUnknown>::__nc_admit(&mut raw) }.err(), Some(NC_E_POINTER));
     }
 }
 

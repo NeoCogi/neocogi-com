@@ -176,10 +176,11 @@ struct GuardedCell {
 }
 
 impl IGuardedCell for GuardedCell {
-    fn replace(&self, child: ComBox<ITransferCellAbi, ThreadSend>) -> Result<(), (NcStatus, ComBox<ITransferCellAbi, ThreadSend>)> {
+    fn replace(&self, input: PendingBox<'_, ITransferCellAbi, ThreadSend>) -> Result<(), NcStatus> {
         let Ok(mut field) = self.child.try_borrow_mut() else {
-            return Err((NC_E_BUSY, child));
+            return Err(NC_E_BUSY);
         };
+        let (child,) = input.commit();
         let old = field.replace(child);
         drop(field);
         drop(old);

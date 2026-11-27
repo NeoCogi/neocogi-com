@@ -41,8 +41,8 @@ mod exclusive_tests {
             Ok(unsafe { ComBox::from_raw_owned(neocogi_com_sdk::ComRaw { object: raw.object, vtable: &COPIED_VALUE_TABLE }) }.unwrap())
         }
     }
-    /// Only the dedicated child process deliberately violates returned-view identity.
-    const REPLACED_VIEW_CHILD: &str = "NC_TEST_REPLACED_ADMITTED_BOXED_VIEW";
+    /// Only the dedicated child process deliberately rejects a committed group.
+    const REJECT_AFTER_COMMIT_CHILD: &str = "NC_TEST_REJECT_AFTER_COMMIT";
     #[com_object(IContainer, ownership = exclusive)]
     /// Sole child ownership lives in one ordinary field.
     struct Container {
@@ -50,14 +50,10 @@ mod exclusive_tests {
     }
     impl IContainer for Container {
         /// Replaces ownership without exposing a detached previous child.
-        fn insert(&mut self, child: neocogi_com_sdk::ComBox<IValueAbi>) -> Result<(), (NcStatus, neocogi_com_sdk::ComBox<IValueAbi>)> {
-            if std::env::var_os(REPLACED_VIEW_CHILD).is_some() {
-                let raw = child.into_raw();
-                // SAFETY: the copied table still matches the real Value allocation.
-                // The ownership/view rejection protocol is deliberately violated,
-                // so generated code must fail before restoring/publishing a pair.
-                let changed = unsafe { ComBox::from_raw_owned(neocogi_com_sdk::ComRaw { object: raw.object, vtable: &COPIED_VALUE_TABLE }) }.unwrap();
-                return Err((neocogi_com_sdk::NC_E_INVALID_ARG, changed));
+        fn insert(&mut self, child: neocogi_com_sdk::PendingBox<'_, IValueAbi>) -> Result<(), NcStatus> {
+            let (child,) = child.commit();
+            if std::env::var_os(REJECT_AFTER_COMMIT_CHILD).is_some() {
+                return Err(neocogi_com_sdk::NC_E_INVALID_ARG);
             }
             self.child = Some(child);
             Ok(())
@@ -80,25 +76,24 @@ mod exclusive_tests {
             Ok(())
         }
     }
-    /// A returned table different from the admitted canonical table must not be
-    /// silently paired with original caller metadata. The C boundary cannot unwind.
+    /// A provider cannot publish rejection once it has claimed the input.
     #[test]
     #[cfg(not(miri))]
-    fn changed_admitted_owner_view_aborts_before_rejection_publication() {
-        if std::env::var_os(REPLACED_VIEW_CHILD).is_some() {
+    fn committed_owner_aborts_before_rejection_publication() {
+        if std::env::var_os(REJECT_AFTER_COMMIT_CHILD).is_some() {
             let child = Value::into_box(Value(42)).query::<IValueAbi>().unwrap();
             let mut parent = Container::into_box(Container { child: None }).query::<IContainerAbi>().unwrap();
             let _ = parent.insert(child);
             std::process::exit(97);
         }
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "exclusive_tests::changed_admitted_owner_view_aborts_before_rejection_publication", "--nocapture"])
-            .env(REPLACED_VIEW_CHILD, "1")
+            .args(["--exact", "exclusive_tests::committed_owner_aborts_before_rejection_publication", "--nocapture"])
+            .env(REJECT_AFTER_COMMIT_CHILD, "1")
             .output()
             .unwrap();
         assert!(!output.status.success());
-        assert_ne!(output.status.code(), Some(97), "invalid returned view was published");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("rejected COM method did not return its admitted owner"));
+        assert_ne!(output.status.code(), Some(97), "invalid rejection was published");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("invalid consuming COM provider completion"));
         #[cfg(unix)]
         {
             use std::os::unix::process::ExitStatusExt;

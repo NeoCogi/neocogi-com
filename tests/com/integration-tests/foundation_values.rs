@@ -173,11 +173,10 @@ impl IOutput for Output {
             false => output.push(deep()),
         }
     }
-    fn consuming(&self, owner: ComBox<IItemAbi>, mut output: NcOutputWriter<'_, Deep>) -> Result<ComBox<IItemAbi>, (NcStatus, ComBox<IItemAbi>)> {
-        match output.push(deep()) {
-            Ok(()) => Ok(owner),
-            Err(status) => Err((status, owner)),
-        }
+    fn consuming(&self, input: PendingBox<'_, IItemAbi>, mut output: NcOutputWriter<'_, Deep>) -> Result<ComBox<IItemAbi>, NcStatus> {
+        output.push(deep())?;
+        let (owner,) = input.commit();
+        Ok(owner)
     }
 }
 

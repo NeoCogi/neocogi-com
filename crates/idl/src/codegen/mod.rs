@@ -33,7 +33,7 @@ pub(crate) use value::ValueCase;
 pub use scalar::{ScalarDomain, ScalarMember, ScalarPlan, emit_scalar};
 
 /// Derives a provider trait declaration from the same typed plan as its ABI.
-/// Ownership-bearing errors return original exclusive inputs in parameter order.
+/// Consuming methods expose their admitted inputs as one pending group.
 pub fn method_declaration(method: &model::AbiMethod) -> proc_macro2::TokenStream {
     method_declaration_with_path(method, &sdk_crate_path(None))
 }
@@ -47,7 +47,7 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
         model::AbiReceiver::Shared => quote! { &self },
         model::AbiReceiver::Mutable => quote! { &mut self },
     };
-    let parameters = method.args.iter().map(|arg| {
+    let parameters = method.args.iter().filter(|arg| !arg.is_owner()).map(|arg| {
         let name = &arg.ident;
         let ty = &arg.rust_ty;
         quote! { #name: #ty }
@@ -78,26 +78,20 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
             ) -> #result;
         };
     }
+    let parameters = parameters.collect::<Vec<_>>();
+    let mut private = util::PrivateNames::new(quote! { #name #(#parameters)* #nc });
+    let lifetime = private.fresh("__nc_call");
+    let lifetime = syn::Lifetime::new(&format!("'{lifetime}"), lifetime.span());
+    let pending = interface::pending_type(nc, method, &lifetime);
+    let generics = pending.as_ref().map(|_| quote! { <#lifetime> });
+    let pending_parameter = pending.map(|ty| quote! { _: #ty, });
     let output = &method.ok.rust_ty;
-    let owners = method
-        .args
-        .iter()
-        .filter_map(|arg| match arg.kind {
-            model::AbiArgKind::ComBox { .. } => Some(&arg.rust_ty),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    let error = if owners.is_empty() {
-        quote! { #nc::NcStatus }
-    } else {
-        quote! { (#nc::NcStatus, #(#owners),*) }
-    };
     let returns = match (method.projection, &method.ok.kind) {
-        (crate::ReturnProjection::Fallible, _) => quote! { -> ::core::result::Result<#output, #error> },
+        (crate::ReturnProjection::Fallible, _) => quote! { -> ::core::result::Result<#output, #nc::NcStatus> },
         (crate::ReturnProjection::Direct, model::AbiReturnKind::Void) => quote! {},
         (crate::ReturnProjection::Direct, _) => quote! { -> #output },
     };
-    quote! { #(#docs)* fn #name(#receiver, #(#parameters),*) #returns; }
+    quote! { #(#docs)* fn #name #generics (#receiver, #pending_parameter #(#parameters),*) #returns; }
 }
 
 /// Emits a checked codec from compiler-bound IDL value alternatives.

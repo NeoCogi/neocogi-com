@@ -2,8 +2,7 @@
 
 A generated call accepting `ComBox` inputs must finish resource preparation
 **before the implementation accepts those owners**. An ordinary failure returns
-all original owners; success consumes them. Generated completion cannot retrieve
-an owner already stored in an arbitrary application field.
+all original owners. Success consumes them.
 
 [development ABI](../abi.md) retains that transaction boundary and
 replaces the old bidirectional writable buffer with fresh output. IDL and
@@ -23,16 +22,15 @@ The Rust provider implements:
 ```rust,ignore
 fn accept(
     &mut self,
-    item: ComBox<IItemAbi>,
+    input: PendingBox<'_, IItemAbi>,
     mut flags: NcOutputWriter<'_, bool>,
-) -> Result<(), (NcStatus, ComBox<IItemAbi>)> {
-    if let Err(status) = self.prepare_insertion() {
-        return Err((status, item));
-    }
+) -> Result<(), NcStatus> {
+    self.prepare_insertion()?;
     // COM has already admitted every slot and reserved caller completion storage.
     for _ in 0..flags.capacity() {
         flags.push(true).expect("valid bool fits prepaid inline output");
     }
+    let (item,) = input.commit();
     self.item = Some(item);
     Ok(())
 }
@@ -45,9 +43,9 @@ unwinding before preparation still leaves every acquired output fresh. Old
 values are never encoded as input. Application rollback needs a separate snapshot.
 The provider must still prepare its own fallible work before ownership commit.
 
-Each raw input owner slot stays unchanged through preparation, becomes null on
-adoption, and is restored if the implementation rejects the owner. Multiple
-inputs transfer together or all original identities return in parameter order.
+Each raw input owner slot stays unchanged through preparation, inspection and
+ordinary rejection. It becomes null at commit. Multiple inputs transfer together
+or all original live owners return with their exact pairs in parameter order.
 An output adds its own `written: *mut u64` slot after offset, capacity, and raw
 wire pointer; it does not use the method's ordinary return value as its count.
 
@@ -62,12 +60,12 @@ sequenceDiagram
     C->>C: Admit maximum output cost; reserve native and wire capacity
     C->>T: Lend owner slots and fresh raw output storage
     T->>T: Check every argument and output; no scratch allocation
-    T->>T: Admit receiver, then adopt owners
-    T->>P: Invoke with output writers
+    T->>T: Admit receiver and assemble pending group
+    T->>P: Invoke with pending owners and output writers
     P->>P: Prepare application work; encode fresh values directly into slots
-    P->>P: Commit ownership
+    P->>P: Commit ownership and clear input slots
     P-->>T: Success
-    T->>T: Encode ordinary result; publish initialized-prefix counts
+    T->>T: Check phase, encode result and publish initialized-prefix counts
     T-->>C: Success with null owner slots
     C->>C: Check counts and acquire every output without allocating
     C->>C: Publish all results together
@@ -81,11 +79,16 @@ The provider may have modified raw bytes on failure, but neither safe callers no
 raw callers may interpret those bytes as results after a failed status.
 
 A reusable converted buffer retains two local allocations: native result capacity
-and raw wire capacity. Providers retain **no** conversion vectors. Identity-wire
+and raw wire capacity. Providers write directly into the caller's wire storage. Identity-wire
 numeric outputs use only native storage, preserving bulk copy.
 `NcOutput::from_slots` permits allocation-free identity-only stack storage;
 `NcOutputWriter::forward` permits allocation-free synchronous provider delegation
 through the same raw slots. Both publish a count only after complete acquisition.
+A consuming provider can combine that output forwarding with a generated
+`relay_<method>` call. Its phase stays in flight until the downstream call
+checks its owner slots and completes every output. If successful output
+validation panics and a provider catches it, the originating thunk still
+rejects either attempted status.
 
 ## Maximum output cost
 
@@ -111,7 +114,7 @@ are no incoming output elements whose actual contents could justify admission.
 
 Declaration-time assertions reject consuming copied/output codecs with no finite
 maximum. Both safe caller and raw provider also perform runtime admission before
-owner adoption. Foreign callers cannot bypass it. Native layout may differ
+owner commit. Foreign callers cannot bypass it. Native layout may differ
 between compilers; each side checks its own sizes. Existing bounds remain 8 MiB
 of element storage per converted buffer, 1,000,000 visited values, depth 64.
 They are not a cumulative allowance across all buffers in a method. Checked
@@ -128,14 +131,15 @@ by its prepaid maximum cannot fail due to later allocation or budget exhaustion.
 - Preparation allocation failure: `NC_E_OUT_OF_MEMORY`, all original owners return,
   implementation never enters.
 - Preparation bounds failure: `NC_E_OUT_OF_RANGE`, same ownership behavior.
-- Implementation rejection: restores its returned owners; no output is published.
+- Implementation rejection leaves the original owners in their slots and publishes no output.
 - Invalid successful consuming output: provider contract violation; generated
   callers panic rather than fabricate returned owners. An extern-C provider panic
   aborts. Owner commit cannot be rolled back from arbitrary implementation state.
 - Invalid ordinary output: a checked status error; every output result is discarded.
 
-This guarantees binding resource ordering and native publication, not application
-state rollback. Provider implementations still control their own transactions.
+The binding guarantees resource ordering and native publication. Providers
+stage their application work so ordinary rejection preserves the input values
+and destination ownership topology.
 
 ## Why the previous guards were replaced
 

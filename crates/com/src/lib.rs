@@ -121,7 +121,9 @@ mod runtime;
 mod tests;
 
 pub use neocogi_com::lifetime;
-pub use neocogi_com::ComBox;
+pub use neocogi_com::{ComBox, OwnerSlot, PendingBox, PendingOwners};
+#[doc(hidden)]
+pub use neocogi_com::OwnerPhase;
 pub use neocogi_com::{NcCopyFromBufferOffset, WeakComPtr, NcSharedWeakRaw};
 pub use neocogi_com::{NcHostApi, validate_host_api};
 #[cfg(feature = "alloc")]

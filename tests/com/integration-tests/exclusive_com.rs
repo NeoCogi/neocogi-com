@@ -3,7 +3,10 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{com_object, ComInterface, ComBox, ComRef, ComMut, ThreadSafe, ThreadSend, IUnknown, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG};
+use neocogi_com_sdk::{
+    com_object, ComInterface, ComBox, ComRef, ComMut, ThreadSafe, ThreadSend, PendingBox, PendingOwners, OwnerSlot, IUnknown, NcStatus, NC_E_BUSY,
+    NC_E_INVALID_ARG,
+};
 use std::cell::{Cell, RefCell};
 use std::sync::{
     Arc,
@@ -168,17 +171,13 @@ struct Container {
 }
 impl IContainer for Container {
     /// Validation failure leaves the input for caller-side Drop after this call.
-    fn insert(
-        &mut self,
-        child: neocogi_com_sdk::ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>,
-        reject: bool,
-    ) -> Result<(), (NcStatus, neocogi_com_sdk::ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>)> {
-        // Admission must give the implementation canonical dispatch, even when
-        // the caller supplies a distinct equivalent table or this method rejects.
-        assert_eq!(child.as_raw().vtable, child.query_ref::<IValueAbi>().unwrap().as_raw().vtable);
+    fn insert(&mut self, input: PendingBox<'_, IValueAbi, ThreadSafe>, reject: bool) -> Result<(), NcStatus> {
+        // Inspect through the selected canonical table even on rejection.
+        assert!(input.inputs().0.as_com_ref().value().is_ok());
         if reject {
-            return Err((NC_E_INVALID_ARG, child));
+            return Err(NC_E_INVALID_ARG);
         }
+        let (child,) = input.commit();
         self.child = Some(child);
         Ok(())
     }
@@ -324,6 +323,7 @@ fn copied_boxed_input_tables_preserve_rejections_and_commit_canonical_dispatch()
     let state = value();
     let drops = state.drops.clone();
     let child = copied_value_owner(state);
+    let copied_calls = COPIED_VALUE_CALLS.get();
     let canonical = child.query_ref::<IValueAbi>().unwrap().as_raw().vtable;
     let original = child.as_raw();
     let mut slot = child.into_raw();
@@ -351,6 +351,7 @@ fn copied_boxed_input_tables_preserve_rejections_and_commit_canonical_dispatch()
     assert_eq!(container.child().unwrap().as_raw().vtable, canonical);
     container.remove().unwrap();
     assert_eq!(drops.load(Ordering::SeqCst), 1);
+    assert_eq!(COPIED_VALUE_CALLS.get(), copied_calls);
 }
 
 /// Concrete access and interface projections borrow the same unique owner.
@@ -376,50 +377,63 @@ struct Pair {
     /// Both inputs commit together, or neither is retained.
     values: Option<[ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>; 2]>,
 }
+/// Both inputs stay in their original slots until accepted.
+type ValuePair<'call> = PendingOwners<
+    'call,
+    (OwnerSlot<'call, IValueAbi, ThreadSafe>, OwnerSlot<'call, IValueAbi, ThreadSafe>),
+    (ComBox<IValueAbi, ThreadSafe>, ComBox<IValueAbi, ThreadSafe>),
+>;
+
 impl IPair for Pair {
-    /// Match expresses the whole rejection/commit decision without transfer flags.
-    fn offer(
-        &mut self,
-        left: ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>,
-        right: ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>,
-        accept: bool,
-    ) -> Result<
-        u32,
-        (
-            NcStatus,
-            ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>,
-            ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>,
-        ),
-    > {
-        for owner in [&left, &right] {
-            assert_eq!(owner.as_raw().vtable, owner.query_ref::<IValueAbi>().unwrap().as_raw().vtable);
+    fn offer(&mut self, inputs: ValuePair<'_>, accept: bool) -> Result<u32, NcStatus> {
+        let (left, right) = inputs.inputs();
+        assert!(left.as_com_ref().value().is_ok());
+        assert!(right.as_com_ref().value().is_ok());
+        if !accept {
+            return Err(neocogi_com_sdk::NC_OK);
         }
-        match accept {
-            false => Err((neocogi_com_sdk::NC_OK, left, right)),
-            true => {
-                self.values = Some([left, right]);
-                Ok(2)
-            }
-        }
+        let (left, right) = inputs.commit();
+        self.values = Some([left, right]);
+        Ok(2)
+    }
+}
+
+#[com_object(IPair, ownership = exclusive)]
+/// Forwards the original slots to another consuming provider.
+struct ForwardPair {
+    inner: ComBox<IPairAbi>,
+}
+
+impl IPair for ForwardPair {
+    fn offer(&mut self, inputs: ValuePair<'_>, accept: bool) -> Result<u32, NcStatus> {
+        IPairAbi::relay_offer(&mut self.inner, inputs, accept)
     }
 }
 
 /// Rejection returns both original owners and successful retry transfers them.
 #[test]
 fn multiple_owner_inputs_survive_rejection_and_retry() {
-    let mut pair = Pair::into_box(Pair { values: None }).query::<IPairAbi>().unwrap();
-    let left = value();
+    let inner = Pair::into_box(Pair { values: None }).query::<IPairAbi>().unwrap();
+    let mut pair = ForwardPair::into_box(ForwardPair { inner }).query::<IPairAbi>().unwrap();
+    let mut left = value();
+    left.value = 17;
     let left_drops = left.drops.clone();
-    let right = value();
+    let mut right = value();
+    right.value = 33;
     let right_drops = right.drops.clone();
-    let left = Value::into_box(left).query::<IValueAbi>().unwrap();
+    let left = copied_value_owner(left);
     let right = Value::into_box(right).query::<IValueAbi>().unwrap();
     let originals = [left.as_raw(), right.as_raw()];
+    let copied_calls = COPIED_VALUE_CALLS.get();
     let (status, left, right) = pair.offer(left, right, false).unwrap_err();
     assert_eq!(status, NC_E_INVALID_ARG);
     assert_eq!(left.as_raw(), originals[0]);
     assert_eq!(right.as_raw(), originals[1]);
+    assert_eq!(COPIED_VALUE_CALLS.get(), copied_calls);
+    assert_eq!(left.value(), Ok(17));
+    assert_eq!(right.value(), Ok(33));
     assert_eq!(pair.offer(left, right, true).unwrap(), 2);
+    assert_eq!(COPIED_VALUE_CALLS.get(), copied_calls + 1);
     assert_eq!(left_drops.load(Ordering::SeqCst), 0);
     assert_eq!(right_drops.load(Ordering::SeqCst), 0);
     drop(pair);
@@ -635,10 +649,11 @@ struct GuardedCell {
 }
 
 impl IGuardedCell for GuardedCell {
-    fn replace(&self, child: ComBox<ITransferCellAbi, ThreadSend>) -> Result<(), (NcStatus, ComBox<ITransferCellAbi, ThreadSend>)> {
+    fn replace(&self, input: PendingBox<'_, ITransferCellAbi, ThreadSend>) -> Result<(), NcStatus> {
         let Ok(mut field) = self.child.try_borrow_mut() else {
-            return Err((NC_E_BUSY, child));
+            return Err(NC_E_BUSY);
         };
+        let (child,) = input.commit();
         let old = field.replace(child);
         drop(field);
         drop(old);

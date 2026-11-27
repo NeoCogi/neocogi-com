@@ -375,47 +375,58 @@ fields can release safely. Final weak release frees storage exactly once.
 
 ## Consuming boxed arguments
 
-The wire argument is `*mut ComRaw<I>`: writable call-scoped storage containing
-one exclusive owner. On successful return the slot is null. On **every** negative
-status it contains exactly its original object/table pair. For multiple owning
-inputs, all transfer together or all return, in declaration order. Raw callers
-must provide distinct, properly aligned slots and valid unique owners; forged
-pointers and duplicate ownership tokens are not made safe by slot validation.
+The wire argument is `*mut ComRaw<I>`. Every slot is writable, properly aligned
+and disjoint from the receiver and every other input or output access. It holds
+one unique owner for the call. Success clears both words of every slot. On every
+negative status each slot holds its original live owner with its exact incoming
+object/table pair. For multiple owners the rule applies to the whole group in
+declaration order. A matching numerical address alone does not identify the
+original live allocation. Raw providers must uphold the live-owner contract.
 
-The Rust provider and caller use ordinary `ComBox` values:
+NCIDL declares `fn insert(&mut self, child: ComBox<IWidget>) -> Result<()>`.
+The ordinary Rust caller method takes a `ComBox<IWidgetAbi>` and returns
+`Result<(), (NcStatus, ComBox<IWidgetAbi>)>`. For two inputs the error is
+`(NcStatus, ComBox<A>, ComBox<B>)`.
 
-```text
-fn insert(&mut self, child: ComBox<IWidgetAbi>)
-    -> Result<(), (NcStatus, ComBox<IWidgetAbi>)>;
+The Rust provider receives the admitted group before its remaining arguments.
+For a single input the SDK names the group `PendingBox`.
+
+```rust,ignore
+fn insert(&mut self, input: PendingBox<'_, IWidgetAbi>) -> Result<(), NcStatus> {
+    self.prepare_insertion(input.inputs().0.as_com_ref())?;
+    let (child,) = input.commit();
+    self.child = Some(child);
+    Ok(())
+}
 ```
 
-IDL still spells this `fn insert(&mut self, child: ComBox<IWidget>) -> Result<()>`.
-It generates the error tuple from the owning parameters. For two inputs, the Rust
-error is `(NcStatus, ComBox<A>, ComBox<B>)`. No `ComBoxInput` or transfer-state enum
-is exposed. The macro rejects incomplete or reordered error tuple signatures.
+The thunk checks all arguments and admits the receiver before the provider
+gets the group. `inputs()` lends canonical interface views. Their last use
+must come before `commit()`, which clears the slots and moves their owners
+into a tuple. An ordinary rejection before commit leaves the slots untouched,
+including valid copied tables. A generated marker method such as
+`IContainerAbi::relay_insert(&mut target, input)` can consume the pending
+capability and forward the same slots. Its checked success commits the group.
+Its rejection preserves the owners for the original caller. A provider that
+has given its capability to a relay can return that rejection but cannot call
+`commit()` on the moved capability.
 
-The generated thunk validates every argument and admits the receiver before it
-adopts any input. It clears the raw slots, invokes the provider, releases the
-receiver borrow, then restores returned owners on failure. A forwarding provider
-propagates the complete error; it must not silently discard or substitute owners.
-Safe callers check the success/failure handshake before recovering Rust ownership.
+Finish fallible validation and resource preparation before ownership commit.
+On ordinary rejection the provider must preserve the input values and the
+destination's ownership topology. The provider stages its application work
+to uphold this rule.
+The thunk requires an error while pending or a valid success after commit.
+While a relay is dispatching and checking successful outputs it permits neither
+status. Invalid completion panics at the non-unwinding provider boundary.
+The caller verifies every slot before reading output or recovering any owner.
+Generated callers keep their ordinary Rust owners until just before dispatch.
 
-Providers finish fallible validation and resource preparation before ownership
-commit. Failure leaves input values and destination topology unchanged. After
-commit they return a valid successful value. Invalid output after a successful
-commit is a **provider contract violation**, not a recoverable rejection: those
-input owners are no longer available to return. Generated code panics on this
-violation (a panic inside an extern-C provider aborts). Non-owning methods retain
-ordinary checked-output status errors. This is not an exception allowing a provider
-to lose an owner on an ordinary application or resource error.
-
-Generated adapters finish fallible preparation before adoption. Copied consuming
-results require a finite allocation-free `ComValue::MAX_COST`. Converted output
-buffers prepay their complete finite capacity before invocation; conversion uses
-reserved storage and publishes only after every output succeeds. Input-only
-values charge actual work. Unavailable required maxima reject the declaration;
-known unaffordable work returns `NC_E_OUT_OF_RANGE` with original owners intact.
-See [prepared completion](contracts/COM_OUTPUT_COMPLETION.md)
+Copied consuming results require a finite allocation-free `ComValue::MAX_COST`.
+Converted output buffers prepay their complete finite capacity before invocation.
+Conversion uses reserved storage and publishes only after every output succeeds.
+Input-only values charge actual work. Unavailable required maxima reject the
+declaration. Known unaffordable work returns `NC_E_OUT_OF_RANGE` with the
+original owners intact. See [prepared completion](contracts/COM_OUTPUT_COMPLETION.md)
 for exact ordering and resource accounting.
 
 The caller decides whether to retry or destroy returned inputs. Safe Rust
