@@ -28,7 +28,7 @@ point back to the named Lean definitions and theorems.
 | Behavior | Lean statement | Rust implementation |
 | --- | --- | --- |
 | One usable whole-value writer in a valid ownership root | [Borrow](ComProof/Borrow.lean) `Step.preserves`, `writer_is_only_claim`, `Trace.shared_never_writes` | `ComBox::{as_com_ref, as_com_mut, query_ref, query_mut}` in [boxed.rs](../crates/core/src/boxed.rs), `ComRef` and `ComMut` in [ptr.rs](../crates/core/src/ptr.rs) |
-| Ordinary return keeps its receiver loan active, even for a read-only child of an exclusive receiver | [Borrow](ComProof/Borrow.lean) `exclusive_source_suspends_lender`, `Step.native_return_preserves` | `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs), `Container::child_read` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
+| An acquired ordinary result keeps its receiver loan active, even for a read-only child of an exclusive receiver | [Borrow](ComProof/Borrow.lean) `exclusive_source_suspends_lender` and the [example traces](ComProof/BorrowExamples.lean) | `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs), `Container::child_read` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
 | An owner cannot move or drop until dependent loans end | [Boxed](ComProof/Boxed.lean) `owner_action_requires_idle`, `destroyed_is_terminal` | Consuming `ComBox::{into_raw, query}`, its `Drop` in [boxed.rs](../crates/core/src/boxed.rs), and `NcBoxedLifetimeState::release` in [lifetime.rs](../crates/core/src/lifetime.rs) |
 | The worker checks the particular loan’s mode. Read loans require Sync and exclusive loans require Send. | [Borrow](ComProof/Borrow.lean) `read_worker_requires_sync`, `writing_worker_checks_returned_permission`, `ending_exclusive` and the [example traces](ComProof/BorrowExamples.lean) | `Send` and `ComRef::into_thread_local` in [ptr.rs](../crates/core/src/ptr.rs), copied child and guarded visitor tests in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
 | Shared counts stay bounded. Strong zero stays terminal. The implicit weak retains storage through destruction. | [Shared](ComProof/Shared.lean) `published_bounds`, `terminal_zero`, `destructor_retains_storage`, `finish_destruction_releases_implicit_weak` | `retain` and `NcSharedLifetimeState::{release, weak_release}` in [lifetime.rs](../crates/core/src/lifetime.rs) |
@@ -50,7 +50,8 @@ operations match the Lean transitions.
 
 `Borrow.lean` is a standalone model of the scoped Rust borrowing rules this ABI
 needs. Rustc still supplies lifetime inference. The model reserves the whole
-source when lending and does not enumerate all of Rust's legal disjoint-place
+source when lending. The caller supplies checked acquisition before an ordinary
+COM result enters the tree. The model does not enumerate all of Rust's legal disjoint-place
 or two-phase borrow patterns. [Aeneas](https://github.com/AeneasVerif/aeneas#targeted-subset-and-current-limitations)
 uses Rust's borrow discipline for its safe sequential translation. RustBelt
 provides a [lifetime logic in Iris/Coq](https://people.mpi-sws.org/~dreyer/papers/rustbelt/paper.pdf).

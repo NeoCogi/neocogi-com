@@ -1086,8 +1086,8 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                     (unsafe { <#rust_ret>::__nc_from_raw_owned_checked(#output_local.assume_init()) }) #acquire
                 },
                 AbiReturnKind::BorrowedLoan { interface_ty, mode_ty, mutable, optional } => {
-                    // Borrow.Step.native_return_preserves in proof/ComProof/Borrow.lean
-                    // models the receiver loan surviving an ordinary ABI return.
+                    // Borrow.exclusive_source_suspends_lender in proof/ComProof/Borrow.lean
+                    // describes the source authority after checked acquisition.
                     let mode = mode_ty.as_deref().map_or_else(|| quote! { #nc::ThreadLocal }, |mode| quote! { #mode });
                     let handle = if *mutable {
                         quote! { ComMut }

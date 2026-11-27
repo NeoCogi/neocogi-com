@@ -140,13 +140,12 @@ inductive Valid : Access → Place → Tree → Prop where
   | writing : Within place target → Valid returned target child →
       Valid .exclusive place (.writing target returned scope child)
 
-/-- Trace events distinguish releasing an ordinary borrow, completing a visitor,
-and joining a worker. A native return with a live ordinary result is separate
-from releasing that result. -/
+/-- Issue an available loan or end its ordinary, visitor, or worker scope.
+An ordinary COM result enters the tree after the caller has checked the status
+and acquired a present loan. The tree also admits ordinary Rust reborrows. -/
 inductive Event where
   | issue (scope : Scope)
   | finish (scope : Scope)
-  | nativeReturn
   deriving DecidableEq, Repr
 
 /-- Local borrow transitions. A new loan checks the lender's availability, its
@@ -165,10 +164,6 @@ inductive Step : Access → Place → Tree → Event → Tree → Prop where
   | endRead : Step access place (.reading target scope .idle older) (.finish scope) older
   | endWrite : Step .exclusive place (.writing target returned scope .idle)
       (.finish scope) .idle
-  | returnRead : Step access place (.reading target .ordinary .idle older)
-      .nativeReturn (.reading target .ordinary .idle older)
-  | returnWrite : Step .exclusive place (.writing target returned .ordinary .idle)
-      .nativeReturn (.writing target returned .ordinary .idle)
   | inReader : Step .shared target before event after →
       Step access place (.reading target scope before older) event
         (.reading target scope after older)
@@ -250,7 +245,6 @@ theorem Step.preserves (step : Step access place before event after)
       cases valid with
       | reading _ _ older => exact shared_valid_under older
   | endWrite => exact .idle
-  | returnRead | returnWrite => exact valid
   | inReader _ ih =>
       cases valid with
       | reading nested child older => exact .reading nested (ih child) older
@@ -283,17 +277,6 @@ theorem Trace.shared_never_writes
     (trace : Trace .shared place .idle events last) (target : Place) :
     (.exclusive, target) ∉ claims .shared place last :=
   shared_no_writer (trace.preserves .idle) target
-
-/-- Returning the ordinary result preserves the entire borrow tree, whether the
-return occurs at the root or inside an enclosing borrower. The ordinary loan
-branch of `safe_wrapper_method_body` in `crates/idl/src/codegen/interface.rs`
-decodes a pair into a handle with the receiver's lifetime. -/
-theorem Step.native_return_preserves (step : Step access place before event after)
-    (returned : event = .nativeReturn) : after = before := by
-  induction step with
-  | returnRead | returnWrite => rfl
-  | inReader _ ih | inOlder _ ih | inWriter _ ih => rw [ih returned]
-  | readIdle | readMore | writeIdle | endRead | endWrite => cases returned
 
 /-- Releasing an exclusive edge requires its matching finish event and an idle
 child. In particular a nested worker must join before a visitor can finish.

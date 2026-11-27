@@ -113,8 +113,8 @@ fn read_parent(mut panel: Panel) {
 }
 ```
 
-Below, `root` is the parent and `field` is the child. After `.nativeReturn`,
-the claim permits only shared child access. There is still no direct use of
+Below, `root` is the parent and `field` is the child. Ordinary issue installs
+the checked result. The claim permits only shared child access. There is still no direct use of
 the parent. The model rejects moving or destroying the parent until the child
 loan ends, even when the child occupies separate storage.
 
@@ -122,14 +122,14 @@ The successful path through the COM fixture uses the returned child before
 removing it. Here `container` already owns a child with value `57`.
 
 ```rust
-let child = container.child_read().unwrap();      // Issue the loan and return it.
+let child = container.child_read().unwrap();      // Acquire the checked result.
 assert_eq!(child.value(), Ok(57));                // Last use of the read loan.
 container.remove().unwrap();                     // Destroy the child after the loan.
 ```
 
-The final proof below includes the native return and then ends the loan
-before destruction. It uses parent destruction, which also requires the
-dependent child loan to end.
+The final proof ends the checked loan before moving and destroying the
+parent. The generated caller supplies native dispatch, status and decoding
+before the available child loan enters the tree.
 -/
 
 /-- Ordinary native output comes from an exclusive receiver and is read-only.
@@ -138,8 +138,6 @@ private def readResult : Tree := .writing field .shared .ordinary .idle
 
 example : Boxed.Reachable localMode root 0 (.owned 0 readResult) :=
   .next .publish (.borrow (.writeIdle field_within trivial))
-
-example : Borrow.Step .exclusive root readResult .nativeReturn readResult := .returnWrite
 
 example : lenderAccess .exclusive readResult = none ∧
     claims .exclusive root readResult = [(.shared, field)] := ⟨rfl, rfl⟩
@@ -157,10 +155,8 @@ example : ¬ Boxed.Step localMode root (.owned 0 readResult) (.transfer 0) (.own
 example : Boxed.Reachable localMode root 0 .destroyed := by
   have issued : Boxed.Reachable localMode root 0 (.owned 0 readResult) :=
     .next .publish (.borrow (.writeIdle field_within trivial))
-  have returned : Boxed.Reachable localMode root 0 (.owned 0 readResult) :=
-    .next issued (.borrow .returnWrite)
   have ended : Boxed.Reachable localMode root 0 (.owned 0 .idle) :=
-    .next returned (.borrow .endWrite)
+    .next issued (.borrow .endWrite)
   have moved := Boxed.Reachable.next ended (.transfer (Or.inl rfl))
   exact .next moved .destroy
 
@@ -319,19 +315,27 @@ example : Trace .exclusive root readers [.finish .ordinary, .finish .ordinary, .
     (.writing field .exclusive .ordinary .idle) :=
   .next (.next (.next .refl .endRead) .endRead) (.writeIdle field_within trivial)
 
-/-- Start a scoped worker from the first child loan while the sibling stays live. -/
+/-- The second reader stays at the head. Its older sibling, the first reader,
+issues the worker loan and keeps that nested edge through join. -/
 private def workerRead (mode : Threading) : Tree :=
-  .reading field .ordinary (.reading field (.worker mode) .idle .idle) reader
+  .reading field .ordinary .idle
+    (.reading field .ordinary (.reading field (.worker mode) .idle .idle) .idle)
 
-example : Trace .exclusive root readers [.issue (.worker safeMode), .finish (.worker safeMode)] readers :=
-  .next (.next .refl (.inReader (.readIdle (scope := .worker safeMode) (within_self field) rfl))) (.inReader .endRead)
+example : Trace .exclusive root readers [.issue (.worker safeMode), .finish (.worker safeMode)] readers := by
+  have issue : Step .exclusive root readers (.issue (.worker safeMode)) (workerRead safeMode) :=
+    .inOlder (.inReader (.readIdle (within_self field) rfl))
+  have join : Step .exclusive root (workerRead safeMode) (.finish (.worker safeMode)) readers :=
+    .inOlder (.inReader .endRead)
+  exact .next (.next .refl issue) join
 
 example : ¬ Borrow.Step .exclusive root readers (.issue (.worker localMode)) (workerRead localMode) := by
   intro issueWorker
   cases issueWorker with
-  | inReader issue =>
-      have sync := read_worker_requires_sync issue
-      cases sync
+  | inOlder older =>
+      cases older with
+      | inReader issue =>
+          have sync := read_worker_requires_sync issue
+          cases sync
 
 /-!
 ## Inherited loans from a derived mutable receiver
@@ -386,8 +390,8 @@ fn derived_mutable_loan_uses_inherited_ordinary_and_scoped_lenders() {
 ```
 
 Both routes use the same exclusive receiver authority and project the same
-child path. The ordinary loan persists through native return and ends
-after its last use. The visitor's reborrow ends at callback completion.
+child path. The ordinary loan enters the tree after checked acquisition and ends after
+its last use. The visitor's reborrow ends at callback completion.
 Rust's generated bindings establish the physical prefix and tie the
 ordinary loan to the receiver. The compiler probes also reject calling
 `loan.reset()` before the last use of the read loan and returning the
@@ -396,9 +400,9 @@ accepted calls.
 -/
 
 example : Trace .exclusive root .idle
-    [.issue .ordinary, .nativeReturn, .finish .ordinary, .issue .visitor, .finish .visitor] .idle :=
-  .next (.next (.next (.next
+    [.issue .ordinary, .finish .ordinary, .issue .visitor, .finish .visitor] .idle :=
+  .next (.next (.next
     (.next .refl (.writeIdle (scope := .ordinary) (returned := .shared) field_within trivial))
-    .returnWrite) .endWrite) issueVisitor) .endWrite
+    .endWrite) issueVisitor) .endWrite
 
 end ComProof.BorrowExamples
