@@ -85,13 +85,16 @@ fn malformed_deliveries_do_not_invoke_the_visitor() {
 /// Valid pre-delivery rejection differs from missing or late native failure.
 #[test]
 fn status_and_delivery_must_indicate_one_completion() {
-    for (status, expected) in [(NC_E_BUSY, NC_E_BUSY), (NC_OK, NC_E_INVALID_ARG)] {
+    for (status, expected) in [(NC_E_BUSY, NC_E_BUSY), (NC_E_INVALID_ARG, NC_E_INVALID_ARG), (NC_OK, NC_E_INVALID_ARG)] {
         // SAFETY: The native stand-in returns before calling the continuation.
         let result = unsafe { __nc_with_scoped_result::<IUnknown, ThreadLocal, ()>(|_| panic!("unexpected visitor entry"), |_, _| status) };
         assert_eq!(result, Err(expected));
     }
     let lender = scope::ScopedComProvider::new(31u8);
     let visits = Cell::new(0);
+    // A callback followed by native failure also reports this same public code.
+    assert_eq!(deliver(ComRaw::null(), NC_E_INVALID_ARG, &visits), Err(NC_E_INVALID_ARG));
+    assert_eq!(visits.get(), 0);
     assert_eq!(deliver(view(&lender, &SCOPED), NC_E_BUSY, &visits), Err(NC_E_INVALID_ARG));
     assert_eq!(visits.get(), 1);
 }

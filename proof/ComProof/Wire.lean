@@ -110,6 +110,7 @@ inductive NativeStatus where
   | failure (code : Nat)
   deriving DecidableEq, Repr
 
+/-- Internal error causes. Rust can use one status code for distinct causes. -/
 inductive Error where
   | native (code : Nat)
   | malformedPair
@@ -423,68 +424,122 @@ inductive Delivery where
   | visited
   deriving DecidableEq, Repr
 
-/-- The single callback record. The first entry is marked before validation or
-invocation so reentry can stick in `.duplicate` even while user code runs. -/
+/-- First-entry progress for a synchronous scoped callback. The state carries
+an outcome summary. Rust separately stores the visitor's owned result. -/
 inductive VisitorProgress where
   | unvisited
-  | first (result : Option (Except Error Delivery))
+  /-- The first pair checked exact and the visitor has yet to return. -/
+  | visiting
+  /-- Absence, rejection, or a visitor that has returned. -/
+  | finished (result : Except Error Delivery)
+  /-- A second attempt overrides the first outcome. -/
   | duplicate
 
-/-- Register an attempt and return whether it may validate and invoke. -/
-def beginDelivery : VisitorProgress → VisitorProgress × Bool
-  | .unvisited => (.first none, true)
-  | .first _ | .duplicate => (.duplicate, false)
+/-- An actual callback attempt or the return of its admitted visitor. -/
+inductive VisitorEvent where
+  | attempt (raw : RawPair)
+  | finish
 
-/-- Screen an optional pair on the same thread while the lender is live.
-`.visited` represents a valid present loan passed into the one admitted
-visitor. No callable handle escapes this record. -/
-def recordDelivery (identityAt : Nat → Option Identity) (expected : Identity)
-    (raw : RawPair) : Except Error Delivery :=
-  match inspectPair identityAt expected raw with
-  | .absent => .ok .absent
-  | .exact _ => .ok .visited
-  | .malformed => .error .malformedPair
-  | .missingIdentity _ => .error .missingIdentity
-  | .wrongIdentity _ => .error .wrongIdentity
+/-- At first entry Rust marks the attempt before validating immutable metadata.
+Validation calls no user code, so entry and validation form one model step.
+Any later attempt skips validation. A late return from the first visit leaves
+duplicate sticky, regardless of the value Rust stores and later drops. -/
+def advanceVisitor (identityAt : Nat → Option Identity) (expected : Identity) :
+    VisitorProgress → VisitorEvent → Option VisitorProgress
+  | .unvisited, .attempt raw =>
+      some (match inspectPair identityAt expected raw with
+      | .exact _ => .visiting
+      | .absent => .finished (.ok .absent)
+      | .malformed => .finished (.error .malformedPair)
+      | .missingIdentity _ => .finished (.error .missingIdentity)
+      | .wrongIdentity _ => .finished (.error .wrongIdentity))
+  | _, .attempt _ => some .duplicate
+  | .visiting, .finish => some (.finished (.ok .visited))
+  | .duplicate, .finish => some .duplicate
+  | _, .finish => none
 
-/-- Store the first completed record. A reentrant duplicate takes precedence
-over it. Rust still retains and drops the actual visitor result independently. -/
-def finishDelivery (progress : VisitorProgress) (result : Except Error Delivery) : VisitorProgress :=
-  match progress with
-  | .first none => .first (some result)
-  | other => other
+/-- Replay in chronological order. An invalid finish rejects the event list. -/
+def replayVisitor (identityAt : Nat → Option Identity) (expected : Identity)
+    (progress : VisitorProgress) : List VisitorEvent → Option VisitorProgress
+  | [] => some progress
+  | event :: rest => do
+      let next ← advanceVisitor identityAt expected progress event
+      replayVisitor identityAt expected next rest
 
 /-- Apply the status matrix after native return. No pair or live loan remains.
 A protocol error cannot undo user effects from the first visitor entry. -/
 def completeVisitor (status : NativeStatus) (progress : VisitorProgress) :
     Except Error Delivery :=
   match status, progress with
-  | .success, .first (some delivery) => delivery
+  | .success, .finished delivery => delivery
   | .failure code, .unvisited => .error (.native code)
   | _, _ => .error .visitorCardinality
 
-/-- Entry sticks before validation, so every later attempt skips validation. -/
+/-- Every attempt after first entry skips its raw pair. -/
 theorem later_delivery_does_not_validate (progress : VisitorProgress)
     (started : progress ≠ .unvisited) :
-    beginDelivery progress = (.duplicate, false) := by
-  cases progress <;> simp_all [beginDelivery]
+    advanceVisitor identityAt expected progress (.attempt raw) = some .duplicate := by
+  cases progress <;> simp_all [advanceVisitor]
 
-/-- Returning from the first callback cannot erase a later attempt. -/
-theorem finish_delivery_preserves_duplicate (result : Except Error Delivery) :
-    finishDelivery .duplicate result = .duplicate := rfl
+/-- Further attempts and a late first finish all preserve duplicate. -/
+theorem replay_duplicate (events : List VisitorEvent) :
+    replayVisitor identityAt expected .duplicate events = some .duplicate := by
+  induction events with
+  | nil => rfl
+  | cons event _ ih => cases event <;> simpa [replayVisitor, advanceVisitor] using ih
 
-/-- Native success accepts one completed, validated entry. -/
+/-- A completed record is unchanged only through the end of the replay.
+Any further event either marks a duplicate or is an invalid finish. -/
+private theorem replay_finished_visited_iff (events : List VisitorEvent)
+    (result : Except Error Delivery) :
+    replayVisitor identityAt expected (.finished result) events = some (.finished (.ok .visited)) ↔
+      events = [] ∧ result = .ok .visited := by
+  cases events with
+  | nil => simp [replayVisitor]
+  | cons event _ => cases event <;> simp [replayVisitor, advanceVisitor, replay_duplicate]
+
+/-- A running checked visit can reach success by finishing once. -/
+private theorem replay_visiting_visited_iff (events : List VisitorEvent) :
+    replayVisitor identityAt expected .visiting events = some (.finished (.ok .visited)) ↔
+      events = [.finish] := by
+  cases events with
+  | nil => simp [replayVisitor]
+  | cons event _ =>
+      cases event <;> simp [replayVisitor, advanceVisitor, replay_duplicate, replay_finished_visited_iff]
+
+/-- Successful visitation requires the actual first raw pair to be exact and
+the visitor to return. This claim starts at the initial state, before checking
+any pair. The synchronous live-lender and callable-pair premises come from Rust. -/
 theorem visitor_success_iff_one_checked_delivery (status : NativeStatus)
-    (progress : VisitorProgress) (result : Delivery) :
-    completeVisitor status progress = .ok result ↔
-      status = .success ∧ progress = .first (some (.ok result)) := by
-  cases status <;> cases progress with
-  | first recorded => cases recorded <;> simp [completeVisitor]
-  | unvisited | duplicate => simp [completeVisitor]
+    (events : List VisitorEvent) :
+    (replayVisitor identityAt expected .unvisited events).map (completeVisitor status) =
+        some (.ok .visited) ↔
+      status = .success ∧ ∃ raw pair,
+        events = [.attempt raw, .finish] ∧ inspectPair identityAt expected raw = .exact pair := by
+  have accepted : (replayVisitor identityAt expected .unvisited events).map (completeVisitor status) =
+        some (.ok .visited) ↔ status = .success ∧
+          replayVisitor identityAt expected .unvisited events = some (.finished (.ok .visited)) := by
+    cases status <;> cases replayVisitor identityAt expected .unvisited events with
+    | none => simp
+    | some progress => cases progress <;> simp [completeVisitor]
+  rw [accepted]
+  apply and_congr_right
+  intro _
+  cases events with
+  | nil => simp [replayVisitor]
+  | cons event rest =>
+      cases event with
+      | finish => simp [replayVisitor, advanceVisitor]
+      | attempt raw =>
+          cases checked : inspectPair identityAt expected raw <;>
+            simp [replayVisitor, advanceVisitor, checked, replay_finished_visited_iff, replay_visiting_visited_iff]
+          case exact pair =>
+            exact ⟨fun done => ⟨raw, ⟨rfl, done⟩, pair, checked⟩,
+              fun ⟨_, ⟨_, done⟩, _, _⟩ => done⟩
 
-/-- A native error is preserved only when the continuation never ran. -/
-theorem visitor_failure_iff_zero_deliveries (code : Nat)
-    (progress : VisitorProgress) :
+/-- The native status is selected as the error's cause only before entry.
+Rust can emit the same status value for a native cause and a protocol cause. -/
+theorem visitor_native_cause_iff_unvisited (code : Nat) (progress : VisitorProgress) :
     completeVisitor (.failure code) progress = .error (.native code) ↔
       progress = .unvisited := by
   cases progress <;> simp [completeVisitor]
@@ -1066,17 +1121,8 @@ example : completeConsumingOwned tables expected .boxed firstOwner [] .success
 example : completeConsumingOwned tables expected .boxed firstOwner [] (.failure 5)
     [firstOwner.toRaw] ⟨some 99, none⟩ = .returnedOwners 5 [firstOwner] := rfl
 
-/-- Model a synchronous attempt that either finishes its admitted callback
-or skips the pair. The boolean records a user visit. -/
-private def attempt (progress : VisitorProgress) (raw : RawPair) : VisitorProgress × Bool :=
-  match beginDelivery progress with
-  | (next, false) => (next, false)
-  | (next, true) =>
-      let recorded := recordDelivery identityAt expected raw
-      let visited := match recorded with
-        | .ok .visited => true
-        | _ => false
-      (finishDelivery next recorded, visited)
+/-- Replay the worked fixture from the same initial state as the theorem. -/
+private def replay := replayVisitor identityAt expected .unvisited
 
 /-!
 ## Finishing a scoped visitor
@@ -1160,8 +1206,9 @@ fn run_visitor<I: ComInterface, F, R>(
 The first entry sets `Once` before checking the pair. A later attempt sets
 `Duplicate` and returns before validation. The first entry can still write
 its result after reentry, but the final status match rejects the duplicate.
-`VisitorProgress.first none` is the in-progress first entry. The model keeps
-the checked outcome and leaves destruction of actual user data to Rust.
+`VisitorProgress.visiting` starts after exact pair validation. An attempt
+during that visit records a duplicate without validating again. The late
+finish event cannot restore success. Rust owns and drops actual user data.
 
 The generated `marker_method` in `crates/idl/src/codegen/interface/scoped_result.rs`
 uses a higher-ranked Rust callback. For a present loan its user code can compute
@@ -1179,14 +1226,15 @@ synchronously on the invoking thread. The higher-ranked closure bounds the
 Rust handle's lifetime. `BorrowExamples.lean` shows the worker and guard trace.
 -/
 
-example : completeVisitor .success (attempt .unvisited RawPair.null).1 = .ok .absent := rfl
+example : (replay [.attempt RawPair.null]).map (completeVisitor .success) = some (.ok .absent) := rfl
 
--- On return, only the delivery record survives. It cannot call the borrowed object.
-example : completeVisitor .success (attempt .unvisited firstOwner.toRaw).1 = .ok .visited := rfl
+example : (replay [.attempt firstOwner.toRaw, .finish]).map (completeVisitor .success) =
+    some (.ok .visited) := rfl
 
-example : completeVisitor .success .unvisited = .error .visitorCardinality := rfl
+example : (replay []).map (completeVisitor .success) = some (.error .visitorCardinality) := rfl
 
-example : completeVisitor .success (.first none) = .error .visitorCardinality := rfl
+example : (replay [.attempt firstOwner.toRaw]).map (completeVisitor .success) =
+    some (.error .visitorCardinality) := rfl
 
 /-!
 The tests in `crates/core/src/scoped_result/tests.rs` use these two native
@@ -1215,25 +1263,21 @@ move |_| drop(probe),
 ```
 -/
 
--- Even a valid pair cannot invoke user code after a first absent attempt.
-example :
-    let first := attempt .unvisited RawPair.null
-    let second := attempt first.1 firstOwner.toRaw
-    first.2 = false ∧ second.2 = false ∧
-      completeVisitor .success second.1 = .error .visitorCardinality := by
-  exact ⟨rfl, rfl, rfl⟩
+-- An absent first attempt finishes before any visitor can run.
+example : replay [.attempt RawPair.null] = some (.finished (.ok .absent)) ∧
+    replay [.attempt RawPair.null, .attempt firstOwner.toRaw] = some .duplicate := ⟨rfl, rfl⟩
 
--- The first visit starts. A reentrant attempt skips its valid pair as well.
-example :
-    let first := beginDelivery .unvisited
-    let visited := recordDelivery identityAt expected firstOwner.toRaw
-    let reentry := attempt first.1 firstOwner.toRaw
-    first.2 = true ∧ visited = .ok .visited ∧ reentry.2 = false ∧
-      completeVisitor .success (finishDelivery reentry.1 visited) = .error .visitorCardinality := by
-  exact ⟨rfl, rfl, rfl, rfl⟩
+-- The first exact attempt enters the visitor. Reentry skips its own pair,
+-- and the first callback's return leaves the duplicate sticky.
+example : replay [.attempt firstOwner.toRaw] = some .visiting ∧
+    replay [.attempt firstOwner.toRaw, .attempt firstOwner.toRaw] = some .duplicate ∧
+    (replay [.attempt firstOwner.toRaw, .attempt firstOwner.toRaw, .finish]).map
+      (completeVisitor .success) = some (.error .visitorCardinality) := ⟨rfl, rfl, rfl⟩
 
-example : completeVisitor .success (attempt .unvisited ⟨some 11, none⟩).1 =
-    .error .malformedPair := rfl
+example : (replay [.attempt ⟨some 11, none⟩]).map (completeVisitor .success) =
+    some (.error .malformedPair) := rfl
+
+example : replay [.attempt ⟨some 11, none⟩, .finish] = none := rfl
 
 /-!
 The scoped fixture checks both shape failures and every identity rejection
@@ -1260,15 +1304,40 @@ fn malformed_deliveries_do_not_invoke_the_visitor() {
 ```
 -/
 
-example : completeVisitor .success (attempt .unvisited ⟨some 11, some 32⟩).1 =
-    .error .missingIdentity := rfl
+example : (replay [.attempt ⟨some 11, some 32⟩]).map (completeVisitor .success) =
+    some (.error .missingIdentity) := rfl
 
-example : completeVisitor (.failure 3) .unvisited = .error (.native 3) := rfl
+example : (replay [.attempt ⟨some 11, some 30⟩]).map (completeVisitor .success) =
+    some (.error .wrongIdentity) := rfl
 
-example : completeVisitor (.failure 3) (attempt .unvisited firstOwner.toRaw).1 =
-    .error .visitorCardinality := rfl
+/-!
+The Rust status test in `crates/core/src/scoped_result/tests.rs` checks both
+paths that emit `NC_E_INVALID_ARG` (`-4`). The zero-attempt path preserves a
+native cause. An absent attempt followed by failure reports a protocol cause
+and never invokes user code. The Lean examples distinguish these causes.
 
-example : completeVisitor (.failure 3) .duplicate = .error .visitorCardinality := rfl
+```rust
+fn status_and_delivery_must_indicate_one_completion() {
+    for (status, expected) in [(NC_E_BUSY, NC_E_BUSY), (NC_E_INVALID_ARG, NC_E_INVALID_ARG), (NC_OK, NC_E_INVALID_ARG)] {
+        // SAFETY: The native stand-in returns before calling the continuation.
+        let result = unsafe { __nc_with_scoped_result::<IUnknown, ThreadLocal, ()>(|_| panic!("unexpected visitor entry"), |_, _| status) };
+        assert_eq!(result, Err(expected));
+    }
+    let lender = scope::ScopedComProvider::new(31u8);
+    let visits = Cell::new(0);
+    // A callback followed by native failure also reports this same public code.
+    assert_eq!(deliver(ComRaw::null(), NC_E_INVALID_ARG, &visits), Err(NC_E_INVALID_ARG));
+    assert_eq!(visits.get(), 0);
+    assert_eq!(deliver(view(&lender, &SCOPED), NC_E_BUSY, &visits), Err(NC_E_INVALID_ARG));
+    assert_eq!(visits.get(), 1);
+}
+```
+-/
+
+example : (replay []).map (completeVisitor (.failure 4)) = some (.error (.native 4)) := rfl
+
+example : (replay [.attempt RawPair.null]).map (completeVisitor (.failure 4)) =
+    some (.error .visitorCardinality) := rfl
 
 end Examples
 
