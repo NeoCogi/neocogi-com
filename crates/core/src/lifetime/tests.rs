@@ -390,32 +390,97 @@ fn canonical_prefixes_select_ownership_without_a_universal_release() {
     }
 }
 
-/// Ordinary Rust weak clones still fail-stop on exhaustion rather than unwind.
+/// Both shared acquisition paths can take the final count and release it.
+#[test]
+fn shared_retain_and_promotion_can_take_the_last_count() {
+    let limit = isize::MAX as usize;
+    for operation in ["retain", "promotion"] {
+        let (control, observed) = allocation();
+        // SAFETY: this fixture owns the live shared allocation. A real explicit
+        // weak anchors promotion. The synthetic counts stay inside this test.
+        let (acquired, full, after_release) = unsafe {
+            let header = &*control;
+            header.weak_retain();
+            header.strong_count.store(limit - 1, Ordering::Relaxed);
+
+            let acquired = match operation {
+                "retain" => nc_shared_retain(control.cast()) != 0,
+                _ => matches!(
+                    NcSharedLifetimeState::upgrade(control, &IUnknown::INTERFACE_ID),
+                    Ok(Some(pair)) if pair.is_present() && pair.object == control.cast()
+                ),
+            };
+            let full = header.strong_count.load(Ordering::Relaxed);
+            let after_release = if acquired && full == limit {
+                nc_shared_release(control.cast());
+                Some(header.strong_count.load(Ordering::Relaxed))
+            } else {
+                None
+            };
+
+            // Restore the real strong count before teardown or any assertion.
+            header.strong_count.store(1, Ordering::Relaxed);
+            nc_shared_release(control.cast());
+            NcSharedLifetimeState::weak_release(control);
+            (acquired, full, after_release)
+        };
+        assert!(acquired, "{operation}");
+        assert_eq!(full, limit, "{operation}");
+        assert_eq!(after_release, Some(limit - 1), "{operation}");
+        assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1, "{operation}");
+        assert_eq!(observed.freed.load(Ordering::SeqCst), 1, "{operation}");
+    }
+}
+
+/// Weak clone and promotion terminate at capacity without returning or unwinding.
 #[test]
 #[cfg(not(miri))]
-fn weak_clone_exhaustion_cannot_unwind_to_its_caller() {
-    const CHILD: &str = "NC_TEST_WEAK_COUNTER_EXHAUSTION";
-    if std::env::var_os(CHILD).is_some() {
+fn shared_counter_exhaustion_cannot_unwind_to_its_caller() {
+    const CHILD: &str = "NC_TEST_SHARED_COUNTER_EXHAUSTION";
+    if let Ok(operation) = std::env::var(CHILD) {
+        let promotion = operation == "promotion";
+        assert!(promotion || operation == "weak-clone");
         let (control, _) = allocation();
-        unsafe {
-            (*control).weak_count.store(isize::MAX as usize, Ordering::Relaxed);
-        }
-        let weak = unsafe { crate::WeakComPtr::<IUnknown>::from_raw_owned(crate::NcSharedWeakRaw { control: control.cast() }) }.unwrap();
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| weak.clone()));
+        // SAFETY: this fresh allocation has one strong owner. The child keeps
+        // it and one genuine weak until process exit. Nothing sees the stand-ins
+        // except the selected acquisition operation.
+        let weak = unsafe {
+            let header = &*control;
+            header.weak_retain();
+            let count = if promotion { &header.strong_count } else { &header.weak_count };
+            count.store(isize::MAX as usize, Ordering::Relaxed);
+            crate::WeakComPtr::<IUnknown>::from_raw_owned(crate::NcSharedWeakRaw { control }).unwrap()
+        };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if promotion {
+                drop(weak.upgrade());
+            } else {
+                drop(weak.clone());
+            }
+        }));
         std::process::exit(97);
     }
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "lifetime::tests::weak_clone_exhaustion_cannot_unwind_to_its_caller", "--nocapture"])
-        .env(CHILD, "1")
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert_ne!(output.status.code(), Some(97), "exhaustion unwound or returned");
-    assert!(std::string::String::from_utf8_lossy(&output.stderr).contains("COM lifetime counter exhausted"));
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        assert_eq!(output.status.signal(), Some(6));
+    for operation in ["weak-clone", "promotion"] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "lifetime::tests::shared_counter_exhaustion_cannot_unwind_to_its_caller",
+                "--nocapture",
+            ])
+            .env(CHILD, operation)
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{operation}");
+        assert_ne!(output.status.code(), Some(97), "{operation}: exhaustion unwound or returned");
+        assert!(
+            std::string::String::from_utf8_lossy(&output.stderr).contains("COM lifetime counter exhausted"),
+            "{operation}"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            assert_eq!(output.status.signal(), Some(6), "{operation}");
+        }
     }
 }
 

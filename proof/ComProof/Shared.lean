@@ -907,8 +907,66 @@ example : Trace 2 ⟨0, 0, 1, .destroyed⟩ [.retainWeak, .releaseWeak, .release
       (.cons (.releaseWeak (by decide) (Or.inl rfl)) (.nil _)))
 
 /-!
-## Rejecting an increment at the count limit
+## Checking the count limit
 
+The common header allows the final increment. In
+`shared_retain_and_promotion_can_take_the_last_count`, a genuine allocation
+has a live weak token for promotion. The test uses synthetic strong counts
+under exclusive test control. It restores the real count before teardown.
+
+```rust
+header.strong_count.store(limit - 1, Ordering::Relaxed);
+
+let acquired = match operation {
+    "retain" => nc_shared_retain(control.cast()) != 0,
+    _ => matches!(
+        NcSharedLifetimeState::upgrade(control, &IUnknown::INTERFACE_ID),
+        Ok(Some(pair)) if pair.is_present() && pair.object == control.cast()
+    ),
+};
+let full = header.strong_count.load(Ordering::Relaxed);
+let after_release = if acquired && full == limit {
+    nc_shared_release(control.cast());
+    Some(header.strong_count.load(Ordering::Relaxed))
+} else {
+    None
+};
+```
+
+At limit two, ordinary retain and promotion can both reach strong two and
+release the acquired owner back to strong one. Promotion holds a pending
+count until exact lookup hands off the acquired owner.
+-/
+
+example :
+    let before : State := ⟨1, 0, 1, .live⟩
+    let full : State := ⟨2, 0, 1, .live⟩
+    Step 2 before .retainStrong full ∧
+      Trace 2 before [.acquireForUpgrade, .lookupSucceeded] full ∧
+      Step 2 full .releaseStrong before ∧
+      full.strong = 2 ∧ before.strong = 1 := by
+  exact ⟨.retainStrong (by decide) (by decide),
+    .cons (.acquireForUpgrade (by decide) (by decide) (by decide))
+      (.cons (.lookupSucceeded (by decide)) (.nil _)),
+    .releaseStrong (by decide), rfl, rfl⟩
+
+/-!
+The full-counter test checks weak clone and promotion in separate children.
+The child exits with the sentinel if the operation returns or unwinds.
+The parent requires the exhaustion diagnostic and checks for abort on Unix.
+
+```rust
+let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    if promotion {
+        drop(weak.upgrade());
+    } else {
+        drop(weak.clone());
+    }
+}));
+std::process::exit(97);
+```
+
+`upgrade_at_capacity` excludes a successful Lean acquisition at the bound.
 The Rust test below exercises the same `retain` arithmetic used by
 `weak_retain`. Rust uses `isize::MAX`. The Lean example instantiates the bound
 at two, with one explicit weak plus the implicit weak. The failed increment
