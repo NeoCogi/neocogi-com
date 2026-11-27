@@ -18,22 +18,7 @@ caller, `as_com_ref`, `as_com_mut`, `query_ref`, and `query_mut` tie the returne
 loan to the owner. The borrow checker prevents moving it into `into_raw`, a
 consuming `query`, or `drop` while a dependent loan is still in use.
 
-```rust
-use neocogi_com::{ComBox, IUnknown};
-
-fn read_then_drop(owner: ComBox<IUnknown>) {
-    {
-        let loan = owner.as_com_ref();
-        assert!(loan.as_raw().is_present());
-    }
-    drop(owner);
-}
-```
-
-The two operations inside the block lend and use shared access. Leaving the
-block ends that loan before `Drop` consumes the owner. Moving `drop(owner)`
-before the assertion is the conflicting move checked with a Rust `Box` in
-`proof/tests/fail/ancestor_move.rs`. The COM test
+The COM test
 `abi_container_transfer_and_removal_preserve_exclusive_ownership` in
 `tests/com/integration-tests/exclusive_com.rs` exercises loan use after native
 return and checks destruction when the container removes the child.
@@ -127,5 +112,42 @@ theorem reachable_writer_is_alone
     (writer : (.exclusive, target) ∈ claims .exclusive root loans) :
     claims .exclusive root loans = [(.exclusive, target)] :=
   writer_is_only_claim (reachable_loans_valid reach) writer
+
+/-!
+## Dropping a box after its loan ends
+
+```rust
+use neocogi_com::{ComBox, IUnknown};
+
+fn read_then_drop(owner: ComBox<IUnknown>) {
+    {
+        let loan = owner.as_com_ref();            // 1. Lend from the live owner.
+        assert!(loan.as_raw().is_present());      // Use the live loan.
+    }                                           // 2. End the loan.
+    drop(owner);                                // 3. Destroy the allocation.
+}
+```
+
+Moving `drop(owner)` immediately before the assertion creates a conflicting
+move, like `proof/tests/fail/ancestor_move.rs`. The first Lean check rejects
+destruction with the reader still in the tree. The next check starts at
+publication and follows the three labeled events. The destroy transition
+represents the provider's destructor and deallocation as one logical event.
+-/
+
+private def localThread (_ : Place) : Threading := ⟨false, false⟩
+private def liveReader : Tree := .reading [] .ordinary .idle .idle
+
+example : ¬ Step localThread [] (.owned 0 liveReader) .destroy .destroyed := by
+  intro destroy
+  have idle := owner_action_requires_idle destroy (by decide)
+  contradiction
+
+example : Reachable localThread [] 0 .destroyed := by
+  have issue : Step localThread [] (.owned 0 .idle) (.borrow (.issue .ordinary)) (.owned 0 liveReader) :=
+    .borrow (.readIdle (within_self []) trivial)
+  have finish : Step localThread [] (.owned 0 liveReader) (.borrow (.finish .ordinary)) (.owned 0 .idle) :=
+    .borrow .endRead
+  exact .next (.next (.next .publish issue) finish) .destroy
 
 end ComProof.Boxed

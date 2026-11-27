@@ -22,24 +22,6 @@ The `ComRef<'a, T, M>` and `ComMut<'a, T, M>` types carry the lifetime and
 threading mode. The tree below describes their authority over the target, which
 is assumed to be correctly attached by those constructors and native providers.
 
-```rust
-use neocogi_com::{ComBox, IUnknown};
-
-fn read_then_write(mut owner: ComBox<IUnknown>) {
-    let mut writer = owner.as_com_mut();
-    {
-        let reader = writer.as_com_ref();
-        let _pair = reader.as_raw();
-    }
-    let _writer_again = writer.as_com_mut();
-}
-```
-
-The first call issues an exclusive edge from an idle owner. The inner call
-issues a shared edge below that writer. The writer can lend exclusive access
-again once the shared edge ends. An ordinary native result can keep an edge
-active after the call, as shown in `BorrowExamples.lean`.
-
 `Valid`, `Step.preserves`, and `Trace.preserves` check that every modeled step
 maintains the permission tree. `Within`, `within_self`, `within_trans`, and
 `claim_within` connect a projected loan to its lending root. An interface
@@ -357,5 +339,51 @@ and the rejected owner transfer in `proof/tests/fail/send_sync_only_owner.rs`. -
 theorem sync_only_worker :
     permits ⟨false, true⟩ .shared .worker ∧
       ¬ permits ⟨false, true⟩ .exclusive .worker := by simp [permits, canSend]
+
+/-!
+## Reading through a writer before reborrowing mutably
+
+```rust
+use neocogi_com::{ComBox, IUnknown};
+
+fn read_then_write(mut owner: ComBox<IUnknown>) {
+    let mut writer = owner.as_com_mut();          // 1. Issue an exclusive loan.
+    {
+        let reader = writer.as_com_ref();        // 2. Reborrow for reading.
+        let _pair = reader.as_raw();             // The shared reborrow is still live here.
+    }                                           // 3. End the shared reborrow.
+    let _writer_again = writer.as_com_mut();      // 4. Issue an exclusive reborrow.
+}
+```
+
+The Lean example follows those four events. Every loan targets `[]`, the
+same allocation root. After step 2 the usable claims are both shared, one
+from `reader` and the other from the read-only use left with `writer`.
+After step 4 only the inner writer has usable authority. The Rust handle
+constructors supply the provenance assumed by the modeled root.
+-/
+
+private def localThread (_ : Place) : Threading := ⟨false, false⟩
+private def outerWriter : Tree := .writing [] .exclusive .ordinary .idle
+private def writerWithReader : Tree :=
+  .writing [] .exclusive .ordinary (.reading [] .ordinary .idle .idle)
+private def writerWithWriter : Tree := .writing [] .exclusive .ordinary outerWriter
+
+example : claims .exclusive [] writerWithReader = [(.shared, []), (.shared, [])] := rfl
+
+example : Trace localThread .exclusive [] .idle
+    [.issue .ordinary, .issue .ordinary, .finish .ordinary, .issue .ordinary]
+    writerWithWriter := by
+  have issueWriter : Step localThread .exclusive [] .idle (.issue .ordinary) outerWriter :=
+    .writeIdle (within_self []) trivial
+  have issueReader : Step localThread .exclusive [] outerWriter (.issue .ordinary) writerWithReader :=
+    .inWriter (.readIdle (within_self []) trivial)
+  have endReader : Step localThread .exclusive [] writerWithReader (.finish .ordinary) outerWriter :=
+    .inWriter .endRead
+  have issueAgain : Step localThread .exclusive [] outerWriter (.issue .ordinary) writerWithWriter :=
+    .inWriter (.writeIdle (within_self []) trivial)
+  exact .next (.next (.next (.next .refl issueWriter) issueReader) endReader) issueAgain
+
+example : claims .exclusive [] writerWithWriter = [(.exclusive, [])] := rfl
 
 end ComProof.Borrow

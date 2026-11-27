@@ -52,6 +52,19 @@ Below, `root` is the parent and `field` is the child. After `.nativeReturn`,
 the claim permits only shared child access. There is still no direct use of
 the parent. The model rejects moving or destroying the parent until the child
 loan ends, even when the child occupies separate storage.
+
+The successful path through the COM fixture uses the returned child before
+removing it. Here `container` already owns a child with value `57`.
+
+```rust
+let child = container.child_read().unwrap();      // Issue the loan and return it.
+assert_eq!(child.value(), Ok(57));                // Last use of the read loan.
+container.remove().unwrap();                     // Destroy the child after the loan.
+```
+
+The final proof below includes the native return and then ends the loan
+before destruction. It uses parent destruction, which also requires the
+dependent child loan to end.
 -/
 
 /-- Ordinary native output comes from an exclusive receiver and is read-only.
@@ -76,10 +89,14 @@ example : ¬ Boxed.Step mode root (.owned 0 readResult) (.transfer 1) (.owned 1 
   have idle := Boxed.owner_action_requires_idle transfer (by decide)
   contradiction
 
-example : Boxed.Reachable mode root 0 .destroyed :=
-  .next (.next (.next .publish (.borrow (.writeIdle (returned := .shared) (scope := .ordinary) field_within trivial)))
-    (.borrow (Borrow.Step.endWrite (threading := mode) (place := root)
-      (target := field) (returned := .shared) (scope := .ordinary)))) .destroy
+example : Boxed.Reachable mode root 0 .destroyed := by
+  have issued : Boxed.Reachable mode root 0 (.owned 0 readResult) :=
+    .next .publish (.borrow (.writeIdle field_within trivial))
+  have returned : Boxed.Reachable mode root 0 (.owned 0 readResult) :=
+    .next issued (.borrow .returnWrite)
+  have ended : Boxed.Reachable mode root 0 (.owned 0 .idle) :=
+    .next returned (.borrow .endWrite)
+  exact .next ended .destroy
 
 /-!
 ## A visitor with a joined worker
@@ -117,10 +134,10 @@ private def worker : Tree := .writing field .exclusive .worker .idle
 /-- The enclosing visitor cannot be released while its worker is live. -/
 private def running : Tree := .writing field .exclusive .visitor worker
 
-example : Borrow.Step mode .exclusive root .idle (.issue .visitor) visitor :=
+private theorem issueVisitor : Borrow.Step mode .exclusive root .idle (.issue .visitor) visitor :=
   .writeIdle field_within trivial
 
-example : Borrow.Step mode .exclusive root visitor (.issue .worker) running :=
+private theorem issueWorker : Borrow.Step mode .exclusive root visitor (.issue .worker) running :=
   .inWriter (.writeIdle (within_self field) rfl)
 
 example : ¬ Borrow.Step mode .exclusive root running (.finish .visitor) .idle := by
@@ -134,8 +151,9 @@ example : ¬ Borrow.Step mode .exclusive root visitor (.finish .ordinary) .idle 
   have wrongScope := (ending_exclusive releaseLoan).2
   contradiction
 
-example : Trace mode .exclusive root running [.finish .worker, .finish .visitor] .idle :=
-  .next (.next .refl (.inWriter .endWrite)) .endWrite
+example : Trace mode .exclusive root .idle
+    [.issue .visitor, .issue .worker, .finish .worker, .finish .visitor] .idle :=
+  .next (.next (.next (.next .refl issueVisitor) issueWorker) (.inWriter .endWrite)) .endWrite
 
 /-!
 ## Two readers of one child

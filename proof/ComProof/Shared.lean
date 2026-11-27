@@ -20,27 +20,6 @@ into `owners` and `pending` is proof bookkeeping. `ComPtr::downgrade` in
 in `crates/core/src/weak.rs` borrows the token, calls the shared runtime and
 wraps any acquired owner without retaining it again.
 
-```rust
-use neocogi_com::{ComPtr, IUnknown, NcStatus};
-
-// The caller starts with the sole strong owner of a weak-capable value.
-fn observe_promotion(owner: ComPtr<IUnknown>) -> Result<(), NcStatus> {
-    let weak = owner.downgrade()?;
-    let promoted = weak.upgrade()?.expect("live owner");
-    drop(owner);
-    assert!(weak.upgrade()?.is_some());
-    drop(promoted);
-    assert!(weak.upgrade()?.is_none());
-    Ok(())
-}
-```
-
-The first promotion acquires one strong owner, checks its interface and
-publishes it. The temporary owner from the second `upgrade` drops at the
-assertion. Dropping `promoted` then removes the last strong owner. The last
-`upgrade` observes terminal strong zero while `weak` still retains storage.
-The Rust example assumes no other code acquires or retains an owner.
-
 `NcSharedLifetimeState::upgrade` is the runtime entry to follow. Its successful
 compare-exchange represents `acquireForUpgrade`. Returning a pair represents
 `lookupSucceeded`. Releasing the acquired count after a rejected `try_cast`
@@ -374,15 +353,50 @@ theorem reclaimed_has_no_successful_step {limit : Nat} {s t : State} {action : A
   intro transition
   cases transition <;> simp_all [State.strong, State.weak, State.implicitWeak] <;> omega
 
-/-! These traces use the same transitions as the general theorems. In the
-failure trace, a competing owner releases before negotiation. Rollback then
-starts destruction itself, and the external weak owner is the final anchor. -/
+/-!
+## Observing expiration after promotion
 
-example : Trace 2 State.initial [.retainWeak, .acquireForUpgrade, .lookupSucceeded]
-    ⟨2, 0, 1, .live⟩ := by
+```rust
+use neocogi_com::{ComPtr, IUnknown, NcStatus};
+
+// Start with the sole strong owner of a weak-capable value.
+fn observe_promotion(owner: ComPtr<IUnknown>) -> Result<(), NcStatus> {
+    let weak = owner.downgrade()?;                     // 1. Retain a weak token.
+    let promoted = weak.upgrade()?.expect("live owner"); // 2. Acquire and look up.
+    assert_eq!(owner.as_raw().object, promoted.as_raw().object);
+    drop(owner);                                       // 3. Release one strong owner.
+    drop(promoted);                                    // 4. Destroy on final strong release.
+    assert!(weak.upgrade()?.is_none());                 // 5. Observe expiration.
+    Ok(())
+}
+```
+
+This schedule assumes no other strong owner appears. Step 2 consists of
+`.acquireForUpgrade` followed by `.lookupSucceeded`. Step 4 consists of the
+last `.releaseStrong` followed by `.finishDestruction`, which removes the
+implicit weak. The first example reaches step 5 with one explicit weak and
+zero strong owners. The second example rules out another acquisition from
+that state. The observed expiry is the Rust `Ok(None)` path. `weak` still
+keeps the allocation header live until the end of the function.
+-/
+
+example : Trace 2 State.initial
+    [.retainWeak, .acquireForUpgrade, .lookupSucceeded, .releaseStrong, .releaseStrong, .finishDestruction]
+    ⟨0, 0, 1, .destroyed⟩ := by
   exact .cons (.retainWeak (by decide) (by decide))
     (.cons (.acquireForUpgrade (by decide) (by decide) (by decide))
-      (.cons (.lookupSucceeded (by decide)) (.nil _)))
+      (.cons (.lookupSucceeded (by decide))
+        (.cons (.releaseStrong (by decide))
+          (.cons (.releaseStrong (by decide))
+            (.cons (.finishDestruction (by decide)) (.nil _))))))
+
+example {s : State} : ¬ Step 2 ⟨0, 0, 1, .destroyed⟩ .acquireForUpgrade s :=
+  upgrade_expires_before_lookup (by decide)
+
+/-! In the next trace, a competing owner releases before negotiation.
+Rollback starts destruction, and the external weak owner is the final
+anchor. The Rust test `failed_promotion_rollback_destroys_the_final_owner`
+in `crates/core/src/lifetime/tests.rs` exercises this schedule. -/
 
 example : Trace 2 State.initial
     [.retainWeak, .acquireForUpgrade, .releaseStrong, .lookupFailed, .finishDestruction, .releaseWeak]
@@ -400,9 +414,6 @@ example : Trace 2 State.initial [.retainWeak, .releaseStrong, .releaseWeak]
     ⟨0, 0, 0, .destroying⟩ := by
   exact .cons (.retainWeak (by decide) (by decide))
     (.cons (.releaseStrong (by decide)) (.cons (.releaseWeak (by decide) (by decide)) (.nil _)))
-
-example {s : State} : ¬ Step 2 ⟨0, 0, 1, .destroyed⟩ .acquireForUpgrade s :=
-  upgrade_expires_before_lookup (by decide)
 
 example {s : State} : ¬ Step 2 ⟨1, 0, 1, .live⟩ .retainWeak s := by
   intro transition

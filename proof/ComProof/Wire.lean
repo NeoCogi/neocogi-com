@@ -19,22 +19,7 @@ describe the pair shapes that `inspectPair` receives. Rust checks shape before
 table's exact identity. A full pair still needs readable backing and a lawful
 owner or lender.
 
-```rust
-use neocogi_com::{ComRaw, IUnknown};
-
-let mut byte = 0_u8;
-let absent = ComRaw::<IUnknown>::null();
-let half_null = ComRaw::<IUnknown> {
-    object: core::ptr::from_mut(&mut byte).cast(),
-    vtable: core::ptr::null(),
-};
-assert!(absent.is_null());
-assert!(!half_null.is_null());
-assert!(!half_null.is_present());
-```
-
-The stand-in object address above is only used to check null shape. In the
-model, the table lookup supplies an identity for each inspected full pair.
+In the model, the table lookup supplies an identity for each inspected full pair.
 Rust also checks for a null identity pointer. The model's `.wrongIdentity`
 groups the distinct IID and signature errors that Rust reports.
 
@@ -293,30 +278,6 @@ inductive OwnerCompletion where
   | returned (code : Nat) (originals : List PresentPair)
   deriving DecidableEq, Repr
 
-/-!
-## Returning a rejected owner
-
-The `Container::insert` case in `tests/com/integration-tests/exclusive_com.rs`
-exercises the generated consuming-call handshake.
-
-```rust
-let original = child.as_raw();
-let (status, child) = container.insert(child, true).unwrap_err();
-assert_eq!(status, NC_E_INVALID_ARG);
-assert_eq!(child.as_raw(), original);
-container.insert(child, false).unwrap();
-```
-
-`safe_wrapper_method_body` saves the pre-call words and checks each returned
-slot. The `expand_parts` provider emitter validates inputs and selects the
-canonical tables before clearing the slots on adoption. On provider rejection
-it restores the original words. The model checks the handshake over all slots.
-An equivalent table address still differs from the original word. The model
-reports a handshake error, and the generated Rust caller asserts the contract
-before restoring the Rust owners. The model assumes each original token was a
-distinct valid owner and abstracts the provider's preflight and effects.
--/
-
 /-- The caller keeps the pre-call words. Every success slot must be null. On
     failure every slot must match both original words, in declaration order.
     The model assumes the original slots carried distinct lawful owners. -/
@@ -351,31 +312,6 @@ inductive Delivery where
   | absent
   | visited
   deriving DecidableEq, Repr
-
-/-!
-## Finishing a scoped visitor
-
-The generated `marker_method` in `crates/idl/src/codegen/interface/scoped_result.rs`
-uses a higher-ranked Rust callback. For a present loan its user code can compute
-an owned result, as in this excerpt with a live shared `GuardedCell` receiver.
-
-```rust
-let value = IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |loan| {
-    loan.value().unwrap()
-}).unwrap();
-assert_eq!(value, Some(84)); // with the child installed and set to 84
-```
-
-`VisitorState::deliver` in `crates/core/src/scoped_result.rs` validates the
-first pair and runs the visitor for a valid present loan. `run_visitor` checks
-cardinality and native status after the call. The model records absence or
-completion for that valid delivery and includes an abstract required mode.
-Current generated scoped getters use optional delivery. The runtime keeps
-the visitor's own result and suppresses later invocations after the first
-callback. The provider supplies the live lender. The higher-ranked closure
-bounds the lifetime of the Rust handle. `BorrowExamples.lean` shows the worker
-and guard trace.
--/
 
 /-- Screen the pair while the native callback's lender and backing are still
 live. On successful presence the real callback runs the visitor in that scope.
@@ -436,6 +372,57 @@ private def tables : TableLookup :=
 private def firstOwner : PresentPair := ⟨11, 20⟩
 private def secondOwner : PresentPair := ⟨12, 21⟩
 
+/-!
+## Checking a nullable borrowed result
+
+These are the real Rust constructors used to decode an output after a
+successful ordinary call. The example supplies pairs that fail the presence
+check or encode optional absence, so no pointer is dereferenced.
+
+```rust
+use neocogi_com::{ComRaw, ComRef, IUnknown, NC_E_POINTER};
+
+fn main() {
+    let absent = ComRaw::<IUnknown>::null();
+    let mut byte = 0_u8;
+    let half_null = ComRaw::<IUnknown> {
+        object: core::ptr::from_mut(&mut byte).cast(),
+        vtable: core::ptr::null(),
+    };
+
+    // SAFETY: Neither pair is present, so these paths read no backing storage.
+    let optional = unsafe { ComRef::<IUnknown>::__nc_from_raw_optional_borrowed_checked(absent) };
+    assert!(optional.unwrap().is_none());
+    let required = unsafe { ComRef::<IUnknown>::__nc_from_raw_borrowed_checked(absent) };
+    assert_eq!(required.unwrap_err(), NC_E_POINTER);
+    let malformed = unsafe { ComRef::<IUnknown>::__nc_from_raw_optional_borrowed_checked(half_null) };
+    assert_eq!(malformed.unwrap_err(), NC_E_POINTER);
+}
+```
+
+The first three Lean examples check the same decisions using symbolic words.
+Lean names required absence and half-null as distinct reasons for rejection.
+Rust reports `NC_E_POINTER` in both cases. The final example gives the same
+absent pair a failed native status. The checked result then carries that
+failure. In the implementation, `safe_wrapper_method_body` branches on
+failure before running any of the Rust decoding calls above.
+-/
+
+example : (completeResult tables expected true (.borrowed .shared) .success RawPair.null).result =
+    .ok none := rfl
+
+example : (completeResult tables expected false (.borrowed .shared) .success RawPair.null).result =
+    .error .requiredPairAbsent := rfl
+
+example : (completeResult tables expected true (.borrowed .shared) .success ⟨some 11, none⟩).result =
+    .error .malformedPair := rfl
+
+example : (completeResult tables expected true (.borrowed .shared) (.failure 2) RawPair.null).result =
+    .error (.native 2) := rfl
+
+/-! The next examples use symbolic pairs to exercise exact identity,
+declared ownership, and canonical boxed dispatch. -/
+
 -- The same two words give different capabilities under different declarations.
 example : (completeResult tables expected false (.owned .boxed) .success firstOwner.toRaw).result =
     .ok (some (.owned ⟨.boxed, ⟨11, 22⟩⟩)) := rfl
@@ -446,9 +433,6 @@ example : completeResult tables expected false (.owned .boxed) .success secondOw
 
 example : (completeResult tables expected false (.borrowed .exclusive) .success firstOwner.toRaw).result =
     .ok (some (.borrowed .exclusive firstOwner)) := rfl
-
-example : (completeResult tables expected true (.borrowed .shared) (.failure 2) RawPair.null).result =
-    .error (.native 2) := rfl
 
 example : (completeResult tables expected true (.owned .boxed) .success ⟨some 11, none⟩).result =
     .error .malformedPair := rfl
@@ -461,6 +445,30 @@ example : (completeResult tables expected false (.owned .boxed) .success
 
 example : (completeResult tables expected false (.borrowed .shared) .success
     ⟨some 11, some 31⟩).result = .error .wrongIdentity := rfl
+
+/-!
+## Returning a rejected owner
+
+The `Container::insert` case in `tests/com/integration-tests/exclusive_com.rs`
+exercises the generated consuming-call handshake.
+
+```rust
+let original = child.as_raw();
+let (status, child) = container.insert(child, true).unwrap_err();
+assert_eq!(status, NC_E_INVALID_ARG);
+assert_eq!(child.as_raw(), original);
+container.insert(child, false).unwrap();
+```
+
+`safe_wrapper_method_body` saves the pre-call words and checks each returned
+slot. The `expand_parts` provider emitter validates inputs and selects the
+canonical tables before clearing the slots on adoption. On provider rejection
+it restores the original words. The model checks the handshake over all slots.
+An equivalent table address still differs from the original word. The model
+reports a handshake error, and the generated Rust caller asserts the contract
+before restoring the Rust owners. The model assumes each original token was a
+distinct valid owner and abstracts the provider's preflight and effects.
+-/
 
 example : completeOwners [firstOwner, secondOwner] .success [RawPair.null, RawPair.null] =
     .ok .accepted := rfl
@@ -483,6 +491,31 @@ example : completeOwners [firstOwner, secondOwner] (.failure 3) [secondOwner.toR
 
 private def callback (optional : Bool) (raw : RawPair) : Except Error Delivery :=
   recordDelivery identityAt expected optional raw
+
+/-!
+## Finishing a scoped visitor
+
+The generated `marker_method` in `crates/idl/src/codegen/interface/scoped_result.rs`
+uses a higher-ranked Rust callback. For a present loan its user code can compute
+an owned result, as in this excerpt with a live shared `GuardedCell` receiver.
+
+```rust
+let value = IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |loan| {
+    loan.value().unwrap()
+}).unwrap();
+assert_eq!(value, Some(84)); // with the child installed and set to 84
+```
+
+`VisitorState::deliver` in `crates/core/src/scoped_result.rs` validates the
+first pair and runs the visitor for a valid present loan. `run_visitor` checks
+cardinality and native status after the call. The model records absence or
+completion for that valid delivery and includes an abstract required mode.
+Current generated scoped getters use optional delivery. The runtime keeps
+the visitor's own result and suppresses later invocations after the first
+callback. The provider supplies the live lender. The higher-ranked closure
+bounds the lifetime of the Rust handle. `BorrowExamples.lean` shows the worker
+and guard trace.
+-/
 
 example : completeVisitor .success [callback true RawPair.null] = .ok .absent := rfl
 
