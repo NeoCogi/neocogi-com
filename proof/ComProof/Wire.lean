@@ -10,6 +10,43 @@ follows a rejected result. The lawful lender, ownership policy of a transferred
 token, readable backing, and foreign code lifetime are premises. No memory
 layout, pointer provenance, provider implementation, or actual deallocation is
 proved by these definitions.
+
+## Rust correspondence
+
+`ComRaw::null`, `is_null`, and `is_present` in `crates/core/src/raw_handle.rs`
+describe the pair shapes that `inspectPair` receives. Rust checks shape before
+`raw::__nc_validate_iunknown_interface` in `crates/core/src/ptr.rs` reads the
+table's exact identity. A full pair still needs readable backing and a lawful
+owner or lender.
+
+```rust
+use neocogi_com::{ComRaw, IUnknown};
+
+let mut byte = 0_u8;
+let absent = ComRaw::<IUnknown>::null();
+let half_null = ComRaw::<IUnknown> {
+    object: core::ptr::from_mut(&mut byte).cast(),
+    vtable: core::ptr::null(),
+};
+assert!(absent.is_null());
+assert!(!half_null.is_null());
+assert!(!half_null.is_present());
+```
+
+The stand-in object address above is only used to check null shape. In the
+model, the table lookup supplies an identity for each inspected full pair.
+Rust also checks for a null identity pointer. The model's `.wrongIdentity`
+groups the distinct IID and signature errors that Rust reports.
+
+`completeResult` models checked completion before the SDK applies a direct
+Rust return projection. `safe_wrapper_method_body` in
+`crates/idl/src/codegen/interface.rs` checks the native status before reading
+the output. The checked constructors on `ComRef`, `ComMut`, and `ComPtr` in
+`crates/core/src/ptr.rs` perform the shape and identity checks for the declared
+contract. `ComBox::__nc_from_raw_owned_checked` in `crates/core/src/boxed.rs`
+also selects canonical dispatch for a required boxed owner returned by a
+factory. The model abstracts the checked policies without specifying which
+return forms NCIDL admits. The direct caller projection is a separate step.
 -/
 
 namespace ComProof.Wire
@@ -55,6 +92,10 @@ def inspectPair (identityAt : Nat → Identity) (expected : Identity) : RawPair 
       if identityAt tableWord = expected then .exact pair else .wrongIdentity pair
   | _ => .malformed
 
+/-- The exact branch captures the contract checked by
+`raw::__nc_validate_iunknown_interface`. That Rust helper validates in place,
+and a borrowed wrapper keeps the supplied words. Boxed adoption can later
+select a different canonical table for the same object. -/
 theorem exact_pair_preserves_words_and_identity
     {identityAt : Nat → Identity} {expected : Identity} {raw : RawPair} {pair : PresentPair}
     (checked : inspectPair identityAt expected raw = .exact pair) :
@@ -147,21 +188,31 @@ def completeResult (tables : TableLookup) (expected : Identity)
           | .borrowed _ => ⟨.error .wrongIdentity, none⟩
           | .owned policy => ⟨.error .wrongIdentity, some ⟨policy, pair⟩⟩
 
+/-- The checked getter's status branch in `safe_wrapper_method_body` returns
+before `assume_init`. The model expresses independence from the raw output
+words. It has no model of actual uninitialized memory. -/
 theorem failed_result_ignores_output (tables : TableLookup) (expected : Identity)
     (optional : Bool) (kind : ResultKind) (code : Nat) (raw : RawPair) :
     completeResult tables expected optional kind (.failure code) raw =
       ⟨.error (.native code), none⟩ := rfl
 
+/-- The `__nc_from_raw_optional_borrowed_checked` and
+`ComPtr::__nc_from_raw_optional_owned_checked` Rust constructors recognize
+both-null as `Ok(None)` after a successful call. -/
 theorem optional_absence_is_success (tables : TableLookup) (expected : Identity)
     (kind : ResultKind) :
     (completeResult tables expected true kind .success RawPair.null).result =
       .ok none := rfl
 
+/-- Required checked constructors reject absent pairs through the shape checks.
+Rust can report `NC_E_POINTER` for either required absence or half-null. -/
 theorem required_absence_is_rejected (tables : TableLookup) (expected : Identity)
     (kind : ResultKind) :
     (completeResult tables expected false kind .success RawPair.null).result =
       .error .requiredPairAbsent := rfl
 
+/-- Checked absence requires all three conditions. A direct optional `ComPtr`
+projection can also expose a checked error as `None` in the Rust wrapper. -/
 theorem checked_absence_iff_successful_optional_null (tables : TableLookup)
     (expected : Identity) (optional : Bool) (kind : ResultKind) (status : NativeStatus)
     (raw : RawPair) :
@@ -188,6 +239,8 @@ theorem checked_absence_iff_successful_optional_null (tables : TableLookup)
                         cases canonical : tables.boxedCanonical objectWord expected <;>
                           simp [completeResult, inspectPair, exactIdentity, canonical, RawPair.null]
 
+/-- The borrowed constructors build `ComRef` or `ComMut` without retaining or
+releasing an owner. Failure also leaves ownership with the lender. -/
 theorem borrowed_result_has_no_owned_effect (tables : TableLookup)
     (expected : Identity) (optional : Bool) (access : Access) (status : NativeStatus)
     (raw : RawPair) :
@@ -201,6 +254,10 @@ theorem borrowed_result_has_no_owned_effect (tables : TableLookup)
       cases pairCheck : inspectPair tables.suppliedIdentity expected raw <;>
         cases optional <;> simp [completeResult, pairCheck]
 
+/-- The Rust shared constructor releases a rejected transfer through its table.
+The boxed constructor calls `NcBoxedLifetimeState::release` for known boxed
+backing. `rejectedOwner` records the cleanup to perform. It assumes the
+producer supplied the declared kind of owner. -/
 theorem owned_identity_rejection_keeps_declared_policy
     {tables : TableLookup} {expected : Identity} {raw : RawPair} {pair : PresentPair}
     (wrong : inspectPair tables.suppliedIdentity expected raw = .wrongIdentity pair)
@@ -210,7 +267,8 @@ theorem owned_identity_rejection_keeps_declared_policy
   simp [completeResult, wrong]
 
 /-- The canonical table can differ from the supplied address. The adoption
-keeps the object word and transfers the existing owner without a second retain. -/
+keeps the object word and transfers the existing owner without a second retain.
+See `ComBox::__nc_from_raw_owned_checked` and `try_box_cast`. -/
 theorem boxed_adoption_uses_canonical_table
     (checked : inspectPair tables.suppliedIdentity expected raw = .exact pair)
     (canonical : tables.boxedCanonical pair.objectWord expected = .ok tableWord)
@@ -220,7 +278,8 @@ theorem boxed_adoption_uses_canonical_table
   simp [completeResult, checked, canonical]
 
 /-- Even an incoming table with the correct advertised identity can fail the
-canonical lookup. The rejection carries the one declared boxed cleanup. -/
+canonical lookup. The rejection carries the one declared boxed cleanup. This
+is the `Err` branch after `try_box_cast` in `ComBox::__nc_from_raw_owned_checked`. -/
 theorem canonical_rejection_keeps_boxed_cleanup
     (checked : inspectPair tables.suppliedIdentity expected raw = .exact pair)
     (canonical : tables.boxedCanonical pair.objectWord expected = .error error)
@@ -233,6 +292,30 @@ inductive OwnerCompletion where
   | accepted
   | returned (code : Nat) (originals : List PresentPair)
   deriving DecidableEq, Repr
+
+/-!
+## Returning a rejected owner
+
+The `Container::insert` case in `tests/com/integration-tests/exclusive_com.rs`
+exercises the generated consuming-call handshake.
+
+```rust
+let original = child.as_raw();
+let (status, child) = container.insert(child, true).unwrap_err();
+assert_eq!(status, NC_E_INVALID_ARG);
+assert_eq!(child.as_raw(), original);
+container.insert(child, false).unwrap();
+```
+
+`safe_wrapper_method_body` saves the pre-call words and checks each returned
+slot. The `expand_parts` provider emitter validates inputs and selects the
+canonical tables before clearing the slots on adoption. On provider rejection
+it restores the original words. The model checks the handshake over all slots.
+An equivalent table address still differs from the original word. The model
+reports a handshake error, and the generated Rust caller asserts the contract
+before restoring the Rust owners. The model assumes each original token was a
+distinct valid owner and abstracts the provider's preflight and effects.
+-/
 
 /-- The caller keeps the pre-call words. Every success slot must be null. On
     failure every slot must match both original words, in declaration order.
@@ -269,6 +352,31 @@ inductive Delivery where
   | visited
   deriving DecidableEq, Repr
 
+/-!
+## Finishing a scoped visitor
+
+The generated `marker_method` in `crates/idl/src/codegen/interface/scoped_result.rs`
+uses a higher-ranked Rust callback. For a present loan its user code can compute
+an owned result, as in this excerpt with a live shared `GuardedCell` receiver.
+
+```rust
+let value = IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |loan| {
+    loan.value().unwrap()
+}).unwrap();
+assert_eq!(value, Some(84)); // with the child installed and set to 84
+```
+
+`VisitorState::deliver` in `crates/core/src/scoped_result.rs` validates the
+first pair and runs the visitor for a valid present loan. `run_visitor` checks
+cardinality and native status after the call. The model records absence or
+completion for that valid delivery and includes an abstract required mode.
+Current generated scoped getters use optional delivery. The runtime keeps
+the visitor's own result and suppresses later invocations after the first
+callback. The provider supplies the live lender. The higher-ranked closure
+bounds the lifetime of the Rust handle. `BorrowExamples.lean` shows the worker
+and guard trace.
+-/
+
 /-- Screen the pair while the native callback's lender and backing are still
 live. On successful presence the real callback runs the visitor in that scope.
 This model records its completion rather than carrying out its user effects. -/
@@ -290,7 +398,8 @@ def completeVisitor (status : NativeStatus) (deliveries : List (Except Error Del
   | .failure code, [] => .error (.native code)
   | _, _ => .error .visitorCardinality
 
-/-- Success needs exactly one valid record from the callback's live region. -/
+/-- Success needs exactly one valid record from the callback's live region.
+In `run_visitor` this is the `(Delivery::Once, true)` arm after validation. -/
 theorem visitor_success_iff_one_checked_delivery (status : NativeStatus)
     (deliveries : List (Except Error Delivery)) (result : Delivery) :
     completeVisitor status deliveries = .ok result ↔
@@ -302,7 +411,8 @@ theorem visitor_success_iff_one_checked_delivery (status : NativeStatus)
       | nil => simp [completeVisitor]
       | cons delivery rest => cases rest <;> simp [completeVisitor]
 
-/-- A producer error is lawful only when it made zero deliveries. -/
+/-- A producer error is lawful only when it made zero deliveries.
+`run_visitor` preserves the native error in its `(Delivery::Unvisited, false)` arm. -/
 theorem visitor_failure_iff_zero_deliveries (code : Nat)
     (deliveries : List (Except Error Delivery)) :
     completeVisitor (.failure code) deliveries = .error (.native code) ↔ deliveries = [] := by

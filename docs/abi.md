@@ -333,6 +333,9 @@ are freed in their allocating binary.
 
 ## Allocation and borrowing
 
+The [Lean proof and Rust implementation map](../proof/README.md#find-the-proof-from-the-rust-code)
+locates the model, Rust bindings, and integration tests for the rules below.
+
 Generated shared-backed implementations expose only actual shared references.
 Rust providers that mutate state through shared receivers synchronize their
 fields explicitly. Generated shared storage cannot implement an interface

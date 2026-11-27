@@ -970,6 +970,8 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
             }
         })
         .collect::<Vec<_>>();
+    // completeOwners in proof/ComProof/Wire.lean describes the checks emitted
+    // here. A rejected transfer must restore the exact object and table words.
     let owner_checks = owners
         .iter()
         .map(|arg| {
@@ -1112,6 +1114,8 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
             )
         }
     };
+    // failed_result_ignores_output in proof/ComProof/Wire.lean describes the
+    // status check before the generated caller decodes ordinary output storage.
     let body = quote! {
         #preparation
         #output_storage

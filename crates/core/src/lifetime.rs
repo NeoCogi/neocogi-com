@@ -7,6 +7,10 @@
 //! metadata. Construction and each ABI ownership contract establish the matching
 //! state. No allocation metadata or mutable counter carries a kind tag.
 //! Concrete provider storage and allocator callbacks stay in their owning binary.
+//!
+//! `proof/ComProof/Shared.lean` describes the count and destruction transitions.
+//! Its proof describes each transition after the corresponding atomic operation
+//! takes effect. The Rust code supplies the ordering and storage guarantees.
 use core::{
     ffi::c_void,
     sync::atomic::{AtomicUsize, Ordering, fence},
@@ -76,6 +80,8 @@ impl NcBoxedLifetimeState {
     }
 
     /// Consumes the unique owner, destroys its value and frees its storage.
+    /// `destroyed_is_terminal` in `proof/ComProof/Boxed.lean` describes the
+    /// allocation identity after these provider callbacks complete.
     ///
     /// # Safety
     /// A nonnull pointer transfers the sole owner of this exact boxed allocation.
@@ -164,6 +170,9 @@ unsafe extern "C" fn nc_exclusive_release(object: *mut c_void) -> u32 {
 
 impl NcSharedLifetimeState {
     /// Consumes one shared owner and destroys the value on the final release.
+    /// `final_strong_release_starts_destruction` and `destructor_retains_storage`
+    /// in `proof/ComProof/Shared.lean` describe the count reaching zero while the
+    /// implicit weak reference still retains storage.
     ///
     /// # Safety
     /// A nonnull address transfers one valid owner in the current-core lifetime ABI.
@@ -333,6 +342,9 @@ impl NcSharedLifetimeState {
     /// Acquires a shared owner before exact interface negotiation. Expiration
     /// returns None before lookup; a lookup error releases the acquired owner.
     /// This is local Rust code, not a foreign status/output handshake.
+    /// `proof/ComProof/Shared.lean` follows these branches in
+    /// `upgrade_expires_before_lookup`, `acquisition_adds_pending_owner`, and
+    /// `failed_lookup_releases_acquired_owner`.
     ///
     /// # Safety
     /// The nonnull pointer is genuine shared storage retained by a weak token
@@ -401,6 +413,8 @@ impl NcSharedLifetimeState {
     }
 
     /// Consumes one matching weak reference, freeing storage on the final release.
+    /// `reclaimed_has_no_successful_step` in `proof/ComProof/Shared.lean`
+    /// describes the state where this last storage anchor has been released.
     ///
     /// # Safety
     /// A nonnull pointer transfers one valid weak token of this policy. Final

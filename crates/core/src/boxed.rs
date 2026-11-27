@@ -74,6 +74,8 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComBox<T, M> {
     /// Checks a transferred factory result and adopts its canonical interface table.
     /// Validates the supplied identity independently before selecting the table;
     /// copied equivalent tables are accepted without retaining another reference.
+    /// `boxed_adoption_uses_canonical_table` and `canonical_rejection_keeps_boxed_cleanup`
+    /// in `proof/ComProof/Wire.lean` describe the success and cleanup decisions.
     ///
     /// # Safety
     /// A present pair transfers the sole genuine boxed owner and its matching

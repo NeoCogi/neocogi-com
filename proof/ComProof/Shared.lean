@@ -9,6 +9,44 @@ ordinary owners may release while the lookup is pending. The caller's borrowed
 weak token stays live through that operation. The model tracks aggregate counts
 under lawful handle use. Atomic ordering, pointer validity, and execution of
 provider code are outside this model.
+
+## Rust correspondence
+
+The counters in `NcSharedLifetimeState` in `crates/core/src/lifetime.rs`
+correspond to `State.strong` and `State.weak`. One counter value covers both
+published strong handles and strong owners acquired during promotion. The split
+into `owners` and `pending` is proof bookkeeping. `ComPtr::downgrade` in
+`crates/core/src/ptr.rs` requests an explicit weak token. `WeakComPtr::upgrade`
+in `crates/core/src/weak.rs` borrows the token, calls the shared runtime and
+wraps any acquired owner without retaining it again.
+
+```rust
+use neocogi_com::{ComPtr, IUnknown, NcStatus};
+
+// The caller starts with the sole strong owner of a weak-capable value.
+fn observe_promotion(owner: ComPtr<IUnknown>) -> Result<(), NcStatus> {
+    let weak = owner.downgrade()?;
+    let promoted = weak.upgrade()?.expect("live owner");
+    drop(owner);
+    assert!(weak.upgrade()?.is_some());
+    drop(promoted);
+    assert!(weak.upgrade()?.is_none());
+    Ok(())
+}
+```
+
+The first promotion acquires one strong owner, checks its interface and
+publishes it. The temporary owner from the second `upgrade` drops at the
+assertion. Dropping `promoted` then removes the last strong owner. The last
+`upgrade` observes terminal strong zero while `weak` still retains storage.
+The Rust example assumes no other code acquires or retains an owner.
+
+`NcSharedLifetimeState::upgrade` is the runtime entry to follow. Its successful
+compare-exchange represents `acquireForUpgrade`. Returning a pair represents
+`lookupSucceeded`. Releasing the acquired count after a rejected `try_cast`
+represents `lookupFailed`. The test `failed_promotion_rollback_destroys_the_final_owner`
+in `crates/core/src/lifetime/tests.rs` exercises a schedule where rollback is the
+last strong release. The trace near the end of this file follows that schedule.
 -/
 
 namespace ComProof.Shared
@@ -46,7 +84,8 @@ def implicitWeak (s : State) : Nat :=
 access to storage and hands reclamation to the allocating provider. -/
 def weak (s : State) : Nat := s.weakOwners + s.implicitWeak
 
-/-- Initialization publishes one strong owner and the implicit weak reference. -/
+/-- Initialization publishes one strong owner and the implicit weak reference.
+`NcSharedLifetimeState::new` initializes both Rust header counts to one. -/
 def initial : State := ⟨1, 0, 0, .live⟩
 
 /-- A strong release enters destruction exactly when its decrement leaves zero. -/
@@ -195,7 +234,10 @@ theorem trace_valid {limit : Nat} {s t : State} {actions : List Action}
   | nil => exact before
   | cons first _ later => exact later (step_valid first before)
 
-/-- A published allocation never exceeds either header counter bound. -/
+/-- Every state in a trace from publication obeys the reference bounds. The Rust
+`retain` helper and `NcSharedLifetimeState::upgrade` check capacity before an
+increment. The model represents the limit symbolically and excludes aborted
+operations from successful traces. -/
 theorem published_bounds {limit : Nat} {s : State} {actions : List Action}
     (capacity : 0 < limit) (trace : Trace limit State.initial actions s) :
     s.strong ≤ limit ∧ s.weak ≤ limit := by
@@ -206,31 +248,38 @@ theorem step_terminal_zero {limit : Nat} {s t : State} {action : Action}
     (transition : Step limit s action t) (zero : s.strong = 0) : t.strong = 0 := by
   cases transition <;> simp [State.strong] at * <;> omega
 
-/-- A final release forbids resurrection, even when weak tokens retain storage. -/
+/-- A final release forbids resurrection, even when weak tokens retain storage.
+`NcSharedLifetimeState::upgrade` returns `Ok(None)` when it observes zero. -/
 theorem terminal_zero {limit : Nat} {s t : State} {actions : List Action}
     (trace : Trace limit s actions t) (zero : s.strong = 0) : t.strong = 0 := by
   induction trace with
   | nil => exact zero
   | cons first _ later => exact later (step_terminal_zero first zero)
 
+/-- The zero-count branch of `NcSharedLifetimeState::upgrade` returns before
+`try_cast`. The runtime may still hold a live allocation header. -/
 theorem upgrade_expires_before_lookup {limit : Nat} {s t : State} (zero : s.strong = 0) :
     ¬ Step limit s .acquireForUpgrade t := by
   intro transition
   cases transition with
   | acquireForUpgrade _ live _ => omega
 
+/-- The capacity branch calls `counter_exhausted` before publishing an owner. -/
 theorem upgrade_at_capacity {limit : Nat} {s t : State} (full : s.strong = limit) :
     ¬ Step limit s .acquireForUpgrade t := by
   intro transition
   cases transition with
   | acquireForUpgrade _ _ room => omega
 
+/-- The promotion transitions require an acquired owner before either lookup
+outcome. In `upgrade` the loop reaches `try_cast` only after acquisition. -/
 theorem no_lookup_without_acquisition {limit : Nat} {s t : State} (none : s.pending = 0) :
     (¬ Step limit s .lookupSucceeded t) ∧ (¬ Step limit s .lookupFailed t) := by
   constructor <;> intro transition <;> cases transition <;> omega
 
 /-- Successful acquisition increases the header count before lookup publishes
-any new owner. -/
+any new owner. The successful compare-exchange in `upgrade` represents this
+step. The theorem assumes an atomic step with this effect. -/
 theorem acquisition_adds_pending_owner {limit : Nat} {s t : State}
     (transition : Step limit s .acquireForUpgrade t) :
     t.pending = s.pending + 1 ∧ t.strong = s.strong + 1 ∧ t.owners = s.owners := by
@@ -245,6 +294,8 @@ theorem pending_keeps_value_live {limit : Nat} {s : State} (valid : Valid limit 
   simp [State.strong]
   omega
 
+/-- `WeakComPtr::upgrade` adopts the successful pair as a `ComPtr` with
+`from_raw_owned`, transferring the same acquired count to the caller. -/
 theorem successful_lookup_transfers_acquired_owner {limit : Nat} {s t : State}
     (transition : Step limit s .lookupSucceeded t) :
     t.owners = s.owners + 1 ∧ t.strong = s.strong := by
@@ -253,7 +304,8 @@ theorem successful_lookup_transfers_acquired_owner {limit : Nat} {s t : State}
   omega
 
 /-- An unsuccessful lookup consumes the pending owner. If it was the last
-strong owner, rollback starts the normal destructor path. -/
+strong owner, rollback starts the normal destructor path. The error branch of
+`NcSharedLifetimeState::upgrade` calls `Self::release` on that acquired owner. -/
 theorem failed_lookup_releases_acquired_owner {limit : Nat} {s t : State}
     (transition : Step limit s .lookupFailed t) :
     t.owners = s.owners ∧ t.strong + 1 = s.strong ∧
@@ -269,7 +321,8 @@ theorem failed_lookup_releases_acquired_owner {limit : Nat} {s t : State}
     simpa [State.closeIfLast] using last
 
 /-- The last ordinary strong release starts destruction as soon as the count
-reaches zero. -/
+reaches zero. The `previous == 1` branch in `NcSharedLifetimeState::release`
+runs the allocating provider's `destroy_value` callback. -/
 theorem final_strong_release_starts_destruction {limit : Nat} {s t : State}
     (transition : Step limit s .releaseStrong t) (last : s.strong = 1) :
     t.strong = 0 ∧ t.phase = .destroying := by
@@ -280,11 +333,15 @@ theorem final_strong_release_starts_destruction {limit : Nat} {s t : State}
         omega
       simp [State.closeIfLast, State.strong, noRemaining]
 
-/-- Storage remains retained until the destructor has returned. -/
+/-- Storage remains retained until the destructor has returned. In `release`,
+the implicit weak count remains present during `destroy_value`, including
+when dropping a weak-to-self field. -/
 theorem destructor_retains_storage {s : State} (destroying : s.phase = .destroying) :
     0 < s.weak := by
   simp [State.weak, State.implicitWeak, destroying]
 
+/-- `release` calls `weak_release` after `destroy_value` returns. The Lean
+transition removes the implicit weak anchor at that boundary. -/
 theorem finish_destruction_releases_implicit_weak {limit : Nat} {s t : State}
     (transition : Step limit s .finishDestruction t) :
     t.phase = .destroyed ∧ t.weak + 1 = s.weak := by
@@ -302,7 +359,10 @@ theorem destroyed_stays_destroyed {limit : Nat} {s t : State} {action : Action}
     omega
   cases transition <;> simp_all [State.strong] <;> omega
 
-/-- Once no storage anchors remain, neither kind of token can be recovered. -/
+/-- Once no storage anchors remain, neither kind of token can be recovered.
+`NcSharedLifetimeState::weak_release` invokes the provider's deallocator when
+the final weak count is consumed. The model proves absence of a subsequent
+lawful transition, under the premise that the real release deallocates. -/
 theorem reclaimed_has_no_successful_step {limit : Nat} {s t : State} {action : Action}
     (valid : Valid limit s) (reclaimed : s.weak = 0) : ¬ Step limit s action t := by
   have destroyed : s.phase = .destroyed := by

@@ -364,6 +364,8 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
         })
     }
     /// Validates a returned contract before adopting its transferred reference.
+    /// `owned_identity_rejection_keeps_declared_policy` in `proof/ComProof/Wire.lean`
+    /// describes the cleanup obligation for a present rejected transfer.
     ///
     /// # Safety
     /// A present pair transfers an actual shared reference with readable matching
@@ -514,6 +516,8 @@ impl<T: ComInterface + ?Sized> ComPtr<T, ThreadSafe> {
 }
 impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComRef<'a, T, M> {
     /// Validates an incoming borrowed contract before exposing typed methods.
+    /// `borrowed_result_has_no_owned_effect` in `proof/ComProof/Wire.lean`
+    /// describes validation that leaves ownership with the lender.
     ///
     /// # Safety
     /// A present pair has a readable common prefix. Its lender keeps the value,
@@ -744,6 +748,8 @@ pub mod raw {
         }
     }
     /// Checks presence and exact interface identity without invoking typed methods.
+    /// `exact_pair_preserves_words_and_identity` in `proof/ComProof/Wire.lean`
+    /// describes the successful shape and identity check.
     ///
     /// # Safety
     /// Present object/table pairs must have readable common prefixes under the

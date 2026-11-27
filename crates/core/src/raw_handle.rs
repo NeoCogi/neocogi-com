@@ -3,6 +3,8 @@
 //! A raw pair carries no Rust ownership or lifetime. Safe ComPtr/ComRef wrappers
 //! establish those obligations before exposing generated methods. No interface
 //! headers are embedded in the object and no pointer arithmetic recovers its owner.
+//! `inspectPair` in `proof/ComProof/Wire.lean` models these null/present shapes
+//! and the separate check of a present table's interface identity.
 
 use core::ffi::c_void;
 use crate::ComInterface;

@@ -105,6 +105,8 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> WeakComPtr<T, M> {
     }
     /// Acquires the original object if it still exists, validating its exact contract.
     /// Destruction returns None; interface/signature/provider errors remain errors.
+    /// `successful_lookup_transfers_acquired_owner` in `proof/ComProof/Shared.lean`
+    /// describes moving the acquired strong count into the returned `ComPtr`.
     pub fn upgrade(&self) -> Result<Option<ComPtr<T, M>>, NcStatus> {
         // SAFETY: self retains the provider token and its original threading mode.
         let raw = unsafe { NcSharedLifetimeState::upgrade(self.control.as_ptr(), &T::INTERFACE_ID) }?;

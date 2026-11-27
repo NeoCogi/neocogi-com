@@ -70,6 +70,8 @@ where
 
 /// The caller owns the callback context until native return, including any
 /// rejected result or unused user visitor that still needs to be dropped.
+/// `completeVisitor` in `proof/ComProof/Wire.lean` describes the status and
+/// cardinality check. The Rust state also carries the actual visitor result.
 fn run_visitor<I: ComInterface, F, R>(
     state: &VisitorState<F, R>,
     callback: NcScopedResultCallback<I>,
@@ -170,6 +172,8 @@ impl<F, R> VisitorState<F, R> {
 
     /// Mark the callback before invoking foreign code. A reentrant duplicate
     /// changes only cardinality and never consumes the visitor or its output.
+    /// `recordDelivery` in `proof/ComProof/Wire.lean` describes shape and identity
+    /// validation for the first delivery to reach this branch.
     fn deliver<L>(&self, validate: impl FnOnce() -> Result<Option<L>, NcStatus>, invoke: impl FnOnce(F, L) -> R) {
         match self.delivery.get() {
             Delivery::Unvisited => self.delivery.set(Delivery::Once),
