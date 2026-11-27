@@ -11,9 +11,13 @@ spells owned method results, while `&I` remains a call-scoped borrowed input.
 `String` means text data; use `ComPtr<INcString>` for an owned COM string object.
 `WeakComPtr<I>` retains shared lifetime bookkeeping without keeping the value
 alive. It can be stored recursively in borrowed aggregates or returned directly;
-its wire is `NcSharedWeakRaw`. Acquisition validates shared ownership and the exact
-interface, then retains a weak token without promotion. Expired tokens remain
-valid transport values. Weak fields have distinct design metadata and do not
+its wire is `NcSharedWeakRaw`. The producer supplies genuine shared backing.
+The borrowed-value decoder checks presence and the exact interface, then retains
+one independent weak token without promotion. A direct result transfers an
+existing weak token. The caller adopts it after validation or releases it on
+rejection. Expired tokens remain valid transport values.
+See the [lifetime admission contract](COM_LIFETIME_ADMISSION.md) for the backing rule.
+Weak fields have distinct design metadata and do not
 acquire copied-buffer or persistence capability. See [development ABI](../abi.md#shared-weak-result-and-value-transport).
 
 A value consists of scalar leaves or recursively composed aggregates: records,
