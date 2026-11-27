@@ -24,6 +24,11 @@ static OTHER_REVISION: IUnknownVTable = IUnknownVTable {
     interface_id: &NcInterfaceId::new(IUnknown::IID, NcAbiDigest::from_static(&[7; 32])),
     ..SCOPED
 };
+/// The table is present and readable even though it has no identity metadata.
+static MISSING_IDENTITY: IUnknownVTable = IUnknownVTable {
+    interface_id: ptr::null(),
+    ..SCOPED
+};
 
 /// Raw callback shapes for the stack lender used by each protocol test.
 fn view(lender: &scope::ScopedComProvider<u8>, vtable: &'static IUnknownVTable) -> ComRaw<IUnknown> {
@@ -36,7 +41,7 @@ fn view(lender: &scope::ScopedComProvider<u8>, vtable: &'static IUnknownVTable) 
 /// Tests one native outcome and optional delivery without adopting an owner.
 fn deliver(raw: ComRaw<IUnknown>, status: NcStatus, visits: &Cell<usize>) -> Result<Option<*mut c_void>, NcStatus> {
     // SAFETY: Tests call this only with live scoped storage, a checked null shape,
-    // or a readable common table with a mismatching identity.
+    // or a readable common table with missing or mismatching identity metadata.
     unsafe {
         __nc_with_scoped_result::<IUnknown, ThreadLocal, _>(
             |loan| {
@@ -62,7 +67,7 @@ fn present_and_absent_deliveries_are_distinct() {
     assert_eq!(visits.get(), 1);
 }
 
-/// Both half-null forms, a different IID and a different digest avoid user code.
+/// Both half-null forms and all identity rejections avoid user code.
 #[test]
 fn malformed_deliveries_do_not_invoke_the_visitor() {
     let lender = scope::ScopedComProvider::new(31u8);
@@ -73,6 +78,7 @@ fn malformed_deliveries_do_not_invoke_the_visitor() {
         (ComRaw { vtable: ptr::null(), ..raw }, NC_E_POINTER),
         (view(&lender, &OTHER_INTERFACE), NC_E_NOINTERFACE),
         (view(&lender, &OTHER_REVISION), NC_E_ABI_VERSION),
+        (view(&lender, &MISSING_IDENTITY), NC_E_POINTER),
     ] {
         assert_eq!(deliver(pair, NC_OK, &visits), Err(expected));
     }

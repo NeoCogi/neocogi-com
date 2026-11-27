@@ -989,6 +989,36 @@ mod tests {
         assert_eq!(source.references.load(Ordering::Relaxed), 0);
     }
 
+    /// Missing metadata rejects both views and consumes only the transferred owner.
+    #[test]
+    fn missing_identity_preserves_borrow_and_releases_shared_transfer() {
+        let mut source = Probe {
+            references: AtomicU32::new(1),
+            destination: core::ptr::null_mut(),
+        };
+        let table = IUnknownVTable {
+            interface_id: core::ptr::null(),
+            ..TABLE
+        };
+        let raw = ComRaw {
+            object: core::ptr::from_mut(&mut source).cast(),
+            vtable: &table,
+        };
+        // SAFETY: Both words are readable and the borrowed check owns no count.
+        assert_eq!(
+            unsafe { ComRef::<IUnknown>::__nc_from_raw_optional_borrowed_checked(raw) }.unwrap_err(),
+            NC_E_POINTER
+        );
+        assert_eq!(source.references.load(Ordering::Relaxed), 1);
+        // SAFETY: This output transfers the fixture's sole owner. The common release
+        // entry remains valid independently of the missing interface metadata.
+        assert_eq!(
+            unsafe { ComPtr::<IUnknown>::__nc_from_raw_optional_owned_checked(raw) }.unwrap_err(),
+            NC_E_POINTER
+        );
+        assert_eq!(source.references.load(Ordering::Relaxed), 0);
+    }
+
     /// A wrong returned contract is rejected through its common lifecycle table.
     #[test]
     fn wrong_identity_releases_owned_pair_and_null_shapes_are_rejected() {

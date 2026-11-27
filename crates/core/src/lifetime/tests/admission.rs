@@ -22,6 +22,11 @@ static STALE_BOX_TABLE: IUnknownVTable = IUnknownVTable {
     interface_id: &STALE_UNKNOWN_ID,
     ..EXCLUSIVE_UNKNOWN_VTABLE
 };
+/// The lifecycle prefix is readable even when identity metadata is missing.
+static MISSING_IDENTITY_BOX_TABLE: IUnknownVTable = IUnknownVTable {
+    interface_id: core::ptr::null(),
+    ..EXCLUSIVE_UNKNOWN_VTABLE
+};
 
 /// Rejected boxed input slots retain their owner; rejected boxed output identity
 /// consumes precisely that same statically known owner without policy dispatch.
@@ -45,6 +50,7 @@ fn boxed_owner_identity_rejection_preserves_inputs_and_cleans_outputs() {
     }
     reject::<IUnknown>(&UNLISTED_BOX_TABLE, NC_E_NOINTERFACE);
     reject::<IUnknown>(&STALE_BOX_TABLE, NC_E_ABI_VERSION);
+    reject::<IUnknown>(&MISSING_IDENTITY_BOX_TABLE, NC_E_POINTER);
     // Incoming identity matches, but cannot invent allocation membership.
     reject::<AlternateInterface>(&UNLISTED_BOX_TABLE, NC_E_NOINTERFACE);
     reject::<AlternateInterface>(&BOX_ROOT, NC_E_NOINTERFACE);
