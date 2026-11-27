@@ -230,6 +230,31 @@ fn abi_container_transfer_and_removal_preserve_exclusive_ownership() {
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 
+/// The child loan's mode can change without changing its two ABI words.
+#[test]
+fn copied_child_loan_can_weaken_without_changing_identity() {
+    let child = Value::into_box(value()).query::<IValueAbi>().unwrap();
+    let mut owner = Container::into_box(Container { child: Some(child) }).query::<IContainerAbi>().unwrap();
+    let first = owner.child().unwrap();
+    let second = owner.child().unwrap();
+    let local = first.into_thread_local();
+    assert!(first.same_object(local));
+    assert_eq!(first.as_raw(), local.as_raw());
+
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(move || first.value());
+        assert_eq!(local.value(), Ok(42));
+        assert_eq!(worker.join().unwrap(), Ok(42));
+        assert_eq!(second.value(), Ok(42));
+    });
+    let mut writer = owner.child_mut().unwrap();
+    assert_eq!(writer.set(57), Ok(()));
+    let read = owner.child_read().unwrap();
+    assert_eq!(read.value(), Ok(57));
+    let mut moved = owner;
+    assert_eq!(moved.remove(), Ok(()));
+}
+
 /// Raw malformed inputs fail before transfer and leave the caller's owner balanced.
 #[test]
 fn raw_transfer_rejection_preserves_the_input_slot() {

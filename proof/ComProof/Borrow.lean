@@ -75,13 +75,13 @@ def canSend (mode : Threading) : Access → Bool
 inductive Scope where
   | ordinary
   | visitor
-  | worker
+  | worker (mode : Threading)
   deriving DecidableEq, Repr
 
-/-- A worker's permission comes from the target it uses, not its enclosing lender. -/
-def permits (mode : Threading) (access : Access) : Scope → Prop
+/-- A worker uses the mode of the particular loan that enters its scope. -/
+def permits (access : Access) : Scope → Prop
   | .ordinary | .visitor => True
-  | .worker => canSend mode access = true
+  | .worker mode => canSend mode access = true
 
 /-- Outstanding descendants of one lender.
 
@@ -89,7 +89,7 @@ def permits (mode : Threading) (access : Access) : Scope → Prop
 same place. The sibling tree has only shared authority, including the residual
 read authority of the lender. `writing` suspends the lender completely. Its child
 may have a read-only result because the *source* borrow and output permission
-are independent. The mode label distinguishes ordinary end, callback end and join. -/
+are independent. The scope distinguishes ordinary end, callback end and join. -/
 inductive Tree where
   | idle
   | reading (place : Place) (scope : Scope) (child older : Tree)
@@ -152,30 +152,31 @@ inductive Event where
 /-- Local borrow transitions. A new loan checks the lender's availability, its
 projection, and any worker evidence. The matching finish event requires all
 descendants to have ended. Congruence records nested events without unlocking
-the enclosing lender or changing sibling regions. -/
-inductive Step (threading : Place → Threading) : Access → Place → Tree → Event → Tree → Prop where
-  | readIdle : Within place target → permits (threading target) .shared scope →
-      Step threading access place .idle (.issue scope) (.reading target scope .idle .idle)
-  | readMore : Within place target → permits (threading target) .shared scope →
-      Step threading access place (.reading old scopeOld child older) (.issue scope)
+the enclosing lender or changing sibling regions. Rust supplies the static mode
+of each worker loan after any weakening. -/
+inductive Step : Access → Place → Tree → Event → Tree → Prop where
+  | readIdle : Within place target → permits .shared scope →
+      Step access place .idle (.issue scope) (.reading target scope .idle .idle)
+  | readMore : Within place target → permits .shared scope →
+      Step access place (.reading old scopeOld child older) (.issue scope)
         (.reading target scope .idle (.reading old scopeOld child older))
-  | writeIdle : Within place target → permits (threading target) returned scope →
-      Step threading .exclusive place .idle (.issue scope) (.writing target returned scope .idle)
-  | endRead : Step threading access place (.reading target scope .idle older) (.finish scope) older
-  | endWrite : Step threading .exclusive place (.writing target returned scope .idle)
+  | writeIdle : Within place target → permits returned scope →
+      Step .exclusive place .idle (.issue scope) (.writing target returned scope .idle)
+  | endRead : Step access place (.reading target scope .idle older) (.finish scope) older
+  | endWrite : Step .exclusive place (.writing target returned scope .idle)
       (.finish scope) .idle
-  | returnRead : Step threading access place (.reading target .ordinary .idle older)
+  | returnRead : Step access place (.reading target .ordinary .idle older)
       .nativeReturn (.reading target .ordinary .idle older)
-  | returnWrite : Step threading .exclusive place (.writing target returned .ordinary .idle)
+  | returnWrite : Step .exclusive place (.writing target returned .ordinary .idle)
       .nativeReturn (.writing target returned .ordinary .idle)
-  | inReader : Step threading .shared target before event after →
-      Step threading access place (.reading target scope before older) event
+  | inReader : Step .shared target before event after →
+      Step access place (.reading target scope before older) event
         (.reading target scope after older)
-  | inOlder : Step threading .shared place before event after →
-      Step threading access place (.reading target scope child before) event
+  | inOlder : Step .shared place before event after →
+      Step access place (.reading target scope child before) event
         (.reading target scope child after)
-  | inWriter : Step threading returned target before event after →
-      Step threading .exclusive place (.writing target returned scope before) event
+  | inWriter : Step returned target before event after →
+      Step .exclusive place (.writing target returned scope before) event
         (.writing target returned scope after)
 
 /-- Using a tree with shared authority cannot yield a whole-value exclusive claim. -/
@@ -236,7 +237,7 @@ theorem claim_within (valid : Valid access place tree)
 
 /-- Each local rule preserves the structural invariant. Starting/ending shared
 siblings changes the residual authority only when a child is actually removed. -/
-theorem Step.preserves (step : Step threading access place before event after)
+theorem Step.preserves (step : Step access place before event after)
     (valid : Valid access place before) : Valid access place after := by
   induction step with
   | readIdle nested _ => exact .reading nested .idle .idle
@@ -261,15 +262,15 @@ theorem Step.preserves (step : Step threading access place before event after)
       | writing nested child => exact .writing nested (ih child)
 
 /-- Finite traces retain the order of loan issuance, nested activity and release. -/
-inductive Trace (threading : Place → Threading) (access : Access) (place : Place) :
+inductive Trace (access : Access) (place : Place) :
     Tree → List Event → Tree → Prop where
-  | refl : Trace threading access place tree [] tree
-  | next : Trace threading access place first events before →
-      Step threading access place before event after →
-      Trace threading access place first (events ++ [event]) after
+  | refl : Trace access place tree [] tree
+  | next : Trace access place first events before →
+      Step access place before event after →
+      Trace access place first (events ++ [event]) after
 
 /-- A tree reached from a valid starting configuration retains valid authority. -/
-theorem Trace.preserves (trace : Trace threading access place first events last)
+theorem Trace.preserves (trace : Trace access place first events last)
     (valid : Valid access place first) : Valid access place last := by
   induction trace with
   | refl => exact valid
@@ -279,7 +280,7 @@ theorem Trace.preserves (trace : Trace threading access place first events last)
 writer. `ComPtr::as_com_ref` uses this shared path. A shared method can still
 mutate synchronized fields or use interior mutability under its own rules. -/
 theorem Trace.shared_never_writes
-    (trace : Trace threading .shared place .idle events last) (target : Place) :
+    (trace : Trace .shared place .idle events last) (target : Place) :
     (.exclusive, target) ∉ claims .shared place last :=
   shared_no_writer (trace.preserves .idle) target
 
@@ -287,7 +288,7 @@ theorem Trace.shared_never_writes
 return occurs at the root or inside an enclosing borrower. The ordinary loan
 branch of `safe_wrapper_method_body` in `crates/idl/src/codegen/interface.rs`
 decodes a pair into a handle with the receiver's lifetime. -/
-theorem Step.native_return_preserves (step : Step threading access place before event after)
+theorem Step.native_return_preserves (step : Step access place before event after)
     (returned : event = .nativeReturn) : after = before := by
   induction step with
   | returnRead | returnWrite => rfl
@@ -300,17 +301,17 @@ The `scoped_mutable_result_holds_field_guard_through_joined_worker` Rust test
 shows the `RefCell` guard, synchronous callback, and `std::thread::scope` that
 provide those boundaries in one COM provider. Worker completion is a premise. -/
 theorem ending_exclusive
-    (step : Step threading .exclusive place (.writing target returned scope child) event .idle) :
+    (step : Step .exclusive place (.writing target returned scope child) event .idle) :
     child = .idle ∧ event = .finish scope := by
   cases step
   exact ⟨rfl, rfl⟩
 
 /-- Starting a read worker at an idle lender requires Sync evidence for the
-target. The root owner may have different thread permissions. See the `Send`
+loan that enters the worker. The root owner may have different thread permissions. See the `Send`
 implementations of `ComRef` in `crates/core/src/ptr.rs`. -/
 theorem read_worker_requires_sync
-    (step : Step threading access place .idle (.issue .worker)
-      (.reading target .worker .idle .idle)) : (threading target).sync = true := by
+    (step : Step access place .idle (.issue (.worker mode))
+      (.reading target (.worker mode) .idle .idle)) : mode.sync = true := by
   cases step with
   | readIdle _ allowed => exact allowed
 
@@ -319,9 +320,9 @@ permission. An exclusive source returning a shared loan still needs Sync.
 `ComMut` can move with `ThreadSend` or `ThreadSafe`, and a `ComRef` derived
 from it needs `ThreadSync` or `ThreadSafe` to move. -/
 theorem writing_worker_checks_returned_permission
-    (step : Step threading .exclusive place .idle (.issue .worker)
-      (.writing target returned .worker .idle)) :
-    canSend (threading target) returned = true := by
+    (step : Step .exclusive place .idle (.issue (.worker mode))
+      (.writing target returned (.worker mode) .idle)) :
+    canSend mode returned = true := by
   cases step with
   | writeIdle _ allowed => exact allowed
 
@@ -330,15 +331,15 @@ loan would require Sync. An exclusive borrower on the worker can still make a
 local shared reborrow, as with Rust `Cell`. See `transfer_requires_send` in
 `proof/tests/pass.rs` and `proof/tests/fail/send_shared_cell.rs`. -/
 theorem send_only_worker :
-    permits ⟨true, false⟩ .exclusive .worker ∧
-      ¬ permits ⟨true, false⟩ .shared .worker := by simp [permits, canSend]
+    permits .exclusive (.worker ⟨true, false⟩) ∧
+      ¬ permits .shared (.worker ⟨true, false⟩) := by simp [permits, canSend]
 
 /-- A sync-only target can lend shared access while its owner remains on its
 thread. See the `MutexGuard` in `sharing_requires_sync` in `proof/tests/pass.rs`
 and the rejected owner transfer in `proof/tests/fail/send_sync_only_owner.rs`. -/
 theorem sync_only_worker :
-    permits ⟨false, true⟩ .shared .worker ∧
-      ¬ permits ⟨false, true⟩ .exclusive .worker := by simp [permits, canSend]
+    permits .shared (.worker ⟨false, true⟩) ∧
+      ¬ permits .exclusive (.worker ⟨false, true⟩) := by simp [permits, canSend]
 
 /-!
 ## Reading through a writer before reborrowing mutably
@@ -432,7 +433,6 @@ After step 4 only the inner writer has usable authority. The Rust handle
 constructors supply the provenance assumed by the modeled root.
 -/
 
-private def localThread (_ : Place) : Threading := ⟨false, false⟩
 private def outerWriter : Tree := .writing [] .exclusive .ordinary .idle
 private def writerWithReader : Tree :=
   .writing [] .exclusive .ordinary (.reading [] .ordinary .idle .idle)
@@ -440,16 +440,16 @@ private def writerWithWriter : Tree := .writing [] .exclusive .ordinary outerWri
 
 example : claims .exclusive [] writerWithReader = [(.shared, []), (.shared, [])] := rfl
 
-example : Trace localThread .exclusive [] .idle
+example : Trace .exclusive [] .idle
     [.issue .ordinary, .issue .ordinary, .finish .ordinary, .issue .ordinary]
     writerWithWriter := by
-  have issueWriter : Step localThread .exclusive [] .idle (.issue .ordinary) outerWriter :=
+  have issueWriter : Step .exclusive [] .idle (.issue .ordinary) outerWriter :=
     .writeIdle (within_self []) trivial
-  have issueReader : Step localThread .exclusive [] outerWriter (.issue .ordinary) writerWithReader :=
+  have issueReader : Step .exclusive [] outerWriter (.issue .ordinary) writerWithReader :=
     .inWriter (.readIdle (within_self []) trivial)
-  have endReader : Step localThread .exclusive [] writerWithReader (.finish .ordinary) outerWriter :=
+  have endReader : Step .exclusive [] writerWithReader (.finish .ordinary) outerWriter :=
     .inWriter .endRead
-  have issueAgain : Step localThread .exclusive [] outerWriter (.issue .ordinary) writerWithWriter :=
+  have issueAgain : Step .exclusive [] outerWriter (.issue .ordinary) writerWithWriter :=
     .inWriter (.writeIdle (within_self []) trivial)
   exact .next (.next (.next (.next .refl issueWriter) issueReader) endReader) issueAgain
 

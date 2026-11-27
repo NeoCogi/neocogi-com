@@ -54,20 +54,21 @@ def Action.changesOwner : Action → Bool
   | .transfer _ | .destroy => true
 
 /-- Ownership cannot be transferred or consumed while a loan is outstanding.
-A move across threads requires the same evidence as moving a Rust box. -/
-inductive Step (threading : Place → Threading) (root : Place) :
+A move across threads requires Send evidence from this Rust owning handle.
+A same-thread move needs only an idle tree. -/
+inductive Step (ownerMode : Threading) (root : Place) :
     State → Action → State → Prop where
-  | borrow : Borrow.Step threading .exclusive root before event after →
-      Step threading root (.owned holder before) (.borrow event) (.owned holder after)
-  | transfer : (holder = destination ∨ (threading root).send = true) →
-      Step threading root (.owned holder .idle) (.transfer destination) (.owned destination .idle)
-  | destroy : Step threading root (.owned holder .idle) .destroy .destroyed
+  | borrow : Borrow.Step .exclusive root before event after →
+      Step ownerMode root (.owned holder before) (.borrow event) (.owned holder after)
+  | transfer : (holder = destination ∨ ownerMode.send = true) →
+      Step ownerMode root (.owned holder .idle) (.transfer destination) (.owned destination .idle)
+  | destroy : Step ownerMode root (.owned holder .idle) .destroy .destroyed
 
 /-- Moves and drops require that all owner-dependent loans end, including
 read-only loans of separately allocated child fields. The `.idle` check is a
 premise of the model's move and destroy rules. The Rust implementation uses
 consuming ownership and borrowed types, with no per-owner borrow counter. -/
-theorem owner_action_requires_idle (step : Step threading root (.owned holder loans) action next)
+theorem owner_action_requires_idle (step : Step ownerMode root (.owned holder loans) action next)
     (ownerAction : action.changesOwner = true) : loans = .idle := by
   cases step with
   | borrow => cases ownerAction
@@ -79,22 +80,23 @@ that happens to occupy the same address needs a separate identity. In Rust,
 `ComBox::drop` delegates to `NcBoxedLifetimeState::release` in
 `crates/core/src/lifetime.rs`. The model assumes that the real provider runs
 the destructor and deallocates exactly once for the transferred token. -/
-theorem destroyed_is_terminal : ¬ Step threading root .destroyed action next := by
+theorem destroyed_is_terminal : ¬ Step ownerMode root .destroyed action next := by
   intro step
   cases step
 
-/-- Execution starts from a freshly initialized, uniquely owned value. -/
-inductive Reachable (threading : Place → Threading) (root : Place) (creator : Nat) :
+/-- Execution starts from a freshly initialized, uniquely owned value. The
+trace observes one static mode of its owning handle. Rust supplies the mode. -/
+inductive Reachable (ownerMode : Threading) (root : Place) (creator : Nat) :
     State → Prop where
-  | publish : Reachable threading root creator (.owned creator .idle)
-  | next : Reachable threading root creator before → Step threading root before action after →
-      Reachable threading root creator after
+  | publish : Reachable ownerMode root creator (.owned creator .idle)
+  | next : Reachable ownerMode root creator before → Step ownerMode root before action after →
+      Reachable ownerMode root creator after
 
 /-- Every reachable live allocation retains a well-formed borrow tree. This
 composes the ordinary loan rules with transfers and drops. Raw callers must
 establish the same provenance and active-loan assumptions as safe callers. -/
 theorem reachable_loans_valid
-    (reach : Reachable threading root creator state) :
+    (reach : Reachable ownerMode root creator state) :
     match state with
     | .destroyed => True
     | .owned _ loans => Valid .exclusive root loans := by
@@ -108,7 +110,7 @@ theorem reachable_loans_valid
 
 /-- Every reachable whole-value writer excludes all other usable claims. -/
 theorem reachable_writer_is_alone
-    (reach : Reachable threading root creator (.owned holder loans))
+    (reach : Reachable ownerMode root creator (.owned holder loans))
     (writer : (.exclusive, target) ∈ claims .exclusive root loans) :
     claims .exclusive root loans = [(.exclusive, target)] :=
   writer_is_only_claim (reachable_loans_valid reach) writer
@@ -203,7 +205,7 @@ publication and follows the three labeled events. The destroy transition
 represents the provider's destructor and deallocation as one logical event.
 -/
 
-private def localThread (_ : Place) : Threading := ⟨false, false⟩
+private def localThread : Threading := ⟨false, false⟩
 private def liveReader : Tree := .reading [] .ordinary .idle .idle
 
 example : ¬ Step localThread [] (.owned 0 liveReader) .destroy .destroyed := by

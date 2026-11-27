@@ -13,8 +13,14 @@ namespace ComProof.BorrowExamples
 
 open Borrow
 
-/-- This owner can be transferred, but its shared references stay on-thread. -/
-private def mode (_ : Place) : Threading := ⟨true, false⟩
+/-- The local parent remains on its creating thread. -/
+private def localMode : Threading := ⟨false, false⟩
+
+/-- The thread-safe ordinary child can issue a shared worker loan. -/
+private def safeMode : Threading := ⟨true, true⟩
+
+/-- The guarded child can send its exclusive loan to a worker. -/
+private def sendMode : Threading := ⟨true, false⟩
 
 /-- Root place for the boxed parent. -/
 private def root : Place := []
@@ -130,32 +136,33 @@ dependent child loan to end.
 The parent can resume only once the new borrower releases the result. -/
 private def readResult : Tree := .writing field .shared .ordinary .idle
 
-example : Boxed.Reachable mode root 0 (.owned 0 readResult) :=
+example : Boxed.Reachable localMode root 0 (.owned 0 readResult) :=
   .next .publish (.borrow (.writeIdle field_within trivial))
 
-example : Borrow.Step mode .exclusive root readResult .nativeReturn readResult := .returnWrite
+example : Borrow.Step .exclusive root readResult .nativeReturn readResult := .returnWrite
 
 example : lenderAccess .exclusive readResult = none ∧
     claims .exclusive root readResult = [(.shared, field)] := ⟨rfl, rfl⟩
 
-example : ¬ Boxed.Step mode root (.owned 0 readResult) .destroy .destroyed := by
+example : ¬ Boxed.Step localMode root (.owned 0 readResult) .destroy .destroyed := by
   intro destroy
   have idle := Boxed.owner_action_requires_idle destroy (by decide)
   contradiction
 
-example : ¬ Boxed.Step mode root (.owned 0 readResult) (.transfer 1) (.owned 1 .idle) := by
+example : ¬ Boxed.Step localMode root (.owned 0 readResult) (.transfer 0) (.owned 0 .idle) := by
   intro transfer
   have idle := Boxed.owner_action_requires_idle transfer (by decide)
   contradiction
 
-example : Boxed.Reachable mode root 0 .destroyed := by
-  have issued : Boxed.Reachable mode root 0 (.owned 0 readResult) :=
+example : Boxed.Reachable localMode root 0 .destroyed := by
+  have issued : Boxed.Reachable localMode root 0 (.owned 0 readResult) :=
     .next .publish (.borrow (.writeIdle field_within trivial))
-  have returned : Boxed.Reachable mode root 0 (.owned 0 readResult) :=
+  have returned : Boxed.Reachable localMode root 0 (.owned 0 readResult) :=
     .next issued (.borrow .returnWrite)
-  have ended : Boxed.Reachable mode root 0 (.owned 0 .idle) :=
+  have ended : Boxed.Reachable localMode root 0 (.owned 0 .idle) :=
     .next returned (.borrow .endWrite)
-  exact .next ended .destroy
+  have moved := Boxed.Reachable.next ended (.transfer (Or.inl rfl))
+  exact .next moved .destroy
 
 /-!
 ## A visitor with a joined worker
@@ -220,45 +227,68 @@ transfer an exclusive reborrow to a worker, even with Send-only evidence. -/
 private def visitor : Tree := .writing field .exclusive .visitor .idle
 
 /-- The worker's edge remains installed until its scope is joined. -/
-private def worker : Tree := .writing field .exclusive .worker .idle
+private def worker : Tree := .writing field .exclusive (.worker sendMode) .idle
 
 /-- The enclosing visitor cannot be released while its worker is live. -/
 private def running : Tree := .writing field .exclusive .visitor worker
 
-private theorem issueVisitor : Borrow.Step mode .exclusive root .idle (.issue .visitor) visitor :=
+private theorem issueVisitor : Borrow.Step .exclusive root .idle (.issue .visitor) visitor :=
   .writeIdle field_within trivial
 
-private theorem issueWorker : Borrow.Step mode .exclusive root visitor (.issue .worker) running :=
+private theorem issueWorker : Borrow.Step .exclusive root visitor (.issue (.worker sendMode)) running :=
   .inWriter (.writeIdle (within_self field) rfl)
 
-example : ¬ Borrow.Step mode .exclusive root running (.finish .visitor) .idle := by
+example : ¬ Borrow.Step .exclusive root running (.finish .visitor) .idle := by
   intro endVisit
   have idle := (ending_exclusive endVisit).1
   contradiction
 
 -- An ordinary borrow-end event cannot stand in for completion of the visitor.
-example : ¬ Borrow.Step mode .exclusive root visitor (.finish .ordinary) .idle := by
+example : ¬ Borrow.Step .exclusive root visitor (.finish .ordinary) .idle := by
   intro releaseLoan
   have wrongScope := (ending_exclusive releaseLoan).2
   contradiction
 
-example : Trace mode .exclusive root .idle
-    [.issue .visitor, .issue .worker, .finish .worker, .finish .visitor] .idle :=
+example : Trace .exclusive root .idle
+    [.issue .visitor, .issue (.worker sendMode), .finish (.worker sendMode), .finish .visitor] .idle :=
   .next (.next (.next (.next .refl issueVisitor) issueWorker) (.inWriter .endWrite)) .endWrite
 
 /-!
 ## Two readers of one child
 
-`abi_container_transfer_and_removal_preserve_exclusive_ownership` checks
-both loans before requesting a writer.
+The local container lends the same thread-safe child twice. Weakening a
+copy of a shared loan to `ThreadLocal` preserves its object and table words.
+The original can still enter a joined worker. The generated type-check suite
+rejects sending the weakened copy, using the same interface and receiver.
 
 ```rust
-let first = container.child().unwrap();
-let second = container.child().unwrap();
-assert!(first.same_object(second));
-let mut writer = container.child_mut().unwrap();
-assert_eq!(writer.set(57), Ok(()));
+fn copied_child_loan_can_weaken_without_changing_identity() {
+    let child = Value::into_box(value()).query::<IValueAbi>().unwrap();
+    let mut owner = Container::into_box(Container { child: Some(child) }).query::<IContainerAbi>().unwrap();
+    let first = owner.child().unwrap();
+    let second = owner.child().unwrap();
+    let local = first.into_thread_local();
+    assert!(first.same_object(local));
+    assert_eq!(first.as_raw(), local.as_raw());
+
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(move || first.value());
+        assert_eq!(local.value(), Ok(42));
+        assert_eq!(worker.join().unwrap(), Ok(42));
+        assert_eq!(second.value(), Ok(42));
+    });
+    let mut writer = owner.child_mut().unwrap();
+    assert_eq!(writer.set(57), Ok(()));
+    let read = owner.child_read().unwrap();
+    assert_eq!(read.value(), Ok(57));
+    let mut moved = owner;
+    assert_eq!(moved.remove(), Ok(()));
+}
 ```
+
+The worker trace tracks the reborrow sent to the worker while the second
+loan stays live. The ordinary read result from the mutable receiver also
+ends before the same-thread owner move in the Rust fixture.
 
 The shared claims coexist. `child_mut()` uses `&mut self` and can only follow
 the readers' last use. The trace explicitly finishes both shared edges. Rustc
@@ -270,18 +300,37 @@ the parent until the last reader releases its loan. -/
 private def reader : Tree := .reading field .ordinary .idle .idle
 private def readers : Tree := .reading field .ordinary .idle reader
 
-example : Trace mode .exclusive root .idle [.issue .ordinary, .issue .ordinary] readers :=
+example : Trace .exclusive root .idle [.issue .ordinary, .issue .ordinary] readers :=
   .next (.next .refl (.readIdle (scope := .ordinary) field_within trivial))
     (.readMore (scope := .ordinary) field_within trivial)
 
 example : claims .exclusive root readers =
     [(.shared, field), (.shared, field), (.shared, root)] := rfl
 
-example : ¬ Borrow.Step mode .exclusive root readers (.issue .ordinary) (.writing root .exclusive .ordinary .idle) := by
+example : ¬ Borrow.Step .exclusive root readers (.issue .ordinary) (.writing field .exclusive .ordinary .idle) := by
   intro conflict
   cases conflict
 
-example : Trace mode .exclusive root readers [.finish .ordinary, .finish .ordinary] .idle :=
-  .next (.next .refl .endRead) .endRead
+example : ¬ Borrow.Step .exclusive root reader (.issue .ordinary) (.writing field .exclusive .ordinary .idle) := by
+  intro conflict
+  cases conflict
+
+example : Trace .exclusive root readers [.finish .ordinary, .finish .ordinary, .issue .ordinary]
+    (.writing field .exclusive .ordinary .idle) :=
+  .next (.next (.next .refl .endRead) .endRead) (.writeIdle field_within trivial)
+
+/-- Start a scoped worker from the first child loan while the sibling stays live. -/
+private def workerRead (mode : Threading) : Tree :=
+  .reading field .ordinary (.reading field (.worker mode) .idle .idle) reader
+
+example : Trace .exclusive root readers [.issue (.worker safeMode), .finish (.worker safeMode)] readers :=
+  .next (.next .refl (.inReader (.readIdle (scope := .worker safeMode) (within_self field) rfl))) (.inReader .endRead)
+
+example : ¬ Borrow.Step .exclusive root readers (.issue (.worker localMode)) (workerRead localMode) := by
+  intro issueWorker
+  cases issueWorker with
+  | inReader issue =>
+      have sync := read_worker_requires_sync issue
+      cases sync
 
 end ComProof.BorrowExamples

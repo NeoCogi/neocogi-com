@@ -144,8 +144,18 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         ),
         (
             "returned child outlives source move",
-            "fn take(owner: super::ComBox<super::boxed::IContainerAbi>) { let child = owner.child().unwrap(); drop(owner); let _=child.value(); }",
+            "fn take(mut owner: super::ComBox<super::boxed::IContainerAbi>) { let child = owner.child_read().unwrap(); drop(owner); let _=child.value(); }",
             "E0505",
+        ),
+        (
+            "remaining shared child prevents a writer",
+            "fn write(owner: &mut super::ComBox<super::boxed::IContainerAbi>) { let child = owner.child().unwrap(); let _ = owner.child_mut(); let _ = child.value(); }",
+            "E0502",
+        ),
+        (
+            "a weakened child cannot enter a joined worker",
+            "fn transfer(owner: &super::ComBox<super::boxed::IContainerAbi>) { let local = owner.child().unwrap().into_thread_local(); std::thread::scope(|scope| { scope.spawn(move || local.value()); }); }",
+            "E0277",
         ),
         (
             "mutable returned child freezes source",
