@@ -116,6 +116,74 @@ theorem reachable_writer_is_alone
 /-!
 ## Dropping a box after its loan ends
 
+The Rust owner, allocation prefix, and destructor are below. `raw` is
+the owner’s selected object and table pair. `type_info` belongs to the
+allocation prefix and contains the provider's destruction and free
+callbacks. `ComBox::drop` consumes the token by calling the release
+function. This is the implementation in `crates/core/src/boxed.rs`
+and `crates/core/src/lifetime.rs`.
+
+```rust
+#[repr(transparent)]
+pub struct ComBox<T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
+    raw: NonNullComRaw<T>,
+    mode: PhantomData<M>,
+}
+
+#[repr(C)]
+pub struct NcObjectTypeInfo {
+    pub destroy_value: unsafe extern "C" fn(*mut c_void),
+    pub deallocate: unsafe extern "C" fn(*mut c_void),
+    pub interfaces: *const *const IUnknownVTable,
+    pub interface_count: usize,
+}
+
+#[repr(C)]
+pub struct NcBoxedLifetimeState {
+    type_info: *const NcObjectTypeInfo,
+}
+
+impl<T: ComInterface + ?Sized, M: ThreadingModel> ComBox<T, M> {
+    pub fn as_com_ref(&self) -> ComRef<'_, T, M> {
+        // SAFETY: this owner keeps the initialized value alive throughout the borrow.
+        unsafe { ComRef::from_raw_borrowed(self.as_raw()) }.expect("present exclusive owner")
+    }
+
+    pub fn into_raw(self) -> ComRaw<T> {
+        core::mem::ManuallyDrop::new(self).raw.as_raw()
+    }
+}
+
+impl<T: ComInterface + ?Sized, M: ThreadingModel> Drop for ComBox<T, M> {
+    fn drop(&mut self) {
+        // SAFETY: Drop consumes the sole owner after its loans have ended.
+        unsafe { NcBoxedLifetimeState::release(self.raw.as_raw().object.cast()) };
+    }
+}
+
+impl NcBoxedLifetimeState {
+    pub(crate) unsafe fn release(control: *mut Self) {
+        if control.is_null() {
+            return;
+        }
+        // SAFETY: ownership proves initialized storage and matching static metadata.
+        // Copy both callbacks before destruction and deallocation touch the allocation.
+        let type_info = unsafe { &*(*control).type_info };
+        let destroy = type_info.destroy_value;
+        let deallocate = type_info.deallocate;
+        unsafe {
+            destroy(control.cast());
+            deallocate(control.cast());
+        }
+    }
+}
+```
+
+`as_com_ref` takes `&self`, while `into_raw` and `drop(owner)` consume the
+owner. Rust rejects a consume that would invalidate a live loan. The Lean
+tree represents those loans, and its terminal state represents both
+provider callbacks completing.
+
 ```rust
 use neocogi_com::{ComBox, IUnknown};
 

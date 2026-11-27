@@ -28,6 +28,65 @@ private theorem field_within : Within root field := ⟨[0], rfl⟩
 /-!
 ## A shared result from a mutable receiver
 
+The provider in `tests/com/integration-tests/exclusive_com.rs` owns the child
+through this field. The same `child`, `child_mut`, and `child_read` methods
+are used in the two-reader example below. The excerpt includes the actual
+borrow and removal methods from its implementation.
+
+```rust
+#[com_object(interfaces(IValue, ITransferCell), thread_safe, ownership = exclusive)]
+struct Value {
+    value: u32,
+    drops: Arc<AtomicUsize>,
+}
+impl IValue for Value {
+    fn value(&self) -> Result<u32, NcStatus> {
+        Ok(self.value)
+    }
+    fn set(&mut self, value: u32) -> Result<(), NcStatus> {
+        self.value = value;
+        Ok(())
+    }
+}
+impl ITransferCell for Value {
+    fn value(&self) -> Result<u32, NcStatus> {
+        IValue::value(self)
+    }
+    fn set(&mut self, value: u32) -> Result<(), NcStatus> {
+        IValue::set(self, value)
+    }
+}
+impl Drop for Value {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+#[com_object(IContainer, ownership = exclusive)]
+struct Container {
+    child: Option<ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>>,
+}
+
+impl IContainer for Container {
+    fn child(&self) -> Option<ComRef<'_, IValueAbi, ThreadSafe>> {
+        self.child.as_ref().map(ComBox::as_com_ref)
+    }
+
+    fn child_mut(&mut self) -> Option<ComMut<'_, IValueAbi, ThreadSafe>> {
+        self.child.as_mut().map(ComBox::as_com_mut)
+    }
+
+    fn child_read(&mut self) -> Option<ComRef<'_, IValueAbi, ThreadSafe>> {
+        self.child.as_ref().map(ComBox::as_com_ref)
+    }
+
+    fn remove(&mut self) -> Result<(), NcStatus> {
+        self.child = None;
+        Ok(())
+    }
+}
+```
+
 The COM fixture `Container::child_read` in
 `tests/com/integration-tests/exclusive_com.rs` has a `&mut self` receiver and
 returns `Option<ComRef<'_, IValueAbi, ThreadSafe>>`. The Rust probe
@@ -100,6 +159,38 @@ example : Boxed.Reachable mode root 0 .destroyed := by
 
 /-!
 ## A visitor with a joined worker
+
+Here is the actual provider from `tests/com/integration-tests/exclusive_com.rs`.
+The signature of `child_mut` binds the callback to a fresh loan lifetime.
+The `RefCell` field supplies the exclusive target borrow while the receiver
+itself remains shared. The `replace` method shows what happens if another
+call tries to replace the child while that guard is held.
+
+```rust
+#[com_object(IGuardedCell)]
+struct GuardedCell {
+    child: RefCell<Option<ComBox<ITransferCellAbi, ThreadSend>>>,
+}
+
+impl IGuardedCell for GuardedCell {
+    fn replace(&self, child: ComBox<ITransferCellAbi, ThreadSend>) -> Result<(), (NcStatus, ComBox<ITransferCellAbi, ThreadSend>)> {
+        let Ok(mut field) = self.child.try_borrow_mut() else {
+            return Err((NC_E_BUSY, child));
+        };
+        let old = field.replace(child);
+        drop(field);
+        drop(old);
+        Ok(())
+    }
+
+    fn child_mut<R>(&self, lend: impl for<'loan> FnOnce(Result<Option<ComMut<'loan, ITransferCellAbi, ThreadSend>>, NcStatus>) -> R) -> R {
+        match self.child.try_borrow_mut() {
+            Ok(mut field) => lend(Ok(field.as_mut().map(ComBox::as_com_mut))),
+            Err(_) => lend(Err(NC_E_BUSY)),
+        }
+    }
+}
+```
 
 This excerpt uses the generated helper and send-only child from
 `scoped_mutable_result_holds_field_guard_through_joined_worker` in

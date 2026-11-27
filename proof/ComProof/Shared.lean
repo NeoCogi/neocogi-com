@@ -9,23 +9,6 @@ ordinary owners may release while the lookup is pending. The caller's borrowed
 weak token stays live through that operation. The model tracks aggregate counts
 under lawful handle use. Atomic ordering, pointer validity, and execution of
 provider code are outside this model.
-
-## Rust correspondence
-
-The counters in `NcSharedLifetimeState` in `crates/core/src/lifetime.rs`
-correspond to `State.strong` and `State.weak`. One counter value covers both
-published strong handles and strong owners acquired during promotion. The split
-into `owners` and `pending` is proof bookkeeping. `ComPtr::downgrade` in
-`crates/core/src/ptr.rs` requests an explicit weak token. `WeakComPtr::upgrade`
-in `crates/core/src/weak.rs` borrows the token, calls the shared runtime and
-wraps any acquired owner without retaining it again.
-
-`NcSharedLifetimeState::upgrade` is the runtime entry to follow. Its successful
-compare-exchange represents `acquireForUpgrade`. Returning a pair represents
-`lookupSucceeded`. Releasing the acquired count after a rejected `try_cast`
-represents `lookupFailed`. The test `failed_promotion_rollback_destroys_the_final_owner`
-in `crates/core/src/lifetime/tests.rs` exercises a schedule where rollback is the
-last strong release. The trace near the end of this file follows that schedule.
 -/
 
 namespace ComProof.Shared
@@ -37,6 +20,55 @@ inductive Phase where
   | destroying
   | destroyed
   deriving DecidableEq, Repr
+
+/-!
+## Rust allocation header and Lean state
+
+This is the actual C-layout header in `crates/core/src/lifetime.rs`.
+The first field points to the provider's callbacks and interface catalog.
+The next two fields are the counters stored in the allocation.
+
+```rust
+#[repr(C)]
+pub struct NcObjectTypeInfo {
+    pub destroy_value: unsafe extern "C" fn(*mut c_void),
+    pub deallocate: unsafe extern "C" fn(*mut c_void),
+    pub interfaces: *const *const IUnknownVTable,
+    pub interface_count: usize,
+}
+
+#[repr(C)]
+pub struct NcSharedLifetimeState {
+    type_info: *const NcObjectTypeInfo,
+    strong_count: AtomicUsize,
+    weak_count: AtomicUsize,
+}
+
+impl NcSharedLifetimeState {
+    pub const fn new(type_info: &'static NcObjectTypeInfo) -> Self {
+        Self {
+            type_info,
+            strong_count: AtomicUsize::new(1),
+            weak_count: AtomicUsize::new(1),
+        }
+    }
+}
+```
+
+The Lean `State` immediately below separates the contents of each counter
+into its sources.
+
+| Runtime field | Lean expression | What the count includes |
+| --- | --- | --- |
+| `strong_count` | `owners + pending` | Published `ComPtr` owners and acquired owners still being looked up. |
+| `weak_count` | `weakOwners + implicitWeak` | Explicit tokens plus the storage reference kept through destruction. |
+| `type_info` | Provider premise | The live callbacks and interface tables for this allocation. |
+
+The Rust header stores each count as one integer. The Lean model records
+`phase` separately to track destructor entry and return. At construction
+there is one published strong owner and one implicit weak, so the two
+atomics start at `1` and `1` while Lean starts at `⟨1, 0, 0, .live⟩`.
+-/
 
 /-- `owners` counts published strong owners and `pending` counts strong owners
 already acquired by weak promotions that have yet to negotiate an interface.
@@ -83,6 +115,14 @@ def closeIfLast (s : State) : State :=
   split <;> simp_all <;> omega
 
 end State
+
+/-! One published owner, one acquired promotion, and one explicit weak token
+give a header with strong count 2 and weak count 2. When lookup publishes the
+promotion, the first two Lean fields change and the header counts stay equal. -/
+example :
+    (State.strong ⟨1, 1, 1, .live⟩, State.weak ⟨1, 1, 1, .live⟩) = (2, 2) ∧
+    (State.strong ⟨2, 0, 1, .live⟩, State.weak ⟨2, 0, 1, .live⟩) = (2, 2) :=
+  ⟨rfl, rfl⟩
 
 /-- The externally relevant events and the promotion and destructor boundaries. -/
 inductive Action where
@@ -356,6 +396,228 @@ theorem reclaimed_has_no_successful_step {limit : Nat} {s t : State} {action : A
 /-!
 ## Observing expiration after promotion
 
+`ComPtr` holds a non-null object/table pair. `WeakComPtr` holds a pointer to
+the allocation header. The Rust definitions below show the representations
+and the calls that create a weak owner, acquire a strong owner, and publish
+it as a `ComPtr`. They come from `crates/core/src/ptr.rs`,
+`crates/core/src/weak.rs`, and `crates/core/src/lifetime.rs`.
+
+```rust
+pub struct ComPtr<T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
+    raw: NonNullComRaw<T>,
+    _interface: PhantomData<T>,
+    _mode: PhantomData<M>,
+}
+
+#[repr(transparent)]
+pub struct WeakComPtr<T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
+    control: NonNull<NcSharedLifetimeState>,
+    marker: PhantomData<(*const T, M)>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct NcSharedWeakRaw {
+    pub control: *mut NcSharedLifetimeState,
+}
+
+impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
+    pub fn downgrade(&self) -> Result<crate::WeakComPtr<T, M>, NcStatus> {
+        // SAFETY: self retains/borrows the live source and preserves its capability.
+        let raw = unsafe { crate::weak::downgrade(self.as_raw().cast()) }?;
+        // SAFETY: successful downgrade transfers a token for this exact source.
+        unsafe { crate::WeakComPtr::from_raw_owned(raw) }.ok_or(NC_E_POINTER)
+    }
+}
+
+pub(crate) unsafe fn downgrade(source: ComRaw<IUnknown>) -> Result<NcSharedWeakRaw, NcStatus> {
+    // SAFETY: caller grants access to the current native ABI's common table prefix.
+    let operation = unsafe { (*source.vtable).downgrade }.ok_or(NC_E_NOINTERFACE)?;
+    let mut out = NcSharedWeakRaw::null();
+    // SAFETY: source remains strong-owned for this synchronous operation.
+    let status = unsafe { operation(source.object, &mut out) };
+    if status.is_err() {
+        return Err(status);
+    }
+    if !out.is_present() {
+        return Err(NC_E_POINTER);
+    }
+    Ok(out)
+}
+
+unsafe extern "C" fn nc_shared_downgrade(object: *mut c_void, out: *mut crate::NcSharedWeakRaw) -> NcStatus {
+    if out.is_null() {
+        return NC_E_POINTER;
+    }
+    unsafe { *out = crate::NcSharedWeakRaw::null() };
+    let Some(header) = (unsafe { object.cast::<NcSharedLifetimeState>().as_ref() }) else {
+        return NC_E_POINTER;
+    };
+    unsafe {
+        header.weak_retain();
+        *out = crate::NcSharedWeakRaw { control: object.cast() };
+    }
+    NC_OK
+}
+
+impl<T: ComInterface + ?Sized, M: ThreadingModel> WeakComPtr<T, M> {
+    pub fn upgrade(&self) -> Result<Option<ComPtr<T, M>>, NcStatus> {
+        // SAFETY: self retains the provider token and its original threading mode.
+        let raw = unsafe { NcSharedLifetimeState::upgrade(self.control.as_ptr(), &T::INTERFACE_ID) }?;
+        match raw {
+            Some(raw) => {
+                // SAFETY: the shared helper validated T and transfers one strong owner.
+                Ok(unsafe {
+                    ComPtr::from_raw_owned(ComRaw::<T> {
+                        object: raw.object,
+                        vtable: raw.vtable.cast(),
+                    })
+                })
+            }
+            None => Ok(None),
+        }
+    }
+}
+```
+
+The runtime implementation below handles the reference count and lookup.
+The successful compare-exchange adds one pending owner. Returning the
+pair publishes that owner. The error arm releases the acquired strong
+owner. The test-only hook is shown because it produces the rollback
+schedule in the following Lean examples.
+
+```rust
+impl NcSharedLifetimeState {
+    pub(crate) unsafe fn upgrade(control: *mut Self, requested: &NcInterfaceId) -> Result<Option<ComRaw<IUnknown>>, NcStatus> {
+        let header = unsafe { &*control };
+        let mut count = header.strong_count.load(Ordering::Relaxed);
+        loop {
+            if count == 0 {
+                return Ok(None);
+            }
+            if count >= isize::MAX as usize {
+                counter_exhausted();
+            }
+            match header
+                .strong_count
+                .compare_exchange_weak(count, count + 1, Ordering::Acquire, Ordering::Relaxed)
+            {
+                Ok(_) => break,
+                Err(observed) => count = observed,
+            }
+        }
+        // Test-only scheduling models another owner's release after the acquire
+        // and before negotiation. It adds no callback or state to production.
+        #[cfg(test)]
+        tests::RELEASE_OWNER_AFTER_PROMOTION.with(|release| {
+            if release.replace(false) {
+                unsafe { Self::release(control) };
+            }
+        });
+        match unsafe { header.try_cast(requested) } {
+            Ok(vtable) => Ok(Some(ComRaw { object: control.cast(), vtable })),
+            Err(status) => {
+                // This acquired owner may now be final. Consume a raw pointer,
+                // preserving the implicit weak through the entire destructor.
+                unsafe { Self::release(control) };
+                Err(status)
+            }
+        }
+    }
+}
+```
+
+The release path calls `destroy_value` with the implicit weak reference
+still held. Once that returns it removes that reference. The last weak
+release calls the provider's `deallocate` callback. The implementation
+also checks the bound before recording a new owner.
+
+```rust
+impl<T: ComInterface + ?Sized, M: ThreadingModel> Drop for ComPtr<T, M> {
+    fn drop(&mut self) {
+        // SAFETY: construction/clone established exactly one owned reference.
+        unsafe { raw::release(self.as_raw()) };
+    }
+}
+
+unsafe extern "C" fn nc_shared_release(object: *mut c_void) -> u32 {
+    unsafe { NcSharedLifetimeState::release(object.cast()) }
+}
+
+impl<T: ComInterface + ?Sized, M: ThreadingModel> Drop for WeakComPtr<T, M> {
+    fn drop(&mut self) {
+        // SAFETY: the owned token is consumed once and never accessed afterwards.
+        unsafe { NcSharedLifetimeState::weak_release(self.control.as_ptr()) };
+    }
+}
+
+fn retain(counter: &AtomicUsize) -> Option<usize> {
+    let mut current = counter.load(Ordering::Relaxed);
+    loop {
+        if current == 0 || current >= isize::MAX as usize {
+            return None;
+        }
+        match counter.compare_exchange_weak(current, current + 1, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return Some(current + 1),
+            Err(observed) => current = observed,
+        }
+    }
+}
+
+#[cold]
+extern "C" fn counter_exhausted() -> ! {
+    panic!("COM lifetime counter exhausted or unowned")
+}
+
+fn release_weak_count(count: &AtomicUsize) -> bool {
+    let previous = count.fetch_sub(1, Ordering::Release);
+    assert!(previous > 0, "COM weak release without an owner");
+    if previous == 1 {
+        fence(Ordering::Acquire);
+        true
+    } else {
+        false
+    }
+}
+
+impl NcSharedLifetimeState {
+    pub(crate) unsafe fn release(control: *mut Self) -> u32 {
+        let object = control.cast::<c_void>();
+        if object.is_null() {
+            return 0;
+        }
+        let header = unsafe { &*control };
+        let previous = header.strong_count.fetch_sub(1, Ordering::Release);
+        assert!(previous > 0, "COM strong release without an owner");
+        match previous {
+            1 => {
+                fence(Ordering::Acquire);
+                // The implicit weak protects storage during reentrant weak-field Drop.
+                unsafe { ((*header.type_info).destroy_value)(object) };
+                unsafe { Self::weak_release(control) };
+                0
+            }
+            _ => (previous - 1).min(u32::MAX as usize) as u32,
+        }
+    }
+
+    pub(crate) unsafe fn weak_retain(&self) {
+        retain(&self.weak_count).unwrap_or_else(|| counter_exhausted());
+    }
+
+    pub(crate) unsafe fn weak_release(control: *mut Self) {
+        if control.is_null() {
+            return;
+        }
+        // The arithmetic borrow returns before a callback can free its backing.
+        if release_weak_count(unsafe { &(*control).weak_count }) {
+            let deallocate = unsafe { (*(*control).type_info).deallocate };
+            unsafe { deallocate(control.cast()) };
+        }
+    }
+}
+```
+
 ```rust
 use neocogi_com::{ComPtr, IUnknown, NcStatus};
 
@@ -393,20 +655,103 @@ example : Trace 2 State.initial
 example {s : State} : ¬ Step 2 ⟨0, 0, 1, .destroyed⟩ .acquireForUpgrade s :=
   upgrade_expires_before_lookup (by decide)
 
-/-! In the next trace, a competing owner releases before negotiation.
-Rollback starts destruction, and the external weak owner is the final
-anchor. The Rust test `failed_promotion_rollback_destroys_the_final_owner`
-in `crates/core/src/lifetime/tests.rs` exercises this schedule. -/
 
-example : Trace 2 State.initial
-    [.retainWeak, .acquireForUpgrade, .releaseStrong, .lookupFailed, .finishDestruction, .releaseWeak]
+/-!
+## Rolling back a failed promotion
+
+The Rust fixture below uses two explicit weak owners. One belongs to the
+value itself and is dropped in the destructor. The other is retained outside
+the value so the test can inspect the header after destruction. The concrete
+allocation and test body come from `crates/core/src/lifetime/tests.rs`.
+
+```rust
+struct Observations {
+    destroyed: AtomicUsize,
+    freed: AtomicUsize,
+}
+
+struct Value<Weak> {
+    observations: Arc<Observations>,
+    self_weak: Option<Weak>,
+}
+
+#[repr(C)]
+struct Allocation<Lifetime = NcSharedLifetimeState, Weak = crate::WeakComPtr<IUnknown>> {
+    control: Lifetime,
+    value: MaybeUninit<Value<Weak>>,
+    observations: Arc<Observations>,
+}
+
+#[test]
+fn failed_promotion_rollback_destroys_the_final_owner() {
+    for requested in [
+        crate::INcBytesAbi::INTERFACE_ID,
+        NcInterfaceId::new(crate::IID_IUNKNOWN, crate::NcAbiDigest::from_static(&[0; 32])),
+    ] {
+        let (control, observed) = allocation();
+        unsafe {
+            (*control).weak_retain();
+            (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::WeakComPtr::from_raw_owned(crate::NcSharedWeakRaw { control });
+            (*control).weak_retain();
+            RELEASE_OWNER_AFTER_PROMOTION.with(|release| release.set(true));
+            let expected = if requested.iid == crate::IID_IUNKNOWN {
+                crate::NC_E_ABI_VERSION
+            } else {
+                crate::NC_E_NOINTERFACE
+            };
+            assert_eq!(NcSharedLifetimeState::upgrade(control, &requested).unwrap_err(), expected);
+            assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+            assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
+            assert_eq!((*control).strong_count.load(Ordering::Relaxed), 0);
+            assert_eq!((*control).weak_count.load(Ordering::Relaxed), 1);
+            assert_eq!(NcSharedLifetimeState::upgrade(control, &requested).unwrap(), None);
+            NcSharedLifetimeState::weak_release(control);
+        }
+        assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
+    }
+}
+```
+
+The test hook releases the published owner after acquisition and before
+lookup. A rejected lookup then consumes the pending owner and starts
+destruction. In the Lean trace the inner weak release occurs between
+`.lookupFailed` and `.finishDestruction`. The last `.releaseWeak` models
+the test dropping its external token.
+-/
+
+example : Trace 3 State.initial
+    [.retainWeak, .retainWeak, .acquireForUpgrade, .releaseStrong, .lookupFailed,
+      .releaseWeak, .finishDestruction, .releaseWeak]
     ⟨0, 0, 0, .destroyed⟩ := by
-  exact .cons (.retainWeak (by decide) (by decide))
-    (.cons (.acquireForUpgrade (by decide) (by decide) (by decide))
-      (.cons (.releaseStrong (by decide))
-        (.cons (.lookupFailed (by decide))
-          (.cons (.finishDestruction (by decide))
-            (.cons (.releaseWeak (by decide) (by decide)) (.nil _))))))
+  refine .cons (.retainWeak (by decide) (by decide)) ?_
+  refine .cons (.retainWeak (by decide) (by decide)) ?_
+  refine .cons (.acquireForUpgrade (by decide) (by decide) (by decide)) ?_
+  refine .cons (.releaseStrong (by decide)) ?_
+  refine .cons (.lookupFailed (by decide)) ?_
+  refine .cons (.releaseWeak (by decide) (by decide)) ?_
+  refine .cons (.finishDestruction (by decide)) ?_
+  exact .cons (.releaseWeak (by decide) (by decide)) (.nil _)
+
+/-!
+## Dropping the last explicit weak in the destructor
+
+The fixture's destructor drops the weak-to-self token and observes that the
+allocation is still present before the destructor returns. In the next Lean
+example the self token is the only explicit weak. The implicit weak alone
+keeps the header count at one through that release.
+
+```rust
+impl<Weak> Drop for Value<Weak> {
+    fn drop(&mut self) {
+        if let Some(control) = self.self_weak.take() {
+            drop(control);
+            assert_eq!(self.observations.freed.load(Ordering::SeqCst), 0);
+        }
+        self.observations.destroyed.fetch_add(1, Ordering::SeqCst);
+    }
+}
+```
+-/
 
 /-- Dropping the last explicit weak token during value destruction does not free
 storage before the implicit weak reference is released. -/
@@ -414,6 +759,26 @@ example : Trace 2 State.initial [.retainWeak, .releaseStrong, .releaseWeak]
     ⟨0, 0, 0, .destroying⟩ := by
   exact .cons (.retainWeak (by decide) (by decide))
     (.cons (.releaseStrong (by decide)) (.cons (.releaseWeak (by decide) (by decide)) (.nil _)))
+
+/-!
+## Rejecting an increment at the count limit
+
+The Rust test below exercises the same `retain` arithmetic used by
+`weak_retain`. Rust uses `isize::MAX`. The Lean example instantiates the bound
+at two, with one explicit weak plus the implicit weak. The failed increment
+leaves those counts unchanged. The real `weak_retain` entry treats exhaustion
+as a fatal error.
+
+```rust
+#[test]
+fn count_exhaustion_never_wraps_or_changes_the_counter() {
+    let count = AtomicUsize::new(isize::MAX as usize);
+    assert_eq!(retain(&count), None);
+    assert_eq!(retain(&AtomicUsize::new(0)), None);
+    assert_eq!(count.load(Ordering::Relaxed), isize::MAX as usize);
+}
+```
+-/
 
 example {s : State} : ¬ Step 2 ⟨1, 0, 1, .live⟩ .retainWeak s := by
   intro transition

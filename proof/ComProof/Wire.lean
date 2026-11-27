@@ -375,6 +375,153 @@ private def secondOwner : PresentPair := ⟨12, 21⟩
 /-!
 ## Checking a nullable borrowed result
 
+The raw C result contains exactly these two words. The status is a separate
+signed integer. For a full pair the interface identity contains the IID
+and ABI signature. These definitions come from `raw_handle.rs`,
+`status.rs`, and `metadata/contract.rs` under `crates/core/src`.
+
+```rust
+#[repr(C)]
+pub struct ComRaw<T: ComInterface + ?Sized> {
+    pub object: *mut c_void,
+    pub vtable: *const T::VTable,
+}
+
+impl<T: ComInterface + ?Sized> ComRaw<T> {
+    pub const fn null() -> Self {
+        Self {
+            object: core::ptr::null_mut(),
+            vtable: core::ptr::null(),
+        }
+    }
+
+    pub const fn is_null(self) -> bool {
+        self.object.is_null() && self.vtable.is_null()
+    }
+
+    pub const fn is_present(self) -> bool {
+        !self.object.is_null() && !self.vtable.is_null()
+    }
+}
+
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NcStatus(i32);
+
+impl NcStatus {
+    pub const fn is_ok(self) -> bool {
+        self.0 >= 0
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct NcInterfaceId {
+    pub iid: NcGuid,
+    pub abi_signature: NcAbiDigest,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct NcAbiDigest {
+    digest: *const [u8; Self::SHA256_LEN],
+}
+```
+
+`NcAbiDigest::SHA256_LEN` is `32`. Rust compares the bytes behind the digest
+pointer. The Lean `Identity` abstracts those bytes as a symbolic value.
+
+The generated caller allocates an out slot before invoking the native
+method. This is the `quote!` template from `safe_wrapper_method_body` in
+`crates/idl/src/codegen/interface.rs`. In the branch for an ordinary borrowed
+result, `#success` expands to the second excerpt. The error branch precedes
+`assume_init`.
+
+```rust
+let body = quote! {
+    #preparation
+    #output_storage
+    let #this_local = self.__nc_pointer.as_raw();
+    // SAFETY: this view borrows retained interface storage. Prepared input
+    // buffers, owner slots and optional output storage remain live for the
+    // synchronous call. The provider validates its own object admission.
+    let #status_local = unsafe {
+        ((*#this_local.vtable).#method_ident)(#this_local.object, #(#arg_names,)* #output_argument)
+    };
+    #(#owner_checks)*
+    if #status_local.is_err() { return ::core::result::Result::Err(#rejection); }
+    // ABI success promises initialized output. Acquire owned results before
+    // validating mutable buffers so a buffer error cannot leak that result.
+    let #result_local = #success;
+    #(#buffer_acquisition)*
+    // Publish only after all converted outputs, including the result, validated.
+    #(#buffer_publication)*
+    ::core::result::Result::Ok(#result_local)
+};
+
+// SAFETY: native success lends the exact interface
+// from this receiver's borrow, which bounds the result.
+(unsafe { #nc::#handle::<#interface_ty, #mode>::#decode(#output_local.assume_init()) }) #acquire
+```
+
+The Rust methods below are the optional and required checks from
+`crates/core/src/ptr.rs`. The optional check accepts both-null first.
+The required check reaches `validate_interface`, which rejects every pair
+lacking either pointer before it reads the table. Only the success branch
+can construct the borrow.
+
+```rust
+impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComRef<'a, T, M> {
+    pub unsafe fn __nc_from_raw_optional_borrowed_checked(raw: ComRaw<T>) -> Result<Option<Self>, NcStatus> {
+        if raw.is_null() {
+            return Ok(None);
+        }
+        // SAFETY: The caller retains the live lender and matching threading mode.
+        unsafe { Self::__nc_from_raw_borrowed_checked(raw) }.map(Some)
+    }
+
+    pub unsafe fn __nc_from_raw_borrowed_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
+        // SAFETY: the caller supplies readable common storage for the borrow.
+        unsafe { raw::validate_interface(raw) }?;
+        // SAFETY: the validated pair has the exact contract and unchanged lifetime.
+        unsafe { Self::from_raw_borrowed(raw) }.ok_or(NC_E_POINTER)
+    }
+
+    pub unsafe fn from_raw_borrowed(raw: ComRaw<T>) -> Option<Self> {
+        Some(Self {
+            raw: NonNullComRaw::new(raw)?,
+            _interface: PhantomData,
+            _mode: PhantomData,
+        })
+    }
+}
+
+pub unsafe fn __nc_validate_iunknown_interface(raw: ComRaw<IUnknown>, expected: &NcInterfaceId) -> Result<(), crate::NcStatus> {
+    if !raw.is_present() {
+        return Err(crate::NC_E_POINTER);
+    }
+    // SAFETY: the caller grants access to the common prefix and static identity.
+    let identity = unsafe { (*raw.vtable).interface_id };
+    if identity.is_null() {
+        return Err(crate::NC_E_POINTER);
+    }
+    // SAFETY: non-null identity metadata remains readable by the raw contract.
+    let identity = unsafe { &*identity };
+    if identity.iid != expected.iid {
+        return Err(crate::NC_E_NOINTERFACE);
+    }
+    if identity.abi_signature != expected.abi_signature {
+        return Err(crate::NC_E_ABI_VERSION);
+    }
+    Ok(())
+}
+
+pub unsafe fn validate_interface<T: ComInterface + ?Sized>(raw: ComRaw<T>) -> Result<(), crate::NcStatus> {
+    // SAFETY: the interface trait certifies the common table prefix.
+    unsafe { __nc_validate_iunknown_interface(raw.cast::<crate::IUnknown>(), &T::INTERFACE_ID) }
+}
+```
+
 These are the real Rust constructors used to decode an output after a
 successful ordinary call. The example supplies pairs that fail the presence
 check or encode optional absence, so no pointer is dereferenced.
@@ -423,6 +570,64 @@ example : (completeResult tables expected true (.borrowed .shared) (.failure 2) 
 /-! The next examples use symbolic pairs to exercise exact identity,
 declared ownership, and canonical boxed dispatch. -/
 
+/-!
+### Adopting an owned result
+
+These are the two owned-result constructors from `ptr.rs` and `boxed.rs`.
+A rejected shared transfer releases through its supplied common table.
+A rejected boxed transfer invokes the boxed destructor/free callbacks.
+Successful boxed adoption uses `try_box_cast` to replace the supplied table
+with the provider's exact table for the same allocation.
+
+```rust
+impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
+    pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
+        // SAFETY: the caller supplies readable common lifecycle storage.
+        if let Err(status) = unsafe { raw::validate_interface(raw) } {
+            // SAFETY: a present mismatched interface still owns one common reference.
+            unsafe { raw::release(raw) };
+            return Err(status);
+        }
+        // SAFETY: validation proved T and the input transfers ownership unchanged.
+        unsafe { Self::from_raw_owned(raw) }.ok_or(NC_E_POINTER)
+    }
+}
+
+impl<T: ComInterface + ?Sized, M: ThreadingModel> ComBox<T, M> {
+    pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
+        if !raw.is_present() {
+            return Err(NC_E_POINTER);
+        }
+        // The producer guarantees boxed backing; identity rejection consumes
+        // that known boxed owner directly, without selecting a release policy.
+        let checked = unsafe { crate::raw::validate_interface(raw) }.and_then(|()| unsafe { try_box_cast(raw.object.cast(), &T::INTERFACE_ID) });
+        let table = match checked {
+            Ok(table) => table,
+            Err(error) => {
+                unsafe { NcBoxedLifetimeState::release(raw.object.cast()) };
+                return Err(error);
+            }
+        };
+        // SAFETY: both identity authorities agree. Move the sole owner into the
+        // canonical view; do not cache the equivalent incoming table or retain.
+        unsafe { Self::from_raw_owned(ComRaw { object: raw.object, vtable: table.cast() }) }.ok_or(NC_E_POINTER)
+    }
+}
+
+pub unsafe fn try_box_cast(control: *mut NcBoxedLifetimeState, requested: &NcInterfaceId) -> Result<*const IUnknownVTable, NcStatus> {
+    // SAFETY: the caller proves policy; null remains a documented error input.
+    let header = unsafe { control.as_ref() }.ok_or(NC_E_POINTER)?;
+    // SAFETY: retained boxed storage keeps its metadata and interface tables live.
+    unsafe { try_cast(&*header.type_info, requested) }
+}
+```
+
+The examples below supply symbolic object and table addresses to exercise
+these branches. They assume the foreign allocation matches the declared
+ownership policy. A borrowed result instead uses the borrowed validator
+above and keeps the supplied pair without a retain or a release.
+-/
+
 -- The same two words give different capabilities under different declarations.
 example : (completeResult tables expected false (.owned .boxed) .success firstOwner.toRaw).result =
     .ok (some (.owned ⟨.boxed, ⟨11, 22⟩⟩)) := rfl
@@ -448,6 +653,70 @@ example : (completeResult tables expected false (.borrowed .shared) .success
 
 /-!
 ## Returning a rejected owner
+
+This is the provider fixture for the Rust call below. `insert` receives a
+`ComBox` and either returns that same owner in the error or moves it into
+the container field.
+
+```rust
+#[com_object(IContainer, ownership = exclusive)]
+struct Container {
+    child: Option<ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>>,
+}
+
+impl IContainer for Container {
+    fn insert(
+        &mut self,
+        child: neocogi_com_sdk::ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>,
+        reject: bool,
+    ) -> Result<(), (NcStatus, neocogi_com_sdk::ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>)> {
+        // Admission must give the implementation canonical dispatch, even when
+        // the caller supplies a distinct equivalent table or this method rejects.
+        assert_eq!(child.as_raw().vtable, child.query_ref::<IValueAbi>().unwrap().as_raw().vtable);
+        if reject {
+            return Err((NC_E_INVALID_ARG, child));
+        }
+        self.child = Some(child);
+        Ok(())
+    }
+}
+```
+
+At the wire boundary, the provider takes the owner from its writable
+`ComRaw` slot. These are the generated-provider template fragments for
+adoption and rejection restoration in `crates/idl/src/codegen/interface.rs`.
+
+```rust
+let #slot = #ident;
+// SAFETY: all inputs and the receiver are admitted. Save only
+// the original wire metadata for rejection; its token now moves
+// into the canonical owner and the caller slot becomes absent.
+let #original = unsafe { ::core::mem::take(&mut *#slot) };
+let #ident = unsafe {
+    <#ty>::from_raw_owned(#nc::ComRaw { object: #original.object, vtable: #table })
+}.expect("validated unique COM owner");
+
+let #raw_local = #ident.into_raw();
+// Do not pair the original table with a replacement
+// allocation or changed view. Invalid provider returns
+// fail at this non-unwinding boundary before publication.
+::core::assert!(#raw_local.object == #original.object && #raw_local.vtable == #table,
+    "rejected COM method did not return its admitted owner");
+// The same token returns with the caller's exact pair,
+// including a valid noncanonical incoming table.
+unsafe { *#slot = #original; }
+```
+
+The caller keeps the pre-call pair in its dormant owner. Its template
+checks the returned slot after the native call.
+
+```rust
+match #status_local.is_ok() {
+    true => ::core::assert!(#slot.is_null(), "successful COM call did not consume its owner"),
+    false => ::core::assert!(#slot.object == #ident.as_raw().object && #slot.vtable == #ident.as_raw().vtable,
+        "rejected COM call did not return its original owner"),
+}
+```
 
 The `Container::insert` case in `tests/com/integration-tests/exclusive_com.rs`
 exercises the generated consuming-call handshake.
@@ -494,6 +763,89 @@ private def callback (optional : Bool) (raw : RawPair) : Except Error Delivery :
 
 /-!
 ## Finishing a scoped visitor
+
+The runtime tracks a single callback using these definitions from
+`crates/core/src/scoped_result.rs`. The callback receives the same
+`ComRaw` shown above. `result` can hold a validation error, an absent
+loan, or the visitor's owned result.
+
+```rust
+pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, loan: ComRaw<I>);
+
+#[derive(Clone, Copy)]
+enum Delivery {
+    Unvisited,
+    Once,
+    Duplicate,
+}
+
+struct VisitorState<F, R> {
+    delivery: Cell<Delivery>,
+    visit: Cell<Option<F>>,
+    result: Cell<Option<Result<Option<R>, NcStatus>>>,
+}
+
+impl<F, R> VisitorState<F, R> {
+    fn new(visit: F) -> Self {
+        Self {
+            delivery: Cell::new(Delivery::Unvisited),
+            visit: Cell::new(Some(visit)),
+            result: Cell::new(None),
+        }
+    }
+
+    unsafe extern "C" fn receive_mut<I, M>(context: *mut c_void, raw: ComRaw<I>)
+    where
+        I: ComInterface,
+        M: ThreadingModel,
+        F: for<'loan> FnOnce(ComMut<'loan, I, M>) -> R,
+    {
+        // SAFETY: The synchronous caller supplied this exact context.
+        let state = unsafe { &*context.cast::<Self>() };
+        state.deliver(
+            // SAFETY: The native call supplies a live exclusive target loan.
+            || unsafe { ComMut::<'_, I, M>::__nc_from_raw_optional_borrowed_checked(raw) },
+            |visit, loan| visit(loan),
+        );
+    }
+
+    fn deliver<L>(&self, validate: impl FnOnce() -> Result<Option<L>, NcStatus>, invoke: impl FnOnce(F, L) -> R) {
+        match self.delivery.get() {
+            Delivery::Unvisited => self.delivery.set(Delivery::Once),
+            Delivery::Once | Delivery::Duplicate => {
+                self.delivery.set(Delivery::Duplicate);
+                return;
+            }
+        }
+        let result = validate().and_then(|loan| {
+            let Some(loan) = loan else { return Ok(None) };
+            let visit = self.visit.take().ok_or(NC_E_INVALID_ARG)?;
+            Ok(Some(invoke(visit, loan)))
+        });
+        self.result.set(Some(result));
+    }
+}
+
+fn run_visitor<I: ComInterface, F, R>(
+    state: &VisitorState<F, R>,
+    callback: NcScopedResultCallback<I>,
+    invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
+) -> Result<Option<R>, NcStatus> {
+    let status = invoke(ptr::from_ref(state).cast_mut().cast(), callback);
+    match (state.delivery.get(), status.is_ok()) {
+        (Delivery::Unvisited, false) => Err(status),
+        (Delivery::Once, true) => state.result.take().ok_or(NC_E_INVALID_ARG)?,
+        (Delivery::Duplicate, _) | (Delivery::Once, false) | (Delivery::Unvisited, true) => Err(NC_E_INVALID_ARG),
+    }
+}
+```
+
+The first callback takes and invokes the visitor after checking a present
+pair. A duplicate records `Duplicate` before returning. The final match
+checks the callback record together with native status. The Lean examples
+below use a list of deliveries to check the same status and cardinality
+cases. The Rust runtime retains only the record it needs to make that
+decision.
 
 The generated `marker_method` in `crates/idl/src/codegen/interface/scoped_result.rs`
 uses a higher-ranked Rust callback. For a present loan its user code can compute

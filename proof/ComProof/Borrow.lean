@@ -343,6 +343,75 @@ theorem sync_only_worker :
 /-!
 ## Reading through a writer before reborrowing mutably
 
+The Rust handles carry two non-null pointers and a type-level borrow.
+The shared handle carries `PhantomData<&'a T>`. The exclusive handle carries
+`PhantomData<&'a mut T>`. Here are the declarations and the methods that
+construct the loans used below. The implementation is in
+`crates/core/src/ptr.rs` and `crates/core/src/boxed.rs`.
+
+```rust
+#[repr(C)]
+pub(crate) struct NonNullComRaw<T: ComInterface + ?Sized> {
+    object: core::ptr::NonNull<core::ffi::c_void>,
+    vtable: core::ptr::NonNull<T::VTable>,
+}
+
+pub struct ComRef<'a, T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
+    raw: NonNullComRaw<T>,
+    _interface: PhantomData<&'a T>,
+    _mode: PhantomData<M>,
+}
+
+pub struct ComMut<'a, T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
+    raw: NonNullComRaw<T>,
+    _interface: PhantomData<&'a mut T>,
+    _mode: PhantomData<M>,
+}
+
+#[repr(transparent)]
+pub struct ComBox<T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
+    raw: NonNullComRaw<T>,
+    mode: PhantomData<M>,
+}
+
+impl<T: ComInterface + ?Sized, M: ThreadingModel> ComBox<T, M> {
+    pub fn as_com_mut(&mut self) -> ComMut<'_, T, M> {
+        // SAFETY: The exclusive owner reborrow grants unique access to the live target.
+        unsafe { ComMut::from_raw_borrowed(self.as_raw()) }.expect("present exclusive owner")
+    }
+}
+
+impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComMut<'a, T, M> {
+    pub fn as_com_ref(&self) -> ComRef<'_, T, M> {
+        ComRef {
+            raw: self.raw,
+            _interface: PhantomData,
+            _mode: PhantomData,
+        }
+    }
+
+    pub fn as_com_mut(&mut self) -> ComMut<'_, T, M> {
+        ComMut {
+            raw: self.raw,
+            _interface: PhantomData,
+            _mode: PhantomData,
+        }
+    }
+}
+```
+
+The two `as_com_ref` bodies in `ptr.rs` for `ComPtr` and `ComMut` both
+construct a `ComRef` from the existing pair. The method receiver gives
+the returned handle its lifetime. These Rust `Send` declarations supply
+the capability checks used by the worker lemmas above.
+
+```rust
+unsafe impl<T: ComInterface + ?Sized> Send for ComRef<'_, T, ThreadSync> {}
+unsafe impl<T: ComInterface + ?Sized> Send for ComRef<'_, T, ThreadSafe> {}
+unsafe impl<T: ComInterface + ?Sized> Send for ComMut<'_, T, ThreadSend> {}
+unsafe impl<T: ComInterface + ?Sized> Send for ComMut<'_, T, ThreadSafe> {}
+```
+
 ```rust
 use neocogi_com::{ComBox, IUnknown};
 
