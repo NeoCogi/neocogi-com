@@ -255,6 +255,47 @@ fn copied_child_loan_can_weaken_without_changing_identity() {
     assert_eq!(moved.remove(), Ok(()));
 }
 
+#[com_object(IDerivedExclusiveLender, ownership = exclusive)]
+/// Stores one child reachable from either view of the same receiver.
+struct DerivedLender {
+    /// The lender's sole owned child.
+    child: ComBox<IValueAbi, ThreadSafe>,
+}
+
+impl IExclusiveLender for DerivedLender {
+    fn child_read(&mut self) -> Option<ComRef<'_, IValueAbi, ThreadSafe>> {
+        Some(self.child.as_com_ref())
+    }
+
+    fn child_visit<R>(&mut self, lend: impl for<'loan> FnOnce(Result<Option<ComMut<'loan, IValueAbi, ThreadSafe>>, NcStatus>) -> R) -> R {
+        lend(Ok(Some(self.child.as_com_mut())))
+    }
+}
+
+impl IDerivedExclusiveLender for DerivedLender {
+    fn reset(&mut self) -> Result<(), NcStatus> {
+        self.child.set(0)
+    }
+}
+
+/// The declaring marker consumes a reborrow of the derived loan through its base prefix.
+#[test]
+fn derived_mutable_loan_uses_inherited_ordinary_and_scoped_lenders() {
+    let child = Value::into_box(value()).query::<IValueAbi>().unwrap();
+    let mut owner = DerivedLender::into_box(DerivedLender { child }).query::<IDerivedExclusiveLenderAbi>().unwrap();
+    let mut derived = owner.as_com_mut();
+    let read = derived.child_read().unwrap();
+    assert_eq!(read.value(), Ok(42));
+    derived.reset().unwrap();
+    assert_eq!(derived.child_read().unwrap().value(), Ok(0));
+
+    let written = IExclusiveLenderAbi::with_child_visit(derived.as_com_mut(), |mut child| child.set(73));
+    assert_eq!(written, Ok(Some(Ok(()))));
+    assert_eq!(derived.child_read().unwrap().value(), Ok(73));
+    derived.reset().unwrap();
+    assert_eq!(derived.child_read().unwrap().value(), Ok(0));
+}
+
 /// Raw malformed inputs fail before transfer and leave the caller's owner balanced.
 #[test]
 fn raw_transfer_rejection_preserves_the_input_slot() {

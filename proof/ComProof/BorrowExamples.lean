@@ -333,4 +333,72 @@ example : ¬ Borrow.Step .exclusive root readers (.issue (.worker localMode)) (w
       have sync := read_worker_requires_sync issue
       cases sync
 
+/-!
+## Inherited loans from a derived mutable receiver
+
+`DerivedLender` implements the first base's ordinary and scoped methods.
+The generated ordinary method is available through the derived wrapper.
+The declaring base's scoped helper accepts a reborrow of the derived
+`ComMut` through the generated first-base witness. This is the provider
+and caller in `tests/com/integration-tests/exclusive_com.rs`.
+
+```rust
+#[com_object(IDerivedExclusiveLender, ownership = exclusive)]
+/// Stores one child reachable from either view of the same receiver.
+struct DerivedLender {
+    /// The lender's sole owned child.
+    child: ComBox<IValueAbi, ThreadSafe>,
+}
+
+impl IExclusiveLender for DerivedLender {
+    fn child_read(&mut self) -> Option<ComRef<'_, IValueAbi, ThreadSafe>> {
+        Some(self.child.as_com_ref())
+    }
+
+    fn child_visit<R>(&mut self, lend: impl for<'loan> FnOnce(Result<Option<ComMut<'loan, IValueAbi, ThreadSafe>>, NcStatus>) -> R) -> R {
+        lend(Ok(Some(self.child.as_com_mut())))
+    }
+}
+
+impl IDerivedExclusiveLender for DerivedLender {
+    fn reset(&mut self) -> Result<(), NcStatus> {
+        self.child.set(0)
+    }
+}
+
+/// The declaring marker consumes a reborrow of the derived loan through its base prefix.
+#[test]
+fn derived_mutable_loan_uses_inherited_ordinary_and_scoped_lenders() {
+    let child = Value::into_box(value()).query::<IValueAbi>().unwrap();
+    let mut owner = DerivedLender::into_box(DerivedLender { child }).query::<IDerivedExclusiveLenderAbi>().unwrap();
+    let mut derived = owner.as_com_mut();
+    let read = derived.child_read().unwrap();
+    assert_eq!(read.value(), Ok(42));
+    derived.reset().unwrap();
+    assert_eq!(derived.child_read().unwrap().value(), Ok(0));
+
+    let written = IExclusiveLenderAbi::with_child_visit(derived.as_com_mut(), |mut child| child.set(73));
+    assert_eq!(written, Ok(Some(Ok(()))));
+    assert_eq!(derived.child_read().unwrap().value(), Ok(73));
+    derived.reset().unwrap();
+    assert_eq!(derived.child_read().unwrap().value(), Ok(0));
+}
+```
+
+Both routes use the same exclusive receiver authority and project the same
+child path. The ordinary loan persists through native return and ends
+after its last use. The visitor's reborrow ends at callback completion.
+Rust's generated bindings establish the physical prefix and tie the
+ordinary loan to the receiver. The compiler probes also reject calling
+`loan.reset()` before the last use of the read loan and returning the
+scoped loan from `|child| child`. Lean checks the authority trace for the
+accepted calls.
+-/
+
+example : Trace .exclusive root .idle
+    [.issue .ordinary, .nativeReturn, .finish .ordinary, .issue .visitor, .finish .visitor] .idle :=
+  .next (.next (.next (.next
+    (.next .refl (.writeIdle (scope := .ordinary) (returned := .shared) field_within trivial))
+    .returnWrite) .endWrite) issueVisitor) .endWrite
+
 end ComProof.BorrowExamples

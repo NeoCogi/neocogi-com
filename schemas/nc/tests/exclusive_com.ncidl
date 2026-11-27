@@ -25,6 +25,21 @@ interface IContainer {
     fn remove(&mut self) -> Result<()>;
 }
 
+/// A first base that lends a child under an exclusive receiver.
+interface IExclusiveLender {
+    /// Keeps the lender exclusively borrowed through the result's last use.
+    fn child_read(&mut self) -> Option<&IValue>;
+    /// Lends exclusive child access only inside the callback.
+    #[scoped]
+    fn child_visit(&mut self) -> Result<Option<&mut IValue>>;
+}
+
+/// A derived receiver can call the first base through its physical prefix.
+interface IDerivedExclusiveLender: IExclusiveLender {
+    /// Mutates the owner after any child loan ends.
+    fn reset(&mut self) -> Result<()>;
+}
+
 #[id("ea9e614b-1113-5181-bde5-12d72143ce2a")]
 /// Two ownership inputs prove the ABI commits or returns the complete set.
 interface IPair {

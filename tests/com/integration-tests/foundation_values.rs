@@ -252,10 +252,8 @@ fn absent_required_result_after_commit_cannot_return_the_input_owner() {
     let drops = Arc::new(AtomicUsize::new(0));
     let owner = Item::into_box(Item { drops: drops.clone() }).query::<IItemAbi>().unwrap();
     let mut output = NcOutputBuffer::new();
-    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        caller.consuming(owner, output.output(0, 0))
-    }))
-    .expect_err("a committed caller cannot return the input owner");
+    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| caller.consuming(owner, output.output(0, 0))))
+        .expect_err("a committed caller cannot return the input owner");
     let message = failure.downcast_ref::<String>().unwrap();
     assert!(message.contains("invalid output after COM ownership commit"), "{message}");
     assert_eq!(drops.load(Ordering::SeqCst), 1);

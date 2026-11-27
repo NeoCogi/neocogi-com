@@ -25,10 +25,7 @@ static OTHER_REVISION: IUnknownVTable = IUnknownVTable {
     ..SCOPED
 };
 /// The table is present and readable even though it has no identity metadata.
-static MISSING_IDENTITY: IUnknownVTable = IUnknownVTable {
-    interface_id: ptr::null(),
-    ..SCOPED
-};
+static MISSING_IDENTITY: IUnknownVTable = IUnknownVTable { interface_id: ptr::null(), ..SCOPED };
 
 /// Raw callback shapes for the stack lender used by each protocol test.
 fn view(lender: &scope::ScopedComProvider<u8>, vtable: &'static IUnknownVTable) -> ComRaw<IUnknown> {

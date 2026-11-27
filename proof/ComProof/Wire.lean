@@ -798,10 +798,7 @@ fn missing_identity_preserves_borrow_and_releases_shared_transfer() {
         references: AtomicU32::new(1),
         destination: core::ptr::null_mut(),
     };
-    let table = IUnknownVTable {
-        interface_id: core::ptr::null(),
-        ..TABLE
-    };
+    let table = IUnknownVTable { interface_id: core::ptr::null(), ..TABLE };
     let raw = ComRaw {
         object: core::ptr::from_mut(&mut source).cast(),
         vtable: &table,
@@ -823,7 +820,7 @@ fn missing_identity_preserves_borrow_and_releases_shared_transfer() {
 ```
 
 The boxed admission fixture supplies this table. Rejected input validation
-keeps the slot and the count. Rejected output adoption runs the real boxed
+keeps the slot and its sole owner. Rejected output adoption runs the real boxed
 allocation's destructor and free callback once each.
 
 ```rust
@@ -1044,10 +1041,8 @@ fn absent_required_result_after_commit_cannot_return_the_input_owner() {
     let drops = Arc::new(AtomicUsize::new(0));
     let owner = Item::into_box(Item { drops: drops.clone() }).query::<IItemAbi>().unwrap();
     let mut output = NcOutputBuffer::new();
-    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        caller.consuming(owner, output.output(0, 0))
-    }))
-    .expect_err("a committed caller cannot return the input owner");
+    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| caller.consuming(owner, output.output(0, 0))))
+        .expect_err("a committed caller cannot return the input owner");
     let message = failure.downcast_ref::<String>().unwrap();
     assert!(message.contains("invalid output after COM ownership commit"), "{message}");
     assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -1245,10 +1240,7 @@ The scoped fixture checks both shape failures and every identity rejection
 against a live lender. Its `deliver` helper counts entries into user code.
 
 ```rust
-static MISSING_IDENTITY: IUnknownVTable = IUnknownVTable {
-    interface_id: ptr::null(),
-    ..SCOPED
-};
+static MISSING_IDENTITY: IUnknownVTable = IUnknownVTable { interface_id: ptr::null(), ..SCOPED };
 
 fn malformed_deliveries_do_not_invoke_the_visitor() {
     let lender = scope::ScopedComProvider::new(31u8);

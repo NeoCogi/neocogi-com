@@ -83,6 +83,13 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             child.set(4).unwrap();
         }
         fn valid_swap(a: &mut super::ComPtr<IDerivedAbi>, b: &mut super::ComPtr<IDerivedAbi>) { std::mem::swap(a,b); }
+        fn inherited_lender(mut loan: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
+            let read = loan.child_read().unwrap();
+            let _ = read.value();
+            let _ = loan.reset();
+            let _ = super::boxed::IExclusiveLenderAbi::with_child_visit(loan.as_com_mut(), |mut child| child.set(3));
+            let _ = loan.child_read();
+        }
         fn shared<T: ?Sized+Send+Sync>() {}
         fn reference_proof() { shared::<ISharedWrapper<super::ThreadSafe>>(); }
     "#,
@@ -213,6 +220,33 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     );
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && error.contains("lifetime may not live long enough"), "{error}");
+
+    for (body, diagnostic, expression) in [
+        (
+            r#"
+            fn conflict(mut loan: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
+                let read = loan.child_read().unwrap();
+                let _ = loan.reset();
+                let _ = read.value();
+            }
+            "#,
+            "error[E0499]",
+            "let _ = loan.reset();",
+        ),
+        (
+            r#"
+            fn escape(mut loan: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
+                let _ = super::boxed::IExclusiveLenderAbi::with_child_visit(loan.as_com_mut(), |child| child);
+            }
+            "#,
+            "lifetime may not live long enough",
+            "|child| child",
+        ),
+    ] {
+        let output = check(body);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && error.contains(diagnostic) && error.contains(expression), "{error}");
+    }
 
     let output = check("fn send<T:?Sized+Send>(){} fn sync<T:?Sized+Sync>(){} fn local(){send::<IDerivedWrapper>();sync::<IDerivedWrapper>();}");
     let errors = String::from_utf8_lossy(&output.stderr);

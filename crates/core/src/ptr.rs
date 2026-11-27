@@ -996,10 +996,7 @@ mod tests {
             references: AtomicU32::new(1),
             destination: core::ptr::null_mut(),
         };
-        let table = IUnknownVTable {
-            interface_id: core::ptr::null(),
-            ..TABLE
-        };
+        let table = IUnknownVTable { interface_id: core::ptr::null(), ..TABLE };
         let raw = ComRaw {
             object: core::ptr::from_mut(&mut source).cast(),
             vtable: &table,
