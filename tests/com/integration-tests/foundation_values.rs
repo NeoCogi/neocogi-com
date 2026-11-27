@@ -147,11 +147,19 @@ fn deep() -> Deep {
 }
 
 #[com_object(interfaces(IItem), ownership = exclusive)]
-/// Stateless exclusive transfer fixture.
-struct Item;
+/// Exclusive transfer fixture observed independently of its box.
+struct Item {
+    /// Counts concrete value destruction even after the owner is consumed.
+    drops: Arc<AtomicUsize>,
+}
 impl IItem for Item {
     fn value(&self) -> Result<u32, NcStatus> {
         Ok(73)
+    }
+}
+impl Drop for Item {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -187,7 +195,7 @@ fn admitted_identity_push_and_bulk_complete_through_generated_calls() {
         // SAFETY: successful generated publication initialized precisely one element.
         assert_eq!(unsafe { slots[0].assume_init() }, deep());
     }
-    let owner = Item::into_box(Item).query::<IItemAbi>().unwrap();
+    let owner = Item::into_box(Item { drops: Arc::default() }).query::<IItemAbi>().unwrap();
     let identity = owner.as_raw().object;
     let mut output = NcOutputBuffer::new();
     let owner = provider.consuming(owner, output.output(0, 1)).unwrap();
@@ -206,4 +214,49 @@ fn admitted_identity_push_and_bulk_complete_through_generated_calls() {
     // Ordinary inline conversion remains budgeted: only admitted identity buffers
     // get this exemption, not arbitrary deep copied results.
     assert!(matches!(encode_inline(&deep()), Err(NC_E_OUT_OF_RANGE)));
+}
+
+/// Consumes a live input and initializes every output. Only the required
+/// result violates its declaration by being absent.
+unsafe extern "C" fn absent_committed_result(
+    _this: *mut core::ffi::c_void,
+    input: *mut ComRaw<IItemAbi>,
+    _offset: u64,
+    _capacity: u64,
+    _output: *mut <Deep as ComValue>::AbiRepr,
+    written: *mut u64,
+    result: *mut ComRaw<IItemAbi>,
+) -> NcStatus {
+    // SAFETY: the generated caller supplies distinct writable addresses and
+    // one genuine boxed token. This fixture publishes an empty output buffer.
+    unsafe {
+        let token = core::mem::replace(&mut *input, ComRaw::null());
+        drop(ComBox::<IItemAbi>::from_raw_owned(token).unwrap());
+        written.write(0);
+        result.write(ComRaw::null());
+    }
+    NC_OK
+}
+
+#[test]
+fn absent_required_result_after_commit_cannot_return_the_input_owner() {
+    let provider = Output::from_value(Output).query::<IOutputAbi>().unwrap();
+    let mut raw = provider.as_raw();
+    // SAFETY: the live provider supplies initialized, read-only vtable fields.
+    let mut table = unsafe { core::ptr::read(raw.vtable) };
+    table.consuming = absent_committed_result;
+    raw.vtable = &table;
+    // SAFETY: the receiver and copied exact table outlive the call. The test
+    // slot consumes the real input and writes all promised output storage.
+    let caller = unsafe { ComRef::<IOutputAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
+    let drops = Arc::new(AtomicUsize::new(0));
+    let owner = Item::into_box(Item { drops: drops.clone() }).query::<IItemAbi>().unwrap();
+    let mut output = NcOutputBuffer::new();
+    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        caller.consuming(owner, output.output(0, 0))
+    }))
+    .expect_err("a committed caller cannot return the input owner");
+    let message = failure.downcast_ref::<String>().unwrap();
+    assert!(message.contains("invalid output after COM ownership commit"), "{message}");
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
 }

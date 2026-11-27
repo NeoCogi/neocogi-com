@@ -348,6 +348,74 @@ theorem owner_failure_iff_all_original_pairs_returned (originals returned : List
   · simp [completeOwners, restored, eq_comm]
   · simp [completeOwners, restored]
 
+/-- Outcomes of a consuming caller after native return. Output validation runs
+only after a verified commit. Its cleanup can concern the returned owner only. -/
+inductive ConsumingOwnedOutcome where
+  | returnedOwners (code : Nat) (originals : List PresentPair)
+  | committed (value : Option Capability)
+  | invalidOwnerHandshake
+  | invalidCommittedOutput (why : Error) (rejectedOwner : Option OwnerToken)
+
+/-- Settle at least one input owner before reading the required owned result.
+This models the generated caller's contract decision, including the distinction
+between a recoverable native error and an invalid output after success. -/
+def completeConsumingOwned (tables : TableLookup) (expected : Identity)
+    (policy : OwnerPolicy) (first : PresentPair) (rest : List PresentPair)
+    (status : NativeStatus) (slots : List RawPair) (raw : RawPair) : ConsumingOwnedOutcome :=
+  match completeOwners (first :: rest) status slots with
+  | .error _ => .invalidOwnerHandshake
+  | .ok (.returned code originals) => .returnedOwners code originals
+  | .ok .accepted =>
+      let output := completeResult tables expected false (.owned policy) .success raw
+      match output.result with
+      | .ok value => .committed value
+      | .error why => .invalidCommittedOutput why output.rejectedOwner
+
+/-- A verified native failure restores the exact original owners independently
+of the returned pair. The model takes symbolic words, including in this branch
+where the generated caller need not read them at all. -/
+theorem consuming_failure_returns_originals (first : PresentPair) (rest : List PresentPair)
+    (code : Nat) (raw : RawPair) :
+    completeConsumingOwned tables expected policy first rest (.failure code)
+        ((first :: rest).map PresentPair.toRaw) raw =
+      .returnedOwners code (first :: rest) := by
+  simp [completeConsumingOwned, completeOwners]
+
+/-- A committed result is required and owns one transfer of the declared kind. -/
+theorem consuming_commit_carries_owned_result
+    (committed : completeConsumingOwned tables expected policy first rest status slots raw =
+      .committed value) :
+    ∃ token, value = some (.owned token) ∧ token.policy = policy := by
+  cases handshake : completeOwners (first :: rest) status slots with
+  | error => simp [completeConsumingOwned, handshake] at committed
+  | ok settled =>
+      cases settled with
+      | returned _ _ => simp [completeConsumingOwned, handshake] at committed
+      | accepted =>
+          cases check : inspectPair tables.suppliedIdentity expected raw with
+          | absent | malformed | missingIdentity | wrongIdentity =>
+              simp [completeConsumingOwned, handshake, completeResult, check, completeResult.reject] at committed
+          | exact pair =>
+              cases policy with
+              | shared =>
+                  simp [completeConsumingOwned, handshake, completeResult, check] at committed
+                  exact ⟨⟨.shared, pair⟩, committed.symm, rfl⟩
+              | boxed =>
+                  cases canonical : tables.boxedCanonical pair.objectWord expected with
+                  | error => simp [completeConsumingOwned, handshake, completeResult, check, canonical] at committed
+                  | ok selected =>
+                      simp [completeConsumingOwned, handshake, completeResult, check, canonical] at committed
+                      exact ⟨⟨.boxed, { pair with tableWord := selected.val }⟩, committed.symm, rfl⟩
+
+/-- Once success has cleared the input slots, no output can return the
+original owners to the caller. A malformed output is a contract violation. -/
+theorem accepted_consumption_cannot_return_inputs
+    (accepted : completeOwners (first :: rest) status slots = .ok .accepted) :
+    completeConsumingOwned tables expected policy first rest status slots raw ≠
+      .returnedOwners code originals := by
+  cases decoded : (completeResult tables expected false (.owned policy) .success raw).result <;>
+    simp [completeConsumingOwned, accepted, decoded]
+
 /-- A callback records only whether it observed absence or visited a valid loan.
 The callable loan belongs to the callback's live region, not this record. -/
 inductive Delivery where
@@ -873,6 +941,111 @@ example : completeOwners [firstOwner, secondOwner] (.failure 3)
 
 example : completeOwners [firstOwner, secondOwner] (.failure 3) [secondOwner.toRaw, firstOwner.toRaw] =
     .error .ownerHandshake := rfl
+
+/-!
+### Decoding a required owned result after commit
+
+The generated caller checks the input slots and native status before acquiring
+the result. In `safe_wrapper_method_body`, this selector chooses how to handle
+an error from checked acquisition. For a required owner the following match
+arm supplies the acquisition expression.
+
+```rust
+let acquire = match has_owners {
+    false => quote! { ? },
+    true => quote! { .expect("invalid output after COM ownership commit") },
+};
+
+// In the return-kind match.
+AbiReturnKind::ComPtr { optional: false, .. } => quote! {
+    (unsafe { <#rust_ret>::__nc_from_raw_owned_checked(#output_local.assume_init()) }) #acquire
+},
+```
+
+After commit there are no input owners to put in the declared error tuple.
+The Rust fixture uses the generated `IOutput::consuming` wrapper with an
+empty valid output buffer. The test consumes a genuine boxed input, returns
+success with an absent required output, and observes one destruction and a
+caller panic. The trace excludes buffer publication and unwinding internals.
+
+```rust
+#[com_object(interfaces(IItem), ownership = exclusive)]
+/// Exclusive transfer fixture observed independently of its box.
+struct Item {
+    /// Counts concrete value destruction even after the owner is consumed.
+    drops: Arc<AtomicUsize>,
+}
+impl IItem for Item {
+    fn value(&self) -> Result<u32, NcStatus> {
+        Ok(73)
+    }
+}
+impl Drop for Item {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+unsafe extern "C" fn absent_committed_result(
+    _this: *mut core::ffi::c_void,
+    input: *mut ComRaw<IItemAbi>,
+    _offset: u64,
+    _capacity: u64,
+    _output: *mut <Deep as ComValue>::AbiRepr,
+    written: *mut u64,
+    result: *mut ComRaw<IItemAbi>,
+) -> NcStatus {
+    // SAFETY: the generated caller supplies distinct writable addresses and
+    // one genuine boxed token. This fixture publishes an empty output buffer.
+    unsafe {
+        let token = core::mem::replace(&mut *input, ComRaw::null());
+        drop(ComBox::<IItemAbi>::from_raw_owned(token).unwrap());
+        written.write(0);
+        result.write(ComRaw::null());
+    }
+    NC_OK
+}
+
+#[test]
+fn absent_required_result_after_commit_cannot_return_the_input_owner() {
+    let provider = Output::from_value(Output).query::<IOutputAbi>().unwrap();
+    let mut raw = provider.as_raw();
+    // SAFETY: the live provider supplies initialized, read-only vtable fields.
+    let mut table = unsafe { core::ptr::read(raw.vtable) };
+    table.consuming = absent_committed_result;
+    raw.vtable = &table;
+    // SAFETY: the receiver and copied exact table outlive the call. The test
+    // slot consumes the real input and writes all promised output storage.
+    let caller = unsafe { ComRef::<IOutputAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
+    let drops = Arc::new(AtomicUsize::new(0));
+    let owner = Item::into_box(Item { drops: drops.clone() }).query::<IItemAbi>().unwrap();
+    let mut output = NcOutputBuffer::new();
+    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        caller.consuming(owner, output.output(0, 0))
+    }))
+    .expect_err("a committed caller cannot return the input owner");
+    let message = failure.downcast_ref::<String>().unwrap();
+    assert!(message.contains("invalid output after COM ownership commit"), "{message}");
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+}
+```
+-/
+
+example : completeConsumingOwned tables expected .boxed firstOwner [] .success
+    [RawPair.null] firstOwner.toRaw = .committed (some (.owned ⟨.boxed, ⟨11, 22⟩⟩)) := rfl
+
+example : completeConsumingOwned tables expected .boxed firstOwner [] .success
+    [RawPair.null] RawPair.null = .invalidCommittedOutput .requiredPairAbsent none := rfl
+
+example : completeConsumingOwned tables expected .boxed firstOwner [] .success
+    [RawPair.null] secondOwner.toRaw =
+      .invalidCommittedOutput .wrongIdentity (some ⟨.boxed, secondOwner⟩) := rfl
+
+example : completeConsumingOwned tables expected .boxed firstOwner [] .success
+    [firstOwner.toRaw] secondOwner.toRaw = .invalidOwnerHandshake := rfl
+
+example : completeConsumingOwned tables expected .boxed firstOwner [] (.failure 5)
+    [firstOwner.toRaw] ⟨some 99, none⟩ = .returnedOwners 5 [firstOwner] := rfl
 
 private def callback (optional : Bool) (raw : RawPair) : Except Error Delivery :=
   recordDelivery identityAt expected optional raw
