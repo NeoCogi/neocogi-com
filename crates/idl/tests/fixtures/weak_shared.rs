@@ -139,6 +139,93 @@ mod tests {
         assert!(store.get().unwrap().same_object(&weak));
     }
 
+    thread_local! {
+        // These fixtures release their watched allocation on the current thread.
+        static WATCH_FREE: Cell<*mut u8> = const { Cell::new(core::ptr::null_mut()) };
+        // Transfers the final wrong-type weak to the raw result callback.
+        static WEAK_RESULT: Cell<NcSharedWeakRaw> = const { Cell::new(NcSharedWeakRaw::null()) };
+    }
+
+    /// Observes allocator-local frees of genuine generated provider storage.
+    struct ObserveFree;
+    #[global_allocator]
+    static ALLOCATOR: ObserveFree = ObserveFree;
+
+    // SAFETY: allocation and deallocation stay with System's matching layout.
+    unsafe impl std::alloc::GlobalAlloc for ObserveFree {
+        unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+            unsafe { std::alloc::System.alloc(layout) }
+        }
+
+        unsafe fn dealloc(&self, pointer: *mut u8, layout: std::alloc::Layout) {
+            let _ = WATCH_FREE.try_with(|watched| {
+                if watched.get() == pointer {
+                    watched.set(core::ptr::null_mut());
+                }
+            });
+            unsafe { std::alloc::System.dealloc(pointer, layout) }
+        }
+    }
+
+    /// An earlier exact field is acquired before a later array leaf fails.
+    /// Its temporary weak count must be gone when the last real observer drops.
+    #[test]
+    fn later_weak_field_rejection_releases_earlier_counts() {
+        let (original, stored, _) = counter();
+        let mut store = store(&stored);
+        let (local, read, dropped) = counter();
+        let facts = references(&read);
+        let encoded = NcValueRef::new(&facts).unwrap();
+        // SAFETY: the encoded record and its referenced storage remain live.
+        let mut raw = unsafe { encoded.as_ptr().read() };
+        let unrelated = SharedObject::into_local(SharedObject);
+        let wrong = unrelated.query::<SharedAbi>().unwrap().downgrade().unwrap();
+        raw.fixed.elements[1] = wrong.as_raw();
+        // SAFETY: each present field borrows a genuine shared weak token.
+        // The last fixed field deliberately fails exact interface lookup.
+        let code = store.capture(unsafe { NcValueRef::from_raw(&raw) }.unwrap());
+        assert_eq!(code, Err(NC_E_NOINTERFACE));
+        assert!(store.get().unwrap().same_object(&stored));
+        drop(encoded);
+        drop(facts);
+        drop(local);
+        assert_eq!(dropped.load(Ordering::SeqCst), 1);
+        WATCH_FREE.set(read.as_raw().control.cast());
+        drop(read);
+        assert!(WATCH_FREE.replace(core::ptr::null_mut()).is_null());
+        drop(original);
+    }
+
+    /// Checked acquisition releases a present expired result rejected by identity.
+    #[test]
+    fn wrong_expired_weak_result_releases_its_final_count() {
+        unsafe extern "C" fn wrong_result(_: *mut core::ffi::c_void, out: *mut NcSharedWeakRaw) -> NcStatus {
+            // SAFETY: the generated caller provides a required writable slot.
+            unsafe { out.write(WEAK_RESULT.replace(NcSharedWeakRaw::null())); }
+            NC_OK
+        }
+
+        let (_local, weak, _) = counter();
+        let owner = store(&weak);
+        let wrong = SharedObject::into_local(SharedObject);
+        let weak = wrong.query::<SharedAbi>().unwrap().downgrade().unwrap();
+        drop(wrong);
+        assert!(weak.upgrade().unwrap().is_none());
+        let mut table = StoreVtblFor::<StoreObject>::VTABLE;
+        table.get = wrong_result;
+        let raw = owner.into_raw();
+        // SAFETY: genuine Store backing with a readable equivalent table.
+        // The test callback transfers the wrong expired shared interface token.
+        let malformed = unsafe { ComBox::<StoreAbi>::from_raw_owned(ComRaw { object: raw.object, vtable: &table }) }.unwrap();
+        let token = weak.into_raw();
+        WEAK_RESULT.set(token);
+        WATCH_FREE.set(token.control.cast());
+        let rejected = malformed.get().unwrap_err();
+        let freed = WATCH_FREE.replace(core::ptr::null_mut()).is_null();
+        assert_eq!(rejected, NC_E_NOINTERFACE);
+        assert!(freed);
+    }
+
     /// An ABI success with a null weak result is rejected by the generated wrapper.
     #[test]
     fn malformed_successful_weak_result_is_checked() {

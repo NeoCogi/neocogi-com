@@ -152,6 +152,18 @@ example : ¬ Boxed.Step localMode root (.owned 0 readResult) (.transfer 0) (.own
   have idle := Boxed.owner_action_requires_idle transfer (by decide)
   contradiction
 
+/-- A Send-only owner can move to another holder. The Rust integration
+test moves an `ITransferCellAbi` box into a joined worker. -/
+example : Boxed.Step sendMode root (.owned 0 .idle) (.transfer 1) (.owned 1 .idle) :=
+  .transfer (Or.inr rfl)
+
+/-- A Sync-only owner may lend shared access across threads. The Rust
+type-check test rejects moving such an owner into a spawned worker. -/
+example : ¬ Boxed.Step ⟨false, true⟩ root (.owned 0 .idle) (.transfer 1) (.owned 1 .idle) := by
+  intro step
+  cases step with
+  | transfer authority => simp at authority
+
 example : Boxed.Reachable localMode root 0 .destroyed := by
   have issued : Boxed.Reachable localMode root 0 (.owned 0 readResult) :=
     .next .publish (.borrow (.writeIdle field_within trivial))

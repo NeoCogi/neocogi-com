@@ -432,6 +432,42 @@ fn shared_retain_and_promotion_can_take_the_last_count() {
     }
 }
 
+/// The public u32 diagnostic stays nonzero when the private count can grow
+/// past u32::MAX. Both the acquisition decision and release report use the
+/// actual prefix callbacks on one initialized provider allocation.
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn shared_diagnostics_cap_without_losing_owners() {
+    let cap = u32::MAX as usize;
+    let (control, observed) = allocation();
+    let raw = crate::ComRaw::<IUnknown> { object: control.cast(), vtable: &ROOT };
+    // SAFETY: one real strong owner keeps this fixture live. The synthetic
+    // counts are private to this test and are restored before final teardown.
+    let (first, second, full, remaining) = unsafe {
+        let header = &*control;
+        header.strong_count.store(cap, Ordering::Relaxed);
+        let first = crate::ComPtr::<IUnknown>::clone_from_raw(raw).map(crate::ComPtr::into_raw);
+        let second = crate::ComPtr::<IUnknown>::clone_from_raw(raw).map(crate::ComPtr::into_raw);
+        let full = header.strong_count.load(Ordering::Relaxed);
+        let remaining = if first.is_some() && second.is_some() && full == cap + 2 {
+            Some((ROOT.release)(control.cast()))
+        } else {
+            None
+        };
+        // All synthetic references are raw. Restore the sole real owner's
+        // count, which also discards any acquisitions the test could not use.
+        header.strong_count.store(1, Ordering::Relaxed);
+        (ROOT.release)(control.cast());
+        (first, second, full, remaining)
+    };
+    assert_eq!(first, Some(raw));
+    assert_eq!(second, Some(raw));
+    assert_eq!(full, cap + 2);
+    assert_eq!(remaining, Some(u32::MAX));
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
+}
+
 /// Weak clone and promotion terminate at capacity without returning or unwinding.
 #[test]
 #[cfg(not(miri))]

@@ -118,5 +118,16 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
-    assert!(String::from_utf8_lossy(&result.stdout).contains("4 passed"), "generated ABI tests must execute");
+    let execution = String::from_utf8(result.stdout).unwrap();
+    for test in [
+        "live_and_expired_tokens_round_trip_without_retaining_the_producer",
+        "shared_threading_survives_idl_lowering",
+        "malformed_borrowed_tokens_fail_before_store_mutation",
+        "malformed_successful_weak_result_is_checked",
+        "later_weak_field_rejection_releases_earlier_counts",
+        "wrong_expired_weak_result_releases_its_final_count",
+    ] {
+        let expected = format!("test tests::{test} ... ok");
+        assert!(execution.lines().any(|line| line == expected), "{test} must execute\n{execution}");
+    }
 }

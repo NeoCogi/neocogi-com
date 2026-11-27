@@ -350,6 +350,72 @@ theorem owner_failure_iff_all_original_words_match (originals returned : List Pr
   · simp [completeOwners, restored, eq_comm]
   · simp [completeOwners, restored]
 
+/-- A ghost identity distinguishes allocations even when they occupy the same
+address at different times. The pair records the original view separately. -/
+structure LiveBox where
+  allocation : Nat
+  incoming : PresentPair
+  deriving DecidableEq, Repr
+
+/-- The provider's original owner group is tracked until commit. A relay records
+which tokens entered downstream dispatch. Once its slots are verified clear,
+it still has output to acquire. Rust represents both relay states with
+`OwnerPhase::InFlight`. -/
+inductive OwnerGroup where
+  | pending (inputs : List LiveBox)
+  | relaying (inputs : List LiveBox)
+  | acquiring
+  | committed
+  deriving DecidableEq, Repr
+
+/-- One policy step in the generated consuming adapter. A raw relay error may
+return to pending only with the same live owner group. That equality is a
+downstream contract premise. Matching slot words alone cannot supply it. -/
+inductive OwnerStep : OwnerGroup → OwnerGroup → Prop where
+  | commit : OwnerStep (.pending inputs) .committed
+  | relay : OwnerStep (.pending inputs) (.relaying inputs)
+  | relayError : returned = inputs → OwnerStep (.relaying inputs) (.pending returned)
+  | relaySuccess : OwnerStep (.relaying inputs) .acquiring
+  | finishOutput : OwnerStep .acquiring .committed
+
+/-- An execution starts with the group supplied by the caller. -/
+inductive OwnerHistory (originals : List LiveBox) : OwnerGroup → Prop where
+  | start : OwnerHistory originals (.pending originals)
+  | step : OwnerHistory originals before → OwnerStep before after → OwnerHistory originals after
+
+/-- A pending group holds exactly the original live tokens in order. A relaying
+group records those tokens at dispatch. Generated local rejection leaves the
+slots in place. Relay rejection relies on the downstream live-owner contract. -/
+theorem pending_tokens_are_original (history : OwnerHistory originals phase) :
+    match phase with
+    | .pending inputs | .relaying inputs => inputs = originals
+    | .acquiring | .committed => True := by
+  induction history with
+  | start => rfl
+  | step _ next ih =>
+      cases next with
+      | commit | relaySuccess | finishOutput => trivial
+      | relay => exact ih
+      | relayError same => exact same.trans ih
+
+/-- At the Rust thunk's completion check an error may return only while
+pending and success only after commit. Output acquisition failure leaves
+the relay in flight so a caught panic permits neither completion. -/
+def ownerStatusAllowed : OwnerGroup → NativeStatus → Bool
+  | .pending _, .failure _ | .committed, .success => true
+  | _, _ => false
+
+theorem relay_output_cannot_publish_status (status : NativeStatus) :
+    ownerStatusAllowed .acquiring status = false := by
+  cases status <;> rfl
+
+theorem rejection_has_original_live_owners (history : OwnerHistory originals phase)
+    (allowed : ownerStatusAllowed phase (.failure code) = true) :
+    phase = .pending originals := by
+  cases phase with
+  | pending inputs => exact congrArg OwnerGroup.pending (pending_tokens_are_original history)
+  | relaying | acquiring | committed => simp [ownerStatusAllowed] at allowed
+
 /-- Outcomes of a consuming caller after native return. Output validation runs
 only after a verified commit. Its cleanup can concern the returned owner only. -/
 inductive ConsumingOwnedOutcome where
@@ -933,6 +999,47 @@ the unique token. The grouped commit moves the owner into the container.
     }
 ```
 
+This is the pending group in `crates/core/src/boxed.rs`. Each slot wrapper
+loans access through the group, so the caller must finish those loans
+before it can move the group into `commit` or the relay.
+
+```rust
+pub struct OwnerSlot<'call, I: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
+    /// The caller's original pair and unique token until the group commits.
+    slot: &'call mut ComRaw<I>,
+    /// Canonical provider dispatch for the admitted object and interface.
+    table: *const I::VTable,
+    /// The input declaration supplies the threading capability.
+    mode: PhantomData<M>,
+}
+
+pub struct PendingOwners<'call, S, O> {
+    /// Admitted slots in declaration order.
+    slots: S,
+    /// Generated code takes exactly these slots, once, in declaration order.
+    take: fn(S) -> O,
+    /// Completion state shared with the thunk and any active relay.
+    phase: &'call mut OwnerPhase,
+}
+
+    pub fn commit(self) -> O {
+        let owners = (self.take)(self.slots);
+        *self.phase = OwnerPhase::Committed;
+        owners
+    }
+```
+
+The two-owner forwarding provider in the same fixture delegates the whole
+group. Its inner provider can commit both boxes or reject them intact.
+
+```rust
+impl IPair for ForwardPair {
+    fn offer(&mut self, inputs: ValuePair<'_>, accept: bool) -> Result<u32, NcStatus> {
+        IPairAbi::relay_offer(&mut self.inner, inputs, accept)
+    }
+}
+```
+
 The shared checked call template in `crates/idl/src/codegen/interface.rs`
 saves the original pairs and checks every slot before decoding output.
 
@@ -968,6 +1075,21 @@ assert_eq!(child.as_raw(), original);
 container.insert(child, false).unwrap();
 ```
 -/
+
+/-- The Rust `ForwardPair::offer` calls `IPairAbi::relay_offer` with the
+same group. A rejected downstream call leaves that group for the caller. -/
+example : OwnerHistory [⟨1, firstOwner⟩, ⟨2, secondOwner⟩]
+    (.pending [⟨1, firstOwner⟩, ⟨2, secondOwner⟩]) :=
+  .step (.step .start .relay) (.relayError rfl)
+
+/-- Matching wire words cannot justify a transition back to pending when
+the second allocation identity is different. -/
+example : ¬ OwnerStep (.relaying [⟨1, firstOwner⟩, ⟨2, secondOwner⟩])
+    (.pending [⟨1, firstOwner⟩, ⟨3, secondOwner⟩]) := by
+  intro step
+  cases step with
+  | relayError same => exact (by decide : ¬ [LiveBox.mk 1 firstOwner, ⟨3, secondOwner⟩] =
+        [⟨1, firstOwner⟩, ⟨2, secondOwner⟩]) same
 
 example : completeOwners [firstOwner, secondOwner] .success [RawPair.null, RawPair.null] =
     .ok .accepted := rfl

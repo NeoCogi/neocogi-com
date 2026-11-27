@@ -120,6 +120,22 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     }
     for (label, body, diagnostic) in [
         (
+            "pending input loan prevents the group committing",
+            "fn accept(input: neocogi_com_sdk::PendingBox<'_, super::boxed::IValueAbi, super::ThreadSafe>) {
+                let view = input.inputs().0.as_com_ref();
+                let _owners = input.commit();
+                let _ = view.value();
+            }",
+            "E0505",
+        ),
+        (
+            "pending slots require an unsafe operation to expose",
+            "fn accept(input: neocogi_com_sdk::PendingBox<'_, super::boxed::IValueAbi, super::ThreadSafe>) {
+                let _ = input.__nc_relay();
+            }",
+            "E0133",
+        ),
+        (
             "write through shared loan",
             "fn write(owner: &super::ComBox<super::boxed::IValueAbi>) { let mut loan = owner.as_com_ref(); let _ = loan.set(7); }",
             "E0596",
