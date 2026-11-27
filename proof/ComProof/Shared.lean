@@ -853,6 +853,60 @@ example : Trace 2 State.initial [.retainWeak, .releaseStrong, .releaseWeak]
     (.cons (.releaseStrong (by decide)) (.cons (.releaseWeak (by decide) (by decide)) (.nil _)))
 
 /-!
+## Selecting an interface on an expired weak token
+
+`WeakComPtr::query` checks the requested identity through metadata retained
+by the source weak. Its successful `weak_retain` maps to `Step.retainWeak`
+even at strong zero. The returned token holds the same control address and
+one separate count. The source and selected types can both observe expiration.
+The existing core allocation provides both interfaces for this test.
+
+```rust
+fn expired_query_retains_a_second_weak_owner() {
+    let (control, observed) = allocation();
+    // SAFETY: the initialized shared fixture has one strong owner. Retain and
+    // adopt one explicit weak before consuming that strong owner.
+    let source = unsafe {
+        (*control).weak_retain();
+        let source = crate::WeakComPtr::<IUnknown>::from_raw_owned(crate::NcSharedWeakRaw { control }).unwrap();
+        nc_shared_release(control.cast());
+        source
+    };
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
+    // SAFETY: source retains the genuine shared header through both loads.
+    assert_eq!(unsafe { (*control).strong_count.load(Ordering::Relaxed) }, 0);
+    assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, 1);
+
+    // Delay automatic drop until the additional count is confirmed. If query
+    // omitted its retain, a failed check can unwind with only source releasing.
+    let selected = core::mem::ManuallyDrop::new(source.query::<AlternateInterface>().unwrap());
+    assert!(source.same_object(&*selected));
+    // SAFETY: source still anchors the header.
+    assert_eq!(unsafe { (*control).strong_count.load(Ordering::Relaxed) }, 0);
+    assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, 2);
+    drop(source);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
+    // SAFETY: selected now holds the confirmed last explicit weak count.
+    assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, 1);
+    assert!(selected.upgrade().unwrap().is_none());
+    drop(core::mem::ManuallyDrop::into_inner(selected));
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
+}
+```
+
+The trace starts after the value is destroyed with one explicit weak
+remaining. It retains a second and releases both in order. On the last
+decrement the Rust test observes allocator-local deallocation.
+-/
+
+example : Trace 2 ⟨0, 0, 1, .destroyed⟩ [.retainWeak, .releaseWeak, .releaseWeak]
+    ⟨0, 0, 0, .destroyed⟩ := by
+  exact .cons (.retainWeak (Or.inr (by decide)) (by decide))
+    (.cons (.releaseWeak (by decide) (Or.inl rfl))
+      (.cons (.releaseWeak (by decide) (Or.inl rfl)) (.nil _)))
+
+/-!
 ## Rejecting an increment at the count limit
 
 The Rust test below exercises the same `retain` arithmetic used by

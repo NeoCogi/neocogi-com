@@ -185,6 +185,40 @@ fn final_strong_frees_after_destructor_releases_its_sole_weak() {
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
 
+/// An expired query returns its own count while leaving strong count zero.
+#[test]
+fn expired_query_retains_a_second_weak_owner() {
+    let (control, observed) = allocation();
+    // SAFETY: the initialized shared fixture has one strong owner. Retain and
+    // adopt one explicit weak before consuming that strong owner.
+    let source = unsafe {
+        (*control).weak_retain();
+        let source = crate::WeakComPtr::<IUnknown>::from_raw_owned(crate::NcSharedWeakRaw { control }).unwrap();
+        nc_shared_release(control.cast());
+        source
+    };
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
+    // SAFETY: source retains the genuine shared header through both loads.
+    assert_eq!(unsafe { (*control).strong_count.load(Ordering::Relaxed) }, 0);
+    assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, 1);
+
+    // Delay automatic drop until the additional count is confirmed. If query
+    // omitted its retain, a failed check can unwind with only source releasing.
+    let selected = core::mem::ManuallyDrop::new(source.query::<AlternateInterface>().unwrap());
+    assert!(source.same_object(&*selected));
+    // SAFETY: source still anchors the header.
+    assert_eq!(unsafe { (*control).strong_count.load(Ordering::Relaxed) }, 0);
+    assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, 2);
+    drop(source);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
+    // SAFETY: selected now holds the confirmed last explicit weak count.
+    assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, 1);
+    assert!(selected.upgrade().unwrap().is_none());
+    drop(core::mem::ManuallyDrop::into_inner(selected));
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
+}
+
 /// Promotion/query failures do not leak counts, and successes each transfer one owner.
 #[test]
 fn checked_projection_balances_all_ownership_paths() {

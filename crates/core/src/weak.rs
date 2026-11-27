@@ -137,6 +137,8 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> WeakComPtr<T, M> {
 
     /// Selects another exact interface without promoting or borrowing the value.
     /// Expired sources retain their immutable class metadata through this observer.
+    /// `Step.retainWeak` in `proof/ComProof/Shared.lean` accounts for the new
+    /// weak reference while the source keeps the header alive.
     pub fn query<U: ComInterface>(&self) -> Result<WeakComPtr<U, M>, NcStatus> {
         // SAFETY: this observer retains the common shared header and class tables.
         unsafe { self.control.as_ref().try_cast(&U::INTERFACE_ID) }?;
