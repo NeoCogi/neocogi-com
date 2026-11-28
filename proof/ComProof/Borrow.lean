@@ -19,9 +19,11 @@ to a boxed value must belong to the same tree for the exclusion theorem to apply
 lend from `&self` and `&mut self` respectively. `ComMut::as_com_ref` and
 `ComMut::as_com_mut` in `crates/core/src/ptr.rs` lend again from a live loan.
 The `ComRef<'a, T, M>` and `ComMut<'a, T, M>` types carry the lifetime and
-threading mode. Each live edge records that handle's mode. Same-place
-reborrows can keep or weaken it. A distinct child gets its mode from its
-declared contract while the tree still tracks the lender's lifetime.
+threading mode. Direct reborrows can keep or weaken the current mode.
+An ABI return slot can supply threading evidence from its declared target,
+including for a result on the receiver's own object. This model uses that
+independent evidence for distinct child places and uses the reborrow rule
+for its same-place edges. Both paths track the lender's lifetime.
 
 `Valid`, `Step.preserves`, and `Trace.preserves` check that every modeled step
 maintains the permission tree. `Within`, `within_self`, `within_trans`, and
@@ -41,8 +43,8 @@ inductive Access where
   | exclusive
   deriving DecidableEq, Repr
 
-/-- An authority path through distinct children. A different interface table
-for the same object keeps the same place and the current handle's mode. -/
+/-- An authority path through distinct children. A built-in same-object
+table query keeps the place and the current handle's mode. -/
 abbrev Place := List Nat
 
 /-- A loan can stay on the same target or project a descendant of its lender. -/
@@ -91,9 +93,8 @@ theorem Threading.WeakensTo.canSend {source target : Threading} (bounded : sourc
 Rust or the native provider has produced a lawful loan of the declared child. -/
 abbrev ProjectionModes := Place → Option Threading
 
-/-- Each new loan takes its mode from the current handle or a declared distinct
-child. Keeping the child case distinct prevents a weakened handle from recovering
-the original mode at the same place. -/
+/-- A modeled loan either reborrows the current handle or uses a distinct
+child's declared mode. Reborrowing a weakened handle follows its current mode. -/
 inductive LoanOrigin (projections : ProjectionModes) (lender : Place) (mode : Threading) :
     Place → Threading → Prop where
   | reborrow : mode.WeakensTo loanMode → LoanOrigin projections lender mode lender loanMode

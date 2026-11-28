@@ -370,9 +370,9 @@ impl<T: ComInlineValue> PreparedOutput<'_, T> {
     /// count bound and the checks on the reported prefix.
     ///
     /// # Safety
-    /// The raw provider kept this caller's storage valid. On success with a
-    /// fitting count, every active field in the reported prefix is initialized.
-    /// The codec validates restricted contents before constructing native values.
+    /// Call after provider success with valid storage. A fitting reported
+    /// count requires an initialized active prefix. The codec checks restricted
+    /// contents before constructing native values.
     pub unsafe fn convert_output(&mut self) -> Result<(), NcStatus> {
         match self.publication {
             Publication::Unacquired => self.output.clear_results(),

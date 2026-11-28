@@ -61,6 +61,11 @@ provides a [lifetime logic in Iris/Coq](https://people.mpi-sws.org/~dreyer/paper
 Neither supplies a drop-in Lean proof of this native ownership and worker
 contract.
 
+The loan model covers direct reborrows and ABI results for distinct projected
+children. Built-in interface queries keep the handle's mode. An ABI result
+on the same object can carry separate evidence from the declared return
+slot. That case is outside the modeled same-place reborrow rule.
+
 The boxed proof assumes every valid route to the value derives from its sole
 owner or a genuine reborrow. The transition system tracks that contractual
 authority. A copied native address carries no authority. Generated Rust
