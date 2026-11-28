@@ -85,6 +85,19 @@ impl IComplete for Receiver {
         self.children[0] = Some(first);
         Ok(excessive_payload())
     }
+
+    /// Stores the moved input and transfers the previous owner after writing short prefixes.
+    fn exchange_with_outputs(
+        &mut self,
+        item: ComBox<IItemAbi>,
+        mut words: NcOutputWriter<'_, u64>,
+        mut flags: NcOutputWriter<'_, bool>,
+    ) -> Result<ComBox<IItemAbi>, NcStatus> {
+        self.calls.fetch_add(1, SeqCst);
+        words.push(37)?;
+        flags.push(true)?;
+        self.children[0].replace(item).ok_or(NC_E_INVALID_ARG)
+    }
 }
 
 /// Constructs a provider plus observations before enabling allocation injection.
@@ -366,6 +379,108 @@ fn invalid_moved_output_returns_error_without_publishing_buffers() {
     assert_eq!(drops.load(SeqCst), 2);
     assert!(choices.is_empty());
     assert!(flags.is_empty());
+}
+
+/// Preserves the real thunk's owner transfer and first prefix while invalidating
+/// the one initialized boolean byte in the later prefix.
+unsafe extern "C" fn invalid_exchange_flag(
+    this: *mut std::ffi::c_void,
+    item: ComRaw<IItemAbi>,
+    words_offset: u64,
+    words_capacity: u64,
+    words: *mut u64,
+    words_written: *mut u64,
+    flags_offset: u64,
+    flags_capacity: u64,
+    flags: *mut u8,
+    flags_written: *mut u64,
+    result: *mut ComRaw<IItemAbi>,
+) -> NcStatus {
+    // SAFETY: the fixture dispatches with the real receiver, moved owner and
+    // distinct caller-prepared storage expected by this exact thunk.
+    let status = unsafe {
+        (ICompleteVtblFor::<Receiver>::VTABLE.exchange_with_outputs)(
+            this,
+            item,
+            words_offset,
+            words_capacity,
+            words,
+            words_written,
+            flags_offset,
+            flags_capacity,
+            flags,
+            flags_written,
+            result,
+        )
+    };
+    if status == NC_OK {
+        // SAFETY: successful dispatch initializes the count and the written prefix.
+        unsafe {
+            assert_eq!((flags_capacity, *flags_written), (2, 1));
+            flags.write(7);
+        }
+    }
+    status
+}
+
+/// A late output error hides both prefixes and drops the acquired return box.
+/// The separate input owner remains in the receiver in both cases.
+#[test]
+fn boxed_return_drops_on_late_output_error() {
+    for bad_flag in [false, true] {
+        let return_drops = Arc::new(AtomicUsize::new(0));
+        let input_drops = Arc::new(AtomicUsize::new(0));
+        let old = Item::into_box(Item { drops: return_drops.clone() }).query::<IItemAbi>().unwrap();
+        let old_object = old.as_raw().object;
+        let input = Item::into_box(Item { drops: input_drops.clone() }).query().unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut receiver = Receiver::into_box(Receiver {
+            children: [Some(old), None],
+            calls: calls.clone(),
+        })
+        .query::<ICompleteAbi>()
+        .unwrap();
+        let mut words = [std::mem::MaybeUninit::<u64>::uninit(); 2];
+        let mut written = 0;
+        let mut flags = NcOutputBuffer::new();
+        let word_output = NcOutput::from_slots(0, &mut words, &mut written).unwrap();
+        let flag_output = flags.output(0, 2);
+        let result = if bad_flag {
+            let mut raw = receiver.as_com_mut().as_raw();
+            let table = ICompleteVTable {
+                exchange_with_outputs: invalid_exchange_flag,
+                ..ICompleteVtblFor::<Receiver>::VTABLE
+            };
+            raw.vtable = &table;
+            // SAFETY: the receiver and exact replacement table remain live
+            // throughout this exclusive call. Only the initialized wire byte changes.
+            let mut caller = unsafe { ComMut::<ICompleteAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
+            caller.exchange_with_outputs(input, word_output, flag_output)
+        } else {
+            receiver.exchange_with_outputs(input, word_output, flag_output)
+        };
+
+        assert_eq!(calls.load(SeqCst), 1);
+        if bad_flag {
+            assert_eq!(result.unwrap_err(), NC_E_INVALID_ARG);
+            assert_eq!(written, 0);
+            assert!(flags.is_empty());
+        } else {
+            let returned = result.unwrap();
+            assert_eq!(returned.as_raw().object, old_object);
+            assert_eq!(returned.value(), Ok(42));
+            assert_eq!(written, 1);
+            // SAFETY: the checked stack count publishes the first slot on success.
+            assert_eq!(unsafe { words[0].assume_init() }, 37);
+            assert_eq!(flags.as_slice(), &[true]);
+            assert_eq!(return_drops.load(SeqCst), 0);
+            drop(returned);
+        }
+        assert_eq!(return_drops.load(SeqCst), 1);
+        assert_eq!(input_drops.load(SeqCst), 0);
+        drop(receiver);
+        assert_eq!(input_drops.load(SeqCst), 1);
+    }
 }
 
 #[test]

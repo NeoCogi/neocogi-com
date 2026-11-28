@@ -31,6 +31,8 @@ interface IComplete {
     fn direct(&mut self, first: ComBox<IItem>, values: &mut [u64]) -> Result<u32>;
     /// An excessive actual return fails after provider entry.
     fn excessive(&mut self, first: ComBox<IItem>) -> Result<[CountAtom; 100000]>;
+    /// Replaces one owner and completes a direct and a converted output together.
+    fn exchange_with_outputs(&mut self, item: ComBox<IItem>, words: &mut [u64], flags: &mut [bool]) -> Result<ComBox<IItem>>;
 }
 
 #[id("ce20f285-8e98-58aa-818f-77520ca88fd0")]

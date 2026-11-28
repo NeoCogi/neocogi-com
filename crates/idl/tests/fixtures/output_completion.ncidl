@@ -12,4 +12,6 @@ interface IComplete {
         choices: &mut [Choice], flags: &mut [bool], reject: bool, deny_after_entry: bool) -> Result<Choice>;
     fn direct(&mut self, first: ComBox<IItem>, values: &mut [u64]) -> Result<u32>;
     fn excessive(&mut self, first: ComBox<IItem>) -> Result<[CountAtom; 100000]>;
+    /// Replaces one owner and completes a direct and a converted output together.
+    fn exchange_with_outputs(&mut self, item: ComBox<IItem>, words: &mut [u64], flags: &mut [bool]) -> Result<ComBox<IItem>>;
 }
