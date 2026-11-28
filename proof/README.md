@@ -21,7 +21,7 @@ require each invalid example to produce its expected diagnostic.
 ## Find the proof from the Rust code
 
 The links below identify the Rust operations that correspond to the model.
-The Lean files include Rust examples, theorem names beside the implementation
+The Lean files include short Rust excerpts, theorem names beside their source
 references, and the assumptions each comparison relies on. The Rust sources
 point back to the named Lean definitions and theorems.
 
@@ -30,12 +30,12 @@ point back to the named Lean definitions and theorems.
 | One usable whole-value writer in a valid ownership root | [Borrow](ComProof/Borrow.lean) `Step.preserves`, `writer_is_only_claim`, `Trace.shared_never_writes` | `ComBox::{as_com_ref, as_com_mut, query_ref, query_mut}` in [boxed.rs](../crates/core/src/boxed.rs), `ComRef` and `ComMut` in [ptr.rs](../crates/core/src/ptr.rs) |
 | An acquired ordinary result keeps its receiver loan active, even for a read-only child of an exclusive receiver | [Borrow](ComProof/Borrow.lean) `exclusive_source_suspends_lender` and the [example traces](ComProof/BorrowExamples.lean) | `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs), `Container::child_read` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
 | An owner cannot move or drop until dependent loans end | [Boxed](ComProof/Boxed.lean) `owner_action_requires_idle`, `destroyed_is_terminal` | Consuming `ComBox::{into_raw, query}`, its `Drop` in [boxed.rs](../crates/core/src/boxed.rs), and `NcBoxedLifetimeState::release` in [lifetime.rs](../crates/core/src/lifetime.rs) |
-| The worker checks the particular loan’s mode. Read loans require Sync and exclusive loans require Send. | [Borrow](ComProof/Borrow.lean) `read_worker_requires_sync`, `writing_worker_checks_returned_permission`, `ending_exclusive` and the [example traces](ComProof/BorrowExamples.lean) | `Send` and `ComRef::into_thread_local` in [ptr.rs](../crates/core/src/ptr.rs), copied child and guarded visitor tests in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
+| A worker uses the loan’s own mode. A same-place reborrow inherits or weakens its lender’s permissions. A distinct child can use its declared mode. | [Borrow](ComProof/Borrow.lean) `LoanOrigin.same_place`, `read_worker_requires_sync`, `writing_worker_checks_returned_permission`, `ending_exclusive` and the [example traces](ComProof/BorrowExamples.lean) | `Send` and `ComRef::into_thread_local` in [ptr.rs](../crates/core/src/ptr.rs), copied child and guarded visitor tests in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) and the [generated compiler checks](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
 | Shared counts stay bounded. Strong zero stays terminal. The implicit weak retains storage through destruction. | [Shared](ComProof/Shared.lean) `published_bounds`, `terminal_zero`, `destructor_retains_storage`, `finish_destruction_releases_implicit_weak` | `retain` and `NcSharedLifetimeState::{release, weak_release}` in [lifetime.rs](../crates/core/src/lifetime.rs) |
 | A query counts its outgoing owner before publishing it. The implicit weak stays counted after the destructor returns until its weak decrement. | [Shared examples](ComProof/Shared.lean) | `nc_shared_query_interface` and `release_weak_count` in [lifetime.rs](../crates/core/src/lifetime.rs), self-only weak test in [lifetime/tests.rs](../crates/core/src/lifetime/tests.rs) |
 | Weak promotion acquires before lookup and either transfers or releases that owner | [Shared](ComProof/Shared.lean) `acquisition_adds_pending_owner`, `successful_lookup_transfers_acquired_owner`, `failed_lookup_releases_acquired_owner` | `NcSharedLifetimeState::upgrade` in [lifetime.rs](../crates/core/src/lifetime.rs), `WeakComPtr::upgrade` in [weak.rs](../crates/core/src/weak.rs) |
 | A checked result validates status, pair shape and exact identity before adoption | [Wire](ComProof/Wire.lean) `inspectPair`, `completeResult`, `checked_absence_iff_successful_optional_null` | `ComRaw` in [raw_handle.rs](../crates/core/src/raw_handle.rs), checked constructors and `raw::__nc_validate_iunknown_interface` in [ptr.rs](../crates/core/src/ptr.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs) |
-| A rejected complete transfer with missing or wrong identity releases its declared owner. Boxed adoption checks the selected table. | [Wire](ComProof/Wire.lean) `owned_missing_identity_keeps_declared_policy`, `owned_identity_rejection_keeps_declared_policy`, `boxed_adoption_preserves_selected_identity` | `ComPtr::__nc_from_raw_owned_checked` in [ptr.rs](../crates/core/src/ptr.rs), `ComBox::__nc_from_raw_owned_checked` in [boxed.rs](../crates/core/src/boxed.rs) |
+| A rejected complete transfer with missing or wrong identity releases its declared owner. Boxed adoption preserves the identity selected by exact canonical lookup. | [Wire](ComProof/Wire.lean) `owned_missing_identity_keeps_declared_policy`, `owned_identity_rejection_keeps_declared_policy`, `boxed_adoption_preserves_selected_identity` | `ComPtr::__nc_from_raw_owned_checked` in [ptr.rs](../crates/core/src/ptr.rs), `ComBox::__nc_from_raw_owned_checked` in [boxed.rs](../crates/core/src/boxed.rs) |
 | A boxed input uses the shape and canonical-table rules of required boxed adoption. The Rust fixture checks all-input settlement on entry. | [Wire](ComProof/Wire.lean) `completeResult`, `boxed_adoption_uses_canonical_table`, `owned_identity_rejection_keeps_declared_policy` | `ComBox::__nc_from_raw_owned_checked` in [boxed.rs](../crates/core/src/boxed.rs), `boxed_inputs_drop_on_early_rejection` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
 | A provider can forward an owner or store it across an error. A caller checks result status before reading output. | [Boxed](ComProof/Boxed.lean) `Step.transfer`, [Wire](ComProof/Wire.lean) `failed_result_ignores_output` | `forwarded_owners_drop_or_remain_stored_after_error` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs) |
 | A moved input can supply a receiver-bound loan after being stored or a scoped loan while still local. | [Borrow examples](ComProof/BorrowExamples.lean) | `moved_inputs_support_receiver_and_scoped_loans` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
@@ -66,6 +66,18 @@ bindings and native implementations still have to establish readable storage,
 valid pointer provenance, exact layout and callback threading. The shared
 model checks transitions at their abstract linearization points. It leaves
 Rust atomic ordering and allocator behavior to implementation validation.
-Rust supplies the static mode of each worker loan after any weakening.
-Worker completion remains a premise of a join. The proof does not establish
-scheduler progress or verify an arbitrary native plugin.
+Rust supplies the root handle mode and the declared modes of actual projected
+children. Lean records the mode of each loan and checks weakening and worker
+admission. The weakened shared copy is represented as a same-place loan
+dependent on the original in that trace. Completion of an actual worker is
+a premise of its join. Rustc checks the lifetimes and trait bounds of those
+operations in the generated probes.
+
+`Wire.lean` uses exact canonical lookup as a premise. It proves what adoption
+does with the selected table under the provider's immutable-catalog contract.
+The Rust suites check the lookup itself and these additional boundaries.
+
+- Shared weak wire validation, rejection, and borrowed acquisition. [Weak wire tests](../tests/com/integration-tests/weak_com.rs#L396), [expired weak rejection](../crates/core/src/lifetime/tests/admission.rs#L70).
+- Caller preparation and settlement of every moved input before a thunk
+  returns. [Preparation fixture](../tests/com/integration-tests/support/output_completion_fixture.rs#L126), [thunk fixture](../tests/com/integration-tests/exclusive_com.rs#L453).
+- Query result identity and rejection of a different allocation. [Query fixture](../crates/core/src/ptr.rs#L909).

@@ -1,6 +1,6 @@
 //! Compile the actual generated facade under the active compiler, without snapshots.
 
-use std::{fs, path::Path, process::Command};
+use std::{collections::BTreeSet, fs, path::Path, process::Command};
 
 /// Tests semantic rejection, so stable/MSRV diagnostic source snippets may differ.
 #[test]
@@ -42,7 +42,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     assert!(version.status.success());
     println!("active wrapper type-check compiler: {}", String::from_utf8_lossy(&version.stdout).trim());
 
-    let check = |body: &str| {
+    let check_with_args = |body: &str, args: &[&str]| {
         fs::write(
             project.path().join("src/lib.rs"),
             format!(
@@ -58,6 +58,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         Command::new(env!("CARGO"))
             .args(["check", "--offline", "--manifest-path"])
             .arg(project.path().join("Cargo.toml"))
+            .args(args)
             .env(
                 "CARGO_TARGET_DIR",
                 std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| facade.join("../../target").into_os_string()),
@@ -65,6 +66,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             .output()
             .unwrap()
     };
+    let check = |body: &str| check_with_args(body, &[]);
     let positive = check(
         r#"
         fn calls(owner: &mut super::ComBox<IDerivedAbi>) {
@@ -190,6 +192,16 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "E0277",
         ),
         (
+            "thread-local owner cannot transfer a same-place mutable loan",
+            r#"
+            fn transfer(owner: &mut super::ComBox<super::boxed::IValueAbi, neocogi_com_sdk::ThreadLocal>) {
+                let mut loan = owner.as_com_mut();
+                std::thread::scope(|scope| scope.spawn(move || loan.set(7)).join().unwrap());
+            }
+            "#,
+            "E0277",
+        ),
+        (
             "sync-only target cannot transfer its owner",
             "fn transfer(owner: super::ComBox<super::boxed::ILocalLockAbi, neocogi_com_sdk::ThreadSync>) { std::thread::spawn(move || owner.value()); }",
             "E0277",
@@ -240,6 +252,25 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && error.contains("lifetime may not live long enough"), "{error}");
 
+    // scoped_mutable_result_holds_field_guard_through_joined_worker in exclusive_com.rs
+    // joins a worker in a scope created inside this callback.
+    let output = check(
+        r#"
+        fn escape(provider: &super::ComPtr<super::boxed::IGuardedCellAbi>) {
+            std::thread::scope(|scope| {
+                let _ = super::boxed::IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut loan| {
+                    scope.spawn(move || loan.set(7)).join().unwrap()
+                });
+            });
+        }
+        "#,
+    );
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && error.contains("error[E0521]") && error.contains("scope.spawn(move || loan.set(7))"),
+        "{error}"
+    );
+
     let output = check(
         "fn escape(provider: &super::ComPtr<super::boxed::IGuardedCellAbi>) {
             let _ = super::boxed::IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |loan| loan);
@@ -281,4 +312,46 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         !output.status.success() && errors.contains("error[E0277]") && errors.contains("ComInterfacePointer<IDerivedAbi>"),
         "{errors}"
     );
+
+    // Keep every assertion on its own source line to check positive and negative
+    // entries independently in one Cargo invocation.
+    let mut body = String::from(
+        "use neocogi_com_sdk::{ComMut, ComPtr, WeakComPtr, ThreadLocal, ThreadSend, ThreadSync, ThreadSafe};\n\
+         fn send<T: Send>() {}\n\
+         fn sync<T: Sync>() {}\n\
+         fn check_threading() {\n",
+    );
+    let mut rejected = BTreeSet::new();
+    for (handle, parameters) in [("ComMut", "'static, ISharedAbi"), ("ComPtr", "ISharedAbi"), ("WeakComPtr", "ISharedAbi")] {
+        for mode in ["ThreadLocal", "ThreadSend", "ThreadSync", "ThreadSafe"] {
+            for (bound, allowed) in [
+                ("send", mode == "ThreadSafe" || (handle == "ComMut" && mode == "ThreadSend")),
+                ("sync", mode == "ThreadSafe" || (handle == "ComMut" && mode == "ThreadSync")),
+            ] {
+                let assertion = format!("{bound}::<{handle}<{parameters}, {mode}>>();");
+                body.push_str(&assertion);
+                body.push('\n');
+                if !allowed {
+                    rejected.insert(assertion);
+                }
+            }
+        }
+    }
+    body.push('}');
+
+    let output = check_with_args(&body, &["--message-format=json"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "the disallowed threading assertions compiled");
+    let mut diagnosed = BTreeSet::new();
+    for line in stdout.lines() {
+        let event: serde_json::Value = serde_json::from_str(line).unwrap();
+        let message = &event["message"];
+        if event["reason"] == "compiler-message" && message["level"] == "error" {
+            assert_eq!(message["code"]["code"], "E0277", "{message}");
+            let span = message["spans"].as_array().unwrap().iter().find(|span| span["is_primary"] == true).unwrap();
+            diagnosed.insert(span["text"][0]["text"].as_str().unwrap().trim().to_owned());
+        }
+    }
+    assert_eq!(diagnosed, rejected, "{stderr}");
 }

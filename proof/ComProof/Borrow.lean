@@ -19,8 +19,9 @@ to a boxed value must belong to the same tree for the exclusion theorem to apply
 lend from `&self` and `&mut self` respectively. `ComMut::as_com_ref` and
 `ComMut::as_com_mut` in `crates/core/src/ptr.rs` lend again from a live loan.
 The `ComRef<'a, T, M>` and `ComMut<'a, T, M>` types carry the lifetime and
-threading mode. The tree below describes their authority over the target, which
-is assumed to be correctly attached by those constructors and native providers.
+threading mode. Each live edge records that handle's mode. Same-place
+reborrows can keep or weaken it. A distinct child gets its mode from its
+declared contract while the tree still tracks the lender's lifetime.
 
 `Valid`, `Step.preserves`, and `Trace.preserves` check that every modeled step
 maintains the permission tree. `Within`, `within_self`, `within_trans`, and
@@ -71,17 +72,68 @@ def canSend (mode : Threading) : Access → Bool
   | .shared => mode.sync
   | .exclusive => mode.send
 
+/-- A handle may keep or discard its current thread permissions. -/
+def Threading.WeakensTo (source target : Threading) : Prop :=
+  (target.send = true → source.send = true) ∧ (target.sync = true → source.sync = true)
+
+/-- Keeping the same mode preserves both permissions. -/
+theorem Threading.weakens_refl (mode : Threading) : mode.WeakensTo mode := ⟨id, id⟩
+
+/-- A weakened mode can only authorize workers its source could authorize. -/
+theorem Threading.WeakensTo.canSend {source target : Threading} (bounded : source.WeakensTo target)
+    {access : Access} (allowed : canSend target access = true) : canSend source access = true := by
+  cases access
+  · exact bounded.2 allowed
+  · exact bounded.1 allowed
+
+/-- The contracts of separately typed child places. A modeled projection assumes
+Rust or the native provider has produced a lawful loan of the declared child. -/
+abbrev ProjectionModes := Place → Option Threading
+
+/-- Each new loan takes its mode from the current handle or a declared distinct
+child. Keeping the child case distinct prevents a weakened handle from recovering
+the original mode at the same place. -/
+inductive LoanOrigin (projections : ProjectionModes) (lender : Place) (mode : Threading) :
+    Place → Threading → Prop where
+  | reborrow : mode.WeakensTo loanMode → LoanOrigin projections lender mode lender loanMode
+  | project : Within lender target → target ≠ lender →
+      projections target = some declared → declared.WeakensTo loanMode →
+      LoanOrigin projections lender mode target loanMode
+
+/-- Both sources leave the loan within its lender's lifetime tree. -/
+theorem LoanOrigin.within (origin : LoanOrigin projections lender mode target loanMode) :
+    Within lender target := by
+  cases origin with
+  | reborrow => exact within_self _
+  | project nested _ _ _ => exact nested
+
+/-- A same-place loan can only preserve or weaken its current lender's mode. -/
+theorem LoanOrigin.same_place (origin : LoanOrigin projections place mode place loanMode) :
+    mode.WeakensTo loanMode := by
+  cases origin with
+  | reborrow bounded => exact bounded
+  | project _ distinct _ _ => exact False.elim (distinct rfl)
+
 /-- Distinguish ordinary regions, native visits, and workers that must join. -/
 inductive Scope where
   | ordinary
   | visitor
-  | worker (mode : Threading)
+  | worker
   deriving DecidableEq, Repr
 
-/-- A worker uses the mode of the particular loan that enters its scope. -/
-def permits (access : Access) : Scope → Prop
+/-- A live loan carries the mode of this particular handle and its end condition. -/
+structure Loan where
+  /-- The event that ends this loan. -/
+  scope : Scope
+  /-- Thread permissions of this handle after any weakening. -/
+  mode : Threading
+  deriving DecidableEq, Repr
+
+/-- Worker admission uses the same mode that nested reborrows will inherit. -/
+def Loan.permits (loan : Loan) (access : Access) : Prop :=
+  match loan.scope with
   | .ordinary | .visitor => True
-  | .worker mode => canSend mode access = true
+  | .worker => canSend loan.mode access = true
 
 /-- Outstanding descendants of one lender.
 
@@ -92,8 +144,8 @@ may have a read-only result because the *source* borrow and output permission
 are independent. The scope distinguishes ordinary end, callback end and join. -/
 inductive Tree where
   | idle
-  | reading (place : Place) (scope : Scope) (child older : Tree)
-  | writing (place : Place) (returned : Access) (scope : Scope) (child : Tree)
+  | reading (place : Place) (loan : Loan) (child older : Tree)
+  | writing (place : Place) (returned : Access) (loan : Loan) (child : Tree)
   deriving DecidableEq, Repr
 
 /-- Independently usable whole-value authority at one point in a trace. A shared
@@ -121,24 +173,24 @@ def lenderAccess (access : Access) : Tree → Option Access
 has this shape. `proof/tests/fail/read_mutably_borrowed_source.rs` uses ordinary
 Rust references to check that parent access conflicts with this source loan. -/
 theorem exclusive_source_suspends_lender (place : Place) (returned : Access)
-    (scope : Scope) (child : Tree) :
-    lenderAccess .exclusive (.writing place returned scope child) = none := rfl
+    (loan : Loan) (child : Tree) :
+    lenderAccess .exclusive (.writing place returned loan child) = none := rfl
 
 /-- A shared reborrow pauses the original holder's exclusive access and leaves
 shared use available. See `ComBox::as_com_ref` and the two-reader trace in
 `BorrowExamples.lean`. -/
 theorem shared_source_allows_lender_read (access : Access) (place : Place)
-    (scope : Scope) (child older : Tree) :
-    lenderAccess access (.reading place scope child older) = some .shared := rfl
+    (loan : Loan) (child older : Tree) :
+    lenderAccess access (.reading place loan child older) = some .shared := rfl
 
 /-- Well-formed provenance and authority. The forest of older shared loans cannot
 contain a writer. Only exclusive source authority can create a writing edge. -/
 inductive Valid : Access → Place → Tree → Prop where
   | idle : Valid access place .idle
   | reading : Within place target → Valid .shared target child →
-      Valid .shared place older → Valid access place (.reading target scope child older)
+      Valid .shared place older → Valid access place (.reading target loan child older)
   | writing : Within place target → Valid returned target child →
-      Valid .exclusive place (.writing target returned scope child)
+      Valid .exclusive place (.writing target returned loan child)
 
 /-- Issue an available loan or end its ordinary, visitor, or worker scope.
 An ordinary COM result enters the tree after the caller has checked the status
@@ -148,31 +200,29 @@ inductive Event where
   | finish (scope : Scope)
   deriving DecidableEq, Repr
 
-/-- Local borrow transitions. A new loan checks the lender's availability, its
-projection, and any worker evidence. The matching finish event requires all
-descendants to have ended. Congruence records nested events without unlocking
-the enclosing lender or changing sibling regions. Rust supplies the static mode
-of each worker loan after any weakening. -/
-inductive Step : Access → Place → Tree → Event → Tree → Prop where
-  | readIdle : Within place target → permits .shared scope →
-      Step access place .idle (.issue scope) (.reading target scope .idle .idle)
-  | readMore : Within place target → permits .shared scope →
-      Step access place (.reading old scopeOld child older) (.issue scope)
-        (.reading target scope .idle (.reading old scopeOld child older))
-  | writeIdle : Within place target → permits returned scope →
-      Step .exclusive place .idle (.issue scope) (.writing target returned scope .idle)
-  | endRead : Step access place (.reading target scope .idle older) (.finish scope) older
-  | endWrite : Step .exclusive place (.writing target returned scope .idle)
-      (.finish scope) .idle
-  | inReader : Step .shared target before event after →
-      Step access place (.reading target scope before older) event
-        (.reading target scope after older)
-  | inOlder : Step .shared place before event after →
-      Step access place (.reading target scope child before) event
-        (.reading target scope child after)
-  | inWriter : Step returned target before event after →
-      Step .exclusive place (.writing target returned scope before) event
-        (.writing target returned scope after)
+/-- Check loan provenance and worker permission when installing an edge.
+A nested transition gets its lender's mode from that edge. Ending a scope
+requires all descendants to have ended. -/
+inductive Step (projections : ProjectionModes) : Access → Place → Threading → Tree → Event → Tree → Prop where
+  | readIdle : LoanOrigin projections place mode target loanMode → (Loan.mk scope loanMode).permits .shared →
+      Step projections access place mode .idle (.issue scope) (.reading target ⟨scope, loanMode⟩ .idle .idle)
+  | readMore : LoanOrigin projections place mode target loanMode → (Loan.mk scope loanMode).permits .shared →
+      Step projections access place mode (.reading old olderLoan child older) (.issue scope)
+        (.reading target ⟨scope, loanMode⟩ .idle (.reading old olderLoan child older))
+  | writeIdle : LoanOrigin projections place mode target loanMode → (Loan.mk scope loanMode).permits returned →
+      Step projections .exclusive place mode .idle (.issue scope) (.writing target returned ⟨scope, loanMode⟩ .idle)
+  | endRead : Step projections access place mode (.reading target loan .idle older) (.finish loan.scope) older
+  | endWrite : Step projections .exclusive place mode (.writing target returned loan .idle)
+      (.finish loan.scope) .idle
+  | inReader : Step projections .shared target loan.mode before event after →
+      Step projections access place mode (.reading target loan before older) event
+        (.reading target loan after older)
+  | inOlder : Step projections .shared place mode before event after →
+      Step projections access place mode (.reading target loan child before) event
+        (.reading target loan child after)
+  | inWriter : Step projections returned target loan.mode before event after →
+      Step projections .exclusive place mode (.writing target returned loan before) event
+        (.writing target returned loan after)
 
 /-- Using a tree with shared authority cannot yield a whole-value exclusive claim. -/
 theorem shared_no_writer {place : Place} {tree : Tree} (valid : Valid .shared place tree)
@@ -232,15 +282,15 @@ theorem claim_within (valid : Valid access place tree)
 
 /-- Each local rule preserves the structural invariant. Starting/ending shared
 siblings changes the residual authority only when a child is actually removed. -/
-theorem Step.preserves (step : Step access place before event after)
+theorem Step.preserves (step : Step projections access place mode before event after)
     (valid : Valid access place before) : Valid access place after := by
   induction step with
-  | readIdle nested _ => exact .reading nested .idle .idle
-  | readMore nested _ =>
+  | readIdle origin _ => exact .reading origin.within .idle .idle
+  | readMore origin _ =>
       cases valid with
       | reading current child older =>
-          exact .reading nested .idle (.reading current child older)
-  | writeIdle nested _ => exact .writing nested .idle
+          exact .reading origin.within .idle (.reading current child older)
+  | writeIdle origin _ => exact .writing origin.within .idle
   | endRead =>
       cases valid with
       | reading _ _ older => exact shared_valid_under older
@@ -256,15 +306,15 @@ theorem Step.preserves (step : Step access place before event after)
       | writing nested child => exact .writing nested (ih child)
 
 /-- Finite traces retain the order of loan issuance, nested activity and release. -/
-inductive Trace (access : Access) (place : Place) :
+inductive Trace (projections : ProjectionModes) (access : Access) (place : Place) (mode : Threading) :
     Tree → List Event → Tree → Prop where
-  | refl : Trace access place tree [] tree
-  | next : Trace access place first events before →
-      Step access place before event after →
-      Trace access place first (events ++ [event]) after
+  | refl : Trace projections access place mode tree [] tree
+  | next : Trace projections access place mode first events before →
+      Step projections access place mode before event after →
+      Trace projections access place mode first (events ++ [event]) after
 
 /-- A tree reached from a valid starting configuration retains valid authority. -/
-theorem Trace.preserves (trace : Trace access place first events last)
+theorem Trace.preserves (trace : Trace projections access place mode first events last)
     (valid : Valid access place first) : Valid access place last := by
   induction trace with
   | refl => exact valid
@@ -274,7 +324,7 @@ theorem Trace.preserves (trace : Trace access place first events last)
 writer. `ComPtr::as_com_ref` uses this shared path. A shared method can still
 mutate synchronized fields or use interior mutability under its own rules. -/
 theorem Trace.shared_never_writes
-    (trace : Trace .shared place .idle events last) (target : Place) :
+    (trace : Trace projections .shared place mode .idle events last) (target : Place) :
     (.exclusive, target) ∉ claims .shared place last :=
   shared_no_writer (trace.preserves .idle) target
 
@@ -284,116 +334,42 @@ The `scoped_mutable_result_holds_field_guard_through_joined_worker` Rust test
 shows the `RefCell` guard, synchronous callback, and `std::thread::scope` that
 provide those boundaries in one COM provider. Worker completion is a premise. -/
 theorem ending_exclusive
-    (step : Step .exclusive place (.writing target returned scope child) event .idle) :
-    child = .idle ∧ event = .finish scope := by
+    (step : Step projections .exclusive place mode (.writing target returned loan child) event .idle) :
+    child = .idle ∧ event = .finish loan.scope := by
   cases step
   exact ⟨rfl, rfl⟩
 
-/-- Starting a read worker at an idle lender requires Sync evidence for the
-loan that enters the worker. The root owner may have different thread permissions. See the `Send`
-implementations of `ComRef` in `crates/core/src/ptr.rs`. -/
+/-- A read worker that reborrows the same place needs Sync from its lender.
+This is the Send requirement on a same-place Rust `ComRef`. -/
 theorem read_worker_requires_sync
-    (step : Step access place .idle (.issue (.worker mode))
-      (.reading target (.worker mode) .idle .idle)) : mode.sync = true := by
+    (step : Step projections access place mode .idle (.issue .worker)
+      (.reading place ⟨.worker, loanMode⟩ .idle .idle)) : mode.sync = true := by
   cases step with
-  | readIdle _ allowed => exact allowed
+  | readIdle origin allowed => exact origin.same_place.canSend (access := .shared) allowed
 
-/-- Starting a worker through an exclusive source checks the returned loan's
-permission. An exclusive source returning a shared loan still needs Sync.
-`ComMut` can move with `ThreadSend` or `ThreadSafe`, and a `ComRef` derived
-from it needs `ThreadSync` or `ThreadSafe` to move. -/
+/-- A worker loan derived at the same place needs its lender's Send or Sync,
+according to the permission actually returned. A mutable source can lend a
+read-only result. -/
 theorem writing_worker_checks_returned_permission
-    (step : Step .exclusive place .idle (.issue (.worker mode))
-      (.writing target returned (.worker mode) .idle)) :
+    (step : Step projections .exclusive place mode .idle (.issue .worker)
+      (.writing place returned ⟨.worker, loanMode⟩ .idle)) :
     canSend mode returned = true := by
   cases step with
-  | writeIdle _ allowed => exact allowed
-
-/-- A send-only target can transfer an exclusive loan. Transferring a shared
-loan would require Sync. An exclusive borrower on the worker can still make a
-local shared reborrow, as with Rust `Cell`. See `transfer_requires_send` in
-`proof/tests/pass.rs` and `proof/tests/fail/send_shared_cell.rs`. -/
-theorem send_only_worker :
-    permits .exclusive (.worker ⟨true, false⟩) ∧
-      ¬ permits .shared (.worker ⟨true, false⟩) := by simp [permits, canSend]
-
-/-- A sync-only target can lend shared access while its owner remains on its
-thread. See the `MutexGuard` in `sharing_requires_sync` in `proof/tests/pass.rs`
-and the rejected owner transfer in `proof/tests/fail/send_sync_only_owner.rs`. -/
-theorem sync_only_worker :
-    permits .shared (.worker ⟨false, true⟩) ∧
-      ¬ permits .exclusive (.worker ⟨false, true⟩) := by simp [permits, canSend]
+  | writeIdle origin allowed => exact origin.same_place.canSend allowed
 
 /-!
 ## Reading through a writer before reborrowing mutably
 
-The Rust handles carry two non-null pointers and a type-level borrow.
-The shared handle carries `PhantomData<&'a T>`. The exclusive handle carries
-`PhantomData<&'a mut T>`. Here are the declarations and the methods that
-construct the loans used below. The implementation is in
-`crates/core/src/ptr.rs` and `crates/core/src/boxed.rs`.
+The Rust owner and loan use the same mode parameter `M`. The returned lifetime
+is tied to the borrow of the owner. See `ComBox::as_com_mut` in
+`crates/core/src/boxed.rs` for the body and checked construction contract.
 
 ```rust
-#[repr(C)]
-pub(crate) struct NonNullComRaw<T: ComInterface + ?Sized> {
-    object: core::ptr::NonNull<core::ffi::c_void>,
-    vtable: core::ptr::NonNull<T::VTable>,
+fn borrow_mut<T: ComInterface + ?Sized, M: ThreadingModel>(
+    owner: &mut ComBox<T, M>,
+) -> ComMut<'_, T, M> {
+    owner.as_com_mut()
 }
-
-pub struct ComRef<'a, T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
-    raw: NonNullComRaw<T>,
-    _interface: PhantomData<&'a T>,
-    _mode: PhantomData<M>,
-}
-
-pub struct ComMut<'a, T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
-    raw: NonNullComRaw<T>,
-    _interface: PhantomData<&'a mut T>,
-    _mode: PhantomData<M>,
-}
-
-#[repr(transparent)]
-pub struct ComBox<T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
-    raw: NonNullComRaw<T>,
-    mode: PhantomData<M>,
-}
-
-impl<T: ComInterface + ?Sized, M: ThreadingModel> ComBox<T, M> {
-    pub fn as_com_mut(&mut self) -> ComMut<'_, T, M> {
-        // SAFETY: The exclusive owner reborrow grants unique access to the live target.
-        unsafe { ComMut::from_raw_borrowed(self.as_raw()) }.expect("present exclusive owner")
-    }
-}
-
-impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComMut<'a, T, M> {
-    pub fn as_com_ref(&self) -> ComRef<'_, T, M> {
-        ComRef {
-            raw: self.raw,
-            _interface: PhantomData,
-            _mode: PhantomData,
-        }
-    }
-
-    pub fn as_com_mut(&mut self) -> ComMut<'_, T, M> {
-        ComMut {
-            raw: self.raw,
-            _interface: PhantomData,
-            _mode: PhantomData,
-        }
-    }
-}
-```
-
-The two `as_com_ref` bodies in `ptr.rs` for `ComPtr` and `ComMut` both
-construct a `ComRef` from the existing pair. The method receiver gives
-the returned handle its lifetime. These Rust `Send` declarations supply
-the capability checks used by the worker lemmas above.
-
-```rust
-unsafe impl<T: ComInterface + ?Sized> Send for ComRef<'_, T, ThreadSync> {}
-unsafe impl<T: ComInterface + ?Sized> Send for ComRef<'_, T, ThreadSafe> {}
-unsafe impl<T: ComInterface + ?Sized> Send for ComMut<'_, T, ThreadSend> {}
-unsafe impl<T: ComInterface + ?Sized> Send for ComMut<'_, T, ThreadSafe> {}
 ```
 
 ```rust
@@ -416,24 +392,27 @@ After step 4 only the inner writer has usable authority. The Rust handle
 constructors supply the provenance assumed by the modeled root.
 -/
 
-private def outerWriter : Tree := .writing [] .exclusive .ordinary .idle
+private def localMode : Threading := ⟨false, false⟩
+private def ordinaryLocal : Loan := ⟨.ordinary, localMode⟩
+
+private def outerWriter : Tree := .writing [] .exclusive ordinaryLocal .idle
 private def writerWithReader : Tree :=
-  .writing [] .exclusive .ordinary (.reading [] .ordinary .idle .idle)
-private def writerWithWriter : Tree := .writing [] .exclusive .ordinary outerWriter
+  .writing [] .exclusive ordinaryLocal (.reading [] ordinaryLocal .idle .idle)
+private def writerWithWriter : Tree := .writing [] .exclusive ordinaryLocal outerWriter
 
 example : claims .exclusive [] writerWithReader = [(.shared, []), (.shared, [])] := rfl
 
-example : Trace .exclusive [] .idle
+example : Trace (fun _ => none) .exclusive [] localMode .idle
     [.issue .ordinary, .issue .ordinary, .finish .ordinary, .issue .ordinary]
     writerWithWriter := by
-  have issueWriter : Step .exclusive [] .idle (.issue .ordinary) outerWriter :=
-    .writeIdle (within_self []) trivial
-  have issueReader : Step .exclusive [] outerWriter (.issue .ordinary) writerWithReader :=
-    .inWriter (.readIdle (within_self []) trivial)
-  have endReader : Step .exclusive [] writerWithReader (.finish .ordinary) outerWriter :=
+  have issueWriter : Step (fun _ => none) .exclusive [] localMode .idle (.issue .ordinary) outerWriter :=
+    .writeIdle (.reborrow (Threading.weakens_refl _)) (by trivial)
+  have issueReader : Step (fun _ => none) .exclusive [] localMode outerWriter (.issue .ordinary) writerWithReader :=
+    .inWriter (.readIdle (.reborrow (Threading.weakens_refl _)) (by trivial))
+  have endReader : Step (fun _ => none) .exclusive [] localMode writerWithReader (.finish .ordinary) outerWriter :=
     .inWriter .endRead
-  have issueAgain : Step .exclusive [] outerWriter (.issue .ordinary) writerWithWriter :=
-    .inWriter (.writeIdle (within_self []) trivial)
+  have issueAgain : Step (fun _ => none) .exclusive [] localMode outerWriter (.issue .ordinary) writerWithWriter :=
+    .inWriter (.writeIdle (.reborrow (Threading.weakens_refl _)) (by trivial))
   exact .next (.next (.next (.next .refl issueWriter) issueReader) endReader) issueAgain
 
 example : claims .exclusive [] writerWithWriter = [(.exclusive, [])] := rfl

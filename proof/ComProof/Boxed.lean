@@ -56,19 +56,19 @@ def Action.changesOwner : Action → Bool
 /-- Ownership cannot be transferred or consumed while a loan is outstanding.
 A move across threads requires Send evidence from this Rust owning handle.
 A same-thread move needs only an idle tree. -/
-inductive Step (ownerMode : Threading) (root : Place) :
+inductive Step (projections : ProjectionModes) (ownerMode : Threading) (root : Place) :
     State → Action → State → Prop where
-  | borrow : Borrow.Step .exclusive root before event after →
-      Step ownerMode root (.owned holder before) (.borrow event) (.owned holder after)
+  | borrow : Borrow.Step projections .exclusive root ownerMode before event after →
+      Step projections ownerMode root (.owned holder before) (.borrow event) (.owned holder after)
   | transfer : (holder = destination ∨ ownerMode.send = true) →
-      Step ownerMode root (.owned holder .idle) (.transfer destination) (.owned destination .idle)
-  | destroy : Step ownerMode root (.owned holder .idle) .destroy .destroyed
+      Step projections ownerMode root (.owned holder .idle) (.transfer destination) (.owned destination .idle)
+  | destroy : Step projections ownerMode root (.owned holder .idle) .destroy .destroyed
 
 /-- Moves and drops require that all owner-dependent loans end, including
 read-only loans of separately allocated child fields. The `.idle` check is a
 premise of the model's move and destroy rules. The Rust implementation uses
 consuming ownership and borrowed types, with no per-owner borrow counter. -/
-theorem owner_action_requires_idle (step : Step ownerMode root (.owned holder loans) action next)
+theorem owner_action_requires_idle (step : Step projections ownerMode root (.owned holder loans) action next)
     (ownerAction : action.changesOwner = true) : loans = .idle := by
   cases step with
   | borrow => cases ownerAction
@@ -80,23 +80,23 @@ that happens to occupy the same address needs a separate identity. In Rust,
 `ComBox::drop` delegates to `NcBoxedLifetimeState::release` in
 `crates/core/src/lifetime.rs`. The model assumes that the real provider runs
 the destructor and deallocates exactly once for the transferred token. -/
-theorem destroyed_is_terminal : ¬ Step ownerMode root .destroyed action next := by
+theorem destroyed_is_terminal : ¬ Step projections ownerMode root .destroyed action next := by
   intro step
   cases step
 
 /-- Execution starts from a freshly initialized, uniquely owned value. The
 trace observes one static mode of its owning handle. Rust supplies the mode. -/
-inductive Reachable (ownerMode : Threading) (root : Place) (creator : Nat) :
+inductive Reachable (projections : ProjectionModes) (ownerMode : Threading) (root : Place) (creator : Nat) :
     State → Prop where
-  | publish : Reachable ownerMode root creator (.owned creator .idle)
-  | next : Reachable ownerMode root creator before → Step ownerMode root before action after →
-      Reachable ownerMode root creator after
+  | publish : Reachable projections ownerMode root creator (.owned creator .idle)
+  | next : Reachable projections ownerMode root creator before → Step projections ownerMode root before action after →
+      Reachable projections ownerMode root creator after
 
 /-- Every reachable live allocation retains a well-formed borrow tree. This
 composes the ordinary loan rules with transfers and drops. Raw callers must
 establish the same provenance and active-loan assumptions as safe callers. -/
 theorem reachable_loans_valid
-    (reach : Reachable ownerMode root creator state) :
+    (reach : Reachable projections ownerMode root creator state) :
     match state with
     | .destroyed => True
     | .owned _ loans => Valid .exclusive root loans := by
@@ -110,7 +110,7 @@ theorem reachable_loans_valid
 
 /-- Every reachable whole-value writer excludes all other usable claims. -/
 theorem reachable_writer_is_alone
-    (reach : Reachable ownerMode root creator (.owned holder loans))
+    (reach : Reachable projections ownerMode root creator (.owned holder loans))
     (writer : (.exclusive, target) ∈ claims .exclusive root loans) :
     claims .exclusive root loans = [(.exclusive, target)] :=
   writer_is_only_claim (reachable_loans_valid reach) writer
@@ -133,7 +133,7 @@ fn discard_ancestor() {
 ```
 
 The generated bindings are checked by
-[`interface_wrappers_cannot_replace_pointer_pair`](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L122).
+[`interface_wrappers_cannot_replace_pointer_pair`](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L126).
 Its active-loan case moves the box into the status-only `store` call before
 the loan's last use:
 
@@ -164,24 +164,68 @@ provider's destructor and deallocation as one logical event.
 -/
 
 private def localThread : Threading := ⟨false, false⟩
-private def liveReader : Tree := .reading [] .ordinary .idle .idle
+private def liveReader : Tree := .reading [] ⟨.ordinary, localThread⟩ .idle .idle
 
-example : ¬ Step localThread [] (.owned 0 liveReader) .destroy .destroyed := by
+example : ¬ Step (fun _ => none) localThread [] (.owned 0 liveReader) .destroy .destroyed := by
   intro destroy
   have idle := owner_action_requires_idle destroy (by decide)
   contradiction
 
-example : ¬ Step localThread [] (.owned 0 liveReader) (.transfer 0) (.owned 0 .idle) := by
+example : ¬ Step (fun _ => none) localThread [] (.owned 0 liveReader) (.transfer 0) (.owned 0 .idle) := by
   intro transfer
   have idle := owner_action_requires_idle transfer (by decide)
   contradiction
 
-example : Reachable localThread [] 0 .destroyed := by
-  have issue : Step localThread [] (.owned 0 .idle) (.borrow (.issue .ordinary)) (.owned 0 liveReader) :=
-    .borrow (.readIdle (within_self []) trivial)
-  have finish : Step localThread [] (.owned 0 liveReader) (.borrow (.finish .ordinary)) (.owned 0 .idle) :=
+example : Reachable (fun _ => none) localThread [] 0 .destroyed := by
+  have issue : Step (fun _ => none) localThread [] (.owned 0 .idle) (.borrow (.issue .ordinary)) (.owned 0 liveReader) :=
+    .borrow (.readIdle (.reborrow (Threading.weakens_refl _)) (by trivial))
+  have finish : Step (fun _ => none) localThread [] (.owned 0 liveReader) (.borrow (.finish .ordinary)) (.owned 0 .idle) :=
     .borrow .endRead
   exact .next (.next (.next .publish issue) finish) .destroy
+
+/-!
+## Worker loans at the owner's place
+
+The generated COM probes in
+`tests/com/integration-tests/interface_wrapper_type_checks.rs` exercise
+the compiler's thread bounds. For example, the compiler rejects this
+exclusive reborrow of a local owner:
+
+```rust,compile_fail
+fn transfer(owner: &mut ComBox<IValueAbi, ThreadLocal>) {
+    let mut loan = owner.as_com_mut();
+    std::thread::scope(|scope| {
+        scope.spawn(move || loan.set(7)); // ComMut<_, ThreadLocal> is !Send.
+    });
+}
+```
+-/
+
+/-- Every proposed worker mode is rejected for a local owner's direct mutable loan. -/
+example (projections : ProjectionModes) (workerMode : Threading) :
+    ¬ Step projections localThread [] (.owned 0 .idle) (.borrow (.issue .worker))
+      (.owned 0 (.writing [] .exclusive ⟨.worker, workerMode⟩ .idle)) := by
+  intro step
+  cases step with
+  | borrow borrowStep =>
+      have allowed := writing_worker_checks_returned_permission borrowStep
+      simp [canSend, localThread] at allowed
+
+/-- Send by itself does not authorize a shared loan on a worker. -/
+example (projections : ProjectionModes) (workerMode : Threading) :
+    ¬ Step projections ⟨true, false⟩ [] (.owned 0 .idle) (.borrow (.issue .worker))
+      (.owned 0 (.reading [] ⟨.worker, workerMode⟩ .idle .idle)) := by
+  intro step
+  cases step with
+  | borrow borrowStep =>
+      have allowed := read_worker_requires_sync borrowStep
+      cases allowed
+
+/-- Sync alone authorizes the direct read loan while the owner stays in place. -/
+example (projections : ProjectionModes) :
+    Step projections ⟨false, true⟩ [] (.owned 0 .idle) (.borrow (.issue .worker))
+      (.owned 0 (.reading [] ⟨.worker, ⟨false, true⟩⟩ .idle .idle)) :=
+  .borrow (.readIdle (.reborrow (Threading.weakens_refl _)) rfl)
 
 /-!
 ## Forwarding a moved owner
