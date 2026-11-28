@@ -16,7 +16,7 @@ enum Choice: u8 {
 struct CountAtom { value: [[[[[[[[bool; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1] }
 
 #[id("bb1f0e51-45e5-541a-914e-c1518d031e04")]
-/// Small exclusive input observed through a weak reference after transfer.
+/// Small exclusive input observed through its destructor after transfer.
 interface IItem {
     /// Confirms liveness without owning the object.
     fn value(&self) -> Result<u32>;
@@ -25,11 +25,11 @@ interface IItem {
 #[id("d3aeb4e5-29a7-5979-9d65-04d0bb531456")]
 /// Real generated ownership and completion paths, including multiple outputs.
 interface IComplete {
-    /// Accepts both owners or returns both original identities, with checked outputs.
+    /// Moves both owners and completes the converted outputs together.
     fn complete(&mut self, first: ComBox<IItem>, second: ComBox<IItem>, choices: &mut [Choice], flags: &mut [bool], reject: bool, deny_after_entry: bool) -> Result<Choice>;
     /// Direct numeric buffers retain their existing allocation-free identity path.
     fn direct(&mut self, first: ComBox<IItem>, values: &mut [u64]) -> Result<u32>;
-    /// Known but excessive maximum must reject before implementation entry.
+    /// An excessive actual return fails after provider entry.
     fn excessive(&mut self, first: ComBox<IItem>) -> Result<[CountAtom; 100000]>;
 }
 

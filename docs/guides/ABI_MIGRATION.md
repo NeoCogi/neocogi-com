@@ -24,6 +24,11 @@ providers use shared receivers and synchronize mutable fields explicitly.
 A direct borrowed output now uses the receiver's lifetime. Mark access
 through a temporary guard with `#[scoped]` and deliver through a visitor.
 
+A boxed argument moves at the call. Rust providers take `ComBox<IAbi>` in
+declaration order and can forward it through an ordinary call. A native
+provider receives the two-word `NcRawInterface` by value. Update manual vtables
+to the [current boxed argument contract](../abi.md#by-value-boxed-arguments).
+
 The persistence service borrows shared-owned factory and root pairs.
 Pass a `ComPtr<IPersistenceFactoryAbi>` to registry registration and a
 `&ComPtr<IUnknown>` to `save_object_tree`. Use

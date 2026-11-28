@@ -1,4 +1,4 @@
-//! Buffer completion reuses storage reserved before any implementation can commit.
+//! Buffer completion reuses storage reserved before native dispatch.
 #![recursion_limit = "256"]
 #[allow(unused_imports, unused_macros)]
 mod test_contracts {
@@ -188,7 +188,6 @@ fn consuming_output_admission_checks_bytes_count_depth_and_exact_boundaries() {
     assert_eq!(check_buffer_output::<Padded>((MAX_VALUE_BYTES / 128 + 1) as u64), Err(NC_E_OUT_OF_RANGE));
     // Option nesting tests admission without materializing a recursive ABI layout.
     type TooDeep = Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<Option<bool>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>;
-    assert_eq!(check_inline_output::<TooDeep>(), Err(NC_E_OUT_OF_RANGE));
     assert_eq!(check_buffer_output::<TooDeep>(1), Err(NC_E_OUT_OF_RANGE));
     assert_eq!(check_buffer_output::<TooDeep>(0), Ok(()));
 }

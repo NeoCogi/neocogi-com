@@ -10,9 +10,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    69u8, 137u8, 56u8, 62u8, 9u8, 240u8, 238u8, 117u8, 63u8, 113u8, 61u8, 16u8, 238u8,
-    206u8, 95u8, 118u8, 109u8, 107u8, 217u8, 139u8, 117u8, 217u8, 35u8, 194u8, 13u8,
-    201u8, 80u8, 178u8, 44u8, 130u8, 3u8, 57u8,
+    72u8, 72u8, 180u8, 109u8, 168u8, 83u8, 75u8, 46u8, 138u8, 137u8, 245u8, 105u8, 202u8,
+    59u8, 133u8, 234u8, 132u8, 239u8, 130u8, 136u8, 239u8, 180u8, 176u8, 8u8, 249u8,
+    218u8, 213u8, 102u8, 142u8, 123u8, 159u8, 53u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.serialization";
@@ -811,31 +811,24 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_owner_slot, identity as __nc_arg_0_owner_original,
         identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
         identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
         identity as __nc_arg_0_written, identity as __nc_arg_0_0,
-        identity as __nc_arg_0_0_owner_slot, identity as __nc_arg_0_0_owner_original,
         identity as __nc_arg_0_0_offset, identity as __nc_arg_0_0_len,
         identity as __nc_arg_0_0_ptr, identity as __nc_arg_0_0_values,
         identity as __nc_arg_0_0_written, identity as __nc_arg_0_1,
-        identity as __nc_arg_0_1_owner_slot, identity as __nc_arg_0_1_owner_original,
         identity as __nc_arg_0_1_offset, identity as __nc_arg_0_1_len,
         identity as __nc_arg_0_1_ptr, identity as __nc_arg_0_1_values,
         identity as __nc_arg_0_1_written, identity as __nc_arg_0_2,
-        identity as __nc_arg_0_2_owner_slot, identity as __nc_arg_0_2_owner_original,
         identity as __nc_arg_0_2_offset, identity as __nc_arg_0_2_len,
         identity as __nc_arg_0_2_ptr, identity as __nc_arg_0_2_values,
         identity as __nc_arg_0_2_written, identity as __nc_arg_1,
-        identity as __nc_arg_1_owner_slot, identity as __nc_arg_1_owner_original,
         identity as __nc_arg_1_offset, identity as __nc_arg_1_len,
         identity as __nc_arg_1_ptr, identity as __nc_arg_1_values,
         identity as __nc_arg_1_written, identity as __nc_arg_0_3,
-        identity as __nc_arg_0_3_owner_slot, identity as __nc_arg_0_3_owner_original,
         identity as __nc_arg_0_3_offset, identity as __nc_arg_0_3_len,
         identity as __nc_arg_0_3_ptr, identity as __nc_arg_0_3_values,
         identity as __nc_arg_0_3_written, identity as __nc_arg_1_0,
-        identity as __nc_arg_1_0_owner_slot, identity as __nc_arg_1_0_owner_original,
         identity as __nc_arg_1_0_offset, identity as __nc_arg_1_0_len,
         identity as __nc_arg_1_0_ptr, identity as __nc_arg_1_0_values,
         identity as __nc_arg_1_0_written, identity as __nc_this, identity as __nc_status,
@@ -1675,7 +1668,7 @@ const _: () = {
 impl IDeserializerAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x03M\x8B\xC6\xFE\n\xC3\0_\x14F9\xAC\x9D\x7F\xB3+H\xDFr\x95\x88\xE71\xA9</\x99\x03\x8A\x11f",
+        b"\xE2\x1EM\x15\xA9x\x08\xF8\x8C'.\xE0\xA7\xAC\x8D\xDC\xA5\x8BE\xCE\x96-q\x12S}\xD36~\x98\x9C\xC7",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 27usize] = [
@@ -2135,9 +2128,9 @@ impl IDeserializerAbi {
 impl IDeserializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        46u8, 98u8, 73u8, 57u8, 93u8, 168u8, 52u8, 90u8, 248u8, 7u8, 232u8, 196u8, 247u8,
-        135u8, 127u8, 91u8, 36u8, 143u8, 50u8, 203u8, 218u8, 22u8, 106u8, 2u8, 192u8,
-        181u8, 166u8, 109u8, 151u8, 169u8, 141u8, 246u8,
+        126u8, 147u8, 175u8, 214u8, 221u8, 141u8, 196u8, 185u8, 209u8, 128u8, 245u8,
+        228u8, 65u8, 109u8, 225u8, 123u8, 192u8, 48u8, 85u8, 137u8, 152u8, 8u8, 25u8,
+        116u8, 128u8, 129u8, 74u8, 141u8, 22u8, 192u8, 254u8, 147u8,
     ];
 }
 /// Immutable first-failure details on an owning serializer/deserializer session.
@@ -2430,11 +2423,9 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_owner_slot, identity as __nc_arg_0_owner_original,
         identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
         identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
         identity as __nc_arg_0_written, identity as __nc_arg_0_0,
-        identity as __nc_arg_0_0_owner_slot, identity as __nc_arg_0_0_owner_original,
         identity as __nc_arg_0_0_offset, identity as __nc_arg_0_0_len,
         identity as __nc_arg_0_0_ptr, identity as __nc_arg_0_0_values,
         identity as __nc_arg_0_0_written, identity as __nc_this, identity as __nc_status,
@@ -2722,7 +2713,7 @@ const _: () = {
 impl ISerializationDiagnosticsAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"e\xD5\x04*\xB1%s-\x83\xAF\x06\x8C\xC0\xB9,h\x8A\xDB\xAA\xCB\0i\x9D\r\x8FH\xE4\xE8\x03@`t",
+        b"\x1E\xEB\xB5\x13\x9A\xFB\x14\x81>\x124;\xA0\xE6_\x1A\xF3K)\xF9YP\xE4\x1E\xBAIq\xCD\xDC\xA0\xBE+",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 8usize] = [
@@ -2881,9 +2872,9 @@ impl ISerializationDiagnosticsAbi {
 impl ISerializationDiagnosticsAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        101u8, 190u8, 169u8, 93u8, 130u8, 196u8, 155u8, 209u8, 151u8, 217u8, 87u8, 24u8,
-        96u8, 103u8, 228u8, 231u8, 75u8, 187u8, 85u8, 153u8, 173u8, 112u8, 101u8, 220u8,
-        127u8, 144u8, 178u8, 75u8, 14u8, 125u8, 149u8, 48u8,
+        182u8, 12u8, 217u8, 74u8, 179u8, 213u8, 247u8, 234u8, 207u8, 178u8, 29u8, 211u8,
+        129u8, 6u8, 1u8, 212u8, 81u8, 132u8, 13u8, 41u8, 199u8, 236u8, 193u8, 45u8,
+        245u8, 213u8, 9u8, 126u8, 62u8, 142u8, 61u8, 172u8,
     ];
 }
 /// A format plugin's shared root; each document receives its own exclusive session.
@@ -3033,39 +3024,30 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_owner_slot, identity as __nc_arg_0_owner_original,
         identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
         identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
         identity as __nc_arg_0_written, identity as __nc_arg_1,
-        identity as __nc_arg_1_owner_slot, identity as __nc_arg_1_owner_original,
         identity as __nc_arg_1_offset, identity as __nc_arg_1_len,
         identity as __nc_arg_1_ptr, identity as __nc_arg_1_values,
         identity as __nc_arg_1_written, identity as __nc_arg_2,
-        identity as __nc_arg_2_owner_slot, identity as __nc_arg_2_owner_original,
         identity as __nc_arg_2_offset, identity as __nc_arg_2_len,
         identity as __nc_arg_2_ptr, identity as __nc_arg_2_values,
         identity as __nc_arg_2_written, identity as __nc_arg_3,
-        identity as __nc_arg_3_owner_slot, identity as __nc_arg_3_owner_original,
         identity as __nc_arg_3_offset, identity as __nc_arg_3_len,
         identity as __nc_arg_3_ptr, identity as __nc_arg_3_values,
         identity as __nc_arg_3_written, identity as __nc_arg_0_0,
-        identity as __nc_arg_0_0_owner_slot, identity as __nc_arg_0_0_owner_original,
         identity as __nc_arg_0_0_offset, identity as __nc_arg_0_0_len,
         identity as __nc_arg_0_0_ptr, identity as __nc_arg_0_0_values,
         identity as __nc_arg_0_0_written, identity as __nc_arg_1_0,
-        identity as __nc_arg_1_0_owner_slot, identity as __nc_arg_1_0_owner_original,
         identity as __nc_arg_1_0_offset, identity as __nc_arg_1_0_len,
         identity as __nc_arg_1_0_ptr, identity as __nc_arg_1_0_values,
         identity as __nc_arg_1_0_written, identity as __nc_arg_2_0,
-        identity as __nc_arg_2_0_owner_slot, identity as __nc_arg_2_0_owner_original,
         identity as __nc_arg_2_0_offset, identity as __nc_arg_2_0_len,
         identity as __nc_arg_2_0_ptr, identity as __nc_arg_2_0_values,
         identity as __nc_arg_2_0_written, identity as __nc_arg_3_0,
-        identity as __nc_arg_3_0_owner_slot, identity as __nc_arg_3_0_owner_original,
         identity as __nc_arg_3_0_offset, identity as __nc_arg_3_0_len,
         identity as __nc_arg_3_0_ptr, identity as __nc_arg_3_0_values,
         identity as __nc_arg_3_0_written, identity as __nc_arg_4,
-        identity as __nc_arg_4_owner_slot, identity as __nc_arg_4_owner_original,
         identity as __nc_arg_4_offset, identity as __nc_arg_4_len,
         identity as __nc_arg_4_ptr, identity as __nc_arg_4_values,
         identity as __nc_arg_4_written, identity as __nc_this, identity as __nc_status,
@@ -3194,7 +3176,7 @@ const _: () = {
 impl ISerializationFormatAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x86U\xFEW\x96\x8D\xFC\xCEO\xCE\xB5tXbv[#\xE2\x0E\xF6\x9F=\xB7Z\x97\xD3\x16\xFD\x11\xCB-%",
+        b"/\r\xC9T\x8A\xF8}\xF1\xC2j\xE5\xF6\xF0 \xBB\x9D\x16\xC3E\xBC|_\x17Q\x13\xC6~\xB2\x7F\xA0\x0C7",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3332,9 +3314,9 @@ impl ISerializationFormatAbi {
 impl ISerializationFormatAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        246u8, 62u8, 76u8, 122u8, 118u8, 149u8, 159u8, 75u8, 162u8, 154u8, 150u8, 240u8,
-        139u8, 33u8, 227u8, 136u8, 125u8, 34u8, 44u8, 199u8, 1u8, 68u8, 224u8, 80u8,
-        94u8, 61u8, 220u8, 150u8, 179u8, 233u8, 140u8, 117u8,
+        25u8, 60u8, 39u8, 81u8, 126u8, 62u8, 65u8, 247u8, 230u8, 199u8, 111u8, 32u8,
+        245u8, 152u8, 187u8, 120u8, 190u8, 20u8, 17u8, 82u8, 1u8, 144u8, 210u8, 181u8,
+        226u8, 14u8, 215u8, 91u8, 118u8, 157u8, 217u8, 39u8,
     ];
 }
 /// Byte output of a completed serializer, independent of its document format.
@@ -3461,7 +3443,6 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_owner_slot, identity as __nc_arg_0_owner_original,
         identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
         identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
         identity as __nc_arg_0_written, identity as __nc_this, identity as __nc_status,
@@ -3552,7 +3533,7 @@ const _: () = {
 impl ISerializationOutputAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x82\0\xF5\x9E\x06\r4\xAA\x9D~\x02{\x1D\xB6\x03`\xB2\x97\xB0A'\xCF\x94\x0CY\xDA\xC8\xD6\x87\xF3\x04\xAE",
+        b"\xA6\xE3\xB5n\xF3[\xFB-\xC5\x85\xBB\x95\xE7X\xE6zQ]\xFB\xF1\xAA\xE2y3\xEF\xAD\x17\x7F\xB7\xBA\xA7\"",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3616,9 +3597,9 @@ impl ISerializationOutputAbi {
 impl ISerializationOutputAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        164u8, 153u8, 44u8, 245u8, 221u8, 53u8, 143u8, 166u8, 227u8, 194u8, 238u8, 45u8,
-        237u8, 28u8, 8u8, 218u8, 199u8, 12u8, 154u8, 139u8, 202u8, 21u8, 245u8, 241u8,
-        4u8, 39u8, 143u8, 233u8, 149u8, 86u8, 156u8, 48u8,
+        164u8, 10u8, 146u8, 126u8, 153u8, 54u8, 58u8, 40u8, 213u8, 206u8, 88u8, 179u8,
+        89u8, 178u8, 65u8, 140u8, 94u8, 190u8, 242u8, 34u8, 59u8, 248u8, 174u8, 46u8,
+        190u8, 161u8, 71u8, 138u8, 252u8, 34u8, 230u8, 163u8,
     ];
 }
 /// One serialization plugin bundles its enabled codecs, with NCB always available.
@@ -3750,7 +3731,6 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_owner_slot, identity as __nc_arg_0_owner_original,
         identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
         identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
         identity as __nc_arg_0_written, identity as __nc_this, identity as __nc_status,
@@ -3844,7 +3824,7 @@ const _: () = {
 impl ISerializationPluginAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xCB_\x1D\xE9\xFDY\x17\x17P\xAF\xDA\x13\xA7\xF9\x98i\xA2\x04q\xAD\"\x89\xFCg{Bk\xC2\x17S\xBF\t",
+        b"}\xE3\xCC\xD2)\xA7\x1B\x8E\xD51\x90\xCDB\x02XG\xD71/G)\x85|\xB66\xBE\xE8\xF4\x02\xED\xCC\x16",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3908,9 +3888,9 @@ impl ISerializationPluginAbi {
 impl ISerializationPluginAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        59u8, 13u8, 205u8, 75u8, 152u8, 172u8, 223u8, 247u8, 253u8, 252u8, 58u8, 40u8,
-        186u8, 26u8, 250u8, 143u8, 216u8, 116u8, 153u8, 153u8, 148u8, 132u8, 193u8, 17u8,
-        28u8, 39u8, 143u8, 111u8, 227u8, 146u8, 20u8, 168u8,
+        180u8, 164u8, 143u8, 220u8, 91u8, 167u8, 23u8, 19u8, 191u8, 208u8, 110u8, 80u8,
+        81u8, 209u8, 68u8, 188u8, 200u8, 159u8, 78u8, 158u8, 34u8, 28u8, 222u8, 102u8,
+        137u8, 180u8, 33u8, 218u8, 132u8, 235u8, 251u8, 4u8,
     ];
 }
 /// A mutable format session. Failures poison it; finish commits one complete document.
@@ -4686,87 +4666,66 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_owner_slot, identity as __nc_arg_0_owner_original,
         identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
         identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
         identity as __nc_arg_0_written, identity as __nc_arg_0_0,
-        identity as __nc_arg_0_0_owner_slot, identity as __nc_arg_0_0_owner_original,
         identity as __nc_arg_0_0_offset, identity as __nc_arg_0_0_len,
         identity as __nc_arg_0_0_ptr, identity as __nc_arg_0_0_values,
         identity as __nc_arg_0_0_written, identity as __nc_arg_0_1,
-        identity as __nc_arg_0_1_owner_slot, identity as __nc_arg_0_1_owner_original,
         identity as __nc_arg_0_1_offset, identity as __nc_arg_0_1_len,
         identity as __nc_arg_0_1_ptr, identity as __nc_arg_0_1_values,
         identity as __nc_arg_0_1_written, identity as __nc_arg_0_2,
-        identity as __nc_arg_0_2_owner_slot, identity as __nc_arg_0_2_owner_original,
         identity as __nc_arg_0_2_offset, identity as __nc_arg_0_2_len,
         identity as __nc_arg_0_2_ptr, identity as __nc_arg_0_2_values,
         identity as __nc_arg_0_2_written, identity as __nc_arg_0_3,
-        identity as __nc_arg_0_3_owner_slot, identity as __nc_arg_0_3_owner_original,
         identity as __nc_arg_0_3_offset, identity as __nc_arg_0_3_len,
         identity as __nc_arg_0_3_ptr, identity as __nc_arg_0_3_values,
         identity as __nc_arg_0_3_written, identity as __nc_arg_0_4,
-        identity as __nc_arg_0_4_owner_slot, identity as __nc_arg_0_4_owner_original,
         identity as __nc_arg_0_4_offset, identity as __nc_arg_0_4_len,
         identity as __nc_arg_0_4_ptr, identity as __nc_arg_0_4_values,
         identity as __nc_arg_0_4_written, identity as __nc_arg_0_5,
-        identity as __nc_arg_0_5_owner_slot, identity as __nc_arg_0_5_owner_original,
         identity as __nc_arg_0_5_offset, identity as __nc_arg_0_5_len,
         identity as __nc_arg_0_5_ptr, identity as __nc_arg_0_5_values,
         identity as __nc_arg_0_5_written, identity as __nc_arg_0_6,
-        identity as __nc_arg_0_6_owner_slot, identity as __nc_arg_0_6_owner_original,
         identity as __nc_arg_0_6_offset, identity as __nc_arg_0_6_len,
         identity as __nc_arg_0_6_ptr, identity as __nc_arg_0_6_values,
         identity as __nc_arg_0_6_written, identity as __nc_arg_0_7,
-        identity as __nc_arg_0_7_owner_slot, identity as __nc_arg_0_7_owner_original,
         identity as __nc_arg_0_7_offset, identity as __nc_arg_0_7_len,
         identity as __nc_arg_0_7_ptr, identity as __nc_arg_0_7_values,
         identity as __nc_arg_0_7_written, identity as __nc_arg_0_8,
-        identity as __nc_arg_0_8_owner_slot, identity as __nc_arg_0_8_owner_original,
         identity as __nc_arg_0_8_offset, identity as __nc_arg_0_8_len,
         identity as __nc_arg_0_8_ptr, identity as __nc_arg_0_8_values,
         identity as __nc_arg_0_8_written, identity as __nc_arg_0_9,
-        identity as __nc_arg_0_9_owner_slot, identity as __nc_arg_0_9_owner_original,
         identity as __nc_arg_0_9_offset, identity as __nc_arg_0_9_len,
         identity as __nc_arg_0_9_ptr, identity as __nc_arg_0_9_values,
         identity as __nc_arg_0_9_written, identity as __nc_arg_0_10,
-        identity as __nc_arg_0_10_owner_slot, identity as __nc_arg_0_10_owner_original,
         identity as __nc_arg_0_10_offset, identity as __nc_arg_0_10_len,
         identity as __nc_arg_0_10_ptr, identity as __nc_arg_0_10_values,
         identity as __nc_arg_0_10_written, identity as __nc_arg_0_11,
-        identity as __nc_arg_0_11_owner_slot, identity as __nc_arg_0_11_owner_original,
         identity as __nc_arg_0_11_offset, identity as __nc_arg_0_11_len,
         identity as __nc_arg_0_11_ptr, identity as __nc_arg_0_11_values,
         identity as __nc_arg_0_11_written, identity as __nc_arg_0_12,
-        identity as __nc_arg_0_12_owner_slot, identity as __nc_arg_0_12_owner_original,
         identity as __nc_arg_0_12_offset, identity as __nc_arg_0_12_len,
         identity as __nc_arg_0_12_ptr, identity as __nc_arg_0_12_values,
         identity as __nc_arg_0_12_written, identity as __nc_arg_0_13,
-        identity as __nc_arg_0_13_owner_slot, identity as __nc_arg_0_13_owner_original,
         identity as __nc_arg_0_13_offset, identity as __nc_arg_0_13_len,
         identity as __nc_arg_0_13_ptr, identity as __nc_arg_0_13_values,
         identity as __nc_arg_0_13_written, identity as __nc_arg_0_14,
-        identity as __nc_arg_0_14_owner_slot, identity as __nc_arg_0_14_owner_original,
         identity as __nc_arg_0_14_offset, identity as __nc_arg_0_14_len,
         identity as __nc_arg_0_14_ptr, identity as __nc_arg_0_14_values,
         identity as __nc_arg_0_14_written, identity as __nc_arg_0_15,
-        identity as __nc_arg_0_15_owner_slot, identity as __nc_arg_0_15_owner_original,
         identity as __nc_arg_0_15_offset, identity as __nc_arg_0_15_len,
         identity as __nc_arg_0_15_ptr, identity as __nc_arg_0_15_values,
         identity as __nc_arg_0_15_written, identity as __nc_arg_0_16,
-        identity as __nc_arg_0_16_owner_slot, identity as __nc_arg_0_16_owner_original,
         identity as __nc_arg_0_16_offset, identity as __nc_arg_0_16_len,
         identity as __nc_arg_0_16_ptr, identity as __nc_arg_0_16_values,
         identity as __nc_arg_0_16_written, identity as __nc_arg_1,
-        identity as __nc_arg_1_owner_slot, identity as __nc_arg_1_owner_original,
         identity as __nc_arg_1_offset, identity as __nc_arg_1_len,
         identity as __nc_arg_1_ptr, identity as __nc_arg_1_values,
         identity as __nc_arg_1_written, identity as __nc_arg_0_17,
-        identity as __nc_arg_0_17_owner_slot, identity as __nc_arg_0_17_owner_original,
         identity as __nc_arg_0_17_offset, identity as __nc_arg_0_17_len,
         identity as __nc_arg_0_17_ptr, identity as __nc_arg_0_17_values,
         identity as __nc_arg_0_17_written, identity as __nc_arg_1_0,
-        identity as __nc_arg_1_0_owner_slot, identity as __nc_arg_1_0_owner_original,
         identity as __nc_arg_1_0_offset, identity as __nc_arg_1_0_len,
         identity as __nc_arg_1_0_ptr, identity as __nc_arg_1_0_values,
         identity as __nc_arg_1_0_written, identity as __nc_this, identity as __nc_status,
@@ -5464,7 +5423,7 @@ const _: () = {
 impl ISerializerAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xB0\x88\x08\xA4\xE66\x9B{\xD9\xFF7\xEE\x91\xE5\x87-p\xF0b\xCF\x9AOU\xF8\x1Eri\xC0\xF0\xD5pI",
+        b"\x11\x87\xE8r\xAD\xDC\x9A\x03\x1Bk\xA0J\x8F\x0B~\x8A\x90\xF4\xEDIW|\x03q8\xD1zv\xCFL\xBA&",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 26usize] = [
@@ -6028,8 +5987,8 @@ impl ISerializerAbi {
 impl ISerializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        163u8, 239u8, 162u8, 68u8, 108u8, 234u8, 77u8, 65u8, 89u8, 50u8, 11u8, 130u8,
-        215u8, 110u8, 153u8, 2u8, 230u8, 144u8, 11u8, 212u8, 49u8, 197u8, 98u8, 75u8,
-        247u8, 235u8, 84u8, 8u8, 229u8, 218u8, 37u8, 28u8,
+        177u8, 31u8, 139u8, 139u8, 214u8, 137u8, 124u8, 217u8, 204u8, 6u8, 121u8, 76u8,
+        162u8, 225u8, 142u8, 229u8, 111u8, 141u8, 126u8, 175u8, 0u8, 109u8, 213u8, 77u8,
+        121u8, 52u8, 154u8, 52u8, 92u8, 30u8, 65u8, 43u8,
     ];
 }

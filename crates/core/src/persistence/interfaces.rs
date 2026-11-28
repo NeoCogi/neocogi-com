@@ -10,9 +10,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    107u8, 105u8, 20u8, 159u8, 154u8, 239u8, 240u8, 248u8, 91u8, 202u8, 73u8, 99u8,
-    248u8, 20u8, 175u8, 152u8, 28u8, 188u8, 163u8, 159u8, 136u8, 223u8, 71u8, 144u8,
-    213u8, 93u8, 127u8, 251u8, 139u8, 118u8, 126u8, 65u8,
+    116u8, 48u8, 119u8, 90u8, 100u8, 14u8, 175u8, 78u8, 184u8, 2u8, 137u8, 172u8, 7u8,
+    245u8, 77u8, 162u8, 224u8, 11u8, 142u8, 202u8, 86u8, 22u8, 252u8, 115u8, 40u8, 102u8,
+    84u8, 27u8, 109u8, 205u8, 143u8, 33u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.persistence";
@@ -135,7 +135,6 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_owner_slot, identity as __nc_arg_0_owner_original,
         identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
         identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
         identity as __nc_arg_0_written, identity as __nc_this, identity as __nc_status,
@@ -215,7 +214,7 @@ const _: () = {
 impl IObjectChildrenAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xE0\xC4 E\xCEE\xB5\xAB\x95A\xF4\xAF\xC2\x1E\x13\xDD\xFDC\x0F\xDBH\xEF\x80\x88\x1D\x9D\xDE\x93\xF6\x94\xA7R",
+        b"\xDDE\xB2\xB5\x1DX\xC8\x9E\xDAx@\x85\r\xD5\xAAl\xBF\xA6\x01-\xB6\x1CA\x95\xEAo\0\xAAC\xD5^\xAB",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -279,9 +278,9 @@ impl IObjectChildrenAbi {
 impl IObjectChildrenAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        48u8, 17u8, 176u8, 15u8, 85u8, 40u8, 218u8, 169u8, 195u8, 6u8, 224u8, 122u8,
-        255u8, 77u8, 101u8, 1u8, 157u8, 19u8, 193u8, 44u8, 153u8, 205u8, 69u8, 116u8,
-        35u8, 237u8, 187u8, 117u8, 151u8, 125u8, 188u8, 186u8,
+        108u8, 51u8, 18u8, 26u8, 222u8, 97u8, 151u8, 167u8, 85u8, 15u8, 214u8, 165u8,
+        127u8, 217u8, 220u8, 64u8, 144u8, 130u8, 5u8, 236u8, 15u8, 47u8, 131u8, 154u8,
+        150u8, 200u8, 40u8, 223u8, 144u8, 8u8, 81u8, 24u8,
     ];
 }
 /// Supplies data for an owned object tree. The application keeps the complete saved view stable throughout a synchronous save, including during reentry.
@@ -484,7 +483,6 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_owner_slot, identity as __nc_arg_0_owner_original,
         identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
         identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
         identity as __nc_arg_0_written, identity as __nc_this, identity as __nc_status,
@@ -654,7 +652,7 @@ const _: () = {
 impl IPersistableAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xCC\xFD\xF1\xE0\x94\n\x81.\x1F\x11\xC1U\xC4\xA7\xB8Z\x7F\xDF\x10\xC5\xB7\x08\x05\"\xFFW2\xEF}<5!",
+        b",\x81\x1D\xDCx\xD1\xAE\x8A\xEAV\x17\xB9\xC9v\xCB~\xED(\xF0\xF7TDr\x0E\xEE\x9D\xB5\xF8\xAF\x94\\A",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 5usize] = [
@@ -760,9 +758,9 @@ impl IPersistableAbi {
 impl IPersistableAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        181u8, 81u8, 175u8, 25u8, 228u8, 57u8, 135u8, 206u8, 131u8, 245u8, 74u8, 164u8,
-        76u8, 132u8, 195u8, 130u8, 188u8, 25u8, 183u8, 16u8, 24u8, 85u8, 186u8, 185u8,
-        120u8, 5u8, 244u8, 147u8, 247u8, 207u8, 249u8, 89u8,
+        174u8, 215u8, 96u8, 126u8, 217u8, 89u8, 223u8, 232u8, 130u8, 45u8, 128u8, 106u8,
+        3u8, 248u8, 111u8, 203u8, 123u8, 75u8, 218u8, 197u8, 54u8, 50u8, 103u8, 85u8,
+        231u8, 105u8, 186u8, 159u8, 201u8, 198u8, 86u8, 193u8,
     ];
 }
 /// A provider bound to the runtime services required by its construction recipe.
@@ -905,27 +903,21 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_owner_slot, identity as __nc_arg_0_owner_original,
         identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
         identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
         identity as __nc_arg_0_written, identity as __nc_arg_1,
-        identity as __nc_arg_1_owner_slot, identity as __nc_arg_1_owner_original,
         identity as __nc_arg_1_offset, identity as __nc_arg_1_len,
         identity as __nc_arg_1_ptr, identity as __nc_arg_1_values,
         identity as __nc_arg_1_written, identity as __nc_arg_2,
-        identity as __nc_arg_2_owner_slot, identity as __nc_arg_2_owner_original,
         identity as __nc_arg_2_offset, identity as __nc_arg_2_len,
         identity as __nc_arg_2_ptr, identity as __nc_arg_2_values,
         identity as __nc_arg_2_written, identity as __nc_arg_0_0,
-        identity as __nc_arg_0_0_owner_slot, identity as __nc_arg_0_0_owner_original,
         identity as __nc_arg_0_0_offset, identity as __nc_arg_0_0_len,
         identity as __nc_arg_0_0_ptr, identity as __nc_arg_0_0_values,
         identity as __nc_arg_0_0_written, identity as __nc_arg_1_0,
-        identity as __nc_arg_1_0_owner_slot, identity as __nc_arg_1_0_owner_original,
         identity as __nc_arg_1_0_offset, identity as __nc_arg_1_0_len,
         identity as __nc_arg_1_0_ptr, identity as __nc_arg_1_0_values,
         identity as __nc_arg_1_0_written, identity as __nc_arg_2_0,
-        identity as __nc_arg_2_0_owner_slot, identity as __nc_arg_2_0_owner_original,
         identity as __nc_arg_2_0_offset, identity as __nc_arg_2_0_len,
         identity as __nc_arg_2_0_ptr, identity as __nc_arg_2_0_values,
         identity as __nc_arg_2_0_written, identity as __nc_this, identity as __nc_status,
@@ -1030,7 +1022,7 @@ const _: () = {
 impl IPersistenceFactoryAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x0C\xEF\\\xEB\xE3ei\xB7\xFC}\x83+\x9B\xB5\x06)\xF8\xA8\xCE`\xC1\x8B}\x1E\xB0F\x84#\xE3O\x88,",
+        b"\xBB\xB8p\x10\x1F\x9C\x93\x1E\xED\xC2\xEF\x95O\xB7@C\x92\x81R\x12\xE8\x1B\x1Ew\xB8\xF3\x1D\xA3f\x14\x96p",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -1139,8 +1131,8 @@ impl IPersistenceFactoryAbi {
 impl IPersistenceFactoryAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        48u8, 40u8, 4u8, 27u8, 198u8, 85u8, 20u8, 62u8, 34u8, 215u8, 229u8, 71u8, 128u8,
-        223u8, 95u8, 208u8, 90u8, 12u8, 153u8, 3u8, 79u8, 218u8, 153u8, 11u8, 229u8,
-        81u8, 63u8, 21u8, 136u8, 45u8, 184u8, 80u8,
+        111u8, 194u8, 193u8, 213u8, 53u8, 189u8, 187u8, 176u8, 91u8, 160u8, 139u8, 1u8,
+        214u8, 154u8, 26u8, 81u8, 204u8, 13u8, 138u8, 222u8, 24u8, 166u8, 24u8, 76u8,
+        88u8, 66u8, 142u8, 202u8, 109u8, 50u8, 83u8, 234u8,
     ];
 }

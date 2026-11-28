@@ -173,9 +173,8 @@ impl IOutput for Output {
             false => output.push(deep()),
         }
     }
-    fn consuming(&self, input: PendingBox<'_, IItemAbi>, mut output: NcOutputWriter<'_, Deep>) -> Result<ComBox<IItemAbi>, NcStatus> {
+    fn consuming(&self, owner: ComBox<IItemAbi>, mut output: NcOutputWriter<'_, Deep>) -> Result<ComBox<IItemAbi>, NcStatus> {
         output.push(deep())?;
-        let (owner,) = input.commit();
         Ok(owner)
     }
 }
@@ -217,9 +216,9 @@ fn admitted_identity_push_and_bulk_complete_through_generated_calls() {
 
 /// Consumes a live input and initializes every output. Only the required
 /// result violates its declaration by being absent.
-unsafe extern "C" fn absent_committed_result(
+unsafe extern "C" fn absent_moved_result(
     _this: *mut core::ffi::c_void,
-    input: *mut ComRaw<IItemAbi>,
+    input: ComRaw<IItemAbi>,
     _offset: u64,
     _capacity: u64,
     _output: *mut <Deep as ComValue>::AbiRepr,
@@ -229,8 +228,7 @@ unsafe extern "C" fn absent_committed_result(
     // SAFETY: the generated caller supplies distinct writable addresses and
     // one genuine boxed token. This fixture publishes an empty output buffer.
     unsafe {
-        let token = core::mem::replace(&mut *input, ComRaw::null());
-        drop(ComBox::<IItemAbi>::from_raw_owned(token).unwrap());
+        drop(ComBox::<IItemAbi>::from_raw_owned(input).unwrap());
         written.write(0);
         result.write(ComRaw::null());
     }
@@ -238,12 +236,12 @@ unsafe extern "C" fn absent_committed_result(
 }
 
 #[test]
-fn absent_required_result_after_commit_cannot_return_the_input_owner() {
+fn absent_required_result_returns_status_after_input_move() {
     let provider = Output::from_value(Output).query::<IOutputAbi>().unwrap();
     let mut raw = provider.as_raw();
     // SAFETY: the live provider supplies initialized, read-only vtable fields.
     let mut table = unsafe { core::ptr::read(raw.vtable) };
-    table.consuming = absent_committed_result;
+    table.consuming = absent_moved_result;
     raw.vtable = &table;
     // SAFETY: the receiver and copied exact table outlive the call. The test
     // slot consumes the real input and writes all promised output storage.
@@ -251,18 +249,14 @@ fn absent_required_result_after_commit_cannot_return_the_input_owner() {
     let drops = Arc::new(AtomicUsize::new(0));
     let owner = Item::into_box(Item { drops: drops.clone() }).query::<IItemAbi>().unwrap();
     let mut output = NcOutputBuffer::new();
-    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| caller.consuming(owner, output.output(0, 0))))
-        .expect_err("a committed caller cannot return the input owner");
-    let message = failure.downcast_ref::<String>().unwrap();
-    assert!(message.contains("invalid output after COM ownership commit"), "{message}");
+    assert!(matches!(caller.consuming(owner, output.output(0, 0)), Err(NC_E_POINTER)));
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 
 #[com_object(IOutput)]
-/// Delegates the owner group and output storage to another provider.
+/// Forwards the owner and pre-admitted buffer storage to another provider.
 struct ForwardOutput {
     target: ComPtr<IOutputAbi>,
-    recover: Option<bool>,
 }
 
 impl IOutput for ForwardOutput {
@@ -270,72 +264,20 @@ impl IOutput for ForwardOutput {
         self.target.ordinary(bulk, output.forward()?)
     }
 
-    fn consuming(&self, input: PendingBox<'_, IItemAbi>, output: NcOutputWriter<'_, Deep>) -> Result<ComBox<IItemAbi>, NcStatus> {
-        let output = output.forward()?;
-        let Some(success) = self.recover else {
-            return IOutputAbi::relay_consuming(&self.target, input, output);
-        };
-        let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| IOutputAbi::relay_consuming(&self.target, input, output)))
-            .expect_err("downstream required output is absent");
-        let message = failure.downcast_ref::<String>().unwrap();
-        assert!(message.contains("invalid output after COM ownership commit"), "{message}");
-        // Either attempted recovery violates the originating thunk's phase.
-        if success {
-            Ok(Item::into_box(Item { drops: Arc::default() }).query::<IItemAbi>().unwrap())
-        } else {
-            Err(NC_E_INVALID_ARG)
-        }
+    fn consuming(&self, owner: ComBox<IItemAbi>, output: NcOutputWriter<'_, Deep>) -> Result<ComBox<IItemAbi>, NcStatus> {
+        self.target.consuming(owner, output.forward()?)
     }
 }
 
-/// Reuses pre-admitted buffer storage and returns the committed item.
+/// Reuses pre-admitted buffer storage and returns the explicitly declared owned result.
 #[test]
-fn consuming_relay_completes_the_forwarded_writer() {
+fn moving_input_completes_the_forwarded_writer() {
     let target = Output::from_value(Output).query::<IOutputAbi>().unwrap();
-    let outer = ForwardOutput::from_value(ForwardOutput { target, recover: None })
-        .query::<IOutputAbi>()
-        .unwrap();
+    let outer = ForwardOutput::from_value(ForwardOutput { target }).query::<IOutputAbi>().unwrap();
     let owner = Item::into_box(Item { drops: Arc::default() }).query::<IItemAbi>().unwrap();
     let original = owner.as_raw().object;
     let mut output = NcOutputBuffer::new();
     let owner = outer.consuming(owner, output.output(0, 1)).unwrap();
     assert_eq!(owner.as_raw().object, original);
     assert_eq!(output.as_slice(), &[deep()]);
-}
-
-#[test]
-#[cfg(not(miri))]
-fn caught_relay_output_failure_cannot_publish_a_status() {
-    const CHILD: &str = "NC_TEST_CONSUMING_RELAY_PHASE";
-    if let Ok(status) = std::env::var(CHILD) {
-        static MALFORMED: IOutputVTable = IOutputVTable {
-            consuming: absent_committed_result,
-            ..IOutputVtblFor::<Output>::VTABLE
-        };
-        let mut raw = Output::from_value(Output).query::<IOutputAbi>().unwrap().into_raw();
-        raw.vtable = &MALFORMED;
-        // SAFETY: this is the live Output allocation, with its exact lifecycle
-        // table and one retained reference. Only the test result is malformed.
-        let target = unsafe { ComPtr::from_raw_owned(raw) }.unwrap();
-        let outer = ForwardOutput::from_value(ForwardOutput {
-            target,
-            recover: Some(status == "success"),
-        })
-        .query::<IOutputAbi>()
-        .unwrap();
-        let owner = Item::into_box(Item { drops: Arc::default() }).query::<IItemAbi>().unwrap();
-        let mut output = NcOutputBuffer::new();
-        let _ = outer.consuming(owner, output.output(0, 0));
-        std::process::exit(97);
-    }
-    for attempt in ["rejection", "success"] {
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "caught_relay_output_failure_cannot_publish_a_status", "--nocapture"])
-            .env(CHILD, attempt)
-            .output()
-            .unwrap();
-        let errors = String::from_utf8_lossy(&child.stderr);
-        assert!(!child.status.success() && child.status.code() != Some(97), "{attempt}: {errors}");
-        assert!(errors.contains("invalid consuming COM provider completion"), "{attempt}: {errors}");
-    }
 }

@@ -121,9 +121,7 @@ mod runtime;
 mod tests;
 
 pub use neocogi_com::lifetime;
-pub use neocogi_com::{ComBox, OwnerSlot, PendingBox, PendingOwners};
-#[doc(hidden)]
-pub use neocogi_com::OwnerPhase;
+pub use neocogi_com::ComBox;
 pub use neocogi_com::{NcCopyFromBufferOffset, WeakComPtr, NcSharedWeakRaw};
 pub use neocogi_com::{NcHostApi, validate_host_api};
 #[cfg(feature = "alloc")]
@@ -184,7 +182,7 @@ mod readme_examples {}
 // Recursive value transport is independent of whether a value is used as a message.
 pub use neocogi_com::{
     ComValue, ComValueType, ComInlineValue, NcValueRef, ValueBudget, ValueCost, ValueArray, ValueOption, ValueSlice, encode_inline, decode_inline,
-    check_inline_output, check_buffer_output, MAX_VALUE_BYTES, MAX_VALUE_COUNT, MAX_VALUE_DEPTH,
+    check_buffer_output, MAX_VALUE_BYTES, MAX_VALUE_COUNT, MAX_VALUE_DEPTH,
 };
 #[cfg(feature = "alloc")]
 pub use neocogi_com::{ValueSequenceKeepAlive, encode_value_buffer, decode_value_buffer};

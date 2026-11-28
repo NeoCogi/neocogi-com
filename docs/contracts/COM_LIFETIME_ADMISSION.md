@@ -44,24 +44,18 @@ equivalent copied tables with equal identities are allowed. A stale incoming
 identity cannot be replaced silently, and a correct incoming identity cannot
 invent canonical membership. Policy is already established before either check.
 
-### Canonical owner admission and unchanged rejected inputs
+### Checked boxed transfers
 
-Checked boxed-owner results cache the resolved canonical table after both identity
-checks. Rejection consumes the transferred result owner exactly once.
+Checked boxed inputs and results cache the resolved canonical table after both
+identity checks. Rejection consumes a complete transferred owner exactly once.
 
-An admitted input slot keeps its original live owner and pair. The provider
-can borrow a canonical view from the pending group after all argument checks
-and receiver admission. Committing the group clears every slot and moves
-each owner into a canonical Rust `ComBox`. Before commit, rejection leaves
-every incoming slot untouched, including any equivalent copied table.
-A forwarding provider moves the capability into the generated relay, which
-passes the same slots and checks every slot before acquiring outputs.
+A boxed input transfers its pair by value at dispatch. The thunk settles every
+input before it can return a status. Successfully adopted boxes drop on early
+rejection. After admission, the implementation receives ordinary Rust owners.
 
-`ComBox::from_raw_owned` is an unchecked transfer and preserves its caller-proven
-pair. Canonical caching in checked provider code retains the unsafe constructor's
-backing, exact-identity, threading and provider/code obligations.
-Regenerate WIP Rust providers and consumers together. The native record, slot
-and interface digest are unchanged.
+`ComBox::from_raw_owned` is an unchecked transfer and preserves the pair supplied
+by its caller. For the native producer's obligations see
+[by-value boxed arguments](../abi.md#by-value-boxed-arguments).
 
 ## Destruction and weak retention
 

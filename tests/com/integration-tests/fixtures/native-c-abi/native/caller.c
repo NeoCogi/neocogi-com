@@ -770,6 +770,7 @@ struct NativeBoxedActionsTable {
     NcStatus (*child)(void *, NativeBoxedActions *);
     NcStatus (*child_mut)(void *, NativeBoxedActions *);
     NcStatus (*visit_child)(void *, void *, NativeBoxedVisit);
+    NcStatus (*replace_child)(void *, NativeBoxedActions, uint32_t);
 };
 typedef struct NativeCapabilityTable {
     IUnknownVTable unknown;
@@ -896,6 +897,11 @@ int32_t nc_c_exercise_boxed_loan_slots(NativeCapability receiver, NativeBoxedAct
     if (edit.vtable->visit_child(edit.object, &visitor, visit_native_boxed_actions) != 0 ||
         visitor.calls != 2 || visitor.value != -1) return 12;
     return 0;
+}
+
+/* Passing the aggregate by value transfers the child into the Rust thunk. */
+NcStatus nc_c_move_boxed_child(NativeBoxedActions root, NativeBoxedActions child) {
+    return root.vtable->replace_child(root.object, child, UINT32_C(7));
 }
 
 /* An independently written C provider can violate a required out-pair slot by

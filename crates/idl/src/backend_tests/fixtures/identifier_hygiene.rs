@@ -357,9 +357,9 @@ mod private_arguments {
             );
             Ok(73)
         }
-        fn owner(&self, status: neocogi_com_sdk::PendingBox<'_, ITokenAbi>, result: bool) -> Result<u32, NcStatus> {
+        fn owner(&self, status: neocogi_com_sdk::ComBox<ITokenAbi>, result: bool) -> Result<u32, NcStatus> {
             match result {
-                true => Ok(status.commit().0.value().unwrap()),
+                true => Ok(status.value().unwrap()),
                 false => Err(NC_E_INVALID_ARG),
             }
         }
@@ -371,13 +371,9 @@ mod private_arguments {
             provider.buffers(NcCopyFromBufferOffset::new(9, &[true, false]), 1, 2, 3, 4, 5, 6, 7, 8, 9),
             Ok(73)
         );
-        let token = Token::into_box(Token).query::<ITokenAbi>().unwrap();
-        let original = token.as_raw();
-        let (error, token) = provider.owner(token, false).unwrap_err();
-        assert_eq!(error, NC_E_INVALID_ARG);
-        assert_eq!(token.as_raw(), original);
-        assert_eq!(token.value(), Ok(73));
-        assert_eq!(provider.owner(token, true).unwrap(), 73);
+        let token = || Token::into_box(Token).query::<ITokenAbi>().unwrap();
+        assert_eq!(provider.owner(token(), false), Err(NC_E_INVALID_ARG));
+        assert_eq!(provider.owner(token(), true).unwrap(), 73);
     }
 }
 

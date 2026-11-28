@@ -28,23 +28,15 @@ static MISSING_IDENTITY_BOX_TABLE: IUnknownVTable = IUnknownVTable {
     ..EXCLUSIVE_UNKNOWN_VTABLE
 };
 
-/// Rejected boxed input slots retain their owner; rejected boxed output identity
-/// consumes precisely that same statically known owner without policy dispatch.
+/// Checked adoption consumes a rejected boxed transfer through its declared policy.
 #[test]
-fn boxed_owner_identity_rejection_preserves_inputs_and_cleans_outputs() {
-    /// Each rejection checks a real boxed allocation and consumes only its output token.
+fn boxed_owner_identity_rejection_destroys_and_frees_once() {
+    /// The test transfers a real boxed allocation with a rejected interface identity.
     fn reject<T: ComInterface<VTable = IUnknownVTable>>(table: &'static IUnknownVTable, expected: NcStatus) {
         let (control, observed) = boxed_allocation();
-        let mut raw = ComRaw::<T> { object: control.cast(), vtable: table };
-        let original = raw;
-        // SAFETY: tables and complete boxed storage remain readable. Identity
-        // mismatch is intentional; the input check must not consume its owner.
-        unsafe {
-            assert_eq!(crate::OwnerSlot::<T>::__nc_admit(&mut raw).err(), Some(expected));
-            assert_eq!(raw, original);
-            assert_eq!(observed.destroyed.load(Ordering::SeqCst), 0);
-            assert_eq!(crate::ComBox::<T>::__nc_from_raw_owned_checked(raw).unwrap_err(), expected);
-        }
+        let raw = ComRaw::<T> { object: control.cast(), vtable: table };
+        // SAFETY: tables and complete boxed storage remain readable. This transfers the sole owner.
+        assert_eq!(unsafe { crate::ComBox::<T>::__nc_from_raw_owned_checked(raw) }.unwrap_err(), expected);
         assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
         assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
     }
@@ -56,22 +48,13 @@ fn boxed_owner_identity_rejection_preserves_inputs_and_cleans_outputs() {
     reject::<AlternateInterface>(&BOX_ROOT, NC_E_NOINTERFACE);
 }
 
-/// Copied-table owner results select canonical dispatch without another reference.
+/// A boxed transfer with a copied table adopts canonical dispatch without another reference.
 #[test]
-fn boxed_owner_results_cache_the_canonical_table_and_destroy_once() {
+fn boxed_owner_adoption_uses_the_canonical_table_and_destroys_once() {
     let (control, observed) = boxed_allocation();
     let copied = IUnknownVTable { ..BOX_ROOT };
     assert_ne!(&copied as *const _, &BOX_ROOT as *const _);
-    let mut raw = ComRaw::<IUnknown> { object: control.cast(), vtable: &copied };
-    let original = raw;
-    // SAFETY: resolution borrows the caller-owned slot without consuming it.
-    let table = unsafe { crate::OwnerSlot::<IUnknown>::__nc_admit(&mut raw) }
-        .unwrap()
-        .as_com_ref()
-        .as_raw()
-        .vtable;
-    assert_eq!(table, &BOX_ROOT as *const _);
-    assert_eq!(raw, original);
+    let raw = ComRaw::<IUnknown> { object: control.cast(), vtable: &copied };
     // SAFETY: the copied table matches this genuine boxed allocation. Both
     // independent identity authorities are readable through checked adoption.
     let owner = unsafe { crate::ComBox::<IUnknown>::__nc_from_raw_owned_checked(raw) }.unwrap();
@@ -104,7 +87,7 @@ fn shared_identity_rejection_frees_the_final_expired_weak() {
 fn absent_and_half_null_boxed_owner_shapes_never_read_either_pointer() {
     let object = core::ptr::NonNull::<u8>::dangling().as_ptr().cast::<c_void>();
     let table = core::ptr::NonNull::<IUnknownVTable>::dangling().as_ptr();
-    for mut raw in [
+    for raw in [
         ComRaw::null(),
         ComRaw { object, vtable: core::ptr::null() },
         ComRaw {
@@ -118,7 +101,6 @@ fn absent_and_half_null_boxed_owner_shapes_never_read_either_pointer() {
             unsafe { crate::ComBox::<IUnknown>::__nc_from_raw_owned_checked(raw) }.unwrap_err(),
             NC_E_POINTER
         );
-        assert_eq!(unsafe { crate::OwnerSlot::<IUnknown>::__nc_admit(&mut raw) }.err(), Some(NC_E_POINTER));
     }
 }
 

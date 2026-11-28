@@ -70,9 +70,9 @@ impl PrivateNames {
         self.fresh_family(stem, &[""])
     }
 
-    /// Reserves an argument and every derived buffer/owner helper as one family.
+    /// Reserves an argument and every derived buffer helper as one family.
     /// Checking only the base would let an authored const expression capture a
-    /// later `_values`, `_written` or owner-slot binding after printing. The
+    /// later `_values` or `_written` binding after printing. The
     /// suffix inventory includes the empty suffix for the base binding itself.
     pub(crate) fn fresh_family(&mut self, stem: &str, suffixes: &[&str]) -> Ident {
         let mut candidate = stem.to_owned();
@@ -92,7 +92,7 @@ impl PrivateNames {
         self.binding_family(stem, &[""])
     }
 
-    /// Allocates one argument plus its buffer and owner-slot bindings.
+    /// Allocates one argument plus its buffer bindings.
     pub(crate) fn binding_family(&mut self, stem: &str, suffixes: &[&str]) -> Ident {
         let base = self.fresh_family(stem, suffixes);
         self.bindings.extend(suffixes.iter().map(|suffix| private_ident(&format!("{base}{suffix}"))));

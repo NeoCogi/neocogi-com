@@ -99,15 +99,15 @@ fn template_free_names_use_resolved_identity() {
     assert_eq!(fingerprint(before), fingerprint(after));
 }
 
-/// Pins canonical encoding v16, including versionless declarations and generic payloads.
+/// Pins canonical encoding v17, including versionless declarations and generic payloads.
 #[test]
 fn canonical_module_encoding_has_stable_golden_digest() {
     let source = "enum State: u8 { Empty = 0, Ready = 7 } enum Data<T> { Empty, Value(T) } struct Snapshot { state: State, value: Data<bool> }";
     assert_eq!(
         fingerprint(source),
         [
-            240, 84, 186, 72, 111, 85, 205, 171, 107, 214, 205, 189, 239, 226, 121, 231, 28, 176, 228, 44, 113, 60, 159, 198, 157, 195, 174, 178, 172, 59, 118,
-            224
+            168, 24, 71, 179, 211, 239, 36, 127, 32, 119, 44, 178, 206, 54, 118, 109, 154, 209, 242, 172, 124, 130, 205, 167, 11, 11, 178, 21, 190, 208, 144,
+            205
         ]
     );
 }
@@ -137,13 +137,13 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         graph.module("proof.base").unwrap().abi_fingerprint,
         [
-            133, 228, 8, 222, 28, 30, 21, 89, 71, 148, 240, 152, 175, 96, 27, 219, 17, 241, 54, 37, 137, 99, 76, 214, 179, 91, 18, 139, 196, 74, 144, 50
+            107, 199, 234, 155, 210, 49, 79, 20, 209, 243, 58, 0, 116, 189, 239, 49, 3, 134, 18, 20, 97, 228, 236, 56, 4, 124, 201, 186, 130, 16, 53, 20
         ]
     );
     assert_eq!(
         graph.module("proof.derived").unwrap().abi_fingerprint,
         [
-            150, 127, 89, 215, 40, 46, 5, 15, 227, 87, 150, 26, 203, 2, 148, 119, 67, 212, 245, 26, 84, 131, 36, 234, 77, 190, 38, 123, 174, 177, 54, 50
+            226, 240, 193, 39, 46, 101, 29, 107, 59, 228, 162, 116, 203, 237, 53, 95, 27, 46, 43, 146, 249, 253, 69, 16, 85, 116, 143, 122, 122, 200, 69, 164
         ]
     );
     let declaration = graph
@@ -157,7 +157,8 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         declaration.abi_signature,
         [
-            18, 1, 255, 232, 191, 15, 191, 21, 112, 162, 78, 175, 131, 49, 166, 9, 220, 72, 169, 68, 32, 178, 247, 234, 236, 36, 83, 93, 49, 207, 70, 159
+            98, 142, 102, 36, 131, 151, 210, 188, 41, 26, 55, 181, 125, 150, 116, 223, 147, 134, 186, 241, 36, 97, 189, 141, 116, 245, 16, 169, 137, 53, 41,
+            233
         ]
     );
     let declaration = graph
@@ -171,7 +172,7 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         declaration.abi_signature,
         [
-            73, 216, 1, 153, 68, 5, 73, 0, 253, 207, 155, 184, 39, 65, 70, 80, 10, 218, 210, 97, 85, 40, 169, 51, 15, 248, 227, 34, 235, 215, 202, 1
+            120, 176, 19, 115, 71, 12, 92, 28, 172, 112, 146, 72, 241, 25, 240, 27, 18, 26, 75, 132, 150, 180, 84, 54, 38, 70, 78, 198, 109, 75, 134, 140
         ]
     );
     let declaration = graph
@@ -185,7 +186,7 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         declaration.abi_signature,
         [
-            28, 114, 134, 188, 74, 137, 180, 25, 123, 120, 174, 111, 47, 40, 129, 156, 188, 59, 11, 190, 234, 221, 239, 211, 252, 109, 55, 113, 141, 3, 86, 125
+            70, 70, 209, 186, 142, 165, 125, 28, 214, 160, 18, 89, 92, 183, 203, 183, 197, 119, 53, 18, 81, 56, 229, 182, 32, 169, 245, 79, 155, 47, 98, 62
         ]
     );
     let declaration = graph
@@ -199,8 +200,61 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         declaration.abi_signature,
         [
-            253, 225, 174, 1, 185, 242, 111, 157, 39, 128, 152, 214, 238, 173, 41, 202, 189, 124, 30, 0, 144, 40, 169, 85, 243, 100, 194, 99, 169, 154, 193,
-            115
+            237, 69, 12, 202, 195, 231, 61, 82, 158, 129, 28, 67, 78, 11, 33, 173, 157, 5, 245, 30, 135, 189, 27, 241, 205, 84, 50, 97, 67, 176, 169, 171
         ]
     );
+}
+
+/// A stale generated interface remains nominally identical, but cannot supply
+/// a typed call slot. A generic parameter may become boxed only when closed.
+#[test]
+fn old_boxed_call_slots_fail_exact_interface_admission() {
+    use neocogi_com::{ComRaw, IUnknownVTable, NC_E_ABI_VERSION, NcAbiDigest, NcInterfaceId, lifetime::EXCLUSIVE_UNKNOWN_VTABLE, raw};
+
+    let graph = resolve_modules(vec![
+        parse_module(
+            Path::new("proof/loans.ncidl"),
+            r#"
+            interface ISink<T> { fn take(&self, value: T) -> Result<()>; }
+            interface IBoxSink { fn take(&self, value: ComBox<INcString>) -> Result<()>; }
+            struct Use { sink: ComPtr<ISink<ComBox<INcString>>> }
+        "#,
+        )
+        .unwrap(),
+    ])
+    .unwrap();
+    let module = graph.module("proof.loans").unwrap();
+    const DIRECT_V16: [u8; 32] = [
+        67, 93, 17, 59, 150, 67, 185, 38, 226, 48, 67, 118, 134, 217, 158, 61, 202, 101, 145, 233, 19, 37, 239, 43, 184, 254, 96, 116, 111, 45, 91, 236,
+    ];
+    const GENERIC_V16: [u8; 32] = [
+        207, 75, 62, 24, 74, 142, 124, 93, 85, 3, 214, 194, 199, 206, 169, 4, 238, 126, 103, 75, 66, 232, 15, 201, 147, 248, 47, 253, 136, 26, 108, 97,
+    ];
+    const DIRECT_V17: [u8; 32] = [
+        235, 58, 133, 113, 241, 85, 207, 136, 128, 185, 14, 248, 152, 209, 29, 219, 38, 97, 192, 252, 207, 74, 37, 133, 32, 221, 81, 130, 198, 141, 83, 150,
+    ];
+    const GENERIC_V17: [u8; 32] = [
+        87, 173, 221, 139, 137, 181, 52, 147, 96, 55, 31, 248, 254, 230, 65, 44, 123, 250, 27, 153, 49, 80, 161, 28, 175, 189, 69, 135, 246, 197, 58, 176,
+    ];
+    for (name, old_digest, new_digest) in [
+        ("IBoxSink", &DIRECT_V16, &DIRECT_V17),
+        ("ISinkInstance0cd4bba881e3511a8eef3596b56f4352", &GENERIC_V16, &GENERIC_V17),
+    ] {
+        let current = module.declaration(name).unwrap();
+        assert_eq!(&current.abi_signature, new_digest);
+        let expected = NcInterfaceId::new(current.id, NcAbiDigest::from_static(new_digest));
+        let stale = NcInterfaceId::new(current.id, NcAbiDigest::from_static(old_digest));
+        let table = IUnknownVTable {
+            interface_id: &stale,
+            ..EXCLUSIVE_UNKNOWN_VTABLE
+        };
+        let mut storage = 0_u8;
+        let pair = ComRaw {
+            object: (&raw mut storage).cast(),
+            vtable: &table,
+        };
+        // SAFETY: the identity check only reads the initialized common prefix
+        // and identity. It never calls a slot or reads the object storage.
+        assert_eq!(unsafe { raw::__nc_validate_iunknown_interface(pair, &expected) }, Err(NC_E_ABI_VERSION));
+    }
 }

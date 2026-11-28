@@ -32,15 +32,17 @@ Opening an image may still execute its initializers and descriptor getter.
 | Native ABI | NC_COM_ABI_VERSION == 4; checked in the plugin descriptor and host bundle |
 | Native getter | `nc_get_plugin_descriptor`; fixed C signature and descriptor header |
 | Interface contract | IID plus exact 32-byte ABI signature; checked for a particular interface |
-| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN; canonical encoding v16 with directional loans and threading |
+| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN; canonical encoding v17 with by-value boxed inputs |
 | NCB format | Version 1; independent of live object ownership and lifetime layout |
 
 Live method/vtable dispatch, shared-query ownership transfer, checked recursive
 value wires, caller-owned persistence contexts and the separate service tables
-retain their existing roles. Interface GUIDs remain nominal. V16 signs actual borrow permissions, result lifetime form, and threading evidence. NCB-v1 documents
-and explicit serialization-provider selection keep their contracts. No Rust trait object, container layout, application value
-or unwinding crosses a C boundary. The application links one host owner and
-supplies its tables through nested plugins.
+retain their existing roles. Interface GUIDs remain nominal. The signature
+covers by-value boxed inputs, borrow permissions, result lifetime form, and
+threading evidence. NCB-v1 documents and explicit serialization-provider
+selection keep their contracts. No Rust trait object, container layout,
+application value or unwinding crosses a C boundary. The application links
+one host owner and supplies its tables through nested plugins.
 
 The [provider migration guide](guides/ABI_MIGRATION.md) maps earlier headers,
 metadata, raw tokens and bootstrap names to this development contract.
@@ -373,67 +375,50 @@ after all dependent borrows end. No expired boxed observer remains. Shared
 storage retains its implicit weak reference through destruction so weak-to-self
 fields can release safely. Final weak release frees storage exactly once.
 
-## Consuming boxed arguments
+## By-value boxed arguments
 
-The wire argument is `*mut ComRaw<I>`. Every slot is writable, properly aligned
-and disjoint from the receiver and every other input or output access. It holds
-one unique owner for the call. Success clears both words of every slot. On every
-negative status each slot holds its original live owner with its exact incoming
-object/table pair. For multiple owners the rule applies to the whole group in
-declaration order. A matching numerical address alone does not identify the
-original live allocation. Raw providers must uphold the live-owner contract.
+A required `ComBox<I>` input moves one exclusive owner. The native argument is
+the two-word `NcRawInterface` (`ComRaw<I>` in Rust), passed by value. A declared
+owned result still uses a separate output pair. The inspection tag
+`NC_ABI_PASSING_COM_BOX_IN` is `0x17`. Tag `0x09` is reserved for the retired
+writable-slot layout.
 
-NCIDL declares `fn insert(&mut self, child: ComBox<IWidget>) -> Result<()>`.
-The ordinary Rust caller method takes a `ComBox<IWidgetAbi>` and returns
-`Result<(), (NcStatus, ComBox<IWidgetAbi>)>`. For two inputs the error is
-`(NcStatus, ComBox<A>, ComBox<B>)`.
-
-The Rust provider receives the admitted group before its remaining arguments.
-For a single input the SDK names the group `PendingBox`.
+NCIDL declares `fn insert(&mut self, child: ComBox<IWidget>, slot: u32) -> Result<()>`.
+The generated caller and Rust provider both take those arguments in declaration
+order and return `Result<(), NcStatus>`.
 
 ```rust,ignore
-fn insert(&mut self, input: PendingBox<'_, IWidgetAbi>) -> Result<(), NcStatus> {
-    self.prepare_insertion(input.inputs().0.as_com_ref())?;
-    let (child,) = input.commit();
-    self.child = Some(child);
+fn insert(&mut self, child: ComBox<IWidgetAbi>, slot: u32) -> Result<(), NcStatus> {
+    let target = self.children.get_mut(slot as usize).ok_or(NC_E_INVALID_ARG)?;
+    *target = Some(child);
     Ok(())
 }
 ```
 
-The thunk checks all arguments and admits the receiver before the provider
-gets the group. `inputs()` lends canonical interface views. Their last use
-must come before `commit()`, which clears the slots and moves their owners
-into a tuple. An ordinary rejection before commit leaves the slots untouched,
-including valid copied tables. A generated marker method such as
-`IContainerAbi::relay_insert(&mut target, input)` can consume the pending
-capability and forward the same slots. Its checked success commits the group.
-Its rejection preserves the owners for the original caller. A provider that
-has given its capability to a relay can return that rejection but cannot call
-`commit()` on the moved capability.
+The caller wrapper holds its local owners during preparation and transfers them
+at native dispatch. Preparation failure drops those locals. On entry, the thunk
+settles every boxed transfer before any early status, then checks the receiver
+and result destinations, checks arguments in declaration order, and admits the
+receiver. A complete pair supplies one genuine boxed owner. Checked
+adoption validates the incoming IID/signature and uses the allocation's canonical
+table. A complete transfer rejected on identity is consumed through boxed
+cleanup. A null or half-null input yields `NC_E_POINTER` when its argument check
+is reached, with neither pointer dereferenced for that pair. All other genuine
+transfers are still settled. On rejection, successfully adopted locals drop.
 
-Finish fallible validation and resource preparation before ownership commit.
-On ordinary rejection the provider must preserve the input values and the
-destination's ownership topology. The provider stages its application work
-to uphold this rule.
-The thunk requires an error while pending or a valid success after commit.
-While a relay is dispatching and checking successful outputs it permits neither
-status. Invalid completion panics at the non-unwinding provider boundary.
-The caller verifies every slot before reading output or recovering any owner.
-Generated callers keep their ordinary Rust owners until just before dispatch.
+Native producers supply independent boxed owners with live, readable metadata
+and code, honor the declared thread capabilities, and end loans that depend
+on a moved owner before dispatch. This includes a receiver loan derived from
+an owner being moved. Safe Rust enforces these obligations at generated calls.
 
-Copied consuming results require a finite allocation-free `ComValue::MAX_COST`.
-Converted output buffers prepay their complete finite capacity before invocation.
-Conversion uses reserved storage and publishes only after every output succeeds.
-Input-only values charge actual work. Unavailable required maxima reject the
-declaration. Known unaffordable work returns `NC_E_OUT_OF_RANGE` with the
-original owners intact. See [prepared completion](contracts/COM_OUTPUT_COMPLETION.md)
-for exact ordering and resource accounting.
+After admission, the provider may drop, store, forward, or return the box through
+a declared owned output. Status describes the operation. An owner stored before
+an error stays stored, and a provider-local owner drops when its scope ends.
+A caller that needs continued access can keep the owner and pass a borrow or
+an application handle with its own lifetime contract. The usual return shapes
+and status projections apply. See [prepared output completion](contracts/COM_OUTPUT_COMPLETION.md).
 
-The caller decides whether to retry or destroy returned inputs. Safe Rust
-prevents moving an ancestor while the receiver borrows it. Native calls must
-enforce the same ownership rule before supplying the consuming token.
-
-`ComBox::query` and `LocalBox::into_interface` likewise return the original owner
+`ComBox::query` and `LocalBox::into_interface` explicitly return the original owner
 on failed projection. Private builders that create fresh, unpublished candidates
 may explicitly discard a returned owner when abandoning their own construction;
 that is a caller decision, never automatic error conversion in COM.
@@ -609,20 +594,19 @@ allocation-free `MaybeUninit<T>` storage with the identity proof. No Rust writer
 Vec, allocator ownership, or native enum representation crosses the boundary.
 
 Every output is admitted and all needed caller capacity is reserved before any
-owning argument is transferred. Provider thunks validate writable storage and
-admit all output shapes before adopting owners; they require no output scratch.
-Converted outputs prepay the whole capacity's finite maximum byte/value/depth
-cost, including non-consuming calls. Input-only values retain actual-input
-validation. Consuming copied returns additionally require finite maximum cost.
-Thus valid successful output cannot exhaust conversion allocation or budget.
+owning argument is transferred. Provider thunks settle boxed inputs on entry,
+then validate writable storage and admit output shapes before invoking the
+implementation. Converted output buffers prepay the whole capacity's finite
+maximum byte/value/depth cost. Copied inputs and copied scalar or aggregate
+returns use ordinary actual-value accounting. Prepared buffer completion uses
+reserved storage and the admitted conversion budget.
 
 Thunks publish counts only after implementation success and result encoding.
 Callers check counts, validate restricted fields into their reserved native
 storage, acquire *every* output, then publish the complete group. Any failed call
 leaves no new native results, even if an earlier output had already validated.
-This does not undo provider application mutations or restore previous snapshots.
-Successful malformed output after owner acceptance remains a contract violation;
-it cannot return owners the implementation has already stored.
+Malformed successful output yields a checked validation error. Provider-side
+mutations and ownership transfers follow the implementation.
 
 Readable input buffers remain `NcCopyFromBufferOffset<'_, T>`. A transformation
 must take explicit input and separate output. There is no generic compatibility
@@ -668,7 +652,7 @@ not represent the removed generic mutable-value path. IDL and its typed backend
 output parameters always use the new four-slot protocol.
 
 See [directional output](contracts/COM_OUTPUT_BUFFERS.md),
-[ownership completion](contracts/COM_OUTPUT_COMPLETION.md) for examples
+[output completion](contracts/COM_OUTPUT_COMPLETION.md) for examples
 and regression requirements.
 
 ## Compile-time modules
@@ -778,7 +762,9 @@ version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e434142`).
 The version must equal `NC_COM_ABI_VERSION` before the consumer reads the
 complete immutable descriptor. Static registration checks the same header.
 Interface IID/signature and threading checks additionally select the exact
-callable contract.
+callable contract. A previous ABI v4 draft can pass the header check. Typed
+negotiation checks the updated interface fingerprint before using a typed slot.
+Raw callers must use the declaration for the matching revision.
 
 The fixed `NCAB` marker identifies this header family. It distinguishes
 unmarked layouts and earlier drafts that used the `NCOM` marker with version
@@ -1487,7 +1473,7 @@ No historical test counts are promoted to acceptance for the current ABI candida
 - [Lifetime errors](contracts/COM_LIFETIME_ERRORS.md): dropped objects versus
   closed services and error propagation from live receivers.
 - [Prepared output completion](contracts/COM_OUTPUT_COMPLETION.md): fallible
-  preparation and the ownership boundary of consuming ABI calls.
+  preparation, move inputs, and grouped publication.
 - [Recursive values](contracts/RECURSIVE_VALUE_CONTRACT.md): checked wire
   acquisition, recursion, budgets and metadata.
 - [Value serialization formats](contracts/SERIALIZATION_FORMATS.md): COM format

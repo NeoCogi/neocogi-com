@@ -1,9 +1,9 @@
-//! The IDL path must compile and execute the same ownership proof as Rust macros.
+//! The IDL path compiles and executes the same ownership regressions as Rust macros.
 use std::{fs, path::Path, process::Command};
 
 /// Runs the shared real-ABI fixture against actual generated IDL declarations.
 #[test]
-fn generated_consuming_outputs_prepare_before_acceptance() {
+fn generated_outputs_prepare_before_input_transfer() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
     let graph = neocogi_idl::resolve_modules(vec![
         neocogi_idl::parse_module(Path::new("proof/completion.ncidl"), include_str!("fixtures/output_completion.ncidl")).unwrap(),

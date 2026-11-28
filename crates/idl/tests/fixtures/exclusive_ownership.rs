@@ -41,8 +41,6 @@ mod exclusive_tests {
             Ok(unsafe { ComBox::from_raw_owned(neocogi_com_sdk::ComRaw { object: raw.object, vtable: &COPIED_VALUE_TABLE }) }.unwrap())
         }
     }
-    /// Only the dedicated child process deliberately rejects a committed group.
-    const REJECT_AFTER_COMMIT_CHILD: &str = "NC_TEST_REJECT_AFTER_COMMIT";
     #[com_object(IContainer, ownership = exclusive)]
     /// Sole child ownership lives in one ordinary field.
     struct Container {
@@ -50,11 +48,7 @@ mod exclusive_tests {
     }
     impl IContainer for Container {
         /// Replaces ownership without exposing a detached previous child.
-        fn insert(&mut self, child: neocogi_com_sdk::PendingBox<'_, IValueAbi>) -> Result<(), NcStatus> {
-            let (child,) = child.commit();
-            if std::env::var_os(REJECT_AFTER_COMMIT_CHILD).is_some() {
-                return Err(neocogi_com_sdk::NC_E_INVALID_ARG);
-            }
+        fn insert(&mut self, child: ComBox<IValueAbi>) -> Result<(), NcStatus> {
             self.child = Some(child);
             Ok(())
         }
@@ -76,31 +70,6 @@ mod exclusive_tests {
             Ok(())
         }
     }
-    /// A provider cannot publish rejection once it has claimed the input.
-    #[test]
-    #[cfg(not(miri))]
-    fn committed_owner_aborts_before_rejection_publication() {
-        if std::env::var_os(REJECT_AFTER_COMMIT_CHILD).is_some() {
-            let child = Value::into_box(Value(42)).query::<IValueAbi>().unwrap();
-            let mut parent = Container::into_box(Container { child: None }).query::<IContainerAbi>().unwrap();
-            let _ = parent.insert(child);
-            std::process::exit(97);
-        }
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "exclusive_tests::committed_owner_aborts_before_rejection_publication", "--nocapture"])
-            .env(REJECT_AFTER_COMMIT_CHILD, "1")
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        assert_ne!(output.status.code(), Some(97), "invalid rejection was published");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("invalid consuming COM provider completion"));
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::ExitStatusExt;
-            assert_eq!(output.status.signal(), Some(6));
-        }
-    }
-
     /// No Rust-only shortcut participates in factory creation, insertion, or lookup.
     #[test]
     fn factory_container_and_inspection_agree_on_ownership() {

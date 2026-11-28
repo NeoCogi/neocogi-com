@@ -27,7 +27,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             let out=std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
             std::fs::write(out.join("bindings.rs"),rust).unwrap();
             let mut source=std::fs::read_to_string({boxed_schema:?}).unwrap();
-            source.push_str("interface IReceiverLoan {{ fn pick(&self, other: &IValue) -> Option<&IValue>; }}");
+            source.push_str("interface IReceiverLoan {{ fn pick(&self, other: &IValue) -> Option<&IValue>; fn local(&self, owned: ComBox<IValue>) -> Option<&IValue>; }}");
             let module=neocogi_idl::parse_module(std::path::Path::new("nc/tests/exclusive_com.ncidl"),&source).unwrap();
             let graph=neocogi_idl::resolve_modules(vec![module]).unwrap();
             let rust=neocogi_idl::generate_rust(&graph,"nc.tests.exclusive_com").unwrap();
@@ -119,21 +119,15 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         assert!(error.contains("error[E0277]") && error.contains("[()]"), "{label}: {error}");
     }
     for (label, body, diagnostic) in [
+        // See Boxed.lean, owner_action_requires_idle.
         (
-            "pending input loan prevents the group committing",
-            "fn accept(input: neocogi_com_sdk::PendingBox<'_, super::boxed::IValueAbi, super::ThreadSafe>) {
-                let view = input.inputs().0.as_com_ref();
-                let _owners = input.commit();
+            "active input loan prevents the owner moving",
+            "fn accept(parent: &mut super::ComBox<super::boxed::IContainerAbi>, input: super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>) {
+                let view = input.as_com_ref();
+                parent.store(input);
                 let _ = view.value();
             }",
             "E0505",
-        ),
-        (
-            "pending slots require an unsafe operation to expose",
-            "fn accept(input: neocogi_com_sdk::PendingBox<'_, super::boxed::IValueAbi, super::ThreadSafe>) {
-                let _ = input.__nc_relay();
-            }",
-            "E0133",
         ),
         (
             "write through shared loan",
@@ -207,7 +201,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     }
     // Override just the body of one real generated provider method. Its
     // elided output lifetime must be tied to `self` in both negative cases.
-    let method = |expression| {
+    let method = |expression, moved| {
         format!(
             "struct Provider(std::cell::RefCell<super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>>,
                              super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>);
@@ -216,19 +210,36 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
                      -> Option<super::ComRef<'_, super::boxed::IValueAbi, super::ThreadSafe>> {{
                      {expression}
                  }}
+                 fn local(&self, owned: super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>)
+                     -> Option<super::ComRef<'_, super::boxed::IValueAbi, super::ThreadSafe>> {{
+                     let _ = &owned;
+                     {moved}
+                 }}
              }}"
         )
     };
-    let output = check(&method("Some(self.1.as_com_ref())"));
+    let output = check(&method("Some(self.1.as_com_ref())", "Some(self.1.as_com_ref())"));
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     for (expression, diagnostic) in [
         ("Some(self.0.borrow().as_com_ref())", "E0515"),
         ("Some(other)", "lifetime may not live long enough"),
     ] {
-        let output = check(&method(expression));
+        let output = check(&method(expression, "None"));
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success() && error.contains(diagnostic), "{expression}: {error}");
     }
+    let output = check(&method("None", "Some(owned.as_com_ref())"));
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && error.contains("E0515"), "{error}");
+
+    let output = check(
+        "fn escape(provider: &super::ComBox<super::boxed::IContainerAbi>, input: super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>) {
+            let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |loan| loan);
+         }",
+    );
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && error.contains("lifetime may not live long enough"), "{error}");
+
     let output = check(
         "fn escape(provider: &super::ComPtr<super::boxed::IGuardedCellAbi>) {
             let _ = super::boxed::IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |loan| loan);

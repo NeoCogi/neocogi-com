@@ -4,9 +4,9 @@ struct Details { flags: [bool; 2] }
 enum Choice { Idle, Filled(Details) }
 /// One stored byte with ten logical values in its checked representation.
 struct CountAtom { value: [[[[[[[[bool; 1]; 1]; 1]; 1]; 1]; 1]; 1]; 1] }
-/// Exclusive input whose original identity must survive rejection.
+/// Exclusive input with observable destruction.
 interface IItem { fn value(&self) -> Result<u32>; }
-/// Consuming methods need output resource admission as well as input validation.
+/// Owned inputs and converted outputs follow the ordinary result protocol.
 interface IComplete {
     fn complete(&mut self, first: ComBox<IItem>, second: ComBox<IItem>,
         choices: &mut [Choice], flags: &mut [bool], reject: bool, deny_after_entry: bool) -> Result<Choice>;

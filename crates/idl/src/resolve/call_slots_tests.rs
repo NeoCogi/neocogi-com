@@ -318,7 +318,7 @@ fn threading_modes_form_a_two_guarantee_lattice() {
     }
 }
 
-/// The admitted subset leaves no escaping borrow or lost consuming owner.
+/// Reject unsupported return and input shapes before lowering.
 #[test]
 fn invalid_direct_and_scoped_forms_reject_before_generation() {
     for source in [
@@ -331,16 +331,12 @@ fn invalid_direct_and_scoped_forms_reject_before_generation() {
         "interface IService { #[scoped] fn get(&self) -> Option<u32>; }",
         "interface IService { #[scoped] fn get(&self) -> u32; }",
         "interface IService { fn get(&self, bytes: &mut [u8]) -> Result<Option<&INcString>>; }",
-        "interface IService { fn get(&self, child: ComBox<INcString>) -> Result<Option<&INcString>>; }",
         "interface IService { #[scoped] fn get(&self, bytes: &mut [u8]) -> Result<Option<&INcString>>; }",
         "interface IService { fn accept(&self, child: &mut u32); }",
         "interface IService { fn accept(&self, child: &mut str); }",
         "interface IService { fn get(&self) -> Option<&str>; }",
         "struct Data { n: u32 } interface IService { fn accept(&self, child: Option<&Data>); }",
         "interface IService { fn accept(&self, child: ComPtr<INcString>); }",
-        "interface IService { fn accept(&self, child: ComBox<INcString>); }",
-        "interface IService<T> { fn get(&self, child: T) -> Option<ComPtr<INcString>>; }
-         struct Use { value: ComPtr<IService<ComBox<INcString>>> }",
         "enum Option<T> { Empty, Some(T) } interface IService { fn get(&self) -> Result<Option<&INcString>>; }",
         "struct Store { value: Option<&INcString> }",
     ] {
@@ -377,6 +373,10 @@ fn native_identity_distinguishes_slots_but_ignores_rust_status_projection() {
     for (plain, checked) in [
         ("fn get(&self);", "fn get(&self) -> Result<()>;"),
         (
+            "fn get(&self, value: ComBox<INcString>);",
+            "fn get(&self, value: ComBox<INcString>) -> Result<()>;",
+        ),
+        (
             "fn get(&self) -> Option<ComPtr<INcString>>;",
             "fn get(&self) -> Result<neocogi::lang::Option<ComPtr<INcString>>>;",
         ),
@@ -394,6 +394,7 @@ fn native_identity_distinguishes_slots_but_ignores_rust_status_projection() {
         assert_ne!(plain.2, checked.2);
     }
     let differing = [
+        identities("fn get(&self, value: ComBox<INcString>) -> Result<()>;"),
         identities("fn get(&self, value: &INcString) -> Result<()>;"),
         identities("fn get(&self, value: &mut INcString) -> Result<()>;"),
         identities("fn get(&self, value: Option<&INcString>) -> Result<()>;"),

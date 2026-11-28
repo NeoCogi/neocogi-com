@@ -7,14 +7,14 @@
 
 use quote::{format_ident, quote};
 use neocogi_com::NcComInterfaceCompanion as Companion;
-use syn::{ext::IdentExt, Lifetime, Result};
+use syn::Result;
 
 use crate::codegen::method_docs::{literal_doc, raw_vtable_method_docs, safe_method_docs};
 use crate::Threading;
 use crate::codegen::threading_marker;
 mod scoped_result;
 
-use crate::codegen::model::{AbiArg, AbiArgKind, AbiMethod, AbiReceiver, AbiReturnKind, InterfaceBorrow, InterfacePlan};
+use crate::codegen::model::{AbiArgKind, AbiMethod, AbiReceiver, AbiReturnKind, InterfaceBorrow, InterfacePlan};
 use crate::codegen::util::{checked_u32_len, guid_tokens, private_ident, PrivateNames, interface_companion_ident};
 
 /// Physical public prefix selected by the interface's ordered base list.
@@ -131,10 +131,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     let value_ident = names.binding("__nc_dispatch_value");
     for method in &mut methods {
         for (position, argument) in method.args.iter_mut().enumerate() {
-            argument.binding = names.binding_family(
-                &format!("__nc_arg_{position}"),
-                &["", "_owner_slot", "_owner_original", "_offset", "_len", "_ptr", "_values", "_written"],
-            );
+            argument.binding = names.binding_family(&format!("__nc_arg_{position}"), &["", "_offset", "_len", "_ptr", "_values", "_written"]);
         }
     }
     // Private locals cannot capture authored const expressions in value types.
@@ -148,9 +145,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     let output_local = names.binding("__nc_out");
     let scoped_context = names.binding("__nc_scoped_context");
     let scoped_callback = names.binding("__nc_scoped_callback");
-    let consumes = methods.iter().any(|method| method.args.iter().any(AbiArg::is_owner));
-    let phase_local = consumes.then(|| names.binding("__nc_owner_phase"));
-    let pending_local = consumes.then(|| names.binding("__nc_owners"));
     let identity_local = names.binding("__nc_identity");
     let trait_ident = &name;
     // Implicit format captures do not pass Ident fragments to quote's span
@@ -319,15 +313,27 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         // Argument bindings are positional and distinct from dispatch helpers.
         // Mixed-site spans additionally isolate ordinary macro expansion.
         let params = method.args.iter().flat_map(raw_vtable_arg_params);
+        // Establish cleanup for every transferred owner before any early return.
+        // Report adoption errors later, in the ordinary argument order.
+        // Wire.completeResult's successful required boxed case models each
+        // adoption decision. The thunk establishes cleanup independently of status.
+        let owner_adoptions = method.args.iter().filter_map(|arg| {
+            if !matches!(arg.kind, AbiArgKind::ComBox { .. }) {
+                return None;
+            }
+            let ident = &arg.binding;
+            let ty = &arg.rust_ty;
+            Some(quote! {
+                // SAFETY: the declared input transfers a sole live boxed owner
+                // with its threading capability and no outstanding loans.
+                let #ident = unsafe { <#ty>::__nc_from_raw_owned_checked(#ident) };
+            })
+        });
         let arg_conversions = method.args.iter().map(|arg| match &arg.kind {
-            AbiArgKind::ComBox { interface_ty, mode_ty } => {
+            AbiArgKind::ComBox { .. } => {
                 let ident = &arg.binding;
-                let slot = owner_slot_ident(ident);
-                let mode = mode_ty.as_ref().map(|ty| quote! { #ty }).unwrap_or_else(|| quote! { #nc::ThreadLocal });
                 quote! {
-                    // Resolve canonical dispatch without adopting or rewriting
-                    // the caller's pair. Later rejection must leave it unchanged.
-                    let #slot = match unsafe { #nc::OwnerSlot::<#interface_ty, #mode>::__nc_admit(#ident) } {
+                    let #ident = match #ident {
                         ::core::result::Result::Ok(#value_local) => #value_local,
                         ::core::result::Result::Err(#status_local) => return #status_local,
                     };
@@ -424,40 +430,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 quote! { let #ident = #checked; }
             }
         });
-        let owner_slots = method.args.iter().filter(|arg| arg.is_owner()).map(|arg| owner_slot_ident(&arg.binding)).collect::<Vec<_>>();
-        let has_owners = !owner_slots.is_empty();
-        let output_checks = consuming_return_checks(nc, method);
-        let output_preflight = output_checks.iter().map(|check| quote! {
-            if let ::core::result::Result::Err(#status_local) = #check { return #status_local; }
-        });
-        let pending_group = has_owners.then(|| quote! {
-            let mut #phase_local = #nc::OwnerPhase::Pending;
-            // SAFETY: every slot and the receiver have been admitted. The
-            // callback takes the entire group and never runs on rejection.
-            let #pending_local = unsafe {
-                #nc::PendingOwners::__nc_new(
-                    (#(#owner_slots,)*),
-                    |(#(#owner_slots,)*)| (#(#owner_slots.__nc_take(),)*),
-                    &mut #phase_local,
-                )
-            };
-        });
-        let pending_argument = has_owners.then(|| quote! { #pending_local, });
-        let check_completion = has_owners.then(|| quote! {
-            ::core::assert!(
-                ::core::matches!((#phase_local, #result_local.is_ok()),
-                    (#nc::OwnerPhase::Committed, true) | (#nc::OwnerPhase::Pending, false)),
-                "invalid consuming COM provider completion",
-            );
-        });
         let error_arm = quote! { ::core::result::Result::Err(#status_local) => #status_local.normalize_error(), };
-        // A successful owning method has committed. It cannot subsequently
-        // report rejection without returning those owners. Malformed successful
-        // output is a provider contract violation, never a recoverable rejection.
-        let output_error = match has_owners {
-            true => quote! { ::core::panic!("invalid output after COM ownership commit: {:?}", #status_local) },
-            false => quote! { return #status_local },
-        };
         // Provider writes are already encoded directly into caller capacity.
         // Publish every prefix only after the return value also encoded successfully.
         let buffer_publication = method.args.iter().filter_map(|arg| {
@@ -466,7 +439,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             let written = buffer_written_ident(&arg.binding);
             Some(quote! { unsafe { *#written = #values; } })
         }).collect::<Vec<_>>();
-        let arg_names = method.args.iter().filter(|arg| !arg.is_owner()).map(|arg| &arg.binding);
+        let arg_names = method.args.iter().map(|arg| &arg.binding);
         let out_param = match &method.ok.kind {
             AbiReturnKind::Void => quote! {},
             AbiReturnKind::Plain | AbiReturnKind::ComPtr { .. } | AbiReturnKind::BorrowedLoan { .. } => {
@@ -504,7 +477,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 ::core::result::Result::Ok(#value_local) => {
                     // SAFETY: Non-void thunks checked `__nc_out` for null before the
                     // Rust method was called.
-                    let #raw_local = match #nc::encode_inline(&#value_local) { ::core::result::Result::Ok(#raw_local) => #raw_local, ::core::result::Result::Err(#status_local) => { #output_error } };
+                    let #raw_local = match #nc::encode_inline(&#value_local) { ::core::result::Result::Ok(#raw_local) => #raw_local, ::core::result::Result::Err(#status_local) => return #status_local, };
                     #(#buffer_publication)*
                     unsafe { *#output_local = #raw_local; }
                     #nc::NC_OK
@@ -572,7 +545,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 })
             }
         } else {
-            let invoke = quote! { <#provider as #trait_ident>::#method_ident(#receiver, #pending_argument #(#arg_names),*) };
+            let invoke = quote! { <#provider as #trait_ident>::#method_ident(#receiver, #(#arg_names),*) };
             let invoke = match (method.projection, &method.ok.kind) {
                 (crate::ReturnProjection::Fallible, _) => invoke,
                 (crate::ReturnProjection::Direct, AbiReturnKind::Void) => quote! {{
@@ -587,7 +560,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             quote! {
                 let #result_local = #invoke;
                 #release
-                #check_completion
                 match #result_local {
                     #success_arm
                     #error_arm
@@ -609,10 +581,8 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 #(#params,)*
                 #out_param
             ) -> #nc::NcStatus {
+                #(#owner_adoptions)*
                 #pointer_check
-
-                // All possible outputs must fit before any owning input is adopted.
-                #(#output_preflight)*
                 #(#arg_conversions)*
                 // SAFETY: The paired table identifies the storage. The caller
                 // supplies the lifetime and access declared by this receiver.
@@ -620,7 +590,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                     ::core::result::Result::Ok(#value_local) => #value_local,
                     ::core::result::Result::Err(#status_local) => return #status_local,
                 };
-                #pending_group
                 #completion
             }
         }
@@ -639,44 +608,13 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     // and borrowed `ComRef` handles lend this wrapper, and a derived view
     // dereferences through its generated base views for inherited calls.
     let mut wrapper_methods = Vec::new();
-    let mut relay_methods = Vec::new();
     for method in methods.iter().filter(|method| !matches!(method.ok.kind, AbiReturnKind::ScopedLoan { .. })) {
         let user_docs = &method.doc_attrs;
         let generated_docs = safe_method_docs(trait_ident, method, nc);
-        let (body, relay) = safe_wrapper_method_body(nc, method, &mode, &wrapper_ident, &mut names);
+        let body = safe_wrapper_method_body(nc, method, &mut names);
         wrapper_methods.push(quote! { #(#user_docs)* #(#generated_docs)* pub #body });
-        relay_methods.extend(relay);
     }
 
-    let output_contracts = methods
-        .iter()
-        .flat_map(|method| {
-            if !method.args.iter().any(AbiArg::is_owner) {
-                return Vec::new();
-            }
-            let mut proofs = Vec::new();
-            if matches!(method.ok.kind, AbiReturnKind::Plain) {
-                let ty = &method.ok.rust_ty;
-                proofs.push(quote! {
-                    ::core::assert!(<#ty as #nc::ComValue>::MAX_COST.is_some(),
-                        "consuming COM copied output requires an allocation-free MAX_COST");
-                });
-            }
-            for arg in &method.args {
-                if let AbiArgKind::OutputBuffer { element_ty } = &arg.kind {
-                    proofs.push(quote! {
-                        ::core::assert!(<#element_ty as #nc::ComValue>::BORROW_ABI_REPR || <#element_ty as #nc::ComValue>::MAX_COST.is_some(),
-                            "consuming COM converted buffer output requires an allocation-free MAX_COST");
-                    });
-                }
-            }
-            proofs
-        })
-        .collect::<Vec<_>>();
-    let output_contracts = match output_contracts.is_empty() {
-        true => quote! {},
-        false => quote! { const _: () = { #(#output_contracts)* }; },
-    };
     let scoped_methods = methods
         .iter()
         .filter_map(|method| scoped_result::marker_method(nc, method, id, &mut names))
@@ -702,13 +640,12 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             });
         }
     }
-    let marker_methods = if scoped_methods.is_empty() && relay_methods.is_empty() {
+    let marker_methods = if scoped_methods.is_empty() {
         quote! {}
     } else {
         quote! {
             impl #abi_ident {
                 #(#scoped_methods)*
-                #(#relay_methods)*
             }
         }
     };
@@ -721,11 +658,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     let wrapper_doc = literal_doc(format!("Borrowed Rust method wrapper for [`{trait_ident}`]."), trait_ident.span());
     let abi = quote! {
         #input
-
-        // Even unused declarations must prove allocation-free converted completion.
-        // IDL and handwritten interfaces share this codec-level requirement.
-        #output_contracts
-
 
         // The marker gives ComRaw/ComPtr their static interface contract.
         // No IFooAbi instance is stored in the object allocation.
@@ -888,47 +820,15 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
 /// `ComPtr` and `ComRef` both dereference to the wrapper containing this
 /// body. Derived wrappers also dereference to their base wrapper, so one
 /// emitted implementation serves owned, borrowed, and inherited calls.
-/// The trait and its relay agree on one ordered type for the admitted group.
-pub(super) fn pending_type(nc: &syn::Path, method: &AbiMethod, lifetime: &Lifetime) -> Option<proc_macro2::TokenStream> {
-    let owners = method
-        .args
-        .iter()
-        .filter_map(|arg| match &arg.kind {
-            AbiArgKind::ComBox { interface_ty, mode_ty } => {
-                let mode = mode_ty.as_ref().map(|ty| quote! { #ty }).unwrap_or_else(|| quote! { #nc::ThreadLocal });
-                Some((interface_ty, mode, &arg.rust_ty))
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    match owners.as_slice() {
-        [] => None,
-        [(interface, mode, _)] => Some(quote! { #nc::PendingBox<#lifetime, #interface, #mode> }),
-        _ => {
-            let slots = owners
-                .iter()
-                .map(|(interface, mode, _)| quote! { #nc::OwnerSlot<#lifetime, #interface, #mode> });
-            let boxes = owners.iter().map(|(_, _, ty)| ty);
-            Some(quote! { #nc::PendingOwners<#lifetime, (#(#slots,)*), (#(#boxes,)*)> })
-        }
-    }
-}
-
-/// Emits an ordinary Rust wrapper and, for consuming calls, its checked relay.
-fn safe_wrapper_method_body(
-    nc: &syn::Path,
-    method: &AbiMethod,
-    mode: &syn::Ident,
-    wrapper: &syn::Ident,
-    names: &mut PrivateNames,
-) -> (proc_macro2::TokenStream, Option<proc_macro2::TokenStream>) {
+/// Emits an ordinary Rust wrapper. Ownership moves when the native call begins.
+fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut PrivateNames) -> proc_macro2::TokenStream {
     // Private locals cannot capture authored const expressions in value types.
     let this_local = names.binding("__nc_this");
     let status_local = names.binding("__nc_status");
     let result_local = names.binding("__nc_result");
     let output_local = names.binding("__nc_out");
     let method_ident = &method.ident;
-    let parameters = |arg: &AbiArg| {
+    let args = method.args.iter().map(|arg| {
         let ident = &arg.binding;
         match &arg.kind {
             AbiArgKind::OutputBuffer { element_ty } => quote! { #ident: #nc::NcOutput<'_, #element_ty> },
@@ -937,46 +837,8 @@ fn safe_wrapper_method_body(
                 quote! { #ident: #ty }
             }
         }
-    };
-    let args = method.args.iter().map(parameters);
-    let owners = method.args.iter().filter(|arg| arg.is_owner()).collect::<Vec<_>>();
-    let call_lifetime = names.fresh("__nc_call");
-    let call_lifetime = Lifetime::new(&format!("'{call_lifetime}"), call_lifetime.span());
-    let pending_type = pending_type(nc, method, &call_lifetime);
-    let has_owners = pending_type.is_some();
-    let phase = has_owners.then(|| names.binding("__nc_owner_phase"));
-    let lend = has_owners.then(|| names.binding("__nc_lend_owners"));
-    let slots = owners.iter().map(|arg| owner_slot_ident(&arg.binding)).collect::<Vec<_>>();
-    let originals = owners.iter().map(|arg| owner_original_ident(&arg.binding)).collect::<Vec<_>>();
+    });
     let arg_preparations = method.args.iter().filter_map(|arg| safe_arg_preparation(nc, arg));
-    let output_checks = consuming_return_checks(nc, method);
-    // completeOwners in proof/ComProof/Wire.lean covers checking every slot
-    // before inspecting any output or reconstructing an owner on rejection.
-    let transfer = has_owners.then(|| {
-        quote! {
-            let (#(#slots,)*) = #lend();
-            #(let #originals = *#slots;)*
-            *#phase = #nc::OwnerPhase::InFlight;
-        }
-    });
-    let check = has_owners.then(|| {
-        quote! {
-            #(
-                match #status_local.is_ok() {
-                    true => ::core::assert!(#slots.is_null(), "successful COM call did not consume its owner"),
-                    false => ::core::assert!(*#slots == #originals, "rejected COM call changed its owner pair"),
-                }
-            )*
-            if #status_local.is_err() { *#phase = #nc::OwnerPhase::Pending; }
-        }
-    });
-    let finish = has_owners.then(|| quote! { *#phase = #nc::OwnerPhase::Committed; });
-    // Malformed output after a successful ownership commit is a provider
-    // violation: the caller no longer has input owners to return as an error.
-    let acquire = match has_owners {
-        false => quote! { ? },
-        true => quote! { .expect("invalid output after COM ownership commit") },
-    };
     let arg_names = method.args.iter().flat_map(safe_vtable_call_args).collect::<Vec<_>>();
     let buffer_acquisition = method
         .args
@@ -989,7 +851,7 @@ fn safe_wrapper_method_body(
             Some(quote! {
                 // SAFETY: successful raw providers initialize their reported
                 // prefix; acquisition checks bounds and every restricted field.
-                (unsafe { #ident.convert_output() }) #acquire;
+                (unsafe { #ident.convert_output() })?;
             })
         })
         .collect::<Vec<_>>();
@@ -1003,25 +865,25 @@ fn safe_wrapper_method_body(
     let rust_ret = &method.ok.rust_ty;
     let receiver = safe_receiver(method.receiver);
     // Output shape is the only return-specific part of a caller call. Keep one
-    // admission, ownership handshake and error path for every method shape.
+    // admission and error path for every method shape.
     let (output_storage, output_argument, success) = match &method.ok.kind {
         AbiReturnKind::Void => (quote! {}, quote! {}, quote! { () }),
         kind => {
             let abi_ret = &method.ok.abi_ty;
             let decode = match kind {
                 AbiReturnKind::Plain => quote! {
-                    (unsafe { #nc::decode_inline::<#rust_ret>(#output_local.assume_init_ref()) }) #acquire
+                    (unsafe { #nc::decode_inline::<#rust_ret>(#output_local.assume_init_ref()) })?
                 },
                 AbiReturnKind::ComPtr {
                     optional: true, interface_ty, mode_ty, ..
                 } => {
                     let mode = mode_ty.as_ref().map(|ty| quote! { #ty }).unwrap_or_else(|| quote! { #nc::ThreadLocal });
                     quote! {
-                        (unsafe { #nc::ComPtr::<#interface_ty, #mode>::__nc_from_raw_optional_owned_checked(#output_local.assume_init()) }) #acquire
+                        (unsafe { #nc::ComPtr::<#interface_ty, #mode>::__nc_from_raw_optional_owned_checked(#output_local.assume_init()) })?
                     }
                 }
                 AbiReturnKind::ComPtr { optional: false, .. } => quote! {
-                    (unsafe { <#rust_ret>::__nc_from_raw_owned_checked(#output_local.assume_init()) }) #acquire
+                    (unsafe { <#rust_ret>::__nc_from_raw_owned_checked(#output_local.assume_init()) })?
                 },
                 AbiReturnKind::BorrowedLoan { interface_ty, mode_ty, mutable, optional } => {
                     // Borrow.exclusive_source_suspends_lender in proof/ComProof/Borrow.lean
@@ -1040,7 +902,7 @@ fn safe_wrapper_method_body(
                     quote! {
                         // SAFETY: native success lends the exact interface
                         // from this receiver's borrow, which bounds the result.
-                        (unsafe { #nc::#handle::<#interface_ty, #mode>::#decode(#output_local.assume_init()) }) #acquire
+                        (unsafe { #nc::#handle::<#interface_ty, #mode>::#decode(#output_local.assume_init()) })?
                     }
                 }
                 AbiReturnKind::Void | AbiReturnKind::ScopedLoan { .. } => unreachable!(),
@@ -1055,18 +917,14 @@ fn safe_wrapper_method_body(
     // failed_result_ignores_output in proof/ComProof/Wire.lean describes the
     // status check before the generated caller decodes ordinary output storage.
     let body = quote! {
-        #(#output_checks?;)*
         #(#arg_preparations)*
         #output_storage
         let #this_local = self.__nc_pointer.as_raw();
-        #transfer
-        // SAFETY: this view borrows retained interface storage. Prepared input
-        // buffers, owner slots and optional output storage remain live for the
-        // synchronous call. The provider validates its own object admission.
+        // SAFETY: the receiver and borrowed inputs remain live through dispatch.
+        // Preparation succeeded, so each boxed input now transfers to the thunk.
         let #status_local = unsafe {
             ((*#this_local.vtable).#method_ident)(#this_local.object, #(#arg_names,)* #output_argument)
         };
-        #check
         if #status_local.is_err() { return ::core::result::Result::Err(#status_local); }
         // ABI success promises initialized output. Acquire owned results before
         // validating mutable buffers so a buffer error cannot leak that result.
@@ -1074,95 +932,9 @@ fn safe_wrapper_method_body(
         #(#buffer_acquisition)*
         // Publish only after all converted outputs, including the result, validated.
         #(#buffer_publication)*
-        #finish
         ::core::result::Result::Ok(#result_local)
     };
     let checked_return = quote! { ::core::result::Result<#rust_ret, #nc::NcStatus> };
-    if let Some(pending_type) = pending_type {
-        let invoke = names.fresh("__nc_invoke_consuming");
-        let phase_local = names.binding("__nc_pending_phase");
-        let held = names.binding("__nc_held_boxes");
-        let pending = names.binding("__nc_pending_group");
-        let target = names.binding("__nc_relay_target");
-        let slot_lifetime = names.fresh("__nc_slot");
-        let slot_lifetime = syn::Lifetime::new(&format!("'{slot_lifetime}"), slot_lifetime.span());
-        let relay = format_ident!("relay_{}", method_ident.unraw(), span = method_ident.span());
-        let nonowner = method.args.iter().filter(|arg| !arg.is_owner()).collect::<Vec<_>>();
-        let nonowner_params = nonowner.iter().map(|arg| parameters(arg)).collect::<Vec<_>>();
-        let nonowner_args = nonowner.iter().map(|arg| &arg.binding).collect::<Vec<_>>();
-        let owner_args = owners.iter().map(|arg| &arg.binding).collect::<Vec<_>>();
-        let owner_types = owners.iter().map(|arg| &arg.rust_ty);
-        let slot_types = owners.iter().map(|arg| {
-            let ty = &arg.abi_ty;
-            // The interface is encoded in the slot, not the pointer to it.
-            let syn::Type::Ptr(ptr) = ty else { unreachable!("boxed ABI input slot") };
-            let raw = &ptr.elem;
-            quote! { &#slot_lifetime mut #raw }
-        });
-        let relay_target = match method.receiver {
-            AbiReceiver::Shared => quote! { &#wrapper<#mode> },
-            AbiReceiver::Mutable => quote! { &mut #wrapper<#mode> },
-        };
-        let wrapper_methods = quote! {
-            fn #method_ident(#receiver, #(#args),*) -> ::core::result::Result<#rust_ret, (#nc::NcStatus, #(#owner_types),*)> {
-                let mut #held = ::core::option::Option::Some((#(#owner_args,)*));
-                #(let mut #slots = #nc::ComRaw::null();)*
-                let mut #phase_local = #nc::OwnerPhase::Pending;
-                // SAFETY: Only successful preparation lends the actual owners.
-                // Supply each distinct slot exactly once to the checked call.
-                let #result_local = unsafe {
-                    let #held = &mut #held;
-                    #(let #slots = &mut #slots;)*
-                    self.#invoke(#(#nonowner_args,)* &mut #phase_local, move || {
-                        let (#(#owner_args,)*) = #held.take().expect("prepared COM inputs");
-                        #(*#slots = #owner_args.into_raw();)*
-                        (#(#slots,)*)
-                    })
-                };
-                #result_local.map_err(|#status_local| {
-                    let (#(#owner_args,)*) = #held.unwrap_or_else(|| {
-                        // SAFETY: negative completion verified every returned
-                        // slot. The raw provider returns each original live owner.
-                        unsafe { (#(#nc::ComBox::from_raw_owned(::core::mem::take(&mut #slots)).expect("returned COM owner"),)*) }
-                    });
-                    (#status_local, #(#owner_args),*)
-                })
-            }
-
-            /// Checks preparation, raw ownership settlement and output completion
-            /// for both an ordinary call and a provider forwarding a pending group.
-            ///
-            /// # Safety
-            /// The lender supplies live, distinct slots with the declared owners
-            /// and no outstanding access loans. The originating thunk shares
-            /// this phase for the entire forwarding operation.
-            unsafe fn #invoke<#slot_lifetime>(
-                #receiver, #(#nonowner_params,)*
-                #phase: &mut #nc::OwnerPhase,
-                #lend: impl ::core::ops::FnOnce() -> (#(#slot_types,)*),
-            ) -> #checked_return {
-                #body
-            }
-        };
-        let relay_method = quote! {
-            /// Calls this method with the original pending input slots.
-            /// Return the relay result to the caller. A downstream rejection
-            /// preserves the input group and a success commits it.
-            pub fn #relay<#call_lifetime, #mode: #nc::ThreadingModel>(
-                #target: #relay_target,
-                #pending: #pending_type,
-                #(#nonowner_params,)*
-            ) -> #checked_return {
-                // SAFETY: the only pending values come from admitted thunks.
-                // The checked call uses the whole group and its original phase.
-                unsafe {
-                    let ((#(#slots,)*), #phase) = #pending.__nc_relay();
-                    #target.#invoke(#(#nonowner_args,)* #phase, || (#(#slots.__nc_into_slot(),)*))
-                }
-            }
-        };
-        return (wrapper_methods, Some(relay_method));
-    }
     let (return_clause, body) = match method.projection {
         crate::ReturnProjection::Fallible => (quote! { -> #checked_return }, body),
         crate::ReturnProjection::Direct => {
@@ -1186,27 +958,10 @@ fn safe_wrapper_method_body(
             )
         }
     };
-    (
-        quote! {
-            fn #method_ident (#receiver, #(#args),*) #return_clause {
-                #body
-            }
-        },
-        None,
-    )
-}
-
-/// Admits a consuming copied return before any owner transfer.
-/// Output buffers enforce their own whole-capacity policy during argument
-/// preparation on both sides; repeating it here would add redundant checks.
-/// Ordinary copied returns still use actual-output accounting after dispatch.
-fn consuming_return_checks(nc: &syn::Path, method: &AbiMethod) -> Vec<proc_macro2::TokenStream> {
-    match (method.args.iter().any(AbiArg::is_owner), &method.ok.kind) {
-        (true, AbiReturnKind::Plain) => {
-            let ty = &method.ok.rust_ty;
-            vec![quote! { #nc::check_inline_output::<#ty>() }]
+    quote! {
+        fn #method_ident (#receiver, #(#args),*) #return_clause {
+            #body
         }
-        _ => Vec::new(),
     }
 }
 
@@ -1443,10 +1198,7 @@ fn safe_arg_preparation(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> 
 fn safe_vtable_call_args(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.binding;
     match &arg.kind {
-        AbiArgKind::ComBox { .. } => {
-            let slot = owner_slot_ident(ident);
-            vec![quote! { #slot }]
-        }
+        AbiArgKind::ComBox { .. } => vec![quote! { #ident.into_raw() }],
         AbiArgKind::BorrowedValue { .. } => vec![quote! { #ident.as_ptr() }],
         AbiArgKind::Plain => vec![quote! { #ident }],
         AbiArgKind::ComRef {
@@ -1464,16 +1216,6 @@ fn safe_vtable_call_args(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2
             quote! { #ident.written_ptr() },
         ],
     }
-}
-
-/// Names private owner wire slots hygienically so user arguments cannot alias them.
-fn owner_slot_ident(ident: &syn::Ident) -> syn::Ident {
-    private_ident(&format!("{ident}_owner_slot"))
-}
-
-/// Names a snapshot of the exact pair checked at ownership completion.
-fn owner_original_ident(ident: &syn::Ident) -> syn::Ident {
-    private_ident(&format!("{ident}_owner_original"))
 }
 
 /// Builds the generated offset parameter name for a bounded buffer.

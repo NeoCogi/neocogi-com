@@ -114,11 +114,10 @@ address with the requested table. An absent IID returns `NC_E_NOINTERFACE`; a
 matching IID with a different signature returns `NC_E_ABI_VERSION`. Failure clears
 both output words. Typed callers also reject a returned different object and
 release its transferred reference. For exclusive objects, `ComBox::query(self)`
-moves the sole owner, `query_ref(&self)` borrows a projection, and
-`query_weak(&self)` creates a weak observation. None duplicates the owner.
-Object address determines allocation identity;
-GUID plus signature determines interface identity. Table-address equality is not
-a substitute for contract validation.
+moves the sole owner on success and returns it on failure. `query_ref(&self)`
+and `query_mut(&mut self)` borrow shared and exclusive projections.
+The object address identifies the allocation. The GUID and signature together
+identify the interface contract.
 
 Both typed owner query paths use one crate-private const exact-identity
 predicate owned by `NcInterfaceId`. It compares the complete IID and all digest
@@ -130,11 +129,9 @@ inherited revisions during compilation.
 
 Checked boxed-owner adoption validates the incoming table's exact identity
 and canonical allocation membership separately, then caches the canonical table.
-Consuming input validation resolves it without rewriting caller storage; full
-admission precedes adoption. On rejection the provider must return its admitted
-owner unchanged, and the thunk restores the caller's original object/table pair.
-The unchecked unsafe raw constructor preserves the matched pair supplied by its
-caller. See [canonical owner admission](COM_LIFETIME_ADMISSION.md#canonical-owner-admission-and-unchanged-rejected-inputs).
+A boxed input moves its pair by value. The thunk drops its adopted owners on
+early rejection. The unchecked unsafe raw constructor preserves the matched
+pair supplied by its caller. See [checked boxed transfers](COM_LIFETIME_ADMISSION.md#checked-boxed-transfers).
 
 A first-parent wrapper can borrow the physical prefix of its derived vtable for
 method lookup. It retains the derived pair and cannot convert that borrowed view

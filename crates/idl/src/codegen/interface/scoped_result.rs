@@ -81,6 +81,11 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
     let preparation = method.args.iter().filter_map(|argument| safe_arg_preparation(nc, argument)).collect::<Vec<_>>();
     let wire_arguments = method.args.iter().flat_map(safe_vtable_call_args);
     let docs = &method.doc_attrs;
+    let moves = method
+        .args
+        .iter()
+        .filter(|arg| matches!(arg.kind, super::AbiArgKind::ComBox { .. }))
+        .flat_map(|arg| crate::codegen::method_docs::safe_arg_docs(arg, nc));
     let checked = quote! {
         #(#preparation)*
         let #pair = #source.as_raw();
@@ -125,10 +130,12 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
     };
     Some(quote! {
         #(#docs)*
-        /// Runs the visitor once for a present interface loan from this live receiver.
+        /// Runs the visitor once when the provider supplies a present interface loan.
         /// The provider keeps the actual lender alive through the complete visitor.
         /// The visitor's output cannot carry that loan beyond the call.
         #[doc = #status_doc]
+        ///
+        #(#moves)*
         ///
         /// # Panics
         ///

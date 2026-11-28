@@ -130,10 +130,9 @@ pub unsafe trait ComValue: Sized + 'static {
     const FIXED_COST: Option<ValueCost> = None;
     /// Upper bound for allocation-free shapes, including differing enum alternatives.
     ///
-    /// A fresh inline conversion can omit bookkeeping when every possible shape
-    /// fits its complete budget. Ordinary conversion falls back to exact accounting when the bound does
-    /// not fit. Consuming methods instead require an affordable maximum output
-    /// before accepting owners, so no valid output can exhaust the budget later.
+    /// Inline conversion can omit bookkeeping when every possible shape fits
+    /// its budget and otherwise counts the actual value. A converted output
+    /// buffer uses this bound to admit its entire capacity before invocation.
     /// Both prechecked converters must work for every active shape covered here.
     /// With that bound prepaid, valid native values cannot fail resource admission;
     /// decoding still rejects invalid raw contents. Neither converter may allocate.
@@ -193,19 +192,10 @@ pub trait ComValueType: ComValue {
 /// Dropping the original application value cannot invalidate any wire field.
 pub unsafe trait ComInlineValue: ComValue + Copy {}
 
-/// Admits every possible copied result before a consuming method accepts owners.
-/// Generated declarations require MAX_COST; runtime admission additionally checks
-/// that the complete bound fits the ordinary conversion limits. This does not
-/// inspect the input value or relax boolean/tag validation during completion.
-#[doc(hidden)]
-pub fn check_inline_output<T: ComInlineValue>() -> Result<(), NcStatus> {
-    ValueBudget::default().fixed(T::MAX_COST.ok_or(NC_E_OUT_OF_RANGE)?)
-}
-
 /// Admits a fresh output region and every possible converted element at its capacity.
 /// Native and wire storage retain the existing conversion byte/count/depth limits. Native and wire
 /// sizes may differ, including across independently compiled implementations;
-/// both sides check their local representation before transferring ownership.
+/// both sides check their local representation before provider code uses the buffer.
 #[doc(hidden)]
 pub fn check_buffer_output<T: ComInlineValue>(len: u64) -> Result<(), NcStatus> {
     // Every output region must be representable before reservation or dispatch,

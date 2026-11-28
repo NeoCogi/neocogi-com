@@ -599,6 +599,14 @@ mod callable_slots {
         fn visit_child<R>(&mut self, lend: impl for<'loan> FnOnce(Option<ComMut<'loan, INativeBoxedActionsAbi>>) -> R) -> R {
             lend(self.child.as_mut().map(ComBox::as_com_mut))
         }
+
+        fn replace_child(&mut self, child: ComBox<INativeBoxedActionsAbi>, position: u32) -> Result<(), NcStatus> {
+            if position != 7 {
+                return Err(NC_E_INVALID_ARG);
+            }
+            self.child = Some(child);
+            Ok(())
+        }
     }
 
     #[test]
@@ -630,6 +638,7 @@ mod callable_slots {
             dropped: NcStatus,
             thread: extern "C" fn() -> *const c_void,
         ) -> i32;
+        fn nc_c_move_boxed_child(root: ComRaw<INativeBoxedActionsAbi>, child: ComRaw<INativeBoxedActionsAbi>) -> NcStatus;
         fn nc_c_absent_required_boxed_result(object: *mut c_void, out: *mut ComRaw<INativeBoxedActionsAbi>) -> NcStatus;
         fn nc_c_adverse_optional_result(object: *mut c_void, mode: u32, out: *mut ComRaw<INativeValueAbi>) -> NcStatus;
         fn nc_c_adverse_scoped_result(object: *mut c_void, mode: u32, context: *mut c_void, visit: Option<NcScopedResultCallback<INativeValueAbi>>)
@@ -741,6 +750,17 @@ mod callable_slots {
             0
         );
         assert!(receiver.find(0).is_none());
+
+        let value = NativeValue::from_value(NativeValue { value: 73 }).query().unwrap();
+        let child = BoxedActions::into_box(BoxedActions { value: Some(value), child: None }).query::<INativeBoxedActionsAbi>().unwrap();
+        let identity = child.as_raw();
+        // SAFETY: C receives a live exclusive reborrow of the root and an
+        // independent sole child owner. Its exact slot transfers that owner.
+        let status = unsafe { nc_c_move_boxed_child(root.as_com_mut().as_raw(), child.into_raw()) };
+        assert_eq!(status, neocogi_com_sdk::NC_OK);
+        let child = root.child().unwrap();
+        assert_eq!(child.as_raw(), identity);
+        assert_eq!(child.find().unwrap().value(), Ok(73));
     }
 
     #[test]

@@ -69,7 +69,7 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
     let native = arg.rust_ty.to_token_stream();
     let contract = match &arg.kind {
         AbiArgKind::ComBox { .. } => {
-            "The writable owner slot holds one exclusive owner and is disjoint from all other call accesses. The provider uses canonical dispatch. Success clears the slot. Every error preserves the original live owner with its exact object/table pair. The caller decides whether to retry or destroy it."
+            "The by-value pair transfers the sole boxed owner on entry regardless of status. End all dependent loans before dispatch and supply readable metadata for that allocation."
         }
         AbiArgKind::BorrowedValue { .. } => "The pointed-to checked representation is borrowed; the receiver acquires owned fields before retaining data.",
         AbiArgKind::Plain => "Passed by value.",
@@ -205,13 +205,11 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
 }
 
 /// Describes safe-wrapper ownership and bounds for one source-level argument.
-fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path) -> Vec<proc_macro2::TokenStream> {
+pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.ident;
     match &arg.kind {
         AbiArgKind::ComBox { .. } => vec![literal_doc(
-            format!(
-                "- `{ident}` transfers one exclusive owner. The provider uses canonical dispatch. Success consumes the owner. Every error returns the original live owner with its exact object/table pair. The caller decides whether to retry or destroy it."
-            ),
+            format!("- `{ident}` moves one exclusive owner. It is consumed even if preparation or dispatch fails."),
             ident.span(),
         )],
         AbiArgKind::BorrowedValue { .. } => vec![literal_doc(

@@ -52,11 +52,9 @@ is complete.
 
 The local completion state is `Unacquired -> Acquired -> Published`. An error or
 Drop before publication clears results/count. Publication before complete
-acquisition is a binding invariant violation. All allocation and conservative
-resource admission precede any accepted owning input; completion cannot report
-ordinary allocation failure after an owner has committed. Malformed output from
-a successful consuming provider remains a provider violation, not fabricated
-recovery of already consumed owners.
+acquisition is a binding invariant violation. Caller-side allocation and
+conservative buffer resource admission precede dispatch. Malformed successful
+output yields a checked validation error and discards the new results.
 
 ## Foreign memory obligations
 
@@ -78,11 +76,9 @@ initialization promise. Failed calls make partially written slots unavailable.
 
 The old generic writable buffer represented initialized input/output values. A
 getter therefore encoded dummy caller values, decoded them on the provider,
-overwrote them, and converted them back. Preparing completion before owner
-acceptance fixed a real failure but retained two vectors per side. Directional
-output preserves checked wire encoding, early admission, and grouped publication
-while removing the input direction and provider scratch. It does not pass Rust
-enums, vectors, allocator ownership, or writer layout across a plugin boundary.
+overwrote them, and converted them back. Directional output writes fresh wire
+values into caller-owned slots and preserves early admission and grouped
+publication.
 
 The output migration includes real generated thunks, owner failure injection,
 malformed outputs, native C, and independently compiled host/plugin checks.

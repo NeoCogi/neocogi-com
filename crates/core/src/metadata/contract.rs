@@ -130,7 +130,7 @@ pub enum NcAbiPassing {
         /// Threading capability retained after the referenced value expires.
         mode: NcAbiThreadingMode,
     },
-    /// Exclusive owner offered in a writable slot, cleared by the receiver on transfer.
+    /// Exclusive owner transferred by value regardless of call status.
     ComBoxIn {
         /// Threading capability preserved by ownership transfer.
         mode: NcAbiThreadingMode,
@@ -352,8 +352,7 @@ pub const NC_ABI_PASSING_COM_PTR_OUT: u32 = 0x06;
 pub const NC_ABI_PASSING_BORROWED_VALUE: u32 = 0x07;
 /// Nullable borrowed interface input; distinct from a required capability.
 pub const NC_ABI_PASSING_OPTIONAL_COM_REF: u32 = 0x08;
-/// Exclusive owner input transferred through a cleared writable slot.
-pub const NC_ABI_PASSING_COM_BOX_IN: u32 = 0x09;
+// Passing tag 0x09 is reserved for the retired writable boxed input slot.
 /// Exclusive owner output transferred through an out slot.
 pub const NC_ABI_PASSING_COM_BOX_OUT: u32 = 0x0a;
 // Passing tag 0x0b is reserved for the retired boxed weak result.
@@ -380,6 +379,8 @@ pub const NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT: u32 = 0x14;
 pub const NC_ABI_PASSING_OPTIONAL_COM_MUT: u32 = 0x15;
 /// Optional exclusive target loan delivered synchronously.
 pub const NC_ABI_PASSING_SCOPED_COM_MUT_OUT: u32 = 0x16;
+/// Exclusive owner input transferred as a by-value raw object/table pair.
+pub const NC_ABI_PASSING_COM_BOX_IN: u32 = 0x17;
 
 /// C-stable threading value requiring calls and final release on one thread.
 pub const NC_ABI_THREADING_THREAD_LOCAL: u32 = 0x00;

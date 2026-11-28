@@ -34,7 +34,7 @@ pub(crate) const ABI_TESTS: &[(&str, &str)] = &[
     ("output_buffers", "raw_output_initializes_only_reported_prefix_and_reuses_capacity"),
     (
         "output_completion",
-        "generated_calls::generated_commit_completes_with_all_further_allocation_denied",
+        "generated_calls::generated_move_completes_with_all_further_allocation_denied",
     ),
     ("exclusive_com", "abi_container_transfer_and_removal_preserve_exclusive_ownership"),
     ("weak_com", "weak_tokens_do_not_retain_values_and_all_projections_share_identity"),

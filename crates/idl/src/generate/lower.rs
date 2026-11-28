@@ -139,7 +139,7 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
             let mode = mode_ty.as_ref().map(|mode| quote! { , #mode });
             (
                 rust_type(quote! { #nc::ComBox<#interface #mode> })?,
-                syn::parse_quote!(*mut #nc::ComRaw<#interface>),
+                syn::parse_quote!(#nc::ComRaw<#interface>),
                 AbiArgKind::ComBox {
                     interface_ty: Box::new(interface),
                     mode_ty,

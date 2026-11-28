@@ -41,7 +41,7 @@ fn invalid_exclusive_positions_fail_in_the_resolver() {
     }
 }
 
-/// Generated factories and containers exercise transfer slots, receiver-bound outputs,
+/// Generated factories and containers exercise ownership moves, receiver-bound outputs,
 /// concrete destruction, and the shared inspector's ownership descriptions.
 #[test]
 fn generated_factories_transfer_one_owner_through_real_abi_calls() {
@@ -94,13 +94,9 @@ fn generated_factories_transfer_one_owner_through_real_abi_calls() {
         String::from_utf8_lossy(&result.stderr)
     );
     let execution = String::from_utf8(result.stdout).unwrap();
-    for expected in [
-        "test exclusive_tests::factory_container_and_inspection_agree_on_ownership ... ok",
-        "test exclusive_tests::committed_owner_aborts_before_rejection_publication ... ok",
-    ] {
-        assert!(
-            execution.lines().any(|line| line == expected),
-            "generated ownership regression must execute: {expected}\n{execution}"
-        );
-    }
+    let expected = "test exclusive_tests::factory_container_and_inspection_agree_on_ownership ... ok";
+    assert!(
+        execution.lines().any(|line| line == expected),
+        "generated ownership regression must execute: {expected}\n{execution}"
+    );
 }

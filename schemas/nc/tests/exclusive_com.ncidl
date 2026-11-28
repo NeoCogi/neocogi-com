@@ -13,8 +13,15 @@ interface IValue {
 #[id("3bd939d7-5ee1-5ae7-acf7-2e0f3ce5fe9c")]
 /// A real ABI container transfers the only owner and lends its child.
 interface IContainer {
-    /// Consumes its input on success and returns the same owner on failure.
+    /// Moves the child into the call, including on rejection.
     fn insert(&mut self, child: ComBox<IValue>, reject: bool) -> Result<()>;
+    /// Moves an owner on the status-only path.
+    fn store(&mut self, child: ComBox<IValue>);
+    /// Stores the child before lending it under the receiver borrow.
+    fn store_and_read(&mut self, child: ComBox<IValue>) -> Option<&IValue>;
+    /// Visits a child borrowed from the provider's local owner.
+    #[scoped]
+    fn visit_input(&self, child: ComBox<IValue>) -> Option<&IValue>;
     /// A stable child is reachable under the receiver's ordinary borrow.
     fn child(&self) -> Option<&IValue>;
     /// Lends the child exclusively while its owning parent is borrowed.
@@ -41,11 +48,10 @@ interface IDerivedExclusiveLender: IExclusiveLender {
 }
 
 #[id("ea9e614b-1113-5181-bde5-12d72143ce2a")]
-/// Two ownership inputs prove the ABI commits or returns the complete set.
+/// Two owners move with a copied argument between them.
 interface IPair {
-    /// A false choice deliberately returns a malformed nonnegative error status;
-    /// normalization must preserve both owners while reporting INVALID_ARG.
-    fn offer(&mut self, left: ComBox<IValue>, right: ComBox<IValue>, accept: bool) -> Result<u32>;
+    /// False rejects both local owners. True stores them before reporting an error.
+    fn offer(&mut self, left: ComBox<IValue>, retain: bool, right: ComBox<IValue>) -> Result<u32>;
 }
 
 #[threading(send)]

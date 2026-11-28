@@ -219,8 +219,7 @@ back to actual-variant accounting. Owned sequences retain their shared parent
 budget and prepay only exact `FIXED_COST`. Spending an affordable `MAX_COST` in
 that shared traversal would charge inactive payloads and steal a later sibling's
 allowance. Permuting siblings with the same actual count/depth/bytes cannot change
-acceptance. Consuming method outputs have a stricter admission rule: all possible
-outputs must fit before accepting owners, as described below.
+acceptance.
 
 A borrowed `Vec<T>` producer reuses its original element region when the recursive
 `BORROW_ABI_REPR` layout proof and an exact element cost both hold. The source remains
@@ -399,12 +398,8 @@ cannot leak the transferred owner. See the authoritative
 [prepared completion contract](COM_OUTPUT_COMPLETION.md).
 
 Shared recursive conversion charges actual selected fields against the enclosing
-budget. Isolated consuming output admission instead reserves a finite declared
-maximum before any owner is accepted. These have different responsibilities and
-share no hypothetical sibling prepayment. Ordinary non-consuming results retain
-actual-output accounting. Real rejection restores every original owner; a
-provider violating the admitted completion promise cannot manufacture an error
-that claims ownership has been restored.
+budget. Converted output buffers reserve a finite element maximum for their whole
+capacity before dispatch. Copied returns use ordinary actual-value accounting.
 
 External native adapters must explicitly implement the generated contract's
 checked wire semantics. Native C layout alone does not prove restricted field

@@ -354,7 +354,7 @@ pub enum ParameterPassing {
         /// Both-null denotes absence.
         optional: bool,
     },
-    /// An exclusive owner moved from a writable caller slot.
+    /// An exclusive owner moved through a by-value raw interface pair.
     ConsumingBox,
 }
 

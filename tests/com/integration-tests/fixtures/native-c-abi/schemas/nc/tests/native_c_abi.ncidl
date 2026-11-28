@@ -76,4 +76,6 @@ interface INativeBoxedActions {
     fn child_mut(&mut self) -> Result<&mut INativeBoxedActions>;
     #[scoped]
     fn visit_child(&mut self) -> Option<&mut INativeBoxedActions>;
+    /// Moves the argument by value and stores it at the selected position.
+    fn replace_child(&mut self, child: ComBox<INativeBoxedActions>, position: u32) -> Result<()>;
 }

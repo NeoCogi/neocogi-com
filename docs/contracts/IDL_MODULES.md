@@ -315,9 +315,11 @@ Open interface templates check the outer result shape even when unused.
 A bound template parameter can supply the result or the payload of the
 bundled `Option` after substitution. The closed method checks the resulting
 interface target and access rules.
-Receiver-bound and scoped loan results occupy methods with borrowed or copied
-inputs. Methods that consume boxed inputs or write to output buffers use a
-separate call so their transfer and publication rules stay explicit.
+Receiver-bound and scoped loan results can accompany boxed inputs. An ordinary
+result must borrow from the receiver, for example from a field into which the
+provider stored the input. A scoped visitor can borrow from a provider-local
+box during synchronous delivery. A borrowed result requires a method without
+writable output buffers.
 
 A required `ComPtr<I>` result transfers one strong owner. An optional
 transfer uses both-null for successful absence. A boxed result transfers
@@ -329,8 +331,7 @@ Direct optional owned and visitor results project failure as absence.
 The new ordinary borrowed and copied direct results panic after a checked
 dispatch or decoding failure. Optional absence on those methods is a
 successful native value. A checked `Result` projects the actual status.
-A direct unit method uses the existing status-only slot. A consuming boxed
-method requires `Result` to recover its owners on rejection.
+A direct unit method uses the existing status-only slot.
 
 The resolved bundled `neocogi.lang::Option` identifies optional positions.
 Stored values and copied options keep their existing enum encoding.
@@ -345,7 +346,7 @@ slot, and bare unit inputs remain excluded. The
 [recursive value contract](RECURSIVE_VALUE_CONTRACT.md) defines conversion and budgets.
 
 Templates and concrete declarations share the explicit binary declaration
-encoder under `neocogi-idl:module-abi:v16`. The former separate template string
+encoder under `neocogi-idl:module-abi:v17`. The former separate template string
 encoding and its Debug-formatted policy values are removed. Both paths encode
 parameter positions, resolved free identities, member order, authored enum
 assignment presence, and declaration policies. Regenerate bindings and rebuild
@@ -368,11 +369,13 @@ followed by its element type. Base slots retain the explicit bound/free grammar
 described above.
 
 Interfaces have no implementation-role discriminator in their canonical encoding.
-Canonical encoding v16 contains ordinary value and callable-interface contracts;
-IDL has no event-reference slots. Rebuild affected contracts, providers and hosts
-together, including built-in persistence bindings. Nominal IDs, the native ABI version, source-graph schema and the host-owned
-runtime registry are separate contracts. Closed generic interfaces work as object
-contracts and plugin roots; open templates have no callable ABI.
+Canonical encoding v17 covers ordinary value and callable-interface contracts.
+A `ComBox<I>` input lowers to a two-word pair passed by value. The domain also
+changes fingerprints for open templates whose arguments may become boxed only
+after specialization. Rebuild contracts, providers and hosts together, including
+built-in persistence bindings. Nominal IDs, the native ABI version, source-graph
+schema and the host-owned runtime registry have their own contracts. A closed
+generic interface can serve as an object contract or plugin root.
 
 Generic values can nest and recurse through explicit sequences:
 
@@ -795,8 +798,9 @@ enter generated contract data. Malformed attribute syntax and duplicate explicit
 UUID overrides remain errors.
 
 Generated nominal IDs and signatures change: rebuild contracts, providers and
-hosts together. Compiler encoding v16 records the versionless contract; COM
-discovery uses ABI v2 for SDK 0.3.0, ABI v3 for SDK 0.4.0, and ABI v4 on this development branch. V16 distinguishes borrowed returns, scoped delivery and threading evidence.
+hosts together. Compiler encoding v17 records the versionless contract; COM
+discovery uses ABI v2 for SDK 0.3.0, ABI v3 for SDK 0.4.0, and ABI v4 on
+this development branch.
 
 Generated values and interface markers carry a hidden Rust binding proof. A
 consumer checks the actual selected Rust type, including a type reached through
@@ -1363,31 +1367,21 @@ interface Widgets {
 }
 ```
 
-Owning and borrowed positions have distinct canonical fingerprints and
-inspection passing modes. Boxed ownership transfers follow method slots
-rather than repeatable value fields. The Rust caller gets its original owners on
-failure as `(NcStatus, owner1, owner2, ...)` in declaration order. The provider
-gets one `PendingBox` for a single input or `PendingOwners` for several, followed
-by the remaining arguments. Its error type is `NcStatus`. While the group is
-pending, the implementation can inspect the inputs via borrowed canonical
-views. It can then reject the call, commit the whole group, or hand the group
-to a generated relay for a downstream provider to decide. Shared `ComPtr`
-inputs retain their existing prohibition. Borrow services with `&T`.
+Owning and borrowed positions have distinct canonical fingerprints and inspection
+passing modes. A boxed input moves just as a by-value Rust argument does. The
+caller and provider take the same parameters in declaration order. The provider
+can store or drop a box, forward it through an ordinary call, or transfer it
+through a declared owned result. The declared return type determines status
+projection. Use `&T` to pass shared services by borrow.
 
-Checked owner results and admitted owner inputs use the allocation's canonical
-table after independently validating the incoming IID/full digest. Input lookup
-leaves the original slots in place. Commit clears them and ordinary rejection
-leaves their original live owners and exact pairs untouched. Unchecked unsafe
-raw transfers retain their caller-proven table pairing.
+Checked boxed inputs and results validate the incoming IID and full digest,
+then use the allocation's canonical table. For the native transfer rules see
+[by-value boxed arguments](../abi.md#by-value-boxed-arguments).
 
-Consuming methods may combine owners with checked writable slices and copied
-results. Generated callers and providers reserve conversion storage and admit
-the maximum possible output cost before invoking the implementation. The shared
-COM macro requires an allocation-free `MAX_COST` for each converted output codec;
-there is no separate IDL budget calculation. Excessive known output limits reject
-at preparation and return the owners. Non-consuming methods keep actual-output
-budgeting. See [prepared output completion](COM_OUTPUT_COMPLETION.md) for an IDL
-example, enum limits, and real generated-call regressions.
+Methods may combine boxes with writable output slices and copied results.
+Callers prepare output buffer storage before dispatch. Converted output buffers
+require a finite allocation-free element maximum and checked capacity. Copied
+returns use actual-value accounting. See [prepared output completion](COM_OUTPUT_COMPLETION.md).
 
 The generated interface declares its minimum threading capability. Each Rust
 handle carries the capability that applies to its access.

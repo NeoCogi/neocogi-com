@@ -53,7 +53,7 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComBox<T, M> {
         })
     }
 
-    /// Checks a transferred factory result and adopts its canonical interface table.
+    /// Checks a transferred boxed argument or result and adopts its canonical interface table.
     /// Validates the supplied identity independently before selecting the table;
     /// copied equivalent tables are accepted without retaining another reference.
     /// `boxed_adoption_uses_canonical_table` and `canonical_rejection_keeps_boxed_cleanup`
@@ -62,7 +62,8 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComBox<T, M> {
     /// # Safety
     /// A present pair transfers the sole genuine boxed owner and its matching
     /// readable lifecycle table. Rejection consumes that boxed owner. The ABI
-    /// producer guarantees boxed backing before identity validation.
+    /// producer guarantees boxed backing, its threading promise, and that
+    /// all dependent loans have ended before identity validation.
     /// The provider establishes its threading promise; readable metadata alone
     /// cannot prove that foreign code obeys ownership or call-access obligations.
     #[doc(hidden)]
@@ -164,139 +165,6 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComBox<T, M> {
         // mutable access. Lookup selects U's exact table without transferring it.
         let vtable = unsafe { try_box_cast(object.cast(), &U::INTERFACE_ID) }?;
         unsafe { ComMut::from_raw_borrowed(ComRaw { object, vtable: vtable.cast() }) }.ok_or(NC_E_POINTER)
-    }
-}
-
-/// One admitted input of a pending consuming call. Provider code may borrow it
-/// for inspection. Only the whole group can transfer ownership.
-pub struct OwnerSlot<'call, I: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
-    /// The caller's original pair and unique token until the group commits.
-    slot: &'call mut ComRaw<I>,
-    /// Canonical provider dispatch for the admitted object and interface.
-    table: *const I::VTable,
-    /// The input declaration supplies the threading capability.
-    mode: PhantomData<M>,
-}
-
-impl<'call, I: ComInterface + ?Sized, M: ThreadingModel> OwnerSlot<'call, I, M> {
-    /// Borrows the live input. The borrow of the group prevents a commit or
-    /// relay while this view remains in use.
-    pub fn as_com_ref(&self) -> ComRef<'_, I, M> {
-        // SAFETY: admission established the canonical pair. The borrow of
-        // this slot prevents moving its unique live token for this lifetime.
-        unsafe { ComRef::from_raw_borrowed(self.canonical_pair()) }.expect("admitted COM owner")
-    }
-
-    /// Admits a caller slot without consuming its token.
-    ///
-    /// # Safety
-    /// A present pair is the sole boxed owner with mode M, a readable matching
-    /// lifecycle table/header, and no outstanding access loans. The slot is
-    /// writable and properly aligned. It remains exclusive through `'call`,
-    /// disjoint from every other receiver, input and output access.
-    #[doc(hidden)]
-    pub unsafe fn __nc_admit(slot: *mut ComRaw<I>) -> Result<Self, NcStatus> {
-        let slot = unsafe { slot.as_mut() }.ok_or(NC_E_POINTER)?;
-        unsafe { crate::raw::validate_interface(*slot) }?;
-        let table = unsafe { try_box_cast(slot.object.cast(), &I::INTERFACE_ID) }?;
-        Ok(Self {
-            slot,
-            table: table.cast(),
-            mode: PhantomData,
-        })
-    }
-
-    /// Claims the slot using its canonical table.
-    ///
-    /// # Safety
-    /// Only the generated whole-group commit may claim a slot. The slot still
-    /// holds its original live owner and all dependent loans have ended.
-    #[doc(hidden)]
-    pub unsafe fn __nc_take(self) -> ComBox<I, M> {
-        let pair = self.canonical_pair();
-        *self.slot = ComRaw::null();
-        unsafe { ComBox::from_raw_owned(pair) }.expect("admitted COM owner")
-    }
-
-    /// Lends the original writable slot to a generated relay call.
-    ///
-    /// # Safety
-    /// The relay must dispatch with the entire pending group and check its
-    /// completion. It must preserve the original live token on rejection.
-    #[doc(hidden)]
-    pub unsafe fn __nc_into_slot(self) -> &'call mut ComRaw<I> {
-        self.slot
-    }
-
-    /// Selects canonical dispatch without rewriting the original wire pair.
-    fn canonical_pair(&self) -> ComRaw<I> {
-        ComRaw {
-            object: self.slot.object,
-            vtable: self.table,
-        }
-    }
-}
-
-/// The output status a consuming thunk may publish after provider dispatch.
-#[doc(hidden)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum OwnerPhase {
-    /// The original slots retain all their owners. An error may be returned.
-    Pending,
-    /// A relay is dispatching or acquiring output. There is no valid status
-    /// until it verifies both the slots and the output.
-    InFlight,
-    /// The slots are empty and successful output may be returned.
-    Committed,
-}
-
-/// The whole group of owning arguments of one consuming COM method.
-/// Inspect borrowed inputs before deciding whether to commit. Dropping this
-/// capability while pending leaves all owners in the caller's original slots.
-pub struct PendingOwners<'call, S, O> {
-    /// Admitted slots in declaration order.
-    slots: S,
-    /// Generated code takes exactly these slots, once, in declaration order.
-    take: fn(S) -> O,
-    /// Completion state shared with the thunk and any active relay.
-    phase: &'call mut OwnerPhase,
-}
-
-/// The pending group for one exclusive COM input.
-pub type PendingBox<'call, I, M = ThreadLocal> = PendingOwners<'call, (OwnerSlot<'call, I, M>,), (ComBox<I, M>,)>;
-
-impl<'call, S, O> PendingOwners<'call, S, O> {
-    /// Borrows the inputs for inspection before commit.
-    pub fn inputs(&self) -> &S {
-        &self.slots
-    }
-
-    /// Claims every owning input and clears every caller slot. After this
-    /// call the provider must return a valid success.
-    pub fn commit(self) -> O {
-        let owners = (self.take)(self.slots);
-        *self.phase = OwnerPhase::Committed;
-        owners
-    }
-
-    /// Packs admitted slots into one capability following receiver admission.
-    ///
-    /// # Safety
-    /// Every slot holds its original live token. `take` clears and claims every
-    /// slot once without unwinding. The caller checks `phase` against the result.
-    #[doc(hidden)]
-    pub unsafe fn __nc_new(slots: S, take: fn(S) -> O, phase: &'call mut OwnerPhase) -> Self {
-        Self { slots, take, phase }
-    }
-
-    /// Unpacks the group for generated checked relay.
-    ///
-    /// # Safety
-    /// Call the checked relay with these slots and the same phase. Rejection
-    /// must preserve the original owners and success consumes them as a group.
-    #[doc(hidden)]
-    pub unsafe fn __nc_relay(self) -> (S, &'call mut OwnerPhase) {
-        (self.slots, self.phase)
     }
 }
 

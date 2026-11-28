@@ -374,7 +374,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             fn borrow(&self, value: NcValueRef<'_, Payload>, _object: ComRef<'_, OwnedAbi>) -> Result<(), NcStatus> {
                 assert_eq!(value.to_owned()?.value, 73); Ok(())
             }
-            fn consume(&self, owner: PendingBox<'_, OwnedAbi>) -> Result<(), NcStatus> { drop(owner.commit()); Ok(()) }
+            fn consume(&self, owner: ComBox<OwnedAbi>) -> Result<(), NcStatus> { drop(owner); Ok(()) }
             fn number(&self, value: u32) -> Result<u32, NcStatus> { Ok(value) }
             fn shared(&self) -> Result<ComPtr<OwnedAbi>, NcStatus> { Ok(self.shared.clone()) }
             fn exclusive(&self) -> Result<ComBox<OwnedAbi>, NcStatus> {
@@ -413,10 +413,10 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
     );
 }
 
-/// Bootstrap's ABI half needs only core, including executable support paths inside
-/// macro proofs. Generated paths target the including crate and authored docs stay intact.
+/// Bootstrap's ABI half needs only core, including when a wrapper moves an owner.
+/// Generated paths target the including crate and authored docs stay intact.
 #[test]
-fn crate_relative_bootstrap_with_consuming_proofs_builds_against_core_only() {
+fn crate_relative_bootstrap_with_boxed_input_builds_against_core_only() {
     let consumer = super::test_consumer::Consumer::new("bootstrap-core-root-control");
     let source = r#"
         /// Literal :: neocogi_com text; link [`::neocogi_com::ComBox`](crate::ComBox).
@@ -425,11 +425,10 @@ fn crate_relative_bootstrap_with_consuming_proofs_builds_against_core_only() {
     "#;
     let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/bootstrap.ncidl"), source).unwrap()]).unwrap();
     let generated = crate::generate::generate_bootstrap(&graph, "proof.bootstrap").unwrap();
-    assert!(generated.abi.contains("crate::ComValue"));
+    assert!(generated.abi.contains("crate::ComBox"));
     assert!(generated.abi.contains("[`crate::NcOutput`]"));
-    assert!(!generated.abi.contains("::neocogi_com_sdk::ComValue"));
+    assert!(!generated.abi.contains("::neocogi_com_sdk::ComBox"));
     assert!(generated.abi.contains("Literal :: neocogi_com text"));
-    assert!(generated.abi.contains("MAX_COST.is_some()"));
     let mut docs = Docs::default();
     docs.visit_file(&syn::parse_file(&generated.abi).unwrap());
     assert!(docs.text.iter().any(|text| text.contains("[`::neocogi_com::ComBox`]")));

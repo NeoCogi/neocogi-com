@@ -48,18 +48,9 @@ pub struct AbiArg {
     pub kind: AbiArgKind,
 }
 
-impl AbiArg {
-    /// Whether the argument participates in whole-call exclusive transfer.
-    pub(crate) fn is_owner(&self) -> bool {
-        matches!(self.kind, AbiArgKind::ComBox { .. })
-    }
-}
-
 /// Ownership/passing rule selected for a method parameter.
 pub enum AbiArgKind {
-    /// Unique owner passed through a writable C slot. Success consumes it;
-    /// every rejection preserves the original live owner. The caller sees
-    /// a ComBox and the provider receives access through a pending group.
+    /// Exclusive owner moved by value as an object/table pair on every status.
     ComBox {
         /// Exact generated interface transferred into the receiving object.
         interface_ty: Box<Type>,

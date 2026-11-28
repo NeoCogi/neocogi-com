@@ -1273,10 +1273,6 @@ fn validate_methods(
         }
         let context = format!("{owner}::{} result", method.name);
         collect_diagnostics(&mut diagnostics, validate_result(method, entries, values, values_with_empty_arrays, &context));
-        let consumes_owner = method
-            .parameters
-            .iter()
-            .any(|parameter| parameter.passing() == Some(ParameterPassing::ConsumingBox));
         if matches!(
             method.return_passing(),
             Some(ReturnPassing::BorrowedLoan { .. } | ReturnPassing::ScopedLoan { .. })
@@ -1285,27 +1281,17 @@ fn validate_methods(
                 .parameters
                 .iter()
                 .any(|parameter| parameter.passing() == Some(ParameterPassing::OutputBuffer));
-            if consumes_owner || writes_output {
+            if writes_output {
                 collect_diagnostics(
                     &mut diagnostics,
                     Err(source_error(
                         "EIDL062",
                         &method.span,
-                        format!("{context}: a borrowed result cannot accompany consuming inputs or writable buffers"),
+                        format!("{context}: a borrowed result cannot accompany writable buffers"),
                         "unsupported borrowed result",
                     )),
                 );
             }
-        } else if method.return_projection == ReturnProjection::Direct && consumes_owner {
-            collect_diagnostics(
-                &mut diagnostics,
-                Err(source_error(
-                    "EIDL062",
-                    &method.span,
-                    format!("{context}: a consuming input requires an explicit Result"),
-                    "Result returns the original owner if transport or application rejects the call",
-                )),
-            );
         }
     }
     if diagnostics.is_empty() {
@@ -1890,8 +1876,8 @@ fn fingerprint_modules(entries: &[ModuleEntry]) -> Result<Vec<ContractDigests>, 
 /// This compiler/build-time encoding revision is independent of runtime and
 /// the native ABI version. Documentation checks use this same prefix;
 /// changing source provenance or Cargo name mangling must not change its bytes.
-/// Revision 16 distinguishes receiver-bound loans, visitor loans and independent threading guarantees.
-pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v16\0";
+/// Revision 17 lowers boxed inputs to by-value raw interface pairs.
+pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v17\0";
 
 /// Encodes the native contract and its Rust-only projection in canonical order.
 fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, ContractDigests)]) -> Result<ContractDigests, ResolutionError> {
