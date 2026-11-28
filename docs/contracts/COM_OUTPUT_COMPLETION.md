@@ -137,9 +137,12 @@ remains live until the receiver drops. The successful control checks both
 short prefixes and the exact returned object.
 
 [Output.lean](../../proof/ComProof/Output.lean) checks reported prefix bounds,
-group publication, first-error preservation, ownership after adoption, and
-the forwarded count. The model takes valid raw storage and codec outcomes
-as premises. The generated-call regression checks the actual Rust behavior.
+group publication, first-error preservation, and the private count for a
+single forwarded output. Its custody theorem covers adopted boxed and strong
+shared returns. Weak return token handling follows the
+[weak result contract](../abi.md#shared-weak-result-and-value-transport).
+The model assumes valid raw storage and takes codec outcomes as inputs.
+The generated-call regression checks the actual boxed Rust behavior.
 
 [Native C](../../tests/com/integration-tests/fixtures/native-c-abi/native/caller.c)
 uses independent output signatures and raw storage. Readable-input regressions
