@@ -33,8 +33,8 @@ private def childModes (mode : Threading) : ProjectionModes :=
   fun place => if place = field then some mode else none
 
 /-- The provider lends a distinct child at the mode declared by its interface. -/
-private theorem field_origin (mode : Threading) :
-    LoanOrigin (childModes mode) root localMode field mode :=
+private theorem field_origin (mode : Threading) {parentMode : Threading} :
+    LoanOrigin (childModes mode) root parentMode field mode :=
   .project ⟨[0], rfl⟩ (by decide) (by simp [childModes]) (mode.weakens_refl)
 
 private def ordinarySafe : Loan := ⟨.ordinary, safeMode⟩
@@ -412,6 +412,41 @@ example (workerMode : Threading) :
           | inReader localStep =>
               have sync := read_worker_requires_sync (localStep.preserves .idle)
               simp [ordinaryLocal, localMode] at sync
+
+/-!
+## A Shared parent and a Send-only child
+
+A Shared parent can keep a `ComBox<ITransferCellAbi, ThreadSafe>` field
+constructed by a provider with both guarantees. An ordinary generated result
+declared `&ITransferCell` uses the child's signed `send` mode:
+
+```rust
+fn child(&self) -> ComRef<'_, ITransferCellAbi, ThreadSend> {
+    self.child.as_com_ref().into_threading()
+}
+```
+
+The caller can use the child's shared loan on its own thread. A joined worker
+using that loan requires Sync from the loan's mode. The parent's Shared mode
+does not grant this permission to the child. The existing `send-only target
+cannot transfer a shared read` [compiler probe](../../tests/com/integration-tests/interface_wrapper_type_checks.rs)
+checks the corresponding `ComRef<ITransferCellAbi, ThreadSend>` restriction.
+-/
+
+private def sendReader : Tree := .reading field ⟨.ordinary, sendMode⟩ .idle .idle
+
+example : Step (childModes sendMode) .shared root safeMode .idle (.issue .ordinary) sendReader :=
+  .readIdle (field_origin sendMode) (by trivial)
+
+/-- The nested worker would reborrow the child's place via `Step.inReader`. -/
+example (workerMode : Threading) :
+    ¬ Step (childModes sendMode) .shared root safeMode sendReader (.issue .worker)
+      (.reading field ⟨.ordinary, sendMode⟩ (.reading field ⟨.worker, workerMode⟩ .idle .idle) .idle) := by
+  intro issue
+  cases issue with
+  | inReader childStep =>
+      have sync := read_worker_requires_sync (childStep.preserves .idle)
+      simp [sendMode] at sync
 
 /-!
 ## Inherited loans from a derived mutable receiver

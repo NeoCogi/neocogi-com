@@ -19,7 +19,9 @@ to a boxed value must belong to the same tree for the exclusion theorem to apply
 lend from `&self` and `&mut self` respectively. `ComMut::as_com_ref` and
 `ComMut::as_com_mut` in `crates/core/src/ptr.rs` lend again from a live loan.
 The `ComRef<'a, T, M>` and `ComMut<'a, T, M>` types carry the lifetime and
-threading mode. Direct reborrows can keep or weaken the current mode.
+threading mode. Declared thread permissions are producer premises. Generated
+Rust supplies trait bounds and native providers owe the same guarantees for
+their signed interfaces. Direct reborrows can keep or weaken the current mode.
 An ABI return slot can supply threading evidence from its declared target,
 including for a result on the receiver's own object. This model uses that
 independent evidence for distinct child places and uses the reborrow rule
@@ -89,8 +91,8 @@ theorem Threading.WeakensTo.canSend {source target : Threading} (bounded : sourc
   · exact bounded.2 allowed
   · exact bounded.1 allowed
 
-/-- The contracts of separately typed child places. A modeled projection assumes
-Rust or the native provider has produced a lawful loan of the declared child. -/
+/-- One declaration per projected child place in the trace. A modeled projection
+assumes the producer supplies a lawful loan with the declared permissions. -/
 abbrev ProjectionModes := Place → Option Threading
 
 /-- A modeled loan either reborrows the current handle or uses a distinct

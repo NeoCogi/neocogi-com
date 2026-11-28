@@ -306,6 +306,52 @@ theorem owned_missing_identity_keeps_declared_policy
       ⟨.error .missingIdentity, some ⟨declared, pair⟩⟩ := by
   simp [completeResult, missing, completeResult.reject, policy]
 
+/-- The selected arm of Rust's `NcFactoryResult`. A negative native status
+is represented by its error label. A nonnegative status selects a pair. -/
+abbrev FactoryWire := Except Nat RawPair
+
+/-- Rust's `NcFactoryResult::__nc_complete` reads the status before the union.
+A complete pair must supply a live shared transfer and readable lifecycle
+and identity metadata under the signed contract. The model records the
+release obligation when rejecting such a transfer. -/
+def completeFactory (tables : TableLookup) (expected : Identity) : FactoryWire → ResultCompletion
+  | .error code => ⟨.error (.native code), none⟩
+  | .ok raw => completeResult tables expected (.sharedOwner (optional := false)) .success raw
+
+/-- A native failure arm carries its original error and no release obligation. -/
+theorem factory_failure_has_no_owner (tables : TableLookup) (expected : Identity) (code : Nat) :
+    completeFactory tables expected (.error code) = ⟨.error (.native code), none⟩ := rfl
+
+/-- A complete transfer rejected for missing or wrong identity has exactly one
+shared cleanup obligation on the supplied pair. In Rust the decoder settles
+that transfer before returning the error. -/
+theorem factory_identity_rejection_has_one_owner
+    (rejected : inspectPair tables.suppliedIdentity expected raw = .missingIdentity pair ∨
+      inspectPair tables.suppliedIdentity expected raw = .wrongIdentity pair) :
+    (completeFactory tables expected (.ok raw)).rejectedOwner = some ⟨.shared, pair⟩ := by
+  rcases rejected with missing | wrong
+  · simp [completeFactory, completeResult, missing, completeResult.reject, ResultKind.ownerPolicy]
+  · simp [completeFactory, completeResult, wrong, completeResult.reject, ResultKind.ownerPolicy]
+
+/-- The host's accepted transfer retains both original words. Forwarding its
+pair with `NcFactoryResult::__nc_from_validated_raw` to the SDK preserves that
+owner under the same expected identity and immutable table lookup. Canonical
+`IUnknown` query, when requested, follows SDK completion. -/
+theorem accepted_factory_forward_preserves_pair
+    (accepted : (completeFactory tables expected wire).result = .ok (some (.owned ⟨.shared, pair⟩))) :
+    wire = .ok pair.toRaw ∧ tables.suppliedIdentity pair.tableWord = some expected ∧
+      completeFactory tables expected (.ok pair.toRaw) = ⟨.ok (some (.owned ⟨.shared, pair⟩)), none⟩ := by
+  cases wire with
+  | error code => simp [completeFactory] at accepted
+  | ok raw =>
+      cases checked : inspectPair tables.suppliedIdentity expected raw with
+      | absent | malformed | missingIdentity | wrongIdentity => simp [completeFactory, completeResult, checked, completeResult.reject] at accepted
+      | exact selected =>
+          simp [completeFactory, completeResult, checked] at accepted
+          subst selected
+          obtain ⟨rfl, identity⟩ := exact_pair_preserves_words_and_identity checked
+          exact ⟨rfl, identity, by simp [completeFactory, completeResult, checked]⟩
+
 /-- The canonical table can differ from the supplied address. The adoption
 keeps the object word and transfers the existing owner without a second retain.
 See `ComBox::__nc_from_raw_owned_checked` and `try_box_cast`. -/
