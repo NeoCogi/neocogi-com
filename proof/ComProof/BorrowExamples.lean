@@ -179,7 +179,8 @@ assert_eq!(local_drops.load(Ordering::SeqCst), 1);
 ```
 -/
 
-example : Boxed.Reachable (fun _ => none) safeMode root 0 .destroyed := by
+/-- The moved input stays alive for the provider-local visitor. -/
+theorem moved_input_drops_after_scoped_visit : Boxed.Reachable (fun _ => none) safeMode root 0 .destroyed := by
   let localLoan : Tree := .reading root ⟨.visitor, safeMode⟩ .idle .idle
   have issued : Boxed.Step (fun _ => none) safeMode root (.owned 0 .idle)
       (.borrow (.issue .visitor)) (.owned 0 localLoan) :=
@@ -256,6 +257,65 @@ example : ¬ Step (childModes sendMode) .exclusive root localMode visitor (.fini
 example : Trace (childModes sendMode) .exclusive root localMode .idle
     [.issue .visitor, .issue .worker, .finish .worker, .finish .visitor] .idle :=
   .next (.next (.next (.next .refl issueVisitor) issueWorker) (.inWriter .endWrite)) .endWrite
+
+/-!
+## Shared visitors and independent workers
+
+The generated [shared visitor compiler probe](../../tests/com/integration-tests/interface_wrapper_type_checks.rs)
+creates the thread scope inside the callback when the worker uses its loan.
+The callback loan cannot be sent to a worker in an enclosing scope.
+
+```rust
+IContainerAbi::with_visit_input(provider.as_com_ref(), input, |loan| {
+    std::thread::scope(|inner| inner.spawn(move || loan.value()).join().unwrap())
+});
+```
+
+A worker borrowing the original shared handle has an independent lender.
+This Rust analogue joins that sibling worker after the visit returns.
+
+```rust
+fn visit<R>(root: &u32, callback: impl for<'a> FnOnce(&'a u32) -> R) -> R {
+    callback(root)
+}
+
+let value = 42;
+let root = &value;
+std::thread::scope(|outer| {
+    let sibling = visit(root, |loan| {
+        assert_eq!(*loan, 42);
+        outer.spawn(move || *root)
+    });
+    assert_eq!(sibling.join().unwrap(), 42);
+});
+```
+-/
+
+private def sharedVisitor : Tree := .reading root ⟨.visitor, safeMode⟩ .idle .idle
+private def sharedWorker : Tree := .reading root ⟨.worker, safeMode⟩ .idle .idle
+private def visitorWithWorker : Tree := .reading root ⟨.visitor, safeMode⟩ sharedWorker .idle
+
+private theorem issueSharedVisitor :
+    Step (fun _ => none) .shared root safeMode .idle (.issue .visitor) sharedVisitor :=
+  .readIdle (.reborrow safeMode.weakens_refl) (by trivial)
+
+example : Trace (fun _ => none) .shared root safeMode .idle
+    [.issue .visitor, .issue .worker, .finish .visitor] sharedWorker := by
+  have issueSibling : Step (fun _ => none) .shared root safeMode sharedVisitor (.issue .worker)
+      (.reading root ⟨.worker, safeMode⟩ .idle sharedVisitor) :=
+    .readMore (.reborrow safeMode.weakens_refl) rfl
+  exact .next (.next (.next .refl issueSharedVisitor) issueSibling) (.inOlder .endRead)
+
+example : ¬ Step (fun _ => none) .shared root safeMode visitorWithWorker (.finish .visitor) .idle := by
+  intro finish
+  obtain ⟨_, _, retained⟩ := finishing_with_live_read_child finish (by decide)
+  cases retained
+
+example : Trace (fun _ => none) .shared root safeMode .idle
+    [.issue .visitor, .issue .worker, .finish .worker, .finish .visitor] .idle := by
+  have issueChild : Step (fun _ => none) .shared root safeMode sharedVisitor (.issue .worker) visitorWithWorker :=
+    .inReader (.readIdle (.reborrow safeMode.weakens_refl) rfl)
+  exact .next (.next (.next (.next .refl issueSharedVisitor) issueChild) (.inReader .endRead)) .endRead
 
 /-!
 ## Two readers of one child
@@ -344,7 +404,7 @@ example (workerMode : Threading) :
       | inReader readerStep =>
           cases readerStep with
           | inReader localStep =>
-              have sync := read_worker_requires_sync localStep
+              have sync := read_worker_requires_sync (localStep.preserves .idle)
               simp [ordinaryLocal, localMode] at sync
 
 /-!

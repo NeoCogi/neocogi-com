@@ -84,6 +84,14 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             });
             child.set(4).unwrap();
         }
+        fn shared_visitor_worker(
+            provider: &super::ComBox<super::boxed::IContainerAbi>,
+            input: super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>,
+        ) {
+            let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |loan| {
+                std::thread::scope(|inner| inner.spawn(move || loan.value()).join().unwrap())
+            });
+        }
         fn valid_swap(a: &mut super::ComPtr<IDerivedAbi>, b: &mut super::ComPtr<IDerivedAbi>) { std::mem::swap(a,b); }
         fn inherited_lender(mut loan: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
             let read = loan.child_read().unwrap();
@@ -252,6 +260,27 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && error.contains("lifetime may not live long enough"), "{error}");
 
+    // Only the enclosing worker scope differs from the successful shared visitor probe.
+    let output = check(
+        r#"
+        fn escape(
+            provider: &super::ComBox<super::boxed::IContainerAbi>,
+            input: super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>,
+        ) {
+            std::thread::scope(|outer| {
+                let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |loan| {
+                    outer.spawn(move || loan.value()).join().unwrap()
+                });
+            });
+        }
+        "#,
+    );
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && error.contains("error[E0521]") && error.contains("outer.spawn(move || loan.value())"),
+        "{error}"
+    );
+
     // scoped_mutable_result_holds_field_guard_through_joined_worker in exclusive_com.rs
     // joins a worker in a scope created inside this callback.
     let output = check(
@@ -316,22 +345,28 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     // Keep every assertion on its own source line to check positive and negative
     // entries independently in one Cargo invocation.
     let mut body = String::from(
-        "use neocogi_com_sdk::{ComMut, ComPtr, WeakComPtr, ThreadLocal, ThreadSend, ThreadSync, ThreadSafe};\n\
-         fn send<T: Send>() {}\n\
-         fn sync<T: Sync>() {}\n\
+        "use neocogi_com_sdk::{ComBox, ComMut, ComPtr, ComRef, WeakComPtr, ThreadLocal, ThreadSend, ThreadSync, ThreadSafe};\n\
+         fn send<T: ?Sized + Send>() {}\n\
+         fn sync<T: ?Sized + Sync>() {}\n\
          fn check_threading() {\n",
     );
     let mut rejected = BTreeSet::new();
-    for (handle, parameters) in [("ComMut", "'static, ISharedAbi"), ("ComPtr", "ISharedAbi"), ("WeakComPtr", "ISharedAbi")] {
+    // Every handle supports both bounds in ThreadSafe. Each row gives its
+    // additional mode for Send and Sync, if the bound needs only one guarantee.
+    for (handle, parameters, extra_send, extra_sync) in [
+        ("ComBox", "ISharedAbi, ", Some("ThreadSend"), Some("ThreadSync")),
+        ("ComMut", "'static, ISharedAbi, ", Some("ThreadSend"), Some("ThreadSync")),
+        ("ComRef", "'static, ISharedAbi, ", Some("ThreadSync"), Some("ThreadSync")),
+        ("ComPtr", "ISharedAbi, ", None, None),
+        ("WeakComPtr", "ISharedAbi, ", None, None),
+        ("ISharedWrapper", "", Some("ThreadSend"), Some("ThreadSync")),
+    ] {
         for mode in ["ThreadLocal", "ThreadSend", "ThreadSync", "ThreadSafe"] {
-            for (bound, allowed) in [
-                ("send", mode == "ThreadSafe" || (handle == "ComMut" && mode == "ThreadSend")),
-                ("sync", mode == "ThreadSafe" || (handle == "ComMut" && mode == "ThreadSync")),
-            ] {
-                let assertion = format!("{bound}::<{handle}<{parameters}, {mode}>>();");
+            for (bound, extra_mode) in [("send", extra_send), ("sync", extra_sync)] {
+                let assertion = format!("{bound}::<{handle}<{parameters}{mode}>>();");
                 body.push_str(&assertion);
                 body.push('\n');
-                if !allowed {
+                if mode != "ThreadSafe" && Some(mode) != extra_mode {
                     rejected.insert(assertion);
                 }
             }

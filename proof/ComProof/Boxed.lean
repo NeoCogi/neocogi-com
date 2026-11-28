@@ -85,21 +85,23 @@ theorem destroyed_is_terminal : ¬ Step projections ownerMode root .destroyed ac
   cases step
 
 /-- Execution starts from a freshly initialized, uniquely owned value. The
-trace observes one static mode of its owning handle. Rust supplies the mode. -/
+trace observes one static mode of its owning handle. Rust's
+`ComBox::into_threading` consumes the idle owner and supplies the weaker
+static mode for subsequent operations. -/
 inductive Reachable (projections : ProjectionModes) (ownerMode : Threading) (root : Place) (creator : Nat) :
     State → Prop where
   | publish : Reachable projections ownerMode root creator (.owned creator .idle)
   | next : Reachable projections ownerMode root creator before → Step projections ownerMode root before action after →
       Reachable projections ownerMode root creator after
 
-/-- Every reachable live allocation retains a well-formed borrow tree. This
-composes the ordinary loan rules with transfers and drops. Raw callers must
-establish the same provenance and active-loan assumptions as safe callers. -/
+/-- Every reachable boxed allocation retains valid authority and loan modes.
+Transfers and destruction require an idle tree. Raw callers establish loan
+provenance before the transition. -/
 theorem reachable_loans_valid
     (reach : Reachable projections ownerMode root creator state) :
     match state with
     | .destroyed => True
-    | .owned _ loans => Valid .exclusive root loans := by
+    | .owned _ loans => Valid projections .exclusive root ownerMode loans := by
   induction reach with
   | publish => exact .idle
   | next _ step ih =>
@@ -208,7 +210,7 @@ example (projections : ProjectionModes) (workerMode : Threading) :
   intro step
   cases step with
   | borrow borrowStep =>
-      have allowed := writing_worker_checks_returned_permission borrowStep
+      have allowed := writing_worker_checks_returned_permission (borrowStep.preserves .idle)
       simp [canSend, localThread] at allowed
 
 /-- Send by itself does not authorize a shared loan on a worker. -/
@@ -218,7 +220,7 @@ example (projections : ProjectionModes) (workerMode : Threading) :
   intro step
   cases step with
   | borrow borrowStep =>
-      have allowed := read_worker_requires_sync borrowStep
+      have allowed := read_worker_requires_sync (borrowStep.preserves .idle)
       cases allowed
 
 /-- Sync alone authorizes the direct read loan while the owner stays in place. -/

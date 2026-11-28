@@ -41,8 +41,8 @@ pub(super) fn success_arm(nc: &Path, value: &Ident, context: &Ident, callback: &
 }
 
 /// Emits a scoped getter accepting its proven physical prefix and source access.
-/// `ending_exclusive` in `proof/ComProof/Borrow.lean` models the lifetime of
-/// the nested worker and visitor used by this higher-ranked callback.
+/// `ending_exclusive` and `finishing_with_live_read_child` in
+/// `proof/ComProof/Borrow.lean` describe the callback's dependent loans.
 pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi_com::NcGuid, names: &mut PrivateNames) -> Option<TokenStream> {
     let AbiReturnKind::ScopedLoan { interface_ty, mode_ty, mutable } = &method.ok.kind else {
         return None;

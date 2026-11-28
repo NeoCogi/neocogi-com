@@ -41,7 +41,8 @@ inductive Access where
   | exclusive
   deriving DecidableEq, Repr
 
-/-- A path from one ownership root through its fields or projections. -/
+/-- An authority path through distinct children. A different interface table
+for the same object keeps the same place and the current handle's mode. -/
 abbrev Place := List Nat
 
 /-- A loan can stay on the same target or project a descendant of its lender. -/
@@ -183,14 +184,17 @@ theorem shared_source_allows_lender_read (access : Access) (place : Place)
     (loan : Loan) (child older : Tree) :
     lenderAccess access (.reading place loan child older) = some .shared := rfl
 
-/-- Well-formed provenance and authority. The forest of older shared loans cannot
-contain a writer. Only exclusive source authority can create a writing edge. -/
-inductive Valid : Access → Place → Tree → Prop where
-  | idle : Valid access place .idle
-  | reading : Within place target → Valid .shared target child →
-      Valid .shared place older → Valid access place (.reading target loan child older)
-  | writing : Within place target → Valid returned target child →
-      Valid .exclusive place (.writing target returned loan child)
+/-- Well-formed authority and admitted loans. Descendants inherit their
+lender's recorded mode. An older shared sibling still borrows the source
+with its original mode. Only exclusive source authority creates a writer. -/
+inductive Valid (projections : ProjectionModes) : Access → Place → Threading → Tree → Prop where
+  | idle : Valid projections access place mode .idle
+  | reading : LoanOrigin projections place mode target loan.mode → loan.permits .shared →
+      Valid projections .shared target loan.mode child → Valid projections .shared place mode older →
+      Valid projections access place mode (.reading target loan child older)
+  | writing : LoanOrigin projections place mode target loan.mode → loan.permits returned →
+      Valid projections returned target loan.mode child →
+      Valid projections .exclusive place mode (.writing target returned loan child)
 
 /-- Issue an available loan or end its ordinary, visitor, or worker scope.
 An ordinary COM result enters the tree after the caller has checked the status
@@ -225,85 +229,85 @@ inductive Step (projections : ProjectionModes) : Access → Place → Threading 
         (.writing target returned loan after)
 
 /-- Using a tree with shared authority cannot yield a whole-value exclusive claim. -/
-theorem shared_no_writer {place : Place} {tree : Tree} (valid : Valid .shared place tree)
+theorem shared_no_writer (valid : Valid projections .shared place mode tree)
     (target : Place) : (.exclusive, target) ∉ claims .shared place tree := by
-  induction tree generalizing place with
+  induction tree generalizing place mode with
   | idle => simp [claims]
   | reading childPlace scope child older childIH olderIH =>
       cases valid with
-      | reading _ childValid olderValid =>
+      | reading _ _ childValid olderValid =>
           simpa [claims] using And.intro (childIH childValid) (olderIH olderValid)
   | writing => cases valid
 
 /-- A shared-only tree can be used under an exclusive source that has lent out
 shared references. The caller gets the original authority back after it drains. -/
-theorem shared_valid_under (valid : Valid .shared place tree) :
-    Valid access place tree := by
+theorem shared_valid_under (valid : Valid projections .shared place mode tree) :
+    Valid projections access place mode tree := by
   cases valid with
   | idle => exact .idle
-  | reading nested child older => exact .reading nested child older
+  | reading origin permits child older => exact .reading origin permits child older
 
 /-- The frontier of a writer is a singleton. This proves exclusion for independently
 usable reads and writes without assuming pairwise exclusion as a transition guard.
 `ComBox::as_com_mut`, `ComMut::as_com_mut` and generated mutable receivers need this
 authority. The theorem is scoped to one valid tree. A raw address copied outside
 the tree does not establish a second lawful receiver. -/
-theorem writer_is_only_claim {access : Access} {place : Place} {tree : Tree}
-    (valid : Valid access place tree) {target : Place}
+theorem writer_is_only_claim
+    (valid : Valid projections access place mode tree) {target : Place}
     (writer : (.exclusive, target) ∈ claims access place tree) :
     claims access place tree = [(.exclusive, target)] := by
-  induction tree generalizing access place with
+  induction tree generalizing access place mode with
   | idle => simpa [claims] using (List.mem_singleton.mp writer).symm
   | reading childPlace scope child older _ _ =>
       cases valid with
-      | reading _ childValid olderValid =>
+      | reading _ _ childValid olderValid =>
           exact False.elim (by
             rcases List.mem_append.mp writer with inChild | inOlder
             · exact shared_no_writer childValid target inChild
             · exact shared_no_writer olderValid target inOlder)
   | writing childPlace returned scope child childIH =>
       cases valid with
-      | writing _ childValid => exact childIH childValid writer
+      | writing _ _ childValid => exact childIH childValid writer
 
 /-- All usable claims refer to the root or a descendant of the root. This theorem
 also applies when a read-only child is obtained from an exclusive source. -/
-theorem claim_within (valid : Valid access place tree)
+theorem claim_within (valid : Valid projections access place mode tree)
     (member : claim ∈ claims access place tree) : Within place claim.2 := by
   induction valid with
   | idle =>
       have eq := List.mem_singleton.mp member
       cases eq
       exact within_self _
-  | reading nested _ _ childIH olderIH =>
+  | reading origin _ _ _ childIH olderIH =>
       rcases List.mem_append.mp member with inChild | inOlder
-      · exact within_trans nested (childIH inChild)
+      · exact within_trans origin.within (childIH inChild)
       · exact olderIH inOlder
-  | writing nested _ childIH => exact within_trans nested (childIH member)
+  | writing origin _ _ childIH => exact within_trans origin.within (childIH member)
 
-/-- Each local rule preserves the structural invariant. Starting/ending shared
-siblings changes the residual authority only when a child is actually removed. -/
+/-- Issuance supplies mode evidence for the new edge. A nested change keeps
+the evidence for every enclosing and independent loan. -/
 theorem Step.preserves (step : Step projections access place mode before event after)
-    (valid : Valid access place before) : Valid access place after := by
+    (valid : Valid projections access place mode before) : Valid projections access place mode after := by
   induction step with
-  | readIdle origin _ => exact .reading origin.within .idle .idle
-  | readMore origin _ =>
+  | readIdle origin permits => exact .reading origin permits .idle .idle
+  | readMore origin permits =>
       cases valid with
-      | reading current child older =>
-          exact .reading origin.within .idle (.reading current child older)
-  | writeIdle origin _ => exact .writing origin.within .idle
+      | reading current allowed child older =>
+          exact .reading origin permits .idle (.reading current allowed child older)
+  | writeIdle origin permits => exact .writing origin permits .idle
   | endRead =>
       cases valid with
-      | reading _ _ older => exact shared_valid_under older
+      | reading _ _ _ older => exact shared_valid_under older
   | endWrite => exact .idle
   | inReader _ ih =>
       cases valid with
-      | reading nested child older => exact .reading nested (ih child) older
+      | reading origin permits child older => exact .reading origin permits (ih child) older
   | inOlder _ ih =>
       cases valid with
-      | reading nested child older => exact .reading nested child (ih older)
+      | reading origin permits child older => exact .reading origin permits child (ih older)
   | inWriter _ ih =>
       cases valid with
-      | writing nested child => exact .writing nested (ih child)
+      | writing origin permits child => exact .writing origin permits (ih child)
 
 /-- Finite traces retain the order of loan issuance, nested activity and release. -/
 inductive Trace (projections : ProjectionModes) (access : Access) (place : Place) (mode : Threading) :
@@ -313,9 +317,9 @@ inductive Trace (projections : ProjectionModes) (access : Access) (place : Place
       Step projections access place mode before event after →
       Trace projections access place mode first (events ++ [event]) after
 
-/-- A tree reached from a valid starting configuration retains valid authority. -/
+/-- Reachable trees retain authority, lender provenance, and worker permission. -/
 theorem Trace.preserves (trace : Trace projections access place mode first events last)
-    (valid : Valid access place first) : Valid access place last := by
+    (valid : Valid projections access place mode first) : Valid projections access place mode last := by
   induction trace with
   | refl => exact valid
   | next _ step ih => exact step.preserves ih
@@ -339,23 +343,32 @@ theorem ending_exclusive
   cases step
   exact ⟨rfl, rfl⟩
 
-/-- A read worker that reborrows the same place needs Sync from its lender.
-This is the Send requirement on a same-place Rust `ComRef`. -/
-theorem read_worker_requires_sync
-    (step : Step projections access place mode .idle (.issue .worker)
-      (.reading place ⟨.worker, loanMode⟩ .idle .idle)) : mode.sync = true := by
+/-- A finish event cannot remove this shared edge while it has a live child.
+It can still finish a loan inside the child tree or an independent sibling. -/
+theorem finishing_with_live_read_child
+    (step : Step projections access place mode (.reading target loan child older) (.finish scope) after)
+    (live : child ≠ .idle) : ∃ child' older', after = .reading target loan child' older' := by
   cases step with
-  | readIdle origin allowed => exact origin.same_place.canSend (access := .shared) allowed
+  | endRead => exact False.elim (live rfl)
+  | inReader _ | inOlder _ => exact ⟨_, _, rfl⟩
+
+/-- A same-place shared worker requires Sync from its lender. The valid head
+can have descendants and older siblings from any number of prior steps. -/
+theorem read_worker_requires_sync
+    (valid : Valid projections access place mode
+      (.reading place ⟨.worker, loanMode⟩ child older)) : mode.sync = true := by
+  cases valid with
+  | reading origin permits _ _ => exact origin.same_place.canSend (access := .shared) permits
 
 /-- A worker loan derived at the same place needs its lender's Send or Sync,
 according to the permission actually returned. A mutable source can lend a
 read-only result. -/
 theorem writing_worker_checks_returned_permission
-    (step : Step projections .exclusive place mode .idle (.issue .worker)
-      (.writing place returned ⟨.worker, loanMode⟩ .idle)) :
+    (valid : Valid projections .exclusive place mode
+      (.writing place returned ⟨.worker, loanMode⟩ child)) :
     canSend mode returned = true := by
-  cases step with
-  | writeIdle origin allowed => exact origin.same_place.canSend allowed
+  cases valid with
+  | writing origin permits _ => exact origin.same_place.canSend permits
 
 /-!
 ## Reading through a writer before reborrowing mutably

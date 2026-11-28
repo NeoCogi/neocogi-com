@@ -323,7 +323,7 @@ fn moved_inputs_support_receiver_and_scoped_loans() {
     assert_eq!(next_drops.load(Ordering::SeqCst), 0);
 
     // The scoped visit borrows a local owner only until its continuation ends.
-    // See localLoan in proof/ComProof/BorrowExamples.lean and visitor_success_iff_one_checked_delivery in proof/ComProof/Wire.lean.
+    // See moved_input_drops_after_scoped_visit in proof/ComProof/BorrowExamples.lean.
     let local = value();
     let local_drops = local.drops.clone();
     let child = Value::into_box(local).query::<IValueAbi>().unwrap();
