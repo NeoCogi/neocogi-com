@@ -4,6 +4,10 @@ Generated callers prepare copied output buffers before native dispatch. They
 publish the results together after checking the status and validating every
 output.
 
+NCIDL methods with writable output buffers declare an explicit `Result`.
+Providers can propagate writer failures, and callers receive preparation and
+completion errors. A successful call can publish an empty prefix.
+
 ## Example
 
 ```rust,ignore

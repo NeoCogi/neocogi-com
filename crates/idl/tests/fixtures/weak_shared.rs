@@ -35,9 +35,16 @@ mod tests {
         values: References,
         /// Shared producer's thread permission must survive lowering and transport.
         shared: WeakComPtr<SharedAbi, ThreadSafe>,
+        /// A separate token transferred once by the output completion fixture.
+        pending: Option<WeakComPtr<CounterAbi>>,
     }
     impl Store for StoreObject {
         fn get(&self) -> Result<WeakComPtr<CounterAbi>, NcStatus> { Ok(self.values.one.clone()) }
+        /// Returns the pending owner after emitting one boolean.
+        fn take_with_flags(&mut self, mut flags: NcOutputWriter<'_, bool>) -> Result<WeakComPtr<CounterAbi>, NcStatus> {
+            flags.push(true)?;
+            self.pending.take().ok_or(NC_E_INVALID_ARG)
+        }
         fn capture(&mut self, values: NcValueRef<'_, References>) -> Result<(), NcStatus> {
             self.values = values.to_owned()?;
             Ok(())
@@ -66,10 +73,19 @@ mod tests {
     }
     /// Owns only the store; both referenced producers may expire independently.
     fn store(weak: &WeakComPtr<CounterAbi>) -> ComBox<StoreAbi> {
+        store_with_pending(weak, None)
+    }
+
+    /// Installs the separate result token without cloning it.
+    fn store_with_pending(
+        weak: &WeakComPtr<CounterAbi>,
+        pending: Option<WeakComPtr<CounterAbi>>,
+    ) -> ComBox<StoreAbi> {
         let shared = SharedObject::into_local(SharedObject);
         StoreObject::into_box(StoreObject {
             values: references(weak),
             shared: shared.query::<SharedAbi>().unwrap().downgrade().unwrap(),
+            pending,
         }).query().unwrap()
     }
 
@@ -112,6 +128,7 @@ mod tests {
         let store = StoreObject::into_box(StoreObject {
             values: references(&weak),
             shared: shared.query::<SharedAbi>().unwrap().downgrade().unwrap(),
+            pending: None,
         }).query::<StoreAbi>().unwrap();
         let result = store.shared().unwrap();
         std::thread::spawn(move || assert_eq!(result.upgrade().unwrap().unwrap().value(), Ok(73))).join().unwrap();
@@ -224,6 +241,58 @@ mod tests {
         let freed = WATCH_FREE.replace(core::ptr::null_mut()).is_null();
         assert_eq!(rejected, NC_E_NOINTERFACE);
         assert!(freed);
+    }
+
+    /// A valid returned token passes adoption before companion output fails.
+    /// The transferred weak is the only explicit weak owner of its allocation.
+    #[test]
+    fn adopted_weak_result_drops_on_late_output_error() {
+        /// Preserves the genuine thunk's weak transfer and changes one wire byte.
+        unsafe extern "C" fn invalid_flags(
+            this: *mut core::ffi::c_void,
+            offset: u64,
+            capacity: u64,
+            flags: *mut u8,
+            written: *mut u64,
+            out: *mut NcSharedWeakRaw,
+        ) -> NcStatus {
+            // SAFETY: the active Store loan and separate prepared slots are unchanged.
+            let status = unsafe { (StoreVtblFor::<StoreObject>::VTABLE.take_with_flags)(this, offset, capacity, flags, written, out) };
+            assert_eq!(status, NC_OK);
+            // SAFETY: success initialized one byte and the reported count.
+            unsafe {
+                assert_eq!((capacity, *written), (1, 1));
+                flags.write(7);
+            }
+            status
+        }
+
+        let (_other_owner, other, _) = counter();
+        for expired in [false, true] {
+            let (owner, weak, drops) = counter();
+            let live = (!expired).then_some(owner);
+            let address = weak.as_raw().control.cast();
+            let mut store = store_with_pending(&other, Some(weak));
+            let table = StoreVTable {
+                take_with_flags: invalid_flags,
+                ..StoreVtblFor::<StoreObject>::VTABLE
+            };
+            let mut raw = store.as_com_mut().as_raw();
+            raw.vtable = &table;
+            // SAFETY: store and the local exact table stay live during this exclusive call.
+            let mut caller = unsafe { ComMut::<StoreAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
+            let mut flags = NcOutputBuffer::new();
+            WATCH_FREE.set(address);
+            assert_eq!(caller.take_with_flags(flags.output(0, 1)).unwrap_err(), NC_E_INVALID_ARG);
+            assert!(flags.is_empty());
+            if let Some(owner) = live {
+                assert_eq!(drops.load(Ordering::SeqCst), 0);
+                assert_eq!(WATCH_FREE.get(), address);
+                drop(owner);
+            }
+            assert_eq!(drops.load(Ordering::SeqCst), 1);
+            assert!(WATCH_FREE.replace(core::ptr::null_mut()).is_null());
+        }
     }
 
     /// An ABI success with a null weak result is rejected by the generated wrapper.

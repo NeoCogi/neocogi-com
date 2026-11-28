@@ -82,7 +82,7 @@ fn zero_length_arrays_reject_each_reachable_callable_wire() {
         "struct Data { empty: [u64; 0], stamp: u8 } interface IUse { fn take(&self, value: Data); }",
         "interface IUse { fn take(&self, value: Option<Array<u8, 0>>); }",
         "interface IUse { fn take(&self, values: &[[u32; 0]]); }",
-        "interface IUse { fn fill(&mut self, values: &mut [[u32; 0]]); }",
+        "interface IUse { fn fill(&mut self, values: &mut [[u32; 0]]) -> Result<()>; }",
         "struct Data { items: Vec<[u8; 0]> } interface IUse { fn take(&self, value: &Data); }",
         "interface ITemplate<T> { fn take(&self, value: T); } interface IUse: ITemplate<[u8; 0]> {}",
     ] {

@@ -210,11 +210,18 @@ impl IOneWay for OneWay {
 struct Forwarded {
     /// Owning shared handle keeps only the provider alive, not caller storage.
     source: ComPtr<IOneWayAbi>,
+    /// The recovery test exposes the status observed by the outer provider.
+    recover_errors: bool,
 }
 impl IOneWay for Forwarded {
     /// The nested generated wrapper validates its prefix before the outer thunk publishes.
     fn get(&self, reject: bool, output: NcOutputWriter<'_, Choice>) -> Result<u32, NcStatus> {
-        self.source.get(reject, output.forward()?)
+        let inner = self.source.get(reject, output.forward()?);
+        match (self.recover_errors, inner) {
+            (true, Err(NC_E_INVALID_TAG)) => Ok(101),
+            (true, Err(NC_E_OUT_OF_RANGE)) => Ok(102),
+            (_, other) => other,
+        }
     }
 }
 
@@ -223,7 +230,9 @@ impl IOneWay for Forwarded {
 fn generated_forwarding_preserves_short_prefix_and_discards_failed_output() {
     use allocation_probe::Probe;
     let source = OneWay::from_value(OneWay).query::<IOneWayAbi>().unwrap();
-    let forwarded = Forwarded::from_value(Forwarded { source }).query::<IOneWayAbi>().unwrap();
+    let forwarded = Forwarded::from_value(Forwarded { source, recover_errors: false })
+        .query::<IOneWayAbi>()
+        .unwrap();
     let mut output = NcOutputBuffer::new();
     assert_eq!(forwarded.get(false, output.output(0, 4)), Ok(37));
     assert_eq!(output.as_slice(), [Choice::Filled(Details { flags: [true, false] })]);
@@ -236,6 +245,51 @@ fn generated_forwarding_preserves_short_prefix_and_discards_failed_output() {
     assert_eq!(rejected, Err(NC_E_INVALID_ARG));
     assert!(output.is_empty());
     assert_eq!(attempts, 0);
+}
+
+/// A test slot preserves the genuine inner thunk's successful result and changes
+/// only one initialized wire tag or the reported count.
+unsafe extern "C" fn invalid_forwarded_output(
+    this: *mut std::ffi::c_void,
+    bad_count: u8,
+    offset: u64,
+    capacity: u64,
+    output: *mut <Choice as ComValue>::AbiRepr,
+    written: *mut u64,
+    result: *mut u32,
+) -> NcStatus {
+    // SAFETY: the exact OneWay receiver and caller-prepared slots are forwarded.
+    let status = unsafe { (IOneWayVtblFor::<OneWay>::VTABLE.get)(this, 0, offset, capacity, output, written, result) };
+    assert_eq!(status, NC_OK);
+    // SAFETY: OneWay succeeded, so its one reported record and count are initialized.
+    unsafe {
+        assert_eq!((capacity, *written), (1, 1));
+        match bad_count {
+            0 => (*output).tag = 99,
+            _ => *written = capacity + 1,
+        }
+    }
+    status
+}
+
+/// Recovery makes the inner error observable before the final caller can
+/// perform its own validation. No inner count propagates on either failure.
+#[test]
+fn generated_forwarding_validates_before_outer_recovery() {
+    static INVALID: IOneWayVTable = IOneWayVTable {
+        get: invalid_forwarded_output,
+        ..IOneWayVtblFor::<OneWay>::VTABLE
+    };
+    let raw = OneWay::from_value(OneWay).query::<IOneWayAbi>().unwrap().into_raw();
+    // SAFETY: the real OneWay owner is transferred unchanged. The static table
+    // preserves identity and lifecycle operations and forwards its sole getter.
+    let source = unsafe { ComPtr::from_raw_owned(ComRaw { vtable: &INVALID, ..raw }) }.unwrap();
+    let forwarded = Forwarded::from_value(Forwarded { source, recover_errors: true }).query::<IOneWayAbi>().unwrap();
+    let mut output = NcOutputBuffer::new();
+    for (bad_count, recovered) in [(false, 101), (true, 102)] {
+        assert_eq!(forwarded.get(bad_count, output.output(0, 1)), Ok(recovered));
+        assert!(output.is_empty());
+    }
 }
 
 /// A writer that has already produced values cannot relend its destination as fresh output.

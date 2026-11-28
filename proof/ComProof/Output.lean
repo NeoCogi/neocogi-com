@@ -9,17 +9,18 @@ active prefix is initialized. For a converted buffer, the codec supplies a
 checked outcome for each index in that prefix. Identity-wire checks succeed.
 
 The model uses [Wire](Wire.lean) for boxed and strong shared result adoption.
-Status-only and copied results supply their checked outcome with no capability
-or rejection obligation. NCIDL excludes borrowed and scoped results with
-writable buffers. Raw storage and provider lifetime are premises. Rust tests
-check the caller's actual counts, values, error, and owner destruction.
+Successful status-only and decoded copied results supply `.ok none` and no
+cleanup obligation. Copied-result decoding itself happens before this group
+model. NCIDL requires a checked `Result` for writable buffers and excludes
+borrowed and scoped returns with buffers. Raw storage and provider lifetime
+are premises. Rust tests check the actual outputs and owner destruction.
 
 ## Rust correspondence
 
-[`PreparedOutput::convert_output`](../../crates/core/src/output.rs#L374)
+[`PreparedOutput::convert_output`](../../crates/core/src/output.rs#L376)
 checks the reported count against capacity before decoding. The proofs
 `acquirePrefix_ok_iff` and `acquirePrefix_agree` describe the validated prefix.
-[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L919)
+[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L824)
 generates the following order for the two-output boxed return. Here `words`
 and `flags` are the exclusive prepared output guards.
 
@@ -283,21 +284,28 @@ the inner call successfully updates that count.
 
 ```rust,ignore
 fn get(&self, reject: bool, output: NcOutputWriter<'_, Choice>) -> Result<u32, NcStatus> {
-    self.source.get(reject, output.forward()?)
+    let inner = self.source.get(reject, output.forward()?);
+    match (self.recover_errors, inner) {
+        (true, Err(NC_E_INVALID_TAG)) => Ok(101),
+        (true, Err(NC_E_OUT_OF_RANGE)) => Ok(102),
+        (_, other) => other,
+    }
 }
 ```
 
-This is the [existing delegated provider](../../tests/com/integration-tests/output_completion.rs#L214).
+This [delegating provider](../../tests/com/integration-tests/output_completion.rs#L216)
+uses a successful scalar to show that an inner error was checked before
+outer recovery. Its fresh output still has count zero.
 The examples cover the private count on inner failure and a separate outer
 failure after successful forwarding.
 -/
 
-private def statusOnlySuccess : Wire.ResultCompletion := ⟨.ok none, none⟩
+private def copiedSuccess : Wire.ResultCompletion := ⟨.ok none, none⟩
 
-example : forwardedCount (complete statusOnlySuccess [invalidFlag]) = 0 := rfl
+example : forwardedCount (complete copiedSuccess [invalidFlag]) = 0 := rfl
 
 example :
-    let innerCount := forwardedCount (complete statusOnlySuccess [shortPrefix])
+    let innerCount := forwardedCount (complete copiedSuccess [shortPrefix])
     let outerError : Wire.ResultCompletion := ⟨.error (.native 2), none⟩
     innerCount = 1 ∧ complete outerError [{ shortPrefix with written := innerCount }] =
       .failure (.result (.native 2)) none := ⟨rfl, rfl⟩

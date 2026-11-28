@@ -128,6 +128,10 @@ absence. Direct ordinary borrowed and copied results panic on unexpected
 checked dispatch or decoding failure. Their optional absence is a successful
 output value. A checked declaration exposes the error status.
 
+NCIDL methods with writable output buffers require an explicit `Result`.
+The Rust provider can propagate writer failure, and the caller can observe
+preparation, dispatch, and result validation errors.
+
 Tables have the common prefix above. A derived table can embed its first base's
 full method table at offset zero. All nested prefixes advertise the actual
 outer interface's identity. A borrowed inherited method view keeps the original

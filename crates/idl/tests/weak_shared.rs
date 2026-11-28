@@ -80,6 +80,7 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
         enum WeakEvent { Observed(WeakComPtr<Counter>), Empty }
         interface Store {
             fn get(&self) -> Result<WeakComPtr<Counter>>;
+            fn take_with_flags(&mut self, flags: &mut [bool]) -> Result<WeakComPtr<Counter>>;
             fn capture(&mut self, values: &References) -> Result<()>;
             fn shared(&self) -> Result<WeakComPtr<Shared>>;
             fn event(&mut self, value: &WeakEvent) -> Result<()>;
@@ -126,6 +127,7 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
         "malformed_successful_weak_result_is_checked",
         "later_weak_field_rejection_releases_earlier_counts",
         "wrong_expired_weak_result_releases_its_final_count",
+        "adopted_weak_result_drops_on_late_output_error",
     ] {
         let expected = format!("test tests::{test} ... ok");
         assert!(execution.lines().any(|line| line == expected), "{test} must execute\n{execution}");

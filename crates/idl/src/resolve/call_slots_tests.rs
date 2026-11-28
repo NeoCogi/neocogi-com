@@ -174,7 +174,7 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
         "enum Option<T> { Empty, Item(T) }
         interface ILookup<T> { fn get(&self) -> Result<neocogi::lang::Option<T>>; }
         interface IGeneric<T> { fn get(&self) -> Result<T>; }
-        interface IBuffer<T> { fn fill(&self, output: &mut T); }
+        interface IBuffer<T> { fn fill(&self, output: &mut T) -> Result<()>; }
         interface ILocal { fn get(&self) -> Result<Option<u32>>; }
         struct Paths {
             child: ComPtr<ILookup<ComPtr<INcString>>>,
@@ -223,6 +223,28 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
             .unwrap(),
         ParameterPassing::OutputBuffer
     );
+}
+
+/// Writable outputs need a status channel on both sides after slice substitution.
+#[test]
+fn writable_output_methods_require_explicit_result() {
+    for returns in ["", " -> ()", " -> u32", " -> Option<ComPtr<INcString>>"] {
+        for source in [
+            format!("interface IBuffer {{\n    fn fill(&self, output: &mut [bool]){returns};\n}}"),
+            format!("interface IBuffer<T> {{\n    fn fill(&self, output: &mut T){returns};\n}}\ninterface IUse: IBuffer<Slice<bool>> {{}}"),
+        ] {
+            let ModuleGraphError::Resolution(error) = resolve(&source).unwrap_err() else {
+                panic!("expected an output result diagnostic: {source}");
+            };
+            let [diagnostic] = error.diagnostics.as_slice() else {
+                panic!("expected exactly one output result diagnostic: {error}");
+            };
+            assert_eq!(diagnostic.code, "EIDL062", "{error}");
+            assert_eq!(diagnostic.labels[0].span.path(), "proof/loans.ncidl");
+            assert_eq!(diagnostic.labels[0].span.start().line, 2);
+            assert!(error.to_string().contains("writable output buffers require an explicit Result"), "{error}");
+        }
+    }
 }
 
 /// A retained generic argument cannot carry the bundled optional-loan wrapper.

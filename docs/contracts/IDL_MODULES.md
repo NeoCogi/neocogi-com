@@ -332,6 +332,8 @@ The new ordinary borrowed and copied direct results panic after a checked
 dispatch or decoding failure. Optional absence on those methods is a
 successful native value. A checked `Result` projects the actual status.
 A direct unit method uses the existing status-only slot.
+Methods with writable output buffers require an explicit `Result`, including
+when generic substitution produces the writable slice.
 
 The resolved bundled `neocogi.lang::Option` identifies optional positions.
 Stored values and copied options keep their existing enum encoding.

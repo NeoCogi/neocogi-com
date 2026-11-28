@@ -1273,26 +1273,24 @@ fn validate_methods(
         }
         let context = format!("{owner}::{} result", method.name);
         collect_diagnostics(&mut diagnostics, validate_result(method, entries, values, values_with_empty_arrays, &context));
-        if matches!(
-            method.return_passing(),
-            Some(ReturnPassing::BorrowedLoan { .. } | ReturnPassing::ScopedLoan { .. })
-        ) {
-            let writes_output = method
-                .parameters
-                .iter()
-                .any(|parameter| parameter.passing() == Some(ParameterPassing::OutputBuffer));
-            if writes_output {
-                collect_diagnostics(
-                    &mut diagnostics,
-                    Err(source_error(
-                        "EIDL062",
-                        &method.span,
-                        format!("{context}: a borrowed result cannot accompany writable buffers"),
-                        "unsupported borrowed result",
-                    )),
-                );
-            }
+        let writes_output = method
+            .parameters
+            .iter()
+            .any(|parameter| parameter.passing() == Some(ParameterPassing::OutputBuffer));
+        if !writes_output {
+            continue;
         }
+        let (message, label) = match method.return_passing() {
+            Some(ReturnPassing::BorrowedLoan { .. } | ReturnPassing::ScopedLoan { .. }) => {
+                ("a borrowed result cannot accompany writable buffers", "unsupported borrowed result")
+            }
+            _ if method.return_projection == ReturnProjection::Direct => ("writable output buffers require an explicit Result", "declare a Result return"),
+            _ => continue,
+        };
+        collect_diagnostics(
+            &mut diagnostics,
+            Err(source_error("EIDL062", &method.span, format!("{context}: {message}"), label)),
+        );
     }
     if diagnostics.is_empty() {
         Ok(())
