@@ -1,12 +1,12 @@
-//! One allocation-free projection for plugin lookup and enumeration.
+//! One allocation-free projection of registered plugin views.
 //! Referenced buffers are immutable heap allocations or static/pinned descriptor
 //! storage. Moving the enclosing catalog records never moves these allocations.
 
-use neocogi_com::{NcFactoryInfo, NcPluginInfo, NcStaticUtf8, NcUtf8View};
+use neocogi_com::{NcFactoryInfo, NcPluginInfo, NcPluginRegistration, NcStaticUtf8, NcUtf8View};
 use crate::plugin_registry::{PluginOrigin, RegisteredPlugin};
 
-/// Borrows a complete record from process-lived registration storage.
-pub(crate) fn plugin_info(registered: &RegisteredPlugin) -> NcPluginInfo {
+/// Borrows a complete record paired with its ordinal in the issuing catalog.
+pub(crate) fn plugin_info((registration, registered): (NcPluginRegistration, &RegisteredPlugin)) -> NcPluginInfo {
     let plugin = registered.descriptor.get();
     NcPluginInfo {
         plugin_id: plugin.plugin_id,
@@ -19,12 +19,10 @@ pub(crate) fn plugin_info(registered: &RegisteredPlugin) -> NcPluginInfo {
                 NcUtf8View { data: path.as_ptr(), len: path.len() }
             }
         },
-        factory: NcFactoryInfo {
-            interface: plugin.root_factory,
-            threading: plugin.root_factory_threading,
-        },
+        factory: NcFactoryInfo { interface: plugin.root_factory },
         dependencies: plugin.dependencies,
         dependency_count: plugin.dependency_count as usize,
+        registration,
     }
 }
 

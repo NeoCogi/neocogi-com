@@ -7,11 +7,13 @@ use std::{fs, path::Path, process::Command};
 fn shared_provider_minimum_is_independent_of_class_mode() {
     let owner = Path::new(env!("CARGO_MANIFEST_DIR"));
     let facade = owner.join("../../crates/com");
+    let core = owner.join("../../crates/core");
+    let host = owner.join("../../crates/host");
     let compiler = owner.join("../../crates/idl");
     let project = tempfile::tempdir().unwrap();
     fs::create_dir(project.path().join("src")).unwrap();
     fs::write(project.path().join("Cargo.toml"), format!(
-        "[package]\nname='provider-threading-admission'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[dependencies]\nneocogi-com-sdk={{path={facade:?}}}\n[build-dependencies]\nneocogi-idl={{path={compiler:?}}}\n"
+        "[package]\nname='provider-threading-admission'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[dependencies]\nneocogi-com-sdk={{path={facade:?},features=['runtime']}}\nneocogi-com={{path={core:?}}}\nneocogi-com-host={{path={host:?}}}\n[build-dependencies]\nneocogi-idl={{path={compiler:?}}}\n"
     )).unwrap();
     fs::write(
         project.path().join("contract.ncidl"),
@@ -30,15 +32,21 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
     .unwrap();
     fs::write(
         project.path().join("build.rs"),
-        r#"
+        r##"
         fn main() {
             let source = std::fs::read_to_string("contract.ncidl").unwrap();
-            let module = neocogi_idl::parse_module(std::path::Path::new("proof/threading.ncidl"), &source).unwrap();
+            let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+            let schema = std::path::Path::new("proof/threading.ncidl");
+            let local = source.replace("#[threading(shared)] interface Shared", "interface Shared");
+            let module = neocogi_idl::parse_module(schema, &source).unwrap();
             let graph = neocogi_idl::resolve_modules(vec![module]).unwrap();
-            let rust = neocogi_idl::generate_rust(&graph, "proof.threading").unwrap();
-            std::fs::write(std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("bindings.rs"), rust).unwrap();
+            std::fs::write(out.join("bindings.rs"), neocogi_idl::generate_rust(&graph, "proof.threading").unwrap()).unwrap();
+            // Preserve every declaration and change only one threading mode.
+            let module = neocogi_idl::parse_module(schema, &local).unwrap();
+            let graph = neocogi_idl::resolve_modules(vec![module]).unwrap();
+            std::fs::write(out.join("local_root.rs"), neocogi_idl::generate_rust(&graph, "proof.threading").unwrap()).unwrap();
         }
-    "#,
+    "##,
     )
     .unwrap();
 
@@ -192,6 +200,65 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
     "#,
     );
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+
+    // A different generated threading declaration with the same IID signs a
+    // different contract. The real host rejects it before calling bootstrap.
+    let output = invoke(
+        "run",
+        r#"
+        mod local_root { include!(concat!(env!("OUT_DIR"), "/local_root.rs")); }
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static ACQUIRED: AtomicUsize = AtomicUsize::new(0);
+        #[com_object(Derived)]
+        struct Provider;
+        impl Shared for Provider { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+        impl Derived for Provider {}
+        #[neocogi_com_sdk::plugin(name = "nc.tests.threading-admission")]
+        fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComPtr<SharedAbi, ThreadSafe>, NcStatus> {
+            ACQUIRED.fetch_add(1, Ordering::SeqCst);
+            Provider::from_value(Provider).query()
+        }
+        fn main() {
+            let runtime = neocogi_com_host::initialize_runtime();
+            let plugin = unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
+            assert_eq!(SharedAbi::IID, local_root::SharedAbi::IID);
+            assert_ne!(SharedAbi::INTERFACE_ID, local_root::SharedAbi::INTERFACE_ID);
+            assert_eq!(plugin.acquire_root::<local_root::SharedAbi>().unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
+            assert_eq!(ACQUIRED.load(Ordering::SeqCst), 0);
+            let root = plugin.acquire_root::<SharedAbi>().unwrap();
+            std::thread::spawn(move || {
+                let derived = root.query::<DerivedAbi>().unwrap();
+                assert_eq!(derived.value().unwrap(), 42);
+            }).join().unwrap();
+            assert_eq!(ACQUIRED.load(Ordering::SeqCst), 1);
+        }
+    "#,
+    );
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+
+    let output = invoke(
+        "check",
+        r#"
+        use neocogi_com::serialization::scope::ScopedComProvider;
+        unsafe fn local_codec(owner: &mut ScopedComProvider<()>, table: &'static LocalVTable) {
+            let _ = unsafe { owner.interface::<LocalAbi>(table) };
+        }
+        fn main() {}
+    "#,
+    );
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let output = invoke(
+        "check",
+        r#"
+        use neocogi_com::serialization::scope::ScopedComProvider;
+        unsafe fn shared_codec(owner: &mut ScopedComProvider<()>, table: &'static SharedVTable) {
+            let _ = unsafe { owner.interface::<SharedAbi>(table) };
+        }
+        fn main() {}
+    "#,
+    );
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && error.contains("E0271") && error.contains("ThreadLocal"), "{error}");
 
     // Default-list negatives isolate the provider minimum from the stronger
     // class-mode proof. Rc alone could not expose one accidentally missing bound.

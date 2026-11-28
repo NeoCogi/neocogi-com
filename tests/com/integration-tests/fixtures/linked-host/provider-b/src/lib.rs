@@ -17,7 +17,7 @@ impl contracts::ICounter for Leaf {
 /// Bootstrap must see A's registration through the original host's catalog.
 #[neocogi_com_sdk::plugin(name = "nc.tests.linked_host.b", version = "1.0.0")]
 fn acquire(runtime: RuntimeHandle) -> Result<ComPtr<contracts::ICounterAbi>, NcStatus> {
-    if runtime.plugin_info(guid_from_qualified_name("nc.tests.linked_host.a"))?.is_none() {
+    if runtime.find_plugin(guid_from_qualified_name("nc.tests.linked_host.a")).is_none() {
         return Err(neocogi_com_sdk::NC_E_NOT_FOUND);
     }
     Leaf::from_value(Leaf).query()

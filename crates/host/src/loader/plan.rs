@@ -182,7 +182,6 @@ mod tests {
             dependencies: dependencies.iter().copied().map(guid).collect(),
             factory: FactoryInspection {
                 root_factory_id: guid(99),
-                root_factory_threading: neocogi_com::NcAbiThreadingMode::ThreadLocal,
                 root_factory_signature: [1; 32],
             },
         }

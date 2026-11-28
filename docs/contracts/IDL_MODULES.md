@@ -1253,24 +1253,25 @@ Qualified paths are accepted, and a local root can omit the mode as shown above.
 Rust checks the exact mode and error type. Generated roots use shared storage
 and shared receivers for their own and inherited methods. A shared root can
 return boxed products with exclusive access. The macro reads the generated
-interface identity and threading. Version defaults to `CARGO_PKG_VERSION`. It generates a static
+signed interface identity. Version defaults to `CARGO_PKG_VERSION`. It generates a static
 `plugin_descriptor()` accessor and the discovery export under `dynamic-plugin`.
 Successful acquisition transfers one reference, without promising a singleton.
-Initialization errors are normalized and the raw output remains empty on failure.
-The generated C adapter receives the host API pointer and factory output slot;
-the safe Rust function receives access to that same host-owned global registry.
+The generated C adapter receives the host API pointer and returns a
+`NcFactoryResult` by value. A negative status transfers no owner. The safe
+Rust function receives access to that same host-owned registry.
 Descriptor discovery only lends static metadata and does not acquire a factory.
 Ordinary interface methods own parameterized object construction; there are no
 IDL `class` or `factory` roles, constructor registries or erased argument bags.
 
 Hard provider requirements can be listed as `dependencies = [PLUGIN_ID]`.
 There is no `contracts` list. Plugin descriptor ABI v4 contains the full factory
-identity, threading capability, bootstrap pointer, plugin metadata, and provider
+identity, bootstrap pointer, plugin metadata, and provider
 IDs. Its native getter is `nc_get_plugin_descriptor`.
 
 Dynamic loading validates and registers one plugin atomically. Providers must
 already be registered; registration invokes neither factories nor dependency
-loaders. Root acquisition then checks the requested signature before bootstrap.
+loaders. Loading and static registration issue a `RegisteredPlugin`. Root
+acquisition from the handle checks the requested signature before bootstrap.
 A monolith links plugin rlibs, registers their Rust descriptor getters directly,
 and uses the same acquisition operation against the one implementation explicitly retained by its final monolith owner.
 
@@ -1300,7 +1301,7 @@ for owned values and `std` where required by local code.
 - Each consumer’s build script generates its selected IDL; Cargo builds applications/plugins.
   Its IDL tools can inspect complete source declarations without shipping them.
 - `neocogi-inspect` reads plugin, dependency and factory metadata in
-  [inspection schema 11](../../tools/neocogi-inspect/README.md). It compares exact
+  [inspection schema 12](../../tools/neocogi-inspect/README.md). It compares exact
   factory signatures and plans provider load order.
 
 Use `interface` for public capabilities, required projections and typed object

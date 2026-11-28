@@ -17,6 +17,13 @@ by `abi_version`. Initialize them with `NC_COM_ABI_MAGIC` and
 provider metadata. The generated adapter checks the same fields before using
 host tables or acquiring factories. Exact IID and signature checks still apply.
 
+Keep the `RegisteredPlugin` returned by load or static registration and call
+`plugin.acquire_root::<RootAbi>()`. Call `runtime.find_plugin(id)` when starting
+with a GUID. The signed root interface supplies the factory's threading
+contract. A handwritten bootstrap now returns `NcFactoryResult` by value. Its
+status selects either the shared owner or the error arm. The generated
+`#[plugin]` adapter converts the authored Rust `Result` automatically.
+
 Use `ComBox` as a sole owner with owner-dependent loans. Replace former
 boxed observers with an owner-mediated lookup or a shared owner with a weak
 observer, depending on when the application must destroy the value. Shared

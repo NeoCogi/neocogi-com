@@ -1,8 +1,8 @@
 //! Parsing and expansion of plugin descriptors.
 //!
-//! A typed Rust acquisition return supplies the exact generated interface
-//! identity, signature and threading. The macro emits immutable metadata, a
-//! fixed acquisition adapter and the optional DLL discovery export.
+//! A typed Rust acquisition return supplies the exact signed interface and
+//! associated handle mode. The macro emits immutable metadata, a native
+//! result adapter and the optional DLL discovery export.
 
 use quote::{ToTokens, quote};
 use syn::parse::{Parse, ParseStream};
@@ -181,6 +181,7 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
     let adapter = names.fresh("__nc_acquire_plugin_root");
     let output = names.binding("__nc_output");
     let host = names.binding("__nc_host_api");
+    let status = names.binding("__nc_status");
 
     let binding_imports = names.binding_imports();
     Ok(quote! {
@@ -206,26 +207,21 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
             dependency_count: #dependency_count,
             dependencies: #dependencies_name.as_ptr(),
             root_factory: <#interface as #nc::ComInterface>::INTERFACE_ID,
-            root_factory_threading: <<#interface as #nc::ComInterface>::Threading as #nc::ThreadingModel>::ABI_THREADING_MODE.as_raw(),
             acquire: ::core::option::Option::Some(#adapter),
         };
 
-        /// Transfers one typed root through the fixed acquisition ABI.
+        /// Admits the host before calling the provider and transfers one typed root
+        /// in the success arm of the native result.
         ///
         /// # Safety
-        /// `host` grants readable prefixes and, for supported versions, a complete
-        /// immutable coherent process-lived graph of tables and callable code,
+        /// A nonnull `host` grants readable prefixes and, for a supported header,
+        /// a complete immutable coherent process-lived graph of tables and callable code,
         /// with concurrent host entrypoints and documented per-context ownership.
-        /// `out` must be null or writable for one raw COM pair. The helper clears
-        /// usable storage before host admission or provider code and transfers only success.
-        unsafe extern "C" fn #adapter(#host: *const #nc::NcHostApi, #output: *mut #nc::ComRaw<#nc::IUnknown>) -> #nc::NcStatus {
-            // SAFETY: forwarded output obligations; the typed function fixes the
-            // exact interface and threading used by the descriptor above.
-            unsafe {
-                #nc::write_plugin_root::<#interface>(#output, || {
-                    let #host = #nc::RuntimeHandle::__from_host_api(#host)?;
-                    #acquire(#host)
-                })
+        unsafe extern "C" fn #adapter(#host: *const #nc::NcHostApi) -> #nc::NcFactoryResult {
+            // SAFETY: the caller supplies the readable, process-lived host graph.
+            match unsafe { #nc::RuntimeHandle::__from_host_api(#host) } {
+                ::core::result::Result::Ok(#host) => #nc::NcFactoryResult::__nc_from_result::<#interface>(#acquire(#host)),
+                ::core::result::Result::Err(#status) => #nc::NcFactoryResult::__nc_failure(#status),
             }
         }
 

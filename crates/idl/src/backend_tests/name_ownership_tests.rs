@@ -312,14 +312,16 @@ fn plugin_implementation_items_have_private_lexical_ownership() {
                             assert_eq!(descriptor.dependency_count, 1);
                             assert_eq!(unsafe {{ (*descriptor.dependencies).plugin_id }}, NC_COM_PLUGIN_DEPENDENCIES);
                             let root = Root::from_value(Root);
-                            // A rejected adapter must overwrite even a non-null sentinel with null.
-                            let mut raw = root.as_raw();
-                            let status = unsafe {{ descriptor.acquire.unwrap()(neocogi_com_host::initialize_process(), &mut raw) }};
+                            // SAFETY: The real process host supplies the graph and
+                            // this generated adapter initializes the selected arm.
+                            let result = unsafe {{
+                                descriptor.acquire.unwrap()(neocogi_com_host::initialize_process())
+                                    .__nc_complete(<IRootAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID)
+                            }};
                             if {rejected} {{
-                                assert_eq!(status, neocogi_com_sdk::NC_E_CLOSED);
-                                assert!(raw.is_null());
+                                assert_eq!(result, Err(neocogi_com_sdk::NC_E_CLOSED));
                             }} else {{
-                                assert!(status.is_ok());
+                                let raw = result.unwrap();
                                 // SAFETY: success supplies a live common prefix. Erasure must
                                 // retain the root's identity rather than certify IUnknown.
                                 assert_eq!(unsafe {{ neocogi_com_sdk::raw::validate_interface(raw) }}, Err(neocogi_com_sdk::NC_E_NOINTERFACE));

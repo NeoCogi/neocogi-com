@@ -118,7 +118,9 @@ impl Default for ValueBudget {
 /// Decoder inputs borrow the raw record and active text/element regions; those
 /// shared regions remain live and immutable throughout conversion, including
 /// reentrant acquisition callbacks (with normal UnsafeCell rules). Referenced
-/// COM objects retain their own mutable-state and lifecycle contracts.
+/// COM objects and weak tokens retain their own access and lifecycle contracts,
+/// including each field's signed threading permission for retained projections,
+/// applicable retain/release operations, promotion and delayed deallocation.
 pub unsafe trait ComValue: Sized + 'static {
     /// True only when `Self` and `AbiRepr` have identical layout and all initialized
     /// bit patterns require no content validation, ownership, or conversion.
@@ -174,7 +176,7 @@ pub unsafe trait ComValue: Sized + 'static {
     /// Active raw storage and pointees must be initialized, aligned, readable,
     /// and live for this call. Shared raw regions cannot be mutated during the
     /// conversion. Interface fields pair live COM objects with matching tables;
-    /// their mutable state follows their separate synchronization contracts.
+    /// their access and lifecycle operations obey the declared field's mode.
     /// These memory obligations do not require raw boolean/tag values to be valid.
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus>;
 }

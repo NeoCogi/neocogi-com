@@ -3,8 +3,8 @@ mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
 use neocogi_com_sdk::{
-    ComInterface, ComPtr, IUnknown, NC_ABI_THREADING_THREAD_LOCAL, NC_OK, NcAbiDigest, NcPluginDescriptor, NcStatus, write_plugin_root, com_object,
-    format_abi_signature, format_method_signature, guid_from_qualified_name, validate_plugin_descriptor,
+    ComInterface, ComPtr, NC_OK, NcAbiDigest, NcPluginDescriptor, NcStatus, com_object, format_abi_signature, format_method_signature,
+    guid_from_qualified_name, validate_plugin_descriptor,
 };
 
 mod external_fields {
@@ -150,9 +150,10 @@ fn idl_descriptions_separate_shape_from_construction() {
 /// Confirms factory implementation metadata and typed bootstrap agree.
 #[test]
 fn factory_bootstrap_transfers_the_exact_typed_root() {
-    let mut unknown = neocogi_com_sdk::ComRaw::<IUnknown>::null();
-    // SAFETY: The local output slot accepts one erased owned factory pair.
-    assert_eq!(unsafe { write_plugin_root(&mut unknown, || acquire_root(crate::host_runtime())) }, NC_OK);
+    let bootstrap = plugin_descriptor().acquire.unwrap();
+    // SAFETY: The linked host tables and provider are live, and the exact factory
+    // identity applies to the one reference the generated bootstrap transfers.
+    let unknown = unsafe { bootstrap(neocogi_com_host::initialize_process()).__nc_complete(ValueFactoryAbi::INTERFACE_ID) }.unwrap();
     // SAFETY: Successful acquisition transferred exactly one live reference.
     let factory =
         unsafe { ComPtr::<ValueFactoryAbi>::__nc_from_raw_owned_checked(unknown.cast()) }.expect("acquisition did not return the exact declared factory table");
@@ -160,13 +161,12 @@ fn factory_bootstrap_transfers_the_exact_typed_root() {
     assert_eq!(value.value().expect("value method failed"), 41);
 }
 
-/// Confirms plugin metadata derives root identity and capability from IDL.
+/// Confirms plugin metadata derives the signed root identity from IDL.
 #[test]
 fn factory_plugin_metadata_has_no_repeated_root_contract() {
     let description = plugin_descriptor();
     assert_eq!(description.abi_version, neocogi_com_sdk::NC_COM_ABI_VERSION);
     assert_eq!(description.root_factory, ValueFactoryAbi::INTERFACE_ID);
-    assert_eq!(description.root_factory_threading, NC_ABI_THREADING_THREAD_LOCAL);
     // SAFETY: The macro-generated root and child tables are immutable statics.
     assert_eq!(unsafe { validate_plugin_descriptor(description) }, NC_OK);
 
@@ -239,10 +239,4 @@ fn generated_method_order_and_signatures_are_stable() {
             signature_text(IPolicyValueAbi::ABI_SIGNATURE)
         )
     );
-}
-
-/// Initializes this final test executable's selected host and admits its static tables.
-fn host_runtime() -> neocogi_com_sdk::RuntimeHandle {
-    // SAFETY: the explicit implementation owns its complete process-lived graph.
-    unsafe { neocogi_com_sdk::RuntimeHandle::__from_host_api(neocogi_com_host::initialize_process()) }.expect("test host API is compatible")
 }

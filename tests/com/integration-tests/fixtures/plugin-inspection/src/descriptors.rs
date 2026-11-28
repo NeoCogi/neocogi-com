@@ -11,17 +11,18 @@ pub fn acquisition_count() -> usize {
 }
 
 /// The first deliberate acquisition returns CLOSED; any earlier implicit entry changes that result.
-unsafe extern "C" fn acquire(_host: *const neocogi_com::NcHostApi, out: *mut ComRaw<IUnknown>) -> NcStatus {
-    if out.is_null() {
-        return NC_E_POINTER;
+unsafe extern "C" fn acquire(host: *const neocogi_com::NcHostApi) -> NcFactoryResult {
+    // SAFETY: The bootstrap caller provides the documented host prefix.
+    let admitted = unsafe { validate_host_api(host) };
+    if admitted.is_err() {
+        return NcFactoryResult::__nc_failure(admitted);
     }
-    // SAFETY: the acquisition caller supplies one writable cleared-result slot.
-    unsafe { *out = ComRaw::null() };
-    if ACQUISITIONS.fetch_add(1, SeqCst) == 0 {
+    let status = if ACQUISITIONS.fetch_add(1, SeqCst) == 0 {
         NC_E_CLOSED
     } else {
         NC_E_INVALID_ARG
-    }
+    };
+    NcFactoryResult::__nc_failure(status)
 }
 
 /// A distinctive digest proves inspection copies the exact factory bytes.
@@ -49,7 +50,6 @@ const BASE: NcPluginDescriptor = NcPluginDescriptor {
     dependency_count: 0,
     dependencies: core::ptr::null(),
     root_factory: NcInterfaceId::new(guid_from_qualified_name("nc.tests.inspection.Factory"), NcAbiDigest::from_static(&SIGNATURE)),
-    root_factory_threading: NC_ABI_THREADING_THREAD_LOCAL,
     acquire: Some(acquire),
 };
 
@@ -57,7 +57,6 @@ const BASE: NcPluginDescriptor = NcPluginDescriptor {
 pub static CASES: [NcPluginDescriptor; 10] = [
     BASE,
     NcPluginDescriptor {
-        root_factory_threading: NC_ABI_THREADING_THREAD_SAFE,
         dependency_count: 2,
         dependencies: DEPENDENCIES.as_ptr(),
         ..BASE
@@ -66,7 +65,10 @@ pub static CASES: [NcPluginDescriptor; 10] = [
         root_factory: NcInterfaceId::new(BASE.root_factory.iid, NcAbiDigest::EMPTY),
         ..BASE
     },
-    NcPluginDescriptor { root_factory_threading: u32::MAX, ..BASE },
+    NcPluginDescriptor {
+        root_factory: NcInterfaceId::new(NcGuid::nil(), BASE.root_factory.abi_signature),
+        ..BASE
+    },
     NcPluginDescriptor {
         qualified_name: NcStaticUtf8 { data: INVALID_TEXT.as_ptr(), len: 1 },
         ..BASE

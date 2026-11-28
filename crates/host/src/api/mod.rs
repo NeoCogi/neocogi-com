@@ -122,7 +122,10 @@ mod tests {
     use super::*;
     use core::ffi::c_void;
     use core::sync::atomic::{AtomicI32, Ordering};
-    use neocogi_com::{NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_TYPE_VALIDATION, NC_E_NOT_FOUND, NcDebugMessengerCreateInfo, NcGuid, NcPluginDescriptor};
+    use neocogi_com::{
+        NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_TYPE_VALIDATION, NC_E_NOT_FOUND, NcDebugMessengerCreateInfo, NcFactoryInfo, NcGuid, NcInterfaceId,
+        NcPluginDescriptor, NcPluginInfo, NcPluginRegistration,
+    };
 
     unsafe extern "C" fn accept_inspected_descriptor(_plugin: *const NcPluginDescriptor, _user_data: *mut c_void) -> NcStatus {
         NC_OK
@@ -164,8 +167,13 @@ mod tests {
         let mut out_len = usize::MAX;
         let mut values = Vec::<neocogi_com::NcPluginInfo>::with_capacity(count);
         let status = unsafe { (api.plugin_infos)(values.as_mut_ptr(), count, &mut out_len) };
-        assert_eq!(status, NC_OK);
-        assert_eq!(out_len, count);
+        if status == NC_OK {
+            assert_eq!(out_len, count);
+        } else {
+            // Another test can publish a plugin between the count and fill.
+            assert_eq!(status, NC_E_INSUFFICIENT_BUFFER);
+            assert!(out_len > count);
+        }
     }
 
     #[test]
@@ -216,14 +224,23 @@ mod tests {
     }
 
     #[test]
-    fn load_path_failure_clears_plugin_output() {
-        let mut plugin_id = NcGuid::from_fields(99, 0, 0, [0; 8]);
-        assert_eq!(unsafe { load_plugin_library_utf8(ptr::null(), 0, &mut plugin_id) }, NC_E_INVALID_ARG);
-        assert_eq!(plugin_id, NcGuid::nil());
+    fn load_path_failure_leaves_plugin_output_untouched() {
+        let sentinel = NcPluginInfo {
+            plugin_id: NcGuid::from_fields(99, 0, 0, [0; 8]),
+            qualified_name: NcUtf8View::EMPTY,
+            version: NcUtf8View::EMPTY,
+            library_path: NcUtf8View::EMPTY,
+            factory: NcFactoryInfo { interface: NcInterfaceId::NONE },
+            dependencies: ptr::null(),
+            dependency_count: 0,
+            registration: NcPluginRegistration::new(usize::MAX),
+        };
+        let mut info = sentinel;
+        assert_eq!(unsafe { load_plugin_library_utf8(ptr::null(), 0, &mut info) }, NC_E_INVALID_ARG);
+        assert_eq!(info, sentinel);
         assert_eq!(unsafe { load_plugin_library_utf8(ptr::null(), 0, ptr::null_mut()) }, NC_E_POINTER);
-        plugin_id = NcGuid::from_fields(99, 0, 0, [0; 8]);
-        assert_eq!(unsafe { load_plugin_library_utf8(ptr::null(), 1, &mut plugin_id) }, NC_E_POINTER);
-        assert_eq!(plugin_id, NcGuid::nil());
+        assert_eq!(unsafe { load_plugin_library_utf8(ptr::null(), 1, &mut info) }, NC_E_POINTER);
+        assert_eq!(info, sentinel);
     }
 
     #[test]
@@ -253,7 +270,8 @@ mod tests {
         assert_eq!(unsafe { (debug.create_messenger)(&create_info, &mut handle) }, NC_OK);
 
         let runtime = unsafe { &*crate::initialize_process().runtime };
-        assert_eq!(unsafe { (runtime.register_plugin_descriptor)(ptr::null()) }, NC_E_POINTER);
+        let mut out = core::mem::MaybeUninit::<NcPluginInfo>::uninit();
+        assert_eq!(unsafe { (runtime.register_plugin_descriptor)(ptr::null(), out.as_mut_ptr()) }, NC_E_POINTER);
         assert_eq!(observed.load(Ordering::SeqCst), NC_E_POINTER.code());
 
         unsafe { (debug.destroy_messenger)(handle) };

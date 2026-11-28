@@ -102,9 +102,12 @@ fn plugin_source(shadow: &str, explicit_version: bool, expand: bool) -> String {
             let descriptor = plugin_descriptor();
             // SAFETY: the generated descriptor's text is static in this executable.
             assert_eq!(unsafe {{ descriptor.plugin_version.as_str() }}.unwrap(), {expected:?});
-            let mut raw = neocogi_com_sdk::ComRaw::<neocogi_com_sdk::IUnknown>::null();
-            // SAFETY: live output storage receives one owner from the generated C adapter.
-            assert!(unsafe {{ descriptor.acquire.unwrap()(neocogi_com_host::initialize_process(), &mut raw) }}.is_ok());
+            // SAFETY: The process host supplies its static graph and the generated
+            // adapter returns a selected result arm with the exact factory identity.
+            let raw = unsafe {{
+                descriptor.acquire.unwrap()(neocogi_com_host::initialize_process())
+                    .__nc_complete(<IRootAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID)
+            }}.unwrap();
             // SAFETY: the successful transfer has a live common prefix, whose
             // identity remains IRoot even though its raw transport is erased.
             assert_eq!(unsafe {{ neocogi_com_sdk::raw::validate_interface(raw) }}, Err(neocogi_com_sdk::NC_E_NOINTERFACE));

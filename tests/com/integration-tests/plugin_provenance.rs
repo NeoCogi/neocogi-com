@@ -5,13 +5,13 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use neocogi_com_sdk::{NC_E_CLOSED, NC_OK, NcGuid, PluginOrigin, guid_from_qualified_name};
+use neocogi_com_sdk::{NC_E_CLOSED, NC_E_INVALID_ARG, NC_E_POINTER, NC_OK, NcGuid, NcPluginInfo, PluginOrigin, guid_from_qualified_name};
 
 /// Carries the parent's distinct native files into the fatal-conflict subprocess.
 const CONFLICT_PATHS: &str = "NC_COM_PROVENANCE_CONFLICT_PATHS";
 
-/// Loads through the facade and raw v1 table, preserves the first path and one
-/// ordered GUID entry, and invokes retained code after removing the original file.
+/// Loads through the facade and raw plugin table, preserves the first path and
+/// issued ordinal, and invokes retained code after removing the original file.
 #[test]
 fn native_plugin_origin_is_atomic_idempotent_and_process_pinned() {
     let library = build_library();
@@ -53,17 +53,39 @@ fn native_plugin_origin_is_atomic_idempotent_and_process_pinned() {
         Err(NC_E_CLOSED)
     );
     assert!(runtime.plugins().unwrap().is_empty());
-    // SAFETY: This path selects only the independently built trusted fixture.
-    assert_eq!(unsafe { runtime.load_plugin_library(&first) }, id);
-    assert_eq!(unsafe { runtime.load_plugin_library(&first) }, id);
+    let api = unsafe { &*neocogi_com_host::initialize_process().runtime };
     let alias = first.parent().unwrap().join(".").join(first.file_name().unwrap());
     let bytes = alias.to_str().unwrap().as_bytes();
-    let mut raw_id = NcGuid::nil();
-    // SAFETY: The v1 table is linked from this checkout. Path bytes and output
-    // storage remain live for the synchronous ABI call.
-    let status = unsafe { ((*neocogi_com_host::initialize_process().runtime).load_plugin_library_utf8)(bytes.as_ptr(), bytes.len(), &mut raw_id) };
-    assert_eq!(status, NC_OK);
-    assert_eq!(raw_id, id);
+    // SAFETY: All paths select the trusted fixture. The ABI accepts a null
+    // output as a defensive rejection input before attempting native load.
+    assert_eq!(
+        unsafe { (api.load_plugin_library_utf8)(bytes.as_ptr(), bytes.len(), core::ptr::null_mut()) },
+        NC_E_POINTER
+    );
+    assert!(runtime.find_plugin(id).is_none());
+    let plugin = unsafe { runtime.load_plugin_library(&first) };
+    assert_eq!(plugin.plugin_id(), id);
+    assert_eq!(unsafe { runtime.load_plugin_library(&first) }.plugin_id(), id);
+    let mut raw = core::mem::MaybeUninit::<NcPluginInfo>::uninit();
+    // SAFETY: Path bytes and output storage remain live for the synchronous call.
+    assert_eq!(unsafe { (api.load_plugin_library_utf8)(bytes.as_ptr(), bytes.len(), raw.as_mut_ptr()) }, NC_OK);
+    let loaded = unsafe { raw.assume_init() };
+    assert_eq!(loaded.plugin_id, id);
+    assert_eq!(loaded.registration.index(), 0);
+    let mut lookup = loaded;
+    // SAFETY: The empty path is a valid preflight rejection input. Every output
+    // has aligned, writable storage for a complete initialized record.
+    assert_eq!(unsafe { (api.load_plugin_library_utf8)(bytes.as_ptr(), 0, &mut lookup) }, NC_E_INVALID_ARG);
+    assert_eq!(lookup, loaded);
+    let sentinel = NcPluginInfo { plugin_id: NcGuid::nil(), ..loaded };
+    lookup = sentinel;
+    assert_eq!(unsafe { (api.plugin_info)(id, &mut lookup) }, NC_OK);
+    assert_eq!(lookup, loaded);
+    let mut listed = [sentinel];
+    let mut len = 0;
+    assert_eq!(unsafe { (api.plugin_infos)(listed.as_mut_ptr(), listed.len(), &mut len) }, NC_OK);
+    assert_eq!(len, 1);
+    assert_eq!(listed, [loaded]);
     let info = runtime.plugin_info(id).unwrap().unwrap();
     assert_eq!(runtime.plugins().unwrap().as_slice(), core::slice::from_ref(&info));
     assert_eq!(info.qualified_name, "nc.tests.provenance");
@@ -73,7 +95,7 @@ fn native_plugin_origin_is_atomic_idempotent_and_process_pinned() {
     assert_eq!(runtime.plugin_info(id).unwrap().unwrap(), info);
     // Reaching the distinctive bootstrap result proves dispatch never reopened
     // the missing path and the defining native mapping remains callable.
-    assert_eq!(runtime.acquire_registered_plugin_root(id).unwrap_err(), NC_E_CLOSED);
+    assert_eq!(plugin.acquire_root_erased().unwrap_err(), NC_E_CLOSED);
 }
 
 /// Isolates the mandatory-load abort from the parent test runner.

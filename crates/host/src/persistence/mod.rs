@@ -29,7 +29,10 @@ struct NcbFormat {
 /// Missing providers and format-selection failures propagate unchanged; no
 /// default selection, implicit registration, loading or embedded fallback exists.
 fn ncb_format(limits: Limits) -> Result<NcbFormat, NcStatus> {
-    let provider = crate::initialize_runtime().acquire_plugin_root::<ISerializationPluginAbi>(guid_from_qualified_name("nc.serialization"))?;
+    let plugin = crate::initialize_runtime()
+        .find_plugin(guid_from_qualified_name("nc.serialization"))
+        .ok_or(neocogi_com::NC_E_NOT_FOUND)?;
+    let provider = plugin.acquire_root::<ISerializationPluginAbi>()?;
     // Persistence accepts usize policy ceilings, while the existing format ABI
     // admits u32 container/depth ceilings. NCB-v1 container counts are u32;
     // saturate permissive ceilings rather than rejecting an otherwise small

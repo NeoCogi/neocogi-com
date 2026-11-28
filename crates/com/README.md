@@ -233,7 +233,8 @@ is enabled. A root can be any closed interface; no IDL construction role is requ
 | --- | --- | --- |
 | `NcPluginDescriptor` | Provider input to validation, registration or unregistered inspection. Includes the bootstrap function. | Borrows immutable assembly metadata and code; copying it does not retain the library. |
 | `NcPluginInfo` / `PluginInfo` | Runtime output from registered lookup/enumeration. Includes first registration origin. | Raw views live for the process; the facade owns text, paths and GUID copies while retaining the process-lived signature view. |
-| `ComPtr<FactoryAbi>` | Result of typed `acquire_plugin_root`. Used to call product construction methods. | Owns one COM reference, released when dropped. |
+| `RegisteredPlugin` | Result of loading, static registration, or a successful `find_plugin` lookup. | Copyable access to a registration in the issuing runtime. |
+| `ComPtr<FactoryAbi>` | Result of typed `RegisteredPlugin::acquire_root`. Used to call product construction methods. | Owns one COM reference, released when dropped. |
 
 Reading either metadata record does not acquire a factory. Registration retains
 the provider descriptor; it does not convert an inspection copy into a provider.
@@ -244,10 +245,8 @@ With the `runtime` feature, hosts loading native providers use:
 
 ```rust,ignore
 // runtime is supplied to #[com_main] and passed through application helpers.
-let plugin_id = unsafe { runtime.load_plugin_library(path) };
-let factory = runtime.acquire_plugin_root::<my_contracts::UiFactoryAbi>(
-    plugin_id,
-)?;
+let plugin = unsafe { runtime.load_plugin_library(path) };
+let factory = plugin.acquire_root::<my_contracts::UiFactoryAbi>()?;
 let button = factory.create_button()?;
 ```
 
@@ -258,10 +257,10 @@ Unconnected contract revisions can coexist; incompatible calls fail with
 `NC_E_ABI_VERSION`. Every live plugin load is mandatory: path conversion,
 loading, metadata validation, dependency and registration
 failures diagnose and abort the entire application.
-`load_plugin_library` returns the registered plugin GUID on success;
-there is no recoverable `try_load_plugin_library` operation. Batch loading
-uses the same policy for each library. Loaded libraries remain mapped until
-process exit. `RuntimeHandle::plugin_info(plugin_id)` returns the plugin's identity,
+Batch loading uses the same policy for each library. Loaded libraries remain
+mapped until process exit. A caller starting from a GUID can use
+`RuntimeHandle::find_plugin(plugin_id)` to discover a `RegisteredPlugin`.
+`RuntimeHandle::plugin_info(plugin_id)` returns the plugin's identity,
 release version, static/dynamic origin, single `FactoryInfo` and hard dependency
 GUIDs. `RuntimeHandle::plugins()` returns these complete owned records in registration
 order, without separate factory or dependency queries. Repeated provider loads reuse the
@@ -285,9 +284,8 @@ acquisition method:
 
 ```rust,ignore
 // SAFETY: The linked descriptor and all its code/data live for the process lifetime.
-unsafe {
-    runtime.register_plugin_descriptor(plugin_descriptor())?;
-}
+let plugin = unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }?;
+let factory = plugin.acquire_root::<my_contracts::UiFactoryAbi>()?;
 ```
 
 This is unsafe even when the outer descriptor reference is `&'static`: all
@@ -300,8 +298,8 @@ Offline inspection uses the unsafe
 The path must identify trusted code, and the visitor must not panic across its
 C callback boundary. It borrows the
 validated `NcPluginDescriptor` only for the callback and does not mutate
-the process registry. The inspection JSON schema is factory-native: each plugin
-contains a factory IID/signature/threading record and hard dependencies.
+the process registry. The inspection artifact records the exact factory IID
+and signed signature and the plugin's hard dependencies.
 The [sample plugin](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/com-plugin/README.md) demonstrates both
 linkage modes with ordinary Cargo.
 

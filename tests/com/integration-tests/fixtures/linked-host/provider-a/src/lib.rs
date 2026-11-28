@@ -4,26 +4,37 @@ extern crate self as linked_host_a;
 pub mod contracts {
     include!(env!("LINKED_HOST_BINDINGS"));
 }
-use neocogi_com_sdk::{ComPtr, NcStatus, RuntimeHandle, com_object, guid_from_qualified_name};
+use neocogi_com_sdk::{ComPtr, NC_E_NOT_FOUND, NcPluginDescriptor, NcStaticUtf8, NcStatus, RegisteredPlugin, RuntimeHandle, com_object, guid_from_qualified_name};
 /// Hard provider identity; B must already be registered before A is loaded.
 const B_ID: neocogi_com_sdk::NcGuid = guid_from_qualified_name("nc.tests.linked_host.b");
 #[com_object(contracts::ICounter)]
-/// Service retains access to the one host without owning a catalog.
+/// Service retains the registration for its hard dependency.
 struct Nested {
-    /// All later nested acquisitions use the same host as this bootstrap.
-    runtime: RuntimeHandle,
+    /// Each method acquires B from the same catalog that admitted A.
+    dependency: RegisteredPlugin,
 }
 impl contracts::ICounter for Nested {
     /// Acquire and call B while A's own generated ABI call remains active.
     fn value(&self) -> Result<u32, NcStatus> {
-        let leaf = self.runtime.acquire_plugin_root::<contracts::ICounterAbi>(B_ID)?;
+        let leaf = self.dependency.acquire_root::<contracts::ICounterAbi>()?;
         Ok(leaf.value()? + 1)
     }
 }
-/// Acquiring A immediately enters B's bootstrap through the selected host.
+/// Acquiring A re-enters the selected host for both publication and acquisition.
 #[neocogi_com_sdk::plugin(name = "nc.tests.linked_host.a", version = "1.0.0", dependencies = [B_ID])]
 fn acquire(runtime: RuntimeHandle) -> Result<ComPtr<contracts::ICounterAbi>, NcStatus> {
-    let leaf = runtime.acquire_plugin_root::<contracts::ICounterAbi>(B_ID)?;
+    // SAFETY: The host pins A and its immutable marker descriptor before
+    // entering bootstrap. Publication requires the host's catalog write lock.
+    unsafe { runtime.register_plugin_descriptor(&MARKER) }?;
+    let dependency = runtime.find_plugin(B_ID).ok_or(NC_E_NOT_FOUND)?;
+    let leaf = dependency.acquire_root::<contracts::ICounterAbi>()?;
     assert_eq!(leaf.value()?, 41);
-    Nested::from_value(Nested { runtime }).query()
+    Nested::from_value(Nested { dependency }).query()
 }
+
+/// Distinct descriptor published only when A's bootstrap runs.
+static MARKER: NcPluginDescriptor = NcPluginDescriptor {
+    plugin_id: guid_from_qualified_name("nc.tests.linked_host.marker"),
+    qualified_name: NcStaticUtf8::from_static("nc.tests.linked_host.marker"),
+    ..*plugin_descriptor()
+};

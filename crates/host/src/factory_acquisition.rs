@@ -1,120 +1,54 @@
-//! Root-factory lookup and invocation for registered plugins with one typed root.
+//! Index selection and checked completion of required root factory transfers.
 //!
-//! Resolution occurs under the catalog read lock, while plugin code runs only
-//! after that guard is released. The runtime validates the returned object's
-//! complete factory interface identity before transferring ownership to a host.
+//! Resolution copies a validated bootstrap under the catalog read guard.
+//! The caller drops the guard before invoking provider code.
 
-use neocogi_com::{
-    IUnknown, NC_E_NOINTERFACE, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcAbiThreadingMode, NcAcquirePluginFactory, NcGuid, NcInterfaceId, NcStatus, raw,
-};
+use neocogi_com::{ComRaw, IUnknown, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_OUT_OF_RANGE, NcAcquirePluginFactory, NcInterfaceId, NcPluginRegistration, NcStatus};
 
 use crate::plugin_registry::PluginRegistry;
 
-/// Resolves one compatible acquisition pointer without entering plugin code.
+/// Resolves the signed root contract of an issued ordinal without running provider code.
 pub(crate) fn resolve_factory(
     registry: &PluginRegistry,
-    plugin_id: NcGuid,
-    factory_interface: NcInterfaceId,
-    requested_threading: u32,
+    registration: NcPluginRegistration,
+    expected: NcInterfaceId,
 ) -> Result<NcAcquirePluginFactory, NcStatus> {
-    let registered = registry.plugin(plugin_id).ok_or(NC_E_NOT_FOUND)?;
+    let registered = registry.plugin_at(registration).ok_or(NC_E_OUT_OF_RANGE)?;
     let description = registered.descriptor.get();
-    if description.root_factory.iid != factory_interface.iid {
+    if description.root_factory.iid != expected.iid {
         return Err(NC_E_NOINTERFACE);
     }
-    // Registration proves the stored signature is readable. Compare the complete
-    // contract before invoking plugin bootstrap code, including transitive IDL
-    // changes that preserve the factory's nominal IID.
-    if description.root_factory.abi_signature != factory_interface.abi_signature {
-        return Err(neocogi_com::NC_E_ABI_VERSION);
+    if description.root_factory.abi_signature != expected.abi_signature {
+        return Err(NC_E_ABI_VERSION);
     }
-    if !threading_request_is_compatible(description.root_factory_threading, requested_threading) {
-        return Err(neocogi_com::NC_E_INVALID_ARG);
-    }
-    description.acquire.ok_or(neocogi_com::NC_E_INVALID_ARG)
+    Ok(description.acquire.expect("validated plugin descriptor has a bootstrap callback"))
 }
 
-/// Applies the declared factory capability to one host threading request.
-fn threading_request_is_compatible(declared: u32, requested: u32) -> bool {
-    let (Some(declared), Some(requested)) = (NcAbiThreadingMode::from_raw(declared), NcAbiThreadingMode::from_raw(requested)) else {
-        return false;
-    };
-    declared.supports(requested)
-}
-
-/// Invokes a resolved plugin root and verifies its exact interface contract.
+/// Invokes the resolved bootstrap and validates its transferred pair.
 ///
 /// # Safety
-///
-/// `out` must be valid for one ComRaw record write. `acquire` must remain callable
-/// through this operation, which runtime registration and module retention
-/// guarantee for values returned by [`resolve_factory`].
-pub(crate) unsafe fn acquire_factory(
-    acquire: Result<NcAcquirePluginFactory, NcStatus>,
-    factory_interface: NcInterfaceId,
-    out: *mut neocogi_com::ComRaw<IUnknown>,
-) -> NcStatus {
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: The caller grants one output write and null was rejected above.
-    unsafe { *out = neocogi_com::ComRaw::null() };
-    let acquire = match acquire {
-        Ok(acquire) => acquire,
-        Err(status) => return status,
-    };
-
-    let mut root = neocogi_com::ComRaw::null();
-    // SAFETY: The registered pointer remains mapped and the local output slot
-    // satisfies its fixed output contract for this synchronous call.
-    let status = unsafe { acquire(crate::initialize_process(), &mut root) };
-    if status.is_err() {
-        // Failure transfers nothing. The public result stays clear without
-        // dereferencing anything the provider wrote on its failure path.
-        return status;
-    }
-    // SAFETY: Successful bootstrap transfers a live pair with a readable common
-    // prefix. The validator rejects null/half-null before reading either pointer.
-    if let Err(status) = unsafe { raw::__nc_validate_iunknown_interface(root, &factory_interface) } {
-        // SAFETY: Consume one rejected transfer through its original lifecycle
-        // table. Release ignores absent and malformed null shapes.
-        unsafe { raw::release(root) };
-        return status;
-    }
-    // SAFETY: Transfer the original exact factory owner to the writable result.
-    unsafe { *out = root };
-    NC_OK
+/// The callback is the process-lived bootstrap returned by resolution and
+/// honors the admitted ABI. The expected digest remains readable and immutable
+/// for this call. The caller releases the catalog guard before provider entry.
+pub(crate) unsafe fn acquire_factory(acquire: NcAcquirePluginFactory, expected: NcInterfaceId) -> Result<ComRaw<IUnknown>, NcStatus> {
+    // SAFETY: The resolved callback remains mapped and the stock host supplies
+    // a coherent process-lived service graph. The callback grants the raw
+    // completion contract and its selected arm's initialized storage.
+    unsafe { acquire(crate::initialize_process()).__nc_complete(expected) }
 }
 
 #[cfg(test)]
 mod tests {
     use core::ffi::c_void;
-    use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 
-    use neocogi_com::{IUnknownVTable, NC_ABI_THREADING_THREAD_LOCAL, NC_E_ABI_VERSION, NcAbiDigest, NcPluginDescriptor, NcStaticUtf8, guid_from_qualified_name};
+    use neocogi_com::{
+        IUnknownVTable, NC_E_POINTER, NC_OK, NcAbiDigest, NcFactoryResult, NcGuid, NcHostApi, NcPluginDescriptor, NcStaticUtf8, guid_from_qualified_name,
+    };
 
     use super::*;
     use crate::plugin_registry::PluginOrigin;
     use crate::factory_registration::prepare_factory_plugin;
-
-    /// Registration declares positive evidence. Local and fully thread-safe
-    /// endpoints can be used with weaker evidence, and Send and Sync are distinct.
-    #[test]
-    fn factory_threading_requires_at_least_the_requested_capability() {
-        use NcAbiThreadingMode::{ThreadLocal, ThreadSafe, ThreadSend, ThreadSync};
-        for (declared, expected) in [
-            (ThreadLocal, [true, false, false, false]),
-            (ThreadSend, [true, true, false, false]),
-            (ThreadSync, [true, false, true, false]),
-            (ThreadSafe, [true; 4]),
-        ] {
-            let compatible =
-                [ThreadLocal, ThreadSend, ThreadSync, ThreadSafe].map(|requested| threading_request_is_compatible(declared.as_raw(), requested.as_raw()));
-            assert_eq!(compatible, expected);
-        }
-        assert!(!threading_request_is_compatible(u32::MAX, ThreadLocal.as_raw()));
-        assert!(!threading_request_is_compatible(ThreadSafe.as_raw(), u32::MAX));
-    }
 
     /// Stable fake factory interface used by raw acquisition validation.
     const FACTORY_ID: NcGuid = NcGuid::from_fields(1, 2, 3, [4; 8]);
@@ -132,6 +66,8 @@ mod tests {
     static FACTORY_RETAINS: AtomicUsize = AtomicUsize::new(0);
     /// Counts consumption of rejected transfers before caller cleanup.
     static FACTORY_RELEASES: AtomicUsize = AtomicUsize::new(0);
+    /// Address actually transferred by the fixture bootstrap.
+    static FACTORY_OBJECT: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
 
     /// Minimal owned COM storage used to exercise acquisition ownership rules.
     #[repr(C)]
@@ -197,25 +133,17 @@ mod tests {
     };
 
     /// Allocates and transfers one fake root factory reference.
-    unsafe extern "C" fn acquire(_host: *const neocogi_com::NcHostApi, out: *mut neocogi_com::ComRaw<IUnknown>) -> NcStatus {
-        // SAFETY: The bootstrap caller grants one output slot for this live table.
-        unsafe { acquire_with_table(out, &VTABLE) }
-    }
-
-    /// Transfers a live allocation with the selected common table prefix.
-    ///
-    /// # Safety
-    /// Non-null `out` must accept one pair; `table` must use this fixture's lifecycle.
-    unsafe fn acquire_with_table(out: *mut neocogi_com::ComRaw<IUnknown>, table: &'static IUnknownVTable) -> NcStatus {
-        if out.is_null() {
-            return NC_E_POINTER;
-        }
+    unsafe extern "C" fn acquire(_host: *const NcHostApi) -> NcFactoryResult {
         FACTORY_ACQUISITIONS.fetch_add(1, Ordering::SeqCst);
         let object = Box::new(TestFactory { references: AtomicU32::new(1) });
-        let raw = Box::into_raw(object);
-        // SAFETY: The caller grants one output write and ownership transfers.
-        unsafe { *out = neocogi_com::ComRaw { object: raw.cast(), vtable: table } };
-        NC_OK
+        let owner = ComRaw {
+            object: Box::into_raw(object).cast(),
+            vtable: &VTABLE,
+        };
+        FACTORY_OBJECT.store(owner.object, Ordering::SeqCst);
+        // SAFETY: The pair transfers the initial shared reference with the
+        // exact fixture vtable and its matching lifecycle.
+        unsafe { NcFactoryResult::__nc_from_validated_raw(owner) }
     }
 
     /// Minimal validated registry record used only by resolution tests.
@@ -228,9 +156,16 @@ mod tests {
         dependency_count: 0,
         dependencies: core::ptr::null(),
         root_factory: FACTORY_INTERFACE,
-        root_factory_threading: NC_ABI_THREADING_THREAD_LOCAL,
         acquire: Some(acquire),
     };
+
+    /// Registers a fixture and invokes the stock host slot with its advertised identity.
+    fn acquire_from_host(description: &'static NcPluginDescriptor) -> NcFactoryResult {
+        // SAFETY: The descriptor and all reachable storage remain immutable and live.
+        let info = unsafe { crate::state::RuntimeState::global().register_plugin_descriptor(description) }.unwrap();
+        // SAFETY: The process host issued this ordinal and the expected digest is immutable.
+        unsafe { ((*crate::initialize_process().runtime).acquire_factory_plugin)(info.registration, description.root_factory) }
+    }
 
     /// Confirms lookup and invocation transfer one identity-checked owner.
     #[test]
@@ -240,14 +175,10 @@ mod tests {
         FACTORY_QUERIES.store(0, Ordering::SeqCst);
         FACTORY_RETAINS.store(0, Ordering::SeqCst);
         FACTORY_RELEASES.store(0, Ordering::SeqCst);
-        let mut registry = PluginRegistry::new();
-        // SAFETY: DESCRIPTION and all referenced code/buffers are immutable statics.
-        registry.insert(unsafe { prepare_factory_plugin(&DESCRIPTION, PluginOrigin::Static) }.unwrap());
-        let resolved = resolve_factory(&registry, DESCRIPTION.plugin_id, FACTORY_INTERFACE, NC_ABI_THREADING_THREAD_LOCAL);
-        let mut out = neocogi_com::ComRaw::null();
-        // SAFETY: The local output slot receives one owned fixture reference.
-        assert_eq!(unsafe { acquire_factory(resolved, FACTORY_INTERFACE, &mut out) }, NC_OK);
-        assert!(!out.is_null());
+        let result = acquire_from_host(&DESCRIPTION);
+        // SAFETY: The stock host transfers the validated live fixture pair.
+        let out = unsafe { result.__nc_complete(FACTORY_INTERFACE) }.unwrap();
+        assert_eq!(out.object, FACTORY_OBJECT.load(Ordering::SeqCst));
         assert_eq!(out.vtable, &VTABLE as *const IUnknownVTable);
         assert_eq!(FACTORY_QUERIES.load(Ordering::SeqCst), 0);
         assert_eq!(FACTORY_RETAINS.load(Ordering::SeqCst), 0);
@@ -264,7 +195,7 @@ mod tests {
         FACTORY_ACQUISITIONS.store(0, Ordering::SeqCst);
         let mut registry = PluginRegistry::new();
         // SAFETY: DESCRIPTION and all referenced code/buffers are immutable statics.
-        registry.insert(unsafe { prepare_factory_plugin(&DESCRIPTION, PluginOrigin::Static) }.unwrap());
+        let (registration, _) = registry.insert(unsafe { prepare_factory_plugin(&DESCRIPTION, PluginOrigin::Static) }.unwrap());
         /// The fixture's exact digest is [7; 32]; differ only at its final byte.
         static DIFFERENT_LAST_BYTE: [u8; 32] = {
             let mut bytes = [7; 32];
@@ -273,36 +204,13 @@ mod tests {
         };
         for signature in [NcAbiDigest::EMPTY, NcAbiDigest::from_static(&DIFFERENT_LAST_BYTE)] {
             let mismatched = NcInterfaceId::new(FACTORY_ID, signature);
-            let resolved = resolve_factory(&registry, DESCRIPTION.plugin_id, mismatched, NC_ABI_THREADING_THREAD_LOCAL);
-            let mut out = neocogi_com::ComRaw {
-                object: core::ptr::dangling_mut(),
-                vtable: &VTABLE,
-            };
-            // SAFETY: The output slot is writable; rejection must clear it without invoking code.
-            assert_eq!(unsafe { acquire_factory(resolved, mismatched, &mut out) }, NC_E_ABI_VERSION);
-            assert!(out.is_null());
-            assert_eq!(FACTORY_ACQUISITIONS.load(Ordering::SeqCst), 0);
+            assert_eq!(resolve_factory(&registry, registration, mismatched).unwrap_err(), NC_E_ABI_VERSION);
         }
-    }
-
-    /// This wrong projection could answer QueryInterface for the expected factory.
-    unsafe extern "C" fn acquire_wrong_interface(_host: *const neocogi_com::NcHostApi, out: *mut neocogi_com::ComRaw<IUnknown>) -> NcStatus {
-        static WRONG: IUnknownVTable = IUnknownVTable {
-            interface_id: &IUnknown::INTERFACE_ID,
-            ..VTABLE
-        };
-        // SAFETY: The caller grants the same output and fixture lifecycle contract.
-        unsafe { acquire_with_table(out, &WRONG) }
-    }
-
-    /// A present transfer can have a readable lifecycle but no identity metadata.
-    unsafe extern "C" fn acquire_missing_identity(_host: *const neocogi_com::NcHostApi, out: *mut neocogi_com::ComRaw<IUnknown>) -> NcStatus {
-        static MISSING: IUnknownVTable = IUnknownVTable {
-            interface_id: core::ptr::null(),
-            ..VTABLE
-        };
-        // SAFETY: The caller grants the same output and fixture lifecycle contract.
-        unsafe { acquire_with_table(out, &MISSING) }
+        assert_eq!(
+            resolve_factory(&registry, NcPluginRegistration::new(usize::MAX), FACTORY_INTERFACE).unwrap_err(),
+            NC_E_OUT_OF_RANGE
+        );
+        assert_eq!(FACTORY_ACQUISITIONS.load(Ordering::SeqCst), 0);
     }
 
     /// Rejected owned pairs are consumed once without asking for another projection.
@@ -314,11 +222,10 @@ mod tests {
             bytes[31] = 8;
             bytes
         };
-        for (acquire, expected, status) in [
-            (acquire_wrong_interface as NcAcquirePluginFactory, FACTORY_INTERFACE, NC_E_NOINTERFACE),
-            (acquire_missing_identity, FACTORY_INTERFACE, NC_E_POINTER),
+        for (name, expected, status) in [
+            ("nc.tests.acquisition.wrong_iid", IUnknown::INTERFACE_ID, NC_E_NOINTERFACE),
             (
-                acquire,
+                "nc.tests.acquisition.wrong_digest",
                 NcInterfaceId::new(FACTORY_ID, NcAbiDigest::from_static(&DIFFERENT_SIGNATURE)),
                 NC_E_ABI_VERSION,
             ),
@@ -326,79 +233,19 @@ mod tests {
             for counter in [&FACTORY_DROPS, &FACTORY_QUERIES, &FACTORY_RETAINS, &FACTORY_RELEASES] {
                 counter.store(0, Ordering::SeqCst);
             }
-            let mut out = neocogi_com::ComRaw::null();
-            // SAFETY: Each fixture transfers one live pair with our lifecycle.
-            assert_eq!(unsafe { acquire_factory(Ok(acquire), expected, &mut out) }, status);
-            assert!(out.is_null());
+            let description = Box::leak(Box::new(NcPluginDescriptor {
+                plugin_id: guid_from_qualified_name(name),
+                qualified_name: NcStaticUtf8::from_static(name),
+                root_factory: expected,
+                ..DESCRIPTION
+            }));
+            let result = acquire_from_host(description);
             assert_eq!(FACTORY_QUERIES.load(Ordering::SeqCst), 0);
             assert_eq!(FACTORY_RETAINS.load(Ordering::SeqCst), 0);
             assert_eq!(FACTORY_RELEASES.load(Ordering::SeqCst), 1);
             assert_eq!(FACTORY_DROPS.load(Ordering::SeqCst), 1);
-        }
-    }
-}
-
-/// Bootstrap records can be malformed before a table is safe to read.
-#[cfg(test)]
-mod malformed_bootstrap_tests {
-    use super::*;
-    use neocogi_com::ComRaw;
-
-    /// Simulates a producer writing an object word without a method table.
-    unsafe extern "C" fn missing_table(_host: *const neocogi_com::NcHostApi, out: *mut ComRaw<IUnknown>) -> NcStatus {
-        // SAFETY: the test supplies one writable output record; no object is acquired.
-        unsafe {
-            *out = ComRaw {
-                object: core::ptr::dangling_mut(),
-                vtable: core::ptr::null(),
-            };
-        }
-        NC_OK
-    }
-    /// Simulates the opposite half-null shape; its table must never be read.
-    unsafe extern "C" fn missing_object(_host: *const neocogi_com::NcHostApi, out: *mut ComRaw<IUnknown>) -> NcStatus {
-        // SAFETY: the test supplies one writable output record; shape rejection comes first.
-        unsafe {
-            *out = ComRaw {
-                object: core::ptr::null_mut(),
-                vtable: core::ptr::dangling(),
-            };
-        }
-        NC_OK
-    }
-    /// Successful absence cannot satisfy a required factory return.
-    unsafe extern "C" fn absent(_host: *const neocogi_com::NcHostApi, out: *mut ComRaw<IUnknown>) -> NcStatus {
-        // SAFETY: The caller grants one output write.
-        unsafe { out.write(ComRaw::null()) };
-        NC_OK
-    }
-    /// Failure transfers nothing even if a defective producer writes poison.
-    unsafe extern "C" fn failed(_host: *const neocogi_com::NcHostApi, out: *mut ComRaw<IUnknown>) -> NcStatus {
-        // SAFETY: Only the output record is written; its pointees are never read.
-        unsafe {
-            out.write(ComRaw {
-                object: core::ptr::dangling_mut(),
-                vtable: core::ptr::dangling(),
-            })
-        };
-        neocogi_com::NC_E_CLOSED
-    }
-    /// Absent or malformed success and poisoned failure never enter lifecycle calls.
-    #[test]
-    fn invalid_bootstrap_keeps_the_public_output_clear() {
-        for (acquire, status) in [
-            (missing_table as NcAcquirePluginFactory, NC_E_POINTER),
-            (missing_object, NC_E_POINTER),
-            (absent, NC_E_POINTER),
-            (failed, neocogi_com::NC_E_CLOSED),
-        ] {
-            let mut out = ComRaw {
-                object: core::ptr::dangling_mut(),
-                vtable: core::ptr::dangling(),
-            };
-            // SAFETY: Only the local output record may be accessed on these paths.
-            assert_eq!(unsafe { acquire_factory(Ok(acquire), IUnknown::INTERFACE_ID, &mut out) }, status);
-            assert!(out.is_null());
+            // SAFETY: The stock host result obeys the factory transfer contract.
+            assert_eq!(unsafe { result.__nc_complete(expected) }, Err(status));
         }
     }
 }

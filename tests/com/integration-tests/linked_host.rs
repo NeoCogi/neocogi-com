@@ -2,7 +2,8 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
+    time::{Duration, Instant},
 };
 use serde_json::Value;
 
@@ -49,7 +50,7 @@ fn deploy(source: &Path, directory: &Path) -> PathBuf {
     destination
 }
 
-/// A loads B through the same host during acquisition and method dispatch.
+/// A registers a marker and acquires B through the same host during bootstrap.
 #[test]
 fn linked_host_keeps_nested_providers_on_one_registry() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -62,12 +63,28 @@ fn linked_host_keeps_nested_providers_on_one_registry() {
     let a = deploy(&artifact(&built, "linked_host_a"), deployment.path());
     let b = deploy(&artifact(&built, "linked_host_b"), deployment.path());
 
-    let output = Command::new(app).args([b, a]).output().expect("run independent host application");
+    let mut child = Command::new(app)
+        .args([b, a])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run independent host application");
+    // A retained catalog read lock would deadlock A's bootstrap publication.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let output = child.wait_with_output().unwrap();
+            panic!("application timed out during bootstrap: {}", String::from_utf8_lossy(&output.stderr));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
     assert!(
         output.status.success(),
         "application failed: {}\n{}",
         String::from_utf8_lossy(&output.stderr),
         String::from_utf8_lossy(&output.stdout)
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "one host: nested value=42; plugins=2");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "one host: nested value=42; plugins=3");
 }

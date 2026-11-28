@@ -1,8 +1,8 @@
 //! Imported Rust declarations must prove the exact resolved IDL contract.
 //!
-//! All unsafe codecs, tables and callers in these fixtures come from the real
-//! generator. Safe facade reexports reproduce ordinary stale/misplaced types;
-//! compile rejection and independently generated COM calls test the boundary.
+//! The real generator supplies the codecs, tables and callers. Facade reexports
+//! select stale, mismatched or current bindings. Compile rejection and
+//! independently generated COM calls test the boundary.
 
 use std::{
     fs,
@@ -241,6 +241,32 @@ fn imported_declaration_checks_rust_proof_separately_from_native_signature() {
     fixture.provider(CURRENT_VALUES, SERVICE, "binding_helper::selected", "");
     fixture.select("pub use super::old::Value;");
     fixture.rejected("same native signature, stale Rust projection", "proof.value.Value");
+    fixture.select("");
+    let result = fixture.cargo("check");
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+}
+
+/// An exact signed IID and digest cannot authorize an inconsistent Rust mode.
+#[test]
+fn imported_declaration_requires_the_signed_threading_mode() {
+    let base = "#[threading(shared)] interface Base { fn ready(&self) -> Result<()>; }";
+    let service = "extern proof.value; use proof.value::Base; #[threading(shared)] interface Service: Base {}";
+    let fixture = Fixture::new("binding-threading-proof", base, base);
+    let old = fs::read_to_string(fixture.consumer.directory.path().join("helper/src/old.rs")).unwrap();
+    // Change only the associated mode. The marker keeps the generated IID,
+    // signature and Rust binding witness for the Shared declaration.
+    let shared_mode = "type Threading = ::neocogi_com_sdk::ThreadSafe;";
+    assert_eq!(old.matches(shared_mode).count(), 1);
+    fixture.write(
+        "helper/src/old.rs",
+        &old.replace(shared_mode, "type Threading = ::neocogi_com_sdk::ThreadSend;"),
+    );
+    fixture.provider(base, service, "binding_helper::selected", "");
+    fixture.select("pub use super::old::BaseAbi;");
+    let output = fixture.rejected("same identity, mismatched associated mode", "proof.value.Base");
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostic.contains("wrong associated threading mode"), "{diagnostic}");
+
     fixture.select("");
     let result = fixture.cargo("check");
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));

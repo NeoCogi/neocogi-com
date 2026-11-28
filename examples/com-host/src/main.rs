@@ -4,8 +4,8 @@ use neocogi_com_serialization::ncb as binary;
 #[path = "../support/notification_channel.rs"]
 mod notification_channel;
 use neocogi_com_sdk::{
-    RuntimeHandle, ComPtr, ComRef, ComStringExt, NcString, IUnknown, NcCopyFromBufferOffset, NcStatus, NC_E_ABI_VERSION, NC_E_BUSY, NC_E_INVALID_ARG,
-    guid_from_qualified_name,
+    RuntimeHandle, RegisteredPlugin, ComPtr, ComRef, ComStringExt, NcString, IUnknown, NcCopyFromBufferOffset, NcStatus, NC_E_ABI_VERSION, NC_E_BUSY,
+    NC_E_INVALID_ARG, guid_from_qualified_name,
 };
 use neocogi_com_sdk::persistence::{FactoryRegistry, save_object_tree};
 use neocogi_com_sdk::NcValueRef;
@@ -22,12 +22,11 @@ fn main(runtime: RuntimeHandle) {
     // static serialization implementation explicitly for host persistence.
     // SAFETY: The descriptor and all its code are linked for process lifetime.
     unsafe { runtime.register_plugin_descriptor(neocogi_com_serialization::plugin_descriptor()) }.expect("static serialization registration");
-    register_plugin(&runtime);
+    let plugin = register_plugin(&runtime);
+    assert_eq!(plugin.plugin_id(), guid_from_qualified_name("nc.examples.factory_plugin_component"));
     qualify_peer(&runtime);
     // The runtime verifies the complete transitive contract before bootstrap.
-    let factory = runtime
-        .acquire_plugin_root::<ExampleFactoryAbi>(guid_from_qualified_name("nc.examples.factory_plugin_component"))
-        .expect("compatible example factory");
+    let factory = plugin.acquire_root::<ExampleFactoryAbi>().expect("compatible example factory");
     {
         let compositions = factory.query::<ICompositionFactoryAbi>().unwrap();
         let before = compositions.destroyed_widgets();
@@ -116,20 +115,20 @@ fn main(runtime: RuntimeHandle) {
     println!("factory object: {} x {}", extent.width, extent.height);
 }
 
-/// Borrows immutable plugin metadata from the rlib retained by this executable.
+/// Registers the sample provider linked into this executable.
 #[cfg(feature = "monolith")]
-fn register_plugin(runtime: &RuntimeHandle) {
+fn register_plugin(runtime: &RuntimeHandle) -> RegisteredPlugin {
     // SAFETY: Both the descriptor and its code are linked into this process.
-    unsafe { runtime.register_plugin_descriptor(nc_example_com::plugin_descriptor()) }.expect("static plugin registration");
+    unsafe { runtime.register_plugin_descriptor(nc_example_com::plugin_descriptor()) }.expect("static plugin registration")
 }
 
 /// Loads the trusted sample plugin supplied as the executable's first argument.
 #[cfg(not(feature = "monolith"))]
-fn register_plugin(runtime: &RuntimeHandle) {
+fn register_plugin(runtime: &RuntimeHandle) -> RegisteredPlugin {
     let path = std::env::args_os().nth(1).expect("usage: neocogi-example-com PATH_TO_PLUGIN");
     // SAFETY: This demonstration accepts its own trusted build artifact. The
     // runtime retains the mapping while any factory or object can reference it.
-    unsafe { runtime.load_plugin_library(std::path::Path::new(&path)) };
+    unsafe { runtime.load_plugin_library(std::path::Path::new(&path)) }
 }
 
 /// An optional second native provider proves supplied access reaches one owner.
@@ -143,20 +142,20 @@ fn qualify_peer(runtime: &RuntimeHandle) {
     let before = runtime.plugins().unwrap();
     assert_eq!(before.len(), initial + 1);
     assert_eq!(
-        runtime.plugin_info(peer).unwrap().unwrap().dependencies,
+        runtime.plugin_info(peer.plugin_id()).unwrap().unwrap().dependencies,
         [guid_from_qualified_name("nc.examples.factory_plugin_component")]
     );
     let marker = guid_from_qualified_name("nc.tests.registry-peer.marker");
     assert!(runtime.plugin_info(marker).unwrap().is_none(), "metadata discovery must not acquire B");
-    let root = runtime.acquire_plugin_root::<ExampleFactoryAbi>(peer).unwrap();
+    let root = peer.acquire_root::<ExampleFactoryAbi>().unwrap();
     assert!(runtime.plugin_info(marker).unwrap().is_some(), "B's mutation must be visible to the host");
     assert_eq!(runtime.plugins().unwrap().len(), initial + 2);
     let state = runtime.plugins().unwrap();
-    drop(runtime.acquire_plugin_root::<ExampleFactoryAbi>(peer).unwrap());
+    drop(peer.acquire_root::<ExampleFactoryAbi>().unwrap());
     assert_eq!(runtime.plugins().unwrap(), state, "repeated B acquisition reuses one marker");
     // SAFETY: this conflicting descriptor is process-lived in this executable.
     assert_eq!(
-        unsafe { runtime.register_plugin_descriptor(conflict::plugin_descriptor()) },
+        unsafe { runtime.register_plugin_descriptor(conflict::plugin_descriptor()) }.map(|_| ()),
         Err(NC_E_INVALID_ARG)
     );
     assert_eq!(runtime.plugins().unwrap(), state, "a conflict must preserve the shared catalog");

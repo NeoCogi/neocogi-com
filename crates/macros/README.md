@@ -83,15 +83,15 @@ fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_
 argument, with an explicit
 `Result<ComPtr<RootAbi, <RootAbi as ComInterface>::Threading>, NcStatus>` return.
 A local root can omit the mode.
-Its generated C adapter accepts the host API pointer and a factory output slot;
-the provider uses the host's registry rather than initializing another runtime.
+Its generated C adapter accepts the host API pointer and returns a
+`NcFactoryResult` by value. The provider uses the supplied host's registry.
 The macro derives metadata from that
 interface, defaults version to the Cargo package version, and optionally accepts
 `version = "..."`, `plugin_id(...)`, `dependencies = [ID, ...]` and
 `neocogi_com = facade_path`. A generated root uses shared storage and shared
 receivers, including inherited methods. Its methods can return boxed products.
-Initialization failure leaves the ABI output empty. Success transfers exactly one
-reference; acquiring an existing service and constructing a provider are both valid.
+A negative status transfers no owner. Success transfers exactly one reference.
+The provider can retain an existing service or construct a factory for the call.
 
 `plugin_descriptor()` lends static metadata without acquiring an object. The
 provider declares a `dynamic-plugin = []` feature to enable the generated

@@ -16,7 +16,7 @@ pub use debug::{
     NC_DEBUG_TYPE_ALL, NC_DEBUG_TYPE_PLUGIN, NC_DEBUG_TYPE_RUNTIME, NC_DEBUG_TYPE_VALIDATION, NcDebugApi, NcDebugCallback, NcDebugMessage,
     NcDebugMessengerCreateInfo,
 };
-pub use plugin::{NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS, NcFactoryInfo, NcInspectPluginDescriptorCallback, NcPluginInfo};
+pub use plugin::{NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS, NcFactoryInfo, NcInspectPluginDescriptorCallback, NcPluginInfo, NcPluginRegistration};
 pub use plugin_api::NcPluginApi;
 pub use host::{NcHostApi, validate_host_api};
 

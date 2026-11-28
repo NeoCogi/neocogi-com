@@ -7,8 +7,8 @@
 //! registration and factory acquisition return ordinary statuses.
 
 use neocogi_com::{
-    IUnknown, NC_DEBUG_TYPE_PLUGIN, NC_DEBUG_TYPE_RUNTIME, NC_DEBUG_TYPE_VALIDATION, NC_E_INVALID_ARG, NC_E_LOAD_FAILED, NC_E_POINTER, NC_OK,
-    NcPluginDescriptor, NcGuid, NcInterfaceId, NcStatus,
+    NC_DEBUG_TYPE_PLUGIN, NC_DEBUG_TYPE_RUNTIME, NC_DEBUG_TYPE_VALIDATION, NC_E_INVALID_ARG, NC_E_LOAD_FAILED, NC_E_POINTER, NC_OK, NcFactoryResult,
+    NcPluginDescriptor, NcInterfaceId, NcPluginInfo, NcPluginRegistration, NcStatus,
 };
 
 use crate::factory_acquisition;
@@ -18,27 +18,33 @@ use std::io::Write;
 
 use super::{emit_error, path_from_utf8};
 
-/// Validates and atomically registers one plugin descriptor.
-pub(super) unsafe extern "C" fn register_plugin_descriptor(plugin: *const NcPluginDescriptor) -> NcStatus {
+/// Validates and atomically publishes one descriptor, returning its registered view.
+pub(super) unsafe extern "C" fn register_plugin_descriptor(plugin: *const NcPluginDescriptor, out: *mut NcPluginInfo) -> NcStatus {
+    if out.is_null() {
+        return NC_E_POINTER;
+    }
     let runtime = RuntimeState::global();
     // SAFETY: The caller promises a readable ABI header and, for the
     // current ABI, the complete process-lived metadata and code.
-    let status = unsafe { runtime.register_plugin_descriptor(plugin) };
-    if status.is_err() {
-        emit_error(NC_DEBUG_TYPE_VALIDATION, status, "interface plugin registration failed");
+    match unsafe { runtime.register_plugin_descriptor(plugin) } {
+        Ok(info) => {
+            // SAFETY: The caller supplies one valid, disjoint output record.
+            unsafe { out.write(info) };
+            NC_OK
+        }
+        Err(status) => {
+            emit_error(NC_DEBUG_TYPE_VALIDATION, status, "interface plugin registration failed");
+            status
+        }
     }
-    status
 }
 
 /// Performs required plugin loading and aborts after any load/registration failure.
-pub(super) unsafe extern "C" fn load_plugin_library_utf8(path: *const u8, path_len: usize, out_plugin_id: *mut NcGuid) -> NcStatus {
-    if out_plugin_id.is_null() {
+pub(super) unsafe extern "C" fn load_plugin_library_utf8(path: *const u8, path_len: usize, out: *mut NcPluginInfo) -> NcStatus {
+    if out.is_null() {
         return NC_E_POINTER;
     }
-    // Clearing first guarantees that every failure path leaves no stale handle
-    // for a C caller to mistake for a successful load.
-    // SAFETY: `out_plugin_id` is valid for one write by the caller's contract.
-    unsafe { *out_plugin_id = NcGuid::nil() };
+    // SAFETY: The caller supplies readable path bytes and a disjoint output.
     let path = match unsafe { path_from_utf8(path, path_len) } {
         Ok(path) => path,
         Err(status) => return status,
@@ -47,9 +53,9 @@ pub(super) unsafe extern "C" fn load_plugin_library_utf8(path: *const u8, path_l
 
     // SAFETY: Loading executes trusted code selected by the caller.
     match unsafe { runtime.load_plugin_library(path) } {
-        Ok(plugin_id) => {
-            // SAFETY: `out_plugin_id` was checked above.
-            unsafe { *out_plugin_id = plugin_id };
+        Ok(info) => {
+            // SAFETY: The caller supplies one valid, disjoint output record.
+            unsafe { out.write(info) };
             NC_OK
         }
         Err(error) => {
@@ -67,25 +73,23 @@ pub(super) unsafe extern "C" fn load_plugin_library_utf8(path: *const u8, path_l
     }
 }
 
-/// Resolves and acquires one exact typed root factory without holding locks.
-pub(super) unsafe extern "C" fn acquire_factory_plugin(
-    plugin_id: NcGuid,
-    factory_interface: NcInterfaceId,
-    requested_threading: u32,
-    out: *mut neocogi_com::ComRaw<IUnknown>,
-) -> NcStatus {
-    let runtime = RuntimeState::global();
+/// Selects a registered root by ordinal and releases the read guard before bootstrap.
+pub(super) unsafe extern "C" fn acquire_factory_plugin(registration: NcPluginRegistration, expected: NcInterfaceId) -> NcFactoryResult {
     let acquisition = {
-        let catalog = runtime.read_catalog();
-        factory_acquisition::resolve_factory(&catalog, plugin_id, factory_interface, requested_threading)
+        let catalog = RuntimeState::global().read_catalog();
+        factory_acquisition::resolve_factory(&catalog, registration, expected)
     };
-    // SAFETY: This forwards the caller's output contract after releasing the
-    // catalog lock, allowing plugin code to re-enter runtime operations.
-    let status = unsafe { factory_acquisition::acquire_factory(acquisition, factory_interface, out) };
-    if status.is_err() {
-        emit_error(NC_DEBUG_TYPE_RUNTIME, status, "interface plugin acquisition failed");
+    // SAFETY: Resolution copies a validated process-lived callback. The raw
+    // caller provides its expected digest for this call. Provider code can re-enter
+    // the host because the catalog guard has been released.
+    match acquisition.and_then(|acquire| unsafe { factory_acquisition::acquire_factory(acquire, expected) }) {
+        // SAFETY: Completion validated the exact transferred shared pair.
+        Ok(owner) => unsafe { NcFactoryResult::__nc_from_validated_raw(owner) },
+        Err(status) => {
+            emit_error(NC_DEBUG_TYPE_RUNTIME, status, "interface plugin acquisition failed");
+            NcFactoryResult::__nc_failure(status)
+        }
     }
-    status
 }
 
 /// Maps detailed internal loader phases to the stable public status categories.

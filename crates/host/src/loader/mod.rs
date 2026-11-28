@@ -2,7 +2,7 @@
 //!
 //! Native open, descriptor entry and metadata validation run before the catalog
 //! lock. Publication commits descriptor, dependencies and first library path in
-//! one plugin record. Reopening the same descriptor returns its plugin GUID;
+//! one plugin record. Reopening the same descriptor returns the original registration;
 //! conflicting providers are rejected. Native mappings remain process-pinned,
 //! including inspection-only opens and failures after opening. No public library
 //! or module identity is allocated.
@@ -14,7 +14,7 @@
 use core::ffi::c_void;
 use std::path::Path;
 
-use neocogi_com::{NC_E_POINTER, NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NcPluginDescriptor, NcGetPluginDescriptor, NcGuid};
+use neocogi_com::{NC_E_POINTER, NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NcPluginDescriptor, NcGetPluginDescriptor, NcPluginInfo};
 
 use crate::plugin_registry::{PluginOrigin, RegisteredPlugin};
 use crate::descriptor::ValidatedPluginDescriptor;
@@ -77,7 +77,7 @@ impl PinnedLibrary {
 impl RuntimeState {
     /// Loads a factory plugin shared library and registers its description.
     ///
-    /// Returns the plugin GUID after atomically publishing its descriptor and
+    /// Returns the registered view after atomically publishing its descriptor and
     /// library provenance. The same descriptor reuses the first registration;
     /// another descriptor claiming its identity is rejected. Distinct dynamic
     /// providers are limited by `NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS`.
@@ -94,7 +94,7 @@ impl RuntimeState {
     /// library can run arbitrary platform loader code, and the exported
     /// descriptor symbol is trusted FFI metadata until validation rejects it.
     /// That code must not directly or indirectly start nested neocogi-com-sdk loading.
-    pub unsafe fn load_plugin_library(&self, path: impl AsRef<Path>) -> Result<NcGuid, PluginLoadError> {
+    pub unsafe fn load_plugin_library(&self, path: impl AsRef<Path>) -> Result<NcPluginInfo, PluginLoadError> {
         let path = path.as_ref();
         // SAFETY: The selected library promises process-lived immutable metadata and code.
         let descriptor = unsafe { open_plugin_descriptor(path) }?;
@@ -102,19 +102,16 @@ impl RuntimeState {
             descriptor,
             origin: PluginOrigin::Dynamic { path: path.to_path_buf() },
         };
-        let plugin_id = plugin.descriptor.id();
         // Descriptor, dependencies and provenance enter the catalog together.
         // Native loading and metadata validation above invoke no code under this lock.
-        let status = self.write_catalog().commit_factory_plugin_registration(plugin);
-        if status.is_err() {
-            return Err(PluginLoadError::new(
+        self.write_catalog().commit_factory_plugin_registration(plugin).map_err(|status| {
+            PluginLoadError::new(
                 PluginLoadErrorKind::Registration,
                 path,
                 Some(status),
                 "runtime registration rejected the plugin descriptor",
-            ));
-        }
-        Ok(plugin_id)
+            )
+        })
     }
 }
 

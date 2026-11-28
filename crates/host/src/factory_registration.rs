@@ -5,8 +5,9 @@
 //! the plugin record and its lookup index together. Contract compatibility belongs to typed factory
 //! acquisition and interface transfers, so registration never traverses IDL.
 
-use neocogi_com::{NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_OK, NcPluginDescriptor, NcStatus};
+use neocogi_com::{NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NcPluginDescriptor, NcPluginInfo, NcStatus};
 use crate::descriptor::ValidatedPluginDescriptor;
+use crate::inspection::plugin_info;
 
 use crate::plugin_registry::{PluginRegistry, PluginOrigin, RegisteredPlugin};
 use crate::state::RuntimeState;
@@ -32,37 +33,33 @@ impl RuntimeState {
     ///
     /// The pointer must satisfy [`prepare_factory_plugin`]'s prefix and
     /// process-wide lifetime requirements.
-    pub(crate) unsafe fn register_plugin_descriptor(&self, plugin: *const NcPluginDescriptor) -> NcStatus {
+    pub(crate) unsafe fn register_plugin_descriptor(&self, plugin: *const NcPluginDescriptor) -> Result<NcPluginInfo, NcStatus> {
         // SAFETY: The caller supplies the immutable metadata and code lifetime.
-        let batch = match unsafe { prepare_factory_plugin(plugin, PluginOrigin::Static) } {
-            Ok(batch) => batch,
-            Err(status) => return status,
-        };
-        self.write_catalog().commit_factory_plugin_registration(batch)
+        let plugin = unsafe { prepare_factory_plugin(plugin, PluginOrigin::Static) }?;
+        self.write_catalog().commit_factory_plugin_registration(plugin)
     }
 }
 
 impl PluginRegistry {
-    /// Checks every state-dependent rule before publishing any plugin indexes.
-    pub(crate) fn commit_factory_plugin_registration(&mut self, plugin: RegisteredPlugin) -> NcStatus {
-        if let Err(status) = self.validate_plugin_dependencies(plugin.descriptor.dependencies()) {
-            return status;
-        }
-        match self.plugin(plugin.descriptor.id()) {
-            Some(existing) if existing.descriptor.as_ptr() == plugin.descriptor.as_ptr() => return NC_OK,
-            Some(_) => return NC_E_INVALID_ARG,
-            None => {}
+    /// Validates dependencies and publishes one complete registered view under the same guard.
+    pub(crate) fn commit_factory_plugin_registration(&mut self, plugin: RegisteredPlugin) -> Result<NcPluginInfo, NcStatus> {
+        self.validate_plugin_dependencies(plugin.descriptor.dependencies())?;
+        if let Some(existing) = self.find(plugin.descriptor.id()) {
+            return if existing.1.descriptor.as_ptr() == plugin.descriptor.as_ptr() {
+                Ok(plugin_info(existing))
+            } else {
+                Err(NC_E_INVALID_ARG)
+            };
         }
         // A repeated descriptor has already returned above: count only new
         // dynamic providers, never load attempts or statically registered plugins.
         if matches!(plugin.origin, PluginOrigin::Dynamic { .. }) && self.dynamic_count() >= NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS {
-            return NC_E_OUT_OF_RANGE;
+            return Err(NC_E_OUT_OF_RANGE);
         }
         // Validation derives the ID from the normative name. The existing
         // plugin index therefore detects reused names and IDs together; a
         // second pair of name/ID maps would only duplicate that authority.
-        self.insert(plugin);
-        NC_OK
+        Ok(plugin_info(self.insert(plugin)))
     }
 }
 
@@ -70,13 +67,13 @@ impl PluginRegistry {
 mod tests {
     use core::ptr;
     use neocogi_com::{
-        IUnknown, NC_ABI_THREADING_THREAD_LOCAL, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_NOT_FOUND, NcAbiDigest, NcInterfaceId,
-        NcPluginDependencyDescriptor, NcStaticUtf8, guid_from_qualified_name,
+        NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_NOT_FOUND, NcAbiDigest, NcFactoryResult, NcInterfaceId, NcPluginDependencyDescriptor,
+        NcStaticUtf8, guid_from_qualified_name,
     };
     use super::*;
 
     /// Metadata-only fixture: registration must never call the bootstrap.
-    unsafe extern "C" fn acquire_stub(_host: *const neocogi_com::NcHostApi, _out: *mut neocogi_com::ComRaw<IUnknown>) -> NcStatus {
+    unsafe extern "C" fn acquire_stub(_host: *const neocogi_com::NcHostApi) -> NcFactoryResult {
         panic!("registration must not invoke plugin code")
     }
 
@@ -90,7 +87,6 @@ mod tests {
         dependency_count: 0,
         dependencies: ptr::null(),
         root_factory: NcInterfaceId::new(guid_from_qualified_name("nc.tests.Factory"), NcAbiDigest::from_static(&[5; 32])),
-        root_factory_threading: NC_ABI_THREADING_THREAD_LOCAL,
         acquire: Some(acquire_stub),
     };
 
@@ -146,27 +142,33 @@ mod tests {
     fn registration_is_atomic_and_idempotent_without_constructing_a_factory() {
         let runtime = RuntimeState::new();
         // SAFETY: The fixture and its referenced signature are immutable statics.
-        assert_eq!(unsafe { runtime.register_plugin_descriptor(&PLUGIN) }, NC_OK);
-        assert_eq!(unsafe { runtime.register_plugin_descriptor(&PLUGIN) }, NC_OK);
+        let first = unsafe { runtime.register_plugin_descriptor(&PLUGIN) }.unwrap();
+        assert_eq!(first.registration.index(), 0);
+        assert_eq!(unsafe { runtime.register_plugin_descriptor(&PLUGIN) }, Ok(first));
         // The first static origin also survives a later dynamic encounter of
         // the same descriptor without reserving any dynamic-provider slot.
         let repeat = unsafe { prepare_factory_plugin(&PLUGIN, PluginOrigin::Dynamic { path: "later-dynamic-path".into() }) }.unwrap();
-        assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(repeat), NC_OK);
+        assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(repeat), Ok(first));
         let catalog = runtime.read_catalog();
         assert!(catalog.contains_plugin(PLUGIN.plugin_id));
         assert_eq!(catalog.len(), 1);
         assert_eq!(catalog.dynamic_count(), 0);
-        assert!(matches!(catalog.plugin(PLUGIN.plugin_id).unwrap().origin, PluginOrigin::Static));
+        assert!(matches!(catalog.find(PLUGIN.plugin_id).unwrap().1.origin, PluginOrigin::Static));
+        assert_eq!(catalog.find(PLUGIN.plugin_id).map(plugin_info), Some(first));
+        assert_eq!(catalog.plugins().map(plugin_info).next(), Some(first));
     }
 
     /// A retired descriptor prefix must be rejected before catalog publication.
     #[test]
     fn static_registration_rejects_the_retired_descriptor_prefix() {
         let runtime = RuntimeState::new();
-        let previous_abi = [4_u32, 23];
+        let previous_abi = [0x4e43_4142_u32, NC_COM_ABI_VERSION];
         // SAFETY: The old descriptor grants aligned, initialized version storage.
         // Unsupported versions need no descriptor body or process-lived backing.
-        assert_eq!(unsafe { runtime.register_plugin_descriptor(previous_abi.as_ptr().cast()) }, NC_E_ABI_VERSION);
+        assert_eq!(
+            unsafe { runtime.register_plugin_descriptor(previous_abi.as_ptr().cast()) },
+            Err(NC_E_ABI_VERSION)
+        );
         assert_eq!(runtime.read_catalog().len(), 0);
     }
 
@@ -183,7 +185,7 @@ mod tests {
         };
         let runtime = RuntimeState::new();
         // SAFETY: the descriptor and its dependency table are process-lived.
-        assert_eq!(unsafe { runtime.register_plugin_descriptor(&DEPENDENT) }, NC_E_NOT_FOUND);
+        assert_eq!(unsafe { runtime.register_plugin_descriptor(&DEPENDENT) }, Err(NC_E_NOT_FOUND));
         let catalog = runtime.read_catalog();
         assert!(!catalog.contains_plugin(PLUGIN.plugin_id));
         assert_eq!(catalog.len(), 0);
@@ -205,17 +207,25 @@ mod tests {
     fn dynamic_capacity_counts_unique_providers_and_preserves_first_origin() {
         let runtime = RuntimeState::new();
         let descriptions = capacity_plugins();
-        for description in descriptions {
-            let plugin = dynamic_fixture(description);
-            assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(plugin), NC_OK);
+        let first = runtime
+            .write_catalog()
+            .commit_factory_plugin_registration(dynamic_fixture(&descriptions[0]))
+            .unwrap();
+        for (index, description) in descriptions.iter().enumerate().skip(1) {
+            let info = runtime
+                .write_catalog()
+                .commit_factory_plugin_registration(dynamic_fixture(description))
+                .unwrap();
+            assert_eq!(info.registration.index(), index);
         }
         let id = descriptions[0].plugin_id;
-        let description = runtime.read_catalog().plugin(id).unwrap().descriptor.as_ptr();
+        let description = runtime.read_catalog().find(id).unwrap().1.descriptor.as_ptr();
         // SAFETY: The fixture uses immutable static metadata.
         let repeat = unsafe { prepare_factory_plugin(description, PluginOrigin::Dynamic { path: "alternate-path".into() }) }.unwrap();
-        assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(repeat), NC_OK);
+        assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(repeat), Ok(first));
         // SAFETY: PLUGIN is immutable static storage.
-        assert_eq!(unsafe { runtime.register_plugin_descriptor(&PLUGIN) }, NC_OK);
+        let static_view = unsafe { runtime.register_plugin_descriptor(&PLUGIN) }.unwrap();
+        assert_eq!(static_view.registration.index(), NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS);
 
         static OVERFLOW: NcPluginDescriptor = NcPluginDescriptor {
             plugin_id: guid_from_qualified_name("nc.tests.capacity.overflow"),
@@ -229,14 +239,14 @@ mod tests {
         };
         let overflow = dynamic_fixture(&OVERFLOW);
         let overflow_id = overflow.descriptor.id();
-        assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(overflow), NC_E_OUT_OF_RANGE);
+        assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(overflow), Err(NC_E_OUT_OF_RANGE));
         let conflict = dynamic_fixture(&CONFLICT);
-        assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(conflict), NC_E_INVALID_ARG);
+        assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(conflict), Err(NC_E_INVALID_ARG));
 
         let catalog = runtime.read_catalog();
         assert_eq!(catalog.dynamic_count(), NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS);
         assert!(!catalog.contains_plugin(overflow_id));
-        assert!(matches!(&catalog.plugin(id).unwrap().origin,
+        assert!(matches!(&catalog.find(id).unwrap().1.origin,
             PluginOrigin::Dynamic { path, .. } if path == std::path::Path::new("nc.tests.capacity.provider0000")));
     }
 }

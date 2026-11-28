@@ -5,8 +5,8 @@
 //! the host-supplied API description, which supplies the native ABI version.
 
 use core::ffi::c_void;
-use crate::{IUnknown, NcPluginDescriptor, NcGuid, NcInterfaceId, NcStatus};
-use super::{NcInspectPluginDescriptorCallback, NcPluginInfo};
+use crate::{NcFactoryResult, NcPluginDescriptor, NcGuid, NcInterfaceId, NcStatus};
+use super::{NcInspectPluginDescriptorCallback, NcPluginInfo, NcPluginRegistration};
 
 /// Plugin operations supplied by the host.
 ///
@@ -21,14 +21,19 @@ pub struct NcPluginApi {
     /// The pointer must meet [`crate::validate_plugin_descriptor`]'s readable
     /// header requirements. For the current ABI, the complete immutable descriptor
     /// graph and bootstrap code must remain live for the process lifetime.
-    /// Null returns `NC_E_POINTER`. Unsupported headers, invalid descriptors, missing
-    /// dependencies and conflicting identities return validation statuses.
-    pub register_plugin_descriptor: unsafe extern "C" fn(plugin: *const NcPluginDescriptor) -> NcStatus,
-    /// Loads and registers one trusted factory plugin, returning its stable GUID.
+    /// A successful call returns `NC_OK` and writes the complete registered view.
+    /// The output must be aligned, writable for one record and must not overlap
+    /// the descriptor or reachable storage. Null returns `NC_E_POINTER` before
+    /// publication. Unsupported headers, invalid descriptors, missing dependencies
+    /// and conflicting identities return validation statuses and leave output untouched.
+    pub register_plugin_descriptor: unsafe extern "C" fn(plugin: *const NcPluginDescriptor, out: *mut NcPluginInfo) -> NcStatus,
+    /// Loads and registers one trusted factory plugin, writing its registered view.
     /// Reopening the same descriptor reuses its registration and first path;
-    /// a distinct descriptor claiming that identity is rejected. The output is
-    /// cleared to the nil GUID before validation and initialized on success.
-    /// The path is nonempty UTF-8 without interior NUL bytes.
+    /// a distinct descriptor claiming that identity is rejected. The path is
+    /// readable for `path_len` nonempty UTF-8 bytes without interior NUL bytes.
+    /// The output must be aligned, writable for one record and disjoint from
+    /// the path. Null returns `NC_E_POINTER` before loading. The callback writes
+    /// the complete view on `NC_OK` and leaves output untouched on failure.
     ///
     /// The library must export `nc_get_plugin_descriptor`. Class-table
     /// descriptor exports are not a loading mechanism. After argument
@@ -36,21 +41,23 @@ pub struct NcPluginApi {
     /// failure emits diagnostics and aborts the entire application. There is no
     /// recoverable loading mode. Raw argument errors return a status before
     /// loading; application loading wrappers must treat those as fatal too.
-    pub load_plugin_library_utf8: unsafe extern "C" fn(path: *const u8, path_len: usize, out_plugin_id: *mut NcGuid) -> NcStatus,
-    /// Acquires one registered plugin's root factory after checking its exact
-    /// interface identity and requested threading capability.
-    /// Success transfers the exact factory object/table pair, erased only in
-    /// its raw table type. It does not advertise canonical IUnknown identity.
-    /// The output must be writable for one pair and is cleared before validation.
-    /// Unknown plugins, incompatible contracts and bootstrap failures return
-    /// ordinary statuses. Each success transfers one owned reference; factories
-    /// may be newly created or retained existing objects.
-    pub acquire_factory_plugin:
-        unsafe extern "C" fn(plugin_id: NcGuid, factory_interface: NcInterfaceId, requested_threading: u32, out: *mut crate::ComRaw<IUnknown>) -> NcStatus,
+    pub load_plugin_library_utf8: unsafe extern "C" fn(path: *const u8, path_len: usize, out: *mut NcPluginInfo) -> NcStatus,
+    /// Acquires one registered root factory after matching its signed interface
+    /// against `expected`, before invoking bootstrap. The caller must use the
+    /// registration with the table that issued it and supply a readable immutable
+    /// expected digest if present. Out-of-range ordinals, incompatible contracts
+    /// and bootstrap failures return errors.
+    ///
+    /// Each success transfers the original factory object/table pair and one
+    /// shared reference. The factory's signed identity includes its threading
+    /// contract. Factories may be newly created or retained existing objects.
+    pub acquire_factory_plugin: unsafe extern "C" fn(registration: NcPluginRegistration, expected: NcInterfaceId) -> NcFactoryResult,
     /// Writes one complete plugin record, without acquiring its factory.
     /// `out` must be writable and aligned for one record. Null returns
-    /// `NC_E_POINTER`; an unknown GUID returns `NC_E_NOT_FOUND`. Failure leaves
-    /// storage untouched. Successful borrowed views remain process-lived.
+    /// `NC_E_POINTER`. With valid storage, a registered GUID returns `NC_OK`
+    /// and an unknown GUID returns `NC_E_NOT_FOUND`. Failure leaves storage
+    /// untouched. Successful borrowed views and their ordinals remain valid
+    /// for the life of the issuing table.
     pub plugin_info: unsafe extern "C" fn(plugin_id: NcGuid, out: *mut NcPluginInfo) -> NcStatus,
     /// Returns a snapshot count of registered plugins, including static ones.
     /// Registration can grow the count before the subsequent fill.

@@ -49,7 +49,7 @@ pub(super) unsafe extern "C" fn plugin_info(plugin_id: NcGuid, out: *mut NcPlugi
     }
     let runtime = RuntimeState::global();
     let catalog = runtime.read_catalog();
-    let Some(plugin) = catalog.plugin(plugin_id) else {
+    let Some(plugin) = catalog.find(plugin_id) else {
         return NC_E_NOT_FOUND;
     };
     // SAFETY: `out` is valid for one write by the caller's contract.

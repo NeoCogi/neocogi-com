@@ -119,7 +119,7 @@ fn assert_native_output_paths(inspector: &Path, plugin: &Path, intended: &Path, 
             let artifact: serde_json::Value = serde_json::from_slice(&std::fs::read(intended).unwrap()).expect("command-specific output JSON");
             match command {
                 "dump" => {
-                    assert_eq!(artifact["schema_version"], 11);
+                    assert_eq!(artifact["schema_version"], 12);
                     assert_eq!(artifact["plugin"]["name"], "nc.examples.factory_plugin_component");
                 }
                 "plan" => {
@@ -273,22 +273,16 @@ fn snapshot_diagnostics(inspector: &Path, base: &serde_json::Value, directory: &
     };
     compare(base, "--exact", 0, &["no differences"], &[]);
     let mut value = base.clone();
-    let old_threading = base["factory"]["root_factory_threading"].as_str().unwrap();
-    let new_threading = if old_threading == "thread_local" { "thread_safe" } else { "thread_local" };
-    value["factory"]["root_factory_threading"] = new_threading.into();
     value["factory"]["root_factory_signature"] = "11".repeat(32).into();
     compare(
         &value,
         "--exact",
         1,
-        &[
-            &format!("factory.root_factory_threading: \"{old_threading}\" -> \"{new_threading}\""),
-            &format!(
-                "factory.root_factory_signature: \"{}\" -> \"{}\"",
-                base["factory"]["root_factory_signature"].as_str().unwrap(),
-                "11".repeat(32)
-            ),
-        ],
+        &[&format!(
+            "factory.root_factory_signature: \"{}\" -> \"{}\"",
+            base["factory"]["root_factory_signature"].as_str().unwrap(),
+            "11".repeat(32)
+        )],
         &[],
     );
     value = base.clone();
@@ -329,6 +323,9 @@ fn snapshot_diagnostics(inspector: &Path, base: &serde_json::Value, directory: &
     value["plugin"]["version"] = r#"v"quoted\release"#.into();
     compare(&value, "--exact", 1, &[r#"v\"quoted\\release"#], &[]);
     compare(&value, "--compat", 0, &["compatibility: compatible", r#"v\"quoted\\release"#], &[]);
+    value = base.clone();
+    value["schema_version"] = 11.into();
+    compare(&value, "--exact", 1, &[], &["unsupported inspection schema version 11; expected 12"]);
     value = base.clone();
     value["schema"] = "wrong\nschema".into();
     compare(
@@ -494,11 +491,12 @@ fn inspects_a_standalone_plugin_and_its_exact_factory_signature() {
         .expect("failed to inspect relocated plugin");
     assert_success("standalone plugin inspection", &output);
     let artifact: serde_json::Value = serde_json::from_slice(&output.stdout).expect("inspection JSON");
-    assert_eq!(artifact["schema_version"], 11);
+    assert_eq!(artifact["schema_version"], 12);
     assert_eq!(artifact["abi_version"], neocogi_com::NC_COM_ABI_VERSION);
     assert_eq!(artifact["plugin"]["name"], "nc.examples.factory_plugin_component");
     let factory = &artifact["factory"];
     assert_eq!(factory["root_factory_signature"].as_str().unwrap().len(), 64);
+    assert!(factory.get("root_factory_threading").is_none());
     assert!(factory.get("modules").is_none());
     assert!(factory.get("direct_contracts").is_none());
     let output = Command::new(&inspector)
@@ -673,31 +671,46 @@ fn native_plan_reports_the_blocked_plugin_remainder() {
     assert_eq!(order[1]["name"], "nc.tests.plan.c");
 }
 
-/// A generated threading edit changes the exact root digest and the old host
-/// rejects that provider. Inspector describes the threading change as context.
+/// A threading edit changes the signed root digest at the same IID. The host
+/// rejects the changed root before bootstrap and the inspector reports the digest.
 #[test]
-fn generated_root_threading_change_is_context_for_a_breaking_digest() {
+fn generated_root_threading_change_rejects_before_bootstrap() {
     let inspector = build_inspector("dev");
     let temporary = tempfile::tempdir().unwrap();
     let root = temporary.path();
     let target = prepare_calculator_workspace(root);
     let source = root.join("host/src/main.rs");
     let old = std::fs::read_to_string(&source).unwrap();
-    let expected = r#"    let calculator = runtime
-        .acquire_plugin_root::<contracts::CalculatorAbi>(plugin)
+    let expected = r#"    let calculator = plugin
+        .acquire_root::<contracts::CalculatorAbi>()
         .expect("compatible calculator factory");"#;
     assert!(old.contains(expected));
     std::fs::write(
         &source,
         old.replace(
             expected,
-            r#"    let root = runtime.acquire_plugin_root::<contracts::CalculatorAbi>(plugin);
+            r#"    let root = plugin.acquire_root::<contracts::CalculatorAbi>();
     if std::env::args().nth(2).as_deref() == Some("different-contract") {
         assert_eq!(root.err(), Some(neocogi_com_sdk::NC_E_ABI_VERSION));
         println!("observed exact contract rejection");
         return;
     }
     let calculator = root.expect("compatible calculator factory");"#,
+        ),
+    )
+    .unwrap();
+    let provider = root.join("plugin/src/lib.rs");
+    let old = std::fs::read_to_string(&provider).unwrap();
+    let body = "    Calculator::from_value";
+    assert_eq!(old.matches(body).count(), 1);
+    std::fs::write(
+        &provider,
+        old.replace(
+            body,
+            r#"    if let Some(path) = std::env::var_os("NC_INSPECT_CALCULATOR_BOOTSTRAP_MARKER") {
+        std::fs::write(path, b"bootstrap called").unwrap();
+    }
+    Calculator::from_value"#,
         ),
     )
     .unwrap();
@@ -710,8 +723,7 @@ fn generated_root_threading_change_is_context_for_a_breaking_digest() {
     let old = std::fs::read_to_string(&schema).unwrap();
     assert!(old.contains("interface Calculator"));
     std::fs::write(&schema, old.replace("interface Calculator", "#[threading(shared)]\ninterface Calculator")).unwrap();
-    let source = root.join("plugin/src/lib.rs");
-    let old = std::fs::read_to_string(&source).unwrap();
+    let old = std::fs::read_to_string(&provider).unwrap();
     assert!(old.contains("ComPtr<contracts::CalculatorAbi>"));
     assert!(old.contains("labeled: Cell<bool>"));
     // The macro takes the thread mode from the interface. The same label
@@ -726,17 +738,30 @@ fn generated_root_threading_change_is_context_for_a_breaking_digest() {
             "ComPtr<contracts::CalculatorAbi>",
             "ComPtr<contracts::CalculatorAbi, neocogi_com_sdk::ThreadSafe>",
         );
-    std::fs::write(&source, shared_provider).unwrap();
+    std::fs::write(&provider, shared_provider).unwrap();
     let result = build_calculator_workspace(root, target.path(), &["getting-started-plugin"]);
     let shared = root.join(format!("shared{}", std::env::consts::DLL_SUFFIX));
     std::fs::copy(shared_artifact(&result, "getting_started_plugin"), &shared).unwrap();
 
-    let compatible = Command::new(&host).arg(&local).output().unwrap();
-    assert_success("old host with exact provider", &compatible);
+    let marker = root.join("bootstrap-marker");
+    let compatible = Command::new(&host)
+        .arg(&local)
+        .env("NC_INSPECT_CALCULATOR_BOOTSTRAP_MARKER", &marker)
+        .output()
+        .unwrap();
+    assert_success("host with exact provider", &compatible);
     assert_eq!(String::from_utf8_lossy(&compatible.stdout).trim(), "2 + 3 = 5");
-    let incompatible = Command::new(&host).arg(&shared).arg("different-contract").output().unwrap();
-    assert_success("old host observing exact contract rejection", &incompatible);
+    assert_eq!(std::fs::read(&marker).unwrap(), b"bootstrap called");
+    std::fs::remove_file(&marker).unwrap();
+    let incompatible = Command::new(&host)
+        .arg(&shared)
+        .arg("different-contract")
+        .env("NC_INSPECT_CALCULATOR_BOOTSTRAP_MARKER", &marker)
+        .output()
+        .unwrap();
+    assert_success("host observing exact contract rejection", &incompatible);
     assert_eq!(String::from_utf8_lossy(&incompatible.stdout).trim(), "observed exact contract rejection");
+    assert!(!marker.exists(), "mismatched signed interface entered bootstrap");
 
     let inspect = |library: &Path, name: &str| {
         let output = Command::new(&inspector).arg("dump").arg(library).args(["--format", "json"]).output().unwrap();
@@ -749,8 +774,8 @@ fn generated_root_threading_change_is_context_for_a_breaking_digest() {
     let new = inspect(&shared, "shared.json");
     assert_eq!(old["root_factory_id"], new["root_factory_id"]);
     assert_ne!(old["root_factory_signature"], new["root_factory_signature"]);
-    assert_eq!(old["root_factory_threading"], "thread_local");
-    assert_eq!(new["root_factory_threading"], "thread_safe");
+    assert!(old.get("root_factory_threading").is_none());
+    assert!(new.get("root_factory_threading").is_none());
     let result = Command::new(&inspector)
         .current_dir(root)
         .args(["diff", "local.json", "shared.json", "--compat"])
@@ -760,7 +785,7 @@ fn generated_root_threading_change_is_context_for_a_breaking_digest() {
     let report = String::from_utf8(result.stdout).unwrap();
     assert!(report.contains("compatibility: breaking"), "{report}");
     assert!(report.contains("breaking:\n  - root factory ABI signature changed"), "{report}");
-    assert!(report.contains("diagnostic:\n  - root factory threading changed"), "{report}");
+    assert!(!report.contains("diagnostic:"), "{report}");
     assert!(!report.contains("compatible additions and relaxations"), "{report}");
 
     let result = Command::new(inspector)
@@ -770,103 +795,11 @@ fn generated_root_threading_change_is_context_for_a_breaking_digest() {
         .unwrap();
     assert_eq!(result.status.code(), Some(1));
     let report = String::from_utf8(result.stdout).unwrap();
-    assert!(report.contains("factory.root_factory_signature:"), "{report}");
-    assert!(
-        report.contains(r#"factory.root_factory_threading: "thread_local" -> "thread_safe""#),
-        "{report}"
+    assert_eq!(
+        report,
+        format!(
+            "1 difference\nchanged: factory.root_factory_signature: {} -> {}\n",
+            old["root_factory_signature"], new["root_factory_signature"]
+        )
     );
-}
-
-/// With an exact IID and digest, the opposite partial capability must still
-/// reject before bootstrap. The first admitted instance records ordinal one.
-#[test]
-fn generated_partial_root_mode_is_checked_before_bootstrap() {
-    let inspector = build_inspector("dev");
-    for (mode, marker, opposite, reported) in [
-        ("send", "ThreadSend", "ThreadSync", "thread_send"),
-        ("sync", "ThreadSync", "ThreadSend", "thread_sync"),
-    ] {
-        let temporary = tempfile::tempdir().unwrap();
-        let root = temporary.path();
-        let target = prepare_calculator_workspace(root);
-        std::fs::write(
-            root.join("schemas/tutorial/calculator.ncidl"),
-            format!("#[threading({mode})] interface Calculator {{ fn ordinal(&self) -> u32; }}"),
-        )
-        .unwrap();
-        std::fs::write(
-            root.join("plugin/src/lib.rs"),
-            r#"
-                extern crate self as getting_started_plugin;
-                use neocogi_com_sdk::{com_object, plugin, ComPtr, NcStatus, RuntimeHandle, ROOT_MODE};
-                use std::sync::atomic::{AtomicU32, Ordering};
-
-                mod contracts { include!(env!("CALCULATOR_BINDINGS")); }
-                use contracts::{Calculator, CalculatorAbi};
-
-                static ACQUISITIONS: AtomicU32 = AtomicU32::new(0);
-
-                #[com_object(contracts::Calculator)]
-                struct Root(u32);
-
-                impl Calculator for Root {
-                    fn ordinal(&self) -> u32 { self.0 }
-                }
-
-                #[plugin(name = "nc.tests.partial_calculator")]
-                fn acquire(_runtime: RuntimeHandle) -> Result<ComPtr<CalculatorAbi, ROOT_MODE>, NcStatus> {
-                    let ordinal = ACQUISITIONS.fetch_add(1, Ordering::Relaxed) + 1;
-                    Root::from_value(Root(ordinal)).query()
-                }
-            "#
-            .replace("ROOT_MODE", marker),
-        )
-        .unwrap();
-        std::fs::write(
-            root.join("host/src/main.rs"),
-            r#"
-                extern crate self as getting_started_host;
-                use neocogi_com_sdk::{ComInterface, ComPtr, ComRaw, NC_E_INVALID_ARG, RuntimeHandle, ROOT_MODE, OPPOSITE_MODE, ThreadingModel};
-
-                mod contracts { include!(env!("CALCULATOR_BINDINGS")); }
-                use contracts::CalculatorAbi;
-
-                #[neocogi_com_sdk::com_main]
-                fn main(runtime: RuntimeHandle) {
-                    let path = std::env::args_os().nth(1).expect("staged provider path");
-                    // SAFETY: This test loads its own trusted calculator build.
-                    let id = unsafe { runtime.load_plugin_library(std::path::PathBuf::from(path)) };
-                    let mut out = ComRaw::null();
-                    let host = neocogi_com_host::initialize_process();
-                    // SAFETY: The process host retains this table. The exact
-                    // generated identity and writable out slot satisfy raw input.
-                    let status = unsafe {
-                        ((*host.runtime).acquire_factory_plugin)(
-                            id, CalculatorAbi::INTERFACE_ID, OPPOSITE_MODE::ABI_THREADING_MODE.as_raw(), &mut out,
-                        )
-                    };
-                    assert_eq!(status, NC_E_INVALID_ARG);
-                    assert!(out.object.is_null() && out.vtable.is_null());
-
-                    let factory: ComPtr<CalculatorAbi, ROOT_MODE> =
-                        runtime.acquire_plugin_root::<CalculatorAbi>(id).unwrap();
-                    assert_eq!(factory.ordinal(), 1);
-                }
-            "#
-            .replace("ROOT_MODE", marker)
-            .replace("OPPOSITE_MODE", opposite),
-        )
-        .unwrap();
-
-        let built = build_calculator_workspace(root, target.path(), &["getting-started-host", "getting-started-plugin"]);
-        let host = calculator_host_artifact(&built);
-        let library = root.join(format!("{mode}{}", std::env::consts::DLL_SUFFIX));
-        std::fs::copy(shared_artifact(&built, "getting_started_plugin"), &library).unwrap();
-        assert_success(mode, &Command::new(host).arg(&library).output().unwrap());
-
-        let output = Command::new(&inspector).arg("dump").arg(&library).args(["--format", "json"]).output().unwrap();
-        assert_success("partial root descriptor", &output);
-        let artifact: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(artifact["factory"]["root_factory_threading"], reported);
-    }
 }

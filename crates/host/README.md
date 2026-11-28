@@ -30,17 +30,18 @@ See [the role and dependency guide](https://github.com/NeoCogi/neocogi-com/blob/
 for the complete graph and startup/call sequence.
 
 A provider dynamic library exports `nc_get_plugin_descriptor`, lending an
-immutable descriptor with plugin metadata, hard dependencies, full root factory
-IID/signature, threading, and bootstrap. The selected image must export the
+immutable descriptor with plugin metadata, hard dependencies, the signed root
+factory IID and signature, and bootstrap. The selected image must export the
 getter, which can be an explicit Apple reexport or Windows export forwarder.
 An ordinary native import alone does not supply the selected image's export.
 Registration validates the metadata and
 publishes one plugin atomically. Dependencies must already be registered;
 registration never invokes bootstrap or discovers provider paths.
 
-Acquisition first compares the requested IID, exact transitive signature, and
-threading capability. A signature mismatch returns `NC_E_ABI_VERSION` before
-calling plugin code. After bootstrap, the returned projection is checked again.
+Acquisition through `RegisteredPlugin` compares the requested IID and exact
+transitive signature, which includes the threading minimum. A signature mismatch
+returns `NC_E_ABI_VERSION` before plugin code runs. After bootstrap, the returned
+projection is checked again.
 Parameterized construction happens through typed factory methods. Different
 unconnected contract revisions may coexist in the process.
 
@@ -78,8 +79,9 @@ dependencies must be trusted. See the
 
 [Runtime ABI v4](../../docs/abi.md#runtime-and-global-registry) has three C tables:
 complete plugin operations, diagnostics and persistence. Plugin lookup and
-enumeration share one projection containing identity, factory and dependencies. Loading
-returns a plugin GUID. Plugin inspection reports static origin or the first
+enumeration share the registered view with identity, factory and dependencies.
+Loading and static registration return a `RegisteredPlugin` bound to the issuing
+table. GUID discovery returns an optional registration. Inspection reports static origin or the first
 library path; native handles remain private. The same descriptor reuses its
 registration, while conflicting descriptors are rejected. There is no module
 ID, module registry or module-to-plugin join. The limit is 1,024 distinct dynamic

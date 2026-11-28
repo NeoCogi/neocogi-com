@@ -13,6 +13,7 @@ typedef struct NcMethodDescriptor NcMethodDescriptor;
 typedef struct NcInterfaceDescriptor NcInterfaceDescriptor;
 typedef struct IUnknown IUnknown;
 typedef struct IUnknownVTable IUnknownVTable;
+typedef struct NcPluginDescriptor NcPluginDescriptor;
 typedef struct INativeValueAbi INativeValueAbi;
 typedef struct INativeValueVTable INativeValueVTable;
 typedef struct INativeCalculatorAbi INativeCalculatorAbi;
@@ -51,22 +52,37 @@ struct NcInterfaceDescriptor {
 };
 
 typedef struct NcUtf8View { const uint8_t *data; size_t len; } NcUtf8View;
-typedef struct NcFactoryInfo { NcInterfaceId interface; uint32_t threading; } NcFactoryInfo;
+typedef size_t NcPluginRegistration;
+typedef struct NcFactoryInfo { NcInterfaceId interface; } NcFactoryInfo;
+typedef struct NcPluginDependencyDescriptor { NcGuid plugin_id; } NcPluginDependencyDescriptor;
 typedef struct NcPluginInfo {
     NcGuid plugin_id;
     NcUtf8View qualified_name, version, library_path;
     NcFactoryInfo factory;
-    const NcGuid *dependencies;
+    const NcPluginDependencyDescriptor *dependencies;
     size_t dependency_count;
+    NcPluginRegistration registration;
 } NcPluginInfo;
 
-/* Host plugin operation table. The fixture leaves callbacks
- * opaque where it only compares their slots. */
+/* The result status selects the live union member, and success owns the pair. */
+struct IUnknown {
+    void *object;
+    const IUnknownVTable *vtable;
+};
+typedef struct NcFactoryResult {
+    NcStatus status;
+    union { IUnknown owner; uint8_t inactive[sizeof(IUnknown)]; } payload;
+} NcFactoryResult;
+
+_Static_assert(offsetof(NcFactoryResult, payload) == sizeof(void *), "factory result payload alignment");
+_Static_assert(sizeof(NcFactoryResult) == 3 * sizeof(void *), "factory result size");
+
+/* Host operations exercised by this fixture have their exact C signatures. */
 typedef struct NcPluginApi {
     size_t size;
-    int32_t (*register_plugin_descriptor)(const void *);
-    void (*load_plugin_library_utf8)(void);
-    void (*acquire_factory_plugin)(void);
+    NcStatus (*register_plugin_descriptor)(const NcPluginDescriptor *, NcPluginInfo *);
+    NcStatus (*load_plugin_library_utf8)(const uint8_t *, size_t, NcPluginInfo *);
+    NcFactoryResult (*acquire_factory_plugin)(NcPluginRegistration, NcInterfaceId);
     NcStatus (*plugin_info)(NcGuid, NcPluginInfo *);
     size_t (*plugin_count)(void);
     NcStatus (*plugin_infos)(NcPluginInfo *, size_t, size_t *);
@@ -87,31 +103,23 @@ typedef struct NcHostApi {
     const NcDebugApiPrefix *debug;
     const NcPersistenceApi *persistence;
 } NcHostApi;
-/* The output capability is defined below; both parameters are part of the native ABI. */
-typedef NcStatus (*NcAcquirePluginFactory)(const NcHostApi *, IUnknown *);
+typedef NcFactoryResult (*NcAcquirePluginFactory)(const NcHostApi *);
 
-typedef struct NcPluginDescriptor {
+struct NcPluginDescriptor {
     uint32_t abi_magic, abi_version;
     NcGuid plugin_id;
     NcStaticUtf8 qualified_name, plugin_version;
     uint32_t dependency_count;
-    const struct NcPluginDependencyDescriptor *dependencies;
+    const NcPluginDependencyDescriptor *dependencies;
     NcInterfaceId root_factory;
-    uint32_t root_factory_threading;
     NcAcquirePluginFactory acquire;
-} NcPluginDescriptor;
+};
 
 _Static_assert(offsetof(NcPluginDescriptor, abi_magic) == 0, "descriptor marker prefix");
 _Static_assert(offsetof(NcPluginDescriptor, abi_version) == 4, "descriptor version");
 _Static_assert(offsetof(NcHostApi, abi_magic) == sizeof(size_t), "host marker prefix");
 _Static_assert(offsetof(NcHostApi, abi_version) == sizeof(size_t) + sizeof(uint32_t), "host version");
 _Static_assert(sizeof(NcHostApi) == (sizeof(void *) == 8 ? 40 : 24), "host C layout");
-
-/* A raw borrowed/owned capability; ownership follows the enclosing operation. */
-struct IUnknown {
-    void *object;
-    const IUnknownVTable *vtable;
-};
 
 /* Common lifetime entry points receive a one-pointer token. C need not
  * interpret the atomic header to call the shared functions supplied by Rust. */
@@ -252,6 +260,7 @@ typedef struct NativeAbiLayouts {
     size_t runtime_plugin_info_offset;
     size_t runtime_size, runtime_plugin_infos_offset;
     size_t plugin_info_size, plugin_factory_offset, plugin_dependencies_offset, plugin_dependency_count_offset;
+    size_t plugin_registration_offset, factory_result_size;
     size_t debug_first_function_offset;
     size_t descriptor_size, descriptor_plugin_id_offset, descriptor_acquire_offset;
     size_t host_size, host_abi_magic_offset, host_abi_version_offset;
@@ -320,6 +329,8 @@ int32_t nc_c_validate_abi_layouts(const NativeAbiLayouts *layouts) {
         layouts->plugin_factory_offset == offsetof(NcPluginInfo, factory) &&
         layouts->plugin_dependencies_offset == offsetof(NcPluginInfo, dependencies) &&
         layouts->plugin_dependency_count_offset == offsetof(NcPluginInfo, dependency_count) &&
+        layouts->plugin_registration_offset == offsetof(NcPluginInfo, registration) &&
+        layouts->factory_result_size == sizeof(NcFactoryResult) &&
         layouts->debug_first_function_offset == offsetof(NcDebugApiPrefix, create_messenger) &&
         layouts->descriptor_size == sizeof(NcPluginDescriptor) &&
         layouts->descriptor_plugin_id_offset == offsetof(NcPluginDescriptor, plugin_id) &&
@@ -626,27 +637,104 @@ int32_t nc_c_exercise_host_bootstrap(const NcHostApi *host, const NcPluginDescri
     if (!plugin || plugin->abi_magic != NC_COM_ABI_MAGIC ||
         plugin->abi_version != NC_COM_ABI_VERSION || !plugin->acquire) return 0;
 
-    IUnknown out = {0};
-    NcStatus status = plugin->acquire(host, &out);
-    if (status != expected || out.object != NULL || out.vtable != NULL || host->runtime->plugin_count() != 17)
+    NcFactoryResult result = plugin->acquire(host);
+    if (result.status != expected || host->runtime->plugin_count() != 1)
         return 0;
+    result = plugin->acquire(host);
+    if (result.status != 0 || !result.payload.owner.object || !result.payload.owner.vtable)
+        return 0;
+    IUnknown owner = result.payload.owner;
+    if (owner.vtable->release(owner.object) != 0) return 0;
 
     /* Only the old prefix is readable. Rejection must precede any child access. */
     const struct { size_t size; uint32_t family, generation; } old_host = {
         sizeof(NcHostApi), 4, 23
     };
-    status = plugin->acquire((const NcHostApi *)&old_host, &out);
-    if (status != incompatible || out.object != NULL || out.vtable != NULL) return 0;
+    if (plugin->acquire((const NcHostApi *)&old_host).status != incompatible) return 0;
     const struct { size_t size; uint32_t marker, version; } marked_v4_host = {
         sizeof(NcHostApi), UINT32_C(0x4e434f4d), 4
     };
-    status = plugin->acquire((const NcHostApi *)&marked_v4_host, &out);
-    if (status != incompatible || out.object || out.vtable) return 0;
-    const struct { size_t size; uint32_t marker, version; } marked_v5_host = {
-        sizeof(NcHostApi), UINT32_C(0x4e434f4d), 5
+    if (plugin->acquire((const NcHostApi *)&marked_v4_host).status != incompatible) return 0;
+    const struct { size_t size; uint32_t marker, version; } previous_draft_host = {
+        sizeof(NcHostApi), UINT32_C(0x4e434142), 4
     };
-    status = plugin->acquire((const NcHostApi *)&marked_v5_host, &out);
-    return status == incompatible && out.object == NULL && out.vtable == NULL;
+    return plugin->acquire((const NcHostApi *)&previous_draft_host).status == incompatible;
+}
+
+/* Calls the fixture's registration, loading, lookup and acquisition slots. */
+int32_t nc_c_exercise_registration(const NcPluginApi *api, const NcPluginDescriptor *plugin, NcStatus range_error) {
+    static const uint8_t path[] = "fixture";
+    NcPluginInfo linked, dynamic, found;
+    if (api->register_plugin_descriptor(plugin, &linked) != 0 ||
+        api->load_plugin_library_utf8(path, sizeof(path) - 1, &dynamic) != 0 ||
+        api->plugin_info(linked.plugin_id, &found) != 0) return 0;
+    if (linked.registration != 0 || dynamic.registration != linked.registration ||
+        found.registration != linked.registration) return 0;
+    NcFactoryResult result = api->acquire_factory_plugin(found.registration, found.factory.interface);
+    if (result.status != 0 || !result.payload.owner.object || !result.payload.owner.vtable) return 0;
+    IUnknown owner = result.payload.owner;
+    if (owner.vtable->release(owner.object) != 0) return 0;
+    return api->acquire_factory_plugin(SIZE_MAX, found.factory.interface).status == range_error;
+}
+
+/* A single local fixture owner drives native-to-Rust adoption and rejection. */
+static unsigned factory_released;
+static uint32_t factory_owners;
+static NcInterfaceId factory_contract;
+static NcStatus factory_query_status;
+static int matches_factory(const NcInterfaceId *expected) {
+    return memcmp(&expected->iid, &factory_contract.iid, sizeof(NcGuid)) == 0 &&
+        expected->abi_signature.digest &&
+        memcmp(*expected->abi_signature.digest, *factory_contract.abi_signature.digest, 32) == 0;
+}
+static uint32_t retain_factory(void *object) { return ++*(uint32_t *)object; }
+static uint32_t release_factory(void *object) {
+    ++factory_released;
+    return --*(uint32_t *)object;
+}
+static NcStatus query_factory(void *object, const NcInterfaceId *expected, IUnknown *out);
+static const IUnknownVTable FACTORY_TABLE = { &factory_contract, query_factory, retain_factory, release_factory, NULL };
+static const IUnknownVTable FACTORY_WITHOUT_ID = { NULL, query_factory, retain_factory, release_factory, NULL };
+static NcStatus query_factory(void *object, const NcInterfaceId *expected, IUnknown *out) {
+    if (!expected || !out) return -2;
+    *out = (IUnknown){0};
+    if (factory_query_status < 0) return factory_query_status;
+    if (!matches_factory(expected)) return -1;
+    retain_factory(object);
+    *out = (IUnknown){ object, &FACTORY_TABLE };
+    return 0;
+}
+
+void nc_c_prepare_native_factory(const NcInterfaceId *identity, NcStatus query_status) {
+    factory_contract = *identity;
+    factory_query_status = query_status;
+    factory_released = 0;
+    factory_owners = 0;
+}
+
+unsigned nc_c_factory_releases(void) { return factory_released; }
+
+IUnknown nc_c_factory_pair(void) { return (IUnknown){ &factory_owners, &FACTORY_TABLE }; }
+
+static NcFactoryResult native_factory_result(const IUnknownVTable *table, int present) {
+    NcFactoryResult result = { .status = 1, .payload.owner = { NULL, table } };
+    if (present) {
+        result.payload.owner.object = &factory_owners;
+        retain_factory(result.payload.owner.object);
+    }
+    return result;
+}
+
+NcFactoryResult nc_c_native_bootstrap(const NcHostApi *host) {
+    if (!host) return (NcFactoryResult){ .status = -13, .payload.inactive = {0} };
+    return native_factory_result(&FACTORY_TABLE, 1);
+}
+
+NcFactoryResult nc_c_native_acquire(NcPluginRegistration registration, NcInterfaceId expected) {
+    if (registration > 2) return (NcFactoryResult){ .status = -6, .payload.inactive = {0} };
+    if (!matches_factory(&expected))
+        return (NcFactoryResult){ .status = -5, .payload.inactive = {0} };
+    return native_factory_result(registration == 2 ? &FACTORY_WITHOUT_ID : &FACTORY_TABLE, registration != 1);
 }
 
 /* Independent policy-specific provider storage. These fields are initialized

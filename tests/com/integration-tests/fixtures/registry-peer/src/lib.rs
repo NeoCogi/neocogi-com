@@ -2,7 +2,7 @@
 extern crate self as nc_registry_peer;
 mod contracts { include!(env!("IDL_EXAMPLE_BINDINGS")); }
 
-use neocogi_com_sdk::{ComPtr, NcStatus, RuntimeHandle, guid_from_qualified_name};
+use neocogi_com_sdk::{ComPtr, NC_E_NOT_FOUND, NcStatus, RuntimeHandle, guid_from_qualified_name};
 use contracts::ExampleFactoryAbi;
 
 /// Required provider A is admitted by the host before publishing this peer.
@@ -18,7 +18,7 @@ fn acquire(runtime: RuntimeHandle) -> Result<ComPtr<ExampleFactoryAbi>, NcStatus
     // marker and every reachable field/function share that process-lived image.
     unsafe { runtime.register_plugin_descriptor(&MARKER) }?;
     assert_eq!(runtime.plugins()?.len(), before + new_marker);
-    runtime.acquire_plugin_root(SAMPLE)
+    runtime.find_plugin(SAMPLE).ok_or(NC_E_NOT_FOUND)?.acquire_root()
 }
 
 /// Metadata publication is separate from acquisition; the host observes this

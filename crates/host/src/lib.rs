@@ -11,8 +11,8 @@
 //! claiming the same plugin GUID are rejected. Plugin code never runs under
 //! the catalog lock. Inspection derives views from the authoritative records.
 //!
-//! The runtime returns plugin GUIDs from loading, enumerates only
-//! plugins and exposes origin paths through plugin inspection. It permits 1,024
+//! Loading returns the issued plugin registration. Catalog inspection reports
+//! plugin identity and origin paths. The host permits 1,024
 //! distinct dynamic providers and 64 simultaneous debug messengers. Live-load
 //! failures diagnose and abort; static registration and debug capacity failures
 //! return statuses. Caller-owned persistence contexts stay outside the catalog.

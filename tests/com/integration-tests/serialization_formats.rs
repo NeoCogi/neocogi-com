@@ -703,8 +703,8 @@ fn native_plugin_provides_format_objects_without_sharing_rust_layouts() {
     // SAFETY: this test executable owns its host implementation for the whole process.
     let runtime = unsafe { neocogi_com_sdk::RuntimeHandle::__from_host_api(neocogi_com_host::initialize_process()) }.unwrap();
     // SAFETY: the fixture is trusted code just built by this test and stays process-pinned.
-    let id = unsafe { runtime.load_plugin_library(artifact) };
-    let format = Format::new(runtime.acquire_plugin_root::<ISerializationFormatAbi>(id).unwrap(), Limits::default());
+    let plugin = unsafe { runtime.load_plugin_library(artifact) };
+    let format = Format::new(plugin.acquire_root::<ISerializationFormatAbi>().unwrap(), Limits::default());
     let bytes = format.serialize(&settings()).unwrap();
     assert_eq!(bytes, binary::to_vec(&settings()).unwrap());
     assert_eq!(format.deserialize::<Settings>(&bytes).unwrap(), settings());
@@ -817,8 +817,8 @@ fn statically_linked_plugin_acquires_the_common_format_root() {
     let runtime = unsafe { neocogi_com_sdk::RuntimeHandle::__from_host_api(neocogi_com_host::initialize_process()) }.unwrap();
     let descriptor = neocogi_com_serialization::plugin_descriptor();
     // SAFETY: the descriptor and all reachable code are linked into this executable.
-    unsafe { runtime.register_plugin_descriptor(descriptor) }.unwrap();
-    let root = runtime.acquire_plugin_root::<ISerializationPluginAbi>(descriptor.plugin_id).unwrap();
+    let plugin = unsafe { runtime.register_plugin_descriptor(descriptor) }.unwrap();
+    let root = plugin.acquire_root::<ISerializationPluginAbi>().unwrap();
     let format = Format::new(root.default_format().unwrap(), Limits::default());
     assert_eq!(format.deserialize::<Settings>(&format.serialize(&settings()).unwrap()).unwrap(), settings());
 }

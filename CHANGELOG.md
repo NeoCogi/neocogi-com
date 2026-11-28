@@ -6,13 +6,17 @@ Historical draft numbers do not define additional supported COM baselines.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Return `RegisteredPlugin` from load and static registration. Discovery by GUID
+  returns an optional registration. Root acquisition checks the signed interface
+  and returns a required owner or error by value. The `NCAF` marker and inspector
+  schema 12 identify this ABI v4 draft.
 - Give `ComBox` one owner with Rust-style lending. Remove independent
   boxed observers and the boxed access counters they required.
 - Distinguish receiver-bound borrowed results from explicitly scoped visitors.
   Independent transfer and sharing modes follow Rust's Send and Sync rules.
 - Use a fresh header marker for ABI v4 WIP so earlier drafts reusing version 4
   are rejected before their descriptor tails are read. Inspector schema 11
-  separates artifacts produced by the current marker.
+  separated artifacts produced by the preceding `NCAB` marker.
 
 - Save live trees through the ordinary serializer with an active-path stack and
   bounded state copies. Use four positional values for each object and keep

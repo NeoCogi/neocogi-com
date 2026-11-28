@@ -31,16 +31,14 @@ each declaration's final 32 bytes. Core compares those bytes at factory/interfac
 boundaries and does not hash or reconstruct an IDL graph.
 
 Plugin descriptor ABI v4 publishes plugin identity/version, hard dependencies,
-full root-factory IID/signature, threading, and one acquisition bootstrap.
-The safe Rust acquisition function takes the host-supplied `RuntimeHandle`; its raw
-C adapter takes a host API pointer and a caller-owned factory output slot.
-Successful acquisition transfers one factory owner using the host's one global
-registry; providers initialize no separate runtime.
+the signed root factory IID and signature, and one acquisition bootstrap.
+The authored Rust function takes the host-supplied `RuntimeHandle`. Its raw C
+adapter takes the host API pointer and returns `NcFactoryResult` by value.
+Successful acquisition transfers one factory owner using the supplied host.
 `NcPluginDescriptor` is the provider-authored registration input, returned by
-`nc_get_plugin_descriptor`. `NcPluginInfo` is the runtime's complete
-lookup/enumeration output: metadata plus first registration origin, without a
-bootstrap function or live factory reference. These records have different roles
-and do not own the storage behind their pointers.
+`nc_get_plugin_descriptor`. `NcPluginInfo` is the runtime's borrowed view of the
+registered entry, including the issuing table's catalog index and first origin.
+The provider's metadata and code remain live for the runtime's lifetime.
 
 Runtime discovery supplies three tables: complete plugin operations, debug,
 and persistence. See [runtime ABI v4](../../docs/abi.md#runtime-and-global-registry) for descriptor

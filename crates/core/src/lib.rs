@@ -41,6 +41,7 @@ mod generated_names;
 pub use generated_names::{NcComDenseEnumMember, NcComInterfaceCompanion};
 mod data;
 mod deserialize;
+mod factory_result;
 mod guid;
 mod plugin_descriptor;
 mod serialize;
@@ -115,7 +116,7 @@ pub use runtime_abi::{
     NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS,
     NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS, NC_DEBUG_SEVERITY_ALL, NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_SEVERITY_INFO, NC_DEBUG_SEVERITY_WARNING, NC_DEBUG_TYPE_ALL,
     NC_DEBUG_TYPE_PLUGIN, NC_DEBUG_TYPE_RUNTIME, NC_DEBUG_TYPE_VALIDATION, NcDebugApi, NcDebugCallback, NcDebugMessage, NcDebugMessengerCreateInfo,
-    NcInspectPluginDescriptorCallback, NcFactoryInfo, NcPluginInfo, NcPluginApi, NcUtf8View, NcHostApi, validate_host_api,
+    NcInspectPluginDescriptorCallback, NcFactoryInfo, NcPluginInfo, NcPluginRegistration, NcPluginApi, NcUtf8View, NcHostApi, validate_host_api,
 };
 pub use status::{
     NC_E_ABI_VERSION, NC_E_BUSY, NC_E_CLOSED, NC_E_DROPPED, NC_E_INSUFFICIENT_BUFFER, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_LOAD_FAILED, NC_E_NOINTERFACE,
@@ -124,9 +125,9 @@ pub use status::{
 
 #[doc(hidden)]
 pub use metadata::{ComInterfaceTableEntry, __nc_count_object_interfaces, __nc_object_interface_vtables};
+pub use factory_result::NcFactoryResult;
 pub use plugin_descriptor::{
-    NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NcAcquirePluginFactory, NcPluginDescriptor, NcGetPluginDescriptor, write_plugin_root, return_plugin_descriptor,
-    validate_plugin_descriptor,
+    NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NcAcquirePluginFactory, NcPluginDescriptor, NcGetPluginDescriptor, return_plugin_descriptor, validate_plugin_descriptor,
 };
 
 pub use value_buffer::{EncodedInput, DecodedInput};

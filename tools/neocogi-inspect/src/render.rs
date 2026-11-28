@@ -2,7 +2,6 @@
 
 use std::fmt::Write as _;
 
-use neocogi_com::NcAbiThreadingMode;
 use neocogi_com_host::{FactoryInspection, PluginInspection};
 
 use crate::compat::CompatibilityReport;
@@ -47,18 +46,7 @@ pub(crate) fn render_text(inspection: &PluginInspection) -> String {
 fn render_factory_text(out: &mut String, factory: &FactoryInspection) {
     writeln!(out, "root_factory:").unwrap();
     writeln!(out, "  id: {}", factory.root_factory_id).unwrap();
-    writeln!(out, "  threading: {}", threading_name(factory.root_factory_threading)).unwrap();
     writeln!(out, "  signature: {}", fingerprint_text(factory.root_factory_signature)).unwrap();
-}
-
-/// Returns the IDL spelling of a validated threading capability.
-pub(crate) fn threading_name(threading: NcAbiThreadingMode) -> &'static str {
-    match threading {
-        NcAbiThreadingMode::ThreadLocal => "thread_local",
-        NcAbiThreadingMode::ThreadSafe => "thread_safe",
-        NcAbiThreadingMode::ThreadSend => "thread_send",
-        NcAbiThreadingMode::ThreadSync => "thread_sync",
-    }
 }
 
 /// Formats the root factory signature as fixed-width lowercase hexadecimal text.
@@ -111,7 +99,7 @@ mod tests {
     use neocogi_com_host::FactoryInspection;
 
     /// Constructs a minimal inspected factory plugin for rendering tests.
-    fn inspection_with_thread_safe_factory() -> PluginInspection {
+    fn inspection_with_factory() -> PluginInspection {
         PluginInspection {
             abi_version: neocogi_com::NC_COM_ABI_VERSION,
             plugin_id: NcGuid::from_fields(1, 2, 3, [4; 8]),
@@ -120,18 +108,24 @@ mod tests {
             dependencies: Vec::new(),
             factory: FactoryInspection {
                 root_factory_id: NcGuid::from_fields(5, 6, 7, [8; 8]),
-                root_factory_threading: NcAbiThreadingMode::ThreadSafe,
                 root_factory_signature: [1; 32],
             },
         }
     }
 
     #[test]
-    fn renders_factory_threading_in_text_and_json() {
-        let inspection = inspection_with_thread_safe_factory();
+    fn renders_exact_factory_identity_in_text_and_json() {
+        let inspection = inspection_with_factory();
+        let factory_id = inspection.factory.root_factory_id.to_string();
+        let signature = "01".repeat(32);
 
-        assert!(render_text(&inspection).contains("  threading: thread_safe\n"));
-        assert!(render_json(&inspection).unwrap().contains("\"root_factory_threading\": \"thread_safe\""));
+        assert!(render_text(&inspection).ends_with(&format!("root_factory:\n  id: {factory_id}\n  signature: {signature}\n")));
+        let artifact: serde_json::Value = serde_json::from_str(&render_json(&inspection).unwrap()).unwrap();
+        assert_eq!(artifact["schema_version"], 12);
+        assert_eq!(
+            artifact["factory"],
+            serde_json::json!({ "root_factory_id": factory_id, "root_factory_signature": signature })
+        );
     }
 
     #[test]

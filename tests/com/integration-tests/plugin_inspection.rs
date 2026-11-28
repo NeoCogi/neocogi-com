@@ -107,14 +107,6 @@ fn inspection_and_registration_share_admission_without_sharing_publication() {
             assert_eq!(owned.plugin_version, "2.3.4");
             assert_eq!(owned.factory.root_factory_signature, descriptors::SIGNATURE);
             assert_eq!(owned.factory.root_factory_id, descriptors::CASES[case].root_factory.iid);
-            assert_eq!(
-                owned.factory.root_factory_threading,
-                if case == 0 {
-                    NcAbiThreadingMode::ThreadLocal
-                } else {
-                    NcAbiThreadingMode::ThreadSafe
-                }
-            );
             assert_eq!(owned.dependencies, dependencies);
             if case == 1 {
                 assert_eq!(dependencies, descriptors::DEPENDENCIES.map(|dependency| dependency.plugin_id));
@@ -125,23 +117,22 @@ fn inspection_and_registration_share_admission_without_sharing_publication() {
             // Windows pins an open mapping against file deletion; process exit releases it.
             #[cfg(unix)]
             std::fs::remove_file(&path).unwrap();
-            let mut out = ComRaw::null();
             // SAFETY: every native open is process-pinned; even after unlink its code is live.
             // CLOSED on the first explicit call proves metadata operations did not bootstrap it.
-            assert_eq!(unsafe { acquire(neocogi_com_host::initialize_process(), &mut out) }, NC_E_CLOSED);
-            assert!(out.is_null());
+            let factory = unsafe { acquire(neocogi_com_host::initialize_process()).__nc_complete(descriptors::CASES[case].root_factory) };
+            assert_eq!(factory.unwrap_err(), NC_E_CLOSED);
         } else {
             assert_eq!(owned.unwrap_err().status(), Some(expected), "owned case {case}");
             assert_eq!(callback.unwrap_err(), expected, "callback case {case}");
         }
         // SAFETY: host metadata is process-lived. Only registration checks whether dependencies exist.
-        let registration = unsafe { runtime.register_plugin_descriptor(&descriptors::CASES[case]) };
+        let registration = unsafe { runtime.register_plugin_descriptor(&descriptors::CASES[case]) }.map(|plugin| plugin.plugin_id());
         assert_eq!(
             registration,
             if case == 1 {
                 Err(NC_E_NOT_FOUND)
             } else if expected.is_ok() {
-                Ok(())
+                Ok(descriptors::CASES[case].plugin_id)
             } else {
                 Err(expected)
             }

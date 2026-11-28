@@ -102,12 +102,10 @@ fn generated_contract_factory_acquires_without_a_class_table() {
     let runtime = crate::host_runtime();
     // SAFETY: Macro-generated plugin and linked contract metadata are immutable
     // statics retained by the test executable for the process lifetime.
-    unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.expect("interface plugin registration failed");
-
-    let plugin_id = guid_from_qualified_name("nc.tests.generated_factory_plugin");
-    let factory = runtime
-        .acquire_plugin_root::<ExampleFactoryAbi>(plugin_id)
-        .expect("typed root interface acquisition failed");
+    let plugin = unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.expect("interface plugin registration failed");
+    let plugin_id = plugin.plugin_id();
+    assert_eq!(plugin_id, guid_from_qualified_name("nc.tests.generated_factory_plugin"));
+    let factory = plugin.acquire_root::<ExampleFactoryAbi>().expect("typed root interface acquisition failed");
     let object = factory
         .create(
             Extent { width: 20, height: 10 },
@@ -132,15 +130,14 @@ fn generated_contract_factory_acquires_without_a_class_table() {
 /// static plugins, without reopening files or requiring caller-supplied root interface IDs.
 #[test]
 fn complete_plugin_info_and_direct_acquisition_work_without_filesystem_path() {
-    use neocogi_com_sdk::{ComInterface, NC_E_NOT_FOUND, NcGuid};
+    use neocogi_com_sdk::{ComInterface, NcGuid};
 
     let runtime = crate::host_runtime();
     let plugin_id = guid_from_qualified_name("nc.tests.generated_factory_plugin");
 
     // SAFETY: The static description outlives the process.
-    unsafe {
-        let _ = runtime.register_plugin_descriptor(plugin_descriptor());
-    }
+    let plugin = unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
+    assert_eq!(plugin.plugin_id(), plugin_id);
 
     // Inspect registered factory info without any filesystem path.
     let factory_info = runtime
@@ -150,10 +147,9 @@ fn complete_plugin_info_and_direct_acquisition_work_without_filesystem_path() {
 
     assert_eq!(factory_info.plugin_id, plugin_id);
     assert_eq!(factory_info.factory.interface, ExampleFactoryAbi::INTERFACE_ID);
-    assert_eq!(factory_info.factory.threading, neocogi_com_sdk::NcAbiThreadingMode::ThreadLocal);
 
     // Direct root acquisition without knowing the interface type in advance.
-    let root = runtime.acquire_registered_plugin_root(plugin_id).expect("direct root acquisition failed");
+    let root = plugin.acquire_root_erased().expect("direct root acquisition failed");
 
     // Query canonical IUnknown and specific factory capability.
     let factory = root.query::<ExampleFactoryAbi>().expect("root must query ExampleFactoryAbi");
@@ -165,15 +161,15 @@ fn complete_plugin_info_and_direct_acquisition_work_without_filesystem_path() {
         .expect("interface object creation failed");
     assert_eq!(object.extent().expect("extent query failed"), Extent { width: 10, height: 10 });
 
-    // Non-existent plugin returns None / NOT_FOUND
+    // An arbitrary GUID enters the explicit discovery path.
     let unknown_id = NcGuid::from_fields(0xdeadbeef, 0, 0, [0; 8]);
     assert_eq!(runtime.plugin_info(unknown_id).expect("inspection check"), None);
-    assert_eq!(runtime.acquire_registered_plugin_root(unknown_id).map(|_| ()), Err(NC_E_NOT_FOUND));
+    assert!(runtime.find_plugin(unknown_id).is_none());
 }
 
 /// A plugin may publish a finished service without a construction-role marker.
 mod service_root {
-    use neocogi_com_sdk::{ComInterface, ComPtr, NcStatus, ThreadSafe, com_object};
+    use neocogi_com_sdk::{ComInterface, ComPtr, IUnknown, NcStatus, ThreadLocal, ThreadSafe, com_object};
     use std::sync::atomic::{AtomicU32, Ordering};
 
     /// Tracks initialization separately from metadata inspection.
@@ -215,7 +211,8 @@ mod service_root {
         .query()
     }
 
-    /// Inspection does not construct; two acquisitions own two independent services.
+    /// Registration and discovery leave construction to acquisitions, each
+    /// of which owns an independent service with its own sequence.
     #[test]
     fn ordinary_service_root_is_typed_owned_and_shared() {
         let descriptor = plugin_descriptor();
@@ -224,25 +221,40 @@ mod service_root {
         assert_eq!(ACQUIRED.load(Ordering::SeqCst), 0);
         let runtime = crate::host_runtime();
         // SAFETY: the descriptor and provider code are retained by this executable.
-        unsafe { runtime.register_plugin_descriptor(descriptor) }.unwrap();
+        let plugin = unsafe { runtime.register_plugin_descriptor(descriptor) }.unwrap();
+        let copy = plugin;
+        assert!(runtime.find_plugin(copy.plugin_id()).is_some());
         assert_eq!(ACQUIRED.load(Ordering::SeqCst), 0);
-        let first = runtime.acquire_plugin_root::<IServiceAbi>(descriptor.plugin_id).unwrap();
-        let second = runtime.acquire_plugin_root::<IServiceAbi>(descriptor.plugin_id).unwrap();
+        let first: ComPtr<IServiceAbi, ThreadSafe> = plugin.acquire_root().unwrap();
+        let second = copy.acquire_root::<IServiceAbi>().unwrap();
         assert_eq!(first.sequence().unwrap(), 0);
         assert_eq!(second.sequence().unwrap(), 1);
-        std::thread::spawn(move || assert_eq!(second.sequence().unwrap(), 1)).join().unwrap();
+        std::thread::spawn(move || {
+            let unknown: ComPtr<IUnknown, ThreadSafe> = second.query().unwrap();
+            assert_eq!(unknown.query::<IServiceAbi>().unwrap().sequence().unwrap(), 1);
+        })
+        .join()
+        .unwrap();
         drop(first);
         assert_eq!(DROPPED.load(Ordering::SeqCst), 2);
+        let erased: ComPtr<IUnknown, ThreadLocal> = copy.acquire_root_erased().unwrap();
+        // SAFETY: The live erased reference supplies a canonical IUnknown table
+        // and its process-lived identity.
+        assert_eq!(unsafe { *(*erased.as_raw().vtable).interface_id }, IUnknown::INTERFACE_ID);
+        assert_eq!(erased.query::<IServiceAbi>().unwrap().sequence().unwrap(), 2);
+        drop(erased);
+        assert_eq!(ACQUIRED.load(Ordering::SeqCst), 3);
+        assert_eq!(DROPPED.load(Ordering::SeqCst), 3);
     }
 }
 
-/// Fallible provider initialization obeys the same fixed output contract.
+/// Fallible provider initialization obeys the tagged result contract.
 mod failed_root {
-    use neocogi_com_sdk::{ComPtr, ComRaw, IUnknown, NcStatus, NC_E_POINTER};
+    use neocogi_com_sdk::{ComInterface, ComPtr, NcStatus, NC_E_INVALID_ARG, NC_E_POINTER};
     use crate::example::ExampleFactoryAbi;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// Records provider execution so invalid output storage cannot enter it.
+    /// Records provider execution so rejected host admission cannot enter it.
     static CALLED: AtomicU32 = AtomicU32::new(0);
 
     #[neocogi_com_sdk::plugin(name = "nc.tests.plugin.failure", version = "2.3.4")]
@@ -252,35 +264,24 @@ mod failed_root {
         Err(neocogi_com_sdk::NC_OK)
     }
 
-    /// Null output is rejected before provider code; errors clear valid storage.
+    /// Invalid host access is rejected before provider code enters, and a
+    /// provider error carrying a success status is normalized.
     #[test]
-    fn acquisition_clears_output_before_failure_and_normalizes_status() {
+    fn bootstrap_admits_the_host_then_normalizes_provider_error() {
         let acquire = plugin_descriptor().acquire.unwrap();
-        // SAFETY: null is a supported defensive ABI input.
-        assert_eq!(unsafe { acquire(neocogi_com_host::initialize_process(), core::ptr::null_mut()) }, NC_E_POINTER);
-        assert_eq!(CALLED.load(Ordering::SeqCst), 0);
-        // Host admission also precedes provider entry and clears stale output.
-        let mut rejected = ComRaw::<IUnknown> {
-            object: core::ptr::dangling_mut(),
-            vtable: core::ptr::dangling(),
-        };
-        // SAFETY: Null host is a supported rejection input; output is writable.
-        assert_eq!(unsafe { acquire(core::ptr::null(), &mut rejected) }, NC_E_POINTER);
-        assert!(rejected.is_null());
+        let expected = ExampleFactoryAbi::INTERFACE_ID;
+        // SAFETY: A null host is a supported rejection input, and the expected
+        // interface uses its exact immutable signature.
+        assert_eq!(unsafe { acquire(core::ptr::null()).__nc_complete(expected) }.unwrap_err(), NC_E_POINTER);
         assert_eq!(CALLED.load(Ordering::SeqCst), 0);
         let mut incompatible = *neocogi_com_host::initialize_process();
         incompatible.abi_version += 1;
         // SAFETY: Readable unsupported prefix; all child tables remain static.
-        assert_eq!(unsafe { acquire(&incompatible, &mut rejected) }, neocogi_com_sdk::NC_E_ABI_VERSION);
-        assert!(rejected.is_null());
+        assert_eq!(unsafe { acquire(&incompatible).__nc_complete(expected) }.unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
         assert_eq!(CALLED.load(Ordering::SeqCst), 0);
-        let mut out = ComRaw::<IUnknown> {
-            object: core::ptr::dangling_mut(),
-            vtable: core::ptr::dangling(),
-        };
-        // SAFETY: output storage is valid; the stale pair is never dereferenced.
-        assert!(unsafe { acquire(neocogi_com_host::initialize_process(), &mut out) }.is_err());
-        assert!(out.is_null());
+        // SAFETY: The host tables live for the process, and the expected
+        // identity is the root contract advertised by this bootstrap.
+        assert_eq!(unsafe { acquire(neocogi_com_host::initialize_process()).__nc_complete(expected) }.unwrap_err(), NC_E_INVALID_ARG);
         assert_eq!(CALLED.load(Ordering::SeqCst), 1);
     }
 }

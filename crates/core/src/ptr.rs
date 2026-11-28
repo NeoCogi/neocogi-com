@@ -34,12 +34,10 @@
 //! been erased, so [`crate::ComInterface`] identifies the vtable contract but
 //! not the implementation's threading behavior.
 //!
-//! An IDL interface declares a minimum threading capability and a plugin
-//! descriptor records its factory implementation capability, but Rust
-//! auto traits cannot depend on metadata inspected at runtime: a value's `Send`
-//! and `Sync` implementations must be known from its type. Generated factory
-//! bindings bridge the two systems and return a statically marked
-//! `ComPtr<T, M>` only after acquisition validation.
+//! An IDL interface's signed identity includes its minimum threading capability.
+//! Generated factory bindings use the associated `T::Threading` to encode the
+//! result owner. The consuming Rust API validates that exact identity before
+//! adopting the owner as `ComPtr<T, T::Threading>`.
 //!
 //! `M` preserves the producer's threading promise across that erasure. Rust can
 //! then decide the auto-trait behavior of the handle at compile time:
@@ -354,7 +352,10 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
     ///
     /// # Safety
     /// A present pair must identify T's exact live implementation and table and
-    /// transfer one reference. The implementation must satisfy threading mode M.
+    /// transfer one shared reference. Every advertised interface fulfills its
+    /// signed minimum. The carried mode M applies to inherited and queried
+    /// projections and to the lifecycle operations available through the owner,
+    /// including eventual destruction and, after downgrade, weak deallocation.
     /// Both-null absence is allowed. A half-null pair violates the raw contract.
     pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
         Some(Self {
@@ -372,7 +373,8 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
     /// lifecycle storage under this native ABI; no common allocation header is assumed.
     /// This checks interface identity, not the provider's ownership implementation.
     /// Even a wrong typed identity must be releasable through its selected table.
-    /// The raw caller establishes threading mode M. Null shapes need no dereference.
+    /// A matching pair carries the signed interface and handle-mode obligations
+    /// of [`Self::from_raw_owned`]. Null shapes need no dereference.
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
         // SAFETY: the caller supplies readable common lifecycle storage.
@@ -387,8 +389,8 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
     /// Checks a nullable shared-owner transfer from a successful ABI call.
     ///
     /// # Safety
-    /// A present pair transfers one shared owner under mode M and is releasable
-    /// through its common table even if the interface identity is wrong.
+    /// A present pair satisfies the required checked transfer's lifecycle and
+    /// threading obligations, including release on identity rejection.
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_optional_owned_checked(raw: ComRaw<T>) -> Result<Option<Self>, NcStatus> {
         if raw.is_null() {
@@ -401,7 +403,8 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
     /// Retains a raw borrowed reference and returns a new owning handle.
     ///
     /// # Safety
-    /// A present pair must implement T, remain live during AddRef, and satisfy M.
+    /// A present pair must implement T and remain live during AddRef. Any
+    /// acquired owner must satisfy the obligations of [`Self::from_raw_owned`].
     pub unsafe fn clone_from_raw(raw: ComRaw<T>) -> Option<Self> {
         if !raw.is_present() {
             return None;
@@ -416,9 +419,9 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
     /// Acquires one shared reference from a declared shared-provider loan.
     ///
     /// # Safety
-    /// A present pair must remain live and shareable under threading mode M
-    /// through acquisition. Its readable common table owns AddRef; a generated
-    /// shared allocation header is unnecessary.
+    /// A present pair remains live through acquisition. Its readable common
+    /// table implements AddRef, and an exact match satisfies the threading
+    /// obligations of [`Self::clone_from_raw`].
     #[doc(hidden)]
     pub unsafe fn __nc_clone_from_raw_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
         // SAFETY: The lender guarantees readable live matching storage.
@@ -521,7 +524,8 @@ impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComRef<'a, T, M> {
     ///
     /// # Safety
     /// A present pair has a readable common prefix. Its lender keeps the value,
-    /// storage, and code live and grants shared target access for 'a under M.
+    /// storage, and code live and grants the shared access and threading
+    /// obligations of [`Self::from_raw_borrowed`] on an exact match.
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_borrowed_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
         // SAFETY: the caller supplies readable common storage for the borrow.
@@ -548,6 +552,8 @@ impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComRef<'a, T, M> {
     /// # Safety
     /// A present pair implements T and grants shared target access. Its lender
     /// keeps the value, allocation, table and provider code live for 'a under M.
+    /// Every advertised interface honors its signed minimum. The loan preserves
+    /// M for all inherited shared access it exposes.
     pub unsafe fn from_raw_borrowed(raw: ComRaw<T>) -> Option<Self> {
         Some(Self {
             raw: NonNullComRaw::new(raw)?,
@@ -593,8 +599,8 @@ impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComMut<'a, T, M> {
     /// Validates a raw mutable loan before exposing typed methods.
     ///
     /// # Safety
-    /// A present pair has a readable common prefix. The caller grants exclusive
-    /// target access under M and keeps the value, table and code live for 'a.
+    /// A present pair has a readable common prefix. An exact match satisfies
+    /// the exclusive lender and threading obligations of the raw constructor.
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_borrowed_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
         // SAFETY: The raw caller supplies the readable live common prefix.
@@ -624,6 +630,8 @@ impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComMut<'a, T, M> {
     /// A present pair implements T. Its lender keeps the implementation value,
     /// allocation, table and code live and grants exclusive target access under
     /// M for the full loan lifetime 'a.
+    /// Every advertised interface honors its signed minimum. The loan preserves
+    /// M for all inherited access and shared reborrows it exposes.
     pub(crate) unsafe fn from_raw_borrowed(raw: ComRaw<T>) -> Option<Self> {
         Some(Self {
             raw: NonNullComRaw::new(raw)?,

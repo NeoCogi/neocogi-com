@@ -171,9 +171,12 @@ fn closed_generic_calls_cross_generated_module_boundaries() {
         }}
         #[test]
         fn calls_peer_specialization() {{
-            let mut raw = neocogi_com_sdk::ComRaw::null();
-            // SAFETY: the generated adapter receives valid raw output storage.
-            assert_eq!(unsafe {{ (plugin_descriptor().acquire.unwrap())(neocogi_com_host::initialize_process(), &mut raw) }}, neocogi_com_sdk::NC_OK);
+            let descriptor = plugin_descriptor();
+            // SAFETY: The real process host supplies static tables and the
+            // generated adapter initializes a result for this exact specialization.
+            let raw = unsafe {{
+                (descriptor.acquire.unwrap())(neocogi_com_host::initialize_process()).__nc_complete(descriptor.root_factory)
+            }}.unwrap();
             // SAFETY: the adapter transferred the exact generated specialization.
             let owner = unsafe {{ neocogi_com_sdk::ComPtr::<producer::{contract}Abi>::__nc_from_raw_owned_checked(raw.cast()) }}.unwrap();
             let peer = owner.query::<consumer::{contract}Abi>().unwrap();

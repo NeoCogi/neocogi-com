@@ -1,5 +1,5 @@
 //! Validated immutable descriptor ownership at the process-runtime boundary.
-use neocogi_com::{NcAbiThreadingMode, NcGuid, NcPluginDependencyDescriptor, NcPluginDescriptor, NcStaticUtf8, NcStatus, validate_plugin_descriptor};
+use neocogi_com::{NcGuid, NcPluginDependencyDescriptor, NcPluginDescriptor, NcStaticUtf8, NcStatus, validate_plugin_descriptor};
 
 /// A descriptor whose complete immutable graph and code remain process-lived.
 /// Construction validates the raw schema once. Every inspection/catalog projection borrows
@@ -58,12 +58,6 @@ impl ValidatedPluginDescriptor {
     pub(crate) fn factory_signature(&self) -> &'static [u8; 32] {
         // SAFETY: construction proved presence; the complete digest is immutable and process-lived.
         unsafe { self.description.root_factory.abi_signature.as_digest() }.expect("validated plugin descriptor has a factory signature")
-    }
-
-    /// Projects the admitted integer into its typed threading mode.
-    /// The assertion records an internal invariant, not another metadata rejection path.
-    pub(crate) fn factory_threading(&self) -> NcAbiThreadingMode {
-        NcAbiThreadingMode::from_raw(self.description.root_factory_threading).expect("validated plugin descriptor has a factory threading mode")
     }
 
     /// Borrows declared dependencies without copying or representation casts.

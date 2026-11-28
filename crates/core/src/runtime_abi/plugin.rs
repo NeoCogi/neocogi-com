@@ -1,6 +1,6 @@
 //! Complete immutable views of registered plugins and their single factories.
 //!
-//! Lookup and enumeration return the same record. Text, dependency descriptors
+//! Registration, lookup and enumeration return the same record. Text, dependency descriptors
 //! and interface signatures remain readable for the process lifetime: registration
 //! is append-only, descriptors are static or pinned, and catalog-owned buffers
 //! never change. Copy the views when independent application ownership is needed.
@@ -20,26 +20,43 @@ pub const NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS: usize = 1_024;
 /// must not unwind; its status is returned unchanged by the runtime.
 pub type NcInspectPluginDescriptorCallback = unsafe extern "C" fn(plugin: *const NcPluginDescriptor, user_data: *mut c_void) -> NcStatus;
 
+/// Ordinal of an entry in the issuing host's append-only plugin catalog.
+///
+/// Zero is a valid ordinal, and different host tables may issue the same
+/// value. The native acquisition caller must use the issuing table.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NcPluginRegistration(usize);
+
+impl NcPluginRegistration {
+    /// Encodes a host catalog index as a raw registration. This does not establish provenance.
+    pub const fn new(index: usize) -> Self {
+        Self(index)
+    }
+
+    /// Returns the numeric catalog index without checking its origin or bounds.
+    pub const fn index(self) -> usize {
+        self.0
+    }
+}
+
 /// Exact contract of the one root factory, without acquiring a live reference.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NcFactoryInfo {
     /// Exact IID and full ABI signature, retained for the process lifetime.
     pub interface: NcInterfaceId,
-    /// Valid `NcAbiThreadingMode` raw value declared by the factory.
-    pub threading: u32,
 }
 
 /// Complete borrowed description of one registered plugin.
-/// Produced by runtime lookup/enumeration from a validated
-/// [`NcPluginDescriptor`] and its first registration origin. This output has no
-/// bootstrap function and cannot be used as a registration input.
-/// Contains no factory object or ownership token. Lookup and enumeration copy
-/// this record; its referenced storage survives catalog growth and lock release.
+/// Produced by registration, lookup and enumeration from a validated
+/// [`NcPluginDescriptor`] and its first registration origin. The ordinal and
+/// referenced storage survive catalog growth and lock release. Copying the
+/// view does not acquire a factory reference.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NcPluginInfo {
-    /// Stable plugin identity used for lookup and factory acquisition.
+    /// Stable plugin identity used for lookup.
     pub plugin_id: NcGuid,
     /// Qualified plugin name in immutable descriptor storage.
     pub qualified_name: NcUtf8View,
@@ -57,6 +74,8 @@ pub struct NcPluginInfo {
     pub dependencies: *const crate::NcPluginDependencyDescriptor,
     /// Number of hard provider GUIDs in `dependencies`.
     pub dependency_count: usize,
+    /// Raw acquisition registration, usable with the table that issued this view.
+    pub registration: NcPluginRegistration,
 }
 
 #[cfg(test)]
@@ -65,12 +84,12 @@ mod tests {
     #[test]
     #[cfg(target_pointer_width = "64")]
     fn complete_plugin_view_has_explicit_c_layout() {
-        assert_eq!(core::mem::size_of::<NcFactoryInfo>(), 32);
-        assert_eq!(core::mem::offset_of!(NcFactoryInfo, threading), 24);
+        assert_eq!(core::mem::size_of::<NcFactoryInfo>(), 24);
         assert_eq!(core::mem::size_of::<NcPluginInfo>(), 112);
         assert_eq!(core::mem::offset_of!(NcPluginInfo, library_path), 48);
         assert_eq!(core::mem::offset_of!(NcPluginInfo, factory), 64);
-        assert_eq!(core::mem::offset_of!(NcPluginInfo, dependencies), 96);
-        assert_eq!(core::mem::offset_of!(NcPluginInfo, dependency_count), 104);
+        assert_eq!(core::mem::offset_of!(NcPluginInfo, dependencies), 88);
+        assert_eq!(core::mem::offset_of!(NcPluginInfo, dependency_count), 96);
+        assert_eq!(core::mem::offset_of!(NcPluginInfo, registration), 104);
     }
 }

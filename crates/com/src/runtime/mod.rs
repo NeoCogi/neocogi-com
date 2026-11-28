@@ -2,24 +2,25 @@
 //!
 //! Runtime access is admitted once under process-lived backing guarantees.
 //! Operations use those exact tables; no global lookup, implementation import
-//! or fallback discovery can choose another registry. Returned metadata is copied
-//! into caller-owned values, while service owners retain their creation table.
+//! or fallback discovery can choose another registry. Registrations retain their
+//! issuing table, and owned metadata copies can be used independently.
 
 use std::fmt;
 use std::io::Write;
+use core::mem::MaybeUninit;
 use std::path::Path;
 use std::vec::Vec;
 
 use crate::{
-    ComInterface, ComPtr, IUnknown, NC_E_INSUFFICIENT_BUFFER, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER,
-    NC_ABI_THREADING_THREAD_LOCAL, NcDebugApi, NcPluginDescriptor, NcGuid, NcPluginApi, NcStatus, NcUtf8View, ThreadingModel, RuntimeHandle,
+    NC_E_INSUFFICIENT_BUFFER, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NcDebugApi, NcPluginDescriptor, NcPluginApi,
+    NcStatus, NcUtf8View, RuntimeHandle,
 };
 
 mod diagnostics;
 mod plugin;
 
 pub use diagnostics::{RuntimeDiagnostics, DebugMessenger};
-pub use plugin::{FactoryInfo, PluginInfo, PluginOrigin};
+pub use plugin::{FactoryInfo, PluginInfo, PluginOrigin, RegisteredPlugin};
 
 /// Maximum number of elements copied by one Rust runtime-facade enumeration.
 ///
@@ -55,7 +56,7 @@ impl RuntimeHandle {
         RuntimeDiagnostics::new(self)
     }
 
-    /// Registers one plugin descriptor without constructing its factory.
+    /// Registers a plugin descriptor and returns access to its root factory.
     ///
     /// Registration is atomic: no plugin record becomes
     /// visible unless its metadata, provider dependencies, and process identity
@@ -65,7 +66,8 @@ impl RuntimeHandle {
     /// inspection results copy their own data. Inspection through
     /// [`Self::plugin_info`] returns a separate record with first registration
     /// provenance.
-    /// Registering the same descriptor again preserves its first origin.
+    /// Repeated registration preserves the first origin and issues the same entry.
+    /// Registration makes no bootstrap calls.
     ///
     /// # Errors
     ///
@@ -78,71 +80,22 @@ impl RuntimeHandle {
     /// `plugin`, its signature/text/dependency storage, and bootstrap code must
     /// remain immutable and loaded for the process lifetime. The outer static
     /// reference alone does not establish the lifetime of reachable raw pointers.
-    /// The producer must honor the declared factory threading capability.
-    pub unsafe fn register_plugin_descriptor(&self, plugin: &'static NcPluginDescriptor) -> Result<(), NcStatus> {
-        // SAFETY: The static reference and its referenced metadata satisfy the raw
-        // table's process-lifetime registration requirement.
-        status_to_result(unsafe { (self.runtime_api().register_plugin_descriptor)(plugin) })
-    }
-
-    /// Acquires one registered plugin's exact typed root IDL factory.
-    ///
-    /// The runtime checks the requested factory IID, full ABI signature, and
-    /// threading capability before this method constructs a typed owner.
-    pub fn acquire_plugin_root<T>(&self, plugin_id: NcGuid) -> Result<ComPtr<T, <T as ComInterface>::Threading>, NcStatus>
-    where
-        T: ComInterface,
-    {
-        let mut out = crate::ComRaw::<IUnknown>::null();
-        // SAFETY: The local output slot is writable and the associated IDL
-        // threading marker supplies the exact requested runtime capability.
-        let status = unsafe {
-            (self.runtime_api().acquire_factory_plugin)(
-                plugin_id,
-                T::INTERFACE_ID,
-                <<T as ComInterface>::Threading as ThreadingModel>::ABI_THREADING_MODE.as_raw(),
-                &mut out,
-            )
-        };
+    /// The provider must honor the root's exact signed threading contract and
+    /// the bootstrap callback's shared ownership transfer contract.
+    pub unsafe fn register_plugin_descriptor(&self, plugin: &'static NcPluginDescriptor) -> Result<RegisteredPlugin, NcStatus> {
+        let api = self.runtime_api();
+        let mut out = MaybeUninit::uninit();
+        // SAFETY: The caller supplies the descriptor's complete process-lived
+        // graph, and the local output is writable and disjoint.
+        let status = unsafe { (api.register_plugin_descriptor)(plugin, out.as_mut_ptr()) };
         status_to_result(status)?;
-        // SAFETY: Successful runtime acquisition transfers one owned live COM
-        // reference with the requested threading capability.
-        unsafe { ComPtr::<T, <T as ComInterface>::Threading>::__nc_from_raw_owned_checked(out.cast()) }
+        assert_eq!(status, NC_OK, "host returned an invalid plugin registration status");
+        // SAFETY: NC_OK initializes the complete record from the admitted table.
+        let info = unsafe { out.assume_init() };
+        Ok(RegisteredPlugin::issued(api, info, Some(plugin.plugin_id)))
     }
 
-    /// Acquires a registered plugin's root factory without requiring the host
-    /// to specify its expected interface identity.
-    ///
-    /// The runtime queries the registered plugin's exact factory interface from
-    /// its retained description, acquires it, and returns a canonical [`IUnknown`] handle.
-    /// The owner stays on the calling thread even when the factory supports sharing.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`NC_E_NOT_FOUND`] if `plugin_id` is not registered, or any runtime status
-    /// returned by root factory acquisition.
-    pub fn acquire_registered_plugin_root(&self, plugin_id: NcGuid) -> Result<ComPtr<IUnknown>, NcStatus> {
-        let plugin = self.raw_plugin_info(plugin_id)?.ok_or(NC_E_NOT_FOUND)?;
-        let root = plugin.factory.interface;
-        let mut out = crate::ComRaw::<IUnknown>::null();
-        // SAFETY: The local slot is writable. The runtime verifies the exact
-        // root identity and its threading capability before transferring it.
-        let status = unsafe { (self.runtime_api().acquire_factory_plugin)(plugin_id, root, NC_ABI_THREADING_THREAD_LOCAL, &mut out) };
-        status_to_result(status)?;
-        // The dynamically selected factory has a common lifecycle prefix, but
-        // its table identity is not IUnknown. Query the exact IUnknown contract before
-        // constructing that safe typed handle; erasing the raw table type alone
-        // is not an interface conversion.
-        // SAFETY: the runtime supplies a live factory pair. The common query
-        // checks requested interface identity, same-object ownership, and rejected results.
-        let identity = unsafe { crate::raw::__nc_query_interface(out, &IUnknown::INTERFACE_ID) };
-        // SAFETY: the original factory reference is consumed on every result path.
-        unsafe { crate::raw::release(out) };
-        // SAFETY: the common query returned exactly one validated IUnknown owner.
-        unsafe { ComPtr::<IUnknown>::from_raw_owned(identity?) }.ok_or(crate::NC_E_POINTER)
-    }
-
-    /// Loads a trusted plugin shared library into the process-global runtime.
+    /// Loads a trusted plugin shared library into the selected runtime.
     ///
     /// The path must have a nonempty UTF-8 representation without interior NUL
     /// bytes. This is required plugin loading: any path conversion, loading,
@@ -156,8 +109,8 @@ impl RuntimeHandle {
     /// [`crate::NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS`] distinct dynamic plugins; attempting
     /// another load is also a fatal loading failure.
     ///
-    /// Returns the registered plugin GUID. Inspect it through
-    /// [`Self::plugin_info`] for identity, release version and provenance.
+    /// Returns access to the registered plugin without a bootstrap call. Inspect
+    /// its identity, release version and provenance through [`Self::plugin_info`].
     /// Repeated loads of the same descriptor reuse its first registration;
     /// conflicting descriptors abort through the mandatory loading policy.
     ///
@@ -165,25 +118,27 @@ impl RuntimeHandle {
     ///
     /// `path` must identify trusted neocogi-com-sdk factory plugin code. The runtime
     /// requires the standard generated plugin-descriptor export.
-    pub unsafe fn load_plugin_library(&self, path: impl AsRef<Path>) -> NcGuid {
+    pub unsafe fn load_plugin_library(&self, path: impl AsRef<Path>) -> RegisteredPlugin {
         // Live loading is mandatory for every caller, including interactive tools.
         // Reject local path conversion before entering the same fatal C operation.
         let path = path.as_ref();
         let path = path
             .to_str()
             .unwrap_or_else(|| fatal_plugin_load(format_args!("path is not valid UTF-8: {}", path.display())));
-        let mut plugin_id = NcGuid::nil();
+        let api = self.runtime_api();
+        let mut out = MaybeUninit::uninit();
         // SAFETY: the UTF-8 path and output slot live through this call; the
         // caller accepted the trusted-library requirement. Native load errors
         // abort in the runtime; raw argument-validation errors return a status.
-        let status = unsafe { (self.runtime_api().load_plugin_library_utf8)(path.as_ptr(), path.len(), &mut plugin_id) };
-        if status.is_err() {
+        let status = unsafe { (api.load_plugin_library_utf8)(path.as_ptr(), path.len(), out.as_mut_ptr()) };
+        if status != NC_OK {
             fatal_plugin_load(status);
         }
-        plugin_id
+        // SAFETY: NC_OK initializes the complete record from the admitted table.
+        RegisteredPlugin::issued(api, unsafe { out.assume_init() }, None)
     }
 
-    /// Loads trusted plugin libraries sequentially.
+    /// Loads trusted plugin libraries sequentially and returns registrations in input order.
     ///
     /// The runtime performs no path discovery or recursive loading. Callers must
     /// supply a dependency-first order, such as one produced by
@@ -197,7 +152,7 @@ impl RuntimeHandle {
     /// # Safety
     ///
     /// Every path must identify trusted neocogi-com-sdk plugin code.
-    pub unsafe fn load_plugin_libraries<I, P>(&self, paths: I) -> Vec<NcGuid>
+    pub unsafe fn load_plugin_libraries<I, P>(&self, paths: I) -> Vec<RegisteredPlugin>
     where
         I: IntoIterator<Item = P>,
         P: AsRef<Path>,

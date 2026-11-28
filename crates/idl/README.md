@@ -139,11 +139,11 @@ IDs and signatures. COM calls negotiate those exact identities. Ordinary Rust
 helper calls still require their declared Rust types: compile helpers beside
 local bindings or explicitly import the helper library's definitions. Changing
 a Rust path never changes the ABI. Every selected external Rust value/interface
-must prove its own resolved declaration identity during compilation; module
-constants alone cannot certify a facade's reexports. Inheritance uses the checked
-marker's associated wrapper and table. A stale or differently named generated
-definition therefore fails compilation before it can supply an incompatible codec
-or table. The [binding contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/IDL_MODULES.md#shared-idl-sources)
+must prove its own resolved declaration identity during compilation. Selected
+interface markers also prove that their associated threading mode matches the
+signed declaration. Inheritance uses the checked marker's associated wrapper
+and table. A mismatched generated definition therefore fails compilation before
+it can supply an incompatible codec or table. The [binding contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/IDL_MODULES.md#shared-idl-sources)
 also defines semantic-only templates and unused mappings, which require no
 compiled owner.
 

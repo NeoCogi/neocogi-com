@@ -61,8 +61,8 @@ fn native_shim_supplies_formats_and_failure_details() {
 fn exercise_staged_plugin(artifact: &Path) {
     let runtime = neocogi_com_host::initialize_runtime();
     // SAFETY: The parent stages a trusted local build of the production plugin.
-    let id = unsafe { runtime.load_plugin_library(artifact) };
-    let root = runtime.acquire_plugin_root::<ISerializationPluginAbi>(id).unwrap();
+    let plugin = unsafe { runtime.load_plugin_library(artifact) };
+    let root = plugin.acquire_root::<ISerializationPluginAbi>().unwrap();
     let value = State {
         count: 42,
         label: "across the ABI".into(),

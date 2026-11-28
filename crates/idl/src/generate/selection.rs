@@ -2,7 +2,8 @@
 //!
 //! Module constants describe a namespace, not necessarily the declarations a
 //! facade reexports. Obligations therefore use the selected type's own trait
-//! identity. No source-only dependency walk or runtime admission is involved.
+//! identity and associated threading mode. No source-only dependency walk or
+//! runtime admission is involved.
 
 use std::collections::BTreeMap;
 use super::*;
@@ -32,27 +33,35 @@ impl ExternalBindings<'_> {
             let ty = &binding.rust_type;
             let signature = signature_literal(binding.declaration.identity.abi_signature);
             let rust_binding = binding.declaration.identity.rust_binding;
-            let message = Literal::string(&format!("IDL binding mismatch: {qualified} at {path}"));
-            let actual = match binding.declaration.declaration.kind {
-                DeclarationKind::Interface(_) => quote! {
-                    <#ty as #nc::ComInterface>::INTERFACE_ID.abi_signature
-                },
-                _ => quote! { <#ty as #nc::ComValueType>::VALUE_SIGNATURE },
-            };
-            let iid = matches!(binding.declaration.declaration.kind, DeclarationKind::Interface(_)).then(|| {
-                // A literal array pattern is const-compatible on Rust 1.85;
-                // it needs neither const PartialEq nor new helper/local names.
-                let bytes = binding.declaration.identity.id.to_uuid_bytes();
-                quote! {
-                    ::core::assert!(::core::matches!(
-                        <#ty as #nc::ComInterface>::INTERFACE_ID.iid.to_uuid_bytes(),
-                        [#(#bytes),*]
-                    ), #message);
+            let mismatch = format!("IDL binding mismatch: {qualified} at {path}");
+            let message = Literal::string(&mismatch);
+            let (actual, interface_checks) = match &binding.declaration.declaration.kind {
+                DeclarationKind::Interface(interface) => {
+                    // A literal array pattern is const-compatible on Rust 1.85;
+                    // it needs neither const PartialEq nor new helper/local names.
+                    let bytes = binding.declaration.identity.id.to_uuid_bytes();
+                    let mode = crate::codegen::threading_marker(interface.threading, nc);
+                    let threading_message = Literal::string(&format!("{mismatch} has the wrong associated threading mode"));
+                    (
+                        quote! { <#ty as #nc::ComInterface>::INTERFACE_ID.abi_signature },
+                        quote! {
+                            ::core::assert!(::core::matches!(
+                                <#ty as #nc::ComInterface>::INTERFACE_ID.iid.to_uuid_bytes(),
+                                [#(#bytes),*]
+                            ), #message);
+                            ::core::assert!(
+                                <<#ty as #nc::ComInterface>::Threading as #nc::ThreadingModel>::ABI_THREADING_MODE.as_raw()
+                                    == <#mode as #nc::ThreadingModel>::ABI_THREADING_MODE.as_raw(),
+                                #threading_message
+                            );
+                        },
+                    )
                 }
-            });
+                _ => (quote! { <#ty as #nc::ComValueType>::VALUE_SIGNATURE }, TokenStream::new()),
+            };
             quote! {
                 const _: () = {
-                    #iid
+                    #interface_checks
                     ::core::assert!(#actual.__const_eq(#nc::NcAbiDigest::from_static(#signature)), #message);
                     ::core::assert!(::core::matches!(#ty::__NC_RUST_BINDING, [#(#rust_binding),*]), #message);
                 };

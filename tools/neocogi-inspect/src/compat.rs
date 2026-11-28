@@ -5,14 +5,14 @@
 
 use std::collections::BTreeSet;
 
-use crate::schema::{ArtifactFactory, ArtifactThreading, InspectionArtifact, value_text};
+use crate::schema::{ArtifactFactory, InspectionArtifact, value_text};
 
 /// Directional changes relevant to replacing one deployed plugin.
 #[derive(Debug, Default, Eq, PartialEq)]
 pub(crate) struct CompatibilityReport {
     /// Changes that can invalidate an existing host or load plan.
     pub(crate) breaking: Vec<String>,
-    /// Requirements relaxed or capabilities strengthened by the new plugin.
+    /// Requirements relaxed by the new plugin.
     pub(crate) additive: Vec<String>,
     /// Informational changes outside the typed compatibility boundary.
     pub(crate) diagnostic: Vec<String>,
@@ -66,10 +66,7 @@ fn compare_factory(report: &mut CompatibilityReport, old: &ArtifactFactory, new:
             "root factory ABI signature changed: {} -> {}",
             old.root_factory_signature, new.root_factory_signature
         ));
-        push_diagnostic_change(report, "root factory threading", &old.root_factory_threading, &new.root_factory_threading);
-        return;
     }
-    compare_threading(report, "root factory", old.root_factory_threading, new.root_factory_threading);
 }
 
 /// A new hard dependency can make a previously valid load plan incomplete.
@@ -83,21 +80,6 @@ fn compare_dependencies(report: &mut CompatibilityReport, old: &InspectionArtifa
     }
     for dependency in old.difference(&new) {
         report.additive.push(format!("removed hard plugin dependency {dependency}"));
-    }
-}
-
-/// Classifies a capability strengthening as additive and weakening as breaking.
-fn compare_threading(report: &mut CompatibilityReport, subject: &str, old: ArtifactThreading, new: ArtifactThreading) {
-    if old == new {
-        return;
-    }
-    let before = old.native();
-    let after = new.native();
-    let names = (crate::render::threading_name(before), crate::render::threading_name(after));
-    if after.supports(before) {
-        report.additive.push(format!("{subject} threading strengthened: {} -> {}", names.0, names.1));
-    } else {
-        report.breaking.push(format!("{subject} threading weakened: {} -> {}", names.0, names.1));
     }
 }
 
@@ -129,60 +111,10 @@ mod tests {
         let report = check_compatibility(&old, &new);
 
         assert!(!report.is_compatible());
-        assert!(report.breaking.iter().any(|change| change.contains("ABI signature changed")));
-    }
-
-    #[test]
-    fn factory_threading_changes_are_directional() {
-        let old = sample_artifact();
-        let mut new = old.clone();
-        new.factory.root_factory_threading = ArtifactThreading::Shared;
-        let strengthened = check_compatibility(&old, &new);
-        assert!(strengthened.is_compatible());
-        assert_eq!(strengthened.additive.len(), 1);
-
-        let mut old_safe = old.clone();
-        old_safe.factory.root_factory_threading = ArtifactThreading::Shared;
-        let report = check_compatibility(&old_safe, &old);
-        assert!(!report.is_compatible());
-        assert!(report.breaking[0].contains("threading weakened"));
-    }
-
-    #[test]
-    fn exchanging_send_for_sync_loses_a_guarantee() {
-        let mut old = sample_artifact();
-        old.factory.root_factory_threading = ArtifactThreading::Send;
-        let mut new = old.clone();
-        new.factory.root_factory_threading = ArtifactThreading::Sync;
-        let changed = check_compatibility(&old, &new);
-        assert_eq!(changed.breaking, ["root factory threading weakened: thread_send -> thread_sync"]);
-        new.factory.root_factory_threading = ArtifactThreading::Shared;
-        assert!(check_compatibility(&old, &new).is_compatible());
-    }
-
-    /// A new exact contract cannot relax the previous root's required capability.
-    #[test]
-    fn threading_changes_with_a_new_digest_are_diagnostic_context() {
-        let mut old = sample_artifact();
-        old.plugin.dependencies.push(guid_from_qualified_name("example.Dependency").to_string());
-        let mut new = sample_artifact();
-        new.factory.root_factory_signature = "22".repeat(32);
-        new.factory.root_factory_threading = ArtifactThreading::Shared;
-
-        let report = check_compatibility(&old, &new);
-        assert!(!report.is_compatible());
         assert_eq!(report.breaking.len(), 1);
         assert!(report.breaking[0].contains("ABI signature changed"));
-        assert_eq!(report.additive.len(), 1);
-        assert!(report.additive[0].contains("removed hard plugin dependency"));
-        assert_eq!(report.diagnostic.len(), 1);
-        assert!(report.diagnostic[0].contains("root factory threading changed"));
-
-        let reverse = check_compatibility(&new, &old);
-        assert!(!reverse.is_compatible());
-        assert_eq!(reverse.breaking.len(), 2);
-        assert!(reverse.breaking.iter().all(|change| !change.contains("threading")));
-        assert_eq!(reverse.diagnostic.len(), 1);
+        assert!(report.additive.is_empty());
+        assert!(report.diagnostic.is_empty());
     }
 
     #[test]

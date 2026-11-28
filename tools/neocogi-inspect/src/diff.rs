@@ -27,12 +27,6 @@ fn diff_factory(differences: &mut Vec<String>, old: &ArtifactFactory, new: &Arti
     push_changed(differences, "factory.root_factory_id", &old.root_factory_id, &new.root_factory_id);
     push_changed(
         differences,
-        "factory.root_factory_threading",
-        &old.root_factory_threading,
-        &new.root_factory_threading,
-    );
-    push_changed(
-        differences,
         "factory.root_factory_signature",
         &old.root_factory_signature,
         &new.root_factory_signature,

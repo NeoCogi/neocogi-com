@@ -78,10 +78,12 @@ transitive revision. Generic binder spelling is normalized by parameter position
 authored members and policies remain contract inputs. Interface identity alone
 does not establish compatibility with a different revision.
 
-Plugin metadata publishes identity/version, hard dependencies, complete factory
-IID/signature, threading and a bootstrap pointer. Registration validates and
-publishes this metadata atomically. Activation compares the complete factory
-identity before invoking bootstrap; a mismatch returns `NC_E_ABI_VERSION`.
+Plugin metadata publishes identity/version, hard dependencies, the signed
+factory IID and signature, and a bootstrap pointer. Registration validates
+and publishes the metadata atomically and returns a `RegisteredPlugin`.
+Acquisition uses that registration and checks the complete factory identity
+before bootstrap. A wrong IID returns `NC_E_NOINTERFACE`. A wrong signature
+returns `NC_E_ABI_VERSION`.
 Interface queries and pointer transfers also check their contracts.
 
 Unconnected revisions can coexist in one process. Plugin dependencies define
@@ -98,7 +100,7 @@ signatures agree. The [compatibility matrix](../abi.md#independent-build-compati
 records actual cross-build verification. The [current contract index](../abi.md)
 lists the native ABI version and the independent IDL hash encoding.
 
-Inspection exposes plugin identity, dependencies, threading and the exact root
+Inspection exposes plugin identity, dependencies and the exact signed root
 factory contract. `neocogi-inspect` reads provider metadata without acquiring a
 root object. Generated `idl_metadata` describes interfaces and reachable values;
 [recursive inspection](../contracts/RECURSIVE_VALUE_CONTRACT.md#com-inspection-graph)

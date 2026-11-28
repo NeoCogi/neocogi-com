@@ -40,8 +40,12 @@ impl RuntimeHandle {
     /// immutable and valid for process/Wasm-instance lifetime and describe the
     /// same host owner. Host entrypoints support concurrent access through handle
     /// copies; opaque caller-owned contexts retain their documented thread and
-    /// exclusive-borrow requirements. Checks cannot prove these obligations;
-    /// a static outer record alone does not establish raw child lifetimes.
+    /// exclusive-borrow requirements. Registered views carry stable ordinals
+    /// from this plugin table and process-lived root identities. Factory
+    /// acquisition must match the requested signed identity before bootstrap
+    /// and honor the required shared transfer and threading contracts.
+    /// Checks cannot prove these obligations; a static outer record alone
+    /// does not establish raw child lifetimes.
     #[doc(hidden)]
     pub unsafe fn __from_host_api(host: *const NcHostApi) -> Result<Self, NcStatus> {
         // SAFETY: The caller supplies the validator's prefix/backing obligations.

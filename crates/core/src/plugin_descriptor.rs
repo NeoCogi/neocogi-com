@@ -7,8 +7,8 @@
 //! constructor frame is present in this ABI.
 
 use crate::{
-    ComInterface, ComPtr, IUnknown, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_INVALID_ARG, NC_E_POINTER, NC_OK, NcAbiThreadingMode,
-    NcInterfaceId, NcGuid, NcPluginDependencyDescriptor, NcStaticUtf8, NcStatus, guid_from_qualified_name, validate_qualified_name, validate_version_text,
+    NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_INVALID_ARG, NC_E_POINTER, NC_OK, NcFactoryResult, NcHostApi, NcInterfaceId, NcGuid,
+    NcPluginDependencyDescriptor, NcStaticUtf8, NcStatus, guid_from_qualified_name, validate_qualified_name, validate_version_text,
 };
 
 /// Stable native getter symbol. Its C signature and the descriptor header
@@ -27,60 +27,18 @@ pub const NC_GET_PLUGIN_DESCRIPTOR_SYMBOL: &str = "nc_get_plugin_descriptor";
 /// Supported tables and callback code remain immutable for process/Wasm-instance
 /// lifetime and belong to one coherent host supporting concurrent entrypoints.
 /// Caller-owned contexts keep their operation-specific thread/borrow rules.
-/// Null/incompatible access is rejected
-/// before provider code. A copied outer record alone does not prove child lifetimes.
-/// `out` must be valid for one ComRaw record write. The function must clear both
-/// fields before fallible work and return one owned factory pair only on success.
-/// Its erased table preserves the declared factory identity, not IUnknown's
-/// identity. Common lifecycle calls are valid; typed IUnknown adoption requires
-/// QueryInterface. Erasure neither casts the object nor acquires a reference.
-pub type NcAcquirePluginFactory = unsafe extern "C" fn(host: *const crate::NcHostApi, out: *mut crate::ComRaw<IUnknown>) -> NcStatus;
-
-/// Adapts a safe typed root-factory constructor to the fixed plugin ABI.
-///
-/// The plugin macro monomorphizes this helper for its typed acquisition return.
-/// The ordinary interface owns identity and callable methods. This helper clears
-/// output before provider code and transfers exactly one successful reference;
-/// it imposes no singleton or object-construction policy.
-///
-/// # Safety
-///
-/// `out` must be null or aligned and writable for one ComRaw record. A usable
-/// slot is cleared before the implementation's fallible acquisition code runs.
-pub unsafe fn write_plugin_root<T: ComInterface>(
-    out: *mut crate::ComRaw<IUnknown>,
-    acquire: impl FnOnce() -> Result<ComPtr<T, T::Threading>, NcStatus>,
-) -> NcStatus {
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: The caller grants one output write and null was rejected above.
-    unsafe { *out = crate::ComRaw::null() };
-    let factory = match acquire() {
-        Ok(factory) => factory,
-        Err(status) => return status.normalize_error(),
-    };
-    // All generated interfaces carry the IUnknown ABI prefix at the same
-    // address. Consuming the typed pointer transfers its existing ownership
-    // into the untyped bootstrap slot without AddRef or Release.
-    let raw_factory = factory.into_raw();
-    let unknown = raw_factory.cast::<crate::IUnknown>();
-    if unknown.is_null() {
-        // A valid owned ComPtr cannot contain null. Retain a defensive check at
-        // this unsafe plugin boundary in case a foreign implementation violates
-        // the trait contract.
-        return NC_E_POINTER;
-    }
-    // SAFETY: The caller grants one output write; ownership of the typed COM
-    // pointer was transferred rather than dropped.
-    unsafe { *out = unknown };
-    NC_OK
-}
+/// The callback rejects incompatible hosts before provider code. It initializes
+/// the selected return arm and transfers one shared owner only for nonnegative
+/// status. The exact signed interface determines the minimum threading contract.
+/// Calls may run concurrently. If separate local acquisitions return the same
+/// allocation, the provider must support the overlapping uses it grants.
+/// The callback must not unwind through the C boundary.
+pub type NcAcquirePluginFactory = unsafe extern "C" fn(host: *const NcHostApi) -> NcFactoryResult;
 
 /// Provider-authored registration input containing metadata and one root factory.
 ///
 /// The provider publishes its identity, release version, hard plugin dependencies,
-/// exact factory interface/threading contract and acquisition function. The runtime
+/// exact signed factory interface contract and acquisition function. The runtime
 /// validates this record without acquiring a factory. Registration retains the
 /// descriptor; it does not take ownership of the provider's storage.
 ///
@@ -90,7 +48,7 @@ pub unsafe fn write_plugin_root<T: ComInterface>(
 /// A copied record copies pointers only and does not retain a library.
 ///
 /// [`crate::NcPluginInfo`] is the runtime-produced lookup/enumeration output. It
-/// includes registration provenance and omits the bootstrap function. Neither
+/// includes the issued registration and its provenance. Neither
 /// reading that output nor inspecting this descriptor transfers a COM reference.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -111,8 +69,6 @@ pub struct NcPluginDescriptor {
     pub dependencies: *const NcPluginDependencyDescriptor,
     /// Exact IID and transitive ABI signature expected from the root factory.
     pub root_factory: NcInterfaceId,
-    /// Threading capability promised by the returned root factory.
-    pub root_factory_threading: u32,
     /// Fixed bootstrap supplied with access to the acquiring host.
     pub acquire: Option<NcAcquirePluginFactory>,
 }
@@ -186,7 +142,6 @@ pub unsafe fn validate_plugin_descriptor(plugin: *const NcPluginDescriptor) -> N
         || plugin.plugin_id != guid_from_qualified_name(name)
         || plugin.root_factory.iid.is_nil()
         || plugin.root_factory.abi_signature.is_empty()
-        || NcAbiThreadingMode::from_raw(plugin.root_factory_threading).is_none()
         || plugin.acquire.is_none()
     {
         return NC_E_INVALID_ARG;
@@ -257,21 +212,13 @@ mod tests {
     use core::ptr;
 
     use super::*;
-    use crate::NC_ABI_THREADING_THREAD_LOCAL;
 
     /// Exact factory identity shared by the descriptor and acquisition tests.
     const FACTORY_ID: NcInterfaceId = NcInterfaceId::new(NcGuid::from_fields(6, 7, 8, [9; 8]), NcAbiDigest::from_static(&[5; 32]));
 
     /// Satisfies the fixed factory acquisition shape for descriptor validation.
-    unsafe extern "C" fn acquire_factory(_host: *const crate::NcHostApi, out: *mut crate::ComRaw<IUnknown>) -> NcStatus {
-        if out.is_null() {
-            return NC_E_POINTER;
-        }
-        // This fixture verifies metadata only, so it reports a predictable
-        // acquisition failure after honoring the required cleared-output rule.
-        // SAFETY: Null was rejected and the ABI contract grants one write.
-        unsafe { *out = crate::ComRaw::null() };
-        NC_E_INVALID_ARG
+    unsafe extern "C" fn acquire_factory(_host: *const NcHostApi) -> NcFactoryResult {
+        NcFactoryResult::__nc_failure(NC_E_INVALID_ARG)
     }
 
     /// Complete plugin descriptor fixture with no plugin dependencies.
@@ -284,7 +231,6 @@ mod tests {
         dependency_count: 0,
         dependencies: ptr::null(),
         root_factory: FACTORY_ID,
-        root_factory_threading: NC_ABI_THREADING_THREAD_LOCAL,
         acquire: Some(acquire_factory),
     };
 
@@ -340,6 +286,7 @@ mod tests {
             [4, 23],
             [NC_COM_ABI_MAGIC, 3],
             [0x4e43_4f4d, 4],
+            [0x4e43_4142, 4],
             [0x4e43_4f4d, 5],
             [NC_COM_ABI_MAGIC, 5],
             [NC_COM_ABI_MAGIC, 24],
@@ -354,21 +301,21 @@ mod tests {
     fn plugin_descriptor_layout_is_c_stable() {
         #[cfg(target_pointer_width = "64")]
         {
-            assert_eq!(core::mem::size_of::<NcPluginDescriptor>(), 112);
+            assert_eq!(core::mem::size_of::<NcPluginDescriptor>(), 104);
             assert_eq!(core::mem::align_of::<NcPluginDescriptor>(), 8);
             assert_eq!(core::mem::offset_of!(NcPluginDescriptor, plugin_id), 8);
             assert_eq!(core::mem::offset_of!(NcPluginDescriptor, dependencies), 64);
             assert_eq!(core::mem::offset_of!(NcPluginDescriptor, root_factory), 72);
-            assert_eq!(core::mem::offset_of!(NcPluginDescriptor, acquire), 104);
+            assert_eq!(core::mem::offset_of!(NcPluginDescriptor, acquire), 96);
         }
         #[cfg(target_pointer_width = "32")]
         {
-            assert_eq!(core::mem::size_of::<NcPluginDescriptor>(), 76);
+            assert_eq!(core::mem::size_of::<NcPluginDescriptor>(), 72);
             assert_eq!(core::mem::align_of::<NcPluginDescriptor>(), 4);
             assert_eq!(core::mem::offset_of!(NcPluginDescriptor, plugin_id), 8);
             assert_eq!(core::mem::offset_of!(NcPluginDescriptor, dependencies), 44);
             assert_eq!(core::mem::offset_of!(NcPluginDescriptor, root_factory), 48);
-            assert_eq!(core::mem::offset_of!(NcPluginDescriptor, acquire), 72);
+            assert_eq!(core::mem::offset_of!(NcPluginDescriptor, acquire), 68);
         }
     }
 }

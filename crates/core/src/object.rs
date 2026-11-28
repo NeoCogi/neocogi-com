@@ -146,9 +146,12 @@ unsafe impl Sync for IUnknownVTable {}
 ///   carries a live shared or exclusive target loan from its lender.
 /// - Exact identity checks precede typed argument/result dispatch. Borrowed
 ///   inherited method views may use a physically compatible base table prefix.
-/// - `Self::Threading` is the minimum implementation guarantee. Transfer and
-///   sharing have independent bounds. A pointer may retain a stronger guarantee
-///   or explicitly weaken it.
+/// - `Self::Threading` matches the minimum implementation guarantee of the
+///   signed interface identity, and every advertised projection fulfills its
+///   own minimum. The actual handle mode also governs the operations reachable
+///   through inherited and same-object projections, including lifecycle
+///   callbacks applicable to that kind of handle. Transfer and sharing have
+///   independent bounds. A pointer can carry stronger evidence or weaken it.
 /// - The common callbacks implement the construction-selected ownership policy.
 ///   Shared AddRef and Release account for a single set of strong owners,
 ///   including built-in headerless data such as bytes, strings and child lists.

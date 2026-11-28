@@ -6,7 +6,7 @@ publish = false
 
 [workspace]
 [dependencies]
-neocogi-com-sdk = { path = "../../../../../crates/com" }
+neocogi-com-sdk = { path = "../../../../../crates/com", features = ["runtime"] }
 
 [build-dependencies]
 neocogi-com = { path = "../../../../../crates/core" }

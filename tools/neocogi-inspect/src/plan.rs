@@ -120,7 +120,6 @@ mod tests {
             dependencies: Vec::new(),
             factory: neocogi_com_host::FactoryInspection {
                 root_factory_id: NcGuid::from_fields(2, 0, 0, [0; 8]),
-                root_factory_threading: neocogi_com::NcAbiThreadingMode::ThreadLocal,
                 root_factory_signature: [1; 32],
             },
         }

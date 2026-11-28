@@ -1,8 +1,8 @@
 //! Independent Windows provider with a real ordinary helper DLL import.
 
 use neocogi_com::{
-    ComRaw, IUnknown, NC_ABI_THREADING_THREAD_LOCAL, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_CLOSED, NC_E_POINTER, NC_OK, NcPluginDescriptor, NcStaticUtf8,
-    NcStatus, guid_from_qualified_name,
+    IUnknown, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_CLOSED, NC_E_POINTER, NC_OK, NcFactoryResult, NcPluginDescriptor, NcStaticUtf8,
+    NcStatus, guid_from_qualified_name, validate_host_api,
 };
 
 unsafe extern "C" {
@@ -11,13 +11,10 @@ unsafe extern "C" {
 }
 
 /// This test does not construct an object; successful lookup reaches this code.
-unsafe extern "C" fn acquire(_host: *const neocogi_com::NcHostApi, out: *mut ComRaw<IUnknown>) -> NcStatus {
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: The runtime supplies one writable ABI output record.
-    unsafe { *out = ComRaw::null() };
-    NC_E_CLOSED
+unsafe extern "C" fn acquire(host: *const neocogi_com::NcHostApi) -> NcFactoryResult {
+    // SAFETY: The bootstrap caller provides the documented host prefix.
+    let admitted = unsafe { validate_host_api(host) };
+    NcFactoryResult::__nc_failure(if admitted.is_err() { admitted } else { NC_E_CLOSED })
 }
 
 /// Process-lifetime immutable provider metadata owned by this mapping.
@@ -30,7 +27,6 @@ static DESCRIPTION: NcPluginDescriptor = NcPluginDescriptor {
     dependency_count: 0,
     dependencies: core::ptr::null(),
     root_factory: IUnknown::INTERFACE_ID,
-    root_factory_threading: NC_ABI_THREADING_THREAD_LOCAL,
     acquire: Some(acquire),
 };
 

@@ -149,9 +149,9 @@ pub use neocogi_com::{
     NC_OK, NcAbiDigest, NcAbiPassing, NcAbiPassingDescriptor, NcAbiReceiver, NcAbiThreadingMode, NcAbiType, NcAbiTypeDescriptor, NcAcquirePluginFactory,
     NcDebugApi, NcDebugCallback, NcDebugMessage, NcDebugMessengerCreateInfo, NcPluginDescriptor, NcGetPluginDescriptor, NcGuid,
     NcInspectPluginDescriptorCallback, NcInterfaceDescriptor, NcInterfaceId, NcMethodDescriptor, NcMethodParamDescriptor, NcPersistenceApi,
-    NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NcMethodReturnDescriptor, NcPluginDependencyDescriptor, NcFactoryInfo, NcPluginInfo,
-    NcQualifiedNameError, NcPluginApi, NcStaticUtf8, NcStatus, NcUtf8View, NcVersionTextError, ParseGuidError, QUALIFIED_NAME_INC_BYTES,
-    QUALIFIED_NAME_INC_STRING, CanWeakenThreading, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel, write_plugin_root,
+    NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NcMethodReturnDescriptor, NcPluginDependencyDescriptor, NcFactoryInfo, NcFactoryResult,
+    NcPluginInfo, NcPluginRegistration, NcQualifiedNameError, NcPluginApi, NcStaticUtf8, NcStatus, NcUtf8View, NcVersionTextError, ParseGuidError,
+    QUALIFIED_NAME_INC_BYTES, QUALIFIED_NAME_INC_STRING, CanWeakenThreading, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel,
     guid_from_qualified_name, raw, return_plugin_descriptor, validate_plugin_descriptor, validate_qualified_name, validate_version_text, validate_rust_path,
     NcRustPathError, NC_DESCRIPTOR_RUST_PATH_MAX_LEN,
 };
@@ -166,7 +166,7 @@ pub use neocogi_com::__ComSupportsInterfaceThreading;
 #[cfg(feature = "runtime")]
 pub use runtime::{
     RuntimeDiagnostics, DebugMessenger, NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS, NC_COM_RUNTIME_MAX_ENUMERATION_RETRIES, NC_COM_RUNTIME_MAX_INSPECTION_TEXT_BYTES,
-    FactoryInfo, PluginInfo, PluginOrigin,
+    FactoryInfo, PluginInfo, PluginOrigin, RegisteredPlugin,
 };
 
 #[doc(hidden)]

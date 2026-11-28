@@ -7,14 +7,14 @@
 
 use std::collections::BTreeSet;
 
-use neocogi_com::{NcAbiThreadingMode, NcGuid, guid_from_qualified_name};
+use neocogi_com::{NcGuid, guid_from_qualified_name};
 use neocogi_com_host::PluginInspection;
 use serde::{Deserialize, Serialize};
 
 /// Stable document-family identifier, separate from the native descriptor ABI.
 pub(crate) const SCHEMA: &str = "neocogi-com.inspection";
-/// Current strict JSON shape with one native ABI version field.
-pub(crate) const SCHEMA_VERSION: u32 = 11;
+/// Current strict JSON shape with one exact signed factory contract.
+pub(crate) const SCHEMA_VERSION: u32 = 12;
 /// Tool identity recorded in every serialized inspection.
 const PRODUCER: &str = "neocogi-inspect";
 
@@ -42,7 +42,7 @@ pub(crate) struct InspectionArtifact {
     pub(crate) abi_version: u32,
     /// Deployable provider identity and its hard dependencies.
     pub(crate) plugin: ArtifactPlugin,
-    /// Exact root factory identity, signature, and threading promise.
+    /// Exact root factory identity and signature.
     pub(crate) factory: ArtifactFactory,
 }
 
@@ -98,39 +98,8 @@ pub(crate) struct ArtifactPlugin {
 pub(crate) struct ArtifactFactory {
     /// Stable IDL identity returned by plugin bootstrap.
     pub(crate) root_factory_id: String,
-    /// Threading capability promised by the root factory.
-    pub(crate) root_factory_threading: ArtifactThreading,
     /// Lowercase hexadecimal SHA-256 signature of the exact root contract.
     pub(crate) root_factory_signature: String,
-}
-
-/// Minimum capability promised by a root factory.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub(crate) enum ArtifactThreading {
-    /// References and calls stay on their owning thread.
-    #[serde(rename = "thread_local")]
-    Local,
-    /// Implementations permit concurrent calls and cross-thread ownership.
-    #[serde(rename = "thread_safe")]
-    Shared,
-    /// Exclusive access and unique ownership can move.
-    #[serde(rename = "thread_send")]
-    Send,
-    /// Shared references can be used on multiple threads.
-    #[serde(rename = "thread_sync")]
-    Sync,
-}
-
-impl ArtifactThreading {
-    /// Use the native support relation when comparing serialized capabilities.
-    pub(crate) fn native(self) -> NcAbiThreadingMode {
-        match self {
-            Self::Local => NcAbiThreadingMode::ThreadLocal,
-            Self::Shared => NcAbiThreadingMode::ThreadSafe,
-            Self::Send => NcAbiThreadingMode::ThreadSend,
-            Self::Sync => NcAbiThreadingMode::ThreadSync,
-        }
-    }
 }
 
 /// A field-specific failure while validating an owned inspection artifact.
@@ -169,7 +138,6 @@ impl From<&PluginInspection> for InspectionArtifact {
         let factory = &value.factory;
         let factory = ArtifactFactory {
             root_factory_id: factory.root_factory_id.to_string(),
-            root_factory_threading: artifact_threading(factory.root_factory_threading),
             root_factory_signature: format_signature(factory.root_factory_signature),
         };
 
@@ -335,16 +303,6 @@ fn validate_version(value: &str, path: &str) -> Result<(), ArtifactValidationErr
     neocogi_com::validate_version_text(value).map_err(|error| ArtifactValidationError::new(path, format!("invalid version: {error}")))
 }
 
-/// Converts validated native capabilities without exposing ABI integers in JSON.
-fn artifact_threading(threading: NcAbiThreadingMode) -> ArtifactThreading {
-    match threading {
-        NcAbiThreadingMode::ThreadLocal => ArtifactThreading::Local,
-        NcAbiThreadingMode::ThreadSafe => ArtifactThreading::Shared,
-        NcAbiThreadingMode::ThreadSend => ArtifactThreading::Send,
-        NcAbiThreadingMode::ThreadSync => ArtifactThreading::Sync,
-    }
-}
-
 /// Supplies a complete valid baseline for comparison and validation tests.
 #[cfg(test)]
 pub(crate) fn sample_artifact() -> InspectionArtifact {
@@ -372,7 +330,6 @@ pub(crate) fn sample_artifact() -> InspectionArtifact {
         },
         factory: ArtifactFactory {
             root_factory_id: guid_from_qualified_name(factory_name).to_string(),
-            root_factory_threading: ArtifactThreading::Local,
             root_factory_signature: fingerprint,
         },
     }
@@ -430,12 +387,24 @@ mod tests {
         let mut artifact = sample_artifact();
         artifact.schema_version += 1;
         assert!(artifact.validate().unwrap_err().to_string().contains("schema_version"));
-        artifact.schema_version = 10;
+        artifact.schema_version = 11;
         assert!(artifact.validate().unwrap_err().to_string().contains("schema_version"));
 
         let mut artifact = sample_artifact();
         artifact.abi_version = 0;
         assert!(artifact.validate().unwrap_err().to_string().contains("abi_version"));
+    }
+
+    /// A prior artifact and a current-version record with its retired field are rejected.
+    #[test]
+    fn rejects_retired_factory_threading_field() {
+        let mut json = serde_json::to_value(sample_artifact()).unwrap();
+        json["factory"]["root_factory_threading"] = "thread_local".into();
+        for version in [11, SCHEMA_VERSION] {
+            json["schema_version"] = version.into();
+            let error = serde_json::from_value::<InspectionArtifact>(json.clone()).unwrap_err();
+            assert!(error.to_string().contains("unknown field `root_factory_threading`"));
+        }
     }
 
     #[test]

@@ -6,14 +6,18 @@ use neocogi_com_sdk::*;
 
 /// Counts bootstrap calls so metadata operations cannot silently acquire objects.
 static ACQUIRES: AtomicUsize = AtomicUsize::new(0);
-/// Returns a distinctive ordinary acquisition error without transferring ownership.
-unsafe extern "C" fn acquire(_host: *const neocogi_com_sdk::NcHostApi, out: *mut ComRaw<IUnknown>) -> NcStatus {
-    unsafe { out.write(ComRaw::null()) };
+/// Distinguishes the consumer's provider-level miss from every other entry.
+unsafe extern "C" fn acquire<const CONSUMER: bool>(host: *const NcHostApi) -> NcFactoryResult {
+    // SAFETY: The bootstrap caller provides the documented host prefix.
+    let admitted = unsafe { validate_host_api(host) };
+    if admitted.is_err() {
+        return NcFactoryResult::__nc_failure(admitted);
+    }
     ACQUIRES.fetch_add(1, Ordering::SeqCst);
-    NC_E_CLOSED
+    NcFactoryResult::__nc_failure(if CONSUMER { NC_E_NOT_FOUND } else { NC_E_CLOSED })
 }
 /// Allocates immutable process-lifetime metadata, mirroring a pinned descriptor.
-fn description(name: &'static str, dependencies: &'static [NcPluginDependencyDescriptor]) -> &'static NcPluginDescriptor {
+fn description(name: &'static str, dependencies: &'static [NcPluginDependencyDescriptor], acquire: NcAcquirePluginFactory) -> &'static NcPluginDescriptor {
     Box::leak(Box::new(NcPluginDescriptor {
         abi_magic: NC_COM_ABI_MAGIC,
         abi_version: NC_COM_ABI_VERSION,
@@ -23,7 +27,6 @@ fn description(name: &'static str, dependencies: &'static [NcPluginDependencyDes
         dependency_count: dependencies.len() as u32,
         dependencies: dependencies.as_ptr(),
         root_factory: IUnknown::INTERFACE_ID,
-        root_factory_threading: NC_ABI_THREADING_THREAD_LOCAL,
         acquire: Some(acquire),
     }))
 }
@@ -39,29 +42,37 @@ fn complete_records_are_coherent_owned_and_stable_across_growth() {
     assert_eq!(len, 0);
     assert!(runtime.plugins().unwrap().is_empty());
 
-    let provider = description("nc.tests.catalog.provider", &[]);
-    let second = description("nc.tests.catalog.second", &[]);
+    let provider = description("nc.tests.catalog.provider", &[], acquire::<false>);
+    let second = description("nc.tests.catalog.second", &[], acquire::<false>);
     let deps = Box::leak(Box::new([
         NcPluginDependencyDescriptor { plugin_id: second.plugin_id },
         NcPluginDependencyDescriptor { plugin_id: provider.plugin_id },
     ]));
-    let consumer = description("nc.tests.catalog.consumer", deps);
-    // SAFETY: Descriptors and all reachable metadata/code remain immutable and live.
-    assert_eq!(unsafe { runtime.register_plugin_descriptor(consumer) }, Err(NC_E_NOT_FOUND));
-    unsafe {
-        runtime.register_plugin_descriptor(provider).unwrap();
-        runtime.register_plugin_descriptor(second).unwrap();
-    }
-    unsafe {
-        runtime.register_plugin_descriptor(consumer).unwrap();
-    }
-    unsafe {
-        runtime.register_plugin_descriptor(consumer).unwrap();
-    }
-    assert_eq!(unsafe { (api.plugin_count)() }, 3);
+    let consumer = description("nc.tests.catalog.consumer", deps, acquire::<true>);
     let mut raw = MaybeUninit::<NcPluginInfo>::uninit();
-    assert_eq!(unsafe { (api.plugin_info)(consumer.plugin_id, raw.as_mut_ptr()) }, NC_OK);
-    let saved = unsafe { raw.assume_init() };
+    // SAFETY: Descriptors and all reachable metadata/code remain immutable and live.
+    // `raw` is aligned and writable for a complete record.
+    assert_eq!(unsafe { (api.register_plugin_descriptor)(provider, ptr::null_mut()) }, NC_E_POINTER);
+    assert!(runtime.find_plugin(provider.plugin_id).is_none());
+    assert_eq!(unsafe { (api.register_plugin_descriptor)(provider, raw.as_mut_ptr()) }, NC_OK);
+    let first = unsafe { raw.assume_init() };
+    assert_eq!(first.registration.index(), 0);
+    let mut saved = first;
+    assert_eq!(unsafe { (api.register_plugin_descriptor)(consumer, &mut saved) }, NC_E_NOT_FOUND);
+    assert_eq!(saved, first);
+    assert!(runtime.find_plugin(consumer.plugin_id).is_none());
+    assert_eq!(unsafe { runtime.register_plugin_descriptor(consumer) }.map(|_| ()), Err(NC_E_NOT_FOUND));
+    unsafe { runtime.register_plugin_descriptor(second) }.unwrap();
+    let plugin = unsafe { runtime.register_plugin_descriptor(consumer) }.unwrap();
+    assert_eq!(plugin.plugin_id(), consumer.plugin_id);
+    assert_eq!(unsafe { (api.register_plugin_descriptor)(consumer, &mut saved) }, NC_OK);
+    assert_eq!(saved.registration.index(), 2);
+    let mut lookup = first;
+    assert_eq!(unsafe { (api.plugin_info)(consumer.plugin_id, &mut lookup) }, NC_OK);
+    assert_eq!(lookup, saved);
+    let discovered = runtime.find_plugin(consumer.plugin_id).unwrap();
+    assert_eq!(discovered.plugin_id(), consumer.plugin_id);
+    assert_eq!(unsafe { (api.plugin_count)() }, 3);
     assert_eq!(saved.dependencies, deps.as_ptr());
     let mut out = [saved; 4];
     assert_eq!(unsafe { (api.plugin_infos)(out.as_mut_ptr(), 1, &mut len) }, NC_E_INSUFFICIENT_BUFFER);
@@ -71,19 +82,20 @@ fn complete_records_are_coherent_owned_and_stable_across_growth() {
     assert_eq!(out, [saved; 4]);
     assert_eq!(unsafe { (api.plugin_infos)(ptr::null_mut(), 3, &mut len) }, NC_E_POINTER);
     assert_eq!(unsafe { (api.plugin_infos)(out.as_mut_ptr(), 4, &mut len) }, NC_OK);
-    assert_eq!(out[0].plugin_id, provider.plugin_id);
+    assert_eq!(out[0], first);
     assert_eq!(out[1].plugin_id, second.plugin_id);
+    assert_eq!(out[1].registration.index(), 1);
     assert_eq!(out[2], saved);
     assert_eq!(out[3], saved); // Capacity beyond the initialized prefix is untouched.
     assert_eq!(unsafe { (api.plugin_info)(NcGuid::nil(), &mut out[0]) }, NC_E_NOT_FOUND);
     assert_eq!(out[0].plugin_id, provider.plugin_id);
     assert_eq!(runtime.plugin_info(NcGuid::nil()).unwrap(), None);
+    assert!(runtime.find_plugin(NcGuid::nil()).is_none());
 
     let mut owned = runtime.plugin_info(consumer.plugin_id).unwrap().unwrap();
     assert_eq!(owned.dependencies, [second.plugin_id, provider.plugin_id]);
     assert_eq!(owned.version, "0.1.0");
     assert_eq!(owned.factory.interface, IUnknown::INTERFACE_ID);
-    assert_eq!(owned.factory.threading, NcAbiThreadingMode::ThreadLocal);
     assert_eq!(owned.origin, PluginOrigin::Static);
     let snapshot = runtime.plugins().unwrap();
     assert_eq!(snapshot[2], owned);
@@ -94,7 +106,7 @@ fn complete_records_are_coherent_owned_and_stable_across_growth() {
     for index in 0..64 {
         let name = Box::leak(format!("nc.tests.catalog.growth{index}").into_boxed_str());
         unsafe {
-            runtime.register_plugin_descriptor(description(name, &[])).unwrap();
+            runtime.register_plugin_descriptor(description(name, &[], acquire::<false>)).unwrap();
         }
     }
     // These old pointers remain readable after the record vector has reallocated.
@@ -109,8 +121,14 @@ fn complete_records_are_coherent_owned_and_stable_across_growth() {
         assert_eq!(Some(plugin.clone()), runtime.plugin_info(plugin.plugin_id).unwrap());
     }
     assert_eq!(ACQUIRES.load(Ordering::SeqCst), 0);
-    assert_eq!(runtime.acquire_registered_plugin_root(consumer.plugin_id).unwrap_err(), NC_E_CLOSED);
-    assert_eq!(ACQUIRES.load(Ordering::SeqCst), 1);
+    // SAFETY: Exact process-lived identity. The out-of-range ordinal is the
+    // documented raw bounds rejection input.
+    let invalid = unsafe { (api.acquire_factory_plugin)(NcPluginRegistration::new(67), IUnknown::INTERFACE_ID).__nc_complete(IUnknown::INTERFACE_ID) };
+    assert_eq!(invalid.map(|_| ()), Err(NC_E_OUT_OF_RANGE));
+    assert_eq!(ACQUIRES.load(Ordering::SeqCst), 0);
+    assert_eq!(plugin.acquire_root::<IUnknown>().unwrap_err(), NC_E_NOT_FOUND);
+    assert_eq!(discovered.acquire_root_erased().unwrap_err(), NC_E_NOT_FOUND);
+    assert_eq!(ACQUIRES.load(Ordering::SeqCst), 2);
 }
 
 // This final test executable owns its isolated process runtime.

@@ -737,9 +737,9 @@ tables because their callback and caller-owned context lifecycles differ.
 
 ## Provider descriptor and registered information
 
-`NcPluginDescriptor` is the provider-authored input: plugin identity and release
-version, hard dependency records, the exact root factory interface/threading
-contract, and its bootstrap function. `#[plugin]` derives the root
+`NcPluginDescriptor` is the provider-authored input. It carries the plugin
+identity and release version, hard dependency records, the exact signed root
+interface, and its bootstrap function. `#[plugin]` derives the root
 contract from the typed Rust acquisition return and creates this immutable descriptor.
 A generated root is a closed ordinary interface backed by shared storage. Its
 own and inherited methods all take shared receivers. It may expose a finished
@@ -754,25 +754,20 @@ The accessor and native export return metadata without registration or acquisiti
 | Generated Rust accessor | `plugin_descriptor()` borrows assembly metadata. |
 | Native getter | `NcGetPluginDescriptor`, exported as `nc_get_plugin_descriptor` by `#[plugin]` under `dynamic-plugin`. |
 | Validation | `validate_plugin_descriptor` checks metadata without acquiring a factory or checking whether providers are registered. |
-| Static registration | `RuntimeHandle::register_plugin_descriptor` validates and publishes the descriptor after requiring registered hard providers. |
+| Static registration | `RuntimeHandle::register_plugin_descriptor` validates and publishes the descriptor after requiring registered hard providers. It returns a `RegisteredPlugin`. |
 | Unregistered library inspection | `RuntimeHandle::with_plugin_library_descriptor` lends the validated descriptor to a synchronous visitor. |
 | Registered inspection output | `NcPluginInfo` / owned `PluginInfo`, including first registration origin. |
-| Factory acquisition | `RuntimeHandle::acquire_plugin_root` checks the exact contract and returns one COM owner. |
+| Factory acquisition | `RegisteredPlugin::acquire_root` checks the exact contract and returns one COM owner. |
 
 The stable getter takes a pointer to one descriptor-pointer output slot and
 returns `NcStatus`. The descriptor starts with C fields `uint32_t abi_magic`
 and `uint32_t abi_version` at byte offsets 0 and 4. The consumer reads the
-version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e434142`).
+version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e434146`).
 The version must equal `NC_COM_ABI_VERSION` before the consumer reads the
 complete immutable descriptor. Static registration checks the same header.
-Interface IID/signature and threading checks additionally select the exact
-callable contract. A previous ABI v4 draft can pass the header check. Typed
-negotiation checks the updated interface fingerprint before using a typed slot.
-Raw callers must use the declaration for the matching revision.
-
-The fixed `NCAB` marker identifies this header family. It distinguishes
-unmarked layouts and earlier drafts that used the `NCOM` marker with version
-`4`. The getter name and both field offsets remain readable from the prefix.
+The `NCAF` marker admits this ABI v4 draft. Earlier `NCAB`, `NCOM` and
+unmarked layouts are rejected before reading the complete descriptor or host
+table. The getter name and both descriptor field offsets remain fixed.
 
 The provider owns the descriptor's storage and code. Static registration requires
 the entire graph to remain immutable for the process lifetime, including referenced
@@ -782,11 +777,11 @@ library. Descriptor copies own neither those allocations nor a library mapping.
 The native getter clears a usable output slot before validation, leaves it null
 on failure, and returns `NC_E_POINTER` for null output.
 
-`NcPluginInfo` is an output projected from a registered catalog record; it has
-provenance but no bootstrap pointer. The facade's `PluginInfo` owns copies of text,
-paths and dependency GUIDs. Neither output can be used to register a provider, and
-neither holds a live factory reference. The catalog below remains the single
-authority that combines the provider's descriptor with runtime registration state.
+`NcPluginInfo` is a borrowed view projected from a registered catalog record.
+It includes the registration index and first origin. The SDK's owned `PluginInfo`
+copies text, paths and dependency GUIDs for inspection. `RegisteredPlugin`
+retains the issuing plugin table, registration index, GUID and exact root
+identity. Copying either Rust value acquires no COM reference.
 
 ## One authoritative record
 
@@ -798,25 +793,24 @@ single factory contract. No independent ID field or dependency projection Vec is
 stored beside it. The actual origin is supplied before validation/publication;
 dynamic loading never constructs a provisional static registration.
 
-Lookup and enumeration use the same allocation-free projection of these records.
+Registration, lookup and enumeration use the same allocation-free projection of these records.
 There are no parallel ID vectors, cached metadata summaries or module-to-plugin
 joins. Enumeration returns complete records, removing the need for repeated
 lookups to assemble plugin, factory and dependency information. Registration and inspection share this one authoritative record.
 
 | `NcPluginInfo` field | Meaning and owner |
 | --- | --- |
-| `plugin_id` | Stable GUID derived from the qualified plugin name; acquisition and lookup key. |
+| `plugin_id` | Stable GUID derived from the qualified plugin name. Used for discovery and dependency identity. |
 | `qualified_name` | Borrowed immutable descriptor text; copied to `PluginInfo.qualified_name`. |
 | `version` | Plugin release text, distinct from interface ABI signatures. |
 | `library_path` | First successful dynamic caller path; empty denotes static origin. Provenance, without reopening a file. |
 | `factory.interface` | Exact root factory IID and full ABI signature retained in static or pinned storage. |
-| `factory.threading` | Valid raw `NcAbiThreadingMode`; the Rust facade returns the typed enum. |
 | `dependencies` / `dependency_count` | Original immutable aligned `NcPluginDependencyDescriptor` array in declared order, borrowed directly from the validated descriptor. |
+| `registration` | Issuing table's `size_t` index into the append-only catalog, including index zero. Used for acquisition. |
 
-`NcFactoryInfo` contains only interface and threading information: the enclosing
-plugin already supplies identity. There is one factory per plugin, so a separate
-interface GUID or enumeration is unnecessary. Neither record contains a live COM
-reference. Reading metadata never invokes the factory bootstrap.
+`NcFactoryInfo` contains the exact signed interface identity. That identity
+includes the interface's threading minimum. Reading metadata never invokes
+the factory bootstrap.
 
 All views returned by registered-plugin lookup and enumeration remain readable
 for the process lifetime. Descriptor and dependency storage is static or pinned;
@@ -861,9 +855,9 @@ persistence contexts keep their thread-local and exclusive-borrow restrictions.
 
 | Runtime operation | Result and purpose |
 | --- | --- |
-| `register_plugin_descriptor` | Validate and atomically register a static descriptor. No factory acquisition. |
-| `load_plugin_library_utf8` | Open a mandatory trusted plugin library, pin its code and register it; output its GUID. |
-| `acquire_factory_plugin` | Check exact interface/signature/threading, call bootstrap and transfer one owned factory reference. |
+| `register_plugin_descriptor` | Validate and atomically register a static descriptor. Write its complete registered view on success. |
+| `load_plugin_library_utf8` | Open a mandatory trusted plugin library, pin its code and register it. Write its complete registered view on success. |
+| `acquire_factory_plugin` | Select the registered catalog index, match the exact signed interface, and return the bootstrap result by value. |
 | `plugin_info` | Write one complete borrowed record, or return `NC_E_NOT_FOUND`. |
 | `plugin_count` | Snapshot number of all registered plugins, including static ones. |
 | `plugin_infos` | Fill complete records in successful registration order under one read guard. |
@@ -930,17 +924,19 @@ acquisition and ordinary construction. Tests may initialize their explicitly
 selected host with the safe `neocogi_com_host::initialize_runtime()`;
 ordinary reusable libraries accept the resulting handle rather than initialize.
 
-`plugin_info` returns `None` only for an unknown GUID. `plugins` returns owned
+`find_plugin` returns `Option<RegisteredPlugin>` from an allocation-free GUID
+lookup. With writable output storage, the native lookup callback returns `NC_OK`
+with a complete view or `NC_E_NOT_FOUND`. The Rust facade treats any other status
+in this path as a supplied-host contract violation. `plugin_info` copies metadata
+and can report copy or allocation errors. `plugins` returns owned
 complete records in registration order; callers no longer enumerate IDs and then
 perform three extra metadata queries per plugin. Applications can use the factory
 contract to explain what the plugin supplies without creating a factory object.
 The generated factory example in the COM/IDL documentation tests exercises actual
 typed acquisition; catalog tests exercise these direct methods against C tables.
 
-A generic host that does not know the factory's Rust type calls
-`acquire_registered_plugin_root(plugin_id)`. The facade reads the registered exact
-interface without allocating owned strings or dependency lists, acquires that
-interface with a thread-local request and queries canonical `IUnknown`. An erased
+A generic host can call `registered.acquire_root_erased()` to acquire the exact
+root recorded in the registration and query canonical `IUnknown`. An erased
 raw factory table has the common lifecycle prefix but is not itself canonical
 `IUnknown`; the query is required before typed adoption. The original bootstrap
 reference is released on every path. The returned handle stays on the caller's
@@ -951,33 +947,52 @@ thread even if the provider supports shared threading.
 Acquisition means obtaining one owned root factory COM reference. The descriptor
 stores `acquire: Option<NcAcquirePluginFactory>`; generated bootstrap code adapts
 the implementation's typed construction policy to that fixed supplied-host ABI.
-The raw bootstrap is
-`unsafe extern "C" fn(*const NcHostApi, *mut ComRaw<IUnknown>) -> NcStatus`.
+The raw bootstrap is `unsafe extern "C" fn(*const NcHostApi) -> NcFactoryResult`.
+The host acquisition slot takes the issued `NcPluginRegistration` and the
+expected `NcInterfaceId` and returns the same record by value.
 The authored `#[plugin]` function accepts one `RuntimeHandle` and returns
 `Result<ComPtr<RootAbi, <RootAbi as ComInterface>::Threading>, NcStatus>`.
-For a local root, `ComPtr<RootAbi>` uses the default local mode. Its adapter clears output
-before admitting host access; invalid access enters no provider code and
-transfers no owner. `write_plugin_root` invokes an unboxed `FnOnce` only after
-output preflight. Metadata discovery needs no host or acquisition.
+For a local root, `ComPtr<RootAbi>` uses the default local mode. The generated
+adapter validates the supplied host before calling the provider.
+
+```c
+typedef union {
+    NcRawInterface owner;
+    uint8_t inactive[sizeof(NcRawInterface)];
+} NcFactoryPayload;
+
+typedef struct {
+    NcStatus status;
+    NcFactoryPayload payload;
+} NcFactoryResult;
+```
+
+Negative status selects the initialized inactive byte arm and transfers no
+reference. A nonnegative status selects the owner arm and transfers one owned
+shared interface pair. Generated success uses `NC_OK`. Native code initializes
+the selected arm and supplies readable lifecycle storage for any complete
+transferred pair. Consumers branch on `status` before reading the owner arm.
 
 A provider may create a fresh factory or retain an existing instance. The runtime
 promises no singleton and no identity reuse between successful calls.
 
-The runtime compares the requested IID, full signature and threading capability
-before invoking bootstrap. Raw callers may request any mode supported by the
-declared mode after exact IID and signature matching. The typed facade requests
-the interface's associated mode. The runtime releases the catalog guard before
-plugin code runs.
+The caller uses a registration issued by this plugin table. The host checks
+the catalog index bounds and compares the requested IID and full signed digest
+before invoking bootstrap. The digest carries the threading minimum. The typed
+facade adopts `ComPtr<T, T::Threading>` for that exact interface. A registration
+is stable through catalog growth and scoped to its issuing table. Distinct
+hosts may issue the same numeric index. The runtime copies the validated
+bootstrap callback and releases the catalog guard before running provider code.
+Provider bootstrap can run concurrently. A provider returning the same factory
+from multiple acquisitions must support the overlapping access it grants.
 The successful bootstrap pair itself must advertise the declared root IID and
 full signature. Acquisition validates it without calling `QueryInterface` or
 retaining another reference, and transfers that original pair. A wrong IID returns
 `NC_E_NOINTERFACE`, a wrong signature returns `NC_E_ABI_VERSION`, and a null,
 half-null, or missing identity returns `NC_E_POINTER`. Rejection consumes one present successful
-transfer through its original table. A failed bootstrap transfers nothing and its
-output is never dereferenced or released.
-The raw output starts null and only success transfers one owner. Typed facade
-adoption preserves the requested IDL factory contract and threading model. Product
-construction occurs through factory methods.
+transfer through its original table. The SDK performs the same check on the
+supplied host's returned result before typed adoption. Product construction
+occurs through factory methods.
 
 Loading and metadata queries never acquire factories. Registration does not need
 an application factory type and does not traverse the IDL contract graph. Exact
@@ -1026,8 +1041,8 @@ opened, the mapping is pinned even if validation or the visitor later fails.
 | --- | --- |
 | Static registration | Ordinary validation/dependency/identity status; no partial publication. |
 | Required live loading | Native loading, description, dependency, identity or capacity failures diagnose and abort. |
-| Raw live-load arguments | Invalid pointers/path shape return statuses before loading; the application facade treats these as fatal too. GUID output is cleared to nil first. |
-| Factory acquisition | Ordinary unknown-plugin, interface/signature/threading or bootstrap status. |
+| Raw live-load arguments | Invalid null pointers or path shape return statuses before loading. The application facade treats these as fatal. Load and registration write the complete view only on success. |
+| Factory acquisition | Invalid raw index, interface/signature mismatch or bootstrap error. Catalog absence is reported by GUID lookup. A bootstrap can itself return `NC_E_NOT_FOUND`. |
 | Registered metadata | `None` for missing Rust lookup; raw `NC_E_NOT_FOUND`; copy/allocation errors remain statuses. |
 | Unregistered inspection | Recoverable loader/validation/visitor status. Callback status is returned unchanged by C; Rust visitor errors are normalized. |
 

@@ -45,6 +45,8 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComBox<T, M> {
     /// The present raw pair transfers one unique initialized owner, with common
     /// boxed storage, exact T identity, and mode M. The value has no outstanding
     /// access loans, and its provider stays loaded until its owner is released.
+    /// Every advertised interface honors its signed minimum. M covers inherited
+    /// or queried method access and, where M permits transfer, final destruction.
     /// Either null word makes the pair absent.
     pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
         Some(Self {
@@ -62,10 +64,9 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComBox<T, M> {
     /// # Safety
     /// A present pair transfers the sole genuine boxed owner and its matching
     /// readable lifecycle table. Rejection consumes that boxed owner. The ABI
-    /// producer guarantees boxed backing, its threading promise, and that
-    /// all dependent loans have ended before identity validation.
-    /// The provider establishes its threading promise; readable metadata alone
-    /// cannot prove that foreign code obeys ownership or call-access obligations.
+    /// producer guarantees boxed backing, that all dependent loans have ended,
+    /// and the same signed interface and handle-mode obligations as
+    /// [`Self::from_raw_owned`].
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
         if !raw.is_present() {

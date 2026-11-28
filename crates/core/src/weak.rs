@@ -60,9 +60,12 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> WeakComPtr<T, M> {
     /// # Safety
     /// A present token must own one weak reference to NcSharedLifetimeState with
     /// matching provider metadata at the canonical allocation address.
-    /// Its provider must support T with capability M and uphold atomic promotion,
-    /// unique control identity, allocator-local release, and code lifetime through
-    /// all weak references. Null tokens transfer nothing and are rejected.
+    /// Its provider fulfills every advertised interface's signed minimum and
+    /// supports promotion and access to the resulting projections under M.
+    /// It also upholds atomic promotion, unique control identity, and
+    /// allocator-local release through the last weak reference, with the same
+    /// mode governing destruction on failed promotion and delayed deallocation.
+    /// Null tokens transfer nothing and are rejected.
     ///
     /// Shared and boxed raw states are distinct pointer types:
     /// ```compile_fail
@@ -79,8 +82,9 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> WeakComPtr<T, M> {
     ///
     /// # Safety
     /// A present token transfers one retained genuine shared state with matching
-    /// provider metadata/code and capability M. This validates presence and exact
-    /// interface identity; supplying boxed backing violates the ABI producer contract.
+    /// provider metadata/code and the producer threading obligations of
+    /// [`Self::from_raw_owned`]. This validates presence and exact interface
+    /// identity; supplying boxed backing violates the ABI producer contract.
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_owned_checked(raw: NcSharedWeakRaw) -> Result<Self, NcStatus> {
         let control = NonNull::new(raw.control).ok_or(NC_E_POINTER)?;

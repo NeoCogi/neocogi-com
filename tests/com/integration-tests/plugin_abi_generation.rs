@@ -7,6 +7,9 @@ use std::{
 };
 use neocogi_com_sdk::{NcStatus, NC_E_ABI_VERSION, NC_E_OUT_OF_RANGE};
 
+#[path = "fixtures/legacy-bootstrap/src/previous_v4.rs"]
+mod previous_v4;
+
 /// A real generated adapter makes entry into authored acquisition observable.
 mod host_admission {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -37,8 +40,9 @@ struct RejectedHostPrefix {
 #[test]
 fn retired_host_prefixes_are_rejected_before_authored_acquisition() {
     use std::sync::atomic::Ordering;
-    use neocogi_com_sdk::{ComRaw, IUnknown, IUnknownVTable, NcHostApi, NC_COM_ABI_MAGIC, NC_E_CLOSED};
-    let acquire = host_admission::plugin_descriptor().acquire.unwrap();
+    use neocogi_com_sdk::{NcHostApi, NC_COM_ABI_MAGIC, NC_E_CLOSED, NC_OK};
+    let descriptor = host_admission::plugin_descriptor();
+    let acquire = descriptor.acquire.unwrap();
     host_admission::CALLS.store(0, Ordering::SeqCst);
     for words in [
         [1, 18],
@@ -51,6 +55,7 @@ fn retired_host_prefixes_are_rejected_before_authored_acquisition() {
         [24, 0],
         [0x4e43_4f4d, 4],
         [0x4e43_4f4d, 5],
+        [previous_v4::PREVIOUS_MAGIC, previous_v4::PREVIOUS_VERSION],
         [NC_COM_ABI_MAGIC, 5],
         [NC_COM_ABI_MAGIC, 24],
     ] {
@@ -58,23 +63,28 @@ fn retired_host_prefixes_are_rejected_before_authored_acquisition() {
             size: core::mem::size_of::<NcHostApi>(),
             words,
         };
-        // Non-owning sentinels make clearing both raw output words observable.
-        let mut output = ComRaw::<IUnknown> {
-            object: core::ptr::NonNull::<u8>::dangling().as_ptr().cast(),
-            vtable: core::ptr::NonNull::<IUnknownVTable>::dangling().as_ptr(),
-        };
-        // SAFETY: An unsupported host needs only its aligned readable ABI
-        // prefix. Output is writable storage; its old pointer bits are never read.
-        let status = unsafe { acquire(core::ptr::from_ref(&prefix).cast(), &mut output) };
-        assert_eq!(status, NC_E_ABI_VERSION);
-        assert!(output.object.is_null() && output.vtable.is_null());
+        // SAFETY: An unsupported host needs only its aligned readable ABI prefix.
+        let result = unsafe { acquire(core::ptr::from_ref(&prefix).cast()) };
+        assert_eq!(unsafe { result.__nc_complete(descriptor.root_factory) }.unwrap_err(), NC_E_ABI_VERSION);
         assert_eq!(host_admission::CALLS.load(Ordering::SeqCst), 0);
     }
-    let mut output = ComRaw::null();
+    let previous = RejectedHostPrefix {
+        size: core::mem::size_of::<NcHostApi>(),
+        words: [previous_v4::PREVIOUS_MAGIC, previous_v4::PREVIOUS_VERSION],
+    };
+    assert_eq!(unsafe { previous_v4::read_host_prefix(core::ptr::from_ref(&previous).cast()) }, NC_OK);
+    let host = neocogi_com_host::initialize_process();
+    // SAFETY: The frozen readers receive the stable current prefixes and stop
+    // on the draft marker before reading any old-layout field.
+    assert_eq!(unsafe { previous_v4::read_host_prefix(core::ptr::from_ref(host).cast()) }, NC_E_ABI_VERSION);
+    assert_eq!(
+        unsafe { previous_v4::read_descriptor_prefix(core::ptr::from_ref(descriptor).cast()) },
+        NC_E_ABI_VERSION
+    );
+    assert_eq!(unsafe { previous_v4::read_descriptor_prefix(previous.words.as_ptr()) }, NC_OK);
     // SAFETY: This test executable retains the selected complete process host.
-    let status = unsafe { acquire(neocogi_com_host::initialize_process(), &mut output) };
-    assert_eq!(status, NC_E_CLOSED);
-    assert!(output.object.is_null() && output.vtable.is_null());
+    let result = unsafe { acquire(host) };
+    assert_eq!(unsafe { result.__nc_complete(descriptor.root_factory) }.unwrap_err(), NC_E_CLOSED);
     assert_eq!(host_admission::CALLS.load(Ordering::SeqCst), 1);
 }
 
@@ -153,7 +163,7 @@ fn child(mode: &str, stage: &Path, marker: &Path) -> Output {
 #[test]
 fn retired_bootstrap_is_rejected_before_its_callback() {
     let current = provider(Some("current,dynamic-plugin"));
-    for features in [None, Some("legacy-unified")] {
+    for features in [None, Some("legacy-unified"), Some("previous-v4")] {
         let legacy = provider(features);
         let marker = legacy.path().join("bootstrap.marker");
         let inspection = child("inspect", legacy.path(), &marker);
@@ -244,11 +254,11 @@ fn generation_child() {
     let runtime = unsafe { neocogi_com_sdk::RuntimeHandle::__from_host_api(neocogi_com_host::initialize_process()) }.unwrap();
     // SAFETY: Parent supplies its own trusted native fixture. Old metadata is
     // admitted only by its prefix; current metadata has complete static backing.
-    let id = unsafe { runtime.load_plugin_library(path) };
+    let plugin = unsafe { runtime.load_plugin_library(path) };
     match mode.as_str() {
         "load" => std::process::exit(RETURNED),
         "current" => {
-            let root = runtime.acquire_plugin_root::<neocogi_com_sdk::persistence::IObjectChildrenAbi>(id).unwrap();
+            let root = plugin.acquire_root::<neocogi_com_sdk::persistence::IObjectChildrenAbi>().unwrap();
             assert_eq!(root.count().unwrap(), 0);
             let error: NcStatus = match root.get(0) {
                 Err(error) => error,

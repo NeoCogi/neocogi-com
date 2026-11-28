@@ -2,8 +2,7 @@
 
 Reads an actual plugin's `nc_get_plugin_descriptor` export without
 registering or activating its factory. It copies plugin identity/version, hard
-dependencies, the native ABI version, and full factory IID/signature and
-threading capability. There are no contract libraries or module graphs to load.
+dependencies, the native ABI version, and the exact factory IID and signature.
 Opened libraries remain pinned until the short-lived process exits.
 
 This checkout inspects WIP ABI v4. Build it from the same SDK revision
@@ -45,7 +44,7 @@ exit with status 1. Exact differences and incompatible comparisons write their
 report and exit with status 1. Other successful operations exit with status 0.
 Errors go to stderr when the stream is writable.
 
-Inspection JSON uses strict schema 11. This format requires inspection through
+Inspection JSON uses strict schema 12. This format requires inspection through
 the current native header family. Live inspection checks the
 [current native ABI](../../docs/abi.md#abi-identities-and-versions).
 Saved artifacts record one `abi_version` field that `diff` compares.
@@ -63,10 +62,9 @@ returns an error before stdout or the output file is written. Native `check`,
 destination paths remain native paths.
 Disconnected contract revisions may coexist. `diff --compat` reports changed
 factory signatures, identities, target/ABI versions, and added hard dependencies
-as breaking. For matching factory identities and signatures, weakened threading
-is breaking and strengthened threading is additive. When the signature changes,
-threading differences provide diagnostic context for that breaking change. Plugin
-version text is diagnostic. Text differences use canonical JSON spellings and
+as breaking. The factory signature includes the interface's declared threading
+mode, so changing that mode changes the signed contract. Plugin version text is
+diagnostic. Text differences use canonical JSON spellings and
 escaped strings, preserving concrete values in ordinary and min-size builds alike.
 Native inspection failures also preserve the loader phase, path, platform or
 validation detail and any ABI status in both profiles.

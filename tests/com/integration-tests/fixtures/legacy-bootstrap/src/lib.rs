@@ -35,7 +35,10 @@ fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComPtr<IObjectChi
     EmptyChildren::from_value(EmptyChildren).query()
 }
 
-#[cfg(not(feature = "current"))]
+#[cfg(all(not(feature = "current"), feature = "previous-v4"))]
+mod previous_v4;
+
+#[cfg(all(not(feature = "current"), not(feature = "previous-v4")))]
 mod legacy {
     use super::{IObjectChildrenAbi, NcStatus, record_marker};
     use neocogi_com::{

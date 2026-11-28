@@ -3,20 +3,15 @@
 use core::{mem, ptr};
 
 use neocogi_com::{
-    ComRaw, IUnknown, NC_ABI_THREADING_THREAD_LOCAL, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_POINTER, NC_OK, NcHostApi,
-    NcPluginDescriptor, NcPluginInfo, NcStaticUtf8, NcStatus, guid_from_qualified_name, validate_host_api,
+    IUnknown, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcFactoryResult, NcHostApi,
+    NcPluginDescriptor, NcPluginInfo, NcStaticUtf8, guid_from_qualified_name, validate_host_api,
 };
 
 use super::HOST_API;
 
 /// Descriptor-only fixture; admission and lookup must never acquire a factory.
-unsafe extern "C" fn unused_acquisition(_host: *const neocogi_com::NcHostApi, out: *mut ComRaw<IUnknown>) -> NcStatus {
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: A bootstrap caller grants one writable output pair.
-    unsafe { out.write(ComRaw::null()) };
-    NC_E_CLOSED
+unsafe extern "C" fn unused_acquisition(_host: *const NcHostApi) -> NcFactoryResult {
+    NcFactoryResult::__nc_failure(NC_E_CLOSED)
 }
 
 /// Process-lived metadata with a distinct identity for shared-state observation.
@@ -29,7 +24,6 @@ static DESCRIPTION: NcPluginDescriptor = NcPluginDescriptor {
     dependency_count: 0,
     dependencies: ptr::null(),
     root_factory: IUnknown::INTERFACE_ID,
-    root_factory_threading: NC_ABI_THREADING_THREAD_LOCAL,
     acquire: Some(unused_acquisition),
 };
 
@@ -39,10 +33,23 @@ fn initialized_host_tables_share_registration() {
     let second = crate::initialize_process();
     // SAFETY: The producer guarantees complete immutable process-lived tables.
     assert_eq!(unsafe { validate_host_api(first) }, NC_OK);
-    // SAFETY: The host supplies live tables and the descriptor's entire graph is static.
-    let status = unsafe { ((*first.runtime).register_plugin_descriptor)(&DESCRIPTION) };
-    assert_eq!(status, NC_OK);
+    let mut registered = mem::MaybeUninit::<NcPluginInfo>::uninit();
     let mut info = mem::MaybeUninit::<NcPluginInfo>::uninit();
+    // SAFETY: The descriptor's graph is static. A null output must prevent publication.
+    assert_eq!(
+        unsafe { ((*first.runtime).register_plugin_descriptor)(&DESCRIPTION, ptr::null_mut()) },
+        NC_E_POINTER
+    );
+    // SAFETY: Lookup writes only to the separate valid output slot on success.
+    assert_eq!(
+        unsafe { ((*second.runtime).plugin_info)(DESCRIPTION.plugin_id, info.as_mut_ptr()) },
+        NC_E_NOT_FOUND
+    );
+    // SAFETY: The host supplies live tables and the descriptor's graph is static.
+    assert_eq!(
+        unsafe { ((*first.runtime).register_plugin_descriptor)(&DESCRIPTION, registered.as_mut_ptr()) },
+        NC_OK
+    );
     // SAFETY: A second access description refers to the same host state and gets one output.
     let status = unsafe { ((*second.runtime).plugin_info)(DESCRIPTION.plugin_id, info.as_mut_ptr()) };
     assert_eq!(status, NC_OK);
@@ -50,6 +57,8 @@ fn initialized_host_tables_share_registration() {
     let info = unsafe { info.assume_init() };
     assert_eq!(info.plugin_id, DESCRIPTION.plugin_id);
     assert_eq!(info.factory.interface, IUnknown::INTERFACE_ID);
+    // SAFETY: Successful registration initialized the complete matching view.
+    assert_eq!(info, unsafe { registered.assume_init() });
 }
 
 #[test]

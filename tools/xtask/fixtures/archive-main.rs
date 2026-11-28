@@ -16,8 +16,8 @@ fn main() {
     let runtime = neocogi_com_host::initialize_runtime();
     assert_eq!(runtime.plugins().unwrap().len(), 0);
     // SAFETY: this extracted-only consumer links its complete provider graph.
-    unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
-    let counter = runtime.acquire_plugin_root::<CounterAbi>(plugin_descriptor().plugin_id).unwrap();
+    let plugin = unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
+    let counter = plugin.acquire_root::<CounterAbi>().unwrap();
     assert_eq!(counter.read(), Ok(42));
     assert_eq!(runtime.abi_version(), neocogi_com_sdk::NC_COM_ABI_VERSION);
     assert_eq!(neocogi_com_host::initialize_runtime().plugins().unwrap().len(), 1);

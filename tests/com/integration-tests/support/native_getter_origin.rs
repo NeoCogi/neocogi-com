@@ -109,7 +109,7 @@ fn inspect_and_register(directory: &Path) {
 
         #[cfg(not(any(target_os = "macos", windows)))]
         {
-            assert_eq!(runtime.load_plugin_library(alias.clone()), id);
+            assert_eq!(runtime.load_plugin_library(alias.clone()).plugin_id(), id);
             assert_eq!(runtime.plugin_info(id).unwrap().unwrap().origin, PluginOrigin::Dynamic { path: alias });
         }
     }
@@ -161,11 +161,12 @@ unsafe fn admit_forwarded_export(directory: &Path, runtime: neocogi_com_sdk::Run
     // SAFETY: the trusted facade explicitly exports the descriptor getter.
     let metadata = unsafe { inspect_plugin_library(&path) }.unwrap();
     // SAFETY: inspecting the same trusted facade admits the static descriptor.
-    let (id, acquire) = unsafe { runtime.with_plugin_library_descriptor(&path, |descriptor| Ok((descriptor.plugin_id, descriptor.acquire.unwrap()))) }.unwrap();
+    let id = unsafe { runtime.with_plugin_library_descriptor(&path, |descriptor| Ok(descriptor.plugin_id)) }.unwrap();
     assert_eq!(id, metadata.plugin_id);
     assert!(runtime.plugins().unwrap().is_empty());
     // SAFETY: loading the trusted facade publishes the valid descriptor.
-    assert_eq!(unsafe { runtime.load_plugin_library(&path) }, id);
+    let plugin = unsafe { runtime.load_plugin_library(&path) };
+    assert_eq!(plugin.plugin_id(), id);
     assert_eq!(runtime.plugin_info(id).unwrap().unwrap().origin, PluginOrigin::Dynamic { path });
 
     #[cfg(windows)]
@@ -178,14 +179,9 @@ unsafe fn admit_forwarded_export(directory: &Path, runtime: neocogi_com_sdk::Run
         // SAFETY: release exactly the matching reference obtained by the test.
         assert_ne!(unsafe { FreeLibrary(donor) }, 0, "cannot release the test's donor reference");
     }
-    let mut out = neocogi_com_sdk::ComRaw::null();
-    // SAFETY: admitted provider code remains pinned after the caller's preload
-    // reference is released. `out` is a writable, initially empty COM output.
-    assert_eq!(
-        unsafe { acquire(neocogi_com_host::initialize_process(), &mut out) },
-        neocogi_com_sdk::NC_E_CLOSED
-    );
-    assert!(out.is_null());
+    // The issued registration invokes the pinned provider after the caller's
+    // preload reference has been released.
+    assert_eq!(plugin.acquire_root_erased().unwrap_err(), neocogi_com_sdk::NC_E_CLOSED);
 }
 
 /// Checks the public mandatory-load boundary without terminating the parent.

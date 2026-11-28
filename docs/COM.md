@@ -268,8 +268,8 @@ fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_
 ```
 
 The plugin exports `nc_get_plugin_descriptor`. The descriptor includes the
-native ABI version, plugin identity/version, hard dependencies, the complete factory
-IID/signature, threading, and one bootstrap pointer. Static assemblies call
+native ABI version, plugin identity/version, hard dependencies, the signed factory
+IID and signature, and one bootstrap pointer. Static assemblies call
 `plugin_descriptor()` directly. Both paths borrow the provider-authored
 `NcPluginDescriptor`; neither acquires a factory. The runtime later returns
 `PluginInfo` for inspection, adding registration origin and omitting bootstrap
@@ -291,12 +291,12 @@ fn static_example(runtime: neocogi_com_sdk::RuntimeHandle) -> Result<(), NcStatu
     let descriptor = plugin_descriptor();
     // SAFETY: linked plugin code and macro-generated static metadata remain
     // available for the process lifetime, including every returned COM handle.
-    unsafe { runtime.register_plugin_descriptor(descriptor) }?;
-    let info = runtime.plugin_info(descriptor.plugin_id)?
+    let plugin = unsafe { runtime.register_plugin_descriptor(descriptor) }?;
+    let info = runtime.plugin_info(plugin.plugin_id())?
         .ok_or(neocogi_com_sdk::NC_E_NOT_FOUND)?;
     assert_eq!(info.factory.interface, descriptor.root_factory);
     assert_eq!(info.origin, neocogi_com_sdk::PluginOrigin::Static);
-    let factory = runtime.acquire_plugin_root::<ExampleFactoryAbi>(info.plugin_id)?;
+    let factory = plugin.acquire_root::<ExampleFactoryAbi>()?;
     let mut object = factory.create(Extent { width: 10, height: 20 })?;
     assert_eq!(object.extent()?, Extent { width: 10, height: 20 });
     object.resize(Extent { width: 44, height: 31 })?;
@@ -315,7 +315,8 @@ cargo test -p neocogi-tooling-tests --test documentation
 ```
 
 Native hosts use `runtime.load_plugin_library(path)` for an application-selected
-trusted library, then call `acquire_plugin_root` with its plugin ID. Loading
+trusted library, then call `acquire_root` on the returned `RegisteredPlugin`.
+Applications starting from a GUID call `runtime.find_plugin(id)` first. Loading
 is unsafe because the library contains native code. The
 [plain-Cargo example](../examples/com-plugin/README.md) covers full shared
 and monolithic builds rather than leaving that deployment setup implicit.
@@ -328,12 +329,11 @@ libraries remain mapped until process exit.
 
 The runtime supplies one complete plugin-operation table, plus debug and
 caller-scoped persistence tables. Lookup and enumeration return the same complete
-plugin description, including its factory contract and dependency GUIDs. Loading returns the plugin GUID; inspection
-reports its first static/dynamic origin. Separate module identities and module
-queries were removed. See [the runtime contract](abi.md#runtime-and-global-registry).
+plugin description, including its exact factory contract, dependency GUIDs and
+first static or dynamic origin. [Runtime contract](abi.md#runtime-and-global-registry)
 Acquisition checks the exact factory signature before bootstrap. Unconnected
 contract revisions can coexist; incompatible pointer transfers are rejected.
-`neocogi-inspect` emits schema 11 with plugin/dependency/root-factory metadata,
+`neocogi-inspect` emits schema 12 with plugin/dependency/root-factory metadata,
 without constructing objects. IDL tools retain build-time source inventories.
 
 ## ABI rules

@@ -184,9 +184,12 @@ fn plugin_export_spelling_is_legal_with_dynamic_feature_off_and_on() {
             {plugin}
             #[test] fn acquire_through_actual_descriptor() {{
                 let descriptor = plugin_descriptor();
-                let mut raw = neocogi_com_sdk::ComRaw::null();
-                // SAFETY: live writable slot receives one owner from the actual adapter.
-                assert!(unsafe {{ descriptor.acquire.unwrap()(neocogi_com_host::initialize_process(), &mut raw) }}.is_ok());
+                // SAFETY: This process host supplies static tables and the
+                // generated adapter initializes its selected result arm.
+                let raw = unsafe {{
+                    descriptor.acquire.unwrap()(neocogi_com_host::initialize_process())
+                        .__nc_complete(<RootAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID)
+                }}.unwrap();
                 // SAFETY: success supplies a live common prefix; erasure leaves
                 // the Root identity intact rather than converting to IUnknown.
                 assert_eq!(unsafe {{ neocogi_com_sdk::raw::validate_interface(raw) }}, Err(neocogi_com_sdk::NC_E_NOINTERFACE));

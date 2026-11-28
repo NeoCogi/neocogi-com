@@ -9,7 +9,7 @@ use std::path::Path;
 use std::string::String;
 use std::vec::Vec;
 
-use neocogi_com::{NcAbiThreadingMode, NcGuid};
+use neocogi_com::NcGuid;
 
 use super::{PluginLoadError, open_plugin_descriptor};
 
@@ -26,7 +26,7 @@ pub struct PluginInspection {
     pub plugin_version: String,
     /// Identities of providers that must be registered before this plugin.
     pub dependencies: Vec<NcGuid>,
-    /// Exact contract and threading promise of the root factory.
+    /// Exact signed interface contract of the root factory.
     pub factory: FactoryInspection,
 }
 
@@ -37,8 +37,6 @@ pub struct FactoryInspection {
     pub root_factory_id: NcGuid,
     /// Complete generated signature, including the transitive IDL fingerprint.
     pub root_factory_signature: [u8; 32],
-    /// Threading capability promised by the returned root factory.
-    pub root_factory_threading: NcAbiThreadingMode,
 }
 
 /// Opens a trusted plugin and copies its metadata without registration.
@@ -64,7 +62,6 @@ pub unsafe fn inspect_plugin_library(path: impl AsRef<Path>) -> Result<PluginIns
         factory: FactoryInspection {
             root_factory_id: plugin.root_factory.iid,
             root_factory_signature: *descriptor.factory_signature(),
-            root_factory_threading: descriptor.factory_threading(),
         },
     })
 }

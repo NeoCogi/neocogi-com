@@ -9,7 +9,7 @@ use std::vec::Vec;
 use std::path::PathBuf;
 
 use crate::descriptor::ValidatedPluginDescriptor;
-use neocogi_com::{NcPluginDependencyDescriptor, NcGuid};
+use neocogi_com::{NcPluginDependencyDescriptor, NcGuid, NcPluginRegistration};
 
 /// Append-only plugin records and identity lookup for the selected host owner.
 /// Each plugin exposes one typed root factory; entries are plugins rather than
@@ -18,7 +18,7 @@ pub(crate) struct PluginRegistry {
     /// Records in successful registration order.
     plugins: Vec<RegisteredPlugin>,
     /// Plugin identity to ordered-record index.
-    plugin_by_id: HashMap<NcGuid, usize>,
+    plugin_by_id: HashMap<NcGuid, NcPluginRegistration>,
 }
 
 impl PluginRegistry {
@@ -43,9 +43,16 @@ impl PluginRegistry {
             .count()
     }
 
-    /// Looks up one immutable plugin record.
-    pub(crate) fn plugin(&self, plugin_id: NcGuid) -> Option<&RegisteredPlugin> {
-        self.plugin_by_id.get(&plugin_id).map(|index| &self.plugins[*index])
+    /// Looks up the issued ordinal and its immutable record by plugin GUID.
+    pub(crate) fn find(&self, plugin_id: NcGuid) -> Option<(NcPluginRegistration, &RegisteredPlugin)> {
+        self.plugin_by_id
+            .get(&plugin_id)
+            .map(|&registration| (registration, &self.plugins[registration.index()]))
+    }
+
+    /// Selects an issued registration directly by order, checking its bounds.
+    pub(crate) fn plugin_at(&self, registration: NcPluginRegistration) -> Option<&RegisteredPlugin> {
+        self.plugins.get(registration.index())
     }
 
     /// Counts registered plugins from the authoritative ordered records.
@@ -53,9 +60,12 @@ impl PluginRegistry {
         self.plugins.len()
     }
 
-    /// Iterates immutable records in successful registration order.
-    pub(crate) fn plugins(&self) -> impl ExactSizeIterator<Item = &RegisteredPlugin> {
-        self.plugins.iter()
+    /// Iterates issued ordinals and immutable records in registration order.
+    pub(crate) fn plugins(&self) -> impl ExactSizeIterator<Item = (NcPluginRegistration, &RegisteredPlugin)> {
+        self.plugins
+            .iter()
+            .enumerate()
+            .map(|(index, plugin)| (NcPluginRegistration::new(index), plugin))
     }
 
     /// Requires every hard dependency to be registered before publication.
@@ -66,12 +76,14 @@ impl PluginRegistry {
         Ok(())
     }
 
-    /// Appends one prevalidated record to every index.
-    pub(crate) fn insert(&mut self, plugin: RegisteredPlugin) {
+    /// Publishes one prevalidated entry at the next stable ordinal.
+    pub(crate) fn insert(&mut self, plugin: RegisteredPlugin) -> (NcPluginRegistration, &RegisteredPlugin) {
         debug_assert!(!self.contains_plugin(plugin.descriptor.id()));
         let index = self.plugins.len();
-        self.plugin_by_id.insert(plugin.descriptor.id(), index);
+        let registration = NcPluginRegistration::new(index);
+        self.plugin_by_id.insert(plugin.descriptor.id(), registration);
         self.plugins.push(plugin);
+        (registration, &self.plugins[index])
     }
 }
 

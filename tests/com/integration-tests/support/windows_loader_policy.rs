@@ -430,13 +430,16 @@ pub(super) fn child() {
         Case::LiveSuccess | Case::LiveMissing => {
             sentinel("NC_LOAD_ENTERED");
             // SAFETY: the parent built the complete trusted provider and helper fixture.
-            let id = unsafe { runtime().load_plugin_library(&path) };
+            let plugin = unsafe { runtime().load_plugin_library(&path) };
             sentinel("NC_LOAD_RETURNED");
             if case == Case::LiveMissing {
                 std::process::exit(RETURNED);
             }
-            assert_eq!(id, guid_from_qualified_name("nc.tests.windows_policy"));
-            assert_eq!(runtime().plugin_info(id).unwrap().unwrap().origin, PluginOrigin::Dynamic { path });
+            assert_eq!(plugin.plugin_id(), guid_from_qualified_name("nc.tests.windows_policy"));
+            assert_eq!(
+                runtime().plugin_info(plugin.plugin_id()).unwrap().unwrap().origin,
+                PluginOrigin::Dynamic { path }
+            );
         }
         _ => {
             // SAFETY: the parent built these trusted DLLs. Malformed spellings must

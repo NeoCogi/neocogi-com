@@ -207,6 +207,8 @@ mod tests {
         plugin_factory_offset: usize,
         plugin_dependencies_offset: usize,
         plugin_dependency_count_offset: usize,
+        plugin_registration_offset: usize,
+        factory_result_size: usize,
         debug_first_function_offset: usize,
         descriptor_size: usize,
         descriptor_plugin_id_offset: usize,
@@ -418,6 +420,8 @@ mod tests {
             plugin_factory_offset: core::mem::offset_of!(NcPluginInfo, factory),
             plugin_dependencies_offset: core::mem::offset_of!(NcPluginInfo, dependencies),
             plugin_dependency_count_offset: core::mem::offset_of!(NcPluginInfo, dependency_count),
+            plugin_registration_offset: core::mem::offset_of!(NcPluginInfo, registration),
+            factory_result_size: core::mem::size_of::<neocogi_com_sdk::NcFactoryResult>(),
             debug_first_function_offset: core::mem::offset_of!(NcDebugApi, create_messenger),
             descriptor_size: core::mem::size_of::<neocogi_com_sdk::NcPluginDescriptor>(),
             descriptor_plugin_id_offset: core::mem::offset_of!(neocogi_com_sdk::NcPluginDescriptor, plugin_id),
@@ -752,7 +756,9 @@ mod callable_slots {
         assert!(receiver.find(0).is_none());
 
         let value = NativeValue::from_value(NativeValue { value: 73 }).query().unwrap();
-        let child = BoxedActions::into_box(BoxedActions { value: Some(value), child: None }).query::<INativeBoxedActionsAbi>().unwrap();
+        let child = BoxedActions::into_box(BoxedActions { value: Some(value), child: None })
+            .query::<INativeBoxedActionsAbi>()
+            .unwrap();
         let identity = child.as_raw();
         // SAFETY: C receives a live exclusive reborrow of the root and an
         // independent sole child owner. Its exact slot transfers that owner.

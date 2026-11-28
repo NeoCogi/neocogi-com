@@ -9,7 +9,9 @@ use crate::{ComInterface, ComMut, ComRaw, ComRef, NC_E_INVALID_ARG, NcStatus, Th
 /// The provider passes the caller's context unchanged and invokes the callback
 /// on the calling thread before returning. Both-null denotes absence. A present
 /// pair must remain live under its declared access and threading capability for
-/// the complete callback. The callback must not unwind.
+/// the complete callback. The declared slot supplies its own permission.
+/// Workers using permitted loans must finish before the callback returns.
+/// The callback must not unwind.
 #[doc(hidden)]
 pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, loan: ComRaw<I>);
 
@@ -32,7 +34,8 @@ pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, 
 /// It must pass the context unchanged and preserve it through every invocation.
 /// Present pairs must expose readable common tables and identities. A pair with
 /// the exact identity must identify a live matching interface with the declared
-/// mode `M`, backed by its lender for the callback's entire execution. The
+/// slot mode `M`, supported by its lender for the callback's entire execution.
+/// Inherited operations on that loan use the same carried permissions. The
 /// callback, context and loans must not be used after their respective scopes.
 #[doc(hidden)]
 pub unsafe fn __nc_with_scoped_result<I, M, R>(

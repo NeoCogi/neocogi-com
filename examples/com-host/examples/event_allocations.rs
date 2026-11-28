@@ -7,7 +7,7 @@ use std::{
     alloc::{GlobalAlloc, Layout, System},
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
-use neocogi_com_sdk::{ComPtr, RuntimeHandle, guid_from_qualified_name};
+use neocogi_com_sdk::{ComPtr, RuntimeHandle};
 use neocogi_com_sdk::NcValueRef;
 use neocogi_example_com_host::contracts::{ExampleFactoryAbi, ExampleObjectAbi, Extent};
 
@@ -91,10 +91,8 @@ fn main(runtime: RuntimeHandle) {
     assert!(largest <= 4096, "malformed input reserved {largest} bytes before validation");
     println!("largest eager allocation for truncated large-record collection: {largest} bytes");
     // SAFETY: The immutable descriptor and implementation are linked into this executable.
-    unsafe { runtime.register_plugin_descriptor(nc_example_com::plugin_descriptor()) }.unwrap();
-    let factory = runtime
-        .acquire_plugin_root::<ExampleFactoryAbi>(guid_from_qualified_name("nc.examples.factory_plugin_component"))
-        .unwrap();
+    let plugin = unsafe { runtime.register_plugin_descriptor(nc_example_com::plugin_descriptor()) }.unwrap();
+    let factory = plugin.acquire_root::<ExampleFactoryAbi>().unwrap();
     let unobserved = neocogi_example_com_host::contracts::ExtentBinding::Unobserved;
     let silent = factory.create(Extent { width: 0, height: 0 }, NcValueRef::new(&unobserved).unwrap()).unwrap();
     let silent_delivery = count(|| {

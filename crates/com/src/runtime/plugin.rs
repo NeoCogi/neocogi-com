@@ -2,18 +2,22 @@
 //! Text and dependencies are copied; interface signatures remain in static or
 //! pinned process-lived storage. No operation holds a catalog lock in user code.
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::string::String;
 use std::vec::Vec;
 
-use crate::{NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcPluginDescriptor, NcGuid, NcInterfaceId, NcPluginInfo, NcStatus};
+use crate::{
+    ComInterface, ComPtr, ComRaw, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcPluginApi, NcPluginDescriptor, NcGuid, NcInterfaceId,
+    NcPluginInfo, NcPluginRegistration, NcStatus, raw,
+};
 
 use super::{RuntimeHandle, read_utf8_view, read_vec, status_to_result};
 
 /// Owned inspection metadata for one registered plugin.
 ///
-/// Look up a plugin GUID returned by loading or enumeration. This also works
-/// for static registration; [`PluginOrigin`] explicitly distinguishes its origin.
+/// Look up a GUID from a [`RegisteredPlugin`] or enumeration. [`PluginOrigin`]
+/// identifies static registration or the first successful dynamic load.
 /// Text, paths and dependency GUIDs are owned copies; the factory signature view
 /// remains backed by process-lived contract storage. This is a runtime output,
 /// unlike the provider-authored [`NcPluginDescriptor`] registration input.
@@ -28,7 +32,7 @@ pub struct PluginInfo {
     pub version: String,
     /// Static registration or the first successful dynamic library path.
     pub origin: PluginOrigin,
-    /// Exact interface and threading contract of the plugin's single factory.
+    /// Exact signed interface contract of the plugin's single factory.
     pub factory: FactoryInfo,
     /// Hard provider GUIDs in declared order, copied from registration storage.
     pub dependencies: Vec<NcGuid>,
@@ -51,8 +55,99 @@ pub enum PluginOrigin {
 pub struct FactoryInfo {
     /// Exact IID and ABI signature in static or pinned contract storage.
     pub interface: NcInterfaceId,
-    /// Validated factory threading capability; typed acquisition enforces it.
-    pub threading: crate::NcAbiThreadingMode,
+}
+
+/// Copyable access to one registered plugin on its issuing host.
+///
+/// Registration pins the provider's metadata and code under the host contract.
+/// Copying this handle acquires no COM reference. Each factory acquisition
+/// runs the registered bootstrap and returns a separately owned reference.
+///
+/// ```compile_fail
+/// use neocogi_com_sdk::{IUnknown, NcGuid};
+///
+/// fn acquire(guid: NcGuid) {
+///     let _ = guid.acquire_root::<IUnknown>();
+/// }
+/// ```
+#[derive(Clone, Copy)]
+pub struct RegisteredPlugin {
+    /// The admitted table that issued this registration.
+    api: &'static NcPluginApi,
+    /// Stable ordinal within the issuing table's catalog.
+    registration: NcPluginRegistration,
+    /// Plugin identity communicated to callers for diagnostics and selection.
+    plugin_id: NcGuid,
+    /// Exact process-lived contract used for erased acquisition.
+    root_factory: NcInterfaceId,
+}
+
+impl RegisteredPlugin {
+    /// Builds a handle from a successful registered view on its issuing table.
+    /// Called only by the admitted runtime operations that receive this view.
+    pub(super) fn issued(api: &'static NcPluginApi, info: NcPluginInfo, expected_id: Option<NcGuid>) -> Self {
+        assert!(!info.plugin_id.is_nil(), "host returned a plugin registration without a GUID");
+        if let Some(expected_id) = expected_id {
+            assert_eq!(info.plugin_id, expected_id, "host returned a registration for a different plugin");
+        }
+        let root_factory = info.factory.interface;
+        assert!(
+            !root_factory.iid.is_nil() && !root_factory.abi_signature.is_empty(),
+            "host returned a plugin registration without a signed root factory"
+        );
+        Self {
+            api,
+            registration: info.registration,
+            plugin_id: info.plugin_id,
+            root_factory,
+        }
+    }
+
+    /// Returns the registered plugin's identity.
+    pub const fn plugin_id(&self) -> NcGuid {
+        self.plugin_id
+    }
+
+    /// Acquires one owned root factory with the exact signed interface `T`.
+    ///
+    /// The issuing host checks the requested identity before bootstrap. This
+    /// method validates the transfer before adopting the factory with
+    /// `T::Threading`. Interface mismatch and provider errors are returned.
+    pub fn acquire_root<T: ComInterface>(&self) -> Result<ComPtr<T, T::Threading>, NcStatus> {
+        let owner = self.acquire(T::INTERFACE_ID)?;
+        // SAFETY: Completion verified the live shared transfer's exact T
+        // identity. The issuing host and provider honor its signed threading.
+        unsafe { ComPtr::from_raw_owned(owner.cast()) }.ok_or(NC_E_POINTER)
+    }
+
+    /// Acquires one root and projects it to canonical, thread-local [`IUnknown`].
+    ///
+    /// The original factory owner is released on either result of the
+    /// canonical query. The issuing handle supplies the exact signed root.
+    pub fn acquire_root_erased(&self) -> Result<ComPtr<IUnknown>, NcStatus> {
+        let owner = self.acquire(self.root_factory)?;
+        // SAFETY: Completion transferred one live owner. The common query
+        // checks exact identity and preserves allocation identity.
+        let identity = unsafe { raw::__nc_query_interface(owner, &IUnknown::INTERFACE_ID) };
+        // SAFETY: The original owner remains with this call on either outcome.
+        unsafe { raw::release(owner) };
+        // SAFETY: A successful common query transfers a validated IUnknown owner.
+        unsafe { ComPtr::from_raw_owned(identity?) }.ok_or(NC_E_POINTER)
+    }
+
+    /// Calls the issuing table and consumes the native result once.
+    fn acquire(&self, expected: NcInterfaceId) -> Result<ComRaw<IUnknown>, NcStatus> {
+        // SAFETY: Both expected identities are process-lived and the ordinal
+        // was issued by this table. Admitted callbacks honor factory transfer.
+        unsafe { (self.api.acquire_factory_plugin)(self.registration, expected).__nc_complete(expected) }
+    }
+}
+
+impl fmt::Debug for RegisteredPlugin {
+    /// Describes the registered identity without executing host callbacks.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RegisteredPlugin").field("plugin_id", &self.plugin_id).finish_non_exhaustive()
+    }
 }
 
 /// Stack context that transfers a Rust `FnOnce` result through a C callback.
@@ -130,10 +225,20 @@ impl RuntimeHandle {
         context.result.ok_or(NC_E_INVALID_ARG)
     }
 
+    /// Finds an already registered plugin by GUID without acquiring its factory.
+    ///
+    /// This allocation-free lookup returns `None` when this host has no such
+    /// registration. An admitted host must return only `NC_OK` or
+    /// `NC_E_NOT_FOUND` for a lookup with valid output storage.
+    pub fn find_plugin(&self, plugin_id: NcGuid) -> Option<RegisteredPlugin> {
+        self.raw_plugin_info(plugin_id)
+            .map(|info| RegisteredPlugin::issued(self.runtime_api(), info, Some(plugin_id)))
+    }
+
     /// Returns one complete owned plugin record, or `None` for an unknown GUID.
     /// Metadata lookup never acquires a factory or reopens its provenance path.
     pub fn plugin_info(&self, plugin_id: NcGuid) -> Result<Option<PluginInfo>, NcStatus> {
-        self.raw_plugin_info(plugin_id)?.map(owned_plugin_info).transpose()
+        self.raw_plugin_info(plugin_id).map(owned_plugin_info).transpose()
     }
 
     /// Returns a coherent snapshot of complete records in registration order.
@@ -153,24 +258,22 @@ impl RuntimeHandle {
     }
 
     /// Retrieves the complete borrowed record without allocating owned metadata.
-    /// Generic acquisition uses this to select the exact factory interface.
-    pub(super) fn raw_plugin_info(&self, plugin_id: NcGuid) -> Result<Option<NcPluginInfo>, NcStatus> {
+    fn raw_plugin_info(&self, plugin_id: NcGuid) -> Option<NcPluginInfo> {
         let mut out = core::mem::MaybeUninit::uninit();
         // SAFETY: `out` is writable and initialized by a successful lookup.
         let status = unsafe { (self.runtime_api().plugin_info)(plugin_id, out.as_mut_ptr()) };
-        if status == NC_E_NOT_FOUND {
-            return Ok(None);
+        match status {
+            // SAFETY: NC_OK initialized one complete record, with process-lived views.
+            NC_OK => Some(unsafe { out.assume_init() }),
+            NC_E_NOT_FOUND => None,
+            _ => panic!("host returned an invalid plugin lookup status: {status}"),
         }
-        status_to_result(status)?;
-        // SAFETY: Success initialized one complete record, with process-lived views.
-        Ok(Some(unsafe { out.assume_init() }))
     }
 }
 
 /// Validates scalar/array shape and copies the runtime's process-lived views.
 /// Pointer readability comes from the admitted host-service contract, not these checks.
 fn owned_plugin_info(info: NcPluginInfo) -> Result<PluginInfo, NcStatus> {
-    let threading = crate::NcAbiThreadingMode::from_raw(info.factory.threading).ok_or(NC_E_INVALID_ARG)?;
     let count = super::checked_enumeration_capacity(info.dependency_count)?;
     if count != 0 && info.dependencies.is_null() {
         return Err(NC_E_POINTER);
@@ -193,10 +296,7 @@ fn owned_plugin_info(info: NcPluginInfo) -> Result<PluginInfo, NcStatus> {
                 path: PathBuf::from(read_utf8_view(info.library_path)?),
             }
         },
-        factory: FactoryInfo {
-            interface: info.factory.interface,
-            threading,
-        },
+        factory: FactoryInfo { interface: info.factory.interface },
         dependencies,
     })
 }
@@ -204,29 +304,24 @@ fn owned_plugin_info(info: NcPluginInfo) -> Result<PluginInfo, NcStatus> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Reject malformed scalar/count shapes before reading memory or allocating;
+    /// Reject malformed dependency shapes before reading memory or allocating;
     /// empty arrays accept null. These checks do not validate arbitrary pointers.
     #[test]
-    fn owned_records_validate_dependency_and_threading_shapes() {
+    fn owned_records_validate_dependency_shapes() {
         let mut raw = NcPluginInfo {
             plugin_id: NcGuid::nil(),
             qualified_name: crate::NcUtf8View::EMPTY,
             version: crate::NcUtf8View::EMPTY,
             library_path: crate::NcUtf8View::EMPTY,
-            factory: crate::NcFactoryInfo {
-                interface: crate::IUnknown::INTERFACE_ID,
-                threading: crate::NC_ABI_THREADING_THREAD_LOCAL,
-            },
+            factory: crate::NcFactoryInfo { interface: crate::IUnknown::INTERFACE_ID },
             dependencies: core::ptr::null(),
             dependency_count: 0,
+            registration: NcPluginRegistration::new(0),
         };
         assert!(owned_plugin_info(raw).unwrap().dependencies.is_empty());
         raw.dependency_count = 1;
         assert_eq!(owned_plugin_info(raw), Err(NC_E_POINTER));
         raw.dependency_count = super::super::NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS + 1;
         assert_eq!(owned_plugin_info(raw), Err(crate::NC_E_OUT_OF_RANGE));
-        raw.dependency_count = 0;
-        raw.factory.threading = u32::MAX;
-        assert_eq!(owned_plugin_info(raw), Err(NC_E_INVALID_ARG));
     }
 }

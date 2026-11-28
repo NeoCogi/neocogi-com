@@ -89,15 +89,15 @@ mod copied_access {
         // Ordinary safe startup and explicit raw-record adoption must reach the
         // same host, including when the outer raw copy has already expired.
         let initialized = neocogi_com_host::initialize_runtime();
-        std::thread::spawn(move || {
+        let plugin = std::thread::spawn(move || {
             // SAFETY: the descriptor and its complete provider graph are linked statics.
-            unsafe { copy.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
+            unsafe { copy.register_plugin_descriptor(plugin_descriptor()) }.unwrap()
         })
         .join()
         .unwrap();
-        let id = plugin_descriptor().plugin_id;
+        let id = plugin.plugin_id();
         assert!(runtime.plugin_info(id).unwrap().is_some());
         assert!(initialized.plugin_info(id).unwrap().is_some());
-        drop(runtime.acquire_plugin_root::<neocogi_com_sdk::IUnknown>(id).unwrap());
+        drop(plugin.acquire_root::<neocogi_com_sdk::IUnknown>().unwrap());
     }
 }

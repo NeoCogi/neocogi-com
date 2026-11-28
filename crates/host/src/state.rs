@@ -62,7 +62,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Barrier};
 
-    use neocogi_com::{IUnknown, NC_E_CLOSED, NC_E_NOT_FOUND, NcPluginDependencyDescriptor, NcPluginDescriptor, NcStaticUtf8};
+    use neocogi_com::{IUnknown, NC_E_CLOSED, NC_E_NOT_FOUND, NcFactoryResult, NcPluginDependencyDescriptor, NcPluginDescriptor, NcStaticUtf8};
 
     use crate::plugin_registry::PluginOrigin;
     use crate::factory_registration::prepare_factory_plugin;
@@ -70,10 +70,8 @@ mod tests {
     /// Registry fixtures use the same complete validation as production records.
     const fn description(name: &'static str) -> NcPluginDescriptor {
         /// Publication and lookup must never invoke this entrypoint.
-        unsafe extern "C" fn acquire(_host: *const neocogi_com::NcHostApi, out: *mut neocogi_com::ComRaw<IUnknown>) -> neocogi_com::NcStatus {
-            // SAFETY: the descriptor ABI grants one writable output on invocation.
-            unsafe { out.write(neocogi_com::ComRaw::null()) };
-            NC_E_CLOSED
+        unsafe extern "C" fn acquire(_host: *const neocogi_com::NcHostApi) -> NcFactoryResult {
+            NcFactoryResult::__nc_failure(NC_E_CLOSED)
         }
         NcPluginDescriptor {
             abi_magic: neocogi_com::NC_COM_ABI_MAGIC,
@@ -84,7 +82,6 @@ mod tests {
             dependencies: core::ptr::null(),
             dependency_count: 0,
             root_factory: IUnknown::INTERFACE_ID,
-            root_factory_threading: neocogi_com::NC_ABI_THREADING_THREAD_LOCAL,
             acquire: Some(acquire),
         }
     }
@@ -146,7 +143,7 @@ mod tests {
         writer.join().unwrap();
 
         let catalog = runtime.read_catalog();
-        let plugin = catalog.plugin(plugin_id).unwrap();
+        let (_, plugin) = catalog.find(plugin_id).unwrap();
         assert!(matches!(&plugin.origin, PluginOrigin::Dynamic { path, .. } if path == Path::new("test-plugin")));
     }
 }
