@@ -105,6 +105,23 @@ theorem acquirePrefix_over_capacity {buffer : Prefix} (over : buffer.capacity < 
     acquirePrefix buffer = .error .countOutOfRange := by
   simp [acquirePrefix, Nat.not_le.mpr over]
 
+/-- In a fitting prefix the earliest invalid index determines the error. -/
+theorem acquirePrefix_first_element_error {buffer : Prefix} {index code : Nat}
+    (fit : buffer.written ≤ buffer.capacity) (within : index < buffer.written)
+    (earlier : ∀ i, i < index → buffer.check i = .ok ())
+    (failed : buffer.check index = .error code) :
+    acquirePrefix buffer = .error (.element code) := by
+  obtain ⟨rest, size⟩ := Nat.exists_eq_add_of_le (Nat.succ_le_of_lt within)
+  have split : List.range buffer.written =
+      List.range index ++ index :: (List.range rest).map (Nat.succ index + ·) := by
+    rw [size, List.range_add, List.range_succ, List.append_assoc]
+    rfl
+  have first : (List.range buffer.written).findSome? (errorCode ∘ buffer.check) = some code :=
+    List.findSome?_eq_some_iff.mpr ⟨_, _, _, split,
+      by simp [Function.comp_apply, failed, errorCode],
+      fun i hi => by simp [Function.comp_apply, earlier i (List.mem_range.mp hi), errorCode]⟩
+  simp [acquirePrefix, fit, first]
+
 /-- With the same bounds, only checks at indices within the reported prefix matter.
 This includes empty prefixes, for which agreement is vacuous. -/
 theorem acquirePrefix_agree {buffer other : Prefix}
@@ -270,7 +287,7 @@ fn get(&self, reject: bool, output: NcOutputWriter<'_, Choice>) -> Result<u32, N
 }
 ```
 
-This is the [existing delegated provider](../../tests/com/integration-tests/output_completion.rs#L211).
+This is the [existing delegated provider](../../tests/com/integration-tests/output_completion.rs#L214).
 The examples cover the private count on inner failure and a separate outer
 failure after successful forwarding.
 -/

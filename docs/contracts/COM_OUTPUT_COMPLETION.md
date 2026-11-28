@@ -137,9 +137,9 @@ remains live until the receiver drops. The successful control checks both
 short prefixes and the exact returned object.
 
 [Output.lean](../../proof/ComProof/Output.lean) checks reported prefix bounds,
-group publication, first-error preservation, and the private count for a
-single forwarded output. Its custody theorem covers adopted boxed and strong
-shared returns. Weak return token handling follows the
+group publication, the first failing element and buffer, and the private count
+for a single forwarded output. Its custody theorem covers adopted boxed and
+strong shared returns. Weak return token handling follows the
 [weak result contract](../abi.md#shared-weak-result-and-value-transport).
 The model assumes valid raw storage and takes codec outcomes as inputs.
 The generated-call regression checks the actual boxed Rust behavior.
