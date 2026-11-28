@@ -179,15 +179,21 @@ assert_eq!(local_drops.load(Ordering::SeqCst), 1);
 ```
 -/
 
-/-- The moved input stays alive for the provider-local visitor. -/
-theorem moved_input_drops_after_scoped_visit : Boxed.Reachable (fun _ => none) safeMode root 0 .destroyed := by
+/-- The provider-local owner can be destroyed once its visitor has ended.
+The open visitor state forbids destruction. -/
+theorem moved_input_drops_after_scoped_visit :
   let localLoan : Tree := .reading root ⟨.visitor, safeMode⟩ .idle .idle
-  have issued : Boxed.Step (fun _ => none) safeMode root (.owned 0 .idle)
-      (.borrow (.issue .visitor)) (.owned 0 localLoan) :=
-    .borrow (.readIdle (.reborrow (safeMode.weakens_refl)) (by trivial))
-  have finished : Boxed.Step (fun _ => none) safeMode root (.owned 0 localLoan)
-      (.borrow (.finish .visitor)) (.owned 0 .idle) := .borrow .endRead
-  exact .next (.next (.next .publish issued) finished) .destroy
+  Boxed.Step (fun _ => none) safeMode root (.owned 0 .idle)
+      (.borrow (.issue .visitor)) (.owned 0 localLoan) ∧
+    (¬ Boxed.Step (fun _ => none) safeMode root (.owned 0 localLoan) .destroy .destroyed) ∧
+    Boxed.Step (fun _ => none) safeMode root (.owned 0 localLoan)
+      (.borrow (.finish .visitor)) (.owned 0 .idle) ∧
+    Boxed.Step (fun _ => none) safeMode root (.owned 0 .idle) .destroy .destroyed := by
+  intro localLoan
+  refine ⟨.borrow (.readIdle (.reborrow safeMode.weakens_refl) (by trivial)), ?_, .borrow .endRead, .destroy⟩
+  intro earlyDrop
+  dsimp [localLoan] at earlyDrop
+  cases earlyDrop
 
 /-!
 ## A visitor with a joined worker
