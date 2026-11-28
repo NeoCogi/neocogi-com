@@ -916,6 +916,8 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
     };
     // failed_result_ignores_output in proof/ComProof/Wire.lean describes the
     // status check before the generated caller decodes ordinary output storage.
+    // complete_success_iff and complete_adopted_owner in proof/ComProof/Output.lean
+    // describe grouped publication and custody of the adopted return value.
     let body = quote! {
         #(#arg_preparations)*
         #output_storage

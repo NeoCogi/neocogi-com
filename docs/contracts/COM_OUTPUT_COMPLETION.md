@@ -129,6 +129,18 @@ The fixture exercises discarding previous results, caller-side preparation
 failures, destruction of moved owners, output completion with allocation
 disabled, maximum-cost rejection, and malformed successful output.
 
+The [boxed-return regression](../../tests/com/integration-tests/support/output_completion_fixture.rs#L429)
+passes an input box that the provider stores, then acquires a separate boxed
+return. A late boolean conversion failure leaves the earlier numeric stack
+prefix unpublished and destroys the returned box once. The stored input
+remains live until the receiver drops. The successful control checks both
+short prefixes and the exact returned object.
+
+[Output.lean](../../proof/ComProof/Output.lean) checks reported prefix bounds,
+group publication, first-error preservation, ownership after adoption, and
+the forwarded count. The model takes valid raw storage and codec outcomes
+as premises. The generated-call regression checks the actual Rust behavior.
+
 [Native C](../../tests/com/integration-tests/fixtures/native-c-abi/native/caller.c)
 uses independent output signatures and raw storage. Readable-input regressions
 still reject malformed bits before implementation entry; transformations now

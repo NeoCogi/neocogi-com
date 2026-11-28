@@ -201,6 +201,29 @@ theorem failed_result_ignores_output (tables : TableLookup) (expected : Identity
     completeResult tables expected kind (.failure code) raw =
       ⟨.error (.native code), none⟩ := rfl
 
+/-- Checked adoption cannot both return a capability and reject its transfer.
+Grouped output completion relies on this when the adopted owner stays local
+while buffers are checked. -/
+theorem successful_result_has_no_rejected_owner
+    {tables : TableLookup} {expected : Identity} {optional : Bool} {kind : ResultKind optional}
+    {status : NativeStatus} {raw : RawPair} {result : Option Capability}
+    (adopted : (completeResult tables expected kind status raw).result = .ok result) :
+    (completeResult tables expected kind status raw).rejectedOwner = none := by
+  cases status with
+  | failure _ => simp [completeResult] at adopted
+  | success =>
+      cases pairCheck : inspectPair tables.suppliedIdentity expected raw with
+      | absent => cases optional <;> simp [completeResult, pairCheck]
+      | malformed => simp [completeResult, pairCheck]
+      | missingIdentity _ | wrongIdentity _ =>
+          simp [completeResult, pairCheck, completeResult.reject] at adopted
+      | exact pair =>
+          cases kind with
+          | borrowed _ | sharedOwner => simp [completeResult, pairCheck]
+          | boxedOwner =>
+              cases canonical : tables.boxedCanonical pair.objectWord expected <;>
+                simp_all [completeResult]
+
 /-- The `__nc_from_raw_optional_borrowed_checked` and
 `ComPtr::__nc_from_raw_optional_owned_checked` Rust constructors recognize
 both-null as `Ok(None)` after a successful call. -/
