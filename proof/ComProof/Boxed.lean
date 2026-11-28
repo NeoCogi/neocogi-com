@@ -26,8 +26,8 @@ return and checks destruction when the container removes the child.
 The `Send` implementations of `ComBox` admit an owner move across threads
 when the provider permits use and destruction there. The model records a thread
 change in `.transfer`. A consuming `query` or ABI transfer can also move the
-same token on the same thread. The model tracks ownership, without representing
-interface-selection success or failure. For exact rollback, see `Wire.lean`.
+same token on the same thread. `Wire.lean` models the independent checked
+adoption decision after the ABI transfer.
 -/
 
 namespace ComProof.Boxed
@@ -118,91 +118,49 @@ theorem reachable_writer_is_alone
 /-!
 ## Dropping a box after its loan ends
 
-The Rust owner, allocation prefix, and destructor are below. `raw` is
-the owner’s selected object and table pair. `type_info` belongs to the
-allocation prefix and contains the provider's destruction and free
-callbacks. `ComBox::drop` consumes the token by calling the release
-function. This is the implementation in `crates/core/src/boxed.rs`
-and `crates/core/src/lifetime.rs`.
+`owner_action_requires_idle` applies both to destroying a box and moving it
+into a generated COM call. The standard Rust probe
+[`ancestor_move.rs`](../tests/fail/ancestor_move.rs) checks the same rule
+for a receiver-bound child loan:
 
-```rust
-#[repr(transparent)]
-pub struct ComBox<T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
-    raw: NonNullComRaw<T>,
-    mode: PhantomData<M>,
-}
-
-#[repr(C)]
-pub struct NcObjectTypeInfo {
-    pub destroy_value: unsafe extern "C" fn(*mut c_void),
-    pub deallocate: unsafe extern "C" fn(*mut c_void),
-    pub interfaces: *const *const IUnknownVTable,
-    pub interface_count: usize,
-}
-
-#[repr(C)]
-pub struct NcBoxedLifetimeState {
-    type_info: *const NcObjectTypeInfo,
-}
-
-impl<T: ComInterface + ?Sized, M: ThreadingModel> ComBox<T, M> {
-    pub fn as_com_ref(&self) -> ComRef<'_, T, M> {
-        // SAFETY: this owner keeps the initialized value alive throughout the borrow.
-        unsafe { ComRef::from_raw_borrowed(self.as_raw()) }.expect("present exclusive owner")
-    }
-
-    pub fn into_raw(self) -> ComRaw<T> {
-        core::mem::ManuallyDrop::new(self).raw.as_raw()
-    }
-}
-
-impl<T: ComInterface + ?Sized, M: ThreadingModel> Drop for ComBox<T, M> {
-    fn drop(&mut self) {
-        // SAFETY: Drop consumes the sole owner after its loans have ended.
-        unsafe { NcBoxedLifetimeState::release(self.raw.as_raw().object.cast()) };
-    }
-}
-
-impl NcBoxedLifetimeState {
-    pub(crate) unsafe fn release(control: *mut Self) {
-        if control.is_null() {
-            return;
-        }
-        // SAFETY: ownership proves initialized storage and matching static metadata.
-        // Copy both callbacks before destruction and deallocation touch the allocation.
-        let type_info = unsafe { &*(*control).type_info };
-        let destroy = type_info.destroy_value;
-        let deallocate = type_info.deallocate;
-        unsafe {
-            destroy(control.cast());
-            deallocate(control.cast());
-        }
-    }
+```rust,compile_fail
+fn discard_ancestor() {
+    let panel = Box::new(Some(Box::new(42)));
+    let child = panel.as_deref().unwrap();
+    drop(panel); // ERROR E0505
+    assert_eq!(*child, 42);
 }
 ```
 
-`as_com_ref` takes `&self`, while `into_raw` and `drop(owner)` consume the
-owner. Rust rejects a consume that would invalidate a live loan. The Lean
-tree represents those loans, and its terminal state represents both
-provider callbacks completing.
+The generated bindings are checked by
+[`interface_wrappers_cannot_replace_pointer_pair`](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L122).
+Its active-loan case moves the box into the status-only `store` call before
+the loan's last use:
+
+```rust,compile_fail
+fn accept(parent: &mut ComBox<IContainerAbi>, input: ComBox<IValueAbi, ThreadSafe>) {
+    let view = input.as_com_ref();
+    parent.store(input); // E0505
+    let _ = view.value();
+}
+```
+
+With a COM owner, loan completion likewise makes destruction available:
 
 ```rust
 use neocogi_com::{ComBox, IUnknown};
 
 fn read_then_drop(owner: ComBox<IUnknown>) {
-    {
-        let loan = owner.as_com_ref();            // 1. Lend from the live owner.
-        assert!(loan.as_raw().is_present());      // Use the live loan.
-    }                                           // 2. End the loan.
-    drop(owner);                                // 3. Destroy the allocation.
+    let loan = owner.as_com_ref();
+    assert!(loan.as_raw().is_present());
+    drop(owner); // Allowed after the last use of loan.
 }
 ```
 
-Moving `drop(owner)` immediately before the assertion creates a conflicting
-move, like `proof/tests/fail/ancestor_move.rs`. The first Lean check rejects
-destruction with the reader still in the tree. The next check starts at
-publication and follows the three labeled events. The destroy transition
-represents the provider's destructor and deallocation as one logical event.
+The Lean checks reject destruction and same-thread transfer with the reader
+still in the tree. The successful trace starts at publication and then issues
+and ends a loan before destruction. The destroy transition represents the
+provider's destructor and deallocation as one logical event.
 -/
 
 private def localThread : Threading := ⟨false, false⟩
@@ -213,11 +171,46 @@ example : ¬ Step localThread [] (.owned 0 liveReader) .destroy .destroyed := by
   have idle := owner_action_requires_idle destroy (by decide)
   contradiction
 
+example : ¬ Step localThread [] (.owned 0 liveReader) (.transfer 0) (.owned 0 .idle) := by
+  intro transfer
+  have idle := owner_action_requires_idle transfer (by decide)
+  contradiction
+
 example : Reachable localThread [] 0 .destroyed := by
   have issue : Step localThread [] (.owned 0 .idle) (.borrow (.issue .ordinary)) (.owned 0 liveReader) :=
     .borrow (.readIdle (within_self []) trivial)
   have finish : Step localThread [] (.owned 0 liveReader) (.borrow (.finish .ordinary)) (.owned 0 .idle) :=
     .borrow .endRead
   exact .next (.next (.next .publish issue) finish) .destroy
+
+/-!
+## Forwarding a moved owner
+
+`Step.transfer` covers same-thread forwarding when the borrow tree is idle.
+In [the forwarding fixture](../../tests/com/integration-tests/exclusive_com.rs#L426),
+`ForwardPair::offer` takes both owners in declaration order and moves them into
+the downstream generated call:
+
+```rust
+impl IPair for ForwardPair {
+    fn offer(&mut self, left: ComBox<IValueAbi, ThreadSafe>, retain: bool, right: ComBox<IValueAbi, ThreadSafe>) -> Result<u32, NcStatus> {
+        self.inner.offer(left, retain, right)
+    }
+}
+```
+
+`forwarded_owners_drop_or_remain_stored_after_error` checks both outcomes of
+the downstream provider's `retain` branch. The provider returns an error in
+both cases. Owners stored in its fields remain live until that provider drops.
+
+```rust
+assert_eq!(pair.offer(left, retain, right), Err(NC_E_INVALID_ARG));
+assert_eq!(left_drops.load(Ordering::SeqCst), usize::from(!retain));
+assert_eq!(right_drops.load(Ordering::SeqCst), usize::from(!retain));
+drop(pair);
+assert_eq!(left_drops.load(Ordering::SeqCst), 1);
+assert_eq!(right_drops.load(Ordering::SeqCst), 1);
+```
+-/
 
 end ComProof.Boxed

@@ -1,4 +1,5 @@
 //! A receiver-bound child loan prevents destruction of the owning ancestor.
+//! See `owner_action_requires_idle` in `proof/ComProof/Boxed.lean`.
 
 fn discard_ancestor() {
     let panel = Box::new(Some(Box::new(42)));

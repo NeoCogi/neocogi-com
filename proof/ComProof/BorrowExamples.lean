@@ -173,13 +173,63 @@ example : Boxed.Reachable localMode root 0 .destroyed := by
   exact .next moved .destroy
 
 /-!
+## Loans from moved inputs
+
+[`moved_inputs_support_receiver_and_scoped_loans`](../../tests/com/integration-tests/exclusive_com.rs#L306)
+exercises both providers below. The ordinary result borrows stored state and
+uses the same receiver-bound `readResult` as `child_read`. The scoped
+provider lends while its local owner lives. The higher-ranked continuation
+ends the loan before the local can drop. The corresponding
+[compiler checks](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L231)
+reject giving the caller a direct loan from a local box or returning the
+scoped loan from the continuation.
+
+```rust
+impl IContainer for Container {
+    fn store_and_read(&mut self, child: ComBox<IValueAbi, ThreadSafe>) -> Option<ComRef<'_, IValueAbi, ThreadSafe>> {
+        self.child = Some(child);
+        self.child.as_ref().map(ComBox::as_com_ref)
+    }
+    fn visit_input<R>(&self, child: ComBox<IValueAbi, ThreadSafe>, lend: impl for<'loan> FnOnce(Option<ComRef<'loan, IValueAbi, ThreadSafe>>) -> R) -> R {
+        lend(Some(child.as_com_ref()))
+    }
+}
+```
+
+The scoped part of the fixture checks the local owner on both sides of native
+callback completion. `Boxed.owner_action_requires_idle` applies to destruction
+of the provider-local owner. See also `Wire.visitor_success_iff_one_checked_delivery`
+for checked callback delivery.
+
+```rust
+let local = value();
+let local_drops = local.drops.clone();
+let child = Value::into_box(local).query::<IValueAbi>().unwrap();
+assert_eq!(IContainerAbi::with_visit_input(container.as_com_ref(), child, |loan| {
+    assert_eq!(local_drops.load(Ordering::SeqCst), 0);
+    loan.value().unwrap()
+}), Some(42));
+assert_eq!(local_drops.load(Ordering::SeqCst), 1);
+```
+-/
+
+example : Boxed.Reachable localMode root 0 .destroyed := by
+  let localLoan : Tree := .reading root .visitor .idle .idle
+  have issued : Boxed.Step localMode root (.owned 0 .idle)
+      (.borrow (.issue .visitor)) (.owned 0 localLoan) :=
+    .borrow (.readIdle (within_self root) trivial)
+  have finished : Boxed.Step localMode root (.owned 0 localLoan)
+      (.borrow (.finish .visitor)) (.owned 0 .idle) := .borrow .endRead
+  exact .next (.next (.next .publish issued) finished) .destroy
+
+/-!
 ## A visitor with a joined worker
 
 Here is the actual provider from `tests/com/integration-tests/exclusive_com.rs`.
 The signature of `child_mut` binds the callback to a fresh loan lifetime.
 The `RefCell` field supplies the exclusive target borrow while the receiver
-itself remains shared. The `replace` method shows what happens if another
-call tries to replace the child while that guard is held.
+itself remains shared. The `replace` method receives a new owner even while that guard is held.
+If admission fails inside the provider, the new owner drops with the error.
 
 ```rust
 #[com_object(IGuardedCell)]
@@ -188,11 +238,10 @@ struct GuardedCell {
 }
 
 impl IGuardedCell for GuardedCell {
-    fn replace(&self, input: PendingBox<'_, ITransferCellAbi, ThreadSend>) -> Result<(), NcStatus> {
+    fn replace(&self, child: ComBox<ITransferCellAbi, ThreadSend>) -> Result<(), NcStatus> {
         let Ok(mut field) = self.child.try_borrow_mut() else {
             return Err(NC_E_BUSY);
         };
-        let (child,) = input.commit();
         let old = field.replace(child);
         drop(field);
         drop(old);
