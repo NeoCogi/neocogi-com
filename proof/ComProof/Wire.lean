@@ -31,7 +31,7 @@ the output. The checked constructors on `ComRef`, `ComMut`, and `ComPtr` in
 contract. `ComBox::__nc_from_raw_owned_checked` in `crates/core/src/boxed.rs`
 selects canonical dispatch for both incoming owners and required boxed results.
 An input has no incoming status. Its adoption uses the shape and identity
-decision of `completeResult tables expected false (.owned .boxed) .success raw`.
+decision of `completeResult tables expected .boxedOwner .success raw`.
 The caller's return projection is a separate step.
 -/
 
@@ -126,12 +126,18 @@ inductive OwnerPolicy where
   | boxed
   deriving DecidableEq, Repr
 
-/-- The declaration selects ownership policy or borrow permission. The raw pair
-    does not classify a pointer's backing. -/
-inductive ResultKind where
-  | borrowed (access : Access)
-  | owned (policy : OwnerPolicy)
-  deriving DecidableEq, Repr
+/-- The declared result shape carries its nullability. A boxed transfer is always
+    required. The raw pair does not classify a pointer's backing. -/
+inductive ResultKind : Bool → Type where
+  | borrowed {optional : Bool} (access : Access) : ResultKind optional
+  | sharedOwner {optional : Bool} : ResultKind optional
+  | boxedOwner : ResultKind false
+
+/-- The declared cleanup policy, if this result transfers an owner. -/
+def ResultKind.ownerPolicy : {optional : Bool} → ResultKind optional → Option OwnerPolicy
+  | _, .borrowed _ => none
+  | _, .sharedOwner => some .shared
+  | _, .boxedOwner => some .boxed
 
 structure OwnerToken where
   policy : OwnerPolicy
@@ -148,19 +154,22 @@ structure ResultCompletion where
   /-- At most one rejected transfer. It must be released through its declared policy. -/
   rejectedOwner : Option OwnerToken
 
-/-- The supplier provides readable common tables and a canonical catalog for each
-known boxed allocation. A selected canonical word carries its exact identity. -/
+/-- The caller supplies identity reads and the result of canonical boxed lookup.
+The boxed lookup assumes established boxed backing and an immutable catalog
+whose entries have permanently valid common prefixes and readable, non-null
+identity pointers. These are the safety premises of
+[`__nc_find_interface`](../../crates/core/src/object.rs#L241).
+The model takes the lookup result as input to the adoption decision. -/
 structure TableLookup where
   /-- Identity advertised by a readable table, or `none` for a null identity pointer. -/
   suppliedIdentity : Nat → Option Identity
-  /-- Lookup in the immutable catalog of an already-established boxed backing. -/
-  boxedCanonical : Nat → (expected : Identity) →
-    Except Error { table : Nat // suppliedIdentity table = some expected }
+  /-- Abstract canonical table selection for an already-established boxed backing. -/
+  boxedCanonical : Nat → Identity → Except Error Nat
 
 /-- Native failure supplies no result. Only rejected complete owned pairs carry
     cleanup. Borrowed results leave ownership with the lender. -/
 def completeResult (tables : TableLookup) (expected : Identity)
-    (optional : Bool) (kind : ResultKind) (status : NativeStatus) (raw : RawPair) :
+    {optional : Bool} (kind : ResultKind optional) (status : NativeStatus) (raw : RawPair) :
     ResultCompletion :=
   match status with
   | .failure code => ⟨.error (.native code), none⟩
@@ -172,49 +181,47 @@ def completeResult (tables : TableLookup) (expected : Identity)
       | .exact pair =>
           match kind with
           | .borrowed access => ⟨.ok (some (.borrowed access pair)), none⟩
-          | .owned .shared => ⟨.ok (some (.owned ⟨.shared, pair⟩)), none⟩
-          | .owned .boxed =>
+          | .sharedOwner => ⟨.ok (some (.owned ⟨.shared, pair⟩)), none⟩
+          | .boxedOwner =>
               match tables.boxedCanonical pair.objectWord expected with
-              | .ok table => ⟨.ok (some (.owned ⟨.boxed, { pair with tableWord := table.val }⟩)), none⟩
+              | .ok table => ⟨.ok (some (.owned ⟨.boxed, { pair with tableWord := table }⟩)), none⟩
               | .error error => ⟨.error error, some ⟨.boxed, pair⟩⟩
       | .missingIdentity pair => reject .missingIdentity pair
       | .wrongIdentity pair => reject .wrongIdentity pair
 where
   /-- The declaration determines cleanup for a rejected complete pair. -/
   reject (error : Error) (pair : PresentPair) : ResultCompletion :=
-    match kind with
-    | .borrowed _ => ⟨.error error, none⟩
-    | .owned policy => ⟨.error error, some ⟨policy, pair⟩⟩
+    ⟨.error error, kind.ownerPolicy.map (fun policy => ⟨policy, pair⟩)⟩
 
 /-- The checked getter's status branch in `safe_wrapper_method_body` returns
 before `assume_init`. The model expresses independence from the raw output
 words. It has no model of actual uninitialized memory. -/
 theorem failed_result_ignores_output (tables : TableLookup) (expected : Identity)
-    (optional : Bool) (kind : ResultKind) (code : Nat) (raw : RawPair) :
-    completeResult tables expected optional kind (.failure code) raw =
+    {optional : Bool} (kind : ResultKind optional) (code : Nat) (raw : RawPair) :
+    completeResult tables expected kind (.failure code) raw =
       ⟨.error (.native code), none⟩ := rfl
 
 /-- The `__nc_from_raw_optional_borrowed_checked` and
 `ComPtr::__nc_from_raw_optional_owned_checked` Rust constructors recognize
 both-null as `Ok(None)` after a successful call. -/
 theorem optional_absence_is_success (tables : TableLookup) (expected : Identity)
-    (kind : ResultKind) :
-    (completeResult tables expected true kind .success RawPair.null).result =
+    (kind : ResultKind true) :
+    (completeResult tables expected kind .success RawPair.null).result =
       .ok none := rfl
 
 /-- Required checked constructors reject absent pairs through the shape checks.
 Rust can report `NC_E_POINTER` for either required absence or half-null. -/
 theorem required_absence_is_rejected (tables : TableLookup) (expected : Identity)
-    (kind : ResultKind) :
-    (completeResult tables expected false kind .success RawPair.null).result =
+    (kind : ResultKind false) :
+    (completeResult tables expected kind .success RawPair.null).result =
       .error .requiredPairAbsent := rfl
 
 /-- Checked absence requires all three conditions. A direct optional `ComPtr`
 projection can also expose a checked error as `None` in the Rust wrapper. -/
 theorem checked_absence_iff_successful_optional_null (tables : TableLookup)
-    (expected : Identity) (optional : Bool) (kind : ResultKind) (status : NativeStatus)
+    (expected : Identity) {optional : Bool} (kind : ResultKind optional) (status : NativeStatus)
     (raw : RawPair) :
-    (completeResult tables expected optional kind status raw).result = .ok none ↔
+    (completeResult tables expected kind status raw).result = .ok none ↔
       status = .success ∧ optional = true ∧ raw = RawPair.null := by
   cases status with
   | failure _ => simp [completeResult]
@@ -232,28 +239,28 @@ theorem checked_absence_iff_successful_optional_null (tables : TableLookup)
               | some actual =>
                   by_cases exactIdentity : actual = expected <;>
                     cases kind with
-                    | borrowed _ => simp [completeResult, inspectPair, identity, exactIdentity, RawPair.null, completeResult.reject]
-                    | owned policy =>
-                        cases policy with
-                        | shared => simp [completeResult, inspectPair, identity, exactIdentity, RawPair.null, completeResult.reject]
-                        | boxed =>
-                            cases canonical : tables.boxedCanonical objectWord expected <;>
-                              simp [completeResult, inspectPair, identity, exactIdentity, canonical, RawPair.null, completeResult.reject]
+                    | borrowed _ | sharedOwner =>
+                        simp [completeResult, inspectPair, identity, exactIdentity,
+                          RawPair.null, completeResult.reject]
+                    | boxedOwner =>
+                        cases canonical : tables.boxedCanonical objectWord expected <;>
+                          simp [completeResult, inspectPair, identity, exactIdentity,
+                            canonical, RawPair.null, completeResult.reject]
 
 /-- The borrowed constructors build `ComRef` or `ComMut` without retaining or
 releasing an owner. Failure also leaves ownership with the lender. -/
 theorem borrowed_result_has_no_owned_effect (tables : TableLookup)
     (expected : Identity) (optional : Bool) (access : Access) (status : NativeStatus)
     (raw : RawPair) :
-    (completeResult tables expected optional (.borrowed access) status raw).rejectedOwner =
+    (completeResult tables expected (.borrowed (optional := optional) access) status raw).rejectedOwner =
       none ∧ ∀ token,
-        (completeResult tables expected optional (.borrowed access) status raw).result ≠
+        (completeResult tables expected (.borrowed (optional := optional) access) status raw).result ≠
           .ok (some (.owned token)) := by
   cases status with
   | failure _ => simp [completeResult]
   | success =>
       cases pairCheck : inspectPair tables.suppliedIdentity expected raw <;>
-        cases optional <;> simp [completeResult, pairCheck, completeResult.reject]
+        cases optional <;> simp [completeResult, pairCheck, completeResult.reject, ResultKind.ownerPolicy]
 
 /-- The Rust shared constructor releases a rejected transfer through its table.
 The boxed constructor calls `NcBoxedLifetimeState::release` for known boxed
@@ -262,40 +269,42 @@ producer supplied the declared kind of owner. -/
 theorem owned_identity_rejection_keeps_declared_policy
     {tables : TableLookup} {expected : Identity} {raw : RawPair} {pair : PresentPair}
     (wrong : inspectPair tables.suppliedIdentity expected raw = .wrongIdentity pair)
-    (optional : Bool) (policy : OwnerPolicy) :
-    completeResult tables expected optional (.owned policy) .success raw =
-      ⟨.error .wrongIdentity, some ⟨policy, pair⟩⟩ := by
-  simp [completeResult, wrong, completeResult.reject]
+    {optional : Bool} (kind : ResultKind optional) (policy : kind.ownerPolicy = some declared) :
+    completeResult tables expected kind .success raw =
+      ⟨.error .wrongIdentity, some ⟨declared, pair⟩⟩ := by
+  simp [completeResult, wrong, completeResult.reject, policy]
 
 /-- Missing identity on a full transfer still leaves one owner to release. -/
 theorem owned_missing_identity_keeps_declared_policy
     {tables : TableLookup} {expected : Identity} {raw : RawPair} {pair : PresentPair}
     (missing : inspectPair tables.suppliedIdentity expected raw = .missingIdentity pair)
-    (optional : Bool) (policy : OwnerPolicy) :
-    completeResult tables expected optional (.owned policy) .success raw =
-      ⟨.error .missingIdentity, some ⟨policy, pair⟩⟩ := by
-  simp [completeResult, missing, completeResult.reject]
+    {optional : Bool} (kind : ResultKind optional) (policy : kind.ownerPolicy = some declared) :
+    completeResult tables expected kind .success raw =
+      ⟨.error .missingIdentity, some ⟨declared, pair⟩⟩ := by
+  simp [completeResult, missing, completeResult.reject, policy]
 
 /-- The canonical table can differ from the supplied address. The adoption
 keeps the object word and transfers the existing owner without a second retain.
 See `ComBox::__nc_from_raw_owned_checked` and `try_box_cast`. -/
 theorem boxed_adoption_uses_canonical_table
     (checked : inspectPair tables.suppliedIdentity expected raw = .exact pair)
-    (canonical : tables.boxedCanonical pair.objectWord expected = .ok table)
-    (optional : Bool) :
-    completeResult tables expected optional (.owned .boxed) .success raw =
-      ⟨.ok (some (.owned ⟨.boxed, { pair with tableWord := table.val }⟩)), none⟩ := by
+    (canonical : tables.boxedCanonical pair.objectWord expected = .ok table) :
+    completeResult tables expected .boxedOwner .success raw =
+      ⟨.ok (some (.owned ⟨.boxed, { pair with tableWord := table }⟩)), none⟩ := by
   simp [completeResult, checked, canonical]
 
-/-- Boxed success certifies the identity of the table actually adopted. -/
+/-- The adopted table has the requested identity if successful canonical lookup
+returns an exact table. This is a premise supplied by Rust's canonical lookup
+under its catalog safety contract. The adoption proof connects the returned
+table word to that premise. -/
 theorem boxed_adoption_preserves_selected_identity
-    (optional : Bool)
-    (adopted : (completeResult tables expected optional (.owned .boxed) .success raw).result =
+    (lookupExact : ∀ objectWord table, tables.boxedCanonical objectWord expected = .ok table →
+      tables.suppliedIdentity table = some expected)
+    (adopted : (completeResult tables expected .boxedOwner .success raw).result =
       .ok (some (.owned token))) :
     tables.suppliedIdentity token.pair.tableWord = some expected := by
   cases checked : inspectPair tables.suppliedIdentity expected raw with
-  | absent => cases optional <;> simp [completeResult, checked] at adopted
-  | malformed | missingIdentity | wrongIdentity =>
+  | absent | malformed | missingIdentity | wrongIdentity =>
       simp [completeResult, checked, completeResult.reject] at adopted
   | exact pair =>
       cases canonical : tables.boxedCanonical pair.objectWord expected with
@@ -303,16 +312,15 @@ theorem boxed_adoption_preserves_selected_identity
       | ok selected =>
           simp [completeResult, checked, canonical] at adopted
           subst token
-          exact selected.property
+          exact lookupExact pair.objectWord selected canonical
 
 /-- Even an incoming table with the correct advertised identity can fail the
 canonical lookup. The rejection carries the one declared boxed cleanup. This
 is the `Err` branch after `try_box_cast` in `ComBox::__nc_from_raw_owned_checked`. -/
 theorem canonical_rejection_keeps_boxed_cleanup
     (checked : inspectPair tables.suppliedIdentity expected raw = .exact pair)
-    (canonical : tables.boxedCanonical pair.objectWord expected = .error error)
-    (optional : Bool) :
-    completeResult tables expected optional (.owned .boxed) .success raw =
+    (canonical : tables.boxedCanonical pair.objectWord expected = .error error) :
+    completeResult tables expected .boxedOwner .success raw =
       ⟨.error error, some ⟨.boxed, pair⟩⟩ := by
   simp [completeResult, checked, canonical]
 
@@ -459,7 +467,7 @@ private def tables : TableLookup where
   suppliedIdentity := identityAt
   boxedCanonical := fun objectWord requested =>
     if objectWord = 11 then
-      if exact : identityAt 22 = some requested then .ok ⟨22, exact⟩
+      if identityAt 22 = some requested then .ok 22
       else .error .wrongIdentity
     else .error .wrongIdentity
 
@@ -469,142 +477,35 @@ private def secondOwner : PresentPair := ⟨12, 21⟩
 /-!
 ## Checking a nullable borrowed result
 
-The result slot uses the two-word `ComRaw` from `crates/core/src/raw_handle.rs`.
-The native status is a separate signed integer.
+The generated checked caller tests native status before reading the two-word
+`ComRaw` output. The optional borrowed constructor accepts both-null before
+calling the required constructor. A half-null pair reaches the required shape
+check, which rejects it before reading table metadata. Lean distinguishes
+required absence from half-null. Rust uses `NC_E_POINTER` for both.
 
 ```rust
-#[repr(C)]
-pub struct ComRaw<T: ComInterface + ?Sized> {
-    pub object: *mut c_void,
-    pub vtable: *const T::VTable,
+if raw.is_null() {
+    return Ok(None);
 }
-
+unsafe { Self::__nc_from_raw_borrowed_checked(raw) }.map(Some)
 ```
 
-`ComRaw::is_null` requires both words to be null. `ComRaw::is_present`
-requires both to be non-null. The validator checks the IID and the 32 signature
-bytes behind the digest pointer. Lean's `Identity` represents those bytes
-symbolically.
-
-A generated checked caller branches on status before reading its result slot.
-`failed_result_ignores_output` models that branch. For example, the generated
-`IValueAbi::value` call has this structure for an already borrowed `IValueAbi`:
-
-```rust
-fn read_value(receiver: ComRef<'_, IValueAbi, ThreadSafe>) -> Result<u32, NcStatus> {
-    let raw = receiver.as_raw();
-    let mut out = core::mem::MaybeUninit::<u32>::uninit();
-    // SAFETY: the live receiver supplies the negotiated table and out is writable.
-    let status = unsafe { ((*raw.vtable).value)(raw.object, out.as_mut_ptr()) };
-    if status.is_err() {
-        return Err(status);
-    }
-    // SAFETY: the ABI promises an initialized result on success.
-    Ok(unsafe { out.assume_init() })
-}
-```
-
-The Rust methods below are the optional and required checks from
-`crates/core/src/ptr.rs`. The optional check accepts both-null first.
-The required check reaches `validate_interface`, which rejects every pair
-lacking either pointer before it reads the table. Only the success branch
-can construct the borrow.
-
-```rust
-impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComRef<'a, T, M> {
-    pub unsafe fn __nc_from_raw_optional_borrowed_checked(raw: ComRaw<T>) -> Result<Option<Self>, NcStatus> {
-        if raw.is_null() {
-            return Ok(None);
-        }
-        // SAFETY: The caller retains the live lender and matching threading mode.
-        unsafe { Self::__nc_from_raw_borrowed_checked(raw) }.map(Some)
-    }
-
-    pub unsafe fn __nc_from_raw_borrowed_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
-        // SAFETY: the caller supplies readable common storage for the borrow.
-        unsafe { raw::validate_interface(raw) }?;
-        // SAFETY: the validated pair has the exact contract and unchanged lifetime.
-        unsafe { Self::from_raw_borrowed(raw) }.ok_or(NC_E_POINTER)
-    }
-
-    pub unsafe fn from_raw_borrowed(raw: ComRaw<T>) -> Option<Self> {
-        Some(Self {
-            raw: NonNullComRaw::new(raw)?,
-            _interface: PhantomData,
-            _mode: PhantomData,
-        })
-    }
-}
-
-pub unsafe fn __nc_validate_iunknown_interface(raw: ComRaw<IUnknown>, expected: &NcInterfaceId) -> Result<(), crate::NcStatus> {
-    if !raw.is_present() {
-        return Err(crate::NC_E_POINTER);
-    }
-    // SAFETY: the caller grants access to the common prefix and static identity.
-    let identity = unsafe { (*raw.vtable).interface_id };
-    if identity.is_null() {
-        return Err(crate::NC_E_POINTER);
-    }
-    // SAFETY: non-null identity metadata remains readable by the raw contract.
-    let identity = unsafe { &*identity };
-    if identity.iid != expected.iid {
-        return Err(crate::NC_E_NOINTERFACE);
-    }
-    if identity.abi_signature != expected.abi_signature {
-        return Err(crate::NC_E_ABI_VERSION);
-    }
-    Ok(())
-}
-
-pub unsafe fn validate_interface<T: ComInterface + ?Sized>(raw: ComRaw<T>) -> Result<(), crate::NcStatus> {
-    // SAFETY: the interface trait certifies the common table prefix.
-    unsafe { __nc_validate_iunknown_interface(raw.cast::<crate::IUnknown>(), &T::INTERFACE_ID) }
-}
-```
-
-These are the real Rust constructors used to decode an output after a
-successful ordinary call. The example supplies pairs that fail the presence
-check or encode optional absence, so no pointer is dereferenced.
-
-```rust
-use neocogi_com::{ComRaw, ComRef, IUnknown, NC_E_POINTER};
-
-fn main() {
-    let absent = ComRaw::<IUnknown>::null();
-    let mut byte = 0_u8;
-    let half_null = ComRaw::<IUnknown> {
-        object: core::ptr::from_mut(&mut byte).cast(),
-        vtable: core::ptr::null(),
-    };
-
-    // SAFETY: Neither pair is present, so these paths read no backing storage.
-    let optional = unsafe { ComRef::<IUnknown>::__nc_from_raw_optional_borrowed_checked(absent) };
-    assert!(optional.unwrap().is_none());
-    let required = unsafe { ComRef::<IUnknown>::__nc_from_raw_borrowed_checked(absent) };
-    assert_eq!(required.unwrap_err(), NC_E_POINTER);
-    let malformed = unsafe { ComRef::<IUnknown>::__nc_from_raw_optional_borrowed_checked(half_null) };
-    assert_eq!(malformed.unwrap_err(), NC_E_POINTER);
-}
-```
-
-The first three Lean examples check the same decisions using symbolic words.
-Lean names required absence and half-null as distinct reasons for rejection.
-Rust reports `NC_E_POINTER` in both cases. The final example gives the same
-absent pair a failed native status. The checked result then carries that
-failure. In the implementation, `safe_wrapper_method_body` branches on
-failure before running any of the Rust decoding calls above.
+[`ComRaw`](../../crates/core/src/raw_handle.rs#L21),
+[`ComRef::__nc_from_raw_optional_borrowed_checked`](../../crates/core/src/ptr.rs#L538),
+[`raw::__nc_validate_iunknown_interface`](../../crates/core/src/ptr.rs#L759),
+[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L824).
 -/
 
-example : (completeResult tables expected true (.borrowed .shared) .success RawPair.null).result =
+example : (completeResult tables expected (.borrowed (optional := true) .shared) .success RawPair.null).result =
     .ok none := rfl
 
-example : (completeResult tables expected false (.borrowed .shared) .success RawPair.null).result =
+example : (completeResult tables expected (.borrowed (optional := false) .shared) .success RawPair.null).result =
     .error .requiredPairAbsent := rfl
 
-example : (completeResult tables expected true (.borrowed .shared) .success ⟨some 11, none⟩).result =
+example : (completeResult tables expected (.borrowed (optional := true) .shared) .success ⟨some 11, none⟩).result =
     .error .malformedPair := rfl
 
-example : (completeResult tables expected true (.borrowed .shared) (.failure 2) RawPair.null).result =
+example : (completeResult tables expected (.borrowed (optional := true) .shared) (.failure 2) RawPair.null).result =
     .error (.native 2) := rfl
 
 /-! The next examples use symbolic pairs to exercise exact identity,
@@ -613,207 +514,92 @@ declared ownership, and canonical boxed dispatch. -/
 /-!
 ### Adopting an owned result
 
-These are the two owned-result constructors from `ptr.rs` and `boxed.rs`.
-A rejected shared transfer releases through its supplied common table.
-A rejected boxed transfer invokes the boxed destructor/free callbacks.
-Successful boxed adoption uses `try_box_cast` to replace the supplied table
-with the provider's exact table for the same allocation.
+Shared rejection releases through the supplied common table. Boxed adoption
+checks the supplied identity before asking for the canonical table. Success
+keeps the same allocation and moves its owner to the selected table. The
+boxed error branch releases the transferred boxed owner.
 
 ```rust
-impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
-    pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
-        // SAFETY: the caller supplies readable common lifecycle storage.
-        if let Err(status) = unsafe { raw::validate_interface(raw) } {
-            // SAFETY: a present mismatched interface still owns one common reference.
-            unsafe { raw::release(raw) };
-            return Err(status);
-        }
-        // SAFETY: validation proved T and the input transfers ownership unchanged.
-        unsafe { Self::from_raw_owned(raw) }.ok_or(NC_E_POINTER)
-    }
-}
-
-impl<T: ComInterface + ?Sized, M: ThreadingModel> ComBox<T, M> {
-    pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
-        if !raw.is_present() {
-            return Err(NC_E_POINTER);
-        }
-        // The producer guarantees boxed backing; identity rejection consumes
-        // that known boxed owner directly, without selecting a release policy.
-        let checked = unsafe { crate::raw::validate_interface(raw) }.and_then(|()| unsafe { try_box_cast(raw.object.cast(), &T::INTERFACE_ID) });
-        let table = match checked {
-            Ok(table) => table,
-            Err(error) => {
-                unsafe { NcBoxedLifetimeState::release(raw.object.cast()) };
-                return Err(error);
-            }
-        };
-        // SAFETY: both identity authorities agree. Move the sole owner into the
-        // canonical view; do not cache the equivalent incoming table or retain.
-        unsafe { Self::from_raw_owned(ComRaw { object: raw.object, vtable: table.cast() }) }.ok_or(NC_E_POINTER)
-    }
-}
-
-pub unsafe fn try_box_cast(control: *mut NcBoxedLifetimeState, requested: &NcInterfaceId) -> Result<*const IUnknownVTable, NcStatus> {
-    // SAFETY: the caller proves policy; null remains a documented error input.
-    let header = unsafe { control.as_ref() }.ok_or(NC_E_POINTER)?;
-    // SAFETY: retained boxed storage keeps its metadata and interface tables live.
-    unsafe { try_cast(&*header.type_info, requested) }
-}
+let checked = unsafe { crate::raw::validate_interface(raw) }
+    .and_then(|()| unsafe { try_box_cast(raw.object.cast(), &T::INTERFACE_ID) });
 ```
 
-The examples below supply symbolic object and table addresses to exercise
-these branches, including the required boxed decision that the thunk applies to
-inputs. They assume the foreign allocation matches the declared
-ownership policy. A borrowed result instead uses the borrowed validator
-above and keeps the supplied pair without a retain or a release.
+[`ComPtr::__nc_from_raw_owned_checked`](../../crates/core/src/ptr.rs#L377),
+[`ComBox::__nc_from_raw_owned_checked`](../../crates/core/src/boxed.rs#L70).
 -/
 
 -- The same two words give different capabilities under different declarations.
-example : (completeResult tables expected false (.owned .boxed) .success firstOwner.toRaw).result =
+example : (completeResult tables expected .boxedOwner .success firstOwner.toRaw).result =
     .ok (some (.owned ⟨.boxed, ⟨11, 22⟩⟩)) := rfl
 
 -- The incoming identity alone cannot manufacture a canonical projection.
-example : completeResult tables expected false (.owned .boxed) .success secondOwner.toRaw =
+example : completeResult tables expected .boxedOwner .success secondOwner.toRaw =
     ⟨.error .wrongIdentity, some ⟨.boxed, secondOwner⟩⟩ := rfl
 
 -- Table 30 matches the request, but the canonical revision on 22 does not.
-example : completeResult tables ⟨7, 20⟩ false (.owned .boxed) .success ⟨some 11, some 30⟩ =
+example : completeResult tables ⟨7, 20⟩ .boxedOwner .success ⟨some 11, some 30⟩ =
     ⟨.error .wrongIdentity, some ⟨.boxed, ⟨11, 30⟩⟩⟩ := rfl
 
 /-!
-The test-only `Probe` in `crates/core/src/ptr.rs` keeps the backing on the
-stack. Its common table's release callback subtracts one from `references`.
-Only the owned check transfers this count. The borrowed check leaves it at one.
+The missing-identity fixture starts with one reference. After the rejected
+borrow it still has one. After the rejected shared transfer it has zero.
 
 ```rust
-struct Probe {
-    /// Live logical references, including transient successful query results.
-    references: AtomicU32,
-    /// Optional substitute allocation simulating a broken QueryInterface.
-    destination: *mut c_void,
-}
-
-fn missing_identity_preserves_borrow_and_releases_shared_transfer() {
-    let mut source = Probe {
-        references: AtomicU32::new(1),
-        destination: core::ptr::null_mut(),
-    };
-    let table = IUnknownVTable { interface_id: core::ptr::null(), ..TABLE };
-    let raw = ComRaw {
-        object: core::ptr::from_mut(&mut source).cast(),
-        vtable: &table,
-    };
-    // SAFETY: Both words are readable and the borrowed check owns no count.
-    assert_eq!(
-        unsafe { ComRef::<IUnknown>::__nc_from_raw_optional_borrowed_checked(raw) }.unwrap_err(),
-        NC_E_POINTER
-    );
-    assert_eq!(source.references.load(Ordering::Relaxed), 1);
-    // SAFETY: This output transfers the fixture's sole owner. The common release
-    // entry remains valid independently of the missing interface metadata.
-    assert_eq!(
-        unsafe { ComPtr::<IUnknown>::__nc_from_raw_optional_owned_checked(raw) }.unwrap_err(),
-        NC_E_POINTER
-    );
-    assert_eq!(source.references.load(Ordering::Relaxed), 0);
-}
+assert_eq!(source.references.load(Ordering::Relaxed), 1);
+// The fixture then passes its sole owner to the checked ComPtr constructor.
+assert_eq!(source.references.load(Ordering::Relaxed), 0);
 ```
 
-The Rust example above corresponds to
-`owned_missing_identity_keeps_declared_policy` and
-`borrowed_result_has_no_owned_effect`. Boxed ownership follows the same
-declared-policy premise and uses the allocation's boxed release operation.
+[`missing_identity_preserves_borrow_and_releases_shared_transfer`](../../crates/core/src/ptr.rs#L994).
 -/
 
 -- Table 32 is present and readable with a null identity pointer.
-example (policy : OwnerPolicy) : completeResult tables expected true (.owned policy) .success ⟨some 11, some 32⟩ =
-    ⟨.error .missingIdentity, some ⟨policy, ⟨11, 32⟩⟩⟩ := rfl
+example : completeResult tables expected (.sharedOwner (optional := true)) .success ⟨some 11, some 32⟩ =
+    ⟨.error .missingIdentity, some ⟨.shared, ⟨11, 32⟩⟩⟩ := rfl
 
-example : completeResult tables expected true (.borrowed .shared) .success ⟨some 11, some 32⟩ =
+example : completeResult tables expected .boxedOwner .success ⟨some 11, some 32⟩ =
+    ⟨.error .missingIdentity, some ⟨.boxed, ⟨11, 32⟩⟩⟩ := rfl
+
+example : completeResult tables expected (.borrowed (optional := true) .shared) .success ⟨some 11, some 32⟩ =
     ⟨.error .missingIdentity, none⟩ := rfl
 
-example : (completeResult tables expected false (.borrowed .exclusive) .success firstOwner.toRaw).result =
+example : (completeResult tables expected (.borrowed (optional := false) .exclusive) .success firstOwner.toRaw).result =
     .ok (some (.borrowed .exclusive firstOwner)) := rfl
 
-example : (completeResult tables expected true (.owned .boxed) .success ⟨some 11, none⟩).result =
+example : (completeResult tables expected .boxedOwner .success ⟨some 11, none⟩).result =
     .error .malformedPair := rfl
 
-example : (completeResult tables expected true (.borrowed .shared) .success ⟨none, some 30⟩).result =
+example : (completeResult tables expected (.borrowed (optional := true) .shared) .success ⟨none, some 30⟩).result =
     .error .malformedPair := rfl
 
-example : (completeResult tables expected false (.owned .boxed) .success
+example : (completeResult tables expected .boxedOwner .success
     ⟨some 11, some 30⟩).rejectedOwner = some ⟨.boxed, ⟨11, 30⟩⟩ := rfl
 
-example : (completeResult tables expected false (.borrowed .shared) .success
+example : (completeResult tables expected (.borrowed (optional := false) .shared) .success
     ⟨some 11, some 31⟩).result = .error .wrongIdentity := rfl
 
 /-!
 ## Checked adoption of moved inputs
 
-The generated `IPair::offer` native slot takes two boxed transfers by value.
-The thunk runs both checked constructors before receiver or output validation
-and before extracting either result. This Rust excerpt shows the entry order for
-the two transfer parameters. See
-[`boxed_inputs_drop_on_early_rejection`](../../tests/com/integration-tests/exclusive_com.rs#L453)
-for the calls and destructor counts exercised against the generated slot.
+The generated `IPair::offer` thunk runs the two checked boxed constructors on
+entry before validating the receiver or output or extracting either result.
+The Rust fixture exercises the generated slot and checks that each transferred
+owner drops once on rejection and the output sentinel remains intact.
 
 ```rust
-// The helper models this part of the generated unsafe ABI entry.
-unsafe fn adopt_offer_inputs(
-    receiver: *mut core::ffi::c_void,
-    left: ComRaw<IValueAbi>,
-    retain: u8,
-    right: ComRaw<IValueAbi>,
-    out: *mut u32,
-) -> Result<(ComBox<IValueAbi, ThreadSafe>, bool, ComBox<IValueAbi, ThreadSafe>), NcStatus> {
-    // SAFETY: the slot's caller supplies a genuine boxed transfer for each
-    // complete pair, with readable lifecycle and interface metadata.
-    let left = unsafe { ComBox::<IValueAbi, ThreadSafe>::__nc_from_raw_owned_checked(left) };
-    // SAFETY: this is an independent transfer under the same contract.
-    let right = unsafe { ComBox::<IValueAbi, ThreadSafe>::__nc_from_raw_owned_checked(right) };
-    if receiver.is_null() || out.is_null() {
-        return Err(NC_E_POINTER);
-    }
-    let left = left?;
-    // SAFETY: the copied wire byte is initialized. The decoder checks bool shape.
-    let retain = unsafe { neocogi_com_sdk::decode_inline::<bool>(&retain) }?;
-    let right = right?;
-    Ok((left, retain, right))
-}
-```
-
-The fixture passes actual transfers and checks that the output sentinel and
-the destructor counts match the rejection:
-
-```rust
-// SAFETY: distinct genuine transfers, initialized exact or stale table
-// metadata, and the receiver and output use live storage or a null shape.
-let status = unsafe {
-    ((*target.vtable).offer)(
-        if null_receiver { std::ptr::null_mut() } else { target.object },
-        left,
-        copied,
-        right,
-        if null_output { std::ptr::null_mut() } else { &mut output },
-    )
-};
 assert_eq!(status, expected);
 assert_eq!(output, 17);
 assert_eq!(left_drops.load(Ordering::SeqCst), 1);
 assert_eq!(right_drops.load(Ordering::SeqCst), 1);
 ```
 
-For each input, `boxed_adoption_uses_canonical_table` covers the adoption
-decision and `owned_identity_rejection_keeps_declared_policy` covers cleanup
-of a rejected complete pair. An incomplete pair incurs no cleanup obligation.
-The model uses the successful-status branch solely to reuse the required boxed
-shape and identity rules. The fixture checks that either rejected input still
-lets the other transfer settle, and that earlier pointer errors also leave
-each accepted owner to drop in the thunk.
+The Lean completion rule covers one boxed transfer at a time. A moved input
+uses its successful-status branch to apply the same required shape and
+identity rules. A rejected complete pair carries cleanup, while an incomplete
+pair carries none. [`boxed_inputs_drop_on_early_rejection`](../../tests/com/integration-tests/exclusive_com.rs#L453).
 -/
 
-example : (completeResult tables expected false (.owned .boxed) .success
+example : (completeResult tables expected .boxedOwner .success
     ⟨some 11, none⟩).rejectedOwner = none := rfl
 
 /-- Replay the worked fixture from the same initial state as the theorem. -/
@@ -822,103 +608,25 @@ private def replay := replayVisitor identityAt expected .unvisited
 /-!
 ## Finishing a scoped visitor
 
-The runtime tracks a single callback using these definitions from
-`crates/core/src/scoped_result.rs`. The callback receives the same
-`ComRaw` shown above. `result` can hold a validation error, an absent
-loan, or the visitor's owned result.
+The first callback marks delivery before validation. Reentry marks a
+duplicate and returns before validating its pair. The first entry can
+still store the visitor's owned result, and final completion rejects the
+duplicate. Lean's `VisitorProgress.visiting` starts after exact pair
+validation and a late finish preserves the duplicate state.
 
 ```rust
-pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, loan: ComRaw<I>);
-
-#[derive(Clone, Copy)]
-enum Delivery {
-    Unvisited,
-    Once,
-    Duplicate,
+match (state.delivery.get(), status.is_ok()) {
+    (Delivery::Unvisited, false) => Err(status),
+    (Delivery::Once, true) => state.result.take().ok_or(NC_E_INVALID_ARG)?,
+    (Delivery::Duplicate, _) | (Delivery::Once, false) | (Delivery::Unvisited, true) => Err(NC_E_INVALID_ARG),
 }
-
-struct VisitorState<F, R> {
-    delivery: Cell<Delivery>,
-    visit: Cell<Option<F>>,
-    result: Cell<Option<Result<Option<R>, NcStatus>>>,
-}
-
-impl<F, R> VisitorState<F, R> {
-    fn new(visit: F) -> Self {
-        Self {
-            delivery: Cell::new(Delivery::Unvisited),
-            visit: Cell::new(Some(visit)),
-            result: Cell::new(None),
-        }
-    }
-
-    unsafe extern "C" fn receive_mut<I, M>(context: *mut c_void, raw: ComRaw<I>)
-    where
-        I: ComInterface,
-        M: ThreadingModel,
-        F: for<'loan> FnOnce(ComMut<'loan, I, M>) -> R,
-    {
-        // SAFETY: The synchronous caller supplied this exact context.
-        let state = unsafe { &*context.cast::<Self>() };
-        state.deliver(
-            // SAFETY: The native call supplies a live exclusive target loan.
-            || unsafe { ComMut::<'_, I, M>::__nc_from_raw_optional_borrowed_checked(raw) },
-            |visit, loan| visit(loan),
-        );
-    }
-
-    fn deliver<L>(&self, validate: impl FnOnce() -> Result<Option<L>, NcStatus>, invoke: impl FnOnce(F, L) -> R) {
-        match self.delivery.get() {
-            Delivery::Unvisited => self.delivery.set(Delivery::Once),
-            Delivery::Once | Delivery::Duplicate => {
-                self.delivery.set(Delivery::Duplicate);
-                return;
-            }
-        }
-        let result = validate().and_then(|loan| {
-            let Some(loan) = loan else { return Ok(None) };
-            let visit = self.visit.take().ok_or(NC_E_INVALID_ARG)?;
-            Ok(Some(invoke(visit, loan)))
-        });
-        self.result.set(Some(result));
-    }
-}
-
-fn run_visitor<I: ComInterface, F, R>(
-    state: &VisitorState<F, R>,
-    callback: NcScopedResultCallback<I>,
-    invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
-) -> Result<Option<R>, NcStatus> {
-    let status = invoke(ptr::from_ref(state).cast_mut().cast(), callback);
-    match (state.delivery.get(), status.is_ok()) {
-        (Delivery::Unvisited, false) => Err(status),
-        (Delivery::Once, true) => state.result.take().ok_or(NC_E_INVALID_ARG)?,
-        (Delivery::Duplicate, _) | (Delivery::Once, false) | (Delivery::Unvisited, true) => Err(NC_E_INVALID_ARG),
-    }
-}
-```
-
-The first entry sets `Once` before checking the pair. A later attempt sets
-`Duplicate` and returns before validation. The first entry can still write
-its result after reentry, but the final status match rejects the duplicate.
-`VisitorProgress.visiting` starts after exact pair validation. An attempt
-during that visit records a duplicate without validating again. The late
-finish event cannot restore success. Rust owns and drops actual user data.
-
-The generated `marker_method` in `crates/idl/src/codegen/interface/scoped_result.rs`
-uses a higher-ranked Rust callback. For a present loan its user code can compute
-an owned result, as in this excerpt with a live shared `GuardedCell` receiver.
-
-```rust
-let value = IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |loan| {
-    loan.value().unwrap()
-}).unwrap();
-assert_eq!(value, Some(84)); // with the child installed and set to 84
 ```
 
 The provider supplies the live lender and calls the continuation
-synchronously on the invoking thread. The higher-ranked closure bounds the
-Rust handle's lifetime. `BorrowExamples.lean` shows the worker and guard trace.
+synchronously on the invoking thread. The generated higher-ranked closure
+bounds the Rust handle's lifetime. [`VisitorState::deliver`](../../crates/core/src/scoped_result.rs#L177),
+[`run_visitor`](../../crates/core/src/scoped_result.rs#L75),
+[`with_child_mut` fixture](../../tests/com/integration-tests/exclusive_com.rs#L738).
 -/
 
 example : (replay [.attempt RawPair.null]).map (completeVisitor .success) = some (.ok .absent) := rfl
@@ -932,30 +640,18 @@ example : (replay [.attempt firstOwner.toRaw]).map (completeVisitor .success) =
     some (.error .visitorCardinality) := rfl
 
 /-!
-The tests in `crates/core/src/scoped_result/tests.rs` use these two native
-callback schedules. `DropProbe::drop` asserts `!self.in_call.get()`, so
-the first test detects any call to its unused visitor before native return.
+The absence fixture attempts a second delivery after both-null. Its unused
+visitor is dropped after native return. The reentry fixture calls the callback
+from inside the first visitor and checks that the visitor runs once.
 
 ```rust
-// In a_duplicate_after_absence_drops_the_unused_visitor_after_return.
-move |_| drop(probe),
-|context, callback| {
-    in_call.set(true);
-    callback(context, ComRaw::null());
-    callback(context, view(&lender, &SCOPED));
-    assert_eq!(drops.get(), 0);
-    in_call.set(false);
-    NC_OK
-},
-
-// In a_reentrant_duplicate_is_terminal_and_drops_the_result_after_return.
-|_| {
-    visits.set(visits.get() + 1);
-    let (context, callback) = reentry.get().unwrap();
-    callback(context, view(&lender, &SCOPED));
-    DropProbe { in_call: &in_call, drops: &drops }
-},
+callback(context, ComRaw::null());
+callback(context, view(&lender, &SCOPED));
+assert_eq!(drops.get(), 0);
 ```
+
+[`a_duplicate_after_absence_drops_the_unused_visitor_after_return`](../../crates/core/src/scoped_result/tests.rs#L171),
+[`a_reentrant_duplicate_is_terminal_and_drops_the_result_after_return`](../../crates/core/src/scoped_result/tests.rs#L136).
 -/
 
 -- An absent first attempt finishes before any visitor can run.
@@ -975,28 +671,15 @@ example : (replay [.attempt ⟨some 11, none⟩]).map (completeVisitor .success)
 example : replay [.attempt ⟨some 11, none⟩, .finish] = none := rfl
 
 /-!
-The scoped fixture checks both shape failures and every identity rejection
-against a live lender. Its `deliver` helper counts entries into user code.
+The malformed-delivery fixture checks half-null, different IID, different
+digest and a null identity pointer against a live lender.
 
 ```rust
-static MISSING_IDENTITY: IUnknownVTable = IUnknownVTable { interface_id: ptr::null(), ..SCOPED };
-
-fn malformed_deliveries_do_not_invoke_the_visitor() {
-    let lender = scope::ScopedComProvider::new(31u8);
-    let raw = view(&lender, &SCOPED);
-    let visits = Cell::new(0);
-    for (pair, expected) in [
-        (ComRaw { object: ptr::null_mut(), ..raw }, NC_E_POINTER),
-        (ComRaw { vtable: ptr::null(), ..raw }, NC_E_POINTER),
-        (view(&lender, &OTHER_INTERFACE), NC_E_NOINTERFACE),
-        (view(&lender, &OTHER_REVISION), NC_E_ABI_VERSION),
-        (view(&lender, &MISSING_IDENTITY), NC_E_POINTER),
-    ] {
-        assert_eq!(deliver(pair, NC_OK, &visits), Err(expected));
-    }
-    assert_eq!(visits.get(), 0);
-}
+assert_eq!(deliver(pair, NC_OK, &visits), Err(expected));
 ```
+
+The fixture also checks that none of these pairs enters user code.
+[`malformed_deliveries_do_not_invoke_the_visitor`](../../crates/core/src/scoped_result/tests.rs#L69).
 -/
 
 example : (replay [.attempt ⟨some 11, some 32⟩]).map (completeVisitor .success) =
@@ -1006,27 +689,16 @@ example : (replay [.attempt ⟨some 11, some 30⟩]).map (completeVisitor .succe
     some (.error .wrongIdentity) := rfl
 
 /-!
-The Rust status test in `crates/core/src/scoped_result/tests.rs` checks both
-paths that emit `NC_E_INVALID_ARG` (`-4`). The zero-attempt path preserves a
-native cause. An absent attempt followed by failure reports a protocol cause
-and never invokes user code. The Lean examples distinguish these causes.
+The Lean examples distinguish a native failure before delivery from a
+protocol failure after an absent callback. Rust can expose both as
+`NC_E_INVALID_ARG`.
 
 ```rust
-fn status_and_delivery_must_indicate_one_completion() {
-    for (status, expected) in [(NC_E_BUSY, NC_E_BUSY), (NC_E_INVALID_ARG, NC_E_INVALID_ARG), (NC_OK, NC_E_INVALID_ARG)] {
-        // SAFETY: The native stand-in returns before calling the continuation.
-        let result = unsafe { __nc_with_scoped_result::<IUnknown, ThreadLocal, ()>(|_| panic!("unexpected visitor entry"), |_, _| status) };
-        assert_eq!(result, Err(expected));
-    }
-    let lender = scope::ScopedComProvider::new(31u8);
-    let visits = Cell::new(0);
-    // A callback followed by native failure also reports this same public code.
-    assert_eq!(deliver(ComRaw::null(), NC_E_INVALID_ARG, &visits), Err(NC_E_INVALID_ARG));
-    assert_eq!(visits.get(), 0);
-    assert_eq!(deliver(view(&lender, &SCOPED), NC_E_BUSY, &visits), Err(NC_E_INVALID_ARG));
-    assert_eq!(visits.get(), 1);
-}
+assert_eq!(deliver(ComRaw::null(), NC_E_INVALID_ARG, &visits), Err(NC_E_INVALID_ARG));
+assert_eq!(visits.get(), 0);
 ```
+
+[`status_and_delivery_must_indicate_one_completion`](../../crates/core/src/scoped_result/tests.rs#L87).
 -/
 
 example : (replay []).map (completeVisitor (.failure 4)) = some (.error (.native 4)) := rfl
