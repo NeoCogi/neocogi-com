@@ -117,7 +117,7 @@ impl RegisteredPlugin {
         let owner = self.acquire(T::INTERFACE_ID)?;
         // SAFETY: Completion verified the live shared transfer's exact T
         // identity. The issuing host and provider honor its signed threading.
-        unsafe { ComPtr::from_raw_owned(owner.cast()) }.ok_or(NC_E_POINTER)
+        Ok(unsafe { ComPtr::from_raw_owned(owner.cast()) }.expect("validated factory pair is present"))
     }
 
     /// Acquires one root and projects it to canonical, thread-local [`IUnknown`].
@@ -134,7 +134,7 @@ impl RegisteredPlugin {
         // SAFETY: The original owner remains with this call on either outcome.
         unsafe { raw::release(owner) };
         // SAFETY: A successful common query transfers a validated IUnknown owner.
-        unsafe { ComPtr::from_raw_owned(identity?) }.ok_or(NC_E_POINTER)
+        Ok(unsafe { ComPtr::from_raw_owned(identity?) }.expect("validated IUnknown pair is present"))
     }
 
     /// Calls the issuing table and consumes the native result once.

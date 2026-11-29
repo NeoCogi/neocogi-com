@@ -250,7 +250,7 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
             return Err(status);
         }
         // SAFETY: validation proved T and the input transfers ownership unchanged.
-        unsafe { Self::from_raw_owned(raw) }.ok_or(NC_E_POINTER)
+        Ok(unsafe { Self::from_raw_owned(raw) }.expect("validated shared pair is present"))
     }
     /// Checks a nullable shared-owner transfer from a successful ABI call.
     ///
@@ -305,7 +305,7 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
         // SAFETY: self retains/borrows the live source and preserves its capability.
         let raw = unsafe { crate::weak::downgrade(self.as_raw().cast()) }?;
         // SAFETY: successful downgrade transfers a token for this exact source.
-        unsafe { crate::WeakComPtr::from_raw_owned(raw) }.ok_or(NC_E_POINTER)
+        Ok(unsafe { crate::WeakComPtr::from_raw_owned(raw) }.expect("validated weak token is present"))
     }
 
     /// Borrows a typed view without changing the count.
@@ -341,7 +341,7 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
             // SAFETY: this owner keeps the matching allocation/table pair alive.
             let out = unsafe { raw::__nc_query_interface(self.as_raw().cast::<crate::IUnknown>(), &U::INTERFACE_ID) }?;
             // SAFETY: the shared query body validates exact identity and transfers one owner.
-            unsafe { ComPtr::<U>::from_raw_owned(out.cast()) }.ok_or(NC_E_POINTER)
+            Ok(unsafe { ComPtr::<U>::from_raw_owned(out.cast()) }.expect("validated queried pair is present"))
         }
     }
 

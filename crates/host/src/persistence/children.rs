@@ -36,13 +36,13 @@ pub(super) fn create(values: Vec<ComPtr<IUnknown>>) -> Result<ComPtr<IObjectChil
     unsafe { object.write(Children { references: AtomicU32::new(1), values }) };
     // SAFETY: This allocation is exclusively owned and not yet published.
     // Static vtables share this allocation; no interface fields need installation.
-    unsafe {
+    Ok(unsafe {
         ComPtr::from_raw_owned(ComRaw {
             object: object.cast(),
             vtable: &CHILDREN_VTABLE,
         })
-        .ok_or(NC_E_POINTER)
     }
+    .expect("allocated children object is present"))
 }
 
 /// Immutable lifecycle table used by canonical identity projections.

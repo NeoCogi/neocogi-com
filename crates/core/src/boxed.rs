@@ -100,7 +100,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
         };
         // SAFETY: both identity authorities agree. Move the sole owner into the
         // canonical view; do not cache the equivalent incoming table or retain.
-        unsafe { Self::from_raw_owned(ComRaw { object: raw.object, vtable: table.cast() }) }.ok_or(NC_E_POINTER)
+        Ok(unsafe { Self::from_raw_owned(ComRaw { object: raw.object, vtable: table.cast() }) }.expect("validated boxed pair is present"))
     }
 
     /// Transfers ownership without destruction; the recipient must adopt it once.

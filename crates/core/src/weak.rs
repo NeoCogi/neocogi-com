@@ -116,13 +116,13 @@ impl<T: ComInterface + ?Sized> WeakComPtr<T> {
         let raw = unsafe { NcSharedLifetimeState::upgrade(self.control.as_ptr(), &T::INTERFACE_ID) }?;
         match raw {
             Some(raw) => {
+                let raw = ComRaw::<T> {
+                    object: raw.object,
+                    vtable: raw.vtable.cast(),
+                };
                 // SAFETY: the shared helper validated T and transfers one strong owner.
-                Ok(unsafe {
-                    ComPtr::from_raw_owned(ComRaw::<T> {
-                        object: raw.object,
-                        vtable: raw.vtable.cast(),
-                    })
-                })
+                let owner = unsafe { ComPtr::from_raw_owned(raw) }.expect("validated upgraded pair is present");
+                Ok(Some(owner))
             }
             None => Ok(None),
         }
