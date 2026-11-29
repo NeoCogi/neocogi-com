@@ -681,24 +681,24 @@ fn generated_root_threading_change_rejects_before_bootstrap() {
     let target = prepare_calculator_workspace(root);
     let source = root.join("host/src/main.rs");
     let old = std::fs::read_to_string(&source).unwrap();
-    let expected = r#"    let calculator = plugin
-        .acquire_root::<contracts::CalculatorAbi>()
-        .expect("compatible calculator factory");"#;
-    assert!(old.contains(expected));
-    std::fs::write(
-        &source,
-        old.replace(
-            expected,
-            r#"    let root = plugin.acquire_root::<contracts::CalculatorAbi>();
+    // Match the typed acquisition while allowing rustfmt to reflow the chain.
+    let (before, acquisition) = old.split_once("    let calculator = plugin").expect("tutorial calculator binding");
+    let expect = acquisition
+        .trim_start()
+        .strip_prefix(".acquire_root::<contracts::CalculatorAbi>()")
+        .expect("tutorial typed factory acquisition");
+    let after = expect
+        .trim_start()
+        .strip_prefix(r#".expect("compatible calculator factory");"#)
+        .expect("tutorial factory success check");
+    let replacement = r#"    let root = plugin.acquire_root::<contracts::CalculatorAbi>();
     if std::env::args().nth(2).as_deref() == Some("different-contract") {
         assert_eq!(root.err(), Some(neocogi_com_sdk::NC_E_ABI_VERSION));
         println!("observed exact contract rejection");
         return;
     }
-    let calculator = root.expect("compatible calculator factory");"#,
-        ),
-    )
-    .unwrap();
+    let calculator = root.expect("compatible calculator factory");"#;
+    std::fs::write(&source, format!("{before}{replacement}{after}")).unwrap();
     let provider = root.join("plugin/src/lib.rs");
     let old = std::fs::read_to_string(&provider).unwrap();
     let body = "    Ok(ComPtr::new(Calculator";
