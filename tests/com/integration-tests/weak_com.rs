@@ -4,7 +4,10 @@ mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
 use neocogi_com_sdk::{com_object, ComPtr, IUnknown, NcStatus, WeakComPtr, NC_E_CLOSED};
-use std::{cell::{Cell, OnceCell}, rc::Rc};
+use std::{
+    cell::{Cell, OnceCell},
+    rc::Rc,
+};
 use std::sync::{
     Arc,
     atomic::{AtomicU32, AtomicUsize, Ordering},

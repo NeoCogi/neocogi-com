@@ -197,37 +197,53 @@ fn signed_interfaces_determine_shared_owner_permissions() {
     for (statement, diagnostic) in [
         ("drop(ComBox::<TransferAbi>::new(Provider));", "constructor target is absent"),
         ("drop(ComBox::<local_root::SharedAbi>::new(Provider));", "constructor target is absent"),
-        ("drop(ComBox::<DerivedAbi>::new(Provider).upcast::<LocalAbi>());", "upcast target is not an exact declared base"),
-        ("drop(ComBox::<DerivedAbi>::new(Provider).upcast::<local_root::SharedAbi>());", "upcast target is not an exact declared base"),
+        (
+            "drop(ComBox::<DerivedAbi>::new(Provider).upcast::<LocalAbi>());",
+            "upcast target is not an exact declared base",
+        ),
+        (
+            "drop(ComBox::<DerivedAbi>::new(Provider).upcast::<local_root::SharedAbi>());",
+            "upcast target is not an exact declared base",
+        ),
     ] {
         let output = invoke(
             "build",
-            &format!(r#"
+            &format!(
+                r#"
                 mod local_root {{ include!(concat!(env!("OUT_DIR"), "/local_root.rs")); }}
                 #[com_object(interfaces(Derived, Local), ownership = exclusive)] struct Provider;
                 impl Shared for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
                 impl Derived for Provider {{}}
                 impl Local for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(7) }} }}
                 fn main() {{ {statement} }}
-            "#),
+            "#
+            ),
         );
         let error = String::from_utf8_lossy(&output.stderr);
-        assert!(!output.status.success() && error.contains("E0080") && error.contains(diagnostic), "{statement}: {error}");
+        assert!(
+            !output.status.success() && error.contains("E0080") && error.contains(diagnostic),
+            "{statement}: {error}"
+        );
     }
 
     for target in ["TransferAbi", "local_root::SharedAbi"] {
         let output = invoke(
             "build",
-            &format!(r#"
+            &format!(
+                r#"
                 mod local_root {{ include!(concat!(env!("OUT_DIR"), "/local_root.rs")); }}
                 #[com_object(Derived)] struct Provider;
                 impl Shared for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
                 impl Derived for Provider {{}}
                 fn main() {{ drop(ComPtr::<{target}>::new(Provider)); }}
-            "#),
+            "#
+            ),
         );
         let error = String::from_utf8_lossy(&output.stderr);
-        assert!(!output.status.success() && error.contains("E0080") && error.contains("constructor target is absent"), "{target}: {error}");
+        assert!(
+            !output.status.success() && error.contains("E0080") && error.contains("constructor target is absent"),
+            "{target}: {error}"
+        );
     }
 
     // The owner and the lowered argument use the signed marker for

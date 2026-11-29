@@ -915,7 +915,10 @@ fn inherited_calls_use_checked_marker_associations_instead_of_stale_names() {
     fixture.write("helper/src/current.rs", &prettyplease::unparse(&generated));
     let output = fixture.cargo("check");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success() && stderr.contains("E0046") && stderr.contains("__NC_INTERFACE_CHAIN"), "{stderr}");
+    assert!(
+        !output.status.success() && stderr.contains("E0046") && stderr.contains("__NC_INTERFACE_CHAIN"),
+        "{stderr}"
+    );
 }
 
 /// Both source integrations must reject the same compiled facade mismatch.

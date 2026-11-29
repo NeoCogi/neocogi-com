@@ -461,7 +461,7 @@ example : ¬ LoanOrigin (childModes sendMode) root safeMode field safeMode := by
 The Shared facet spawns and joins a worker while the Send-only facet remains
 live; the Send-only facet itself cannot spawn a worker, and an undeclared
 Sync-only result mode cannot be projected.
-Matches the generated [two-facet fixture](../../tests/com/integration-tests/exclusive_com.rs#L874).
+Matches the generated [two-facet fixture](../../tests/com/integration-tests/exclusive_com.rs#L883).
 
 ```rust
 let shared = receiver.shared_child();

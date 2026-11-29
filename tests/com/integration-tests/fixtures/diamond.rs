@@ -3,7 +3,10 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use std::{cell::{Cell, RefCell}, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -321,7 +324,10 @@ struct AlignedState {
 fn generic_aligned_state_keeps_direct_object_access_correct() {
     let value = Rc::new(RefCell::new(17));
     let marker = Rc::new(Cell::new(5));
-    let provider = Diamond { value: value.clone(), _lifetime: AlignedState { marker: marker.clone() } };
+    let provider = Diamond {
+        value: value.clone(),
+        _lifetime: AlignedState { marker: marker.clone() },
+    };
     provider._lifetime.marker.set(11);
     let top = ComPtr::<ITopAbi>::new(provider);
     let base = top.query::<IA0Abi>().unwrap();

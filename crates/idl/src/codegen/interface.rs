@@ -908,9 +908,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                 AbiReturnKind::Plain => quote! {
                     (unsafe { #nc::decode_inline::<#rust_ret>(#output_local.assume_init_ref()) })?
                 },
-                AbiReturnKind::ComPtr {
-                    optional: true, interface_ty, ..
-                } => {
+                AbiReturnKind::ComPtr { optional: true, interface_ty, .. } => {
                     quote! {
                         (unsafe { #nc::ComPtr::<#interface_ty>::__nc_from_raw_optional_owned_checked(#output_local.assume_init()) })?
                     }

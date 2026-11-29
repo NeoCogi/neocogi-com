@@ -330,10 +330,7 @@ mod tests {
         assert_eq!(NcAbiThreadingMode::Shared.as_raw(), NC_ABI_THREADING_THREAD_SAFE);
         assert_eq!(NcAbiThreadingMode::SendOnly.as_raw(), 2);
         assert_eq!(NcAbiThreadingMode::SyncOnly.as_raw(), 3);
-        assert_eq!(
-            NcAbiThreadingMode::from_raw(NC_ABI_THREADING_THREAD_LOCAL),
-            Some(NcAbiThreadingMode::LocalOnly)
-        );
+        assert_eq!(NcAbiThreadingMode::from_raw(NC_ABI_THREADING_THREAD_LOCAL), Some(NcAbiThreadingMode::LocalOnly));
         assert_eq!(NcAbiThreadingMode::from_raw(NC_ABI_THREADING_THREAD_SAFE), Some(NcAbiThreadingMode::Shared));
         assert_eq!(NcAbiThreadingMode::from_raw(2), Some(NcAbiThreadingMode::SendOnly));
         assert_eq!(NcAbiThreadingMode::from_raw(3), Some(NcAbiThreadingMode::SyncOnly));
@@ -349,10 +346,7 @@ mod tests {
             (SendOnly, [true, false, true, false]),
             (SyncOnly, [true, false, false, true]),
         ] {
-            assert_eq!(
-                [LocalOnly, Shared, SendOnly, SyncOnly].map(|required| mode.supports(required)),
-                supported
-            );
+            assert_eq!([LocalOnly, Shared, SendOnly, SyncOnly].map(|required| mode.supports(required)), supported);
         }
     }
 

@@ -104,9 +104,7 @@ fn persistence_round_trip(runtime: &neocogi_com_sdk::RuntimeHandle) {
     .unwrap();
     assert_eq!(bytes, expected, "the loaded provider preserves NCB-v1 bytes");
     let mut registry = FactoryRegistry::new(runtime).unwrap();
-    registry
-        .register(PERSISTENT_KIND, ::neocogi_com_sdk::ComPtr::new(PersistenceFactory))
-        .unwrap();
+    registry.register(PERSISTENT_KIND, ::neocogi_com_sdk::ComPtr::new(PersistenceFactory)).unwrap();
     let restored = registry.restore_object_tree(&bytes).unwrap();
     assert_eq!(restored.query::<IPersistableAbi>().unwrap().schema_version().unwrap(), 1);
     assert_eq!(save_object_tree(runtime, &restored).unwrap(), bytes);

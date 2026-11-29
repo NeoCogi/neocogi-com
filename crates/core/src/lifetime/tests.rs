@@ -118,7 +118,10 @@ unsafe extern "C" fn downgrade_other(_source: *mut c_void, out: *mut crate::NcSh
 }
 
 /// Preserves the source's exact interface and lifecycle while substituting its weak callback.
-static WRONG_DOWNGRADE: IUnknownVTable = IUnknownVTable { downgrade: Some(downgrade_other), ..SHARED_UNKNOWN_VTABLE };
+static WRONG_DOWNGRADE: IUnknownVTable = IUnknownVTable {
+    downgrade: Some(downgrade_other),
+    ..SHARED_UNKNOWN_VTABLE
+};
 
 #[test]
 fn downgrade_rejects_and_releases_an_unrelated_weak_token() {
@@ -127,11 +130,13 @@ fn downgrade_rejects_and_releases_an_unrelated_weak_token() {
     OTHER_WEAK_SOURCE.with(|slot| slot.set(other));
     // SAFETY: each allocation supplies one strong reference and matching root storage.
     let source_owner = unsafe {
-        crate::ComPtr::<IUnknown>::from_raw_owned(crate::ComRaw { object: source.cast(), vtable: &WRONG_DOWNGRADE })
-    }.unwrap();
-    let other_owner = unsafe {
-        crate::ComPtr::<IUnknown>::from_raw_owned(crate::ComRaw { object: other.cast(), vtable: &ROOT })
-    }.unwrap();
+        crate::ComPtr::<IUnknown>::from_raw_owned(crate::ComRaw {
+            object: source.cast(),
+            vtable: &WRONG_DOWNGRADE,
+        })
+    }
+    .unwrap();
+    let other_owner = unsafe { crate::ComPtr::<IUnknown>::from_raw_owned(crate::ComRaw { object: other.cast(), vtable: &ROOT }) }.unwrap();
     assert_eq!(source_owner.downgrade().unwrap_err(), crate::NC_E_INVALID_ARG);
     OTHER_WEAK_SOURCE.with(|slot| slot.set(core::ptr::null_mut()));
     // SAFETY: the ordinary owner keeps the second header live. Only its implicit weak remains.
@@ -159,8 +164,10 @@ unsafe impl ComInterface for WorkerShared {
 
 #[test]
 fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
-    static WORKER_TABLE: IUnknownVTable =
-        IUnknownVTable { interface_id: &WorkerShared::INTERFACE_ID, ..SHARED_UNKNOWN_VTABLE };
+    static WORKER_TABLE: IUnknownVTable = IUnknownVTable {
+        interface_id: &WorkerShared::INTERFACE_ID,
+        ..SHARED_UNKNOWN_VTABLE
+    };
     static WORKER_CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
         destroy_value: destroy::<NcSharedLifetimeState, ()>,
         deallocate: free::<NcSharedLifetimeState, ()>,
@@ -170,7 +177,10 @@ fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
     let observed = Arc::new(Observations::default());
     let object = Box::into_raw(Box::new(Allocation::<NcSharedLifetimeState, ()> {
         control: NcSharedLifetimeState::new(&WORKER_CLASS),
-        value: MaybeUninit::new(Value { observations: observed.clone(), self_weak: None }),
+        value: MaybeUninit::new(Value {
+            observations: observed.clone(),
+            self_weak: None,
+        }),
         observations: observed.clone(),
     }));
     // SAFETY: the selected table, counter and allocator match this exact
@@ -180,7 +190,8 @@ fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
             object: object.cast(),
             vtable: &WORKER_TABLE,
         })
-    }.unwrap();
+    }
+    .unwrap();
     let weak = owner.downgrade().unwrap();
     drop(owner);
     assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
@@ -188,7 +199,9 @@ fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
     std::thread::spawn(move || {
         assert!(weak.upgrade().unwrap().is_none());
         drop(weak);
-    }).join().unwrap();
+    })
+    .join()
+    .unwrap();
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
 

@@ -378,7 +378,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         assert!(!output.status.success() && error.contains(diagnostic) && error.contains(expression), "{error}");
     }
 
-    let generic = check(r#"
+    let generic = check(
+        r#"
         use neocogi_com_sdk::{ComInterface, ComPtr, WeakComPtr};
         fn same<I: ComInterface>(strong: &ComPtr<I>, weak: &WeakComPtr<I>) {
             let _ = strong.query::<I>();
@@ -388,7 +389,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             let _ = strong.query::<J>();
             let _ = weak.query::<J>();
         }
-    "#);
+    "#,
+    );
     assert!(generic.status.success(), "{}", String::from_utf8_lossy(&generic.stderr));
 
     for handle in ["ComPtr", "WeakComPtr"] {
@@ -409,7 +411,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     }
 
     for handle in ["ComPtr", "WeakComPtr"] {
-        let output = check(&format!(r#"
+        let output = check(&format!(
+            r#"
             use neocogi_com_sdk::{{ComInterface, IUnknownVTable, NcInterfaceId, IUNKNOWN_INTERFACE_ID}};
             struct Contract<T>(core::marker::PhantomData<(T, *mut ())>);
             unsafe impl<T, S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for Contract<T> {{}}
@@ -425,9 +428,13 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             ) -> neocogi_com_sdk::{handle}<Contract<fn(&'static ())>> {{
                 owner
             }}
-        "#));
+        "#
+        ));
         let error = String::from_utf8_lossy(&output.stderr);
-        assert!(!output.status.success() && error.contains("error[E0308]") && error.contains("one type is more general"), "{error}");
+        assert!(
+            !output.status.success() && error.contains("error[E0308]") && error.contains("one type is more general"),
+            "{error}"
+        );
     }
 
     let output = check("fn send<T:?Sized+Send>(){} fn sync<T:?Sized+Sync>(){} fn local(){send::<IDerivedWrapper>();sync::<IDerivedWrapper>();}");

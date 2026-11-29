@@ -48,7 +48,10 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
             "interface_value_ref_escape",
             [("lifetime may not live long enough", "self.saved = Some(value)")].as_slice(),
         ),
-        ("shared_provider_requires_send_sync", [("E0277", "impl ISharedRequiresSendSync for LocalProvider")].as_slice()),
+        (
+            "shared_provider_requires_send_sync",
+            [("E0277", "impl ISharedRequiresSendSync for LocalProvider")].as_slice(),
+        ),
         ("comptr_thread_local_send", [("E0277", "std::thread::spawn")].as_slice()),
         ("query_ref_thread_affinity", [("E0277", "owner.query_ref")].as_slice()),
     ];

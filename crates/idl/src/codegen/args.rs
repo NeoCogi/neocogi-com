@@ -74,11 +74,7 @@ impl Parse for ObjectArgs {
             let starts_named_path = if input.peek(Ident) {
                 let lookahead = input.fork();
                 let candidate: Ident = lookahead.parse()?;
-                lookahead.peek(Token![::])
-                    || !matches!(
-                        candidate.to_string().as_str(),
-                        "interfaces" | "neocogi_com" | "ownership"
-                    )
+                lookahead.peek(Token![::]) || !matches!(candidate.to_string().as_str(), "interfaces" | "neocogi_com" | "ownership")
             } else {
                 false
             };

@@ -17,10 +17,7 @@ pub enum ExtentDelivery {
 }
 impl ExtentDelivery {
     /// Builds the exact producer and completes its private origin before publication.
-    pub fn build(
-        binding: ExtentBinding,
-        make: impl FnOnce(Self) -> ComPtr<ExampleObjectAbi>,
-    ) -> Result<ComPtr<ExampleObjectAbi>, NcStatus> {
+    pub fn build(binding: ExtentBinding, make: impl FnOnce(Self) -> ComPtr<ExampleObjectAbi>) -> Result<ComPtr<ExampleObjectAbi>, NcStatus> {
         match binding {
             ExtentBinding::Unobserved => Ok(make(Self::Unobserved)),
             ExtentBinding::Observed(observer) => {
@@ -37,7 +34,10 @@ impl ExtentDelivery {
         match self {
             Self::Unobserved => Ok(()),
             Self::Observed { observer, source } => {
-                let notification = ExtentNotification { source: source.get().expect("factory connected delivery before publication").clone(), extent };
+                let notification = ExtentNotification {
+                    source: source.get().expect("factory connected delivery before publication").clone(),
+                    extent,
+                };
                 observer.changed(NcValueRef::new(&notification)?)
             }
         }

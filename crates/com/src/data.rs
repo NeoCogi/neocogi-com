@@ -93,18 +93,15 @@ impl NcBytes {
         unsafe { ComPtr::from_raw_owned(BytesObject::allocate(value)) }.expect("new COM bytes object produced a null pointer")
     }
 
-
     /// Copies a byte slice into a thread-local COM byte sequence.
     pub fn from_slice(value: &[u8]) -> ComPtr<INcBytesAbi> {
         Self::from_vec(value.to_vec())
     }
 
-
     /// Wraps a `Vec<i8>` as a bit-preserving COM byte sequence.
     pub fn from_i8_vec(value: Vec<i8>) -> ComPtr<INcBytesAbi> {
         Self::from_vec(i8_vec_into_bytes(value))
     }
-
 }
 
 impl NcString {
@@ -115,12 +112,10 @@ impl NcString {
         unsafe { ComPtr::from_raw_owned(StringObject::allocate(value)) }.expect("new COM string object produced a null pointer")
     }
 
-
     /// Copies a string slice into a thread-local COM UTF-8 string.
     pub fn from_utf8_str(value: &str) -> ComPtr<INcStringAbi> {
         Self::from_string(String::from(value))
     }
-
 }
 
 /// Safe call helpers for owned and borrowed `INcBytesAbi` pointers.

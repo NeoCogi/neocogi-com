@@ -226,9 +226,7 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
     /// signed permissions.
     /// Both-null absence is allowed. A half-null pair violates the raw contract.
     pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
-        Some(Self {
-            raw: NonNullComRaw::new(raw)?,
-        })
+        Some(Self { raw: NonNullComRaw::new(raw)? })
     }
     /// Validates a returned contract before adopting its transferred reference.
     /// `owned_identity_rejection_keeps_declared_policy` in `proof/ComProof/Wire.lean`
@@ -730,29 +728,42 @@ mod tests {
     }
 
     static WORKER_LOCAL: IUnknownVTable = IUnknownVTable {
-        query_interface: query_local, release: release_local, ..PROBE_TABLE
+        query_interface: query_local,
+        release: release_local,
+        ..PROBE_TABLE
     };
     static WORKER_UNKNOWN: IUnknownVTable = IUnknownVTable { query_interface: query_local, ..TABLE };
     static WORKER_SHARED: IUnknownVTable = IUnknownVTable {
-        interface_id: &SharedProbe::INTERFACE_ID, query_interface: query_local, ..TABLE
+        interface_id: &SharedProbe::INTERFACE_ID,
+        query_interface: query_local,
+        ..TABLE
     };
 
     #[test]
     fn signed_shared_query_releases_headerless_local_facet_on_worker() {
-        let mut source = Probe { references: AtomicU32::new(1), destination: core::ptr::null_mut() };
-        let raw = ComRaw { object: core::ptr::from_mut(&mut source).cast(), vtable: &WORKER_SHARED };
+        let mut source = Probe {
+            references: AtomicU32::new(1),
+            destination: core::ptr::null_mut(),
+        };
+        let raw = ComRaw {
+            object: core::ptr::from_mut(&mut source).cast(),
+            vtable: &WORKER_SHARED,
+        };
         // SAFETY: the live fixture has one retained reference, static matching
         // tables and atomic lifecycle operations on the calling thread.
         let owner = unsafe { ComPtr::<SharedProbe>::from_raw_owned(raw) }.unwrap();
         std::thread::scope(|scope| {
-            scope.spawn(move || {
-                assert_eq!(owner.downgrade().unwrap_err(), crate::NC_E_NOINTERFACE);
-                let local = owner.query::<IProbe>().unwrap();
-                assert!(owner.as_com_ref().same_object(local.as_com_ref()));
-                drop(owner);
-                drop(local);
-                assert_eq!(LOCAL_RELEASE.with(core::cell::Cell::get), Some(0));
-            }).join().unwrap();
+            scope
+                .spawn(move || {
+                    assert_eq!(owner.downgrade().unwrap_err(), crate::NC_E_NOINTERFACE);
+                    let local = owner.query::<IProbe>().unwrap();
+                    assert!(owner.as_com_ref().same_object(local.as_com_ref()));
+                    drop(owner);
+                    drop(local);
+                    assert_eq!(LOCAL_RELEASE.with(core::cell::Cell::get), Some(0));
+                })
+                .join()
+                .unwrap();
         });
         assert_eq!(source.references.load(Ordering::Relaxed), 0);
     }

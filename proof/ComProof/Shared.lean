@@ -514,7 +514,7 @@ assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
 assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
 ```
 
-[`failed_promotion_rollback_destroys_the_final_owner`](../../crates/core/src/lifetime/tests.rs#L679).
+[`failed_promotion_rollback_destroys_the_final_owner`](../../crates/core/src/lifetime/tests.rs#L692).
 
 The test hook releases the published owner after acquisition and before
 lookup. A rejected lookup then consumes the pending owner and starts
@@ -588,7 +588,7 @@ if let Some(control) = self.self_weak.take() {
 ```
 
 [`Value::drop`](../../crates/core/src/lifetime/tests.rs#L30),
-[`final_strong_frees_after_destructor_releases_its_sole_weak`](../../crates/core/src/lifetime/tests.rs#L263).
+[`final_strong_frees_after_destructor_releases_its_sole_weak`](../../crates/core/src/lifetime/tests.rs#L276).
 -/
 
 /-- Dropping the last explicit weak token during value destruction does not free
@@ -646,7 +646,7 @@ let worker = std::thread::spawn(move || owner.value());
 assert_eq!(worker.join().unwrap()?, 42);
 ```
 
-[`ComPtr::query`](../../crates/core/src/ptr.rs#L323) requires this signed bound at compile time. The Rust test
+[`ComPtr::query`](../../crates/core/src/ptr.rs#L321) requires this signed bound at compile time. The Rust test
 `signed_shared_query_releases_headerless_local_facet_on_worker` checks the
 same allocation and final release through the provider's selected table.
 The count example assumes a conforming successful query on shared-header
@@ -694,8 +694,8 @@ drop((source, selected));
 ```
 
 [`WeakComPtr::query`](../../crates/core/src/weak.rs#L146),
-[`expired_query_retains_a_second_weak_owner`](../../crates/core/src/lifetime/tests.rs#L281)
-and [the signed worker promotion test](../../tests/com/integration-tests/provider_state.rs#L103)
+[`expired_query_retains_a_second_weak_owner`](../../crates/core/src/lifetime/tests.rs#L294)
+and [the signed worker promotion test](../../tests/com/integration-tests/provider_state.rs#L109)
 check the actual token and returned interface. Consuming `into_unknown`
 moves a weak token to the Local type without an extra count. This query
 trace instead keeps the original token and obtains another reference.
@@ -726,7 +726,7 @@ drop((source_owner, other_owner));
 assert_eq!(other_counts.freed.load(Ordering::SeqCst), 1);
 ```
 
-The [actual downgrade regression](../../crates/core/src/lifetime/tests.rs#L123)
+The [actual downgrade regression](../../crates/core/src/lifetime/tests.rs#L126)
 compares addresses and observes deallocation. The single-allocation count
 model describes the cleanup as `Step.releaseWeak` with the rejected token's
 allocation as its state.
@@ -746,7 +746,7 @@ assert_eq!(full, limit, "{operation}");
 assert_eq!(after_release, Some(limit - 1), "{operation}");
 ```
 
-[`shared_retain_and_promotion_can_take_the_last_count`](../../crates/core/src/lifetime/tests.rs#L486).
+[`shared_retain_and_promotion_can_take_the_last_count`](../../crates/core/src/lifetime/tests.rs#L499).
 
 At limit two, ordinary retain and promotion can both reach strong two and
 release the acquired owner back to strong one. Promotion holds a pending
@@ -789,7 +789,7 @@ if promotion {
 }
 ```
 
-[`shared_counter_exhaustion_cannot_unwind_to_its_caller`](../../crates/core/src/lifetime/tests.rs#L593).
+[`shared_counter_exhaustion_cannot_unwind_to_its_caller`](../../crates/core/src/lifetime/tests.rs#L606).
 
 `upgrade_at_capacity` excludes a successful Lean acquisition at the bound.
 The Rust test below exercises the same `retain` arithmetic used by
@@ -805,7 +805,7 @@ assert_eq!(retain(&AtomicUsize::new(0)), None);
 assert_eq!(count.load(Ordering::Relaxed), isize::MAX as usize);
 ```
 
-[`count_exhaustion_never_wraps_or_changes_the_counter`](../../crates/core/src/lifetime/tests.rs#L386).
+[`count_exhaustion_never_wraps_or_changes_the_counter`](../../crates/core/src/lifetime/tests.rs#L399).
 -/
 
 example {s : State} : ¬ Step 2 ⟨1, 0, 1, .live⟩ .retainWeak s := by

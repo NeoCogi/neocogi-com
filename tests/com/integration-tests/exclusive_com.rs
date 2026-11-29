@@ -376,7 +376,13 @@ impl Pair {
     fn owner(reject_admission: bool) -> (ComBox<IPairAbi>, Rc<Cell<usize>>) {
         let calls = Rc::new(Cell::new(0));
         // SAFETY: the concrete layout and table are declared by the impls below.
-        let owner = unsafe { __ComBoxedInner::into_exclusive(Self { values: None, calls: calls.clone(), reject_admission }) };
+        let owner = unsafe {
+            __ComBoxedInner::into_exclusive(Self {
+                values: None,
+                calls: calls.clone(),
+                reject_admission,
+            })
+        };
         (owner, calls)
     }
 }
@@ -594,7 +600,10 @@ impl<T> Drop for AlignedBox<T> {
 #[test]
 fn generic_exclusive_storage_preserves_alignment() {
     let dropped = Arc::new(std::sync::Mutex::new(None));
-    let owner: ComBox<IUnknown> = ComBox::new(AlignedBox { marker: Some(29u32), dropped: dropped.clone() });
+    let owner: ComBox<IUnknown> = ComBox::new(AlignedBox {
+        marker: Some(29u32),
+        dropped: dropped.clone(),
+    });
     assert_eq!(owner.as_raw().object as usize % 128, 0);
     assert_eq!(*dropped.lock().unwrap(), None);
     drop(owner);

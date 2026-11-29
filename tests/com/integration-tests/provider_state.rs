@@ -41,7 +41,10 @@ impl Drop for Counter {
 fn local_and_foreign_calls_share_one_field() {
     let drops = Rc::new(AtomicUsize::new(0));
     let value = Rc::new(RefCell::new(1));
-    let owner = ComPtr::<ICounterAbi>::new(Counter { value: value.clone(), drops: drops.clone() });
+    let owner = ComPtr::<ICounterAbi>::new(Counter {
+        value: value.clone(),
+        drops: drops.clone(),
+    });
     let alias = owner.clone();
     {
         let mut field = value.borrow_mut();
@@ -67,7 +70,10 @@ fn local_and_foreign_calls_share_one_field() {
 fn field_guard_releases_on_unwind() {
     let drops = Rc::new(AtomicUsize::new(0));
     let value = Rc::new(RefCell::new(1));
-    let owner = ComPtr::<ICounterAbi>::new(Counter { value: value.clone(), drops: drops.clone() });
+    let owner = ComPtr::<ICounterAbi>::new(Counter {
+        value: value.clone(),
+        drops: drops.clone(),
+    });
     let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut field = value.borrow_mut();
         *field = 7;
@@ -190,7 +196,10 @@ mod generic_constructor_names {
     #[test]
     fn shared_generic_binders_preserve_calls_and_weak_lifetimes() {
         type Model = __NcInterface2<u32>;
-        let pointer = ComPtr::<ICounterAbi>::new(Model { value: Cell::new(35), marker: PhantomData });
+        let pointer = ComPtr::<ICounterAbi>::new(Model {
+            value: Cell::new(35),
+            marker: PhantomData,
+        });
         let weak = pointer.downgrade().unwrap();
         assert_eq!(pointer.value(), Ok(42));
         pointer.set_value(36).unwrap();

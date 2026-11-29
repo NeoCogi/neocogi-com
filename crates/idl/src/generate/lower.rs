@@ -107,15 +107,13 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
 
             let (access, rust_ty) = match passing {
                 ParameterPassing::SharedLoan { optional: false } => (InterfaceBorrow::Shared, quote! { #nc::ComRef<'_, #interface> }),
-                ParameterPassing::SharedLoan { optional: true } => (
-                    InterfaceBorrow::OptionalShared,
-                    quote! { ::core::option::Option<#nc::ComRef<'_, #interface>> },
-                ),
+                ParameterPassing::SharedLoan { optional: true } => {
+                    (InterfaceBorrow::OptionalShared, quote! { ::core::option::Option<#nc::ComRef<'_, #interface>> })
+                }
                 ParameterPassing::MutableLoan { optional: false } => (InterfaceBorrow::Mutable, quote! { #nc::ComMut<'_, #interface> }),
-                ParameterPassing::MutableLoan { optional: true } => (
-                    InterfaceBorrow::OptionalMutable,
-                    quote! { ::core::option::Option<#nc::ComMut<'_, #interface>> },
-                ),
+                ParameterPassing::MutableLoan { optional: true } => {
+                    (InterfaceBorrow::OptionalMutable, quote! { ::core::option::Option<#nc::ComMut<'_, #interface>> })
+                }
                 _ => unreachable!("filtered interface loans"),
             };
             (
@@ -133,9 +131,7 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
             (
                 rust_type(quote! { #nc::ComBox<#interface> })?,
                 syn::parse_quote!(#nc::ComRaw<#interface>),
-                AbiArgKind::ComBox {
-                    interface_ty: Box::new(interface),
-                },
+                AbiArgKind::ComBox { interface_ty: Box::new(interface) },
             )
         }
     };

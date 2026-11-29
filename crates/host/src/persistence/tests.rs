@@ -279,7 +279,10 @@ fn missing_provider_preserves_error_precedence() {
         registry.restore_object_tree_with_limits(&bytes(), limits).unwrap_err(),
         neocogi_com_sdk::NC_E_INVALID_ARG
     );
-    assert_eq!(save_object_tree(&runtime, &ComPtr::<IUnknown>::new(Factory)), Err(neocogi_com_sdk::NC_E_NOT_FOUND));
+    assert_eq!(
+        save_object_tree(&runtime, &ComPtr::<IUnknown>::new(Factory)),
+        Err(neocogi_com_sdk::NC_E_NOT_FOUND)
+    );
     assert_eq!(VALIDATIONS.load(Ordering::Relaxed), 0);
     assert!(runtime.plugins().unwrap().is_empty(), "persistence must never seed the catalog");
 }

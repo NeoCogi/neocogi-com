@@ -164,13 +164,15 @@ mod tests {
         // dispatches only the common boxed lifecycle on the Send-only Value.
         unsafe impl<S: ?Sized + Send> crate::__NcSupportedBy<S> for SendAbi {}
         unsafe impl ComInterface for SendAbi {
-            const INTERFACE_ID: NcInterfaceId =
-                NcInterfaceId::new(guid_from_qualified_name("nc.tests.storage.SendAbi"), NcAbiDigest::from_static(&[0xa3; 32]));
+            const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(guid_from_qualified_name("nc.tests.storage.SendAbi"), NcAbiDigest::from_static(&[0xa3; 32]));
             const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::SendOnly;
             type VTable = IUnknownVTable;
         }
 
-        static SEND_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &SendAbi::INTERFACE_ID, ..EXCLUSIVE_UNKNOWN_VTABLE };
+        static SEND_TABLE: IUnknownVTable = IUnknownVTable {
+            interface_id: &SendAbi::INTERFACE_ID,
+            ..EXCLUSIVE_UNKNOWN_VTABLE
+        };
 
         struct Value {
             count: Cell<u32>,

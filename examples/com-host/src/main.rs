@@ -92,12 +92,7 @@ fn main(runtime: RuntimeHandle) {
     drop(promoted);
     let saved = save_object_tree(&runtime, &object.query::<IUnknown>().unwrap()).unwrap();
     let mut registry = FactoryRegistry::new(&runtime).unwrap();
-    registry
-        .register(
-            PERSISTENT_KIND,
-            ComPtr::new(PersistenceAdapter { factory, queue }),
-        )
-        .unwrap();
+    registry.register(PERSISTENT_KIND, ComPtr::new(PersistenceAdapter { factory, queue })).unwrap();
     let restored = registry.restore_object_tree(&saved).unwrap();
     assert_eq!(save_object_tree(&runtime, &restored).unwrap(), saved);
     restored.query::<ExampleObjectAbi>().unwrap().resize(Extent { width: 45, height: 32 }).unwrap();
