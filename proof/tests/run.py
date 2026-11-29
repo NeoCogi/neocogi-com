@@ -7,6 +7,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
+
+from run_process import run_command
 
 
 TESTS = Path(__file__).resolve().parent
@@ -27,6 +30,16 @@ REQUIRED_FAILURES = (
 )
 
 
+def _failure_text(error, summary):
+    """Retain cleanup errors and any failure they interrupted."""
+    cause = error.__cause__
+    if cause is None and not error.__suppress_context__:
+        cause = error.__context__
+    if cause is not None:
+        summary += "\n" + "".join(traceback.format_exception(type(cause), cause, None, limit=0)).rstrip()
+    return summary
+
+
 def compilers(work, environment):
     """Select installed compilers using Rustup's clean-home host detection."""
     rustup = shutil.which("rustup")
@@ -40,14 +53,13 @@ def compilers(work, environment):
 
     def query(arguments, env):
         try:
-            result = subprocess.run(
-                [rustup, *arguments], cwd=work, env=env, capture_output=True, text=True,
+            result = run_command(
+                [rustup, *arguments], cwd=work, env=env, capture_output=True,
                 timeout=DISCOVERY_TIMEOUT_SECONDS,
             )
         except subprocess.TimeoutExpired as error:
-            raise SystemExit(
-                f"rustup {' '.join(arguments)} timed out after {error.timeout}s."
-            ) from None
+            summary = f"rustup {' '.join(arguments)} timed out after {error.timeout}s."
+            raise SystemExit(_failure_text(error, summary)) from None
         if result.returncode != 0:
             raise SystemExit(f"rustup {' '.join(arguments)} failed: {result.stderr.strip()}")
         return result.stdout
@@ -99,7 +111,7 @@ def expected_failure(source):
 def check_rejection(compiler, case, work, environment):
     """Require an ordinary rustc rejection on the annotated expression."""
     source, line, expected = case
-    result = subprocess.run(
+    result = run_command(
         compiler + [
             "--edition=2024", "--crate-type=lib", "--emit=metadata",
             "--error-format=json", str(source), "-o", str(work / "fail.rmeta"),
@@ -107,7 +119,6 @@ def check_rejection(compiler, case, work, environment):
         cwd=work,
         env=environment,
         capture_output=True,
-        text=True,
         timeout=COMPILE_TIMEOUT_SECONDS,
     )
     if result.returncode != 1:
@@ -143,18 +154,18 @@ def check_rejection(compiler, case, work, environment):
 def run_probes(compiler, failures, work, environment):
     """Use one exact compiler for the positive and negative controls."""
     executable = work / ("pass.exe" if os.name == "nt" else "pass")
-    subprocess.run(
-        compiler + ["--version"], cwd=work, env=environment, check=True,
+    run_command(
+        compiler + ["--version"], cwd=work, env=environment,
         timeout=COMPILE_TIMEOUT_SECONDS,
-    )
-    subprocess.run(
+    ).check_returncode()
+    run_command(
         compiler + ["--edition=2024", str(TESTS / "pass.rs"), "-o", str(executable)],
-        cwd=work, env=environment, check=True, timeout=COMPILE_TIMEOUT_SECONDS,
-    )
-    subprocess.run(
-        [str(executable)], cwd=work, env=environment, check=True,
+        cwd=work, env=environment, timeout=COMPILE_TIMEOUT_SECONDS,
+    ).check_returncode()
+    run_command(
+        [str(executable)], cwd=work, env=environment,
         timeout=RUN_TIMEOUT_SECONDS,
-    )
+    ).check_returncode()
     print("  pass.rs compiled and ran", flush=True)
     for case in failures:
         check_rejection(compiler, case, work, environment)
@@ -179,7 +190,8 @@ def main():
             except Exception as error:
                 # A broken compiler or its diagnostics must fail this run
                 # without suppressing the checks for the next toolchain.
-                errors.append(f"{' '.join(compiler)}: {type(error).__name__}: {error}")
+                summary = f"{' '.join(compiler)}: {type(error).__name__}: {error}"
+                errors.append(_failure_text(error, summary))
     if errors:
         for error in errors:
             print(error, file=sys.stderr)

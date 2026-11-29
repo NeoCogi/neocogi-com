@@ -30,7 +30,7 @@ class RunnerTests(unittest.TestCase):
         for status, stderr in [(0, matching), (101, matching), (-15, matching), (101, "{invalid json")]:
             with self.subTest(status=status, stderr=stderr):
                 result = subprocess.CompletedProcess(["rustc"], status, "", stderr)
-                with patch.object(run.subprocess, "run", return_value=result):
+                with patch.object(run, "run_command", return_value=result):
                     with self.assertRaisesRegex(RuntimeError, rf"got {status}") as error:
                         run.check_rejection(result.args, case, source.parent, {})
                 self.assertIn(stderr, str(error.exception))
@@ -59,7 +59,7 @@ class RunnerTests(unittest.TestCase):
             with self.subTest(name=name):
                 result = subprocess.CompletedProcess(["rustc"], 1, "", stderr)
                 case = (source, line, expected)
-                with patch.object(run.subprocess, "run", return_value=result), redirect_stdout(io.StringIO()) as output:
+                with patch.object(run, "run_command", return_value=result), redirect_stdout(io.StringIO()) as output:
                     if failure:
                         with self.assertRaises(failure):
                             run.check_rejection(result.args, case, source.parent, {})
@@ -85,7 +85,7 @@ class RunnerTests(unittest.TestCase):
         with (
             patch.object(run, "compilers", return_value=compilers),
             patch.object(run, "failure_cases", return_value=[case]),
-            patch.object(run.subprocess, "run", side_effect=probe),
+            patch.object(run, "run_command", side_effect=probe),
             redirect_stdout(io.StringIO()) as output,
             redirect_stderr(io.StringIO()) as errors,
         ):
@@ -120,7 +120,7 @@ class RunnerTests(unittest.TestCase):
             rustup = work / "rustup"
             with (
                 patch.object(run.shutil, "which", return_value=str(rustup)),
-                patch.object(run.subprocess, "run", side_effect=query),
+                patch.object(run, "run_command", side_effect=query),
                 redirect_stdout(io.StringIO()),
             ):
                 self.assertEqual(
@@ -167,7 +167,7 @@ class RunnerTests(unittest.TestCase):
         def probe(command, **options):
             self.assertIsNotNone(options.get("timeout"))
             if command[:4] == compilers[0]:
-                raise subprocess.TimeoutExpired(command, options["timeout"])
+                raise subprocess.TimeoutExpired(command, options["timeout"]) from RuntimeError("job cleanup expired")
             second_steps.append(command)
             if "--error-format=json" in command:
                 return subprocess.CompletedProcess(command, 1, "", stderr)
@@ -176,7 +176,7 @@ class RunnerTests(unittest.TestCase):
         with (
             patch.object(run, "compilers", return_value=compilers),
             patch.object(run, "failure_cases", return_value=[case]),
-            patch.object(run.subprocess, "run", side_effect=probe),
+            patch.object(run, "run_command", side_effect=probe),
             redirect_stdout(io.StringIO()) as output,
             redirect_stderr(io.StringIO()) as errors,
         ):
@@ -186,6 +186,7 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("pass.rs compiled and ran", output.getvalue())
         self.assertIn("Completed 1 expected rejections", output.getvalue())
         self.assertIn("rustup run stable rustc: TimeoutExpired:", errors.getvalue())
+        self.assertIn("job cleanup expired", errors.getvalue())
 
     def test_discovery_timeout_identifies_command(self):
         for failing_args in (["show"], ["toolchain", "list"]):
@@ -201,7 +202,7 @@ class RunnerTests(unittest.TestCase):
 
                 with (
                     patch.object(run.shutil, "which", return_value=str(rustup)),
-                    patch.object(run.subprocess, "run", side_effect=query),
+                    patch.object(run, "run_command", side_effect=query),
                 ):
                     with self.assertRaisesRegex(
                         SystemExit,
