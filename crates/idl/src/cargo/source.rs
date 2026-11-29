@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{ModuleSource, parse_module, parse_module_parts};
+use crate::{ModuleName, ModuleSource, parse_module, parse_module_parts};
 use serde::{Deserialize, Serialize};
 
 use crate::cargo::BuildError;
@@ -24,6 +24,13 @@ pub struct ModuleSources {
     sources: BTreeMap<String, String>,
 }
 
+/// The selected module's filesystem kind, separate from part discovery.
+#[derive(PartialEq)]
+enum SourceKind {
+    File,
+    Directory,
+}
+
 impl ModuleSources {
     /// Loads a module by inspecting whether its selected path is a file or directory.
     ///
@@ -31,6 +38,21 @@ impl ModuleSources {
     /// package metadata. A file is one legacy module source; a directory owns all
     /// regular `.ncidl` parts recursively below it.
     pub fn load(idl_root: &Path, module_path: &Path) -> Result<Self, BuildError> {
+        Self::load_as(idl_root, module_path, None)
+    }
+
+    /// Loads one explicitly selected legacy source file.
+    pub(crate) fn load_file(idl_root: &Path, module_path: &Path) -> Result<Self, BuildError> {
+        Self::load_as(idl_root, module_path, Some(SourceKind::File))
+    }
+
+    /// Loads every regular `.ncidl` part below one explicitly selected directory.
+    pub(crate) fn load_directory(idl_root: &Path, module_path: &Path) -> Result<Self, BuildError> {
+        Self::load_as(idl_root, module_path, Some(SourceKind::Directory))
+    }
+
+    /// Admits the selected kind and module identity before reading source text.
+    fn load_as(idl_root: &Path, module_path: &Path, expected: Option<SourceKind>) -> Result<Self, BuildError> {
         let source_path = idl_root.join(module_path);
         let metadata = fs::metadata(&source_path).map_err(|source| BuildError::Io {
             operation: "inspect IDL module source",
@@ -38,18 +60,36 @@ impl ModuleSources {
             source,
         })?;
 
-        // Follow the selected path's filesystem kind once, then delegate to the
-        // same explicit loaders used by contract build scripts.
-        if metadata.is_file() {
-            Self::load_file(idl_root, module_path)
+        let actual = if metadata.is_file() {
+            SourceKind::File
         } else if metadata.is_dir() {
-            Self::load_directory(idl_root, module_path)
+            SourceKind::Directory
         } else {
-            Err(BuildError::Idl(format!(
+            return Err(BuildError::Idl(format!(
                 "IDL module source is neither a regular file nor a directory: {}",
                 source_path.display()
-            )))
+            )));
+        };
+        if expected.is_some_and(|kind| kind != actual) {
+            return Err(BuildError::Idl(format!(
+                "IDL module source has unexpected file kind: {}",
+                source_path.display()
+            )));
         }
+        match actual {
+            SourceKind::File => ModuleName::from_relative_source(module_path),
+            SourceKind::Directory => ModuleName::from_relative_directory(module_path),
+        }
+        .map_err(|error| BuildError::Parse {
+            path: module_path.to_owned(),
+            source: error.into(),
+        })?;
+        let module_path = path_text(module_path)?;
+        let sources = match actual {
+            SourceKind::File => BTreeMap::from([(module_path.clone(), read_source(&source_path)?)]),
+            SourceKind::Directory => read_parts(idl_root, &source_path)?,
+        };
+        Ok(Self { module_path, sources })
     }
 
     /// Returns the normalized source path that determines module identity.
@@ -77,9 +117,12 @@ impl ModuleSources {
                     self.sources.len()
                 )));
             }
-            // A file module has exactly one source record by construction and by
-            // validation of dependency graph records above.
-            let source = self.sources.values().next().expect("single-file source count was checked");
+            let source = self.sources.get(&self.module_path).ok_or_else(|| {
+                BuildError::Idl(format!(
+                    "single-file IDL module {:?} requires a source record at its exact path",
+                    self.module_path
+                ))
+            })?;
             parse_module(module_path, source)
         } else {
             // The parser borrows the loaded parts and owns any diagnostic labels
@@ -89,43 +132,25 @@ impl ModuleSources {
         };
         parsed.map_err(|source| BuildError::Parse { path: module_path.to_owned(), source })
     }
+}
 
-    /// Loads one explicitly selected legacy source file.
-    pub(crate) fn load_file(idl_root: &Path, relative_path: &Path) -> Result<Self, BuildError> {
-        let source_path = idl_root.join(relative_path);
-        let relative_text = path_text(relative_path)?;
-        let source = read_source(&source_path)?;
-        Ok(Self {
-            module_path: relative_text.clone(),
-            sources: BTreeMap::from([(relative_text, source)]),
-        })
+/// Reads discovered parts with paths relative to the configured source root.
+fn read_parts(idl_root: &Path, module_directory: &Path) -> Result<BTreeMap<String, String>, BuildError> {
+    let mut paths = Vec::new();
+    discover_parts(module_directory, &mut paths)?;
+    paths.sort();
+    let mut sources = BTreeMap::new();
+    for source_path in paths {
+        let relative_path = source_path.strip_prefix(idl_root).map_err(|_| {
+            BuildError::Idl(format!(
+                "discovered IDL source {} outside configured root {}",
+                source_path.display(),
+                idl_root.display()
+            ))
+        })?;
+        sources.insert(path_text(relative_path)?, read_source(&source_path)?);
     }
-
-    /// Loads every regular `.ncidl` part below one explicitly selected directory.
-    pub(crate) fn load_directory(idl_root: &Path, relative_directory: &Path) -> Result<Self, BuildError> {
-        let module_directory = idl_root.join(relative_directory);
-        let mut paths = Vec::new();
-        discover_parts(&module_directory, &mut paths)?;
-        paths.sort();
-
-        // Store paths relative to the configured root so diagnostics and graph
-        // exchange do not depend on a producer's absolute checkout location.
-        let mut sources = BTreeMap::new();
-        for source_path in paths {
-            let relative_path = source_path.strip_prefix(idl_root).map_err(|_| {
-                BuildError::Idl(format!(
-                    "discovered IDL source {} outside configured root {}",
-                    source_path.display(),
-                    idl_root.display()
-                ))
-            })?;
-            sources.insert(path_text(relative_path)?, read_source(&source_path)?);
-        }
-        Ok(Self {
-            module_path: path_text(relative_directory)?,
-            sources,
-        })
-    }
+    Ok(sources)
 }
 
 /// Recursively discovers regular `.ncidl` parts without assigning order meaning.
@@ -183,7 +208,50 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{BuildError, ModuleSources};
-    use crate::ParseError;
+    use crate::{ModulePathError, ParseError};
+
+    #[test]
+    fn validates_module_identity_and_kind_before_reading() {
+        let temporary = tempdir().unwrap();
+        let root = temporary.path();
+        let suffixless = Path::new("module");
+        fs::write(root.join(suffixless), [0xff]).unwrap();
+        for load in [ModuleSources::load, ModuleSources::load_file] {
+            assert!(matches!(
+                load(root, suffixless),
+                Err(BuildError::Parse { path, source: ParseError::ModulePath(ModulePathError::Extension) }) if path == suffixless
+            ));
+        }
+
+        let directory = Path::new("module.ncidl");
+        fs::create_dir(root.join(directory)).unwrap();
+        for part in ["a.ncidl", "b.ncidl"] {
+            fs::write(root.join(directory).join(part), [0xff]).unwrap();
+            for load in [ModuleSources::load, ModuleSources::load_directory] {
+                assert!(matches!(
+                    load(root, directory),
+                    Err(BuildError::Parse { path, source: ParseError::ModulePath(ModulePathError::InvalidSegment(_)) }) if path == directory
+                ));
+            }
+        }
+        for error in [
+            ModuleSources::load_file(root, directory).unwrap_err(),
+            ModuleSources::load_directory(root, suffixless).unwrap_err(),
+        ] {
+            assert!(error.to_string().contains("unexpected file kind"), "{error}");
+        }
+    }
+
+    #[test]
+    fn graph_file_modules_require_their_exact_source_key() {
+        let record: ModuleSources = serde_json::from_value(serde_json::json!({
+            "module_path": "module.ncidl",
+            "sources": {"another.ncidl": "interface IModule {}"},
+        }))
+        .unwrap();
+        let error = record.parse().unwrap_err();
+        assert!(error.to_string().contains("at its exact path"), "{error}");
+    }
 
     /// The parser's two exact source labels survive both loader paths and can
     /// be inspected after the loaded source records are dropped.
