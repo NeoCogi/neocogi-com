@@ -86,9 +86,9 @@ impl<T: ComObject> __ComSharedInner<T> {
     /// # Safety
     /// T's tables and borrow adapters must match this exact shared storage and
     /// honor the selected interface's call and lifecycle permissions.
-    pub unsafe fn into_shared<I: ComInterface>(value: T) -> ComPtr<I>
+    pub unsafe fn into_shared<I>(value: T) -> ComPtr<I>
     where
-        I: __NcSupportedBy<T>,
+        I: ComInterface + __NcSupportedBy<T>,
     {
         let (class, table) = const { Self::select_table::<I>() };
         let object = Self::allocate(value, NcSharedLifetimeState::new(class));
@@ -103,10 +103,10 @@ impl<T: ComObject> __ComBoxedInner<T> {
     /// # Safety
     /// T's static catalog must match this exact boxed storage, including its
     /// table, threading and cleanup obligations for the selected interface.
-    pub unsafe fn into_exclusive<I: ComInterface>(value: T) -> ComBox<I>
+    pub unsafe fn into_exclusive<I>(value: T) -> ComBox<I>
     where
         T: ComExclusiveObject,
-        I: __NcSupportedBy<T>,
+        I: ComInterface + __NcSupportedBy<T>,
     {
         let (class, table) = const { Self::select_table::<I>() };
         let object = Self::allocate(value, NcBoxedLifetimeState::new(class));

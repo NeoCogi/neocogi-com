@@ -16,9 +16,9 @@ use crate::{__NcSupportedBy, ComInterface, ComMut, ComRaw, ComRef, ComRustInterf
 #[doc(hidden)]
 pub trait __NcBoxConstructor: Sized + 'static {
     /// Publishes the exact selected interface directly from the concrete value.
-    fn __nc_construct_box<I: ComInterface>(self) -> ComBox<I>
+    fn __nc_construct_box<I>(self) -> ComBox<I>
     where
-        I: __NcSupportedBy<Self>;
+        I: ComInterface + __NcSupportedBy<Self>;
 }
 
 /// The sole transferable owner of a live COM value.
@@ -131,9 +131,9 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// of an active receiver); the caller decides whether to retry or drop it.
     /// Selecting the same exact interface reuses this owner's validated table.
     /// The target can retain or discard this owner's threading permissions.
-    pub fn query<U: ComInterface>(self) -> Result<ComBox<U>, (NcStatus, Self)>
+    pub fn query<U>(self) -> Result<ComBox<U>, (NcStatus, Self)>
     where
-        U: __NcSupportedBy<T>,
+        U: ComInterface + __NcSupportedBy<T>,
     {
         // This owner already proves its exact interface contract. Resolve the
         // identity comparison during compilation: relying on LTO to fold ordinary
@@ -161,10 +161,10 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// it instantiates this call. A valid boxed provider always supplies the
     /// corresponding table. The resulting owner carries the base's threading
     /// permissions. Use [`Self::query`] when the interface is discovered at run time.
-    pub fn upcast<U: ComInterface>(self) -> ComBox<U>
+    pub fn upcast<U>(self) -> ComBox<U>
     where
         T: ComRustInterface,
-        U: __NcSupportedBy<T>,
+        U: ComInterface + __NcSupportedBy<T>,
     {
         const {
             if !U::INTERFACE_ID.const_eq(IUNKNOWN_INTERFACE_ID) {
@@ -188,9 +188,9 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     ///
     /// The owner borrow bounds the view's lifetime. The selected interface cannot
     /// require additional worker permissions. Lookup checks its exact identity.
-    pub fn query_ref<U: ComInterface>(&self) -> Result<ComRef<'_, U>, NcStatus>
+    pub fn query_ref<U>(&self) -> Result<ComRef<'_, U>, NcStatus>
     where
-        U: __NcSupportedBy<T>,
+        U: ComInterface + __NcSupportedBy<T>,
     {
         let object = self.as_raw().object;
         // SAFETY: this owner retains common exclusive storage and immutable class
@@ -203,9 +203,9 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
 
     /// Lends exclusive target access through another exact interface whose
     /// worker permissions are supported by this owner.
-    pub fn query_mut<U: ComInterface>(&mut self) -> Result<ComMut<'_, U>, NcStatus>
+    pub fn query_mut<U>(&mut self) -> Result<ComMut<'_, U>, NcStatus>
     where
-        U: __NcSupportedBy<T>,
+        U: ComInterface + __NcSupportedBy<T>,
     {
         let object = self.as_raw().object;
         // SAFETY: the exclusive owner borrow retains boxed storage and authorizes

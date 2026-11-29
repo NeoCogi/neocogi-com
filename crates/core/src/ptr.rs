@@ -110,9 +110,9 @@ pub struct ComPtr<T: ComInterface + ?Sized> {
 #[doc(hidden)]
 pub trait __NcSharedConstructor: Sized + 'static {
     /// Publishes the exact selected interface directly from the concrete value.
-    fn __nc_construct_shared<I: ComInterface>(self) -> ComPtr<I>
+    fn __nc_construct_shared<I>(self) -> ComPtr<I>
     where
-        I: __NcSupportedBy<Self>;
+        I: ComInterface + __NcSupportedBy<Self>;
 }
 
 impl<I: ComInterface> ComPtr<I> {
@@ -318,9 +318,9 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
     /// Selects another contract on the same allocation and acquires one reference.
     /// The object address stays unchanged. The target may retain or weaken the
     /// source's signed permissions, and the original owner keeps its type.
-    pub fn query<U: ComInterface>(&self) -> Result<ComPtr<U>, NcStatus>
+    pub fn query<U>(&self) -> Result<ComPtr<U>, NcStatus>
     where
-        U: __NcSupportedBy<T>,
+        U: ComInterface + __NcSupportedBy<T>,
     {
         let identical = const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) };
         if identical {

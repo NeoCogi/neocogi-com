@@ -143,9 +143,9 @@ impl<T: ComInterface + ?Sized> WeakComPtr<T> {
     /// Expired sources retain their immutable class metadata through this observer.
     /// `Step.retainWeak` in `proof/ComProof/Shared.lean` accounts for the new
     /// weak reference while the source keeps the header alive.
-    pub fn query<U: ComInterface>(&self) -> Result<WeakComPtr<U>, NcStatus>
+    pub fn query<U>(&self) -> Result<WeakComPtr<U>, NcStatus>
     where
-        U: __NcSupportedBy<T>,
+        U: ComInterface + __NcSupportedBy<T>,
     {
         // SAFETY: this observer retains the common shared header and class tables.
         unsafe { self.control.as_ref().try_cast(&U::INTERFACE_ID) }?;
