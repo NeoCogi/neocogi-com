@@ -13,16 +13,15 @@ const KIND: NcGuid = neocogi_com_sdk::guid_from_qualified_name("test.persistence
 macro_rules! provider {
     ($name:ident, $api:ident) => {
         #[com_object(interfaces($api::IObjectChildren, $api::IPersistable, $api::IPersistenceFactory))]
-        /// A shared leaf, empty construction list and stateless recipe provider.
-        struct $name;
+        /// The copied count selects a test child list independently of the leaf recipe.
+        struct $name(u32);
         impl $api::IObjectChildren for $name {
-            /// Empty lists expose no child owner to either caller.
             fn count(&self) -> Result<u32, NcStatus> {
-                Ok(0)
+                Ok(self.0)
             }
             /// Out-of-range errors remain ordinary errors after exact negotiation.
-            fn get(&self, _: u32) -> Result<ComPtr<IUnknown>, NcStatus> {
-                Err(NC_E_OUT_OF_RANGE)
+            fn get(&self, index: u32) -> Result<ComPtr<IUnknown>, NcStatus> {
+                if index < self.0 { Ok(ComPtr::new(Self(0))) } else { Err(NC_E_OUT_OF_RANGE) }
             }
         }
         impl $api::IPersistable for $name {
@@ -50,20 +49,27 @@ macro_rules! provider {
         impl $api::IPersistenceFactory for $name {
             /// Validate actual transported byte contents and copied arguments.
             fn validate(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: u32) -> Result<(), NcStatus> {
-                if version != 7 || state.offset() != 0 || state.as_slice() != STATE || children != 0 {
+                if version != 7 || state.offset() != 0 || state.as_slice() != STATE || children > 1 {
                     return Err(NC_E_INVALID_ARG);
                 }
                 Ok(())
             }
-            /// Calls through the borrowed peer children contract before returning a shared root.
+            /// Dispatches both presence states through the borrowed peer contract.
             fn restore(
                 &self,
                 version: u32,
                 state: NcCopyFromBufferOffset<'_, u8>,
-                children: ComRef<'_, $api::IObjectChildrenAbi>,
+                children: Option<ComRef<'_, $api::IObjectChildrenAbi>>,
             ) -> Result<ComPtr<IUnknown>, NcStatus> {
-                self.validate(version, state, children.count()?)?;
-                Ok(::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Self))
+                let count = children.as_ref().map_or(Ok(0), |list| list.count())?;
+                self.validate(version, state, count)?;
+                if let Some(list) = children {
+                    if count == 0 {
+                        return Err(NC_E_INVALID_ARG);
+                    }
+                    drop(list.get(0)?);
+                }
+                Ok(ComPtr::new(Self(0)))
             }
         }
     };
@@ -73,8 +79,8 @@ provider!(Fresh, peer);
 
 /// Tests both identity negotiation and real getter/buffer/borrowed-result ABI operations.
 macro_rules! exercise {
-    ($root:expr, $api:ident) => {{
-        let root = $root;
+    ($provider:ident, $api:ident) => {{
+        let root = ComPtr::<IUnknown>::new($provider(0));
         let children = root.query::<$api::IObjectChildrenAbi>().unwrap();
         assert_eq!(children.count().unwrap(), 0);
         assert_eq!(children.get(0).err(), Some(NC_E_OUT_OF_RANGE));
@@ -88,18 +94,24 @@ macro_rules! exercise {
         let factory = root.query::<$api::IPersistenceFactoryAbi>().unwrap();
         assert_eq!(factory.validate(7, NcCopyFromBufferOffset::new(0, STATE), 0), Ok(()));
         assert_eq!(factory.validate(8, NcCopyFromBufferOffset::new(0, STATE), 0), Err(NC_E_INVALID_ARG));
-        let restored = factory.restore(7, NcCopyFromBufferOffset::new(0, STATE), children.as_com_ref()).unwrap();
-        assert_eq!(restored.query::<$api::IPersistableAbi>().unwrap().schema_version().unwrap(), 7);
+        let input = NcCopyFromBufferOffset::new(0, STATE);
+        assert_eq!(factory.restore(7, input, Some(children.as_com_ref())).unwrap_err(), NC_E_INVALID_ARG);
+        assert_eq!(children.count(), Ok(0), "rejected optional loan leaves the owner live");
+        let one = ComPtr::<IUnknown>::new($provider(1)).query::<$api::IObjectChildrenAbi>().unwrap();
+        for list in [None, Some(one.as_com_ref())] {
+            let restored = factory.restore(7, input, list).unwrap();
+            assert_eq!(restored.query::<$api::IPersistableAbi>().unwrap().schema_version().unwrap(), 7);
+        }
     }};
 }
 
 /// Handles using freshly generated bindings must query every checked-in provider contract successfully.
 #[test]
 fn fresh_wrappers_call_builtin_providers() {
-    exercise!(::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Builtin), peer);
+    exercise!(Builtin, peer);
 }
 /// Handles using checked-in bindings must likewise query and call providers implementing fresh declarations.
 #[test]
 fn builtin_wrappers_call_fresh_providers() {
-    exercise!(::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Fresh), builtin);
+    exercise!(Fresh, builtin);
 }

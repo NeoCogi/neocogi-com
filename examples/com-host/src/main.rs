@@ -206,9 +206,12 @@ impl neocogi_com_sdk::persistence::IPersistenceFactory for PersistenceAdapter {
         &self,
         version: u32,
         state: NcCopyFromBufferOffset<'_, u8>,
-        children: ComRef<'_, neocogi_com_sdk::persistence::IObjectChildrenAbi>,
+        children: Option<ComRef<'_, neocogi_com_sdk::persistence::IObjectChildrenAbi>>,
     ) -> Result<ComPtr<IUnknown>, NcStatus> {
-        let state = decode(version, state, children.count()?)?;
+        if children.is_some() {
+            return Err(NC_E_INVALID_ARG);
+        }
+        let state = decode(version, state, 0)?;
         let binding = neocogi_example_com_host::contracts::ExtentBinding::Observed(self.queue.clone());
         self.factory
             .create(Extent { width: state.width, height: state.height }, NcValueRef::new(&binding)?)?

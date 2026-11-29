@@ -24,7 +24,8 @@ interface IPersistable {
 interface IPersistenceFactory {
     /// Rejects unsupported revisions before any child object is constructed.
     fn validate(&self, version: u32, state: &[u8], child_count: u32) -> Result<()>;
-    /// Returns a fully initialized object; every child is already constructed.
+    /// Returns a fully initialized object; a present list contains already constructed children.
+    /// Leaves have no child list.
     /// Failure must release resources acquired by this call and publish no root.
-    fn restore(&self, version: u32, state: &[u8], children: &IObjectChildren) -> Result<ComPtr<IUnknown>>;
+    fn restore(&self, version: u32, state: &[u8], children: Option<&IObjectChildren>) -> Result<ComPtr<IUnknown>>;
 }

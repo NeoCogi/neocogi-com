@@ -95,8 +95,9 @@ the active traversal path. The Rust SDK takes `&ComPtr<IUnknown>`. The raw
 root supplied for saving and the raw registration factory must each be a live shared pair
 borrowed for the entire call. The raw entry points validate pair shape and exact
 interface identity. The producer's declared shared backing supplies the ownership
-proof. A persistence factory borrows `IObjectChildren` during `restore` and can
-keep the independently owned references returned by `get`.
+proof. A persistence factory receives `None` for a leaf. A parent borrows the
+nonempty `IObjectChildren` list during `restore` and can keep independently
+owned references returned by `get`.
 
 The save operation produces one document. A synchronous byte callback
 copies the completed document into caller-owned storage; failure publishes no

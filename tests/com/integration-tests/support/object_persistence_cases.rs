@@ -158,13 +158,18 @@ impl IPersistenceFactory for Factory {
         Ok(())
     }
     /// The simulated runtime failure occurs after children exist, testing cleanup.
-    fn restore(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: ComRef<'_, IObjectChildrenAbi>) -> Result<ComPtr<IUnknown>, NcStatus> {
-        self.validate(version, state, children.count()?)?;
+    fn restore(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: Option<ComRef<'_, IObjectChildrenAbi>>) -> Result<ComPtr<IUnknown>, NcStatus> {
+        let count = children.as_ref().map_or(Ok(0), |list| list.count())?;
+        assert_eq!(children.is_none(), count == 0);
+        self.validate(version, state, count)?;
         let state = decode(version, state)?;
         if state.label == "runtime failure" {
             return Err(NC_E_INVALID_ARG);
         }
-        let children = (0..children.count()?).map(|index| children.get(index)).collect::<Result<Vec<_>, _>>()?;
+        let children = match children {
+            Some(list) => (0..count).map(|index| list.get(index)).collect::<Result<Vec<_>, _>>()?,
+            None => Vec::new(),
+        };
         self.counts.created.fetch_add(1, Ordering::Relaxed);
         self.counts.live.fetch_add(1, Ordering::Relaxed);
         Ok(ComPtr::<IUnknown>::new(Object {

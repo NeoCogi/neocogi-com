@@ -542,9 +542,10 @@ const _: () = {
                 ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
             }
         }
-        /// Returns a fully initialized object; every child is already constructed.
+        /// Returns a fully initialized object; a present list contains already constructed children.
+        /// Leaves have no child list.
         /// Failure must release resources acquired by this call and publish no root.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:29:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:30:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// Scoped delivery completes before its provider-side lender ends.
@@ -586,7 +587,7 @@ const _: () = {
             let __nc_arg_2_0 = match unsafe {
                 crate::ComRef::<
                     self::IObjectChildrenAbi,
-                >::__nc_from_raw_borrowed_checked(__nc_arg_2_0)
+                >::__nc_from_raw_optional_borrowed_checked(__nc_arg_2_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => return __nc_status,

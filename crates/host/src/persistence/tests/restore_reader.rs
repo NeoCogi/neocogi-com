@@ -179,14 +179,18 @@ impl IPersistenceFactory for Recipe {
         if version == u32::MAX { Err(NC_E_INVALID_ARG) } else { Ok(()) }
     }
 
-    fn restore(&self, version: u32, _: NcCopyFromBufferOffset<'_, u8>, children: ComRef<'_, IObjectChildrenAbi>) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn restore(&self, version: u32, _: NcCopyFromBufferOffset<'_, u8>, children: Option<ComRef<'_, IObjectChildrenAbi>>) -> Result<ComPtr<IUnknown>, NcStatus> {
         event('b', version);
         if version == u32::MAX - 1 {
             return Err(NC_E_BUSY);
         }
-        if version == 10 && children.count()? == 2 {
-            for (index, id) in [(0, 11), (1, 12)] {
-                assert_eq!(children.get(index)?.query::<IObjectChildrenAbi>()?.count()?, id);
+        if let Some(children) = children {
+            let count = children.count()?;
+            assert_ne!(count, 0);
+            if version == 10 && count == 2 {
+                for (index, id) in [(0, 11), (1, 12)] {
+                    assert_eq!(children.get(index)?.query::<IObjectChildrenAbi>()?.count()?, id);
+                }
             }
         }
         Ok(ComPtr::new(Owner(version)))
