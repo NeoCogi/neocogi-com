@@ -51,3 +51,12 @@ fn graph_failure_precedence_preserves_semantic_diagnostics() {
     assert_eq!(rendered, semantic.to_string());
     assert_eq!(error.source().unwrap().to_string(), rendered);
 }
+
+/// A standard type mentioned only in a generic interface base still binds.
+#[test]
+fn bundled_option_is_discovered_in_a_named_base() {
+    let source = "interface Base<T> {} interface Derived: Base<Option<u32>> {}";
+    let module = parse_module(Path::new("proof/base.ncidl"), source).unwrap();
+    let graph = resolve_modules(vec![module]).unwrap();
+    assert!(graph.module("neocogi.lang").is_some());
+}

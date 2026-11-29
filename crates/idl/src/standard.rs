@@ -3,7 +3,7 @@
 //! Prelude names are ordinary declarations after lexical lookup. The bundled
 //! source participates in specialization and fingerprints just like a dependency;
 //! no Option-specific rule exists in value conversion or metadata generation.
-use crate::{IdlType, ExternalModule, Import, Module, ModuleGraphError, ResolutionError, SourceSpan};
+use crate::{IdlType, ExternalModule, Import, Module, ModuleGraphError, NamedType, ResolutionError, SourceSpan, specialize::TypeRoot};
 
 #[cfg(test)]
 mod tests;
@@ -61,11 +61,10 @@ pub(crate) fn attach(mut modules: Vec<Module>) -> Result<Vec<Module>, ModuleGrap
             let mut prelude = None;
             for declaration in &module.declarations {
                 let shadowed = shadowed || declaration.parameters.contains(&library.name);
-                let mut declaration = declaration.clone();
-                crate::specialize::visit_types(&mut declaration, &mut |ty| {
-                    references(ty, &library.name, shadowed, &mut prelude, &mut dependency);
-                    Ok(())
-                })?;
+                crate::specialize::inspect_types(declaration, &mut |root| match root {
+                    TypeRoot::Type(ty) => references(ty, &library.name, shadowed, &mut prelude, &mut dependency),
+                    TypeRoot::Base(base) => named_references(base, &library.name, shadowed, &mut prelude, &mut dependency),
+                });
             }
             if let Some(span) = prelude {
                 dependency.get_or_insert_with(|| span.clone());
@@ -92,16 +91,7 @@ pub(crate) fn attach(mut modules: Vec<Module>) -> Result<Vec<Module>, ModuleGrap
 /// Searches recursive type arguments without treating a local name as a keyword.
 fn references(ty: &IdlType, name: &str, shadowed: bool, prelude: &mut Option<SourceSpan>, dependency: &mut Option<SourceSpan>) {
     match ty {
-        IdlType::Named(value) => {
-            if value.segments.as_slice() == [name] && !shadowed {
-                prelude.get_or_insert_with(|| value.span.clone());
-            } else if value.segments.len() == 3 && value.segments[..2] == ["neocogi", "lang"] {
-                dependency.get_or_insert_with(|| value.span.clone());
-            }
-            for argument in &value.arguments {
-                references(argument, name, shadowed, prelude, dependency);
-            }
-        }
+        IdlType::Named(value) => named_references(value, name, shadowed, prelude, dependency),
         IdlType::ComPtr(value)
         | IdlType::WeakComPtr(value)
         | IdlType::ComBox(value)
@@ -113,5 +103,17 @@ fn references(ty: &IdlType, name: &str, shadowed: bool, prelude: &mut Option<Sou
         | IdlType::OutputSlice(value)
         | IdlType::Array { element: value, .. } => references(value, name, shadowed, prelude, dependency),
         IdlType::Unit | IdlType::Scalar(_) | IdlType::String => {}
+    }
+}
+
+/// Visits a named root and its arguments using the same lexical rules in all slots.
+fn named_references(value: &NamedType, name: &str, shadowed: bool, prelude: &mut Option<SourceSpan>, dependency: &mut Option<SourceSpan>) {
+    if value.segments.as_slice() == [name] && !shadowed {
+        prelude.get_or_insert_with(|| value.span.clone());
+    } else if value.segments.len() == 3 && value.segments[..2] == ["neocogi", "lang"] {
+        dependency.get_or_insert_with(|| value.span.clone());
+    }
+    for argument in &value.arguments {
+        references(argument, name, shadowed, prelude, dependency);
     }
 }

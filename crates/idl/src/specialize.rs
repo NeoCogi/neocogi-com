@@ -574,45 +574,75 @@ fn is_template(declaration: &Declaration) -> bool {
     !declaration.parameters.is_empty()
 }
 
-/// Visits each type root once; recursive type structure belongs to the supplied operation.
+/// Shares declaration traversal between discovery and mutation without cloning
+/// syntax. Named interface bases retain their distinct type in both visitors.
+macro_rules! visit_type_roots {
+    ($declaration:ident, [$($access:tt)?], $visit:expr, $base:expr) => {{
+        match &$($access)? $declaration.kind {
+            DeclarationKind::Struct(record) => {
+                for field in &$($access)? record.fields {
+                    ($visit)(&$($access)? field.ty)?;
+                }
+            }
+            DeclarationKind::Enum(enumeration) => {
+                for variant in &$($access)? enumeration.variants {
+                    match &$($access)? variant.fields {
+                        VariantFields::Unit => {}
+                        VariantFields::Tuple(fields) => {
+                            for field in fields {
+                                ($visit)(field)?;
+                            }
+                        }
+                        VariantFields::Named(fields) => {
+                            for field in fields {
+                                ($visit)(&$($access)? field.ty)?;
+                            }
+                        }
+                    }
+                }
+            }
+            DeclarationKind::BitEnum(_) => {}
+            DeclarationKind::Interface(interface) => {
+                for base in &$($access)? interface.bases {
+                    ($base)(base)?;
+                }
+                for method in &$($access)? interface.methods {
+                    for parameter in &$($access)? method.parameters {
+                        ($visit)(&$($access)? parameter.ty)?;
+                    }
+                    ($visit)(&$($access)? method.output)?;
+                }
+            }
+        }
+        Ok(())
+    }};
+}
+
+/// Visits each mutable type root once. Recursion belongs to the supplied operation.
 pub(crate) fn visit_types(declaration: &mut Declaration, visit: &mut impl FnMut(&mut IdlType) -> Result<(), ResolutionError>) -> Result<(), ResolutionError> {
-    match &mut declaration.kind {
-        DeclarationKind::Struct(record) => {
-            for field in &mut record.fields {
-                visit(&mut field.ty)?;
-            }
-        }
-        DeclarationKind::Enum(enumeration) => {
-            for variant in &mut enumeration.variants {
-                match &mut variant.fields {
-                    VariantFields::Unit => {}
-                    VariantFields::Tuple(fields) => {
-                        for field in fields {
-                            visit(field)?;
-                        }
-                    }
-                    VariantFields::Named(fields) => {
-                        for field in fields {
-                            visit(&mut field.ty)?;
-                        }
-                    }
-                }
-            }
-        }
-        DeclarationKind::BitEnum(_) => {}
-        DeclarationKind::Interface(interface) => {
-            for base in &mut interface.bases {
-                visit_named(base, visit)?;
-            }
-            for method in &mut interface.methods {
-                for parameter in &mut method.parameters {
-                    visit(&mut parameter.ty)?;
-                }
-                visit(&mut method.output)?;
-            }
-        }
-    }
-    Ok(())
+    visit_type_roots!(declaration, [mut], visit, |name| visit_named(name, visit))
+}
+
+/// A borrowed authored root in either general or named-only syntax storage.
+pub(crate) enum TypeRoot<'a> {
+    /// A field or method slot, which admits any type expression.
+    Type(&'a IdlType),
+    /// An interface base, which retains its named-only syntax.
+    Base(&'a NamedType),
+}
+
+/// Walks the authored type roots without copying them or rewriting named bases.
+pub(crate) fn inspect_types(declaration: &Declaration, visit: &mut impl FnMut(TypeRoot<'_>)) {
+    use core::convert::Infallible;
+    let Ok::<(), Infallible>(()) = (|| {
+        visit_type_roots!(declaration, [], |ty| -> Result<(), Infallible> {
+            visit(TypeRoot::Type(ty));
+            Ok(())
+        }, |name| -> Result<(), Infallible> {
+            visit(TypeRoot::Base(name));
+            Ok(())
+        })
+    })();
 }
 
 /// Preserves the named-only constraint on interface projections.
