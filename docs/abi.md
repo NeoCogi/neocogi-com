@@ -52,6 +52,14 @@ metadata, raw tokens and bootstrap names to this development contract.
 The canonical `IUnknown` IID is reserved. Every owned COM object supplies that
 projection, and IDL rejects authored callable interfaces that claim its IID.
 
+Each common shared or boxed lifetime catalog contains one canonical table per
+advertised nominal IID, including the exact canonical `IUnknown`. Each entry
+supplies one full ABI digest. Generated catalogs enforce this rule, and
+handwritten providers must supply the same invariant. Distinct IIDs can
+appear in any order. Lookup returns the table for an exact IID and digest,
+`NC_E_ABI_VERSION` for a known IID with a different digest, and
+`NC_E_NOINTERFACE` for an absent IID.
+
 Every generated interface has a Rust marker, a `#[repr(C)]` method table,
 an exact GUID/signature identity, and separate inspection descriptions. The
 marker has no instances in object storage. Raw references are explicit C records:

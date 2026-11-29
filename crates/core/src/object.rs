@@ -234,9 +234,9 @@ impl IUnknown {
 /// The same selection works in constant evaluation for generated static catalogs.
 ///
 /// # Safety
-/// Every table must have a permanently valid IUnknownVTable prefix with a readable
-/// generated identity and remain immutable while this function runs. The caller
-/// must pair the returned table with an allocation of its matching implementation.
+/// The immutable provider catalog contains one canonical table per nominal IID.
+/// Each table has a permanently valid, immutable IUnknownVTable prefix and a
+/// readable, immutable exact identity. Pair the returned table with its matching allocation.
 #[doc(hidden)]
 pub const unsafe fn __nc_find_interface(vtables: &[*const IUnknownVTable], requested: &NcInterfaceId) -> Result<*const IUnknownVTable, crate::NcStatus> {
     let mut index = 0;

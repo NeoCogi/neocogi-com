@@ -35,7 +35,8 @@ pub struct NcObjectTypeInfo {
     pub destroy_value: unsafe extern "C" fn(*mut c_void),
     /// Frees storage in its allocating provider after value destruction has returned.
     pub deallocate: unsafe extern "C" fn(*mut c_void),
-    /// Permanent nonempty array of exact interface tables, including IUnknown.
+    /// Permanent nonempty array with one canonical table and exact digest per
+    /// advertised nominal IID, including the canonical IUnknown identity.
     pub interfaces: *const *const IUnknownVTable,
     /// Number of initialized entries in the interface table array.
     pub interface_count: usize,

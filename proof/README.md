@@ -103,12 +103,14 @@ fixed. Rust tests cover the combined worker transfer, projection and destruction
 
 `Wire.lean` uses exact canonical lookup as a premise. It proves what adoption
 does with the selected table under the provider's immutable-catalog contract.
+Common shared and boxed lifetime catalogs supply one canonical table with an
+exact digest per nominal IID, including canonical `IUnknown`.
 For factories it models the selected arm and exact-word forwarding under an
 immutable identity lookup. The Rust implementation owns draft admission,
 registration provenance, native layout, pointer validity, and actual cleanup.
 The Rust suites check the lookup itself and these additional boundaries.
 
-- Borrowed weak value decoding (`WeakComPtr::decode_value`) and concrete expired-allocation free checks. [Weak wire tests](../tests/com/integration-tests/weak_com.rs#L413), [expired weak rejection](../crates/core/src/lifetime/tests/admission.rs#L78).
+- Borrowed weak value decoding (`WeakComPtr::decode_value`) and concrete expired-allocation free checks. [Weak wire tests](../tests/com/integration-tests/weak_com.rs#L413), [expired weak rejection](../crates/core/src/lifetime/tests/admission.rs#L93).
 - Caller preparation and settlement of every moved input before a thunk
   returns. [Preparation fixture](../tests/com/integration-tests/support/output_completion_fixture.rs#L153), [thunk fixture](../tests/com/integration-tests/exclusive_com.rs#L468).
 - Query result identity and rejection of a different allocation. [Query fixture](../crates/core/src/ptr.rs#L794).

@@ -159,8 +159,9 @@ inductive ResultCompletion where
 
 /-- The caller supplies identity reads and the result of canonical boxed lookup.
 The boxed lookup assumes established boxed backing and an immutable catalog
-whose entries have permanently valid common prefixes and readable, non-null
-identity pointers. These are the safety premises of
+with one canonical table per nominal IID, including canonical `IUnknown`.
+Each entry has a permanently valid common prefix and a readable, non-null
+exact identity pointer. The lookup relies on these premises in
 [`__nc_find_interface`](../../crates/core/src/object.rs#L241).
 The model takes the lookup result as input to the adoption decision. -/
 structure TableLookup where
@@ -673,7 +674,7 @@ example : completeResult tables expected (.borrowed (optional := false) .shared)
 [`WeakComPtr::__nc_from_raw_owned_checked`](../../crates/core/src/weak.rs#L89)
 rejects null without releasing and releases a present token once when `try_cast`
 rejects its identity, including after expiration
-([`shared_identity_rejection_frees_the_final_expired_weak`](../../crates/core/src/lifetime/tests/admission.rs#L78)).
+([`shared_identity_rejection_frees_the_final_expired_weak`](../../crates/core/src/lifetime/tests/admission.rs#L93)).
 -/
 
 private def checkWeakControl (addr : Nat) (requested : Identity) : Except Error Unit :=

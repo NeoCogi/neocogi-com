@@ -22,9 +22,24 @@ static STALE_BOX_TABLE: IUnknownVTable = IUnknownVTable {
     interface_id: &STALE_UNKNOWN_ID,
     ..EXCLUSIVE_UNKNOWN_VTABLE
 };
-/// A stale canonical table remains a valid allocator-local boxed lifecycle.
+/// Stale revision of the ordinary alternate interface, with only the final digest byte changed.
+static STALE_ALTERNATE_BYTES: [u8; 32] = {
+    // SAFETY: the fixture's alternate digest is permanent initialized metadata.
+    let mut bytes = unsafe { *AlternateInterface::ABI_SIGNATURE.as_digest().unwrap() };
+    bytes[31] ^= 1;
+    bytes
+};
+/// Shares the requested nominal IID but advertises a different full digest.
+static STALE_ALTERNATE_ID: NcInterfaceId = NcInterfaceId::new(AlternateInterface::IID, crate::NcAbiDigest::from_static(&STALE_ALTERNATE_BYTES));
+/// The alternate canonical entry still uses the fixture's boxed lifecycle.
+static STALE_ALTERNATE_BOX_TABLE: IUnknownVTable = IUnknownVTable {
+    interface_id: &STALE_ALTERNATE_ID,
+    ..BOX_ALTERNATE_ROOT
+};
+/// Both nominal IIDs have one canonical entry, including the exact IUnknown.
 static STALE_BOX_CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
-    interfaces: [&STALE_BOX_TABLE as *const IUnknownVTable].as_ptr(),
+    interfaces: [&BOX_ROOT as *const IUnknownVTable, &STALE_ALTERNATE_BOX_TABLE as *const IUnknownVTable].as_ptr(),
+    interface_count: 2,
     ..BOX_CLASS
 };
 
@@ -49,7 +64,7 @@ fn boxed_owner_identity_rejection_destroys_and_frees_once() {
     reject::<IUnknown>(&BOX_CLASS, &UNLISTED_BOX_TABLE, NC_E_NOINTERFACE);
     reject::<IUnknown>(&BOX_CLASS, &STALE_BOX_TABLE, NC_E_ABI_VERSION);
     // An exact incoming table cannot override a stale canonical entry.
-    reject::<IUnknown>(&STALE_BOX_CLASS, &BOX_ROOT, NC_E_ABI_VERSION);
+    reject::<AlternateInterface>(&STALE_BOX_CLASS, &BOX_ALTERNATE_ROOT, NC_E_ABI_VERSION);
     reject::<IUnknown>(&BOX_CLASS, &MISSING_IDENTITY_BOX_TABLE, NC_E_POINTER);
     // Incoming identity matches, but cannot invent allocation membership.
     reject::<AlternateInterface>(&BOX_CLASS, &UNLISTED_BOX_TABLE, NC_E_NOINTERFACE);

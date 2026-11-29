@@ -40,7 +40,7 @@ pub struct NcSharedLifetimeState {
 }
 ```
 
-[`NcSharedLifetimeState`](../../crates/core/src/lifetime.rs#L52),
+[`NcSharedLifetimeState`](../../crates/core/src/lifetime.rs#L53),
 [`NcObjectTypeInfo`](../../crates/core/src/lifetime.rs#L33).
 
 The Lean `State` immediately below separates the contents of each counter
@@ -445,7 +445,7 @@ unsafe {
 }
 ```
 
-[`nc_shared_query_interface`](../../crates/core/src/lifetime.rs#L268).
+[`nc_shared_query_interface`](../../crates/core/src/lifetime.rs#L269).
 
 Start with a sole strong owner and no explicit weak tokens. At the successful
 retain the output still contains `ComRaw::null()`. The Lean step already
@@ -474,9 +474,9 @@ drop(promoted);
 assert!(weak.upgrade()?.is_none());
 ```
 
-[`nc_shared_downgrade`](../../crates/core/src/lifetime.rs#L226),
+[`nc_shared_downgrade`](../../crates/core/src/lifetime.rs#L227),
 [`WeakComPtr::upgrade`](../../crates/core/src/weak.rs#L114),
-[`NcSharedLifetimeState::upgrade`](../../crates/core/src/lifetime.rs#L358).
+[`NcSharedLifetimeState::upgrade`](../../crates/core/src/lifetime.rs#L359).
 
 This schedule assumes no other strong owner appears. Step 2 consists of
 `.acquireForUpgrade` followed by `.lookupSucceeded`. Step 4 consists of the
@@ -557,8 +557,8 @@ A different thread with an explicit weak may clone and drop a token during
 this interval. Start at strong zero with one explicit weak, pass from weak
 count 2 to 3 to 2, then take the implicit decrement to 1. The last weak
 decrement gives its releaser responsibility for deallocation.
-[`NcSharedLifetimeState::release`](../../crates/core/src/lifetime.rs#L186),
-[`NcSharedLifetimeState::weak_release`](../../crates/core/src/lifetime.rs#L429).
+[`NcSharedLifetimeState::release`](../../crates/core/src/lifetime.rs#L187),
+[`NcSharedLifetimeState::weak_release`](../../crates/core/src/lifetime.rs#L430).
 -/
 
 example (limit : Nat) (room : 2 < limit) :
@@ -771,7 +771,7 @@ in separate children. The strong child calls the shared prefix at capacity
 and exits with the sentinel if it returns. The weak children use the same
 sentinel if the operation returns or unwinds.
 The parent requires the exhaustion diagnostic and checks for abort on Unix.
-[`counter_exhausted`](../../crates/core/src/lifetime.rs#L131) supplies the
+[`counter_exhausted`](../../crates/core/src/lifetime.rs#L132) supplies the
 diagnostic at the non-unwinding boundary.
 
 ```rust,ignore
