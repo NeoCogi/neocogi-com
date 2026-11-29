@@ -82,3 +82,20 @@ interface ISharedParent {
     fn exchange(&mut self, child: ComBox<IValue>) -> Result<ComBox<IValue>>;
     fn child(&self) -> &ITransferCell;
 }
+
+/// A Local receiver lends an independently held view of its own allocation.
+interface ISameAllocationLender {
+    #[scoped]
+    fn lend(&self) -> Option<&ISharedRead>;
+}
+
+#[threading(shared)]
+interface ISharedRead {
+    fn value(&self) -> Result<u32>;
+}
+
+/// Two distinct signed views come from the same boxed child.
+interface IChildFacets {
+    fn shared_child(&self) -> &IValue;
+    fn transfer_child(&self) -> &ITransferCell;
+}

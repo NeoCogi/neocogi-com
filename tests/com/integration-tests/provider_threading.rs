@@ -24,7 +24,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         #[threading(shared)] interface Combined: Local + Shared {}
         #[threading(shared)] interface Diamond: Derived + Combined {}
         #[threading(send)] interface Transfer {}
-        #[threading(sync)] interface Share {}
+        #[threading(sync)] interface Share { fn value(&self) -> Result<u32>; }
         interface LoanSlots {
             fn check(&self, local: &Local, shared: &Shared, transfer: &Transfer, share: &Share) -> u32;
         }
@@ -248,17 +248,24 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         impl Transfer for TransferProvider {}
 
         #[com_object(interfaces(Share))]
-        struct ShareProvider;
-        impl Share for ShareProvider {}
+        struct ShareProvider(MutexGuard<'static, u32>);
+        impl Share for ShareProvider { fn value(&self) -> Result<u32, NcStatus> { Ok(*self.0) } }
 
         #[com_object(LoanSlots)]
         struct Slots;
         impl LoanSlots for Slots {
             fn check(
                 &self, local: ComRef<'_, LocalAbi>, shared: ComRef<'_, SharedAbi>,
-                _transfer: ComRef<'_, TransferAbi>, _share: ComRef<'_, ShareAbi>,
+                _transfer: ComRef<'_, TransferAbi>, share: ComRef<'_, ShareAbi>,
             ) -> u32 {
-                local.value().unwrap() + shared.value().unwrap()
+                let invoking_thread = std::thread::current().id();
+                let value = std::thread::scope(|scope| {
+                    scope.spawn(move || {
+                        assert_ne!(std::thread::current().id(), invoking_thread);
+                        share.value().unwrap()
+                    }).join().unwrap()
+                });
+                local.value().unwrap() + shared.value().unwrap() + value
             }
         }
 
@@ -270,11 +277,35 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             let local: ComPtr<LocalAbi> = ComPtr::new(LocalProvider);
             let shared: ComPtr<SharedAbi> = ComPtr::new(SharedProvider);
             let transfer: ComPtr<TransferAbi> = ComPtr::new(TransferProvider);
-            let share: ComPtr<ShareAbi> = ComPtr::new(ShareProvider);
-            let loan = share.as_com_ref();
-            std::thread::scope(|scope| scope.spawn(move || assert!(loan.as_raw().is_present())).join().unwrap());
+            use neocogi_com_sdk::{
+                NcAbiPassingDescriptor, NcAbiTypeDescriptor, NC_ABI_PASSING_COM_REF,
+                NC_ABI_THREADING_THREAD_LOCAL, NC_ABI_THREADING_THREAD_SAFE,
+                NC_ABI_THREADING_THREAD_SEND, NC_ABI_THREADING_THREAD_SYNC,
+            };
+            let [descriptor] = std::hint::black_box(&LoanSlotsAbi::METHOD_DESCRIPTORS);
+            let expected = [
+                ("local", NC_ABI_THREADING_THREAD_LOCAL, LocalAbi::INTERFACE_ID),
+                ("shared", NC_ABI_THREADING_THREAD_SAFE, SharedAbi::INTERFACE_ID),
+                ("transfer", NC_ABI_THREADING_THREAD_SEND, TransferAbi::INTERFACE_ID),
+                ("share", NC_ABI_THREADING_THREAD_SYNC, ShareAbi::INTERFACE_ID),
+            ];
+            assert_eq!(descriptor.param_count as usize, expected.len());
+            // SAFETY: the generated descriptor owns this permanent parameter array.
+            let parameters = unsafe { std::slice::from_raw_parts(descriptor.params, expected.len()) };
+            for (actual, (name, threading, identity)) in parameters.iter().zip(expected) {
+                // SAFETY: each name comes from the same static descriptor.
+                assert_eq!(unsafe { actual.name.as_str() }.unwrap(), name);
+                assert_eq!(actual.passing, NcAbiPassingDescriptor { tag: NC_ABI_PASSING_COM_REF, threading });
+                assert_eq!(actual.ty, NcAbiTypeDescriptor::from_interface(identity));
+            }
+
+            static VALUE: std::sync::Mutex<u32> = std::sync::Mutex::new(67);
+            let share: ComPtr<ShareAbi> = ComPtr::new(ShareProvider(VALUE.lock().unwrap()));
             let slots = ComPtr::<LoanSlotsAbi>::new(Slots);
-            assert_eq!(slots.check(local.as_com_ref(), shared.as_com_ref(), transfer.as_com_ref(), share.as_com_ref()), 42);
+            assert_eq!(slots.check(local.as_com_ref(), shared.as_com_ref(), transfer.as_com_ref(), share.as_com_ref()), 109);
+            assert!(VALUE.try_lock().is_err());
+            drop(share);
+            assert_eq!(*VALUE.try_lock().unwrap(), 67);
         }
     "#,
     );

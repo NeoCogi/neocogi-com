@@ -8,9 +8,8 @@ mod bindings {
 }
 use bindings::*;
 use bindings::{
-    MetadataRetentionSentinelBase as IBase, MetadataRetentionSentinelBaseAbi as IBaseAbi, MetadataRetentionSentinelBaseVtblFor as IBaseVtblFor,
-    MetadataRetentionSentinelLeft as ILeft, MetadataRetentionSentinelLeftVtblFor as ILeftVtblFor, MetadataRetentionSentinelRight as IRight,
-    MetadataRetentionSentinelRightVtblFor as IRightVtblFor, MetadataRetentionSentinelTop as ITop, MetadataRetentionSentinelTopAbi as ITopAbi,
+    MetadataRetentionSentinelBase as IBase, MetadataRetentionSentinelBaseAbi as IBaseAbi, MetadataRetentionSentinelLeft as ILeft,
+    MetadataRetentionSentinelRight as IRight, MetadataRetentionSentinelTop as ITop, MetadataRetentionSentinelTopAbi as ITopAbi,
     MetadataRetentionSentinelTopVtblFor as ITopVtblFor,
 };
 
@@ -66,15 +65,17 @@ fn check_loan_metadata() {
         NcAbiPassingDescriptor, NcAbiReceiver, NcAbiTypeDescriptor, NcInterfaceDescriptor, NC_ABI_PASSING_COM_MUT, NC_ABI_PASSING_COM_MUT_OUT,
         NC_ABI_PASSING_COM_REF, NC_ABI_PASSING_COM_REF_OUT, NC_ABI_PASSING_OPTIONAL_COM_MUT, NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT,
         NC_ABI_PASSING_OPTIONAL_COM_REF, NC_ABI_PASSING_OPTIONAL_COM_REF_OUT, NC_ABI_PASSING_SCOPED_COM_MUT_OUT, NC_ABI_PASSING_SCOPED_COM_REF_OUT,
-        NC_ABI_THREADING_THREAD_SYNC,
+        NC_ABI_THREADING_THREAD_SAFE, NC_ABI_THREADING_THREAD_SEND, NC_ABI_THREADING_THREAD_SYNC,
     };
 
-    let sync_passing = |tag| NcAbiPassingDescriptor {
-        tag,
-        threading: NC_ABI_THREADING_THREAD_SYNC,
-    };
-    let identity = NcAbiTypeDescriptor::from_interface(ILoanAbi::INTERFACE_ID);
+    let sync_slot = (NC_ABI_THREADING_THREAD_SYNC, NcAbiTypeDescriptor::from_interface(ILoanAbi::INTERFACE_ID));
+    let send_slot = (
+        NC_ABI_THREADING_THREAD_SEND,
+        NcAbiTypeDescriptor::from_interface(ITransferLoanAbi::INTERFACE_ID),
+    );
     let loan = ValueType::Object("test.projection.ILoan");
+    let transfer = ValueType::Object("test.projection.ITransferLoan");
+    assert_eq!(ILoanMethodsAbi::THREADING.as_raw(), NC_ABI_THREADING_THREAD_SAFE);
     // Native descriptors keep own slots. Rust inspection lists the inherited
     // specialization first, then the methods declared on the derived interface.
     let expected = [
@@ -85,6 +86,7 @@ fn check_loan_metadata() {
             Some((NC_ABI_PASSING_OPTIONAL_COM_MUT, MethodType::OptionalMutableBorrowedInterface(loan))),
             NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT,
             MethodType::OptionalMutableBorrowedInterfaceResult(loan),
+            sync_slot,
         ),
         (
             "loan_read",
@@ -93,6 +95,7 @@ fn check_loan_metadata() {
             None,
             NC_ABI_PASSING_COM_REF_OUT,
             MethodType::BorrowedInterfaceResult(loan),
+            sync_slot,
         ),
         (
             "loan_find",
@@ -101,6 +104,7 @@ fn check_loan_metadata() {
             Some((NC_ABI_PASSING_COM_REF, MethodType::Borrowed(loan))),
             NC_ABI_PASSING_OPTIONAL_COM_REF_OUT,
             MethodType::OptionalBorrowedInterfaceResult(loan),
+            sync_slot,
         ),
         (
             "loan_write",
@@ -109,6 +113,7 @@ fn check_loan_metadata() {
             Some((NC_ABI_PASSING_COM_MUT, MethodType::MutableBorrowedInterface(loan))),
             NC_ABI_PASSING_COM_MUT_OUT,
             MethodType::MutableBorrowedInterfaceResult(loan),
+            sync_slot,
         ),
         (
             "loan_visit",
@@ -117,6 +122,7 @@ fn check_loan_metadata() {
             Some((NC_ABI_PASSING_OPTIONAL_COM_REF, MethodType::OptionalBorrowedInterface(loan))),
             NC_ABI_PASSING_SCOPED_COM_REF_OUT,
             MethodType::ScopedBorrowedInterface(loan),
+            sync_slot,
         ),
         (
             "loan_visit_mut",
@@ -125,6 +131,25 @@ fn check_loan_metadata() {
             None,
             NC_ABI_PASSING_SCOPED_COM_MUT_OUT,
             MethodType::ScopedMutableBorrowedInterface(loan),
+            sync_slot,
+        ),
+        (
+            "transfer_read",
+            NcAbiReceiver::Shared,
+            ReturnProjection::Direct,
+            None,
+            NC_ABI_PASSING_COM_REF_OUT,
+            MethodType::BorrowedInterfaceResult(transfer),
+            send_slot,
+        ),
+        (
+            "transfer_visit",
+            NcAbiReceiver::Shared,
+            ReturnProjection::Direct,
+            None,
+            NC_ABI_PASSING_SCOPED_COM_REF_OUT,
+            MethodType::ScopedBorrowedInterface(transfer),
+            send_slot,
         ),
     ];
     let [derived, base] = black_box(&ILoanMethodsAbi::INTERFACE_CHAIN);
@@ -140,11 +165,14 @@ fn check_loan_metadata() {
     println!("{}", rust.qualified_name);
     assert_eq!(rust.methods.len(), expected.len());
 
-    for ((native, rust), (name, receiver, projection, input, native_result, rust_result)) in inherited.iter().chain(own).zip(rust.methods).zip(expected) {
+    for ((native, rust), (name, receiver, projection, input, native_result, rust_result, (threading, identity))) in
+        inherited.iter().chain(own).zip(rust.methods).zip(expected)
+    {
+        let passing = |tag| NcAbiPassingDescriptor { tag, threading };
         // SAFETY: Names are backed by the generated static descriptors.
         assert_eq!(unsafe { native.name.as_str() }.unwrap(), name);
         assert_eq!(native.receiver, receiver.as_raw(), "{name}");
-        assert_eq!(native.returns.passing, sync_passing(native_result), "{name}");
+        assert_eq!(native.returns.passing, passing(native_result), "{name}");
         assert_eq!(native.returns.ty, identity, "{name}");
         assert_eq!(rust.name, name);
         assert_eq!(rust.receiver, receiver, "{name}");
@@ -159,7 +187,7 @@ fn check_loan_metadata() {
             let parameter = unsafe { &*native.params };
             // SAFETY: The parameter name has permanent generated backing.
             assert_eq!(unsafe { parameter.name.as_str() }.unwrap(), "arg", "{name}");
-            assert_eq!(parameter.passing, sync_passing(native_input), "{name}");
+            assert_eq!(parameter.passing, passing(native_input), "{name}");
             assert_eq!(parameter.ty, identity, "{name}");
             assert_eq!(rust.parameters[0].name, "arg", "{name}");
             assert_eq!(rust.parameters[0].ty, rust_input, "{name}");

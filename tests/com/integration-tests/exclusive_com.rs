@@ -3,12 +3,12 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{__ComBoxedInner, com_object, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComRef, IUnknown, IUnknownVTable, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG};
+use neocogi_com_sdk::{__ComBoxedInner, com_object, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComPtr, ComRef, IUnknown, IUnknownVTable, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG};
 use std::ffi::c_void;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
 };
 
@@ -328,7 +328,7 @@ fn moved_inputs_support_receiver_and_scoped_loans() {
     assert_eq!(next_drops.load(Ordering::SeqCst), 0);
 
     // The scoped visit borrows a local owner only until its continuation ends.
-    // See moved_input_drops_after_scoped_visit in proof/ComProof/BorrowExamples.lean.
+    // See provider_local_loan_ends_before_moved_input_drops in proof/ComProof/BorrowExamples.lean.
     let local = value();
     let local_drops = local.drops.clone();
     let child = ComBox::<IValueAbi>::new(local);
@@ -798,4 +798,84 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
     assert_eq!(drops.load(Ordering::SeqCst), 0);
     drop(provider);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
+}
+
+#[com_object(interfaces(ISameAllocationLender, ISharedRead))]
+struct SameAllocation {
+    owner: Arc<Mutex<Option<ComPtr<ISharedReadAbi>>>>,
+    value: u32,
+}
+impl ISharedRead for SameAllocation {
+    fn value(&self) -> Result<u32, NcStatus> {
+        Ok(self.value)
+    }
+}
+impl ISameAllocationLender for SameAllocation {
+    fn lend<R>(&self, visit: impl for<'loan> FnOnce(Option<ComRef<'loan, ISharedReadAbi>>) -> R) -> R {
+        let owner = self.owner.lock().unwrap();
+        visit(owner.as_ref().map(ComPtr::as_com_ref))
+    }
+}
+
+#[test]
+fn local_receiver_lends_an_independently_owned_facet_of_its_allocation() {
+    let lender = Arc::new(Mutex::new(None));
+    let shared = ComPtr::<ISharedReadAbi>::new(SameAllocation { owner: lender.clone(), value: 42 });
+    let local = shared.query::<ISameAllocationLenderAbi>().unwrap();
+    let weak = shared.downgrade().unwrap();
+    let exact_shared = shared.as_raw();
+    *lender.lock().unwrap() = Some(shared);
+
+    let invoking_thread = std::thread::current().id();
+    let raw_local = local.as_raw();
+    assert_eq!(
+        ISameAllocationLenderAbi::with_lend(local.as_com_ref(), |loan| {
+            assert_eq!(std::thread::current().id(), invoking_thread);
+            let raw_loan = loan.as_raw();
+            assert_eq!(raw_loan, exact_shared);
+            assert_eq!(raw_loan.object, raw_local.object);
+            assert_ne!(raw_loan.vtable.cast::<c_void>(), raw_local.vtable.cast::<c_void>());
+            std::thread::scope(|scope| scope.spawn(move || {
+                assert_ne!(std::thread::current().id(), invoking_thread);
+                loan.value().unwrap()
+            }).join().unwrap())
+        }),
+        Some(42),
+    );
+
+    let retained_owner = lender.lock().unwrap().take().unwrap();
+    drop(retained_owner);
+    assert!(weak.upgrade().unwrap().is_some());
+    drop(local);
+    assert!(weak.upgrade().unwrap().is_none());
+}
+
+#[com_object(IChildFacets)]
+struct ChildFacets(ComBox<IValueAbi>);
+impl IChildFacets for ChildFacets {
+    fn shared_child(&self) -> ComRef<'_, IValueAbi> {
+        self.0.as_com_ref()
+    }
+
+    fn transfer_child(&self) -> ComRef<'_, ITransferCellAbi> {
+        self.0.query_ref().unwrap()
+    }
+}
+
+#[test]
+fn local_shared_owner_lends_two_interfaces_from_one_boxed_child() {
+    let child = ComBox::<IValueAbi>::new(value());
+    let original = child.as_raw();
+    let receiver = ComPtr::<IChildFacetsAbi>::new(ChildFacets(child));
+    let shared = receiver.shared_child();
+    let transfer = receiver.transfer_child();
+
+    assert_eq!(shared.as_raw(), original);
+    assert_eq!(shared.as_raw().object, transfer.as_raw().object);
+    assert_ne!(shared.as_raw().object, receiver.as_raw().object);
+    assert_ne!(shared.as_raw().vtable.cast::<c_void>(), transfer.as_raw().vtable.cast::<c_void>());
+    assert_eq!(transfer.value(), Ok(42));
+    std::thread::scope(|scope| {
+        assert_eq!(scope.spawn(move || shared.value()).join().unwrap(), Ok(42));
+    });
 }

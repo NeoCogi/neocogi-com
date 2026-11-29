@@ -355,6 +355,16 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         ),
         (
             r#"
+            fn send_shared_loan(receiver: &neocogi_com_sdk::ComPtr<super::boxed::IChildFacetsAbi>) {
+                let transfer = receiver.transfer_child();
+                std::thread::scope(|scope| scope.spawn(move || transfer.value()).join().unwrap());
+            }
+            "#,
+            "error[E0277]",
+            "move || transfer.value()",
+        ),
+        (
+            r#"
             fn escape(mut loan: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
                 let _ = super::boxed::IExclusiveLenderAbi::with_child_visit(loan.as_com_mut(), |child| child);
             }

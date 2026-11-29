@@ -30,6 +30,10 @@ interface ILookup<T> {
     fn loan_optional_mut(&mut self, arg: Option<T>) -> Result<Option<T>>;
 }
 
+#[threading(send)]
+interface ITransferLoan {}
+
+#[threading(shared)]
 interface ILoanMethods: ILookup<&mut ILoan> {
     fn loan_read(&self) -> &ILoan;
     fn loan_find(&self, arg: &ILoan) -> Option<&ILoan>;
@@ -38,4 +42,7 @@ interface ILoanMethods: ILookup<&mut ILoan> {
     fn loan_visit(&self, arg: Option<&ILoan>) -> Option<&ILoan>;
     #[scoped]
     fn loan_visit_mut(&self) -> Result<Option<&mut ILoan>>;
+    fn transfer_read(&self) -> &ITransferLoan;
+    #[scoped]
+    fn transfer_visit(&self) -> Option<&ITransferLoan>;
 }
