@@ -179,7 +179,7 @@ fn compare_json_grammar(format: &Format) {
             let expected = serde_json::from_slice::<serde_json::Value>(&bytes).is_ok();
             let source = format.deserializer(&bytes).unwrap();
             let diagnostic = source.query_ref::<ISerializationDiagnosticsAbi>().unwrap();
-            let accepted = diagnostic.failure_status().is_err();
+            let accepted = diagnostic.metadata().is_err();
             assert_eq!(accepted, expected, "position {index}, byte {replacement}: {:?}", bytes);
         }
         bytes[index] = original[index];

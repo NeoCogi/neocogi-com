@@ -253,9 +253,10 @@ fn failures_report_their_message_and_location() {
         let mut source = format.deserializer(broken).unwrap();
         assert!(Deserializer::new(source.as_com_mut()).deserialize::<Defaults>().is_err());
         let details = source.query_ref::<ISerializationDiagnosticsAbi>().unwrap();
-        let status = details.failure_status().unwrap();
+        let metadata = details.metadata().unwrap();
+        let status = metadata.status;
         assert!(status.is_err());
-        assert!(details.message_len().unwrap() > 0);
+        assert!(metadata.message_len > 0);
         let mut short = neocogi_com_sdk::NcOutputBuffer::<u8>::new();
         assert!(details.copy_message(short.output(0, 0)).is_err());
         assert!(short.is_empty());
@@ -268,10 +269,68 @@ fn failures_report_their_message_and_location() {
             assert!(error.line.is_some());
             assert!(error.column.is_some());
         }
-        assert_eq!(details.failure_status().unwrap(), status);
+        assert_eq!(details.metadata().unwrap(), metadata);
         assert!(source.finish().is_err());
-        assert_eq!(source.query_ref::<ISerializationDiagnosticsAbi>().unwrap().failure_status().unwrap(), status);
+        assert_eq!(source.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata().unwrap(), metadata);
     }
+}
+
+/// Failure metadata and the two independent UTF-8 copies have separate admission.
+#[test]
+fn foreign_diagnostic_text_and_coordinates_are_checked_independently() {
+    use neocogi_com_sdk::{ComBox, NcOutputWriter, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
+    use neocogi_com_sdk::serialization::*;
+
+    #[neocogi_com_sdk::com_object(ISerializationDiagnostics, ownership = exclusive)]
+    struct Foreign {
+        info: Result<DiagnosticInfo, NcStatus>,
+        message: (&'static [u8], u32),
+    }
+    impl ISerializationDiagnostics for Foreign {
+        fn metadata(&self) -> Result<DiagnosticInfo, NcStatus> {
+            self.info
+        }
+        fn copy_message(&self, mut output: NcOutputWriter<'_, u8>) -> Result<u32, NcStatus> {
+            output.extend_from_slice(self.message.0)?;
+            Ok(self.message.1)
+        }
+        fn copy_path(&self, mut output: NcOutputWriter<'_, u8>) -> Result<u32, NcStatus> {
+            output.extend_from_slice(b"$.a")?;
+            Ok(3)
+        }
+    }
+
+    #[neocogi_com_sdk::com_object(ISerializationOutput, ownership = exclusive)]
+    struct WithoutDiagnostic;
+    impl ISerializationOutput for WithoutDiagnostic {
+        fn byte_len(&self) -> Result<u64, NcStatus> {
+            Ok(0)
+        }
+        fn copy_to(&self, _: NcOutputWriter<'_, u8>) -> Result<u64, NcStatus> {
+            Ok(0)
+        }
+    }
+
+    let status = NC_E_INVALID_ARG;
+    let fallback = Error::from(status);
+    let metadata = DiagnosticInfo { status, byte_offset: 12, line: 0, column: 7, message_len: 2, path_len: 3 };
+    for (info, message, expected_message, expected_path) in [
+        (DiagnosticInfo { message_len: (1 << 32) + 2, ..metadata }, (b"no".as_slice(), 2), fallback.message.as_str(), "$.a"),
+        (metadata, (b"no".as_slice(), 1), fallback.message.as_str(), "$.a"),
+        (metadata, (b"n".as_slice(), 2), fallback.message.as_str(), "$.a"),
+        (metadata, (b"\xffx".as_slice(), 2), fallback.message.as_str(), "$.a"),
+        (DiagnosticInfo { path_len: u64::MAX, ..metadata }, (b"no".as_slice(), 2), "no", "$"),
+    ] {
+        let session = ComBox::<ISerializationDiagnosticsAbi>::new(Foreign { info: Ok(info), message });
+        let error = Error::capture(status, &session);
+        assert_eq!((error.status, error.message.as_str(), error.path.as_str()), (status, expected_message, expected_path));
+        assert_eq!((error.byte_offset, error.line, error.column), (Some(12), None, Some(7)));
+    }
+    for info in [Ok(DiagnosticInfo { status: NC_E_OUT_OF_RANGE, ..metadata }), Err(NC_E_OUT_OF_RANGE)] {
+        let session = ComBox::<ISerializationDiagnosticsAbi>::new(Foreign { info, message: (b"no", 2) });
+        assert_eq!(Error::capture(status, &session), fallback);
+    }
+    assert_eq!(Error::capture(status, &ComBox::<ISerializationOutputAbi>::new(WithoutDiagnostic)), fallback);
 }
 
 /// Explicit failure reporting preserves the first status and location across
@@ -294,7 +353,7 @@ fn owning_sessions_keep_the_first_origin_status() {
             let mut writer = format.serializer().unwrap();
             assert_eq!(writer.fail(status, message), Err(expected), "{name}");
             let first = Error::capture(expected, &writer);
-            assert_eq!(writer.query_ref::<ISerializationDiagnosticsAbi>().unwrap().failure_status(), Ok(expected));
+            assert_eq!(writer.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata().unwrap().status, expected);
             assert_eq!(writer.fail(NC_E_NOT_FOUND, malformed), Err(expected));
             assert_eq!(writer.finish(), Err(expected));
             assert_eq!(Error::capture(expected, &writer), first);
@@ -303,7 +362,7 @@ fn owning_sessions_keep_the_first_origin_status() {
             let mut reader = format.deserializer(&bytes).unwrap();
             assert_eq!(reader.fail(status, message), Err(expected), "{name}");
             let first = Error::capture(expected, &reader);
-            assert_eq!(reader.query_ref::<ISerializationDiagnosticsAbi>().unwrap().failure_status(), Ok(expected));
+            assert_eq!(reader.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata().unwrap().status, expected);
             assert_eq!(reader.fail(NC_E_NOT_FOUND, malformed), Err(expected));
             assert_eq!(reader.finish(), Err(expected));
             assert_eq!(Error::capture(expected, &reader), first);
@@ -317,7 +376,7 @@ fn owning_sessions_keep_the_first_origin_status() {
         Serializer::new(writer.as_com_mut()).serialize(&17_u8).unwrap();
         assert_eq!(writer.fail(custom, malformed), Err(NC_E_INVALID_ARG));
         assert_eq!(
-            writer.query_ref::<ISerializationDiagnosticsAbi>().unwrap().failure_status(),
+            writer.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata(),
             Err(NC_E_INVALID_ARG)
         );
         assert_eq!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len(), Ok(bytes.len() as u64));
@@ -326,7 +385,7 @@ fn owning_sessions_keep_the_first_origin_status() {
         assert_eq!(Deserializer::new(reader.as_com_mut()).deserialize::<u8>(), Ok(17));
         assert_eq!(reader.fail(custom, malformed), Err(NC_E_INVALID_ARG));
         assert_eq!(
-            reader.query_ref::<ISerializationDiagnosticsAbi>().unwrap().failure_status(),
+            reader.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata(),
             Err(NC_E_INVALID_ARG)
         );
 
@@ -375,8 +434,8 @@ fn typed_failures_agree_with_both_codec_diagnostics() {
             Err(NC_E_OUT_OF_RANGE)
         );
         assert_eq!(
-            reader.query_ref::<ISerializationDiagnosticsAbi>().unwrap().failure_status(),
-            Ok(NC_E_OUT_OF_RANGE)
+            reader.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata().unwrap().status,
+            NC_E_OUT_OF_RANGE
         );
         assert_eq!(Error::capture(NC_E_OUT_OF_RANGE, &reader).message, "collection element limit");
 
@@ -388,8 +447,8 @@ fn typed_failures_agree_with_both_codec_diagnostics() {
             Err(NC_E_OUT_OF_RANGE)
         );
         assert_eq!(
-            reader.query_ref::<ISerializationDiagnosticsAbi>().unwrap().failure_status(),
-            Ok(NC_E_OUT_OF_RANGE)
+            reader.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata().unwrap().status,
+            NC_E_OUT_OF_RANGE
         );
         assert_eq!(Error::capture(NC_E_OUT_OF_RANGE, &reader).message, "document byte limit");
 

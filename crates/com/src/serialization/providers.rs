@@ -1264,13 +1264,7 @@ const _: () = {
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
         identity as __nc_this_2, identity as __nc_status_2, identity as __nc_result_2,
-        identity as __nc_out_2, identity as __nc_this_3, identity as __nc_status_3,
-        identity as __nc_result_3, identity as __nc_out_3, identity as __nc_this_4,
-        identity as __nc_status_4, identity as __nc_result_4, identity as __nc_out_4,
-        identity as __nc_this_5, identity as __nc_status_5, identity as __nc_result_5,
-        identity as __nc_out_5, identity as __nc_this_6, identity as __nc_status_6,
-        identity as __nc_result_6, identity as __nc_out_6, identity as __nc_this_7,
-        identity as __nc_status_7, identity as __nc_result_7, identity as __nc_out_7,
+        identity as __nc_out_2,
     };
     impl<__NcProvider> ISerializationDiagnosticsVtblFor<__NcProvider>
     where
@@ -1304,18 +1298,13 @@ const _: () = {
                     interface_id: __nc_identity,
                     ..*<__NcProvider as crate::ComObject>::UNKNOWN_VTABLE
                 },
-                failure_status: Self::failure_status_thunk,
-                byte_offset: Self::byte_offset_thunk,
-                line: Self::line_thunk,
-                column: Self::column_thunk,
-                message_len: Self::message_len_thunk,
+                metadata: Self::metadata_thunk,
                 copy_message: Self::copy_message_thunk,
-                path_len: Self::path_len_thunk,
                 copy_path: Self::copy_path_thunk,
             }
         }
-        /// Returns the original failed operation's status, as data.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:145:8` (module `neocogi.com.serialization`).
+        /// Copies the first failure's status, coordinates and both text lengths.
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:160:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// Scoped delivery completes before its provider-side lender ends.
@@ -1324,9 +1313,9 @@ const _: () = {
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned loan.
-        unsafe extern "C" fn failure_status_thunk(
+        unsafe extern "C" fn metadata_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut <crate::NcStatus as crate::ComValue>::AbiRepr,
+            __nc_out: *mut <self::DiagnosticInfo as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
             if __nc_this.is_null() || __nc_out.is_null() {
                 return crate::NC_E_POINTER;
@@ -1337,167 +1326,7 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => return __nc_status,
             };
-            let __nc_result = <__NcProvider as ISerializationDiagnostics>::failure_status(
-                __nc_dispatch_value,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(__nc_value) => {
-                    let __nc_raw = match crate::encode_inline(&__nc_value) {
-                        ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
-                    };
-                    unsafe {
-                        *__nc_out = __nc_raw;
-                    }
-                    crate::NC_OK
-                }
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
-        /// Reports a zero-based byte cursor/offset, or u64::MAX when unavailable.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:147:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live provider storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
-        unsafe extern "C" fn byte_offset_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut <::core::primitive::u64 as crate::ComValue>::AbiRepr,
-        ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
-                return crate::NC_E_POINTER;
-            }
-            let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
-            };
-            let __nc_result = <__NcProvider as ISerializationDiagnostics>::byte_offset(
-                __nc_dispatch_value,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(__nc_value) => {
-                    let __nc_raw = match crate::encode_inline(&__nc_value) {
-                        ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
-                    };
-                    unsafe {
-                        *__nc_out = __nc_raw;
-                    }
-                    crate::NC_OK
-                }
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
-        /// Reports a one-based source line, or zero when unavailable.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:149:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live provider storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
-        unsafe extern "C" fn line_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
-                return crate::NC_E_POINTER;
-            }
-            let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
-            };
-            let __nc_result = <__NcProvider as ISerializationDiagnostics>::line(
-                __nc_dispatch_value,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(__nc_value) => {
-                    let __nc_raw = match crate::encode_inline(&__nc_value) {
-                        ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
-                    };
-                    unsafe {
-                        *__nc_out = __nc_raw;
-                    }
-                    crate::NC_OK
-                }
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
-        /// Reports a one-based source column, or zero when unavailable.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:151:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live provider storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
-        unsafe extern "C" fn column_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
-                return crate::NC_E_POINTER;
-            }
-            let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
-            };
-            let __nc_result = <__NcProvider as ISerializationDiagnostics>::column(
-                __nc_dispatch_value,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(__nc_value) => {
-                    let __nc_raw = match crate::encode_inline(&__nc_value) {
-                        ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
-                    };
-                    unsafe {
-                        *__nc_out = __nc_raw;
-                    }
-                    crate::NC_OK
-                }
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
-        /// Reports the diagnostic message's UTF-8 byte length.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:153:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live provider storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
-        unsafe extern "C" fn message_len_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
-                return crate::NC_E_POINTER;
-            }
-            let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
-            };
-            let __nc_result = <__NcProvider as ISerializationDiagnostics>::message_len(
+            let __nc_result = <__NcProvider as ISerializationDiagnostics>::metadata(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -1515,7 +1344,7 @@ const _: () = {
             }
         }
         /// Copies the complete message to fresh output; short capacity writes no prefix.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:155:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:162:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// Scoped delivery completes before its provider-side lender ends.
@@ -1585,48 +1414,8 @@ const _: () = {
                 ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
             }
         }
-        /// Reports the logical field/index path's UTF-8 byte length.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:157:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live provider storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
-        unsafe extern "C" fn path_len_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
-                return crate::NC_E_POINTER;
-            }
-            let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
-            };
-            let __nc_result = <__NcProvider as ISerializationDiagnostics>::path_len(
-                __nc_dispatch_value,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(__nc_value) => {
-                    let __nc_raw = match crate::encode_inline(&__nc_value) {
-                        ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
-                    };
-                    unsafe {
-                        *__nc_out = __nc_raw;
-                    }
-                    crate::NC_OK
-                }
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
         /// Copies the complete logical path, rooted at $, into fresh output.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:159:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:164:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// Scoped delivery completes before its provider-side lender ends.

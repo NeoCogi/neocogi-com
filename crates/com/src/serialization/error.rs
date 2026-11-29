@@ -1,6 +1,6 @@
 //! Caller-owned diagnostic values copied through COM; no Rust error crosses an ABI.
 use super::ISerializationDiagnosticsAbi;
-use crate::{ComRef, ComInterface, NcStatus};
+use crate::{ComInterface, NcOutput, NcStatus};
 use crate::__alloc::string::{String, ToString};
 
 /// A failed document operation with its provider's preserved first diagnostic.
@@ -38,34 +38,32 @@ impl Error {
         let Ok(details) = source.query_ref::<ISerializationDiagnosticsAbi>() else {
             return result;
         };
-        if details.failure_status() != Ok(status) {
+        let Ok(metadata) = details.metadata() else {
+            return result;
+        };
+        if metadata.status != status {
             return result;
         }
-        if let Some(message) = copied(details, true) {
+        if let Some(message) = copied(metadata.message_len, |output| details.copy_message(output)) {
             result.message = message;
         }
-        if let Some(path) = copied(details, false) {
+        if let Some(path) = copied(metadata.path_len, |output| details.copy_path(output)) {
             result.path = path;
         }
-        result.byte_offset = details.byte_offset().ok().filter(|value| *value != u64::MAX);
-        result.line = details.line().ok().filter(|value| *value != 0);
-        result.column = details.column().ok().filter(|value| *value != 0);
+        result.byte_offset = (metadata.byte_offset != u64::MAX).then_some(metadata.byte_offset);
+        result.line = (metadata.line != 0).then_some(metadata.line);
+        result.column = (metadata.column != 0).then_some(metadata.column);
         result
     }
 }
 /// Admits a bounded foreign diagnostic before allocating local UTF-8 storage.
-fn copied(details: ComRef<'_, ISerializationDiagnosticsAbi>, message: bool) -> Option<String> {
-    let len = if message { details.message_len() } else { details.path_len() }.ok()? as usize;
+fn copied(len: u64, copy: impl FnOnce(NcOutput<'_, u8>) -> Result<u32, NcStatus>) -> Option<String> {
+    let len = usize::try_from(len).ok()?;
     if len > 65_536 {
         return None;
     }
     let mut bytes = crate::NcOutputBuffer::<u8>::new();
-    let written = if message {
-        details.copy_message(bytes.output(0, len))
-    } else {
-        details.copy_path(bytes.output(0, len))
-    }
-    .ok()? as usize;
+    let written = usize::try_from(copy(bytes.output(0, len)).ok()?).ok()?;
     if written != len || bytes.len() != len {
         return None;
     }

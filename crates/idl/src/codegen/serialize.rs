@@ -8,6 +8,11 @@ use crate::codegen::util::{PrivateNames, sdk_crate_path, validate_no_generics};
 
 /// Generates field-by-field writes, never ABI-offset inspection or type erasure.
 pub fn expand_derive(input: DeriveInput) -> Result<TokenStream> {
+    expand_with_path(input, &sdk_crate_path(None))
+}
+
+/// Writes the same persistent shape through the selected crate's support paths.
+pub(crate) fn expand_with_path(input: DeriveInput, nc: &syn::Path) -> Result<TokenStream> {
     validate_no_generics(&input.generics, "ComSerialize derives")?;
     // Deriving field borrows requires ordinary aligned Rust storage. Packed
     // application records need an explicit codec that first copies each chosen
@@ -22,7 +27,6 @@ pub fn expand_derive(input: DeriveInput) -> Result<TokenStream> {
         }
     }
     let name = &input.ident;
-    let nc = sdk_crate_path(None);
     let options = crate::codegen::deserialize::parse_options(&input.attrs)?;
     let mut names = PrivateNames::new(quote! { #input #nc });
     let serializer = names.binding("__nc_serializer");
@@ -41,7 +45,7 @@ pub fn expand_derive(input: DeriveInput) -> Result<TokenStream> {
                     quote! { &self.#member }
                 })
                 .collect::<Vec<_>>();
-            fields(&data.fields, &values, &nc, &serializer)
+            fields(&data.fields, &values, nc, &serializer)
         }
         Data::Enum(data) => {
             if options.default {
@@ -76,7 +80,7 @@ pub fn expand_derive(input: DeriveInput) -> Result<TokenStream> {
                         let field = &values[0];
                         quote! { #nc::ComSerialize::com_serialize(#field, #serializer)?; }
                     }
-                    _ => fields(&variant.fields, &values, &nc, &serializer),
+                    _ => fields(&variant.fields, &values, nc, &serializer),
                 };
                 arms.push(quote! { #pattern => {
                     #serializer.begin_variant(#index, #variant_name)?;

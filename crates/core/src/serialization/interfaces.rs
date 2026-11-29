@@ -10,12 +10,656 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    72u8, 72u8, 180u8, 109u8, 168u8, 83u8, 75u8, 46u8, 138u8, 137u8, 245u8, 105u8, 202u8,
-    59u8, 133u8, 234u8, 132u8, 239u8, 130u8, 136u8, 239u8, 180u8, 176u8, 8u8, 249u8,
-    218u8, 213u8, 102u8, 142u8, 123u8, 159u8, 53u8,
+    108u8, 182u8, 43u8, 172u8, 68u8, 106u8, 154u8, 22u8, 99u8, 13u8, 102u8, 62u8, 152u8,
+    16u8, 143u8, 111u8, 57u8, 110u8, 212u8, 195u8, 43u8, 20u8, 171u8, 112u8, 214u8, 65u8,
+    190u8, 71u8, 236u8, 207u8, 241u8, 26u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.serialization";
+#[derive(
+    ::core::clone::Clone,
+    ::core::marker::Copy,
+    ::core::fmt::Debug,
+    ::core::cmp::PartialEq
+)]
+/// Copied status, source coordinates and UTF-8 lengths for one failed operation.
+/// IDL source: `neocogi/com/serialization/formats.ncidl:142:8` (module `neocogi.com.serialization`).
+pub struct DiagnosticInfo {
+    /// Original failed operation's status, independent of the metadata call.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:144:5` (module `neocogi.com.serialization`).
+    pub status: crate::NcStatus,
+    /// Zero-based byte cursor/offset, or u64::MAX when unavailable.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:146:5` (module `neocogi.com.serialization`).
+    pub byte_offset: ::core::primitive::u64,
+    /// One-based source line, or zero when unavailable.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:148:5` (module `neocogi.com.serialization`).
+    pub line: ::core::primitive::u32,
+    /// One-based source column, or zero when unavailable.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:150:5` (module `neocogi.com.serialization`).
+    pub column: ::core::primitive::u32,
+    /// Diagnostic message's UTF-8 byte length.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:152:5` (module `neocogi.com.serialization`).
+    pub message_len: ::core::primitive::u64,
+    /// Logical field/index path's UTF-8 byte length.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:154:5` (module `neocogi.com.serialization`).
+    pub path_len: ::core::primitive::u64,
+}
+const _: () = {
+    #[allow(unused_imports)]
+    use ::core::convert::{
+        identity as __nc_budget, identity as __nc_wire, identity as __nc_raw_record,
+        identity as __nc_cost, identity as __nc_field_0, identity as __nc_wire_field_0,
+        identity as __nc_storage_field_0, identity as __nc_field_1,
+        identity as __nc_wire_field_1, identity as __nc_storage_field_1,
+        identity as __nc_field_2, identity as __nc_wire_field_2,
+        identity as __nc_storage_field_2, identity as __nc_field_3,
+        identity as __nc_wire_field_3, identity as __nc_storage_field_3,
+        identity as __nc_field_4, identity as __nc_wire_field_4,
+        identity as __nc_storage_field_4, identity as __nc_field_5,
+        identity as __nc_wire_field_5, identity as __nc_storage_field_5,
+    };
+    #[doc(hidden)]
+    #[repr(C)]
+    #[derive(::core::clone::Clone, ::core::marker::Copy)]
+    /// Raw fields for one structural value alternative.
+    pub struct __NcAbiRepr {
+        /// Recursively checked raw field; never an application reference.
+        pub status: <crate::NcStatus as crate::ComValue>::AbiRepr,
+        /// Recursively checked raw field; never an application reference.
+        pub byte_offset: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+        /// Recursively checked raw field; never an application reference.
+        pub line: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+        /// Recursively checked raw field; never an application reference.
+        pub column: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+        /// Recursively checked raw field; never an application reference.
+        pub message_len: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+        /// Recursively checked raw field; never an application reference.
+        pub path_len: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
+    }
+    const _: () = {
+        fn __nc_require_inline<__NcInline: crate::ComInlineValue>() {}
+        fn __nc_inline_fields() {
+            __nc_require_inline::<crate::NcStatus>();
+            __nc_require_inline::<::core::primitive::u64>();
+            __nc_require_inline::<::core::primitive::u32>();
+            __nc_require_inline::<::core::primitive::u32>();
+            __nc_require_inline::<::core::primitive::u64>();
+            __nc_require_inline::<::core::primitive::u64>();
+        }
+    };
+    const _: () = {
+        /// Requires durable copied identity independently of reflection.
+        fn __nc_require_plain<__NcPlain: crate::AbiPlainValue>() {}
+        /// Checks compiler-bound fields without runtime work.
+        fn __nc_plain_fields() {
+            __nc_require_plain::<crate::NcStatus>();
+            __nc_require_plain::<::core::primitive::u64>();
+            __nc_require_plain::<::core::primitive::u32>();
+            __nc_require_plain::<::core::primitive::u32>();
+            __nc_require_plain::<::core::primitive::u64>();
+            __nc_require_plain::<::core::primitive::u64>();
+        }
+    };
+    unsafe impl crate::ComValue for DiagnosticInfo {
+        const BORROW_ABI_REPR: ::core::primitive::bool = {
+            let mut valid = true;
+            valid = valid && <crate::NcStatus as crate::ComValue>::BORROW_ABI_REPR;
+            valid = valid
+                && <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR;
+            valid = valid
+                && <::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR;
+            valid = valid
+                && <::core::primitive::u32 as crate::ComValue>::BORROW_ABI_REPR;
+            valid = valid
+                && <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR;
+            valid = valid
+                && <::core::primitive::u64 as crate::ComValue>::BORROW_ABI_REPR;
+            valid = valid
+                && ::core::mem::size_of::<Self>()
+                    == ::core::mem::size_of::<<Self as crate::ComValue>::AbiRepr>();
+            valid = valid
+                && ::core::mem::align_of::<Self>()
+                    == ::core::mem::align_of::<<Self as crate::ComValue>::AbiRepr>();
+            valid = valid
+                && ::core::mem::offset_of!(Self, status)
+                    == ::core::mem::offset_of!(
+                        < Self as crate ::ComValue > ::AbiRepr, status
+                    );
+            valid = valid
+                && ::core::mem::offset_of!(Self, byte_offset)
+                    == ::core::mem::offset_of!(
+                        < Self as crate ::ComValue > ::AbiRepr, byte_offset
+                    );
+            valid = valid
+                && ::core::mem::offset_of!(Self, line)
+                    == ::core::mem::offset_of!(
+                        < Self as crate ::ComValue > ::AbiRepr, line
+                    );
+            valid = valid
+                && ::core::mem::offset_of!(Self, column)
+                    == ::core::mem::offset_of!(
+                        < Self as crate ::ComValue > ::AbiRepr, column
+                    );
+            valid = valid
+                && ::core::mem::offset_of!(Self, message_len)
+                    == ::core::mem::offset_of!(
+                        < Self as crate ::ComValue > ::AbiRepr, message_len
+                    );
+            valid = valid
+                && ::core::mem::offset_of!(Self, path_len)
+                    == ::core::mem::offset_of!(
+                        < Self as crate ::ComValue > ::AbiRepr, path_len
+                    );
+            valid
+        };
+        const FIXED_COST: ::core::option::Option<crate::ValueCost> = crate::ValueCost::aggregate(
+            &[
+                <crate::NcStatus as crate::ComValue>::FIXED_COST,
+                <::core::primitive::u64 as crate::ComValue>::FIXED_COST,
+                <::core::primitive::u32 as crate::ComValue>::FIXED_COST,
+                <::core::primitive::u32 as crate::ComValue>::FIXED_COST,
+                <::core::primitive::u64 as crate::ComValue>::FIXED_COST,
+                <::core::primitive::u64 as crate::ComValue>::FIXED_COST,
+            ],
+        );
+        const MAX_COST: ::core::option::Option<crate::ValueCost> = crate::ValueCost::aggregate(
+            &[
+                <crate::NcStatus as crate::ComValue>::MAX_COST,
+                <::core::primitive::u64 as crate::ComValue>::MAX_COST,
+                <::core::primitive::u32 as crate::ComValue>::MAX_COST,
+                <::core::primitive::u32 as crate::ComValue>::MAX_COST,
+                <::core::primitive::u64 as crate::ComValue>::MAX_COST,
+                <::core::primitive::u64 as crate::ComValue>::MAX_COST,
+            ],
+        );
+        type AbiRepr = __NcAbiRepr;
+        type KeepAlive = ();
+        /// Retains the storage required by every recursively converted child.
+        /// Keep the budgeted traversal shared; isolated small copies use prechecked conversion.
+        #[inline(never)]
+        fn encode_value(
+            &self,
+            __nc_budget: &mut crate::ValueBudget,
+        ) -> ::core::result::Result<
+            (<Self as crate::ComValue>::AbiRepr, <Self as crate::ComValue>::KeepAlive),
+            crate::NcStatus,
+        > {
+            match <Self as crate::ComValue>::FIXED_COST {
+                ::core::option::Option::Some(__nc_cost) => {
+                    __nc_budget.fixed(__nc_cost)?;
+                    unsafe { <Self as crate::ComValue>::encode_prechecked(self) }
+                }
+                ::core::option::Option::None => {
+                    match *self {
+                        Self {
+                            status: __nc_field_0,
+                            byte_offset: __nc_field_1,
+                            line: __nc_field_2,
+                            column: __nc_field_3,
+                            message_len: __nc_field_4,
+                            path_len: __nc_field_5,
+                        } => {
+                            const __NC_CASE_COST: ::core::option::Option<
+                                crate::ValueCost,
+                            > = crate::ValueCost::known_fields(
+                                &[
+                                    <crate::NcStatus as crate::ComValue>::FIXED_COST,
+                                    <::core::primitive::u64 as crate::ComValue>::FIXED_COST,
+                                    <::core::primitive::u32 as crate::ComValue>::FIXED_COST,
+                                    <::core::primitive::u32 as crate::ComValue>::FIXED_COST,
+                                    <::core::primitive::u64 as crate::ComValue>::FIXED_COST,
+                                    <::core::primitive::u64 as crate::ComValue>::FIXED_COST,
+                                ],
+                            );
+                            __nc_budget
+                                .aggregate(
+                                    __NC_CASE_COST.ok_or(crate::NC_E_OUT_OF_RANGE)?,
+                                    |__nc_budget| {
+                                        let (__nc_wire_field_0, __nc_storage_field_0) = match <crate::NcStatus as crate::ComValue>::FIXED_COST {
+                                            ::core::option::Option::Some(_) => {
+                                                unsafe {
+                                                    <crate::NcStatus as crate::ComValue>::encode_prechecked(
+                                                        &__nc_field_0,
+                                                    )
+                                                }
+                                            }
+                                            ::core::option::Option::None => {
+                                                <crate::NcStatus as crate::ComValue>::encode_value(
+                                                    &__nc_field_0,
+                                                    __nc_budget,
+                                                )
+                                            }
+                                        }?;
+                                        let (__nc_wire_field_1, __nc_storage_field_1) = match <::core::primitive::u64 as crate::ComValue>::FIXED_COST {
+                                            ::core::option::Option::Some(_) => {
+                                                unsafe {
+                                                    <::core::primitive::u64 as crate::ComValue>::encode_prechecked(
+                                                        &__nc_field_1,
+                                                    )
+                                                }
+                                            }
+                                            ::core::option::Option::None => {
+                                                <::core::primitive::u64 as crate::ComValue>::encode_value(
+                                                    &__nc_field_1,
+                                                    __nc_budget,
+                                                )
+                                            }
+                                        }?;
+                                        let (__nc_wire_field_2, __nc_storage_field_2) = match <::core::primitive::u32 as crate::ComValue>::FIXED_COST {
+                                            ::core::option::Option::Some(_) => {
+                                                unsafe {
+                                                    <::core::primitive::u32 as crate::ComValue>::encode_prechecked(
+                                                        &__nc_field_2,
+                                                    )
+                                                }
+                                            }
+                                            ::core::option::Option::None => {
+                                                <::core::primitive::u32 as crate::ComValue>::encode_value(
+                                                    &__nc_field_2,
+                                                    __nc_budget,
+                                                )
+                                            }
+                                        }?;
+                                        let (__nc_wire_field_3, __nc_storage_field_3) = match <::core::primitive::u32 as crate::ComValue>::FIXED_COST {
+                                            ::core::option::Option::Some(_) => {
+                                                unsafe {
+                                                    <::core::primitive::u32 as crate::ComValue>::encode_prechecked(
+                                                        &__nc_field_3,
+                                                    )
+                                                }
+                                            }
+                                            ::core::option::Option::None => {
+                                                <::core::primitive::u32 as crate::ComValue>::encode_value(
+                                                    &__nc_field_3,
+                                                    __nc_budget,
+                                                )
+                                            }
+                                        }?;
+                                        let (__nc_wire_field_4, __nc_storage_field_4) = match <::core::primitive::u64 as crate::ComValue>::FIXED_COST {
+                                            ::core::option::Option::Some(_) => {
+                                                unsafe {
+                                                    <::core::primitive::u64 as crate::ComValue>::encode_prechecked(
+                                                        &__nc_field_4,
+                                                    )
+                                                }
+                                            }
+                                            ::core::option::Option::None => {
+                                                <::core::primitive::u64 as crate::ComValue>::encode_value(
+                                                    &__nc_field_4,
+                                                    __nc_budget,
+                                                )
+                                            }
+                                        }?;
+                                        let (__nc_wire_field_5, __nc_storage_field_5) = match <::core::primitive::u64 as crate::ComValue>::FIXED_COST {
+                                            ::core::option::Option::Some(_) => {
+                                                unsafe {
+                                                    <::core::primitive::u64 as crate::ComValue>::encode_prechecked(
+                                                        &__nc_field_5,
+                                                    )
+                                                }
+                                            }
+                                            ::core::option::Option::None => {
+                                                <::core::primitive::u64 as crate::ComValue>::encode_value(
+                                                    &__nc_field_5,
+                                                    __nc_budget,
+                                                )
+                                            }
+                                        }?;
+                                        ::core::result::Result::Ok((
+                                            __NcAbiRepr {
+                                                status: __nc_wire_field_0,
+                                                byte_offset: __nc_wire_field_1,
+                                                line: __nc_wire_field_2,
+                                                column: __nc_wire_field_3,
+                                                message_len: __nc_wire_field_4,
+                                                path_len: __nc_wire_field_5,
+                                            },
+                                            (),
+                                        ))
+                                    },
+                                )
+                        }
+                    }
+                }
+            }
+        }
+        /// Selects the valid alternative before decoding any application field.
+        /// A shared traversal avoids duplicating its budget handling into every buffer adapter.
+        #[inline(never)]
+        unsafe fn decode_value(
+            __nc_wire: &<Self as crate::ComValue>::AbiRepr,
+            __nc_budget: &mut crate::ValueBudget,
+        ) -> ::core::result::Result<Self, crate::NcStatus> {
+            match <Self as crate::ComValue>::FIXED_COST {
+                ::core::option::Option::Some(__nc_cost) => {
+                    __nc_budget.fixed(__nc_cost)?;
+                    unsafe { <Self as crate::ComValue>::decode_prechecked(__nc_wire) }
+                }
+                ::core::option::Option::None => {
+                    const __NC_CASE_COST: ::core::option::Option<crate::ValueCost> = crate::ValueCost::known_fields(
+                        &[
+                            <crate::NcStatus as crate::ComValue>::FIXED_COST,
+                            <::core::primitive::u64 as crate::ComValue>::FIXED_COST,
+                            <::core::primitive::u32 as crate::ComValue>::FIXED_COST,
+                            <::core::primitive::u32 as crate::ComValue>::FIXED_COST,
+                            <::core::primitive::u64 as crate::ComValue>::FIXED_COST,
+                            <::core::primitive::u64 as crate::ComValue>::FIXED_COST,
+                        ],
+                    );
+                    __nc_budget
+                        .aggregate(
+                            __NC_CASE_COST.ok_or(crate::NC_E_OUT_OF_RANGE)?,
+                            |__nc_budget| {
+                                let __nc_raw_record = __nc_wire;
+                                ::core::result::Result::Ok(Self {
+                                    status: match <crate::NcStatus as crate::ComValue>::FIXED_COST {
+                                        ::core::option::Option::Some(_) => {
+                                            unsafe {
+                                                <crate::NcStatus as crate::ComValue>::decode_prechecked(
+                                                    &__nc_raw_record.status,
+                                                )
+                                            }
+                                        }
+                                        ::core::option::Option::None => {
+                                            unsafe {
+                                                <crate::NcStatus as crate::ComValue>::decode_value(
+                                                    &__nc_raw_record.status,
+                                                    __nc_budget,
+                                                )
+                                            }
+                                        }
+                                    }?,
+                                    byte_offset: match <::core::primitive::u64 as crate::ComValue>::FIXED_COST {
+                                        ::core::option::Option::Some(_) => {
+                                            unsafe {
+                                                <::core::primitive::u64 as crate::ComValue>::decode_prechecked(
+                                                    &__nc_raw_record.byte_offset,
+                                                )
+                                            }
+                                        }
+                                        ::core::option::Option::None => {
+                                            unsafe {
+                                                <::core::primitive::u64 as crate::ComValue>::decode_value(
+                                                    &__nc_raw_record.byte_offset,
+                                                    __nc_budget,
+                                                )
+                                            }
+                                        }
+                                    }?,
+                                    line: match <::core::primitive::u32 as crate::ComValue>::FIXED_COST {
+                                        ::core::option::Option::Some(_) => {
+                                            unsafe {
+                                                <::core::primitive::u32 as crate::ComValue>::decode_prechecked(
+                                                    &__nc_raw_record.line,
+                                                )
+                                            }
+                                        }
+                                        ::core::option::Option::None => {
+                                            unsafe {
+                                                <::core::primitive::u32 as crate::ComValue>::decode_value(
+                                                    &__nc_raw_record.line,
+                                                    __nc_budget,
+                                                )
+                                            }
+                                        }
+                                    }?,
+                                    column: match <::core::primitive::u32 as crate::ComValue>::FIXED_COST {
+                                        ::core::option::Option::Some(_) => {
+                                            unsafe {
+                                                <::core::primitive::u32 as crate::ComValue>::decode_prechecked(
+                                                    &__nc_raw_record.column,
+                                                )
+                                            }
+                                        }
+                                        ::core::option::Option::None => {
+                                            unsafe {
+                                                <::core::primitive::u32 as crate::ComValue>::decode_value(
+                                                    &__nc_raw_record.column,
+                                                    __nc_budget,
+                                                )
+                                            }
+                                        }
+                                    }?,
+                                    message_len: match <::core::primitive::u64 as crate::ComValue>::FIXED_COST {
+                                        ::core::option::Option::Some(_) => {
+                                            unsafe {
+                                                <::core::primitive::u64 as crate::ComValue>::decode_prechecked(
+                                                    &__nc_raw_record.message_len,
+                                                )
+                                            }
+                                        }
+                                        ::core::option::Option::None => {
+                                            unsafe {
+                                                <::core::primitive::u64 as crate::ComValue>::decode_value(
+                                                    &__nc_raw_record.message_len,
+                                                    __nc_budget,
+                                                )
+                                            }
+                                        }
+                                    }?,
+                                    path_len: match <::core::primitive::u64 as crate::ComValue>::FIXED_COST {
+                                        ::core::option::Option::Some(_) => {
+                                            unsafe {
+                                                <::core::primitive::u64 as crate::ComValue>::decode_prechecked(
+                                                    &__nc_raw_record.path_len,
+                                                )
+                                            }
+                                        }
+                                        ::core::option::Option::None => {
+                                            unsafe {
+                                                <::core::primitive::u64 as crate::ComValue>::decode_value(
+                                                    &__nc_raw_record.path_len,
+                                                    __nc_budget,
+                                                )
+                                            }
+                                        }
+                                    }?,
+                                })
+                            },
+                        )
+                }
+            }
+        }
+        /// Converts fields through their same validators after the resource preflight.
+        #[inline]
+        unsafe fn encode_prechecked(
+            &self,
+        ) -> ::core::result::Result<
+            (<Self as crate::ComValue>::AbiRepr, <Self as crate::ComValue>::KeepAlive),
+            crate::NcStatus,
+        > {
+            if <Self as crate::ComValue>::BORROW_ABI_REPR {
+                let __nc_wire = unsafe {
+                    ::core::ptr::from_ref(self)
+                        .cast::<<Self as crate::ComValue>::AbiRepr>()
+                        .read()
+                };
+                return ::core::result::Result::Ok((__nc_wire, ()));
+            }
+            match *self {
+                Self {
+                    status: __nc_field_0,
+                    byte_offset: __nc_field_1,
+                    line: __nc_field_2,
+                    column: __nc_field_3,
+                    message_len: __nc_field_4,
+                    path_len: __nc_field_5,
+                } => {
+                    let (__nc_wire_field_0, __nc_storage_field_0) = unsafe {
+                        <crate::NcStatus as crate::ComValue>::encode_prechecked(
+                            &__nc_field_0,
+                        )
+                    }?;
+                    let (__nc_wire_field_1, __nc_storage_field_1) = unsafe {
+                        <::core::primitive::u64 as crate::ComValue>::encode_prechecked(
+                            &__nc_field_1,
+                        )
+                    }?;
+                    let (__nc_wire_field_2, __nc_storage_field_2) = unsafe {
+                        <::core::primitive::u32 as crate::ComValue>::encode_prechecked(
+                            &__nc_field_2,
+                        )
+                    }?;
+                    let (__nc_wire_field_3, __nc_storage_field_3) = unsafe {
+                        <::core::primitive::u32 as crate::ComValue>::encode_prechecked(
+                            &__nc_field_3,
+                        )
+                    }?;
+                    let (__nc_wire_field_4, __nc_storage_field_4) = unsafe {
+                        <::core::primitive::u64 as crate::ComValue>::encode_prechecked(
+                            &__nc_field_4,
+                        )
+                    }?;
+                    let (__nc_wire_field_5, __nc_storage_field_5) = unsafe {
+                        <::core::primitive::u64 as crate::ComValue>::encode_prechecked(
+                            &__nc_field_5,
+                        )
+                    }?;
+                    ::core::result::Result::Ok((
+                        __NcAbiRepr {
+                            status: __nc_wire_field_0,
+                            byte_offset: __nc_wire_field_1,
+                            line: __nc_wire_field_2,
+                            column: __nc_wire_field_3,
+                            message_len: __nc_wire_field_4,
+                            path_len: __nc_wire_field_5,
+                        },
+                        (),
+                    ))
+                }
+            }
+        }
+        /// Checks tags and every field after the whole conversion was proved to fit.
+        #[inline]
+        unsafe fn decode_prechecked(
+            __nc_wire: &<Self as crate::ComValue>::AbiRepr,
+        ) -> ::core::result::Result<Self, crate::NcStatus> {
+            if <Self as crate::ComValue>::BORROW_ABI_REPR {
+                return ::core::result::Result::Ok(unsafe {
+                    ::core::ptr::from_ref(__nc_wire).cast::<Self>().read()
+                });
+            }
+            let __nc_raw_record = __nc_wire;
+            ::core::result::Result::Ok(Self {
+                status: unsafe {
+                    <crate::NcStatus as crate::ComValue>::decode_prechecked(
+                        &__nc_raw_record.status,
+                    )
+                }?,
+                byte_offset: unsafe {
+                    <::core::primitive::u64 as crate::ComValue>::decode_prechecked(
+                        &__nc_raw_record.byte_offset,
+                    )
+                }?,
+                line: unsafe {
+                    <::core::primitive::u32 as crate::ComValue>::decode_prechecked(
+                        &__nc_raw_record.line,
+                    )
+                }?,
+                column: unsafe {
+                    <::core::primitive::u32 as crate::ComValue>::decode_prechecked(
+                        &__nc_raw_record.column,
+                    )
+                }?,
+                message_len: unsafe {
+                    <::core::primitive::u64 as crate::ComValue>::decode_prechecked(
+                        &__nc_raw_record.message_len,
+                    )
+                }?,
+                path_len: unsafe {
+                    <::core::primitive::u64 as crate::ComValue>::decode_prechecked(
+                        &__nc_raw_record.path_len,
+                    )
+                }?,
+            })
+        }
+    }
+    impl crate::ComValueType for DiagnosticInfo {
+        const VALUE_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
+            b"}\xE8l\x86\x14.h[\xBA\xA1\xCEd\x14^R\xC9\x07I\xF2jo\xADF\x8B\xFD\x84\x06\xA5\x17\xE4\x89~",
+        );
+    }
+    unsafe impl crate::ComInlineValue for DiagnosticInfo {}
+};
+unsafe impl crate::AbiType for DiagnosticInfo {
+    const ABI_TYPE: crate::NcAbiType = crate::NcAbiType::Aggregate(
+        <Self as crate::ComValueType>::VALUE_SIGNATURE,
+    );
+}
+unsafe impl crate::AbiPlainValue for DiagnosticInfo {}
+const _: () = {
+    #[allow(unused_imports)]
+    use ::core::convert::{
+        identity as __nc_reader, identity as __nc_fields, identity as __nc_value,
+        identity as __nc_field,
+    };
+    impl crate::ComDeserialize for DiagnosticInfo {
+        /// Acquires this value's declared fields through the selected COM format.
+        fn com_deserialize(
+            __nc_reader: &mut crate::serialization::Deserializer<'_>,
+        ) -> ::core::result::Result<Self, crate::NcStatus> {
+            __nc_reader
+                .record(
+                    6usize,
+                    |__nc_fields| ::core::result::Result::Ok(Self {
+                        status: __nc_fields
+                            .read_field("status")?
+                            .ok_or_else(|| __nc_fields.error("missing field"))?,
+                        byte_offset: __nc_fields
+                            .read_field("byte_offset")?
+                            .ok_or_else(|| __nc_fields.error("missing field"))?,
+                        line: __nc_fields
+                            .read_field("line")?
+                            .ok_or_else(|| __nc_fields.error("missing field"))?,
+                        column: __nc_fields
+                            .read_field("column")?
+                            .ok_or_else(|| __nc_fields.error("missing field"))?,
+                        message_len: __nc_fields
+                            .read_field("message_len")?
+                            .ok_or_else(|| __nc_fields.error("missing field"))?,
+                        path_len: __nc_fields
+                            .read_field("path_len")?
+                            .ok_or_else(|| __nc_fields.error("missing field"))?,
+                    }),
+                )
+        }
+    }
+};
+const _: () = {
+    #[allow(unused_imports)]
+    use ::core::convert::identity as __nc_serializer;
+    impl crate::ComSerialize for DiagnosticInfo {
+        /// Emits the declared persistent members without native memory layout.
+        fn com_serialize(
+            &self,
+            __nc_serializer: &mut crate::serialization::Serializer<'_>,
+        ) -> ::core::result::Result<(), crate::NcStatus> {
+            __nc_serializer.begin_record(6usize)?;
+            __nc_serializer.field("status")?;
+            crate::ComSerialize::com_serialize(&self.status, __nc_serializer)?;
+            __nc_serializer.field("byte_offset")?;
+            crate::ComSerialize::com_serialize(&self.byte_offset, __nc_serializer)?;
+            __nc_serializer.field("line")?;
+            crate::ComSerialize::com_serialize(&self.line, __nc_serializer)?;
+            __nc_serializer.field("column")?;
+            crate::ComSerialize::com_serialize(&self.column, __nc_serializer)?;
+            __nc_serializer.field("message_len")?;
+            crate::ComSerialize::com_serialize(&self.message_len, __nc_serializer)?;
+            __nc_serializer.field("path_len")?;
+            crate::ComSerialize::com_serialize(&self.path_len, __nc_serializer)?;
+            __nc_serializer.end_record()?;
+            ::core::result::Result::Ok(())
+        }
+    }
+};
+impl DiagnosticInfo {
+    #[doc(hidden)]
+    pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
+        32u8, 41u8, 151u8, 176u8, 140u8, 234u8, 69u8, 161u8, 104u8, 219u8, 41u8, 23u8,
+        3u8, 165u8, 175u8, 134u8, 130u8, 161u8, 8u8, 56u8, 166u8, 3u8, 3u8, 238u8, 185u8,
+        239u8, 110u8, 199u8, 166u8, 133u8, 21u8, 217u8,
+    ];
+}
 /// A mutable typed source; each value scope constructs one caller-owned value.
 /// IDL source: `neocogi/com/serialization/formats.ncidl:59:11` (module `neocogi.com.serialization`).
 pub trait IDeserializer {
@@ -1661,7 +2305,7 @@ const _: () = {
 impl IDeserializerAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xE2\x1EM\x15\xA9x\x08\xF8\x8C'.\xE0\xA7\xAC\x8D\xDC\xA5\x8BE\xCE\x96-q\x12S}\xD36~\x98\x9C\xC7",
+        b"n\x81f\xA8\xAD\xE1\xD9~U\xD5\x83\t\x1F\x93A8\xB69\xAAV\x17\xA1\x17\xD2\xED&\x17\xD9\xB2\xD0\x8C\xA7",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 27usize] = [
@@ -2121,47 +2765,25 @@ impl IDeserializerAbi {
 impl IDeserializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        126u8, 147u8, 175u8, 214u8, 221u8, 141u8, 196u8, 185u8, 209u8, 128u8, 245u8,
-        228u8, 65u8, 109u8, 225u8, 123u8, 192u8, 48u8, 85u8, 137u8, 152u8, 8u8, 25u8,
-        116u8, 128u8, 129u8, 74u8, 141u8, 22u8, 192u8, 254u8, 147u8,
+        179u8, 197u8, 222u8, 8u8, 169u8, 60u8, 165u8, 174u8, 165u8, 168u8, 215u8, 202u8,
+        238u8, 60u8, 222u8, 255u8, 46u8, 249u8, 26u8, 123u8, 255u8, 96u8, 55u8, 27u8,
+        86u8, 36u8, 151u8, 205u8, 148u8, 0u8, 188u8, 114u8,
     ];
 }
 /// Immutable first-failure details on an owning serializer/deserializer session.
-/// Coordinates are optional: u64::MAX means no byte offset, zero means no line/column.
-/// IDL source: `neocogi/com/serialization/formats.ncidl:143:11` (module `neocogi.com.serialization`).
+/// IDL source: `neocogi/com/serialization/formats.ncidl:158:11` (module `neocogi.com.serialization`).
 pub trait ISerializationDiagnostics {
-    /// Returns the original failed operation's status, as data.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:145:8` (module `neocogi.com.serialization`).
-    fn failure_status(&self) -> ::core::result::Result<crate::NcStatus, crate::NcStatus>;
-    /// Reports a zero-based byte cursor/offset, or u64::MAX when unavailable.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:147:8` (module `neocogi.com.serialization`).
-    fn byte_offset(
-        &self,
-    ) -> ::core::result::Result<::core::primitive::u64, crate::NcStatus>;
-    /// Reports a one-based source line, or zero when unavailable.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:149:8` (module `neocogi.com.serialization`).
-    fn line(&self) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus>;
-    /// Reports a one-based source column, or zero when unavailable.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:151:8` (module `neocogi.com.serialization`).
-    fn column(&self) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus>;
-    /// Reports the diagnostic message's UTF-8 byte length.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:153:8` (module `neocogi.com.serialization`).
-    fn message_len(
-        &self,
-    ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus>;
+    /// Copies the first failure's status, coordinates and both text lengths.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:160:8` (module `neocogi.com.serialization`).
+    fn metadata(&self) -> ::core::result::Result<self::DiagnosticInfo, crate::NcStatus>;
     /// Copies the complete message to fresh output; short capacity writes no prefix.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:155:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:162:8` (module `neocogi.com.serialization`).
     fn copy_message(
         &self,
         output: crate::NcOutputWriter<'_, ::core::primitive::u8>,
     ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus>;
-    /// Reports the logical field/index path's UTF-8 byte length.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:157:8` (module `neocogi.com.serialization`).
-    fn path_len(
-        &self,
-    ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus>;
     /// Copies the complete logical path, rooted at $, into fresh output.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:159:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:164:8` (module `neocogi.com.serialization`).
     fn copy_path(
         &self,
         output: crate::NcOutputWriter<'_, ::core::primitive::u8>,
@@ -2179,9 +2801,9 @@ for ISerializationDiagnosticsAbi {}
 pub struct ISerializationDiagnosticsVTable {
     /// Common identity, query and reference-count slots.
     pub unknown: crate::IUnknownVTable,
-    /// Returns the original failed operation's status, as data.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:145:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::failure_status`].
+    /// Copies the first failure's status, coordinates and both text lengths.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:160:8` (module `neocogi.com.serialization`).
+    ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::metadata`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
     ///
@@ -2192,105 +2814,17 @@ pub struct ISerializationDiagnosticsVTable {
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
-    ///On success, `out` receives `< crate :: NcStatus as crate :: ComValue > :: AbiRepr`.
+    ///On success, `out` receives `< self :: DiagnosticInfo as crate :: ComValue > :: AbiRepr`.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
     )]
-    pub failure_status: unsafe extern "C" fn(
+    pub metadata: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut <crate::NcStatus as crate::ComValue>::AbiRepr,
-    ) -> crate::NcStatus,
-    /// Reports a zero-based byte cursor/offset, or u64::MAX when unavailable.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:147:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::byte_offset`].
-    ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///
-    ///On success, `out` receives `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr`.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub byte_offset: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut <::core::primitive::u64 as crate::ComValue>::AbiRepr,
-    ) -> crate::NcStatus,
-    /// Reports a one-based source line, or zero when unavailable.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:149:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::line`].
-    ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///
-    ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub line: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-    ) -> crate::NcStatus,
-    /// Reports a one-based source column, or zero when unavailable.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:151:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::column`].
-    ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///
-    ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub column: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-    ) -> crate::NcStatus,
-    /// Reports the diagnostic message's UTF-8 byte length.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:153:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::message_len`].
-    ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///
-    ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub message_len: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+        __nc_out: *mut <self::DiagnosticInfo as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Copies the complete message to fresh output; short capacity writes no prefix.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:155:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:162:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::copy_message`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -2316,30 +2850,8 @@ pub struct ISerializationDiagnosticsVTable {
         __nc_arg_0_written: *mut ::core::primitive::u64,
         __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
-    /// Reports the logical field/index path's UTF-8 byte length.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:157:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::path_len`].
-    ///
-    ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
-    ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///
-    ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub path_len: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-    ) -> crate::NcStatus,
     /// Copies the complete logical path, rooted at $, into fresh output.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:159:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:164:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::copy_path`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -2425,164 +2937,41 @@ const _: () = {
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
         identity as __nc_this_2, identity as __nc_status_2, identity as __nc_result_2,
-        identity as __nc_out_2, identity as __nc_this_3, identity as __nc_status_3,
-        identity as __nc_result_3, identity as __nc_out_3, identity as __nc_this_4,
-        identity as __nc_status_4, identity as __nc_result_4, identity as __nc_out_4,
-        identity as __nc_this_5, identity as __nc_status_5, identity as __nc_result_5,
-        identity as __nc_out_5, identity as __nc_this_6, identity as __nc_status_6,
-        identity as __nc_result_6, identity as __nc_out_6, identity as __nc_this_7,
-        identity as __nc_status_7, identity as __nc_result_7, identity as __nc_out_7,
+        identity as __nc_out_2,
     };
     impl ISerializationDiagnosticsWrapper {
-        /// Returns the original failed operation's status, as data.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:145:8` (module `neocogi.com.serialization`).
+        /// Copies the first failure's status, coordinates and both text lengths.
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:160:8` (module `neocogi.com.serialization`).
         ///
-        ///Calls [`ISerializationDiagnostics::failure_status`] through the generated COM ABI vtable.
+        ///Calls [`ISerializationDiagnostics::metadata`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
-        ///On success, returns `crate :: NcStatus` from the ABI out slot.
-        pub fn failure_status(
+        ///On success, returns `self :: DiagnosticInfo` from the ABI out slot.
+        pub fn metadata(
             &self,
-        ) -> ::core::result::Result<crate::NcStatus, crate::NcStatus> {
+        ) -> ::core::result::Result<self::DiagnosticInfo, crate::NcStatus> {
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
-                <crate::NcStatus as crate::ComValue>::AbiRepr,
+                <self::DiagnosticInfo as crate::ComValue>::AbiRepr,
             >::uninit();
             let __nc_this_0 = self.__nc_pointer.as_raw();
             let __nc_status_0 = unsafe {
                 ((*__nc_this_0.vtable)
-                    .failure_status)(__nc_this_0.object, __nc_out_0.as_mut_ptr())
+                    .metadata)(__nc_this_0.object, __nc_out_0.as_mut_ptr())
             };
             if __nc_status_0.is_err() {
                 return ::core::result::Result::Err(__nc_status_0);
             }
             let __nc_result_0 = (unsafe {
-                crate::decode_inline::<crate::NcStatus>(__nc_out_0.assume_init_ref())
+                crate::decode_inline::<
+                    self::DiagnosticInfo,
+                >(__nc_out_0.assume_init_ref())
             })?;
             ::core::result::Result::Ok(__nc_result_0)
         }
-        /// Reports a zero-based byte cursor/offset, or u64::MAX when unavailable.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:147:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializationDiagnostics::byte_offset`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `:: core :: primitive :: u64` from the ABI out slot.
-        pub fn byte_offset(
-            &self,
-        ) -> ::core::result::Result<::core::primitive::u64, crate::NcStatus> {
-            let mut __nc_out_1 = ::core::mem::MaybeUninit::<
-                <::core::primitive::u64 as crate::ComValue>::AbiRepr,
-            >::uninit();
-            let __nc_this_1 = self.__nc_pointer.as_raw();
-            let __nc_status_1 = unsafe {
-                ((*__nc_this_1.vtable)
-                    .byte_offset)(__nc_this_1.object, __nc_out_1.as_mut_ptr())
-            };
-            if __nc_status_1.is_err() {
-                return ::core::result::Result::Err(__nc_status_1);
-            }
-            let __nc_result_1 = (unsafe {
-                crate::decode_inline::<
-                    ::core::primitive::u64,
-                >(__nc_out_1.assume_init_ref())
-            })?;
-            ::core::result::Result::Ok(__nc_result_1)
-        }
-        /// Reports a one-based source line, or zero when unavailable.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:149:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializationDiagnostics::line`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
-        pub fn line(
-            &self,
-        ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus> {
-            let mut __nc_out_2 = ::core::mem::MaybeUninit::<
-                <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            >::uninit();
-            let __nc_this_2 = self.__nc_pointer.as_raw();
-            let __nc_status_2 = unsafe {
-                ((*__nc_this_2.vtable).line)(__nc_this_2.object, __nc_out_2.as_mut_ptr())
-            };
-            if __nc_status_2.is_err() {
-                return ::core::result::Result::Err(__nc_status_2);
-            }
-            let __nc_result_2 = (unsafe {
-                crate::decode_inline::<
-                    ::core::primitive::u32,
-                >(__nc_out_2.assume_init_ref())
-            })?;
-            ::core::result::Result::Ok(__nc_result_2)
-        }
-        /// Reports a one-based source column, or zero when unavailable.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:151:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializationDiagnostics::column`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
-        pub fn column(
-            &self,
-        ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus> {
-            let mut __nc_out_3 = ::core::mem::MaybeUninit::<
-                <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            >::uninit();
-            let __nc_this_3 = self.__nc_pointer.as_raw();
-            let __nc_status_3 = unsafe {
-                ((*__nc_this_3.vtable)
-                    .column)(__nc_this_3.object, __nc_out_3.as_mut_ptr())
-            };
-            if __nc_status_3.is_err() {
-                return ::core::result::Result::Err(__nc_status_3);
-            }
-            let __nc_result_3 = (unsafe {
-                crate::decode_inline::<
-                    ::core::primitive::u32,
-                >(__nc_out_3.assume_init_ref())
-            })?;
-            ::core::result::Result::Ok(__nc_result_3)
-        }
-        /// Reports the diagnostic message's UTF-8 byte length.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:153:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializationDiagnostics::message_len`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
-        pub fn message_len(
-            &self,
-        ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus> {
-            let mut __nc_out_4 = ::core::mem::MaybeUninit::<
-                <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            >::uninit();
-            let __nc_this_4 = self.__nc_pointer.as_raw();
-            let __nc_status_4 = unsafe {
-                ((*__nc_this_4.vtable)
-                    .message_len)(__nc_this_4.object, __nc_out_4.as_mut_ptr())
-            };
-            if __nc_status_4.is_err() {
-                return ::core::result::Result::Err(__nc_status_4);
-            }
-            let __nc_result_4 = (unsafe {
-                crate::decode_inline::<
-                    ::core::primitive::u32,
-                >(__nc_out_4.assume_init_ref())
-            })?;
-            ::core::result::Result::Ok(__nc_result_4)
-        }
         /// Copies the complete message to fresh output; short capacity writes no prefix.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:155:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:162:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationDiagnostics::copy_message`] through the generated COM ABI vtable.
         ///
@@ -2596,65 +2985,35 @@ const _: () = {
             __nc_arg_0: crate::NcOutput<'_, ::core::primitive::u8>,
         ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus> {
             let mut __nc_arg_0 = __nc_arg_0.prepare()?;
-            let mut __nc_out_5 = ::core::mem::MaybeUninit::<
+            let mut __nc_out_1 = ::core::mem::MaybeUninit::<
                 <::core::primitive::u32 as crate::ComValue>::AbiRepr,
             >::uninit();
-            let __nc_this_5 = self.__nc_pointer.as_raw();
-            let __nc_status_5 = unsafe {
-                ((*__nc_this_5.vtable)
+            let __nc_this_1 = self.__nc_pointer.as_raw();
+            let __nc_status_1 = unsafe {
+                ((*__nc_this_1.vtable)
                     .copy_message)(
-                    __nc_this_5.object,
+                    __nc_this_1.object,
                     __nc_arg_0.offset(),
                     __nc_arg_0.capacity(),
                     __nc_arg_0.as_mut_ptr(),
                     __nc_arg_0.written_ptr(),
-                    __nc_out_5.as_mut_ptr(),
+                    __nc_out_1.as_mut_ptr(),
                 )
             };
-            if __nc_status_5.is_err() {
-                return ::core::result::Result::Err(__nc_status_5);
+            if __nc_status_1.is_err() {
+                return ::core::result::Result::Err(__nc_status_1);
             }
-            let __nc_result_5 = (unsafe {
+            let __nc_result_1 = (unsafe {
                 crate::decode_inline::<
                     ::core::primitive::u32,
-                >(__nc_out_5.assume_init_ref())
+                >(__nc_out_1.assume_init_ref())
             })?;
             (unsafe { __nc_arg_0.convert_output() })?;
             __nc_arg_0.publish();
-            ::core::result::Result::Ok(__nc_result_5)
-        }
-        /// Reports the logical field/index path's UTF-8 byte length.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:157:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializationDiagnostics::path_len`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
-        pub fn path_len(
-            &self,
-        ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus> {
-            let mut __nc_out_6 = ::core::mem::MaybeUninit::<
-                <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            >::uninit();
-            let __nc_this_6 = self.__nc_pointer.as_raw();
-            let __nc_status_6 = unsafe {
-                ((*__nc_this_6.vtable)
-                    .path_len)(__nc_this_6.object, __nc_out_6.as_mut_ptr())
-            };
-            if __nc_status_6.is_err() {
-                return ::core::result::Result::Err(__nc_status_6);
-            }
-            let __nc_result_6 = (unsafe {
-                crate::decode_inline::<
-                    ::core::primitive::u32,
-                >(__nc_out_6.assume_init_ref())
-            })?;
-            ::core::result::Result::Ok(__nc_result_6)
+            ::core::result::Result::Ok(__nc_result_1)
         }
         /// Copies the complete logical path, rooted at $, into fresh output.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:159:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:164:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationDiagnostics::copy_path`] through the generated COM ABI vtable.
         ///
@@ -2668,44 +3027,44 @@ const _: () = {
             __nc_arg_0_0: crate::NcOutput<'_, ::core::primitive::u8>,
         ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus> {
             let mut __nc_arg_0_0 = __nc_arg_0_0.prepare()?;
-            let mut __nc_out_7 = ::core::mem::MaybeUninit::<
+            let mut __nc_out_2 = ::core::mem::MaybeUninit::<
                 <::core::primitive::u32 as crate::ComValue>::AbiRepr,
             >::uninit();
-            let __nc_this_7 = self.__nc_pointer.as_raw();
-            let __nc_status_7 = unsafe {
-                ((*__nc_this_7.vtable)
+            let __nc_this_2 = self.__nc_pointer.as_raw();
+            let __nc_status_2 = unsafe {
+                ((*__nc_this_2.vtable)
                     .copy_path)(
-                    __nc_this_7.object,
+                    __nc_this_2.object,
                     __nc_arg_0_0.offset(),
                     __nc_arg_0_0.capacity(),
                     __nc_arg_0_0.as_mut_ptr(),
                     __nc_arg_0_0.written_ptr(),
-                    __nc_out_7.as_mut_ptr(),
+                    __nc_out_2.as_mut_ptr(),
                 )
             };
-            if __nc_status_7.is_err() {
-                return ::core::result::Result::Err(__nc_status_7);
+            if __nc_status_2.is_err() {
+                return ::core::result::Result::Err(__nc_status_2);
             }
-            let __nc_result_7 = (unsafe {
+            let __nc_result_2 = (unsafe {
                 crate::decode_inline::<
                     ::core::primitive::u32,
-                >(__nc_out_7.assume_init_ref())
+                >(__nc_out_2.assume_init_ref())
             })?;
             (unsafe { __nc_arg_0_0.convert_output() })?;
             __nc_arg_0_0.publish();
-            ::core::result::Result::Ok(__nc_result_7)
+            ::core::result::Result::Ok(__nc_result_2)
         }
     }
 };
 impl ISerializationDiagnosticsAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x1E\xEB\xB5\x13\x9A\xFB\x14\x81>\x124;\xA0\xE6_\x1A\xF3K)\xF9YP\xE4\x1E\xBAIq\xCD\xDC\xA0\xBE+",
+        b"\xC41e\x90S.\xEDjN<~\xB7\x1E\xBB\x96j2\xA1\xC4F\xC3?\x1C\xBC@\x0Ed\xEC\xC7'~\xC1",
     );
     ///Static descriptors for this interface's ABI methods.
-    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 8usize] = [
+    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
         crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("failure_status"),
+            name: crate::NcStaticUtf8::from_static("metadata"),
             receiver: crate::NC_ABI_RECEIVER_SHARED,
             param_count: 0u32,
             params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
@@ -2714,63 +3073,7 @@ impl ISerializationDiagnosticsAbi {
                     crate::NcAbiPassing::Out,
                 ),
                 ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                    crate::__nc_abi_type::<crate::NcStatus>(),
-                ),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("byte_offset"),
-            receiver: crate::NC_ABI_RECEIVER_SHARED,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Out,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                    crate::__nc_abi_type::<::core::primitive::u64>(),
-                ),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("line"),
-            receiver: crate::NC_ABI_RECEIVER_SHARED,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Out,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                    crate::__nc_abi_type::<::core::primitive::u32>(),
-                ),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("column"),
-            receiver: crate::NC_ABI_RECEIVER_SHARED,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Out,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                    crate::__nc_abi_type::<::core::primitive::u32>(),
-                ),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("message_len"),
-            receiver: crate::NC_ABI_RECEIVER_SHARED,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Out,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                    crate::__nc_abi_type::<::core::primitive::u32>(),
+                    crate::__nc_abi_type::<self::DiagnosticInfo>(),
                 ),
             },
         },
@@ -2790,20 +3093,6 @@ impl ISerializationDiagnosticsAbi {
                 },
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Out,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                    crate::__nc_abi_type::<::core::primitive::u32>(),
-                ),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("path_len"),
-            receiver: crate::NC_ABI_RECEIVER_SHARED,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
                 passing: crate::NcAbiPassingDescriptor::from_abi_passing(
                     crate::NcAbiPassing::Out,
@@ -2847,7 +3136,7 @@ impl ISerializationDiagnosticsAbi {
         ),
         abi_signature: Self::ABI_SIGNATURE,
         base: crate::NcInterfaceId::NONE,
-        method_count: 8u32,
+        method_count: 3u32,
         methods: Self::METHOD_DESCRIPTORS.as_ptr(),
     };
     /// Distinct projections in derived-first, declared-parent order.
@@ -2859,9 +3148,9 @@ impl ISerializationDiagnosticsAbi {
 impl ISerializationDiagnosticsAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        182u8, 12u8, 217u8, 74u8, 179u8, 213u8, 247u8, 234u8, 207u8, 178u8, 29u8, 211u8,
-        129u8, 6u8, 1u8, 212u8, 81u8, 132u8, 13u8, 41u8, 199u8, 236u8, 193u8, 45u8,
-        245u8, 213u8, 9u8, 126u8, 62u8, 142u8, 61u8, 172u8,
+        228u8, 214u8, 197u8, 139u8, 156u8, 32u8, 237u8, 218u8, 156u8, 176u8, 227u8, 23u8,
+        164u8, 227u8, 232u8, 170u8, 142u8, 244u8, 198u8, 42u8, 50u8, 134u8, 217u8, 1u8,
+        10u8, 61u8, 234u8, 241u8, 228u8, 13u8, 181u8, 171u8,
     ];
 }
 /// A format plugin's shared root; each document receives its own exclusive session.
@@ -3159,7 +3448,7 @@ const _: () = {
 impl ISerializationFormatAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"/\r\xC9T\x8A\xF8}\xF1\xC2j\xE5\xF6\xF0 \xBB\x9D\x16\xC3E\xBC|_\x17Q\x13\xC6~\xB2\x7F\xA0\x0C7",
+        b"\x15\x04\x13c{\xFE\xF4\xF0\xF5\xF8hO\xA6\x9514\xB2?B\x8A:\xBC\x1E\x02\x89\x8B$\xAEia*\xA4",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3297,9 +3586,9 @@ impl ISerializationFormatAbi {
 impl ISerializationFormatAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        25u8, 60u8, 39u8, 81u8, 126u8, 62u8, 65u8, 247u8, 230u8, 199u8, 111u8, 32u8,
-        245u8, 152u8, 187u8, 120u8, 190u8, 20u8, 17u8, 82u8, 1u8, 144u8, 210u8, 181u8,
-        226u8, 14u8, 215u8, 91u8, 118u8, 157u8, 217u8, 39u8,
+        209u8, 213u8, 45u8, 163u8, 45u8, 74u8, 50u8, 228u8, 237u8, 223u8, 215u8, 100u8,
+        237u8, 121u8, 220u8, 124u8, 116u8, 240u8, 233u8, 162u8, 23u8, 67u8, 129u8, 143u8,
+        47u8, 6u8, 5u8, 61u8, 195u8, 177u8, 178u8, 200u8,
     ];
 }
 /// Byte output of a completed serializer, independent of its document format.
@@ -3512,7 +3801,7 @@ const _: () = {
 impl ISerializationOutputAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xA6\xE3\xB5n\xF3[\xFB-\xC5\x85\xBB\x95\xE7X\xE6zQ]\xFB\xF1\xAA\xE2y3\xEF\xAD\x17\x7F\xB7\xBA\xA7\"",
+        b"OU\xA7_\x13Y\xED?\xAA\x9A\xDD{\xE0\xAD*\xA2\x0C\x8A\x11\xC5\x82\x95\x84[\x861\xB5\xF2\xBAY(\xE0",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3576,9 +3865,9 @@ impl ISerializationOutputAbi {
 impl ISerializationOutputAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        164u8, 10u8, 146u8, 126u8, 153u8, 54u8, 58u8, 40u8, 213u8, 206u8, 88u8, 179u8,
-        89u8, 178u8, 65u8, 140u8, 94u8, 190u8, 242u8, 34u8, 59u8, 248u8, 174u8, 46u8,
-        190u8, 161u8, 71u8, 138u8, 252u8, 34u8, 230u8, 163u8,
+        125u8, 19u8, 43u8, 254u8, 48u8, 180u8, 170u8, 19u8, 63u8, 6u8, 227u8, 180u8,
+        85u8, 45u8, 0u8, 188u8, 31u8, 88u8, 14u8, 158u8, 211u8, 235u8, 189u8, 5u8, 194u8,
+        19u8, 52u8, 159u8, 245u8, 21u8, 81u8, 171u8,
     ];
 }
 /// One serialization plugin bundles its enabled codecs, with NCB always available.
@@ -3799,7 +4088,7 @@ const _: () = {
 impl ISerializationPluginAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"}\xE3\xCC\xD2)\xA7\x1B\x8E\xD51\x90\xCDB\x02XG\xD71/G)\x85|\xB66\xBE\xE8\xF4\x02\xED\xCC\x16",
+        b"\xB5\x88\xC4\xDF\x0C\x11\x14\x83\xCF\xF8\x95\x14\x08\x05E\xA4\x13\xBB\xCD\\\x0C>U\xEEd\x05\x8A5\x89\x0Bo\xE7",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3863,9 +4152,9 @@ impl ISerializationPluginAbi {
 impl ISerializationPluginAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        180u8, 164u8, 143u8, 220u8, 91u8, 167u8, 23u8, 19u8, 191u8, 208u8, 110u8, 80u8,
-        81u8, 209u8, 68u8, 188u8, 200u8, 159u8, 78u8, 158u8, 34u8, 28u8, 222u8, 102u8,
-        137u8, 180u8, 33u8, 218u8, 132u8, 235u8, 251u8, 4u8,
+        183u8, 80u8, 10u8, 122u8, 219u8, 37u8, 14u8, 120u8, 250u8, 242u8, 200u8, 81u8,
+        43u8, 162u8, 211u8, 212u8, 44u8, 32u8, 79u8, 42u8, 57u8, 63u8, 81u8, 38u8, 126u8,
+        74u8, 127u8, 155u8, 228u8, 251u8, 97u8, 79u8,
     ];
 }
 /// A mutable format session. Failures poison it; finish commits one complete document.
@@ -5391,7 +5680,7 @@ const _: () = {
 impl ISerializerAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x11\x87\xE8r\xAD\xDC\x9A\x03\x1Bk\xA0J\x8F\x0B~\x8A\x90\xF4\xEDIW|\x03q8\xD1zv\xCFL\xBA&",
+        b"\x85f\x15\xA1>\x9D_V\x85Dz\x9B]O\x17\xB6u/\x0F\xA6\xB8Z\tV\x98\xA3\x17Xg}\"W",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 26usize] = [
@@ -5955,8 +6244,8 @@ impl ISerializerAbi {
 impl ISerializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        177u8, 31u8, 139u8, 139u8, 214u8, 137u8, 124u8, 217u8, 204u8, 6u8, 121u8, 76u8,
-        162u8, 225u8, 142u8, 229u8, 111u8, 141u8, 126u8, 175u8, 0u8, 109u8, 213u8, 77u8,
-        121u8, 52u8, 154u8, 52u8, 92u8, 30u8, 65u8, 43u8,
+        62u8, 59u8, 253u8, 155u8, 232u8, 123u8, 182u8, 131u8, 221u8, 21u8, 39u8, 69u8,
+        114u8, 145u8, 89u8, 204u8, 171u8, 124u8, 28u8, 48u8, 210u8, 56u8, 121u8, 51u8,
+        128u8, 161u8, 173u8, 88u8, 77u8, 244u8, 2u8, 171u8,
     ];
 }

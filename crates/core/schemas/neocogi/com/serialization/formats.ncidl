@@ -138,23 +138,28 @@ interface ISerializationPlugin {
     fn format(&self, name: &str) -> Result<ComPtr<ISerializationFormat>>;
 }
 
+/// Copied status, source coordinates and UTF-8 lengths for one failed operation.
+struct DiagnosticInfo {
+    /// Original failed operation's status, independent of the metadata call.
+    status: Status,
+    /// Zero-based byte cursor/offset, or u64::MAX when unavailable.
+    byte_offset: u64,
+    /// One-based source line, or zero when unavailable.
+    line: u32,
+    /// One-based source column, or zero when unavailable.
+    column: u32,
+    /// Diagnostic message's UTF-8 byte length.
+    message_len: u64,
+    /// Logical field/index path's UTF-8 byte length.
+    path_len: u64,
+}
+
 /// Immutable first-failure details on an owning serializer/deserializer session.
-/// Coordinates are optional: u64::MAX means no byte offset, zero means no line/column.
 interface ISerializationDiagnostics {
-    /// Returns the original failed operation's status, as data.
-    fn failure_status(&self) -> Result<Status>;
-    /// Reports a zero-based byte cursor/offset, or u64::MAX when unavailable.
-    fn byte_offset(&self) -> Result<u64>;
-    /// Reports a one-based source line, or zero when unavailable.
-    fn line(&self) -> Result<u32>;
-    /// Reports a one-based source column, or zero when unavailable.
-    fn column(&self) -> Result<u32>;
-    /// Reports the diagnostic message's UTF-8 byte length.
-    fn message_len(&self) -> Result<u32>;
+    /// Copies the first failure's status, coordinates and both text lengths.
+    fn metadata(&self) -> Result<DiagnosticInfo>;
     /// Copies the complete message to fresh output; short capacity writes no prefix.
     fn copy_message(&self, output: &mut [u8]) -> Result<u32>;
-    /// Reports the logical field/index path's UTF-8 byte length.
-    fn path_len(&self) -> Result<u32>;
     /// Copies the complete logical path, rooted at $, into fresh output.
     fn copy_path(&self, output: &mut [u8]) -> Result<u32>;
 }

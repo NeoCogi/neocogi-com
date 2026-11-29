@@ -365,10 +365,11 @@ fn owning_ncb_reports_output_allocation_refusal() {
     assert_eq!(writer.finish(), Err(NC_E_OUT_OF_MEMORY));
 
     let diagnostic = writer.query_ref::<ISerializationDiagnosticsAbi>().unwrap();
-    assert_eq!(diagnostic.failure_status(), Ok(NC_E_OUT_OF_MEMORY));
-    assert_eq!(diagnostic.byte_offset(), Ok(4));
+    let metadata = diagnostic.metadata().unwrap();
+    assert_eq!(metadata.status, NC_E_OUT_OF_MEMORY);
+    assert_eq!(metadata.byte_offset, 4);
     let mut message = NcOutputBuffer::<u8>::new();
-    let len = diagnostic.message_len().unwrap() as usize;
+    let len = metadata.message_len as usize;
     diagnostic.copy_message(message.output(0, len)).unwrap();
     assert_eq!(message.into_vec(), b"output allocation failed");
     assert_eq!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len(), Err(NC_E_INVALID_ARG));
@@ -390,7 +391,7 @@ fn ncb_schema_messages_use_explicit_statuses() {
         let mut writer = format.create_serializer(64, 16, 8, 32).unwrap();
         assert_eq!(writer.fail(status, NcCopyFromBufferOffset::new(0, message.as_bytes())), Err(status));
         let diagnostic = writer.query_ref::<ISerializationDiagnosticsAbi>().unwrap();
-        assert_eq!(diagnostic.failure_status(), Ok(status));
+        assert_eq!(diagnostic.metadata().unwrap().status, status);
         let mut copied = NcOutputBuffer::<u8>::new();
         diagnostic.copy_message(copied.output(0, message.len())).unwrap();
         assert_eq!(copied.into_vec(), message.as_bytes());

@@ -75,6 +75,33 @@ fn serialization_bindings_match_idl() {
     check_generated(&consumer.core.join("src/serialization/scoped.rs"), &format!("use super::*; {scoped}"));
 }
 
+#[test]
+fn bootstrap_values_are_automatic_scalar_records() {
+    let generate = |source| {
+        let module = crate::parse_module(Path::new("proof/bootstrap.ncidl"), source).unwrap();
+        let graph = crate::resolve_modules(vec![module]).unwrap();
+        crate::generate::generate_bootstrap(&graph, "proof.bootstrap")
+    };
+    let record = generate("struct Metadata { status: Status, count: u64 }").unwrap();
+    assert!(record.abi.contains("impl crate::ComSerialize for Metadata"));
+    assert!(record.abi.contains("impl crate::ComDeserialize for Metadata"));
+    assert!(record.abi.contains("__NC_RUST_BINDING"));
+    assert!(record.provider.is_empty());
+
+    for source in [
+        "struct Metadata { name: String }",
+        "struct Metadata { bytes: Vec<u8> }",
+        "struct Nested { count: u64 } struct Metadata { count: Nested }",
+        "enum Metadata: u8 { Value = 0 }",
+        "#[persistence(default)] struct Metadata { count: u64 }",
+    ] {
+        let error = generate(source).err().expect(source);
+        assert!(error.to_string().contains("only built-in scalar fields"), "{source}: {error}");
+    }
+    let error = generate("struct Metadata<T> { value: T }").err().unwrap();
+    assert!(error.to_string().contains("open templates"));
+}
+
 /// Ordinary IDL users can lend mutable access to the built-in format interface.
 #[test]
 fn idl_methods_accept_builtin_serializers_from_the_shared_source_contract() {

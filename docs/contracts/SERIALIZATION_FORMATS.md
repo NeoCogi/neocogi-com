@@ -222,14 +222,17 @@ retain their negative status. A nonnegative failure report normalizes to
 returns its status. A failed session returns its first recorded status, and a
 finished session rejects a failure report with `NC_E_INVALID_ARG`. The active
 session records `NC_E_INVALID_ARG` for invalid UTF-8 or a nonzero text offset.
-Raw buffer admission precedes provider entry. Restore discards the source after
-a local allocation failure without requesting provider diagnostics.
+Raw buffer admission precedes provider entry. Restore discards a failed source
+without requesting provider diagnostics.
 
-Owning supplied sessions expose `ISerializationDiagnostics`. Read-only calls
-return the first failure's status, message length, complete copied UTF-8 message,
-logical path, byte offset and line/column when available. Short output storage
-publishes no prefix. Queries never replace the original failure. Active or
-successfully finished sessions report that no failure exists.
+Owning supplied sessions expose `ISerializationDiagnostics`. Its read-only
+`metadata()` returns the first failure's status, source coordinates and both
+UTF-8 byte lengths in a copied `DiagnosticInfo`. Message and path bytes use
+separate copy calls. Short output storage publishes no prefix. The SDK admits
+each text length independently up to 65,536 bytes and verifies the advertised
+length against both the returned count and the copied buffer length. Each
+copied buffer must be valid UTF-8. Queries preserve the original failure.
+Active or successfully finished sessions report that no failure exists.
 
 NCB supplies its exact failure cursor and native diagnostic. JSON syntax
 errors include an exact zero-based byte offset and one-based line/column. Columns

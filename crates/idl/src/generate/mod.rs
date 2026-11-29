@@ -176,9 +176,9 @@ pub struct BootstrapBindings {
     pub provider: String,
 }
 
-/// Emits built-in interface-only bootstrap halves from the ordinary typed backend.
-/// Source-level IDL metadata is facade-owned and deliberately omitted. Values
-/// and open templates are outside this allocation-free core bootstrap contract.
+/// Emits built-in interfaces and automatic scalar records from the typed backend.
+/// Source-level IDL metadata and open templates are outside the allocation-free
+/// core bootstrap contract.
 /// Each built-in half resolves generated support through its including crate.
 pub fn generate_bootstrap(graph: &ResolvedModules, module_name: &str) -> Result<BootstrapBindings, GenerateError> {
     with_generation_worker(GeneratePhase::Bootstrap, || generate_bootstrap_inner(graph, module_name))
@@ -195,10 +195,22 @@ fn generate_bootstrap_inner(graph: &ResolvedModules, module_name: &str) -> Resul
     let mut abi = module_header(&mut generation, module)?;
     let mut provider = String::new();
     for declaration in &module.source.declarations {
-        let ancestry = interface_metadata::ancestry(&generation, module, declaration)?;
-        let parts = interface_parts(&mut generation, module, declaration, &ancestry)?;
-        abi.push_str(&format_rust(parts.abi)?);
-        provider.push_str(&format_rust(parts.provider)?);
+        match &declaration.kind {
+            DeclarationKind::Interface(_) => {
+                let ancestry = interface_metadata::ancestry(&generation, module, declaration)?;
+                let parts = interface_parts(&mut generation, module, declaration, &ancestry)?;
+                abi.push_str(&format_rust(parts.abi)?);
+                provider.push_str(&format_rust(parts.provider)?);
+            }
+            DeclarationKind::Struct(record)
+                if record.persistence == crate::PersistencePolicy::Automatic && record.fields.iter().all(|field| matches!(field.ty, IdlType::Scalar(_))) =>
+            {
+                let identity = module.declaration(&declaration.name).expect("resolved bootstrap declaration");
+                abi.push_str(&value::generate_aggregate(&mut generation, module, declaration, identity)?);
+                abi.push_str(&format_rust(binding_proof(&rust_ident(&declaration.name)?, identity.rust_binding))?);
+            }
+            _ => return Err(GenerateError::new("bootstrap values must be automatic-persistence structs with only built-in scalar fields")),
+        }
     }
     abi.push_str(&format_rust(generation.bindings.assertions(&generation.support))?);
     Ok(BootstrapBindings { abi, provider })

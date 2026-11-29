@@ -178,13 +178,16 @@ pub(super) fn generate_aggregate(
             syn::Data::Union(_) => unreachable!("IDL has no native unions"),
         }
         .map_err(|error| GenerateError::new(error.to_string()))?;
-        let serializer = crate::codegen::expand_com_serialize_derive(syn::DeriveInput {
-            attrs: Vec::new(),
-            vis: syn::parse_quote!(pub),
-            ident: name.clone(),
-            generics: Default::default(),
-            data,
-        })
+        let serializer = crate::codegen::emit_persistent_serializer(
+            syn::DeriveInput {
+                attrs: Vec::new(),
+                vis: syn::parse_quote!(pub),
+                ident: name.clone(),
+                generics: Default::default(),
+                data,
+            },
+            nc,
+        )
         .map_err(|error| GenerateError::new(error.to_string()))?;
         quote! { #decoder #serializer }
     } else {

@@ -37,7 +37,7 @@ fn valid_json_grammar_is_accepted_without_a_type_assumption() {
     ] {
         let source = format.deserializer(bytes.as_bytes()).unwrap();
         let details = source.query_ref::<ISerializationDiagnosticsAbi>().unwrap();
-        assert!(details.failure_status().is_err(), "rejected {bytes:?}");
+        assert!(details.metadata().is_err(), "rejected {bytes:?}");
     }
 }
 /// Each malformed document fails during syntax admission, independently of any
@@ -93,8 +93,8 @@ fn malformed_json_is_rejected_before_typed_construction() {
     ] {
         let source = format.deserializer(bytes.as_bytes()).unwrap();
         let details = source.query_ref::<ISerializationDiagnosticsAbi>().unwrap();
-        assert!(details.failure_status().is_ok_and(|status| status.is_err()), "accepted {bytes:?}");
-        assert!(details.message_len().unwrap() > 0);
+        let metadata = details.metadata().unwrap_or_else(|_| panic!("accepted {bytes:?}"));
+        assert!(metadata.status.is_err() && metadata.message_len > 0);
     }
 }
 /// Escapes decode to scalar values, including surrogate pairs and NUL; the writer
@@ -146,10 +146,8 @@ fn generated_finite_floats_round_trip_bit_for_bit() {
 fn syntax_errors_identify_the_exact_byte_line_and_column() {
     let bytes = "{\n \"name\": \"é\",\n \"bad\": ]\n}".as_bytes();
     let source = format().deserializer(bytes).unwrap();
-    let details = source.query_ref::<ISerializationDiagnosticsAbi>().unwrap();
-    assert_eq!(details.byte_offset().unwrap(), 25);
-    assert_eq!(details.line().unwrap(), 3);
-    assert_eq!(details.column().unwrap(), 9);
+    let metadata = source.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata().unwrap();
+    assert_eq!((metadata.byte_offset, metadata.line, metadata.column), (25, 3, 9));
     let error = format().deserialize::<String>(b"\"a\xff\"").unwrap_err();
     assert_eq!(error.byte_offset, Some(2));
     assert_eq!((error.line, error.column), (Some(1), Some(3)));

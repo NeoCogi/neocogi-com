@@ -78,7 +78,7 @@ pub fn assert_json_numbers(format: &Format) {
     // f32 overflow is admitted syntax. Its first typed failure stays immutable
     // across closing/reentry attempts and read-only diagnostic projections.
     let mut source = format.deserializer(br#"{"values":[1e100],"wide":1}"#).unwrap();
-    assert!(source.query_ref::<ISerializationDiagnosticsAbi>().unwrap().failure_status().is_err());
+    assert!(source.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata().is_err());
     let status = Deserializer::new(source.as_com_mut()).deserialize::<Numbers>().unwrap_err();
     assert_eq!(status, NC_E_OUT_OF_RANGE);
     let first = Error::capture(status, &source);
@@ -86,13 +86,13 @@ pub fn assert_json_numbers(format: &Format) {
     assert!(first.message.contains("f32"));
     assert_eq!(source.as_com_mut().finish(), Err(status));
     assert_eq!(source.as_com_mut().enter_value(), Err(status));
-    assert_eq!(source.query_ref::<ISerializationDiagnosticsAbi>().unwrap().failure_status().unwrap(), status);
+    assert_eq!(source.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata().unwrap().status, status);
     assert_eq!(Error::capture(status, &source), first);
 
     for text in [b"1e9999".as_slice(), b"18446744073709551616", b"-9223372036854775809"] {
         let source = format.deserializer(text).unwrap();
         assert_eq!(
-            source.query_ref::<ISerializationDiagnosticsAbi>().unwrap().failure_status().unwrap(),
+            source.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata().unwrap().status,
             NC_E_OUT_OF_RANGE
         );
     }

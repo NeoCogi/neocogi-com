@@ -29,6 +29,7 @@ pub(crate) use util::{assert_threading_traits, sdk_crate_path, threading_descrip
 pub use interface::{InterfaceVTablePrefix, InterfaceExpansion, expand_interface_parts};
 pub use deserialize::{expand_derive as expand_com_deserialize_derive, expand_struct as emit_record_decoder, expand_enum as emit_enum_decoder};
 pub use serialize::expand_derive as expand_com_serialize_derive;
+pub(crate) use serialize::expand_with_path as emit_persistent_serializer;
 pub(crate) use value::ValueCase;
 pub use scalar::{ScalarDomain, ScalarMember, ScalarPlan, emit_scalar};
 
