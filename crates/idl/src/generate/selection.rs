@@ -2,7 +2,7 @@
 //!
 //! Module constants describe a namespace, not necessarily the declarations a
 //! facade reexports. Obligations therefore use the selected type's own trait
-//! identity and associated threading mode. No source-only dependency walk or
+//! identity, native threading tag and Rust auto traits. No source-only dependency walk or
 //! runtime admission is involved.
 
 use std::collections::BTreeMap;
@@ -41,6 +41,7 @@ impl ExternalBindings<'_> {
                     // it needs neither const PartialEq nor new helper/local names.
                     let bytes = binding.declaration.identity.id.to_uuid_bytes();
                     let mode = crate::codegen::threading_descriptor(interface.threading, nc);
+                    let traits = crate::codegen::assert_threading_traits(ty, interface.threading);
                     let threading_message = Literal::string(&format!("{mismatch} has the wrong signed threading capability"));
                     (
                         quote! { <#ty as #nc::ComInterface>::INTERFACE_ID.abi_signature },
@@ -53,6 +54,7 @@ impl ExternalBindings<'_> {
                                 <#ty as #nc::ComInterface>::THREADING.as_raw() == #mode.as_raw(),
                                 #threading_message
                             );
+                            #traits
                         },
                     )
                 }

@@ -275,6 +275,74 @@ fn imported_declaration_requires_the_signed_threading_mode() {
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
 }
 
+/// Imported loan slots check the marker's actual Rust traits against the declaration.
+#[test]
+fn imported_declaration_requires_exact_rust_auto_traits() {
+    let base = r#"
+        interface Local {}
+        #[threading(send)] interface Transfer {}
+        #[threading(sync)] interface Read {}
+        #[threading(shared)] interface Shared {}
+    "#;
+    let service = r#"
+        extern proof.value;
+        use proof.value::{Local, Transfer, Read, Shared};
+        interface Service {
+            fn inspect(&self, local_view: &Local, send_view: &Transfer, sync_view: &Read, shared_view: &Shared);
+        }
+    "#;
+    let fixture = Fixture::new("binding-auto-trait-proof", base, base);
+    let path = "helper/src/old.rs";
+    let original = fs::read_to_string(fixture.consumer.directory.path().join(path)).unwrap();
+    fixture.provider(base, service, "binding_helper::selected", "");
+    fixture.select("");
+    let accepted = fixture.cargo("check");
+    assert!(accepted.status.success(), "{}", String::from_utf8_lossy(&accepted.stderr));
+
+    let bounds = |send, sync| {
+        let send = if send { " + ::core::marker::Send" } else { "" };
+        let sync = if sync { " + ::core::marker::Sync" } else { "" };
+        format!("?Sized{send}{sync}")
+    };
+    let phantom = |send, sync| match (send, sync) {
+        (false, false) => "*mut ()",
+        (true, false) => "dyn ::core::marker::Send",
+        (false, true) => "dyn ::core::marker::Sync",
+        (true, true) => "dyn ::core::marker::Send + ::core::marker::Sync",
+    };
+    for (interface, send, sync) in [("Local", false, false), ("Transfer", true, false), ("Read", false, true), ("Shared", true, true)] {
+        let marker = format!("pub struct {interface}Abi {{");
+        let table = format!("pub struct {interface}VTable {{");
+        let (before, remainder) = original.split_once(&marker).unwrap();
+        let (definition, after) = remainder.split_once(&table).unwrap();
+        let (before_phantom, phantom_definition) = definition.split_once("::core::marker::PhantomData<").unwrap();
+        let (actual_traits, after_phantom) = phantom_definition.split_once('>').unwrap();
+        assert_eq!(actual_traits.trim().trim_end_matches(','), phantom(send, sync));
+        let old_support = bounds(send, sync);
+        assert_eq!(after_phantom.matches(&old_support).count(), 1, "{definition}");
+        fixture.select(&format!("pub use super::old::{interface}Abi;"));
+        for (trait_name, required, actual_send, actual_sync) in [("Send", send, !send, sync), ("Sync", sync, send, !sync)] {
+            // Keep the ABI descriptor and both digests intact. The source
+            // bound must still admit the substituted marker reflexively.
+            let changed_traits = phantom(actual_send, actual_sync);
+            let rest = after_phantom.replace(&old_support, &bounds(actual_send, actual_sync));
+            let changed = format!("{before_phantom}::core::marker::PhantomData<{changed_traits}>{rest}");
+            fixture.write(path, &format!("{before}{marker}{changed}{table}{after}"));
+            let rejected = fixture.cargo("check");
+            let diagnostic = String::from_utf8_lossy(&rejected.stderr);
+            let (code, assertion) = if required {
+                ("E0277", format!("__nc_idl_requires_{}", trait_name.to_ascii_lowercase()))
+            } else {
+                ("E0283", format!("__NcIdlRejects{trait_name}"))
+            };
+            assert!(
+                !rejected.status.success() && diagnostic.contains(code) && diagnostic.contains(&assertion) && diagnostic.contains(&format!("{interface}Abi")),
+                "{interface} {trait_name}: {diagnostic}"
+            );
+        }
+    }
+}
+
 /// Native peers agree on status-only calls. A stale Rust binding with a different
 /// return projection must still fail when selected through a facade.
 #[test]

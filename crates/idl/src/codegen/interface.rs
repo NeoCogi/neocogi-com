@@ -109,12 +109,11 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     let declarations = methods.iter().map(|method| super::method_declaration_with_path(method, nc));
     // This one list drives the provider bounds, marker auto traits and
     // admissible sources for typed construction and interface selection.
-    let worker_traits = match requirement {
-        Threading::Local => vec![],
-        Threading::Send => vec![quote! { ::core::marker::Send }],
-        Threading::Sync => vec![quote! { ::core::marker::Sync }],
-        Threading::Shared => vec![quote! { ::core::marker::Send }, quote! { ::core::marker::Sync }],
-    };
+    let worker_traits = super::util::threading_traits(requirement)
+        .into_iter()
+        .filter(|(_, required)| *required)
+        .map(|(auto_trait, _)| quote! { ::core::marker::#auto_trait })
+        .collect::<Vec<_>>();
     let marker = if worker_traits.is_empty() {
         quote! { *mut () }
     } else {

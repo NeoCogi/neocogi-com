@@ -22,6 +22,41 @@ pub(crate) fn threading_descriptor(threading: Threading, nc: &Path) -> proc_macr
     }
 }
 
+/// Resolves both independent Rust auto-trait requirements from the signed declaration.
+pub(crate) fn threading_traits(threading: Threading) -> [(Ident, bool); 2] {
+    [
+        (format_ident!("Send"), threading.supports(Threading::Send)),
+        (format_ident!("Sync"), threading.supports(Threading::Sync)),
+    ]
+}
+
+/// Checks the actual imported marker's Rust traits in addition to its ABI constant.
+pub(crate) fn assert_threading_traits(ty: &Path, threading: Threading) -> proc_macro2::TokenStream {
+    let mut names = PrivateNames::new(ty);
+    let assertions = threading_traits(threading).into_iter().map(|(auto_trait, required)| {
+        if required {
+            let require = names.fresh(&format!("__nc_idl_requires_{}", auto_trait.to_string().to_ascii_lowercase()));
+            quote! {
+                const fn #require<T: ?::core::marker::Sized + ::core::marker::#auto_trait>() {}
+                #require::<#ty>();
+            }
+        } else {
+            let reject = names.fresh(&format!("__NcIdlRejects{auto_trait}"));
+            let present = names.fresh(&format!("__NcIdlHas{auto_trait}"));
+            // A marker with the forbidden trait has two choices for A. Only
+            // the unconditional implementation may match unambiguously.
+            quote! {
+                struct #present;
+                trait #reject<A> { const CHECK: (); }
+                impl<T: ?::core::marker::Sized> #reject<()> for T { const CHECK: () = (); }
+                impl<T: ?::core::marker::Sized + ::core::marker::#auto_trait> #reject<#present> for T { const CHECK: () = (); }
+                let () = <#ty as #reject<_>>::CHECK;
+            }
+        }
+    });
+    quote! { #(#assertions)* }
+}
+
 /// Creates a private local binding with macro-definition hygiene.
 ///
 /// Authored members and types keep their original tokens. Callers must also use
