@@ -176,6 +176,7 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
     // The GUID expression can itself contain a caller-provided constant path.
     let paths = &args.dependencies;
     let mut names = PrivateNames::new(quote! { #input #nc #interface #plugin_id #version #(#paths)* });
+    let version_name = names.fresh("NC_COM_PLUGIN_VERSION");
     let dependencies_name = names.fresh("NC_COM_PLUGIN_DEPENDENCIES");
     let descriptor_name = names.fresh("NC_COM_PLUGIN_DESCRIPTOR");
     let adapter = names.fresh("__nc_acquire_plugin_root");
@@ -192,6 +193,9 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
         /// authored acquisition/dependency reference, including printed source.
         pub const fn #accessor() -> &'static #nc::NcPluginDescriptor {
         #binding_imports
+        const #version_name: &::core::primitive::str = #version;
+        const _: () = ::core::assert!(#nc::validate_version_text(#version_name).is_ok(), "invalid plugin descriptor version");
+
         /// Hard plugin dependencies required before this interface can be acquired.
         static #dependencies_name: [#nc::NcPluginDependencyDescriptor; #dependency_len] = [
             #(#dependencies,)*
@@ -203,7 +207,7 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
             abi_version: #nc::NC_COM_ABI_VERSION,
             plugin_id: #plugin_id,
             qualified_name: #nc::NcStaticUtf8::from_static(#name),
-            plugin_version: #nc::NcStaticUtf8::from_static(#version),
+            plugin_version: #nc::NcStaticUtf8::from_static(#version_name),
             dependency_count: #dependency_count,
             dependencies: #dependencies_name.as_ptr(),
             root_factory: <#interface as #nc::ComInterface>::INTERFACE_ID,

@@ -87,7 +87,11 @@ fn plugin_source(shadow: &str, explicit_version: bool, expand: bool) -> String {
         quote! { #[neocogi_com_sdk::plugin(#args)] #function }.to_string()
     };
     let bindings = super::name_ownership_tests::contract("interface IRoot { fn value(&self) -> Result<u32>; }");
-    let expected = if explicit_version { "4.5.6" } else { "0.0.0" };
+    let expected = if explicit_version {
+        r#""4.5.6""#
+    } else {
+        r#"::core::env!("CARGO_PKG_VERSION")"#
+    };
     format!(
         r#"
         #![allow(dead_code, non_snake_case, unused_macros)]
@@ -101,7 +105,7 @@ fn plugin_source(shadow: &str, explicit_version: bool, expand: bool) -> String {
         fn descriptor_and_acquisition_use_generator_support() {{
             let descriptor = plugin_descriptor();
             // SAFETY: the generated descriptor's text is static in this executable.
-            assert_eq!(unsafe {{ descriptor.plugin_version.as_str() }}.unwrap(), {expected:?});
+            assert_eq!(unsafe {{ descriptor.plugin_version.as_str() }}.unwrap(), {expected});
             // SAFETY: The process host supplies its static graph and the generated
             // adapter returns a selected result arm with the exact factory identity.
             let raw = unsafe {{
@@ -188,4 +192,33 @@ fn plugin_support_lookup_is_explicit_in_normal_and_printed_rust() {
             .into_iter()
             .flat_map(|(name, shadow, version)| [false, true].map(move |expand| (format!("{name}, printed={expand}"), plugin_source(shadow, version, expand)))),
     );
+}
+
+/// Only the version selected by the provider participates in descriptor admission.
+#[test]
+fn plugin_version_is_validated_in_the_provider_crate() {
+    let consumer = super::test_consumer::Consumer::new("plugin-version-proof").with_host_owner();
+    let path = consumer.directory.path().join("Cargo.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    for (length, explicit, succeeds) in [(128, false, true), (129, false, false), (129, true, true)] {
+        let prefix = "1.2.3-";
+        let version = format!("{prefix}{}", "x".repeat(length - prefix.len()));
+        fs::write(&path, manifest.replacen("version='0.0.0'", &format!("version='{version}'"), 1)).unwrap();
+        fs::write(consumer.directory.path().join("src/lib.rs"), plugin_source("", explicit, false)).unwrap();
+        let output = Command::new("cargo")
+            .args(["test", "--offline", "--manifest-path"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), succeeds, "{length} bytes, explicit={explicit}:\n{stderr}");
+        if succeeds {
+            assert!(String::from_utf8_lossy(&output.stdout).contains("test descriptor_and_acquisition_use_generator_support ... ok"));
+        } else {
+            assert!(
+                stderr.contains("error[E0080]") && stderr.contains("invalid plugin descriptor version"),
+                "{stderr}"
+            );
+        }
+    }
 }
