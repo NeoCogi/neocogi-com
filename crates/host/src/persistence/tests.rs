@@ -293,7 +293,9 @@ fn restore_uses_flat_records_and_unwinds_inner_owners_first() {
         return;
     }
     std::thread::Builder::new()
-        .stack_size(64 * 1024)
+        // Scale the chain with the stack to accommodate Windows debug overhead
+        // while keeping the same stack budget per record for detecting recursion.
+        .stack_size(32 * restore_reader::DEPTH as usize)
         .spawn(restore_reader::exercise)
         .unwrap()
         .join()

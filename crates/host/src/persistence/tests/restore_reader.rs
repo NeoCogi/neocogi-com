@@ -6,6 +6,9 @@ use std::cell::RefCell;
 
 type BinaryLimits = neocogi_com_sdk::serialization::Limits;
 
+/// Records in the deep chain, which also determine the worker's stack budget.
+pub(super) const DEPTH: u32 = 8192;
+
 thread_local! {
     pub(super) static ENABLED: Cell<bool> = const { Cell::new(false) };
     static SOURCE_DROPS: Cell<usize> = const { Cell::new(0) };
@@ -223,7 +226,6 @@ pub(super) fn exercise() {
         assert_eq!((api.register_factory)(context, KIND, factory.as_raw()), NC_OK);
     }
 
-    const DEPTH: u32 = 2048;
     let mut chain = b"NCB\x01".to_vec();
     for version in 0..DEPTH {
         record(&mut chain, version, u32::from(version + 1 != DEPTH));
