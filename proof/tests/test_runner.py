@@ -155,3 +155,56 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual([call.args[0] for call in probes.call_args_list], commands)
                 self.assertNotEqual(probes.call_args_list[0].args[2], probes.call_args_list[1].args[2])
                 self.assertIn("invalid compiler diagnostic", errors.getvalue())
+
+    def test_stalled_compiler_still_checks_the_other(self):
+        compilers = [["rustup", "run", "stable", "rustc"], ["rustup", "run", "1.85.0", "rustc"]]
+        source = run.TESTS / "fail" / "ancestor_move.rs"
+        line, expected = run.expected_failure(source)
+        case = (source, line, expected)
+        stderr = json.dumps(compiler_error(source, line))
+        second_steps = []
+
+        def probe(command, **options):
+            self.assertIsNotNone(options.get("timeout"))
+            if command[:4] == compilers[0]:
+                raise subprocess.TimeoutExpired(command, options["timeout"])
+            second_steps.append(command)
+            if "--error-format=json" in command:
+                return subprocess.CompletedProcess(command, 1, "", stderr)
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with (
+            patch.object(run, "compilers", return_value=compilers),
+            patch.object(run, "failure_cases", return_value=[case]),
+            patch.object(run.subprocess, "run", side_effect=probe),
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            with self.assertRaisesRegex(SystemExit, "proof probes failed"):
+                run.main()
+        self.assertEqual(len(second_steps), 4)
+        self.assertIn("pass.rs compiled and ran", output.getvalue())
+        self.assertIn("Completed 1 expected rejections", output.getvalue())
+        self.assertIn("rustup run stable rustc: TimeoutExpired:", errors.getvalue())
+
+    def test_discovery_timeout_identifies_command(self):
+        for failing_args in (["show"], ["toolchain", "list"]):
+            with self.subTest(failing_args=failing_args), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                rustup = work / "rustup"
+
+                def query(command, *, timeout=None, **options):
+                    self.assertEqual(timeout, run.DISCOVERY_TIMEOUT_SECONDS)
+                    if command[1:] == failing_args:
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    return subprocess.CompletedProcess(command, 0, "Default host: x86_64-unknown-linux-gnu\n", "")
+
+                with (
+                    patch.object(run.shutil, "which", return_value=str(rustup)),
+                    patch.object(run.subprocess, "run", side_effect=query),
+                ):
+                    with self.assertRaisesRegex(
+                        SystemExit,
+                        rf"rustup {' '.join(failing_args)} timed out after {run.DISCOVERY_TIMEOUT_SECONDS}s",
+                    ):
+                        run.compilers(work, {})

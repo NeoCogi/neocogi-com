@@ -11,6 +11,9 @@ import tempfile
 
 TESTS = Path(__file__).resolve().parent
 TOOLCHAINS = ("stable", "1.85.0")
+DISCOVERY_TIMEOUT_SECONDS = 30
+COMPILE_TIMEOUT_SECONDS = 60
+RUN_TIMEOUT_SECONDS = 30
 REQUIRED_FAILURES = (
     "ancestor_move.rs",
     "detached_loan.rs",
@@ -36,9 +39,15 @@ def compilers(work, environment):
     rustup = os.path.abspath(rustup)
 
     def query(arguments, env):
-        result = subprocess.run(
-            [rustup, *arguments], cwd=work, env=env, capture_output=True, text=True,
-        )
+        try:
+            result = subprocess.run(
+                [rustup, *arguments], cwd=work, env=env, capture_output=True, text=True,
+                timeout=DISCOVERY_TIMEOUT_SECONDS,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise SystemExit(
+                f"rustup {' '.join(arguments)} timed out after {error.timeout}s."
+            ) from None
         if result.returncode != 0:
             raise SystemExit(f"rustup {' '.join(arguments)} failed: {result.stderr.strip()}")
         return result.stdout
@@ -99,6 +108,7 @@ def check_rejection(compiler, case, work, environment):
         env=environment,
         capture_output=True,
         text=True,
+        timeout=COMPILE_TIMEOUT_SECONDS,
     )
     if result.returncode != 1:
         raise RuntimeError(
@@ -133,12 +143,18 @@ def check_rejection(compiler, case, work, environment):
 def run_probes(compiler, failures, work, environment):
     """Use one exact compiler for the positive and negative controls."""
     executable = work / ("pass.exe" if os.name == "nt" else "pass")
-    subprocess.run(compiler + ["--version"], cwd=work, env=environment, check=True)
+    subprocess.run(
+        compiler + ["--version"], cwd=work, env=environment, check=True,
+        timeout=COMPILE_TIMEOUT_SECONDS,
+    )
     subprocess.run(
         compiler + ["--edition=2024", str(TESTS / "pass.rs"), "-o", str(executable)],
-        cwd=work, env=environment, check=True,
+        cwd=work, env=environment, check=True, timeout=COMPILE_TIMEOUT_SECONDS,
     )
-    subprocess.run([str(executable)], cwd=work, env=environment, check=True)
+    subprocess.run(
+        [str(executable)], cwd=work, env=environment, check=True,
+        timeout=RUN_TIMEOUT_SECONDS,
+    )
     print("  pass.rs compiled and ran", flush=True)
     for case in failures:
         check_rejection(compiler, case, work, environment)

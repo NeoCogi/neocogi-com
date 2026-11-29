@@ -10,7 +10,9 @@ The runner uses installed native Rust stable and Rust 1.85.0 toolchains.
 It detects the platform in an empty temporary Rustup home, then lists and runs
 exact installed toolchain names in the configured home. It reports missing
 toolchains without installing them. A broken installation fails the run after
-the other installed compiler has been checked. On a system without rustup, it
+the other installed compiler has been checked. Subprocess calls for discovery,
+compilation, and positive execution use bounded timeouts so a stalled toolchain
+cannot prevent checking the next installed compiler. On a system without rustup, it
 uses the available `rustc`. Compilation and execution use a temporary directory.
 
 `pass.rs` exercises receiver-bound boxed child loans, a visit under a field
