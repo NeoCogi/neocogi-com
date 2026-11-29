@@ -150,13 +150,7 @@ fn failed_mirror_preserves_child_completion_and_receipt() -> Result<()> {
 /// Exact semantic names and executed counts must survive ignored/filter cases.
 #[test]
 fn harness_admission_rejects_empty_substring_and_ignored_cases() -> Result<()> {
-    assert!(require_tests("0 tests", &[]).is_err());
-    for listing in ["", "0 tests", "prefix_required: test", "required: benchmark"] {
-        assert!(require_tests(listing, &["required"]).is_err());
-    }
-    require_tests("required: test\nhelper: test", &["required"])?;
-    // Archive qualification sees a complete harness run: unrelated successes
-    // must not conceal an ignored, absent or merely similarly named sentinel.
+    // Unrelated successes cannot fulfill an ignored, absent or similarly named case.
     for output in [
         "test helper ... ok\ntest required ... ignored\ntest result: ok. 1 passed; 0 failed; 1 ignored;",
         "test required_suffix ... ok\ntest result: ok. 1 passed; 0 failed;",
@@ -173,24 +167,15 @@ fn harness_admission_rejects_empty_substring_and_ignored_cases() -> Result<()> {
     ] {
         assert!(require_execution(output).is_err());
     }
-    let mut calls = Vec::new();
-    assert!(
-        execute_tests(
-            |options| {
-                calls.push(options.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
-                Ok(if options.contains(&"--list") {
-                    "required: test\nhelper: test"
-                } else {
-                    "test result: ok. 0 passed; 0 failed; 1 ignored;"
-                }
-                .into())
-            },
-            &["required"],
-            &[]
-        )
-        .is_err()
-    );
-    assert_eq!(calls, [vec!["--list"], vec!["--exact", "required"]]);
+    let evidence = execute_tests(
+        |options| {
+            assert_eq!(options, ["--skip", "unrelated"]);
+            Ok("test required ... ok\ntest result: ok. 1 passed; 0 failed;".into())
+        },
+        &["required"],
+        &["--skip", "unrelated"],
+    )?;
+    assert_eq!(evidence, json!({ "required": ["required"], "named_success": "passed", "complete": "passed" }));
     Ok(())
 }
 /// Real Rust test executables exercise ignored, failing and active sentinel paths.
@@ -243,7 +228,7 @@ fn actual_harness_requires_sentinels_and_complete_execution() -> Result<()> {
                 )?;
             } else {
                 assert!(executed.is_err());
-                assert!(!marker.exists());
+                assert_eq!(fs::read(&marker)?, b"ran");
             }
         }
         Ok(())
@@ -285,6 +270,8 @@ fn explicit_policy_removes_ambient_state_and_keeps_harness_last() -> Result<()> 
             ("TSAN_OPTIONS", "stale"),
             ("CARGO_BUILD_JOBS", "99"),
             ("RUST_TEST_THREADS", "99"),
+            ("RUST_TEST_NOCAPTURE", "1"),
+            ("NC_COM_TEST_GETTER_ORIGIN", "stale"),
         ]
         .into_iter()
         .map(|(a, b)| (a.into(), b.into())),

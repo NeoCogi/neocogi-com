@@ -16,7 +16,7 @@ Maintainers publish using the dedicated [release procedure](../../docs/guides/RE
 | `cargo xtask stage-serialization DIRECTORY` | Build the min-size codec plugin and stage it under its deployed native filename |
 | `cargo xtask packages` | Eight archives, shipped tests/docs, linked host consumers, downstream COM, and the independent host/plugin tutorial on Rust 1.85 |
 | `cargo xtask abi-32` | Core and native-C tests for `NC_COM_32_BIT_TARGET`, defaulting to `i686-unknown-linux-gnu` |
-| `cargo xtask compatibility --suite linked` | Native C/ABI checks, relocated host-owned test executables and independent providers |
+| `cargo xtask compatibility --suite linked` | Native C/ABI checks, native getter origin on Linux GNU/macOS/Windows, relocated host-owned test executables and independent providers |
 | `cargo xtask compatibility --suite cross-version` | Stable host/nightly providers and the reverse direction |
 | `cargo xtask compatibility --suite build-flags` | Both cross-version rows plus release panic/LTO variations |
 | `cargo xtask compatibility --suite safety` | Miri ownership, raw-storage and compiler-budget cases |

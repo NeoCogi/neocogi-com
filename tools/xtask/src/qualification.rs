@@ -8,8 +8,8 @@ use std::{
 use serde_json::Value;
 use crate::{
     compatibility::{
-        ABI_TESTS, GENERATION_SENTINEL, IMPORTED_INTERFACE_PROVIDER_TEST, SHARED_SOURCE_CONSUMER_TEST, abi_sentinel, execute_tests, require_execution,
-        require_named_execution, require_tests, words,
+        ABI_TESTS, GENERATION_SENTINEL, IMPORTED_INTERFACE_AUTO_TRAITS_TEST, IMPORTED_INTERFACE_PROVIDER_TEST, SHARED_SOURCE_CONSUMER_TEST, abi_sentinel,
+        execute_tests, require_completed_execution, require_named_execution, words,
     },
     native_fixture::require_native_c_execution,
     packages::{PUBLISHED, require_exact_sdk_dependencies},
@@ -119,19 +119,15 @@ pub(crate) fn msrv(runner: &Runner) -> Result<()> {
         let mut libs = words(&["test"]);
         libs.extend(selectors(false, false));
         libs.extend(words(&["--lib", "--locked"]));
-        // Shipped backend tests are library tests, unlike floor_semantics' --test
-        // targets. Admit the exact default-feature operation before the existing
-        // complete SDK library phase; do not run the full IDL library twice.
-        let imported_provider = IMPORTED_INTERFACE_PROVIDER_TEST;
-        let listing = fixture.cargo("1.85.0", &["test", "-p", "neocogi-idl", "--lib", "--locked", "--", "--list"])?;
-        require_tests(&listing, &[imported_provider, SHARED_SOURCE_CONSUMER_TEST])?;
-        let execution = fixture.cargo(
-            "1.85.0",
-            &["test", "-p", "neocogi-idl", "--lib", "--locked", "--", "--exact", imported_provider],
-        )?;
-        require_execution(&execution)?;
         let libraries = fixture.run("rustup", words(&["run", "1.85.0", "cargo"]).into_iter().chain(libs))?;
-        require_named_execution(&libraries, SHARED_SOURCE_CONSUMER_TEST)?;
+        require_completed_execution(
+            &libraries,
+            &[
+                IMPORTED_INTERFACE_PROVIDER_TEST,
+                IMPORTED_INTERFACE_AUTO_TRAITS_TEST,
+                SHARED_SOURCE_CONSUMER_TEST,
+            ],
+        )?;
         floor_semantics(&fixture)?;
         for args in [
             vec!["test", "--manifest-path", "tests/abi-spec/Cargo.toml", "--doc", "--locked"],

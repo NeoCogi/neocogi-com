@@ -7,6 +7,7 @@ use std::{
 };
 
 use crate::{
+    compatibility::require_execution,
     process::{Result, Runner},
     qualification::strict_rustdoc,
 };
@@ -74,10 +75,9 @@ fn require_outcome(output: &Output, broken: bool) {
         assert!(stderr.contains("unresolved link to `XtaskMissingTarget`"), "wrong failure\n{stdout}\n{stderr}");
     } else {
         assert!(output.status.success(), "valid fixture failed\n{stdout}\n{stderr}");
-        assert!(
-            stdout.lines().any(|line| line == "test tests::rustdoc::selected_policy_child ... ok"),
-            "child case was filtered\n{stdout}"
-        );
+        // This child runs one exact case. The progress writes intentionally
+        // bypass libtest capture and may split its pretty success line.
+        require_execution(&stdout).unwrap_or_else(|error| panic!("{error}\n{stdout}"));
     }
 }
 

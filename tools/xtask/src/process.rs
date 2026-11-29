@@ -306,6 +306,8 @@ pub(crate) fn clean_environment(values: impl IntoIterator<Item = (OsString, OsSt
                         | "DYLD_LIBRARY_PATH"
                         | "DYLD_FALLBACK_LIBRARY_PATH"
                         | "RUST_TEST_THREADS"
+                        | "RUST_TEST_NOCAPTURE"
+                        | "NC_COM_TEST_GETTER_ORIGIN"
                 )
         })
         .collect();

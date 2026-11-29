@@ -1223,9 +1223,10 @@ factory/persistence suites through the independent
 The same case files are reused by the ordinary test roots. Each final executable
 explicitly owns its implementation; pure ABI tests enable no unused runtime API wrappers.
 
-On Windows, `linked` also requires the exact
-`windows_native_paths_and_dependency_search_are_explicit` case and then the full
-`windows_plugin_paths` target. One fixture build per parent invocation supplies
+On Linux GNU, macOS and Windows, `linked` requires the native getter-origin
+case in its complete `plugin_inspection` run. On Windows it also requires
+`windows_native_paths_and_dependency_search_are_explicit` in the complete
+`windows_plugin_paths` run. One fixture build per parent invocation supplies
 the genuinely imported helper and same-name alternative. Fresh bounded children
 test search layouts, native Unicode/NUL/empty/missing paths, callback inspection,
 and mandatory loading. Initializer marker positive/failure controls distinguish

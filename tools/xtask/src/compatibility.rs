@@ -244,18 +244,13 @@ impl Sanitizer {
 /// Keep the exact library-test path here so package and checkout gates agree.
 pub(crate) const IMPORTED_INTERFACE_PROVIDER_TEST: &str = "backend_tests::binding_admission_tests::imported_interface_paths_construct_providers";
 
+/// Compiler-floor coverage of the Rust traits behind imported interface signatures.
+pub(crate) const IMPORTED_INTERFACE_AUTO_TRAITS_TEST: &str = "backend_tests::binding_admission_tests::imported_declaration_requires_exact_rust_auto_traits";
+
 /// Shipped independent consumers must execute legal logical namespace references
 /// and real COM calls in the existing compiler-floor and archive library phases.
 pub(crate) const SHARED_SOURCE_CONSUMER_TEST: &str = "backend_tests::shared_sources_tests::independent_shared_source_consumers_call_through_their_own_bindings";
 
-/// Prove exact semantic names exist; benchmarks/substrings/empty listings fail.
-pub(crate) fn require_tests(listing: &str, required: &[&str]) -> Result<()> {
-    let names: BTreeSet<_> = listing.lines().filter_map(|line| line.strip_suffix(": test")).collect();
-    if names.is_empty() || required.iter().any(|name| !names.contains(name)) {
-        return Err(format!("required tests not discovered: {required:?}").into());
-    }
-    Ok(())
-}
 /// A successful process must also report at least one actually executed test.
 pub(crate) fn require_execution(output: &str) -> Result<()> {
     let expression = regex::Regex::new(r"test result: ok\. (\d+) passed; (\d+) failed;").unwrap();
@@ -271,19 +266,20 @@ pub(crate) fn require_execution(output: &str) -> Result<()> {
     }
     Ok(())
 }
-/// Admit each required case before running the complete target with existing skips.
-/// An ignored required test cannot hide behind unrelated passing helpers.
-pub(crate) fn execute_tests(mut execute: impl FnMut(&[&str]) -> Result<String>, required: &[&str], harness: &[&str]) -> Result<Value> {
-    let mut options = harness.to_vec();
-    options.push("--list");
-    require_tests(&execute(&options)?, required)?;
-    for name in required {
-        let mut options = harness.to_vec();
-        options.extend(["--exact", name]);
-        require_execution(&execute(&options)?)?;
+/// Requires a complete harness run and exact success lines for its semantic cases.
+pub(crate) fn require_completed_execution(output: &str, required: &[&str]) -> Result<()> {
+    require_execution(output)?;
+    for case in required {
+        require_named_execution(output, case)?;
     }
-    require_execution(&execute(harness)?)?;
-    Ok(json!({ "required": required, "exact": (!required.is_empty()).then_some("passed"), "complete": "passed" }))
+    Ok(())
+}
+
+/// Collects evidence from one complete harness run with its existing options.
+pub(crate) fn execute_tests(execute: impl FnOnce(&[&str]) -> Result<String>, required: &[&str], harness: &[&str]) -> Result<Value> {
+    let output = execute(harness)?;
+    require_completed_execution(&output, required)?;
+    Ok(json!({ "required": required, "named_success": (!required.is_empty()).then_some("passed"), "complete": "passed" }))
 }
 
 /// Construct one role's isolated Cargo command without any shell interpolation.
@@ -443,7 +439,7 @@ fn qualification_tests(runner: &Runner, artifacts: BTreeMap<String, PathBuf>) ->
 }
 
 /// Preserve pure ABI, native C and intentionally embedded library regression groups.
-fn ordinary_tests(runner: &Runner, build: Build, target: &Path, native: &str, sanitizer: Option<Sanitizer>) -> Result<Value> {
+fn ordinary_tests(runner: &Runner, build: Build, target: &Path, native: &str, linked: bool, sanitizer: Option<Sanitizer>) -> Result<Value> {
     let mut evidence = serde_json::Map::new();
     let mut tests: Vec<(String, Vec<OsString>, Vec<&str>)> = Vec::new();
     if sanitizer.is_none() {
@@ -458,6 +454,13 @@ fn ordinary_tests(runner: &Runner, build: Build, target: &Path, native: &str, sa
             "windows_plugin_paths".into(),
             words(&["test", "-p", "neocogi-com-tests", "--features", "runtime", "--test", "windows_plugin_paths"]),
             vec!["windows_native_paths_and_dependency_search_are_explicit"],
+        ));
+    }
+    if linked && cfg!(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos", windows)) {
+        tests.push((
+            "plugin_inspection".into(),
+            words(&["test", "-p", "neocogi-com-tests", "--features", "runtime", "--test", "plugin_inspection"]),
+            vec!["native_getter_origin::getters_must_be_exported_by_the_selected_native_module"],
         ));
     }
     for (name, sentinel) in ABI_TESTS {
@@ -483,6 +486,7 @@ fn ordinary_tests(runner: &Runner, build: Build, target: &Path, native: &str, sa
     if sanitizer.is_none() {
         let args = manifest_args(&runner.root, "test", "tests/com/integration-tests/fixtures/native-c-abi/Cargo.toml");
         let output = cargo(runner, build, target, &args, native, None, &[])?;
+        require_execution(&output)?;
         require_native_c_execution(&output)?;
         evidence.insert(
             "native_c_abi".into(),
@@ -581,7 +585,7 @@ fn execute(runner: &Runner, case: Case, linked: bool, sanitizer: Option<Sanitize
             let target = work.join("tests");
             groups.insert(
                 "ordinary_abi_and_embedded".into(),
-                ordinary_tests(&runtime, case.host, &target, native, sanitizer)?,
+                ordinary_tests(&runtime, case.host, &target, native, linked, sanitizer)?,
             );
             clean(runner, case.host, &target)?;
             let manifest = runner.root.join("tests/com/integration-tests/fixtures/host-runtime/Cargo.toml");
