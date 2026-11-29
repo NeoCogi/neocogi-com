@@ -206,7 +206,31 @@ jobs:
           exit "$status"
       - name: Extracted SDK and independent first-use tutorial
         if: ${{ !cancelled() }}
-        run: cargo xtask packages
+        shell: bash
+        env:
+          CARGO_TERM_COLOR: never
+        run: |
+          set -o pipefail
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          if cargo xtask packages 2>&1 | tee "$log"; then
+            exit 0
+          else
+            statuses=("${PIPESTATUS[@]}")
+          fi
+          if (( statuses[0] == 0 )); then
+            exit "${statuses[1]}"
+          fi
+          # A long compiler or test log can push the failed command out of the tail.
+          diagnostic=$(
+            awk '/^\+ / { command = $0 } END { if (command != "") print command }' "$log"
+            tail -n 45 "$log"
+          ) || true
+          diagnostic=${diagnostic//%/%25}
+          diagnostic=${diagnostic//$'\r'/%0D}
+          diagnostic=${diagnostic//$'\n'/%0A}
+          printf '::error title=Windows SDK archive qualification::%s\n' "$diagnostic" || true
+          exit "${statuses[0]}"
       - name: Retain native qualification receipt
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
