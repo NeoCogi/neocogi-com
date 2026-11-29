@@ -5,32 +5,74 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 
 TESTS = Path(__file__).resolve().parent
 TOOLCHAINS = ("stable", "1.85.0")
+REQUIRED_FAILURES = (
+    "ancestor_move.rs",
+    "detached_loan.rs",
+    "outer_scope.rs",
+    "overlapping_exclusive_loans.rs",
+    "read_mutably_borrowed_source.rs",
+    "return_guard_loan.rs",
+    "return_visitor_loan.rs",
+    "send_shared_cell.rs",
+    "send_sync_only_owner.rs",
+)
 
 
-def compilers():
-    """Find supported toolchains without triggering a rustup download."""
-    if not shutil.which("rustup"):
+def compilers(work, environment):
+    """Select installed compilers using Rustup's clean-home host detection."""
+    rustup = shutil.which("rustup")
+    if rustup is None:
         print("rustup unavailable. Checking the installed rustc.", flush=True)
-        return [["rustc"]]
+        rustc = shutil.which("rustc")
+        if rustc is None:
+            raise SystemExit("No rustc is available.")
+        return [[os.path.abspath(rustc)]]
+    rustup = os.path.abspath(rustup)
 
-    installed = subprocess.run(
-        ["rustup", "toolchain", "list"], capture_output=True, text=True, check=True
-    ).stdout
-    names = [line.split()[0] for line in installed.splitlines() if line.strip()]
+    def query(arguments, env):
+        result = subprocess.run(
+            [rustup, *arguments], cwd=work, env=env, capture_output=True, text=True,
+        )
+        if result.returncode != 0:
+            raise SystemExit(f"rustup {' '.join(arguments)} failed: {result.stderr.strip()}")
+        return result.stdout
+
+    # The real home's configured default host can differ from the local platform.
+    empty_home = work / "host-detection"
+    empty_home.mkdir()
+    detected = query(["show"], {**environment, "RUSTUP_HOME": str(empty_home)})
+    prefix = "Default host: "
+    host = next((line[len(prefix):].strip() for line in detected.splitlines() if line.startswith(prefix)), "")
+    if not host:
+        raise SystemExit("rustup show did not identify the local host.")
+
+    installed = query(["toolchain", "list"], environment)
+    names = {line.split()[0] for line in installed.splitlines() if line.strip()}
     commands = []
-    for toolchain in TOOLCHAINS:
-        if any(name == toolchain or name.startswith(toolchain + "-") for name in names):
-            commands.append(["rustup", "run", toolchain, "rustc"])
+    for channel in TOOLCHAINS:
+        toolchain = f"{channel}-{host}"
+        if toolchain in names:
+            commands.append([rustup, "run", toolchain, "rustc"])
         else:
             print(f"Skipping Rust {toolchain}. Toolchain is not installed.", flush=True)
     if not commands:
-        raise SystemExit("No supported Rust toolchain is installed.")
+        raise SystemExit(f"No supported Rust toolchain is installed for {host}.")
     return commands
+
+
+def failure_cases():
+    """Require the named probes before discovering compilers or running a test."""
+    directory = TESTS / "fail"
+    missing = [name for name in REQUIRED_FAILURES if not (directory / name).is_file()]
+    if missing:
+        raise SystemExit(f"Missing required Rust proof probes: {', '.join(missing)}")
+    return [(source, *expected_failure(source)) for source in sorted(directory.glob("*.rs"))]
 
 
 def expected_failure(source):
@@ -45,14 +87,16 @@ def expected_failure(source):
     return markers[0]
 
 
-def check_rejection(compiler, source, output):
+def check_rejection(compiler, case, work, environment):
     """Require the expected compiler error on the annotated expression."""
-    line, expected = expected_failure(source)
+    source, line, expected = case
     result = subprocess.run(
         compiler + [
             "--edition=2024", "--crate-type=lib", "--emit=metadata",
-            "--error-format=json", str(source), "-o", str(output),
+            "--error-format=json", str(source), "-o", str(work / "fail.rmeta"),
         ],
+        cwd=work,
+        env=environment,
         capture_output=True,
         text=True,
     )
@@ -77,25 +121,45 @@ def check_rejection(compiler, source, output):
             return
 
     observed = "".join(error["rendered"] for error in errors) or result.stderr
-    raise SystemExit(f"{source.name}:{line}: expected {expected}\n{observed}")
+    raise RuntimeError(f"{source.name}:{line}: expected {expected}\n{observed}")
+
+
+def run_probes(compiler, failures, work, environment):
+    """Use one exact compiler for the positive and negative controls."""
+    executable = work / ("pass.exe" if os.name == "nt" else "pass")
+    subprocess.run(compiler + ["--version"], cwd=work, env=environment, check=True)
+    subprocess.run(
+        compiler + ["--edition=2024", str(TESTS / "pass.rs"), "-o", str(executable)],
+        cwd=work, env=environment, check=True,
+    )
+    subprocess.run([str(executable)], cwd=work, env=environment, check=True)
+    print("  pass.rs compiled and ran", flush=True)
+    for case in failures:
+        check_rejection(compiler, case, work, environment)
+    print(f"  Completed {len(failures)} expected rejections", flush=True)
 
 
 def main():
     """Run the executable positive case and check all compile-fail cases."""
-    failures = sorted((TESTS / "fail").glob("*.rs"))
+    failures = failure_cases()
+    environment = os.environ.copy()
+    environment.pop("RUSTUP_TOOLCHAIN", None)
+    environment["RUSTUP_AUTO_INSTALL"] = "0"
+    if home := environment.get("RUSTUP_HOME"):
+        environment["RUSTUP_HOME"] = os.path.abspath(home)
+    errors = []
     with tempfile.TemporaryDirectory(prefix="neocogi-rust-probes-") as temporary:
-        temp = Path(temporary)
-        executable = temp / ("pass.exe" if os.name == "nt" else "pass")
-        for compiler in compilers():
-            subprocess.run(compiler + ["--version"], check=True)
-            subprocess.run(
-                compiler + ["--edition=2024", str(TESTS / "pass.rs"), "-o", str(executable)],
-                check=True,
-            )
-            subprocess.run([str(executable)], check=True)
-            print("  pass.rs compiled and ran", flush=True)
-            for source in failures:
-                check_rejection(compiler, source, temp / "fail.rmeta")
+        work = Path(temporary).resolve()
+        for compiler in compilers(work, environment):
+            try:
+                with tempfile.TemporaryDirectory(dir=work) as compiler_work:
+                    run_probes(compiler, failures, Path(compiler_work), environment)
+            except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+                errors.append(f"{' '.join(compiler)}: {error}")
+    if errors:
+        for error in errors:
+            print(error, file=sys.stderr)
+        raise SystemExit("Rust proof probes failed.")
 
 
 if __name__ == "__main__":
