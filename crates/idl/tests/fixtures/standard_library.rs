@@ -17,9 +17,9 @@ mod tests {
     #[com_object(IValues)]
     struct Values {
         /// Independently retained optional capabilities, surviving the producer call.
-        tokens: RefCell<Vec<ComPtr<ITokenAbi>>>,
+        tokens: std::rc::Rc<RefCell<Vec<ComPtr<ITokenAbi>>>>,
         /// Complete text snapshots decoded from ordinary active variants.
-        text: RefCell<Vec<String>>,
+        text: std::rc::Rc<RefCell<Vec<String>>>,
     }
     impl IValues for Values {
         /// Copied results use the same checked enum wire as copied arguments.
@@ -43,29 +43,31 @@ mod tests {
     /// Both absence and presence survive copied results, owned snapshots, and typed COM storage.
     #[test]
     fn ordinary_option_calls_preserve_values_and_receiver_ownership() {
-        let local = Values::into_local(Values { tokens: RefCell::default(), text: RefCell::default() });
-        let interface: ComPtr<IValuesAbi> = local.query().unwrap();
+        let tokens = std::rc::Rc::default();
+        let text = std::rc::Rc::default();
+        let interface = ::neocogi_com_sdk::ComPtr::<IValuesAbi>::new(Values { tokens: std::rc::Rc::clone(&tokens), text: std::rc::Rc::clone(&text) });
         for input in [MaybeCount::None, MaybeCount::Some(7)] {
             assert_eq!(interface.number(input).unwrap(), input);
         }
         let text = MaybeText::Some("retained".into());
         interface.text(NcValueRef::new(&text).unwrap()).unwrap();
         drop(text);
-        let token = MaybeToken::Some(Token::from_value(Token).query().unwrap());
+        let token = MaybeToken::Some(::neocogi_com_sdk::ComPtr::new(Token));
         assert_eq!(interface.capability(NcValueRef::new(&token).unwrap()).unwrap(), 42);
         drop(token);
         assert_eq!(interface.capability(NcValueRef::new(&MaybeToken::None).unwrap()).unwrap(), 0);
         let flags = [MaybeFlag::None, MaybeFlag::Some(true)];
         assert_eq!(interface.flags(NcCopyFromBufferOffset::new(0, &flags)).unwrap(), 2);
-        assert_eq!(local.get().tokens.borrow()[0].value().unwrap(), 42);
-        assert_eq!(*local.get().text.borrow(), ["retained"]);
+        assert_eq!(tokens.borrow()[0].value().unwrap(), 42);
+        assert_eq!(*text.borrow(), ["retained"]);
     }
 
     /// No nullable-pointer shortcut or unchecked active enum payload survives lowering.
     #[test]
     fn invalid_optional_tags_are_rejected_by_generated_thunks() {
-        let local = Values::into_local(Values { tokens: RefCell::default(), text: RefCell::default() });
-        let interface: ComPtr<IValuesAbi> = local.query().unwrap();
+        let tokens = std::rc::Rc::default();
+        let text = std::rc::Rc::default();
+        let interface = ::neocogi_com_sdk::ComPtr::<IValuesAbi>::new(Values { tokens: std::rc::Rc::clone(&tokens), text: std::rc::Rc::clone(&text) });
         let mut raw = MaybeCount::None.encode_value(&mut Default::default()).unwrap().0;
         raw.tag = 9;
         let view = interface.as_raw();

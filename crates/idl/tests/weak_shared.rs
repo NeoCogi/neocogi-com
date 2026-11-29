@@ -51,7 +51,6 @@ fn invalid_weak_positions_and_targets_are_rejected() {
         "interface Bad { fn take(&self, value: &[WeakComPtr<IValue>]) -> Result<()>; }",
         "interface Bad { fn get(&self) -> Result<Vec<WeakComPtr<IValue>>>; }",
         "struct WeakComPtr { value: u32 }",
-        "struct Bad { value: WeakLocalCom<IValue> }",
         "#[persistence(default)] struct Bad { value: WeakComPtr<IValue> }",
         "struct Record { value: WeakComPtr<IValue> } interface Bad { fn take(&self, value: Record) -> Result<()>; }",
     ] {
@@ -78,11 +77,14 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
             fixed: [WeakComPtr<Counter>; 2],
         }
         enum WeakEvent { Observed(WeakComPtr<Counter>), Empty }
+        struct SharedReferences { owner: ComPtr<Shared>, observer: WeakComPtr<Shared> }
         interface Store {
             fn get(&self) -> Result<WeakComPtr<Counter>>;
             fn take_with_flags(&mut self, flags: &mut [bool]) -> Result<WeakComPtr<Counter>>;
             fn capture(&mut self, values: &References) -> Result<()>;
             fn shared(&self) -> Result<WeakComPtr<Shared>>;
+            fn optional_shared(&self) -> Option<ComPtr<Shared>>;
+            fn check_shared(&self, values: &SharedReferences) -> Result<u32>;
             fn event(&mut self, value: &WeakEvent) -> Result<()>;
         }
     "#,

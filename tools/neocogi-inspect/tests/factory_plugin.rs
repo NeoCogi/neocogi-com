@@ -701,7 +701,7 @@ fn generated_root_threading_change_rejects_before_bootstrap() {
     .unwrap();
     let provider = root.join("plugin/src/lib.rs");
     let old = std::fs::read_to_string(&provider).unwrap();
-    let body = "    Calculator::from_value";
+    let body = "    Ok(ComPtr::new(Calculator";
     assert_eq!(old.matches(body).count(), 1);
     std::fs::write(
         &provider,
@@ -710,7 +710,7 @@ fn generated_root_threading_change_rejects_before_bootstrap() {
             r#"    if let Some(path) = std::env::var_os("NC_INSPECT_CALCULATOR_BOOTSTRAP_MARKER") {
         std::fs::write(path, b"bootstrap called").unwrap();
     }
-    Calculator::from_value"#,
+    Ok(ComPtr::new(Calculator"#,
         ),
     )
     .unwrap();
@@ -733,11 +733,7 @@ fn generated_root_threading_change_rejects_before_bootstrap() {
         .replace("labeled: Cell<bool>", "labeled: AtomicBool")
         .replace("Cell::new(true)", "AtomicBool::new(true)")
         .replace("self.labeled.get()", "self.labeled.load(Ordering::Relaxed)")
-        .replace("self.labeled.set(false)", "self.labeled.store(false, Ordering::Relaxed)")
-        .replace(
-            "ComPtr<contracts::CalculatorAbi>",
-            "ComPtr<contracts::CalculatorAbi, neocogi_com_sdk::ThreadSafe>",
-        );
+        .replace("self.labeled.set(false)", "self.labeled.store(false, Ordering::Relaxed)");
     std::fs::write(&provider, shared_provider).unwrap();
     let result = build_calculator_workspace(root, target.path(), &["getting-started-plugin"]);
     let shared = root.join(format!("shared{}", std::env::consts::DLL_SUFFIX));

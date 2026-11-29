@@ -113,7 +113,7 @@ impl RegisteredPlugin {
     /// The issuing host checks the requested identity before bootstrap. This
     /// method validates the transfer before adopting the factory with
     /// `T::Threading`. Interface mismatch and provider errors are returned.
-    pub fn acquire_root<T: ComInterface>(&self) -> Result<ComPtr<T, T::Threading>, NcStatus> {
+    pub fn acquire_root<T: ComInterface>(&self) -> Result<ComPtr<T>, NcStatus> {
         let owner = self.acquire(T::INTERFACE_ID)?;
         // SAFETY: Completion verified the live shared transfer's exact T
         // identity. The issuing host and provider honor its signed threading.

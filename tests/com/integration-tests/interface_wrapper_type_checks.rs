@@ -365,6 +365,33 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         assert!(!output.status.success() && error.contains(diagnostic) && error.contains(expression), "{error}");
     }
 
+    let generic = check(r#"
+        use neocogi_com_sdk::{ComInterface, ComPtr, WeakComPtr};
+        fn same<I: ComInterface>(strong: &ComPtr<I>, weak: &WeakComPtr<I>) {
+            let _ = strong.query::<I>();
+            let _ = weak.query::<I>();
+        }
+        fn equal<I: ComInterface, J: ComInterface<Threading = I::Threading>>(strong: &ComPtr<I>, weak: &WeakComPtr<I>) {
+            let _ = strong.query::<J>();
+            let _ = weak.query::<J>();
+        }
+    "#);
+    assert!(generic.status.success(), "{}", String::from_utf8_lossy(&generic.stderr));
+
+    for handle in ["ComPtr", "WeakComPtr"] {
+        for (source, target) in [
+            ("IDerivedAbi", "ISharedAbi"),
+            ("super::boxed::ITransferCellAbi", "super::boxed::ILocalLockAbi"),
+            ("super::boxed::ILocalLockAbi", "super::boxed::ITransferCellAbi"),
+        ] {
+            let output = check(&format!(
+                "fn widen(owner: neocogi_com_sdk::{handle}<{source}>) {{ let _ = owner.query::<{target}>(); }}"
+            ));
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success() && error.contains("error[E0277]") && error.contains("WeakensTo"), "{error}");
+        }
+    }
+
     let output = check("fn send<T:?Sized+Send>(){} fn sync<T:?Sized+Sync>(){} fn local(){send::<IDerivedWrapper>();sync::<IDerivedWrapper>();}");
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -386,8 +413,6 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     for (handle, parameters, extra_send, extra_sync) in [
         ("ComMut", "'static, ISharedAbi, ", Some("ThreadSend"), Some("ThreadSync")),
         ("ComRef", "'static, ISharedAbi, ", Some("ThreadSync"), Some("ThreadSync")),
-        ("ComPtr", "ISharedAbi, ", None, None),
-        ("WeakComPtr", "ISharedAbi, ", None, None),
         ("ISharedWrapper", "", Some("ThreadSend"), Some("ThreadSync")),
     ] {
         for mode in ["ThreadLocal", "ThreadSend", "ThreadSync", "ThreadSafe"] {
@@ -407,12 +432,18 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         ("super::boxed::ILocalLockAbi", false, true),
         ("ISharedAbi", true, true),
     ] {
-        for (bound, allowed) in [("send", send), ("sync", sync)] {
-            let assertion = format!("{bound}::<ComBox<{interface}>>();");
-            body.push_str(&assertion);
-            body.push('\n');
-            if !allowed {
-                rejected.insert(assertion);
+        for (handle, allow_send, allow_sync) in [
+            ("ComBox", send, sync),
+            ("ComPtr", send && sync, send && sync),
+            ("WeakComPtr", send && sync, send && sync),
+        ] {
+            for (bound, allowed) in [("send", allow_send), ("sync", allow_sync)] {
+                let assertion = format!("{bound}::<{handle}<{interface}>>();");
+                body.push_str(&assertion);
+                body.push('\n');
+                if !allowed {
+                    rejected.insert(assertion);
+                }
             }
         }
     }

@@ -8,7 +8,7 @@ mod unit_tests {
 
     /// Concrete state counts dispatch after validation and returned owner cleanup.
     #[com_object(IUnits)]
-    struct Units { accepted: Cell<usize>, drops: Arc<AtomicUsize> }
+    struct Units { accepted: std::rc::Rc<Cell<usize>>, drops: Arc<AtomicUsize> }
     /// A real returned owner must be released if another output is malformed.
     #[com_object(neocogi_com_sdk::persistence::IObjectChildren)]
     struct Item { drops: Arc<AtomicUsize> }
@@ -29,7 +29,7 @@ mod unit_tests {
         }
         fn finish(&self,mut output:NcOutputWriter<'_,Completion>)->Result<ComPtr<IUnknown>,NcStatus> {
             output.push(Completion::Done(()))?;
-            Ok(Item::from_value(Item { drops:self.drops.clone() }))
+            Ok(::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Item { drops:self.drops.clone() }))
         }
     }
 
@@ -54,8 +54,8 @@ mod unit_tests {
     fn unit_calls_and_malformed_storage() {
         const { assert!(!<()>::BORROW_ABI_REPR); assert!(!<[();2]>::BORROW_ABI_REPR); assert!(!Mixed::BORROW_ABI_REPR); }
         let drops=Arc::new(AtomicUsize::new(0));
-        let local=Units::into_local(Units { accepted:Cell::new(0),drops:drops.clone() });
-        let owner:ComPtr<IUnitsAbi>=local.query().unwrap();
+        let calls = std::rc::Rc::new(Cell::new(0));
+        let owner = ::neocogi_com_sdk::ComPtr::<IUnitsAbi>::new(Units { accepted: calls.clone(),drops:drops.clone() });
         owner.status().unwrap();
         assert_eq!(owner.completion(Completion::Done(())).unwrap(),Completion::Done(()));
         assert_eq!(owner.optional(Maybe::Some(())).unwrap(),Maybe::Some(()));
@@ -71,7 +71,7 @@ mod unit_tests {
         let mut output=NcOutputBuffer::new();
         owner.buffers(NcCopyFromBufferOffset::new(0,&input),output.output(0,3)).unwrap();
         assert_eq!(output.as_slice(),input);
-        let accepted=local.get().accepted.get();
+        let accepted=calls.get();
         let raw=owner.as_raw();
         let mut result=core::mem::MaybeUninit::uninit();
         let mut bad=encode_inline(&Completion::Done(())).unwrap();
@@ -94,7 +94,7 @@ mod unit_tests {
         let mut written=99;
         assert_eq!(unsafe { ((*raw.vtable).buffers)(raw.object,0,3,invalid.as_ptr(),0,3,wire_output.as_mut_ptr(),&mut written) },NC_E_INVALID_ARG);
         assert_eq!(wire_output,[99;3]);
-        assert_eq!(local.get().accepted.get(),accepted);
+        assert_eq!(calls.get(),accepted);
         let (_,guard)=mixed.encode_value(&mut ValueBudget::new(0,5,2)).unwrap();
         let _=guard;
         assert!(matches!(mixed.encode_value(&mut ValueBudget::new(0,4,2)),Err(NC_E_OUT_OF_RANGE)));

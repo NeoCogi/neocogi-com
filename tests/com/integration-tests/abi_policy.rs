@@ -63,7 +63,7 @@ mod external_fields {
 
     #[test]
     fn external_c_fields_require_an_explicit_checked_codec() {
-        let interface: ComPtr<IExternalFieldsAbi> = ExternalFields::from_value(ExternalFields).query().unwrap();
+        let interface: ComPtr<IExternalFieldsAbi> = ComPtr::new(ExternalFields);
         let value = Sample {
             pairs: [ContractPair { x: 1.25, y: -2.5 }, ContractPair { x: 4.0, y: 0.125 }],
         };
@@ -74,7 +74,7 @@ mod external_fields {
     #[test]
     fn native_adapter_uses_the_generated_contract_wire() {
         use neocogi_com_sdk::ComValue;
-        let interface: ComPtr<IExternalFieldsAbi> = ExternalFields::from_value(ExternalFields).query().unwrap();
+        let interface: ComPtr<IExternalFieldsAbi> = ComPtr::new(ExternalFields);
         let native = Pair { x: 1.25, y: -2.5 };
         let (pair_wire, _storage) = native.encode_value(&mut Default::default()).unwrap();
         let contract_pair = unsafe { ContractPair::decode_value(&pair_wire, &mut Default::default()) }.unwrap();
@@ -122,20 +122,20 @@ struct ValueFactoryObject;
 impl ValueFactory for ValueFactoryObject {
     /// Allocates the concrete value directly and returns its typed projection.
     fn create(&self, value: i32) -> Result<ComPtr<DescribedValueAbi>, NcStatus> {
-        DescribedValueObject::from_value(DescribedValueObject { value: std::cell::Cell::new(value) }).query()
+        Ok(ComPtr::new(DescribedValueObject { value: std::cell::Cell::new(value) }))
     }
 }
 
 /// Acquires one owned root; object construction remains on its typed methods.
 #[neocogi_com_sdk::plugin(name = "nc.tests.factory_plugin", version = "1.0.0")]
 fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<ValueFactoryAbi>, neocogi_com_sdk::NcStatus> {
-    ValueFactoryObject::from_value(ValueFactoryObject).query()
+    Ok(ComPtr::new(ValueFactoryObject))
 }
 
 /// Confirms factories create described objects without runtime construction.
 #[test]
 fn idl_descriptions_separate_shape_from_construction() {
-    let factory: ComPtr<ValueFactoryAbi> = ValueFactoryObject::from_value(ValueFactoryObject).query().unwrap();
+    let factory: ComPtr<ValueFactoryAbi> = ComPtr::new(ValueFactoryObject);
     let value = factory.create(11).unwrap();
     assert_eq!(value.value().unwrap(), 11);
     value.replace(29).unwrap();

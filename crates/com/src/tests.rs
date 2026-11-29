@@ -442,20 +442,6 @@ fn foreign_string_rejects_unrepresentable_reported_lengths_before_copying() {
 }
 
 #[test]
-fn nc_bytes_and_strings_support_thread_safe_pointer_mode() {
-    fn assert_send_sync<T: Send + Sync>() {}
-
-    assert_send_sync::<ComPtr<INcBytesAbi, ThreadSafe>>();
-    assert_send_sync::<ComPtr<INcStringAbi, ThreadSafe>>();
-
-    let bytes = NcBytes::from_slice_thread_safe(b"abc");
-    assert_eq!(bytes.len().unwrap(), 3);
-
-    let text = NcString::from_utf8_str_thread_safe("abc");
-    assert_eq!(text.to_string().unwrap(), "abc");
-}
-
-#[test]
 fn nc_status_implements_std_error() {
     fn assert_error<T: std::error::Error>() {}
 

@@ -15,7 +15,7 @@ pub struct Element {
 
 impl Element {
     fn create_element(id: u64, kind: ElementKind) -> ComPtr<IElementAbi> {
-        let unknown: ComPtr<IUnknown> = Element::from_value(Self { id, kind });
+        let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(Self { id, kind });
         unknown.query::<IElementAbi>().expect("Element exposes IElement")
     }
 }
@@ -37,7 +37,7 @@ pub struct Document {
 
 impl Document {
     fn create_document(root: ComPtr<IElementAbi>) -> ComPtr<IDocumentAbi> {
-        let unknown: ComPtr<IUnknown> = Document::from_value(Self { root });
+        let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(Self { root });
         unknown.query::<IDocumentAbi>().expect("Document exposes IDocument")
     }
 }

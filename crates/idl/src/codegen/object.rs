@@ -12,7 +12,6 @@ use quote::quote;
 use syn::ItemStruct;
 
 use crate::codegen::args::{ObjectArgs, ObjectOwnership};
-use crate::codegen::threading_marker;
 use crate::codegen::util::{PrivateNames, sdk_crate_path};
 
 /// Generates compact interface bindings, typed borrow adapters and legal constructors.
@@ -21,10 +20,8 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
     let declared_paths = args.interfaces.iter().map(|interface| &interface.abi_path);
     let mut names = PrivateNames::new(quote! { #input #nc #(#declared_paths)* });
     let object_pointer = names.binding("__nc_object_pointer");
-    let initial = names.binding("__nc_initial_value");
     let target_interface = names.fresh("__NcTargetInterface");
     let object_ident = &input.ident;
-    let object_vis = &input.vis;
     // Rust implementation generics stay inside the allocating binary, and COM
     // pointers cannot carry the lifetime of borrowed application storage.
     let generic = !input.generics.params.is_empty();
@@ -36,29 +33,13 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
         .to_compile_error();
     }
     let mut generics = input.generics.clone();
-    let (_, input_type_generics, _) = input.generics.split_for_impl();
     if generic {
         let (_, types, _) = input.generics.split_for_impl();
         generics.make_where_clause().predicates.push(syn::parse_quote!(#object_ident #types: 'static));
     }
-    let declared_threading_model = if let Some(interface) = &args.primary_interface {
-        quote! { <#interface as #nc::ComInterface>::Threading }
-    } else {
-        threading_marker(args.threading, &nc)
-    };
-    // Prove the selected class/handle mode. Each generated provider trait
-    // separately enforces its interface minimum, even for a local class mode.
-    generics.make_where_clause().predicates.push(syn::parse_quote! {
-        #object_ident #input_type_generics: #nc::__ComSupportsInterfaceThreading<#declared_threading_model>
-    });
     let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
     let object_type = quote! { #object_ident #type_generics };
 
-    // All generated pointer types project through this one implementation-level
-    // threading declaration.
-    let pointer_threading_model = quote! {
-        <#object_type as #nc::ComObject>::Threading
-    };
     // Query order and exported metadata use the same derived-first ancestry.
     // Shared bases are advertised once even when several branches expose them.
     let declared_chains = args
@@ -81,24 +62,23 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
         ObjectOwnership::Shared => quote! { &#nc::lifetime::SHARED_UNKNOWN_VTABLE },
         ObjectOwnership::Exclusive => quote! { &#nc::lifetime::EXCLUSIVE_UNKNOWN_VTABLE },
     };
-    let (storage, constructors) = match args.ownership {
-        ObjectOwnership::Shared => (
-            quote! { #nc::__ComSharedInner<Self> },
-            quote! {
-                /// Owns this exact implementation with checked local access.
-                #object_vis fn into_local(#initial: Self) -> #nc::LocalCom<Self> {
-                    // SAFETY: the generated constructor proves Self's exact storage.
-                    unsafe { #nc::LocalCom::__from_owned(Self::from_value(#initial)) }
-                }
-                /// Wraps a complete Rust value in one shared COM allocation.
-                #object_vis fn from_value(#initial: Self) -> #nc::ComPtr<#nc::IUnknown, #pointer_threading_model> {
-                    // SAFETY: this impl's borrow adapters select the same shared layout.
-                    unsafe { #nc::__ComSharedInner::<Self>::into_shared(#initial) }
-                }
-            },
-        ),
-        ObjectOwnership::Exclusive => (quote! { #nc::__ComBoxedInner<Self> }, quote! {}),
+    let storage = match args.ownership {
+        ObjectOwnership::Shared => quote! { #nc::__ComSharedInner<Self> },
+        ObjectOwnership::Exclusive => quote! { #nc::__ComBoxedInner<Self> },
     };
+    let shared = matches!(args.ownership, ObjectOwnership::Shared).then(|| {
+        quote! {
+            impl #impl_generics #nc::__NcSharedConstructor for #object_type #where_clause {
+                fn __nc_construct_shared<#target_interface: #nc::ComInterface>(self) -> #nc::ComPtr<#target_interface>
+                where
+                    Self: #nc::__ComSupportsInterfaceThreading<<#target_interface as #nc::ComInterface>::Threading>,
+                {
+                    // SAFETY: generated tables and borrow adapters use this exact shared storage.
+                    unsafe { <#storage>::into_shared::<#target_interface>(self) }
+                }
+            }
+        }
+    });
 
     // Shared allocations cannot manufacture a whole-value writer, even if
     // this class later gains another interface or a typed local projection.
@@ -139,14 +119,11 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
             /// The count type remains primitive even when a generic is named usize.
             pub const COM_INTERFACE_COUNT: ::core::primitive::usize = #interface_count;
 
-            #constructors
-
-            }
+        }
 
         // SAFETY: construction, typed storage recovery, tables, and threading
         // are generated together and select one concrete ownership policy.
         unsafe impl #impl_generics #nc::ComObject for #object_type #where_clause {
-            type Threading = #declared_threading_model;
             /// Canonical lifecycle prefix selected with the concrete storage policy.
             const UNKNOWN_VTABLE: &'static #nc::IUnknownVTable = #unknown_vtable;
             /// One trait-owned static table; no inherent forwarding member is emitted.
@@ -173,6 +150,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
 
         }
 
+        #shared
         #exclusive
         };
     }

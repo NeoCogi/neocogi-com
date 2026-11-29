@@ -417,9 +417,7 @@ struct JsonFormat;
 
 /// Creates a normal shared COM factory without a host or global format registry.
 pub fn factory() -> ComPtr<ISerializationFormatAbi> {
-    JsonFormat::from_value(JsonFormat)
-        .query()
-        .unwrap_or_else(|_| unreachable!("text format projection"))
+    ComPtr::new(JsonFormat)
 }
 /// Converts the fixed-width ABI policy before constructing local state.
 fn limits(bytes: u64, elements: u32, depth: u32, values: u64) -> Result<Limits, NcStatus> {

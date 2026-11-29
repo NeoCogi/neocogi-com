@@ -275,7 +275,8 @@ let _ = NcAbiDigest::from_static(&WRONG_WIDTH);
 
 The callback in `IUnknownVTable.downgrade` is optional. When it is absent,
 `ComPtr::downgrade` reports `NC_E_NOINTERFACE`. A successful callback transfers
-one retained shared weak token at the canonical allocation address. A failed
+one retained shared weak token at the source allocation address. Downgrade
+checks that address and releases a rejected genuine token once. A failed
 callback clears its output. Handwritten providers opting in implement
 the common header and lifetime protocol, not an opaque Rust Weak token.
 
@@ -430,12 +431,11 @@ the physical method prefix of the original table.
 
 ## Construction access
 
-`ComBox::new(value)` constructs the selected interface directly from a fully
-initialized Rust value. The build checks that the generated provider's exact
-static catalog contains the requested interface. Concrete boxed state is
-prepared before publication and accessed afterward through interface loans.
-`LocalCom<T>` derives shared concrete access from its strong owner. A foreign
-interface pair never supplies construction proof for a private Rust type.
+`ComPtr::new(value)` and `ComBox::new(value)` take a fully initialized Rust
+value and construct the exact signed interface selected by the expected owner
+type. The build checks the generated provider's static catalog for that
+interface. Callers access owned objects through signed interfaces, and
+providers keep concrete state in ordinary Rust storage.
 
 ## Threading capabilities
 
@@ -457,13 +457,15 @@ value destruction and final deallocation operations. A Local handle grants
 access on its current thread. A transferable box can move to a worker, upcast
 to a Local interface there, and be destroyed on that worker.
 
-The signed interface determines a `ComBox` owner's mode. A consuming `query`
-or `upcast` can preserve or weaken that mode while keeping the allocation and
-sole owner. Rust rejects a consuming query from Local back to Shared even
-when the allocation still advertises the Shared interface. A Local box may lend
-a Local view of a Shared facet through an
-owner borrow. Shared and weak owners and loans use `into_threading::<Mode>()`
-to discard permissions while preserving the selected table and any loan lifetime.
+A signed interface determines the permissions of its owner. A consuming
+`ComBox::query` or `upcast` can preserve or weaken the mode while keeping the
+allocation and sole owner. `ComPtr::query` and `WeakComPtr::query` can select
+interfaces with the same or weaker permissions. They retain a new strong
+or weak reference and leave the original handle unchanged. Rust rejects
+selection from Local to Shared, even when the same allocation advertises a
+Shared facet. A Local box can still lend a Local view of a Shared facet.
+Loans carry their lender's permissions. They can discard permissions while
+preserving the selected table and borrow lifetime.
 
 ## Contract declarations and checked values
 
@@ -644,9 +646,7 @@ aggregate failure drops already acquired fields. It never creates a strong owner
 and is not a copied inline value or an implicit persistence representation.
 
 IDL assigns shared weak ownership its own fingerprint tag. Metadata readers
-reject unsupported passing categories. `WeakLocalCom<T>`
-is construction-proven Rust access layered on this existing shared lifetime
-protocol; its concrete T and native wrapper do not cross the ABI.
+reject unsupported passing categories.
 
 ## Fixed byte-copy primitives
 
@@ -953,7 +953,7 @@ The raw bootstrap is `unsafe extern "C" fn(*const NcHostApi) -> NcFactoryResult`
 The host acquisition slot takes the issued `NcPluginRegistration` and the
 expected `NcInterfaceId` and returns the same record by value.
 The authored `#[plugin]` function accepts one `RuntimeHandle` and returns
-`Result<ComPtr<RootAbi, <RootAbi as ComInterface>::Threading>, NcStatus>`.
+`Result<ComPtr<RootAbi>, NcStatus>`.
 For a local root, `ComPtr<RootAbi>` uses the default local mode. The generated
 adapter validates the supplied host before calling the provider.
 
@@ -981,7 +981,7 @@ promises no singleton and no identity reuse between successful calls.
 The caller uses a registration issued by this plugin table. The host checks
 the catalog index bounds and compares the requested IID and full signed digest
 before invoking bootstrap. The digest carries the threading minimum. The typed
-facade adopts `ComPtr<T, T::Threading>` for that exact interface. A registration
+facade adopts `ComPtr<T>` for that exact interface. A registration
 is stable through catalog growth and scoped to its issuing table. Distinct
 hosts may issue the same numeric index. The runtime copies the validated
 bootstrap callback and releases the catalog guard before running provider code.
@@ -1341,7 +1341,7 @@ during Cargo's ancestor search, even when the interpreter cache is empty.
 
 `cargo xtask compatibility --suite safety` requires nightly with `miri` and
 `rust-src` installed. It discovers and interprets the COM core, runtime,
-and facade library tests, plus current `local_com`, `com_main`, `borrowed_values`, `interface_wrappers`,
+and facade library tests, plus current `provider_state`, `com_main`, `borrowed_values`, `interface_wrappers`,
 `checked_values`, `array_construction`, `output_buffers`, `output_completion`, `exclusive_com` and
 `weak_com` targets.
 Four explicit large-buffer stress cases remain native-only: the two checked-value

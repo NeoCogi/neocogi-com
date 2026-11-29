@@ -2,63 +2,25 @@
 //!
 //! [`ComPtr`] models one owned reference and performs `AddRef`/`Release` on
 //! clone/drop. [`ComRef`] lends shared method access and [`ComMut`] lends mutable method access.
-//! Threading marker types make the capability carried by each pointer visible
-//! to Rust without changing the underlying C object/table representation.
+//! An owner's signed interface determines its compile-time thread permissions.
+//! A borrow carries its actual lender's permissions through method lookup.
+//! All of these views use the same C object/table pair.
 //!
-//! # Thread-safety table
-//!
-//! | Rust handle | Modes that implement `Send` | Modes that implement `Sync` |
+//! | Rust handle | Required for Send | Required for Sync |
 //! |---|---|---|
-//! | `ComPtr`, `WeakComPtr` | `ThreadSafe` | `ThreadSafe` |
-//! | `ComBox`, `ComMut` | `ThreadSend`, `ThreadSafe` | `ThreadSync`, `ThreadSafe` |
-//! | `ComRef` | `ThreadSync`, `ThreadSafe` | `ThreadSync`, `ThreadSafe` |
+//! | `ComPtr`, `WeakComPtr` | Send and Sync | Send and Sync |
+//! | `ComBox`, `ComMut` | Send | Sync |
+//! | `ComRef` | Sync | Sync |
 //!
-//! `proof/ComProof/Borrow.lean` models the authority carried by `ComRef` and
-//! `ComMut`. `writer_is_only_claim` covers exclusive access in a valid borrow
-//! tree. `read_worker_requires_sync` and `writing_worker_checks_returned_permission`
-//! describe the target evidence behind the `Send` implementations for loans.
+//! `proof/ComProof/Borrow.lean` models the authority of the loans.
+//! `read_worker_requires_sync` and `writing_worker_checks_returned_permission`
+//! describe the evidence behind the loan thread bounds.
 //!
-//! [`ComPtr::query`] preserves the source marker because
-//! `QueryInterface` selects another interface on the same object; it cannot
-//! strengthen that object's threading guarantee. `into_threading` removes
-//! permissions from shared owners and loans while preserving their lifetime.
-//! A [`ComBox`](crate::ComBox) gets its permissions from the selected interface.
-//!
-//! # Why the marker is necessary
-//!
-//! The C ABI handle contains an object address and interface-table address. It has the same
-//! representation for thread-local and thread-safe objects and therefore has
-//! no runtime bit from which Rust could infer `Send` or `Sync`. A shared handle's
-//! permission can exceed the interface's signed minimum: the same interface can
-//! be implemented by both a thread-affine object and a thread-safe object. Once a
-//! concrete implementation has been returned as `ComPtr<T, M>`, its Rust type has
-//! been erased, so [`crate::ComInterface`] identifies the vtable contract but
-//! not the implementation's threading behavior.
-//!
-//! An IDL interface's signed identity includes its minimum threading capability.
-//! Generated factory bindings use the associated `T::Threading` to encode the
-//! result owner. The consuming Rust API validates that exact identity before
-//! adopting the owner as `ComPtr<T, T::Threading>`.
-//!
-//! `M` preserves the producer's threading promise across that erasure. Rust can
-//! then decide the auto-trait behavior of the handle at compile time:
-//!
-//! - `Send` permits moving an owner to another thread. For [`ComPtr`], this also
-//!   permits the final `Release` and object destruction to happen there.
-//! - `Sync` permits sharing `&ComPtr`, `&ComRef`, or `&ComMut` between threads, so calls may
-//!   occur concurrently through aliases.
-//! - `ThreadLocal` deliberately grants neither permission. Atomic reference
-//!   counting protects only the counter; it does not make methods, contained
-//!   state, foreign resources, or destruction thread-safe.
-//!
-//! `ThreadSafe` is positive evidence supplied by a generated IDL description,
-//! checked factory acquisition, or an unsafe raw-pointer boundary. Weakening
-//! it to `ThreadLocal` is safe because that removes permissions. The reverse
-//! conversion would invent evidence that the pointer does not contain, so no
-//! safe upgrade is provided. `ThreadLocal` consequently describes the current
-//! handle's capability, not an immutable property of the object: a thread-safe
-//! object may simultaneously have thread-safe aliases and deliberately weakened
-//! thread-local aliases.
+//! [`ComPtr::query`] acquires another reference of the exact selected interface.
+//! The new handle may have weaker permissions and the original retains its type.
+//! The caller checks the signed target bound before querying native metadata.
+//! A lifetime counter protects ownership. The provider also owes its signed
+//! method, aliasing and lifecycle guarantees.
 
 use core::marker::PhantomData;
 
@@ -71,7 +33,7 @@ use crate::{ComRaw, ComInterface, NC_E_POINTER, NcAbiThreadingMode, NcStatus};
 /// because the crate's safe `Send` and `Sync` implementations recognize only
 /// these capabilities and must not accept downstream-invented modes with
 /// unspecified semantics.
-pub trait ThreadingModel: sealed::Sealed + 'static {
+pub trait ThreadingModel: Sized + sealed::Sealed + sealed::WeakensTo<Self> + 'static {
     /// Canonical ABI signature identity for this pointer threading mode.
     const ABI_THREADING_MODE: NcAbiThreadingMode;
 }
@@ -245,19 +207,34 @@ impl<T: ComInterface + ?Sized> NonNullComRaw<T> {
 /// copy of the same checks for every typed handle. Generated object queries use
 /// the same separation: small typed adapters supply their counter and tables to
 /// one common implementation without exposing application state or field offsets.
-pub struct ComPtr<T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
+pub struct ComPtr<T: ComInterface + ?Sized> {
     /// Present raw pair owning exactly one allocation-wide reference.
     raw: NonNullComRaw<T>,
-    /// Preserves the selected interface type without owning a Rust T value.
-    _interface: PhantomData<T>,
-    /// Carries the producer's statically established threading capability.
-    _mode: PhantomData<M>,
 }
 
-// SAFETY: constructors require the producer's concurrent-call/destruction guarantee.
-unsafe impl<T: ComInterface + ?Sized> Send for ComPtr<T, ThreadSafe> {}
-// SAFETY: the same guarantee permits simultaneous calls through shared handles.
-unsafe impl<T: ComInterface + ?Sized> Sync for ComPtr<T, ThreadSafe> {}
+/// Generated bridge from a concrete shared provider to its SDK allocator.
+#[doc(hidden)]
+pub trait __NcSharedConstructor: Sized {
+    /// Publishes the exact selected interface directly from the concrete value.
+    fn __nc_construct_shared<I: ComInterface>(self) -> ComPtr<I>
+    where
+        Self: crate::__ComSupportsInterfaceThreading<I::Threading>;
+}
+
+impl<I: ComInterface> ComPtr<I> {
+    /// Allocates one shared provider and selects its exact signed interface.
+    ///
+    /// The concrete value must satisfy the selected interface's Rust bounds.
+    /// Building the call requires that interface in the provider's static catalog.
+    pub fn new<T: __NcSharedConstructor + crate::__ComSupportsInterfaceThreading<I::Threading>>(value: T) -> Self {
+        value.__nc_construct_shared()
+    }
+}
+
+// SAFETY: signed Shared construction grants concurrent calls and arbitrary-thread cleanup.
+unsafe impl<T: ComInterface + ?Sized> Send for ComPtr<T> where T::Threading: CanWeakenThreading<ThreadSafe> {}
+// SAFETY: the same signed guarantee permits simultaneous calls through aliases.
+unsafe impl<T: ComInterface + ?Sized> Sync for ComPtr<T> where T::Threading: CanWeakenThreading<ThreadSafe> {}
 
 /// Shared method access to a live COM interface for the lender's lifetime.
 ///
@@ -317,8 +294,8 @@ unsafe impl<T: ComInterface + ?Sized> Send for ComMut<'_, T, ThreadSafe> {}
 unsafe impl<T: ComInterface + ?Sized> Sync for ComMut<'_, T, ThreadSync> {}
 unsafe impl<T: ComInterface + ?Sized> Sync for ComMut<'_, T, ThreadSafe> {}
 
-impl<T: crate::ComRustInterface, M: ThreadingModel> core::ops::Deref for ComPtr<T, M> {
-    type Target = T::Wrapper<M>;
+impl<T: crate::ComRustInterface> core::ops::Deref for ComPtr<T> {
+    type Target = T::Wrapper<T::Threading>;
     /// Lends a transparent method view over this pair without allocating or retaining.
     fn deref(&self) -> &Self::Target {
         // SAFETY: this owner retains the pair/table and its threading evidence.
@@ -348,21 +325,19 @@ impl<T: crate::ComRustInterface, M: ThreadingModel> core::ops::DerefMut for ComM
         T::__nc_wrapper_mut(unsafe { crate::ComInterfacePointer::borrow_pair_mut(&mut self.raw) })
     }
 }
-impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
+impl<T: ComInterface + ?Sized> ComPtr<T> {
     /// Adopts one raw owned reference without incrementing its count.
     ///
     /// # Safety
     /// A present pair must identify T's exact live implementation and table and
     /// transfer one shared reference. Every advertised interface fulfills its
-    /// signed minimum. The carried mode M applies to inherited and queried
+    /// signed minimum. T's signed mode applies to inherited and queried
     /// projections and to the lifecycle operations available through the owner,
     /// including eventual destruction and, after downgrade, weak deallocation.
     /// Both-null absence is allowed. A half-null pair violates the raw contract.
     pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
         Some(Self {
             raw: NonNullComRaw::new(raw)?,
-            _interface: PhantomData,
-            _mode: PhantomData,
         })
     }
     /// Validates a returned contract before adopting its transferred reference.
@@ -436,7 +411,7 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
     }
     /// Creates a weak lifetime reference without retaining the object's value.
     /// Providers without the optional lifetime capability return NC_E_NOINTERFACE.
-    pub fn downgrade(&self) -> Result<crate::WeakComPtr<T, M>, NcStatus> {
+    pub fn downgrade(&self) -> Result<crate::WeakComPtr<T>, NcStatus> {
         // SAFETY: self retains/borrows the live source and preserves its capability.
         let raw = unsafe { crate::weak::downgrade(self.as_raw().cast()) }?;
         // SAFETY: successful downgrade transfers a token for this exact source.
@@ -444,7 +419,7 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
     }
 
     /// Borrows a typed view without changing the count.
-    pub fn as_com_ref(&self) -> ComRef<'_, T, M> {
+    pub fn as_com_ref(&self) -> ComRef<'_, T, T::Threading> {
         ComRef {
             raw: self.raw,
             _interface: PhantomData,
@@ -456,22 +431,13 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
         core::mem::ManuallyDrop::new(self).raw.as_raw()
     }
 
-    /// Transfers this owner with weaker threading evidence and no count change.
-    pub fn into_threading<N: ThreadingModel>(self) -> ComPtr<T, N>
-    where
-        M: CanWeakenThreading<N>,
-    {
-        let this = core::mem::ManuallyDrop::new(self);
-        ComPtr {
-            raw: this.raw,
-            _interface: PhantomData,
-            _mode: PhantomData,
-        }
-    }
-
     /// Selects another contract on the same allocation and acquires one reference.
-    /// The object address stays unchanged; the selected interface table may differ.
-    pub fn query<U: ComInterface>(&self) -> Result<ComPtr<U, M>, NcStatus> {
+    /// The object address stays unchanged. The target may retain or weaken the
+    /// source's signed permissions, and the original owner keeps its type.
+    pub fn query<U: ComInterface>(&self) -> Result<ComPtr<U>, NcStatus>
+    where
+        T::Threading: CanWeakenThreading<U::Threading>,
+    {
         let identical = const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) };
         if identical {
             // SAFETY: this owner is live and proves the exact interface contract.
@@ -484,14 +450,12 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
                     vtable: self.as_raw().vtable.cast(),
                 })
                 .expect("present source interface"),
-                _interface: PhantomData,
-                _mode: PhantomData,
             })
         } else {
             // SAFETY: this owner keeps the matching allocation/table pair alive.
             let out = unsafe { raw::__nc_query_interface(self.as_raw().cast::<crate::IUnknown>(), &U::INTERFACE_ID) }?;
             // SAFETY: the shared query body validates exact identity and transfers one owner.
-            unsafe { ComPtr::<U, M>::from_raw_owned(out.cast()) }.ok_or(NC_E_POINTER)
+            unsafe { ComPtr::<U>::from_raw_owned(out.cast()) }.ok_or(NC_E_POINTER)
         }
     }
 
@@ -506,16 +470,6 @@ impl<T: ComInterface + ?Sized, M: ThreadingModel> ComPtr<T, M> {
         // SAFETY: the validated query transfers exactly one temporary reference.
         unsafe { raw::release(out) };
         Ok(())
-    }
-}
-impl<T: ComInterface + ?Sized> ComPtr<T, ThreadSafe> {
-    /// Transfers ownership while weakening cross-thread permission, with no count change.
-    pub fn into_thread_local(self) -> ComPtr<T, ThreadLocal> {
-        self.into_threading()
-    }
-    /// Lends the same pair with thread-local permission only.
-    pub fn as_thread_local_ref(&self) -> ComRef<'_, T, ThreadLocal> {
-        self.as_com_ref().into_threading()
     }
 }
 impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComRef<'a, T, M> {
@@ -587,12 +541,12 @@ impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComRef<'a, T, M> {
 
     /// Removes cross-thread permission without changing the borrow or count.
     pub fn into_thread_local(self) -> ComRef<'a, T, ThreadLocal> {
-        self.into_threading()
+        self.into_threading::<ThreadLocal>()
     }
 }
-impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> From<&'a ComPtr<T, M>> for ComRef<'a, T, M> {
+impl<'a, T: ComInterface + ?Sized> From<&'a ComPtr<T>> for ComRef<'a, T, T::Threading> {
     /// Borrows the owner for exactly the supplied lifetime.
-    fn from(value: &'a ComPtr<T, M>) -> Self {
+    fn from(value: &'a ComPtr<T>) -> Self {
         value.as_com_ref()
     }
 }
@@ -678,30 +632,26 @@ impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComMut<'a, T, M> {
 
     /// Weakens threading permission for the remainder of the mutable loan.
     pub fn into_thread_local(self) -> ComMut<'a, T, ThreadLocal> {
-        self.into_threading()
+        self.into_threading::<ThreadLocal>()
     }
 }
 
-impl<T: ComInterface + ?Sized, M: ThreadingModel> Clone for ComPtr<T, M> {
+impl<T: ComInterface + ?Sized> Clone for ComPtr<T> {
     /// Acquires one additional allocation-wide reference.
     fn clone(&self) -> Self {
         // SAFETY: this owner keeps its common lifecycle prefix live.
         unsafe { raw::add_ref(self.as_raw()) };
-        Self {
-            raw: self.raw,
-            _interface: PhantomData,
-            _mode: PhantomData,
-        }
+        Self { raw: self.raw }
     }
 }
-impl<T: ComInterface + ?Sized, M: ThreadingModel> Drop for ComPtr<T, M> {
+impl<T: ComInterface + ?Sized> Drop for ComPtr<T> {
     /// Consumes exactly this reference; final release destroys the shared allocation.
     fn drop(&mut self) {
         // SAFETY: construction/clone established exactly one owned reference.
         unsafe { raw::release(self.as_raw()) };
     }
 }
-impl<T: ComInterface + ?Sized, M: ThreadingModel> core::fmt::Debug for ComPtr<T, M> {
+impl<T: ComInterface + ?Sized> core::fmt::Debug for ComPtr<T> {
     /// Formats both addresses without dereferencing foreign storage.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_tuple("ComPtr").field(&self.as_raw()).finish()
@@ -891,9 +841,84 @@ mod tests {
         downgrade: None,
     };
 
-    /// Shared ownership and loans weaken their mode without lifecycle calls.
+    /// A zero-method Shared contract for a provider without an SDK header.
+    enum SharedProbe {}
+    // SAFETY: this table is static and dispatches only atomic lifecycle callbacks.
+    unsafe impl ComInterface for SharedProbe {
+        const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(
+            crate::guid_from_qualified_name("nc.tests.shared_headerless"),
+            crate::NcAbiDigest::from_static(&[2; 32]),
+        );
+        type Threading = ThreadSafe;
+        type VTable = IUnknownVTable;
+    }
+
+    std::thread_local! {
+        /// Records the final release through the Local projection on its worker.
+        static LOCAL_RELEASE: core::cell::Cell<Option<u32>> = const { core::cell::Cell::new(None) };
+    }
+
+    /// Selects a valid Local facet at the retained source address.
+    unsafe extern "C" fn query_local(object: *mut c_void, requested: *const NcInterfaceId, out: *mut ComRaw<IUnknown>) -> NcStatus {
+        // SAFETY: the live ABI invocation grants its identity and output slot.
+        let requested = unsafe { *requested };
+        unsafe { out.write(ComRaw::null()) };
+        let vtable = if requested == IProbe::INTERFACE_ID {
+            &WORKER_LOCAL
+        } else if requested == IUnknown::INTERFACE_ID {
+            &WORKER_UNKNOWN
+        } else if requested == SharedProbe::INTERFACE_ID {
+            &WORKER_SHARED
+        } else {
+            return crate::NC_E_NOINTERFACE;
+        };
+        // SAFETY: this provider is retained by the source owner during query.
+        unsafe {
+            retain(object);
+            out.write(ComRaw { object, vtable });
+        }
+        NC_OK
+    }
+
+    /// Balances a Local reference and records which table finalized the object.
+    unsafe extern "C" fn release_local(object: *mut c_void) -> u32 {
+        // SAFETY: the caller transfers a live reference to this same provider.
+        let remaining = unsafe { release(object) };
+        LOCAL_RELEASE.with(|last| last.set(Some(remaining)));
+        remaining
+    }
+
+    static WORKER_LOCAL: IUnknownVTable = IUnknownVTable {
+        query_interface: query_local, release: release_local, ..PROBE_TABLE
+    };
+    static WORKER_UNKNOWN: IUnknownVTable = IUnknownVTable { query_interface: query_local, ..TABLE };
+    static WORKER_SHARED: IUnknownVTable = IUnknownVTable {
+        interface_id: &SharedProbe::INTERFACE_ID, query_interface: query_local, ..TABLE
+    };
+
     #[test]
-    fn weakening_threading_preserves_pair_and_strong_count() {
+    fn signed_shared_query_releases_headerless_local_facet_on_worker() {
+        let mut source = Probe { references: AtomicU32::new(1), destination: core::ptr::null_mut() };
+        let raw = ComRaw { object: core::ptr::from_mut(&mut source).cast(), vtable: &WORKER_SHARED };
+        // SAFETY: the live fixture has one retained reference, static matching
+        // tables and atomic lifecycle operations on the calling thread.
+        let owner = unsafe { ComPtr::<SharedProbe>::from_raw_owned(raw) }.unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                assert_eq!(owner.downgrade().unwrap_err(), crate::NC_E_NOINTERFACE);
+                let local = owner.query::<IProbe>().unwrap();
+                assert!(owner.as_com_ref().same_object(local.as_com_ref()));
+                drop(owner);
+                drop(local);
+                assert_eq!(LOCAL_RELEASE.with(core::cell::Cell::get), Some(0));
+            }).join().unwrap();
+        });
+        assert_eq!(source.references.load(Ordering::Relaxed), 0);
+    }
+
+    /// Borrowing a shared owner preserves its selected pair without a lifecycle call.
+    #[test]
+    fn borrowing_preserves_pair_and_strong_count() {
         let mut source = Probe {
             references: AtomicU32::new(1),
             destination: core::ptr::null_mut(),
@@ -904,8 +929,7 @@ mod tests {
         };
         // SAFETY: The fixture lives through the only owner. Its lifecycle count
         // is atomic, its destination field stays null, and all tables are static.
-        let owner = unsafe { ComPtr::<IUnknown, ThreadSafe>::from_raw_owned(raw) }.unwrap();
-        let owner = owner.into_threading::<ThreadSync>();
+        let owner = unsafe { ComPtr::<IUnknown>::from_raw_owned(raw) }.unwrap();
         assert_eq!(owner.as_raw(), raw);
         assert_eq!(owner.as_com_ref().into_threading::<ThreadLocal>().as_raw(), raw);
         assert_eq!(source.references.load(Ordering::Relaxed), 1);

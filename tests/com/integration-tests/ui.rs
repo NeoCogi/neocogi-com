@@ -14,8 +14,6 @@ fn ui_errors_are_stable() {
     t.compile_fail("integration-tests/ui/class_explicit_iunknown.rs");
     t.compile_fail("integration-tests/ui/class_duplicate_interface.rs");
     t.compile_fail("integration-tests/ui/box_query_ref_escape.rs");
-    t.compile_fail("integration-tests/ui/weak_local_thread_affinity.rs");
-    t.compile_fail("integration-tests/ui/weak_local_construction_proof.rs");
     t.pass("integration-tests/ui/enum_case_folded_variant.rs");
     t.pass("integration-tests/ui/enum_public_documentation.rs");
     t.compile_fail("integration-tests/ui/format_method_signature_requires_unsafe.rs");
@@ -44,17 +42,14 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
     let cases = [
         (
             "object_ownership_constructors",
-            [("E0277", "ComBox::<IUnknown>::new(Service)"), ("E0599", "Widget::from_value")].as_slice(),
+            [("E0277", "ComBox::<IUnknown>::new(Service)"), ("E0277", "ComPtr::<IUnknown>::new(Widget)")].as_slice(),
         ),
         (
             "interface_value_ref_escape",
             [("lifetime may not live long enough", "self.saved = Some(value)")].as_slice(),
         ),
-        ("class_thread_safe_requires_send_sync", [("E0277", "#[com_object(thread_safe,")].as_slice()),
-        ("object_generic_threading", [("E0277", "Generic::from_value")].as_slice()),
+        ("shared_provider_requires_send_sync", [("E0277", "impl ISharedRequiresSendSync for LocalProvider")].as_slice()),
         ("comptr_thread_local_send", [("E0277", "std::thread::spawn")].as_slice()),
-        ("local_guard_thread_affinity", [("E0277", "scope.spawn")].as_slice()),
-        ("local_guard_owner_lifetime", [("E0505", "drop(owner)")].as_slice()),
         ("query_ref_thread_affinity", [("E0277", "owner.query_ref")].as_slice()),
     ];
     let mut manifest = format!(
@@ -96,7 +91,17 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
             // E0277 covers all trait bounds. The threading cases specifically
             // require a Send/Sync rejection, not another trait error at the call.
             let expected_bound = reason != "E0277"
-                || (name == "object_ownership_constructors" && error["message"].as_str().unwrap().contains("__NcBoxConstructor"))
+                || (name == "object_ownership_constructors"
+                    && error["message"].as_str().unwrap().contains(if expression.contains("ComBox") {
+                        "__NcBoxConstructor"
+                    } else {
+                        "__NcSharedConstructor"
+                    }))
+                || (name == "comptr_thread_local_send"
+                    && error["children"].as_array().unwrap().iter().any(|note| {
+                        let message = note["message"].as_str().unwrap_or_default();
+                        message.contains("ComPtr<") && message.contains("to implement `Send`")
+                    }))
                 || ["cannot be sent between threads safely", "cannot be shared between threads safely"]
                     .iter()
                     .any(|reason| error["message"].as_str().unwrap().ends_with(reason));

@@ -10,7 +10,6 @@ use syn::parse::{Parse, ParseStream};
 use syn::spanned::Spanned;
 use syn::{Ident, LitStr, Path, Result, Token, parenthesized};
 
-use crate::Threading;
 use crate::codegen::util::{interface_companion_ident, path_with_last_ident};
 
 /// Parsed options for concrete `#[com_object]` storage generation.
@@ -19,12 +18,8 @@ pub struct ObjectArgs {
     pub interfaces: Vec<ObjectInterface>,
     /// Constructor and call-lifetime policy fixed for every instance of this class.
     pub ownership: ObjectOwnership,
-    /// Threading evidence declared by an explicit-list provider.
-    pub threading: Threading,
     /// Optional path overriding automatic `neocogi-com-sdk` crate discovery.
     pub runtime_crate: Option<Path>,
-    /// Optional generated ABI path for a factory-created interface contract.
-    pub primary_interface: Option<Path>,
 }
 
 /// Provider-side lifetime policy; interface ABI and threading remain independent.
@@ -58,20 +53,18 @@ pub enum PluginGuid {
     Path(Path),
 }
 impl Parse for ObjectArgs {
-    /// Parses a primary interface path or `interfaces(IFoo, module::IBar)` with optional threading.
+    /// Parses a primary interface path or `interfaces(IFoo, module::IBar)`.
     ///
     /// Interface paths are intentionally kept to Rust module-style paths for
     /// now. That covers `interfaces(dom::INode)` without accepting generic or
     /// associated-type paths that the generated names cannot represent.
     ///
-    /// A bare interface path supplies the primary projection, threading promise,
-    /// and required siblings. Its implementation cannot redeclare those facts
-    /// with an additional list or threading flag. The explicit-list form is for
+    /// A bare interface path supplies the primary projection and required siblings.
+    /// Its implementation cannot redeclare those facts with an additional list. The explicit-list form is for
     /// objects exposing several independent projections. Ownership is independent
     /// of those interfaces and defaults to shared; an implementation can select exclusive.
     fn parse(input: ParseStream<'_>) -> Result<Self> {
         let mut interfaces = None;
-        let mut threading = None;
         let mut runtime_crate = None;
         let mut primary = None;
         let mut ownership = None;
@@ -84,7 +77,7 @@ impl Parse for ObjectArgs {
                 lookahead.peek(Token![::])
                     || !matches!(
                         candidate.to_string().as_str(),
-                        "interfaces" | "thread_safe" | "thread_send" | "thread_sync" | "neocogi_com" | "ownership"
+                        "interfaces" | "neocogi_com" | "ownership"
                     )
             } else {
                 false
@@ -112,21 +105,6 @@ impl Parse for ObjectArgs {
                 let paths = content.parse_terminated(Path::parse_mod_style, Token![,])?;
                 validate_object_interface_paths(paths.iter())?;
                 interfaces = Some(paths.into_iter().map(ObjectInterface::from_path).collect::<Result<Vec<_>>>()?);
-            } else if keyword == "thread_safe" || keyword == "thread_send" || keyword == "thread_sync" {
-                if let Some((_, previous)) = &threading {
-                    let message = if previous == &keyword {
-                        format!("duplicate {keyword}")
-                    } else {
-                        "declare one threading mode for the object".into()
-                    };
-                    return Err(syn::Error::new(keyword.span(), message));
-                }
-                let mode = match keyword.to_string().as_str() {
-                    "thread_safe" => Threading::Shared,
-                    "thread_send" => Threading::Send,
-                    _ => Threading::Sync,
-                };
-                threading = Some((mode, keyword));
             } else if keyword == "ownership" {
                 if ownership.is_some() {
                     return Err(syn::Error::new(keyword.span(), "duplicate ownership = ..."));
@@ -147,7 +125,7 @@ impl Parse for ObjectArgs {
             } else {
                 return Err(syn::Error::new(
                     keyword.span(),
-                    "expected a primary interface path, interfaces(...), ownership = shared/exclusive, a threading mode, or neocogi_com = path",
+                    "expected a primary interface path, interfaces(...), ownership = shared/exclusive, or neocogi_com = path",
                 ));
             }
 
@@ -161,13 +139,7 @@ impl Parse for ObjectArgs {
         // contents. An empty list is still redundant on a callable contract.
         let interfaces_were_declared = interfaces.is_some();
         let mut interfaces = interfaces.unwrap_or_default();
-        if let Some(selected) = primary.clone() {
-            if let Some((_, mode)) = &threading {
-                return Err(syn::Error::new(
-                    input.span(),
-                    format!("the primary interface owns its threading promise; remove {mode}"),
-                ));
-            }
+        if let Some(selected) = primary {
             let primary = ObjectInterface::from_path(selected)?;
             if interfaces_were_declared {
                 return Err(syn::Error::new(
@@ -177,13 +149,10 @@ impl Parse for ObjectArgs {
             }
             interfaces.insert(0, primary);
         }
-        let primary_interface = primary.clone().map(|path| interface_abi_path(&path)).transpose()?;
 
         Ok(Self {
             interfaces,
-            threading: threading.map_or(Threading::Local, |(mode, _)| mode),
             runtime_crate,
-            primary_interface,
             ownership: ownership.unwrap_or(ObjectOwnership::Shared),
         })
     }

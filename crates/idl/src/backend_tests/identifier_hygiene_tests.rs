@@ -104,7 +104,7 @@ fn printed_object_bindings_keep_storage_and_support_names_private() {
     );
     generated += &super::name_ownership_tests::contract("interface IValue { fn value(&self) -> Result<u32>; }");
     for (name, options) in [
-        ("Shared", quote! { interfaces(IValue), thread_safe }),
+        ("Shared", quote! { interfaces(IValue) }),
         ("Exclusive", quote! { IValue, ownership = exclusive }),
     ] {
         let ident = syn::Ident::new(name, proc_macro2::Span::call_site());
@@ -124,8 +124,7 @@ fn printed_object_bindings_keep_storage_and_support_names_private() {
     generated += r#"
         #[test]
         fn printed_providers_execute_real_calls() {
-            let shared = Shared::from_value(Shared { value: 73, _state: () });
-            let shared = shared.query::<IValueAbi>().unwrap();
+            let shared = ::neocogi_com_sdk::ComPtr::<IValueAbi>::new(Shared { value: 73, _state: () });
             assert_eq!(shared.value(), ::core::result::Result::Ok(73));
             let exclusive = neocogi_com_sdk::ComBox::<neocogi_com_sdk::IUnknown>::new(Exclusive { value: 91, _state: () });
             let projection = exclusive.query_ref::<IValueAbi>().unwrap();

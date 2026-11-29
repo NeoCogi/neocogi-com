@@ -66,17 +66,15 @@ shortcut: it discarded ABI errors and prevented interfaces from naming a method
 does not query, validate, retain, or change either address. Casting to `IUnknown`
 selects the common table prefix without acquiring that interface's own table.
 
-| Handle | Owns a reference | `Send` / `Sync` |
-|---|:---:|:---:|
-| `ComPtr<T, ThreadLocal>` | Yes | No |
-| `ComPtr<T, ThreadSafe>` | Yes | Yes |
-| `ComRef<'a, T, ThreadLocal>` | No | No |
-| `ComRef<'a, T, ThreadSafe>` | No | Yes |
-| `ComMut<'a, T, ThreadLocal>` | No | No |
-| `ComMut<'a, T, ThreadSafe>` | No | Yes |
+| Handle | Ownership | Send requires | Sync requires |
+| --- | --- | --- | --- |
+| `ComPtr<I>`, `WeakComPtr<I>` | Shared strong or weak | Both | Both |
+| `ComBox<I>` | Sole owner | Send | Sync |
+| `ComRef<'a, I>` | Shared loan | Sync | Sync |
+| `ComMut<'a, I>` | Exclusive loan | Send | Sync |
 
-The interface states a minimum promise; a particular implementation may support
-a stronger capability. Pointer markers preserve that implementation guarantee.
+An owner's signed interface supplies the evidence. A loan gets its evidence
+from the lender or from its declared ABI slot.
 A thread-safe view may be weakened safely; no safe API upgrades a local view.
 
 `ComDeserialize` is typed local source decoding. It does not use `Any`, an erased
@@ -300,7 +298,7 @@ does not promise that every smaller document fits the other limits.
 Concrete providers select one ownership policy. Shared ownership is the default;
 `#[com_object(..., ownership = exclusive)]` and
 `#[com_object(Contract, ownership = exclusive)]` select exclusive ownership.
-Shared classes have `from_value` and `into_local`. Exclusive classes use
+Shared classes use `ComPtr::new`. Exclusive classes use
 `ComBox::new` with the destination interface inferred from the expected type.
 Every constructor takes a fully initialized Rust value. Factories obtain weak
 identities afterward and finish private event wiring before exposing an object;

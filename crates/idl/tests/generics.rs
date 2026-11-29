@@ -167,7 +167,7 @@ fn closed_generic_calls_cross_generated_module_boundaries() {
         #[neocogi_com_sdk::plugin(name = "proof.closed.generic")]
         /// Closed generic projections are ordinary plugin roots.
         fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<producer::{contract}Abi>, neocogi_com_sdk::NcStatus> {{
-            Counter::from_value(Counter {{ value: 7.into() }}).query()
+            Ok(::neocogi_com_sdk::ComPtr::new(Counter {{ value: 7.into() }}))
         }}
         #[test]
         fn calls_peer_specialization() {{
@@ -333,7 +333,7 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
         /// Renamed template binders negotiate and round-trip copied boolean fields.
         #[test]
         fn independently_generated_values_share_wire_contract() {{
-            let object = Exchange::from_value(Exchange);
+            let object = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Exchange);
             let peer = object.query::<consumer::{exchange}Abi>().unwrap();
             let result = peer.roundtrip(consumer::{pair} {{ first: true, second: false }}).unwrap();
             assert!(result.first);
@@ -342,7 +342,7 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
         /// Equal closed layouts do not erase a changed template binding contract.
         #[test]
         fn changed_parameter_positions_fail_interface_negotiation() {{
-            let object = Exchange::from_value(Exchange);
+            let object = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Exchange);
             assert_eq!(object.query::<rebound::{exchange}Abi>().err(), Some(neocogi_com_sdk::NC_E_ABI_VERSION));
         }}
         /// A renamed peer receives an owned recursive enum through a real COM queue.

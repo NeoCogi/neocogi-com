@@ -109,7 +109,7 @@ fn accepted_names_execute_through_shared_borrowed_exclusive_and_weak_handles() {
         #[test] fn calls_and_metadata_keep_their_owners() {
             use neocogi_com_sdk::ComPtr;
 
-            let owner = Shared::from_value(Shared);
+            let owner = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Shared);
             let root = owner.query::<RootAbi>().unwrap();
             assert_eq!(root.base(1, 2, 3, 67), Ok(73));
             assert_eq!(root.as_com_ref().base(1, 2, 3, 67), Ok(73));
@@ -165,7 +165,7 @@ fn plugin_export_spelling_is_legal_with_dynamic_feature_off_and_on() {
     for printed in [false, true] {
         let function: syn::ItemFn = syn::parse_quote! {
             fn nc_get_plugin_descriptor(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<RootAbi>, neocogi_com_sdk::NcStatus> {
-                Provider::from_value(Provider).query()
+                Ok(::neocogi_com_sdk::ComPtr::new(Provider))
             }
         };
         let args = quote::quote! { name = "proof.public_names" };

@@ -48,7 +48,7 @@ impl ICheck for Check {
 
 #[test]
 fn invalid_nested_bool_fails_copied_and_buffer_thunks() {
-    let check = Check::from_value(Check).query::<ICheckAbi>().unwrap();
+    let check = ::neocogi_com_sdk::ComPtr::<ICheckAbi>::new(Check);
     let ptr = check.as_raw();
     let mut wire = encode_inline(&Settings { flags: Flags { enabled: true } }).unwrap();
     wire.flags.enabled = 2;
@@ -70,7 +70,7 @@ fn invalid_nested_bool_fails_copied_and_buffer_thunks() {
 
 #[test]
 fn enum_tag_is_checked_before_payload_and_nested_field_is_checked_afterward() {
-    let check = Check::from_value(Check).query::<ICheckAbi>().unwrap();
+    let check = ::neocogi_com_sdk::ComPtr::<ICheckAbi>::new(Check);
     let ptr = check.as_raw();
     let mut bad_field = encode_inline(&Action::Configure(Settings { flags: Flags { enabled: true } })).unwrap();
     // Start with the encoded active alternative, then change only its raw bool byte.
@@ -86,7 +86,7 @@ fn enum_tag_is_checked_before_payload_and_nested_field_is_checked_afterward() {
 
 #[test]
 fn valid_calls_acquire_output_buffers_and_nested_return_values() {
-    let check = Check::from_value(Check).query::<ICheckAbi>().unwrap();
+    let check = ::neocogi_com_sdk::ComPtr::<ICheckAbi>::new(Check);
     let settings = Settings { flags: Flags { enabled: false } };
     assert_eq!(check.settings(settings).unwrap(), settings);
     let mut values = NcOutputBuffer::new();
@@ -98,7 +98,7 @@ fn valid_calls_acquire_output_buffers_and_nested_return_values() {
 /// A readable argument may reject before the generated wrapper prepares a later output.
 #[test]
 fn early_readable_input_rejection_discards_the_previous_output_result() {
-    let check = Check::from_value(Check).query::<ICheckAbi>().unwrap();
+    let check = ::neocogi_com_sdk::ComPtr::<ICheckAbi>::new(Check);
     let mut output = NcOutputBuffer::new();
     let input = [Action::Configure(Settings { flags: Flags { enabled: true } })];
     check.actions(NcCopyFromBufferOffset::new(0, &input), output.output(0, 1)).unwrap();
@@ -114,7 +114,7 @@ fn early_readable_input_rejection_discards_the_previous_output_result() {
 /// Native enums round-trip directly, nested in copied records, and through writable buffers.
 #[test]
 fn native_enums_cross_copied_nested_array_and_buffer_slots() {
-    let check = Check::from_value(Check).query::<ICheckAbi>().unwrap();
+    let check = ::neocogi_com_sdk::ComPtr::<ICheckAbi>::new(Check);
     let configured = Action::Configure(Settings { flags: Flags { enabled: true } });
     for action in [Action::Idle, configured] {
         assert_eq!(check.action(action).unwrap(), action);
@@ -137,7 +137,7 @@ fn native_enums_cross_copied_nested_array_and_buffer_slots() {
 /// A later malformed enum element must not publish an earlier valid element's mutation.
 #[test]
 fn enum_buffer_validation_is_atomic_before_native_dispatch() {
-    let check = Check::from_value(Check).query::<ICheckAbi>().unwrap();
+    let check = ::neocogi_com_sdk::ComPtr::<ICheckAbi>::new(Check);
     let raw = check.as_raw();
     for (tag, enabled, expected) in [(99, 1, NC_E_INVALID_TAG), (0, 3, NC_E_INVALID_ARG)] {
         let mut wire = [

@@ -34,14 +34,6 @@ adapters map that result to `NC_E_DROPPED` and leave their output empty. A logic
 `Some`; its methods can then return `NC_E_CLOSED`. Interface-negotiation and other
 failures remain errors. Neither status changes handle or vtable layout.
 
-`WeakLocalCom<T>` preserves the concrete implementation established at local
-construction. Its `upgrade` follows the same `Result<Option<_>, NcStatus>`
-contract and acquires a `LocalCom<T>` strong owner before any value access.
-Interface owners keep local promotion possible. The local owner gives shared
-access to its concrete value through `get()`. Providers can use a field guard
-and report `NC_E_BUSY` when the operation needs conflicting access. Weak clones
-and formatting operate on the control allocation. Concrete Rust type evidence
-comes from local construction.
 
 ## Error propagation
 

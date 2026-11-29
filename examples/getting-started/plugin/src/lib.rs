@@ -41,5 +41,5 @@ impl contracts::Calculator for Calculator {
 /// Supplies one owned calculator through the fixed plugin bootstrap contract.
 #[neocogi_com_sdk::plugin(name = "nc.tutorial.calculator")]
 fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<contracts::CalculatorAbi>, neocogi_com_sdk::NcStatus> {
-    Calculator::from_value(Calculator { labeled: Cell::new(true) }).query()
+    Ok(ComPtr::new(Calculator { labeled: Cell::new(true) }))
 }

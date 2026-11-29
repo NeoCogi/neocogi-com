@@ -63,7 +63,7 @@ macro_rules! provider {
                 children: ComRef<'_, $api::IObjectChildrenAbi>,
             ) -> Result<ComPtr<IUnknown>, NcStatus> {
                 self.validate(version, state, children.count()?)?;
-                Ok(Self::from_value(Self))
+                Ok(::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Self))
             }
         }
     };
@@ -96,10 +96,10 @@ macro_rules! exercise {
 /// Handles using freshly generated bindings must query every checked-in provider contract successfully.
 #[test]
 fn fresh_wrappers_call_builtin_providers() {
-    exercise!(Builtin::from_value(Builtin), peer);
+    exercise!(::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Builtin), peer);
 }
 /// Handles using checked-in bindings must likewise query and call providers implementing fresh declarations.
 #[test]
 fn builtin_wrappers_call_fresh_providers() {
-    exercise!(Fresh::from_value(Fresh), builtin);
+    exercise!(::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Fresh), builtin);
 }

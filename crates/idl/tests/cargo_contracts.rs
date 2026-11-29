@@ -82,7 +82,7 @@ fn selected_contracts_execute() {
         left: Left { value: 1 }, right: Right { value: 2 },
         upper: Upper { value: 4 }, lower: Lower { value: 8 },
     };
-    assert_eq!(Probe::from_value(Probe).query::<HostAbi>().unwrap().sum(value), Ok(15));
+    assert_eq!(::neocogi_com_sdk::ComPtr::<HostAbi>::new(Probe).sum(value), Ok(15));
     let entry = include_str!(concat!(env!("OUT_DIR"), "/proof_host.include.rs"));
     assert!(entry.contains("IDL module `proof.host`"));
     assert!(entry.contains("Demangle:"));
@@ -289,8 +289,8 @@ impl Client for Controller {{
     }}
 }}
 #[test] fn transitive_values_and_interfaces_call() {{
-    let source = Source::from_value(Source).query::<ServiceAbi>().unwrap();
-    let controller = Controller::from_value(Controller {{ source: source.clone() }}).query::<ClientAbi>().unwrap();
+    let source = ::neocogi_com_sdk::ComPtr::<ServiceAbi>::new(Source);
+    let controller = ::neocogi_com_sdk::ComPtr::<ClientAbi>::new(Controller {{ source: source.clone() }});
     assert_eq!(controller.read(source.as_com_ref(), 2).unwrap(), Fixed {{ count: 42 }});
     assert_eq!(controller.common(), Ok(11));
     assert_eq!(CommonAbi::with_observe(controller.as_com_ref(), |source| source.read().unwrap().count), Some(40));

@@ -27,9 +27,7 @@ impl ISerializationPlugin for Formats {
 
 /// Acquires the same shared root directly in a statically linked application.
 pub fn factory() -> ComPtr<ISerializationPluginAbi> {
-    Formats::from_value(Formats)
-        .query()
-        .unwrap_or_else(|_| unreachable!("format selection projection"))
+    ComPtr::new(Formats)
 }
 
 /// Static registration and native loading share this exact acquisition contract.

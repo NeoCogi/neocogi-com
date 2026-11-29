@@ -189,7 +189,7 @@ fn provider_lifetime_prefix_guide_executes_with_private_helpers() {
         const EXCLUSIVE: IUnknownVTable = interface_prefix::<Exclusive>(&<ProbeAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID);
         #[test] fn selected_prefixes_release_the_matching_policy() {
             use neocogi_com_sdk::{ComRaw, IUnknown, NC_E_INVALID_ARG, NC_OK};
-            let shared = Shared::from_value(Shared);
+            let shared = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Shared);
             let exclusive = neocogi_com_sdk::ComBox::<IUnknown>::new(Exclusive);
             assert_eq!(shared.query::<ProbeAbi>().unwrap().value(), Ok(1));
             assert_eq!(exclusive.query_ref::<ProbeAbi>().unwrap().value(), Ok(2));

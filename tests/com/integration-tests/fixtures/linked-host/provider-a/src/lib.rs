@@ -29,7 +29,7 @@ fn acquire(runtime: RuntimeHandle) -> Result<ComPtr<contracts::ICounterAbi>, NcS
     let dependency = runtime.find_plugin(B_ID).ok_or(NC_E_NOT_FOUND)?;
     let leaf = dependency.acquire_root::<contracts::ICounterAbi>()?;
     assert_eq!(leaf.value()?, 41);
-    Nested::from_value(Nested { dependency }).query()
+    Ok(ComPtr::new(Nested { dependency }))
 }
 
 /// Distinct descriptor published only when A's bootstrap runs.

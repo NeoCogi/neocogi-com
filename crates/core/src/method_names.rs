@@ -41,7 +41,6 @@ pub const NC_COM_HANDLE_METHOD_NAMES: &[&str] = &[
     "into_unknown",
     "into_threading",
     "into_thread_local",
-    "as_thread_local_ref",
     "fmt",
     "deref",
     "deref_mut",

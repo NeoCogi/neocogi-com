@@ -2,7 +2,7 @@
 
 use neocogi_com_serialization::ncb as binary;
 use std::{
-    cell::{Cell, OnceCell, RefCell},
+    cell::{Cell, RefCell},
     rc::Rc,
 };
 extern crate self as neocogi_example_com_plugin;
@@ -27,7 +27,7 @@ struct DynamicExampleObject {
     /// Dimensions owned entirely by this COM object allocation.
     extent: Cell<Extent>,
     /// Optional concrete destination, excluded from the persistent state.
-    changed: OnceCell<crate::contracts::notifications::ExtentDelivery>,
+    changed: crate::contracts::notifications::ExtentDelivery,
     /// Caption owned by the provider, excluded from persistent dimensions.
     caption: RefCell<Option<ComPtr<INcStringAbi>>>,
 }
@@ -66,7 +66,7 @@ impl ExampleObject for DynamicExampleObject {
     /// Commits dimensions before invoking the observer.
     fn resize(&self, extent: Extent) -> Result<(), NcStatus> {
         self.extent.set(extent);
-        self.changed.get().expect("factory connected delivery before publication").changed(extent)
+        self.changed.changed(extent)
     }
 }
 
@@ -80,24 +80,13 @@ struct DynamicExampleFactory {
 impl ExampleFactory for DynamicExampleFactory {
     /// Constructs one typed object without consulting a runtime class table.
     fn create(&self, extent: Extent, events: NcValueRef<'_, crate::contracts::ExtentBinding>) -> Result<ComPtr<ExampleObjectAbi>, NcStatus> {
-        let binding = events.to_owned()?;
-        let local = DynamicExampleObject::into_local(DynamicExampleObject {
-            extent: Cell::new(extent),
-            changed: OnceCell::new(),
-            caption: RefCell::new(None),
-        });
-        // Obtain identity from initialized storage and connect delivery before
-        // returning the first application-facing object capability.
-        let origin = local.query::<ExampleObjectAbi>()?.downgrade()?;
-        assert!(
-            local
-                .get()
-                .changed
-                .set(crate::contracts::notifications::ExtentDelivery::new(binding, origin))
-                .is_ok(),
-            "new object has no previous delivery"
-        );
-        local.query()
+        crate::contracts::notifications::ExtentDelivery::build(events.to_owned()?, |changed| {
+            ComPtr::new(DynamicExampleObject {
+                extent: Cell::new(extent),
+                changed,
+                caption: RefCell::new(None),
+            })
+        })
     }
 }
 
@@ -161,7 +150,7 @@ impl Drop for EditableWidget {
 /// Acquires one owned root; object construction remains on its typed methods.
 #[neocogi_com_sdk::plugin(name = "nc.examples.factory_plugin_component")]
 fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<crate::contracts::ExampleFactoryAbi>, neocogi_com_sdk::NcStatus> {
-    DynamicExampleFactory::from_value(DynamicExampleFactory { destroyed_widgets: Rc::new(Cell::new(0)) }).query()
+    Ok(ComPtr::new(DynamicExampleFactory { destroyed_widgets: Rc::new(Cell::new(0)) }))
 }
 
 // Only the final DSO exports this symbol; monoliths call the Rust getter.

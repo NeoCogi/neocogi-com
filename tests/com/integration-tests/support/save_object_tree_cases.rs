@@ -6,7 +6,7 @@ use std::{
     rc::Rc,
 };
 use neocogi_com_sdk::{
-    com_object, ComInterface, ComPtr, IUnknown, IUnknownVTable, INcBytesAbi, LocalCom, NcBytes, NcGuid, NcStatus, WeakComPtr, NC_E_BUSY, NC_E_INVALID_ARG,
+    com_object, ComInterface, ComPtr, IUnknown, IUnknownVTable, INcBytesAbi, NcBytes, NcGuid, NcStatus, WeakComPtr, NC_E_BUSY, NC_E_INVALID_ARG,
     NC_E_NOT_FOUND, NC_E_OUT_OF_RANGE,
 };
 use neocogi_com_sdk::persistence::{IPersistable, IPersistableAbi, IPersistableVtblFor, Limits, SavedObject};
@@ -106,7 +106,7 @@ struct Edge {
 #[com_object(interfaces(IPersistable))]
 struct Node {
     /// Ordered child graph exposed by getters.
-    edges: RefCell<Vec<Edge>>,
+    edges: Rc<RefCell<Vec<Edge>>>,
     /// One exact injected boundary; every other operation is real.
     fail: Option<Stage>,
     /// Selected state byte count for resource admission tests.
@@ -116,7 +116,7 @@ struct Node {
     /// Distinct state/type identity for decoded-tree controls.
     tag: u8,
     /// Explicit provider-owned strong cycles, broken only by fixture teardown.
-    keepalive: RefCell<Vec<ComPtr<IUnknown>>>,
+    _keepalive: Rc<RefCell<Vec<ComPtr<IUnknown>>>>,
 }
 impl Node {
     /// Record the actual provider entry before selecting its injected error.
@@ -322,15 +322,14 @@ fn snapshot_state_uses_the_sdk_bounded_copy_contract() {
             (Some(Stage::BytesOversize), 0, permissive, Some(NC_E_OUT_OF_RANGE), [1, 0]),
         ] {
             let metrics = Rc::new(Metrics::default());
-            let local = Node::into_local(Node {
-                edges: RefCell::default(),
+            let root = ComPtr::<IUnknown>::new(Node {
+                edges: Rc::default(),
                 fail,
                 state_len,
                 metrics: metrics.clone(),
                 tag: 7,
-                keepalive: RefCell::default(),
+                _keepalive: Rc::default(),
             });
-            let root = local.query::<IUnknown>().unwrap();
             let before = BYTE_ERRORS.with(Cell::get);
             let result = which.capture(&root, limits);
             let after = BYTE_ERRORS.with(Cell::get);
@@ -343,7 +342,6 @@ fn snapshot_state_uses_the_sdk_bounded_copy_contract() {
                 assert!(record.children.is_empty());
             }
             drop(root);
-            drop(local);
             assert_eq!(metrics.drops.get(), 1);
         }
     }
@@ -354,13 +352,13 @@ fn snapshot_state_uses_the_sdk_bounded_copy_contract() {
 fn save_checks_chunk_offsets_and_discards_partial_writes() {
     for entry in [Entry::Safe, Entry::Raw] {
         for stage in [Stage::ObserveChunks, Stage::RefuseSecondChunk] {
-            let root: ComPtr<IUnknown> = Node::from_value(Node {
-                edges: RefCell::default(),
+            let root: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(Node {
+                edges: Rc::default(),
                 fail: Some(stage),
                 state_len: 8195,
                 metrics: Rc::new(Metrics::default()),
                 tag: 7,
-                keepalive: RefCell::default(),
+                _keepalive: Rc::default(),
             });
             COPY_RANGES.with(|ranges| ranges.set([(0, 0); 3]));
             let result = entry.capture(&root, Limits::default());
@@ -416,15 +414,15 @@ impl Entry {
 /// Zero depth or object budget wins before the runtime attempts root acquisition.
 #[test]
 fn snapshot_checks_root_budget_before_retaining() {
-    let local = Node::into_local(Node {
-        edges: RefCell::default(),
+    let root = ComPtr::<IUnknown>::new(Node {
+        edges: Rc::default(),
         fail: None,
         state_len: 0,
         metrics: Rc::new(Metrics::default()),
         tag: 0,
-        keepalive: RefCell::default(),
+        _keepalive: Rc::default(),
     });
-    let mut raw = local.query::<IUnknown>().unwrap().into_raw();
+    let mut raw = root.into_raw();
     raw.vtable = &COUNTED_ROOT;
     // SAFETY: The shared allocation transfers one live owner and the alternate
     // table preserves identity and forwards the original lifecycle operations.
@@ -470,24 +468,25 @@ fn run_graph(
 ) {
     for which in [Entry::Safe, Entry::Raw] {
         let metrics: Vec<_> = edges.iter().map(|_| Rc::new(Metrics::default())).collect();
-        let locals: Vec<LocalCom<Node>> = metrics
+        let fields: Vec<_> = metrics.iter().map(|_| (Rc::default(), Rc::default())).collect();
+        let owners: Vec<_> = metrics
             .iter()
+            .zip(&fields)
             .enumerate()
-            .map(|(index, metrics)| {
-                Node::into_local(Node {
-                    edges: RefCell::default(),
+            .map(|(index, (metrics, (edges, keepalive)))| {
+                ComPtr::<IUnknown>::new(Node {
+                    edges: Rc::clone(edges),
                     fail: fail.filter(|(target, _)| *target == index).map(|(_, stage)| stage),
                     state_len,
                     metrics: metrics.clone(),
                     tag: index as u8,
-                    keepalive: RefCell::default(),
+                    _keepalive: Rc::clone(keepalive),
                 })
             })
             .collect();
-        let owners: Vec<_> = locals.iter().map(|node| node.query::<IUnknown>().unwrap()).collect();
         let weak: Vec<_> = owners.iter().map(|owner| owner.downgrade().unwrap()).collect();
         for (index, targets) in edges.iter().enumerate() {
-            *locals[index].get().edges.borrow_mut() = targets
+            *fields[index].0.borrow_mut() = targets
                 .iter()
                 .map(|(target, alt)| Edge {
                     target: weak[*target].clone(),
@@ -495,7 +494,7 @@ fn run_graph(
                 })
                 .collect();
             if name.starts_with("strong cycle") {
-                *locals[index].get().keepalive.borrow_mut() = targets.iter().map(|(target, _)| owners[*target].clone()).collect();
+                *fields[index].1.borrow_mut() = targets.iter().map(|(target, _)| owners[*target].clone()).collect();
             }
         }
         // Real projection queries have one allocation identity. Exact query of
@@ -538,12 +537,12 @@ fn run_graph(
         // All temporary capture owners must have gone away on success or error.
         // This explicit fixture teardown breaks provider-owned strong cycles;
         // A failed save leaves ownership with the application.
-        for local in &locals {
-            let owners = std::mem::take(&mut *local.get().keepalive.borrow_mut());
+        for (_, keepalive) in &fields {
+            let owners = std::mem::take(&mut *keepalive.borrow_mut());
             drop(owners);
         }
+        drop(fields);
         drop(owners);
-        drop(locals);
         assert!(weak.iter().all(|w| w.upgrade().unwrap().is_none()), "{name} {which:?} leaked strong ownership");
         assert!(metrics.iter().all(|m| m.drops.get() == 1), "{name} {which:?} final destruction");
     }
@@ -777,16 +776,16 @@ fn retained_allocation_identity_through_actual_safe_and_raw_runtime() {
         &[[0; 5]],
     );
     for which in [Entry::Safe, Entry::Raw] {
-        let local = Node::into_local(Node {
-            edges: RefCell::default(),
+        let edges = Rc::new(RefCell::new(Vec::new()));
+        let root = ComPtr::<IUnknown>::new(Node {
+            edges: edges.clone(),
             fail: None,
             state_len: 2,
             metrics: Rc::new(Metrics::default()),
             tag: 0,
-            keepalive: RefCell::default(),
+            _keepalive: Rc::default(),
         });
-        let root = local.query::<IUnknown>().unwrap();
-        let mutable = local.get().edges.borrow_mut();
+        let mutable = edges.borrow_mut();
         assert_eq!(which.capture(&root, defaults), Err(NC_E_BUSY));
         drop(mutable);
         assert!(which.capture(&root, defaults).is_ok());

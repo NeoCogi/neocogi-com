@@ -11,3 +11,7 @@ interface ISink: IBase {
     /// Applies one concrete event value to its retained handler.
     fn receive(&self, value: u32) -> Result<()>;
 }
+
+/// Shared generic providers derive worker access from this signed facade.
+#[threading(shared)]
+interface IShared: IBase {}

@@ -185,9 +185,7 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
     ] {
         let bytes = binary::to_vec(record).unwrap();
         let counts = Arc::new(Counts::default());
-        let factory = Factory::from_value(Factory { counts: counts.clone() })
-            .query::<IPersistenceFactoryAbi>()
-            .unwrap();
+        let factory = ::neocogi_com_sdk::ComPtr::<IPersistenceFactoryAbi>::new(Factory { counts: counts.clone() });
         // SAFETY: The linked host owns a process-lived table.
         let api = unsafe { &*neocogi_com_host::initialize_process().persistence };
         let mut context = core::ptr::null_mut();

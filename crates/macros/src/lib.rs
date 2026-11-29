@@ -55,11 +55,9 @@ pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
 /// }
 /// ```
 ///
-/// The generated allocation owns its reference count, shared borrow guard,
-/// and original Rust value. Queryable projections use static tables, not fields. Construction remains local
-/// to the owning implementation or is exposed through an IDL factory method.
-/// `ownership = shared` (the default) emits `from_value` and local shared helpers.
-/// `ownership = exclusive` emits `into_box` and local exclusive helpers instead.
+/// The generated allocation owns the Rust value and its lifetime header.
+/// Queryable interfaces use static tables. Shared providers use `ComPtr::new`.
+/// Providers declared with `ownership = exclusive` use `ComBox::new`.
 /// This provider-local choice never changes an interface's C ABI or threading.
 #[proc_macro_attribute]
 pub fn com_object(attr: TokenStream, item: TokenStream) -> TokenStream {
@@ -70,8 +68,8 @@ pub fn com_object(attr: TokenStream, item: TokenStream) -> TokenStream {
 
 /// Describes one plugin using a safe typed acquisition function.
 /// The function takes one supplied `RuntimeHandle` argument and explicitly returns
-/// `Result<ComPtr<RootAbi, <RootAbi as ComInterface>::Threading>, NcStatus>`.
-/// A local root may omit the mode. The interface supplies the root identity,
+/// `Result<ComPtr<RootAbi>, NcStatus>`.
+/// The signed interface supplies the root identity,
 /// ABI signature and threading. `name` derives the plugin ID;
 /// optional `version` defaults to the Cargo package version. Explicit
 /// `dependencies = [PLUGIN_ID, ...]` are hard registration dependencies.

@@ -105,7 +105,7 @@ pub mod producer {
 
         /// Constructs a fresh producer value and transfers one reference.
         fn produce(&self) -> Result<ComPtr<IValueAbi>, NcStatus> {
-            Value::from_value(Value { drops: self.drops.clone() }).query()
+            Ok(ComPtr::new(Value { drops: self.drops.clone() }))
         }
     }
 }
@@ -148,11 +148,11 @@ impl IRight for Pair {
 
 #[test]
 fn self_and_mutual_references_compile_and_preserve_identity() {
-    let node: ComPtr<INodeAbi> = Node::from_value(Node).query().unwrap();
+    let node: ComPtr<INodeAbi> = ComPtr::new(Node);
     let input = NodeInput { node: node.clone() };
     let echoed = node.echo(NcValueRef::new(&input).unwrap()).unwrap();
     assert_eq!(node.query::<IUnknown>().unwrap().as_raw(), echoed.query::<IUnknown>().unwrap().as_raw());
-    let pair = Pair::from_value(Pair);
+    let pair = ComPtr::<IUnknown>::new(Pair);
     assert_eq!(pair.query::<ILeftAbi>().unwrap().right().unwrap_err(), NC_E_NOT_FOUND);
     assert_eq!(pair.query::<IRightAbi>().unwrap().left().unwrap_err(), NC_E_NOT_FOUND);
 }
@@ -195,12 +195,10 @@ fn full_pointer_checks_reject_incompatible_arguments_and_release_owned_returns()
     assert_ne!(consumer::IValueAbi::ABI_SIGNATURE, producer::IValueAbi::ABI_SIGNATURE);
     let calls = Rc::new(Cell::new(0));
     let drops = Rc::new(Cell::new(0));
-    let exchange_owner: ComPtr<producer::IExchangeAbi> = producer::Exchange::from_value(producer::Exchange {
+    let exchange_owner: ComPtr<producer::IExchangeAbi> = ComPtr::new(producer::Exchange {
         calls: calls.clone(),
         drops: drops.clone(),
-    })
-    .query()
-    .unwrap();
+    });
     assert!(matches!(exchange_owner.query::<consumer::IExchangeAbi>(), Err(NC_E_ABI_VERSION)));
     assert_eq!(calls.get(), 0);
     // The raw fixture deliberately advertises the consumer exchange while
@@ -214,7 +212,7 @@ fn full_pointer_checks_reject_incompatible_arguments_and_release_owned_returns()
         })
     }
     .unwrap();
-    let value: ComPtr<consumer::IValueAbi> = consumer::Value::from_value(consumer::Value).query().unwrap();
+    let value: ComPtr<consumer::IValueAbi> = ComPtr::new(consumer::Value);
     assert_eq!(exchange.accept(value.as_com_ref()), Err(NC_E_ABI_VERSION));
     assert_eq!(calls.get(), 0, "rejected arguments must not enter the implementation");
     // The failed borrowed call must leave its owner's reference alive.

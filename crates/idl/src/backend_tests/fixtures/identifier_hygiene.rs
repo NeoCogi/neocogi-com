@@ -31,7 +31,7 @@ mod keyword_dispatch {
     /// Distinct sentinels prove fields, enum payload, method and parameter survived.
     #[test]
     fn weak_and_near_keyword_members_execute() {
-        let provider = Keywords::from_value(Keywords).query::<IKeywordNamesAbi>().unwrap();
+        let provider = ::neocogi_com_sdk::ComPtr::<IKeywordNamesAbi>::new(Keywords);
         let result = provider.raw(
             KeywordRecord { union: true, generation: 11, gen_value: 101 },
             KeywordChoice::Named { safe: true, raw: 1009 },
@@ -102,7 +102,7 @@ mod capability_dispatch {
             }};
         }
         let calls = Arc::new(AtomicUsize::new(0));
-        let shared = Capability::from_value(Capability { calls: calls.clone() }).query::<ICapabilityAbi>().unwrap();
+        let shared = ::neocogi_com_sdk::ComPtr::<ICapabilityAbi>::new(Capability { calls: calls.clone() });
         check!(&shared);
         check!(shared.as_com_ref());
         let exclusive = ::neocogi_com_sdk::ComBox::<ICapabilityAbi>::new(ExclusiveCapability { calls: calls.clone() });
@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn copied_fields_and_enum_alternatives_round_trip() {
-        let echo = Echo::from_value(Echo).query::<IValuesAbi>().unwrap();
+        let echo = ::neocogi_com_sdk::ComPtr::<IValuesAbi>::new(Echo);
         check(echo.record(record()).unwrap());
         for source in [Choice::Named { first: true, raw_0: 73, budget: 109 }, Choice::Tuple(record()), Choice::Empty] {
             match echo.choice(source).unwrap() {
@@ -183,7 +183,7 @@ mod tests {
             budget: "budget is application data".into(),
             storage: vec![record()],
         };
-        let echo = Echo::from_value(Echo).query::<IValuesAbi>().unwrap();
+        let echo = ::neocogi_com_sdk::ComPtr::<IValuesAbi>::new(Echo);
         assert_eq!(echo.owned(NcValueRef::new(&value).unwrap()).unwrap(), 73);
         let decoded = NcValueRef::new(&value).unwrap().to_owned().unwrap();
         assert!(decoded.first);
@@ -260,7 +260,7 @@ mod tests {
             value: super::shadow::Option { enabled: true },
         };
         assert!(NcValueRef::new(&value).unwrap().to_owned().unwrap().value.enabled);
-        let shadow = Shadow::from_value(Shadow).query::<super::shadow::IShadowAbi>().unwrap();
+        let shadow = ::neocogi_com_sdk::ComPtr::<super::shadow::IShadowAbi>::new(Shadow);
         assert_eq!(shadow.echo(73, value.value), Ok(73));
         let flags = super::shadow::Flags::ENABLED | super::shadow::Flags::VISIBLE;
         assert_eq!(flags, super::shadow::Flags::KNOWN_BITS);
@@ -295,7 +295,7 @@ mod tests {
 
     #[test]
     fn positional_arguments_keep_outputs_and_metadata() {
-        let object = Arguments::from_value(Arguments).query::<IArgumentsAbi>().unwrap();
+        let object = ::neocogi_com_sdk::ComPtr::<IArgumentsAbi>::new(Arguments);
         assert_eq!(object.scalars(1, 2, 3, 4).unwrap(), 4321);
         let mut status = neocogi_com_sdk::NcOutputBuffer::new();
         let mut result = neocogi_com_sdk::NcOutputBuffer::new();
@@ -364,7 +364,7 @@ mod private_arguments {
     }
     #[test]
     fn buffer_helpers_and_owning_rejection_are_independent_of_parameter_names() {
-        let provider = Parameters::from_value(Parameters).query::<IParametersAbi>().unwrap();
+        let provider = ::neocogi_com_sdk::ComPtr::<IParametersAbi>::new(Parameters);
         assert_eq!(
             provider.buffers(NcCopyFromBufferOffset::new(9, &[true, false]), 1, 2, 3, 4, 5, 6, 7, 8, 9),
             Ok(73)
@@ -423,7 +423,7 @@ mod semantic_primitive_shadow {
         assert_eq!(IShadowAbi::INTERFACE_ID, super::support_shadow::IShadowAbi::INTERFACE_ID);
         assert_eq!(ABI_FINGERPRINT, super::support_shadow::ABI_FINGERPRINT);
         assert_eq!(IShadowAbi::METHOD_DESCRIPTORS[0].returns.ty.tag, NC_ABI_TYPE_U32);
-        let echo = Echo::from_value(Echo).query::<IShadowAbi>().unwrap();
+        let echo = ::neocogi_com_sdk::ComPtr::<IShadowAbi>::new(Echo);
         let result: ::core::primitive::u32 = echo.echo(0xf000_0049, true).unwrap();
         assert_eq!(result, 0xf000_005a);
     }
@@ -509,7 +509,7 @@ mod primitive_shadow {
                     assert_eq!(parameter.ty.tag, kind);
                     assert_eq!(parameter.passing.tag, passing);
                 }
-                let echo = Echo::from_value(Echo).query::<IPrimitivesAbi>().unwrap();
+                let echo = ::neocogi_com_sdk::ComPtr::<IPrimitivesAbi>::new(Echo);
                 assert!(echo.boolean(true).unwrap());
                 assert_eq!(echo.signed_byte(-101).unwrap(), -101);
                 assert_eq!(echo.signed_short(-30001).unwrap(), -30001);

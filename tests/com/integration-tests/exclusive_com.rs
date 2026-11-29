@@ -5,7 +5,7 @@ mod test_contracts {
 }
 use neocogi_com_sdk::{
     __ComBoxedInner, com_object, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComRef, IUnknown, IUnknownVTable, NcStatus,
-    ThreadLocal, ThreadSafe, ThreadSend, NC_E_BUSY, NC_E_INVALID_ARG,
+    ThreadSafe, ThreadSend, NC_E_BUSY, NC_E_INVALID_ARG,
 };
 use std::ffi::c_void;
 use std::cell::{Cell, RefCell};
@@ -382,7 +382,6 @@ impl Pair {
 // SAFETY: this fixture uses typed boxed storage, one local owner and the
 // matching generated IPair table.
 unsafe impl ComObject for Pair {
-    type Threading = ThreadLocal;
     const UNKNOWN_VTABLE: &'static IUnknownVTable = &neocogi_com_sdk::lifetime::EXCLUSIVE_UNKNOWN_VTABLE;
     const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, &IPairVtblFor::<Self>::VTABLE.unknown];
 
@@ -763,9 +762,7 @@ impl IGuardedCell for GuardedCell {
 /// ends, and a reentrant replacement drops the incoming owner.
 #[test]
 fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
-    let provider = GuardedCell::from_value(GuardedCell { child: RefCell::new(None) })
-        .query::<IGuardedCellAbi>()
-        .unwrap();
+    let provider = ::neocogi_com_sdk::ComPtr::<IGuardedCellAbi>::new(GuardedCell { child: RefCell::new(None) });
     assert_eq!(IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |_| ()), Ok(None));
 
     let first = value();

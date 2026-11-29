@@ -40,10 +40,8 @@
 //! drop(owner);
 //! ```
 //!
-//! Shared objects have `from_value` and `into_local`. Exclusive objects use
-//! `ComBox::new` to construct the selected interface owner from an initialized
-//! Rust value. Shared local owners lend concrete state through `get` and support
-//! private weak-origin wiring before a factory publishes its result.
+//! `ComPtr::new` and `ComBox::new` construct the selected signed interface
+//! from an initialized Rust value.
 //! Interface projections share the allocation's object address and use static tables.
 //!
 //! [`ComPtr`] owns a shared reference; [`ComBox`] owns the sole exclusive token.
@@ -159,10 +157,8 @@ pub use object::{__com_add_ref_count, __com_release_ref_count, ComExclusiveObjec
 #[cfg(feature = "alloc")]
 #[doc(hidden)]
 pub use object::{__ComBoxedInner, __ComSharedInner};
-mod local;
-pub use local::{LocalCom, WeakLocalCom};
 #[doc(hidden)]
-pub use neocogi_com::{__ComSupportsInterfaceThreading, __NcBoxConstructor};
+pub use neocogi_com::{__ComSupportsInterfaceThreading, __NcBoxConstructor, __NcSharedConstructor};
 #[cfg(feature = "runtime")]
 pub use runtime::{
     RuntimeDiagnostics, DebugMessenger, NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS, NC_COM_RUNTIME_MAX_ENUMERATION_RETRIES, NC_COM_RUNTIME_MAX_INSPECTION_TEXT_BYTES,

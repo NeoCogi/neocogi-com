@@ -104,7 +104,7 @@ fn broad_copied_values_generate_shallow_proofs_and_call_across_bindings() {
             assert!(producer::Wide::BORROW_ABI_REPR);
             assert!(consumer::Wide::BORROW_ABI_REPR);
             assert_eq!(producer::ABI_FINGERPRINT, consumer::ABI_FINGERPRINT);
-            let echo = Probe::from_value(Probe).query::<consumer::EchoAbi>().unwrap();
+            let echo = ::neocogi_com_sdk::ComPtr::<consumer::EchoAbi>::new(Probe);
             let result = echo.echo(consumer::Wide {{ {initializers} }}).unwrap();
             assert_eq!((result.field_0, result.field_511), (0, 9));
         }}

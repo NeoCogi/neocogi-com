@@ -3,11 +3,12 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
+use std::{cell::{Cell, RefCell}, rc::Rc};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
-use neocogi_com_sdk::{com_object, ComInterface, IUnknown, NcInterfaceId, NcStatus, NC_E_ABI_VERSION, NC_E_BUSY, NC_E_NOINTERFACE, NC_OK};
+use neocogi_com_sdk::{com_object, ComInterface, ComPtr, IUnknown, NcInterfaceId, NcStatus, NC_E_ABI_VERSION, NC_E_BUSY, NC_E_NOINTERFACE, NC_OK};
 
 extern crate self as fixture_diamond;
 test_contracts::diamond!();
@@ -40,7 +41,7 @@ impl<T: 'static> IB6 for Diamond<T> {}
 /// Generic application storage proves interface storage is independent of Rust state type.
 struct Diamond<T: 'static> {
     /// One ordinary mutable counter, shared by all inherited capabilities.
-    value: std::cell::RefCell<u32>,
+    value: Rc<RefCell<u32>>,
     /// Arbitrary owned state destroyed exactly once by final Release.
     _lifetime: T,
 }
@@ -72,9 +73,10 @@ impl Drop for Lifetime {
 }
 
 /// Measures real allocated payload placement without naming generated storage.
-fn payload_offset<T: neocogi_com_sdk::ComObject>(local: &neocogi_com_sdk::LocalCom<T>) -> usize {
-    let root = local.query::<IUnknown>().unwrap();
-    let value = local.get();
+fn payload_offset<T: neocogi_com_sdk::ComObject + neocogi_com_sdk::__NcSharedConstructor>(value: T) -> usize {
+    let root = ComPtr::<IUnknown>::new(value);
+    // SAFETY: this test allocated T immediately above and keeps its exact owner live.
+    let value = unsafe { T::borrow_abi_ref(root.as_raw().object) }.unwrap();
     (value as *const T) as usize - root.as_raw().object as usize
 }
 
@@ -84,22 +86,22 @@ fn repeated_diamond_adds_no_per_object_interface_storage() {
     assert_eq!(ITopAbi::INTERFACE_CHAIN.len(), 15);
     assert_eq!(Diamond::<()>::COM_INTERFACE_COUNT, 16); // Includes canonical IUnknown.
     assert_eq!(
-        payload_offset(&Diamond::into_local(Diamond {
-            value: std::cell::RefCell::new(0),
+        payload_offset(Diamond {
+            value: Rc::new(RefCell::new(0)),
             _lifetime: ()
-        })),
+        }),
         core::mem::size_of::<neocogi_com_sdk::lifetime::NcSharedLifetimeState>()
     );
     // A second state specialization must use exactly the same contract set.
     assert_eq!(
-        payload_offset(&Diamond::into_local(Diamond {
-            value: std::cell::RefCell::new(0),
+        payload_offset(Diamond {
+            value: Rc::new(RefCell::new(0)),
             _lifetime: Lifetime { drops: Arc::new(AtomicUsize::new(0)) }
-        })),
+        }),
         core::mem::size_of::<neocogi_com_sdk::lifetime::NcSharedLifetimeState>()
     );
-    let object = Diamond::from_value(Diamond {
-        value: std::cell::RefCell::new(7),
+    let object = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Diamond {
+        value: Rc::new(RefCell::new(7)),
         _lifetime: (),
     });
     let top = object.query::<ITopAbi>().unwrap();
@@ -143,8 +145,8 @@ unsafe fn release(source: neocogi_com_sdk::ComRaw<IUnknown>) {
 #[test]
 fn all_projection_pairs_share_addresses_state_and_lifetime() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let object = Diamond::from_value(Diamond {
-        value: std::cell::RefCell::new(5),
+    let object = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Diamond {
+        value: Rc::new(RefCell::new(5)),
         _lifetime: Lifetime { drops: drops.clone() },
     });
     let identities = core::iter::once(IUnknown::INTERFACE_ID)
@@ -194,22 +196,19 @@ fn all_projection_pairs_share_addresses_state_and_lifetime() {
 /// Duplicate ancestry must not create a second authority for borrowing application state.
 #[test]
 fn every_projection_uses_the_same_provider_field() {
-    let local = Diamond::into_local(Diamond {
-        value: std::cell::RefCell::new(8),
-        _lifetime: (),
-    });
-    let top = local.query::<ITopAbi>().unwrap();
-    let reader = local.query::<IA0Abi>().unwrap();
-    let writer = local.query::<IB0Abi>().unwrap();
+    let value = Rc::new(RefCell::new(8));
+    let top = ComPtr::<ITopAbi>::new(Diamond { value: value.clone(), _lifetime: () });
+    let reader = top.query::<IA0Abi>().unwrap();
+    let writer = top.query::<IB0Abi>().unwrap();
     {
-        let mut lease = local.get().value.borrow_mut();
+        let mut lease = value.borrow_mut();
         *lease = 17;
         assert_eq!(top.value(), Err(NC_E_BUSY));
         assert_eq!(reader.value(), Err(NC_E_BUSY));
         assert_eq!(writer.set_value(19), Err(NC_E_BUSY));
     }
     {
-        let lease = local.get().value.borrow();
+        let lease = value.borrow();
         assert_eq!(reader.value(), Ok(*lease));
         assert_eq!(writer.set_value(19), Err(NC_E_BUSY));
     }
@@ -242,7 +241,7 @@ impl second::IValue for Namespaced {}
 /// Same-named interface paths no longer require an artificial authoring restriction.
 #[test]
 fn distinct_qualified_interfaces_can_share_a_final_name() {
-    let object = Namespaced::from_value(Namespaced);
+    let object = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Namespaced);
     let first = object.query::<first::IValueAbi>().unwrap();
     let second = first.query::<second::IValueAbi>().unwrap();
     assert_eq!(second.query::<IUnknown>().unwrap().as_raw(), object.as_raw());
@@ -265,12 +264,12 @@ struct UnknownOnly<T: 'static> {
 /// Empty authored interface lists must compile and retain ordinary local access.
 #[test]
 fn unknown_only_generic_owner_has_no_interface_storage() {
-    let owner = UnknownOnly::into_local(UnknownOnly { value: 42_u32 });
-    let unknown = owner.query::<IUnknown>().unwrap();
+    let value = UnknownOnly { value: 42_u32 };
+    assert_eq!(value.value, 42);
+    let unknown = ComPtr::<IUnknown>::new(UnknownOnly { value: 42_u32 });
     assert_eq!(UnknownOnly::<u32>::COM_INTERFACE_COUNT, 1);
-    assert_eq!(owner.get().value, 42);
     assert!(matches!(unknown.query::<IA0Abi>(), Err(NC_E_NOINTERFACE)));
-    assert_eq!(payload_offset(&owner), core::mem::size_of::<neocogi_com_sdk::lifetime::NcSharedLifetimeState>());
+    assert_eq!(payload_offset(value), core::mem::size_of::<neocogi_com_sdk::lifetime::NcSharedLifetimeState>());
 }
 
 #[com_object(interfaces(IA0, IB0, IA1))]
@@ -297,14 +296,14 @@ impl IA1 for OverlappingRoots {}
 /// Deduplication applies across authored roots as well as inside a single diamond.
 #[test]
 fn explicit_roots_reuse_their_inherited_contracts() {
-    let object = OverlappingRoots::from_value(OverlappingRoots { value: std::cell::RefCell::new(7) });
+    let object = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(OverlappingRoots { value: std::cell::RefCell::new(7) });
     let root = object.query::<IA0Abi>().unwrap();
     let child = object.query::<IA1Abi>().unwrap();
     assert_eq!(child.query::<IA0Abi>().unwrap().as_raw(), root.as_raw());
     assert_eq!(child.value(), Ok(7));
     assert_eq!(OverlappingRoots::COM_INTERFACE_COUNT, 4);
     assert_eq!(
-        payload_offset(&OverlappingRoots::into_local(OverlappingRoots { value: std::cell::RefCell::new(0) })),
+        payload_offset(OverlappingRoots { value: std::cell::RefCell::new(0) }),
         core::mem::size_of::<neocogi_com_sdk::lifetime::NcSharedLifetimeState>()
     );
 }
@@ -314,17 +313,17 @@ fn explicit_roots_reuse_their_inherited_contracts() {
 #[repr(align(64))]
 struct AlignedState {
     /// Application state remains directly accessible through the local owner.
-    marker: std::cell::Cell<u64>,
+    marker: Rc<Cell<u64>>,
 }
 
 /// Direct object addresses must preserve alignment without assuming the state offset.
 #[test]
 fn generic_aligned_state_keeps_direct_object_access_correct() {
-    let local = Diamond::into_local(Diamond {
-        value: std::cell::RefCell::new(17),
-        _lifetime: AlignedState { marker: std::cell::Cell::new(5) },
-    });
-    let top = local.query::<ITopAbi>().unwrap();
+    let value = Rc::new(RefCell::new(17));
+    let marker = Rc::new(Cell::new(5));
+    let provider = Diamond { value: value.clone(), _lifetime: AlignedState { marker: marker.clone() } };
+    provider._lifetime.marker.set(11);
+    let top = ComPtr::<ITopAbi>::new(provider);
     let base = top.query::<IA0Abi>().unwrap();
     let unknown = top.query::<IUnknown>().unwrap();
     // Every queried view carries the aligned allocation address unchanged.
@@ -335,11 +334,7 @@ fn generic_aligned_state_keeps_direct_object_access_correct() {
         owner as usize % core::mem::align_of::<neocogi_com_sdk::__ComSharedInner<Diamond<AlignedState>>>(),
         0
     );
-    {
-        let value = local.get();
-        *value.value.borrow_mut() = 29;
-        value._lifetime.marker.set(11);
-    }
+    *value.borrow_mut() = 29;
     assert_eq!(top.value(), Ok(29));
-    assert_eq!(local.get()._lifetime.marker.get(), 11);
+    assert_eq!(marker.get(), 11);
 }

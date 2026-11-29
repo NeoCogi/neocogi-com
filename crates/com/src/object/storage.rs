@@ -4,7 +4,7 @@ use core::{ffi::c_void, mem::MaybeUninit, ptr::NonNull};
 
 use crate::__alloc::boxed::Box;
 use crate::lifetime::{NcBoxedLifetimeState, NcObjectTypeInfo, NcSharedLifetimeState};
-use crate::{ComBox, ComExclusiveObject, ComInterface, ComObject, ComPtr, ComRaw, IUnknown, NcStatus, NC_E_POINTER, __ComSupportsInterfaceThreading};
+use crate::{ComBox, ComExclusiveObject, ComInterface, ComObject, ComPtr, ComRaw, NcStatus, NC_E_POINTER, __ComSupportsInterfaceThreading};
 
 /// Live value stored immediately after its matching policy header, with T's
 /// alignment. The value is initialized before publication and dropped before
@@ -34,6 +34,18 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
         interfaces: T::VTABLES.as_ptr(),
         interface_count: T::VTABLES.len(),
     };
+
+    /// Selects the exact interface from the catalog installed in the allocation.
+    /// The caller instantiates this in a const block before publishing a value.
+    const fn select_table<I: ComInterface>() -> (&'static NcObjectTypeInfo, *const crate::IUnknownVTable) {
+        let class = &Self::CLASS;
+        // SAFETY: CLASS was assembled from the constructor's permanent catalog.
+        let tables = unsafe { core::slice::from_raw_parts(class.interfaces, class.interface_count) };
+        match unsafe { crate::__nc_find_interface(tables, &I::INTERFACE_ID) } {
+            Ok(table) => (class, table),
+            Err(_) => panic!("constructor target is absent from the exact provider catalog"),
+        }
+    }
 
     /// Allocates the initialized object before publishing an owner.
     fn allocate(value: T, control: Lifetime) -> *mut c_void {
@@ -72,11 +84,16 @@ impl<T: ComObject> __ComSharedInner<T> {
     /// Creates and transfers the first strong owner of initialized shared storage.
     ///
     /// # Safety
-    /// T's tables and class proof must match this exact storage and threading.
-    pub unsafe fn into_shared(value: T) -> ComPtr<IUnknown, T::Threading> {
-        let object = Self::allocate(value, NcSharedLifetimeState::new(&Self::CLASS));
+    /// T's tables and borrow adapters must match this exact shared storage and
+    /// honor the selected interface's call and lifecycle permissions.
+    pub unsafe fn into_shared<I: ComInterface>(value: T) -> ComPtr<I>
+    where
+        T: __ComSupportsInterfaceThreading<I::Threading>,
+    {
+        let (class, table) = const { Self::select_table::<I>() };
+        let object = Self::allocate(value, NcSharedLifetimeState::new(class));
         // SAFETY: freshly constructed storage owns one reference and exact table.
-        unsafe { ComPtr::from_raw_owned(ComRaw { object, vtable: T::UNKNOWN_VTABLE }) }.expect("new shared object is present")
+        unsafe { ComPtr::from_raw_owned(ComRaw { object, vtable: table.cast() }) }.expect("new shared object is present")
     }
 }
 
@@ -90,15 +107,7 @@ impl<T: ComObject> __ComBoxedInner<T> {
     where
         T: ComExclusiveObject + __ComSupportsInterfaceThreading<I::Threading>,
     {
-        let (class, table) = const {
-            let class = &Self::CLASS;
-            // SAFETY: CLASS was assembled from the constructor's permanent catalog.
-            let tables = unsafe { core::slice::from_raw_parts(class.interfaces, class.interface_count) };
-            match unsafe { crate::__nc_find_interface(tables, &I::INTERFACE_ID) } {
-                Ok(table) => (class, table),
-                Err(_) => panic!("boxed constructor target is absent from the exact provider catalog"),
-            }
-        };
+        let (class, table) = const { Self::select_table::<I>() };
         let object = Self::allocate(value, NcBoxedLifetimeState::new(class));
         // SAFETY: freshly constructed storage owns the sole token and exact table.
         unsafe { ComBox::from_raw_owned(ComRaw { object, vtable: table.cast() }) }.expect("new exclusive object is present")
@@ -141,7 +150,7 @@ mod tests {
     #[test]
     fn boxed_target_reborrows_and_cleanup_share_one_allocation() {
         use crate::lifetime::EXCLUSIVE_UNKNOWN_VTABLE;
-        use crate::{IUnknownVTable, NcAbiDigest, NcInterfaceId, ThreadSend, guid_from_qualified_name};
+        use crate::{IUnknown, IUnknownVTable, NcAbiDigest, NcInterfaceId, ThreadSend, guid_from_qualified_name};
         use core::{
             cell::Cell,
             sync::atomic::{AtomicUsize, Ordering},
@@ -175,7 +184,6 @@ mod tests {
         // SAFETY: both tables use this exact layout. Cell is Send, and every
         // projected loan comes from the sole owner.
         unsafe impl ComObject for Value {
-            type Threading = ThreadSend;
             const UNKNOWN_VTABLE: &'static IUnknownVTable = &EXCLUSIVE_UNKNOWN_VTABLE;
             const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, &SEND_TABLE];
 

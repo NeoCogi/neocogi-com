@@ -1,37 +1,36 @@
-error[E0599]: no associated function or constant named `from_value_cyclic` found for struct `Shared` in the current scope
-  --> integration-tests/ui/object_no_cyclic_constructor.rs:12:21
+error[E0599]: no associated function or constant named `new_cyclic` found for struct `ComPtr<T>` in the current scope
+  --> integration-tests/ui/object_no_cyclic_constructor.rs:12:33
    |
- 5 | struct Shared;
-   | ------------- associated function or constant `from_value_cyclic` not found for this struct
+12 |     let _ = ComPtr::<IUnknown>::new_cyclic(|_| Shared);
+   |                                 ^^^^^^^^^^ associated function or constant not found in `ComPtr<IUnknown>`
+   |
+note: if you're trying to build a new `ComPtr<IUnknown>` consider using one of the following associated functions:
+      ComPtr::<I>::new
+      ComPtr::<T>::from_raw_owned
+      ComPtr::<T>::__nc_from_raw_owned_checked
+      ComPtr::<T>::clone_from_raw
+      ComPtr::<T>::__nc_clone_from_raw_checked
+  --> $WORKSPACE/crates/core/src/ptr.rs
+   |
+   |     pub fn new<T: __NcSharedConstructor + crate::__ComSupportsInterfaceThreading<I::Threading>>(value: T) -> Self {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
-12 |     let _ = Shared::from_value_cyclic::<IUnknown>(|_| Shared);
-   |                     ^^^^^^^^^^^^^^^^^ associated function or constant not found in `Shared`
-   |
-help: there is an associated function `from_value` with a similar name
-   |
-12 -     let _ = Shared::from_value_cyclic::<IUnknown>(|_| Shared);
-12 +     let _ = Shared::from_value::<IUnknown>(|_| Shared);
-   |
-
-error[E0599]: no associated function or constant named `into_local_cyclic` found for struct `Shared` in the current scope
-  --> integration-tests/ui/object_no_cyclic_constructor.rs:13:21
-   |
- 5 | struct Shared;
-   | ------------- associated function or constant `into_local_cyclic` not found for this struct
+   |     pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
-13 |     let _ = Shared::into_local_cyclic::<IUnknown>(|_| Shared);
-   |                     ^^^^^^^^^^^^^^^^^ associated function or constant not found in `Shared`
-   |
-help: there is an associated function `into_local` with a similar name
-   |
-13 -     let _ = Shared::into_local_cyclic::<IUnknown>(|_| Shared);
-13 +     let _ = Shared::into_local::<IUnknown>(|_| Shared);
-   |
+   |     pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   |     pub unsafe fn clone_from_raw(raw: ComRaw<T>) -> Option<Self> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   |     pub unsafe fn __nc_clone_from_raw_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0599]: no associated function or constant named `new_cyclic` found for struct `ComBox<T>` in the current scope
-  --> integration-tests/ui/object_no_cyclic_constructor.rs:14:33
+  --> integration-tests/ui/object_no_cyclic_constructor.rs:13:33
    |
-14 |     let _ = ComBox::<IUnknown>::new_cyclic(|_| Exclusive);
+13 |     let _ = ComBox::<IUnknown>::new_cyclic(|_| Exclusive);
    |                                 ^^^^^^^^^^ associated function or constant not found in `ComBox<IUnknown>`
    |
 note: if you're trying to build a new `ComBox<IUnknown>` consider using one of the following associated functions:

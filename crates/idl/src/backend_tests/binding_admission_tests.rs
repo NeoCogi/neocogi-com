@@ -213,7 +213,7 @@ fn imported_declaration_identity_rejects_stale_and_nominal_facades() {
                 Ok(binding_helper::selected::Value { height: value.height, width: value.width + 1 })
             }
         }
-        pub fn root() -> neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown> { Counter::from_value(Counter) }
+        pub fn root() -> neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown> { ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Counter) }
     "#,
     );
     fixture.host(CURRENT_VALUES);
@@ -387,14 +387,14 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_visitor() {
         r#"
         use binding_helper::selected::*;
         pub use binding_helper::selected::DerivedAbi;
-        use neocogi_com_sdk::{com_object, ComPtr, ComRef, LocalCom, NcStatus, NC_E_BUSY, NC_E_CLOSED};
+        use neocogi_com_sdk::{com_object, ComPtr, ComRef, NcStatus, NC_E_BUSY, NC_E_CLOSED};
         use std::cell::RefCell;
 
         #[com_object(Loan)] struct Tip;
         impl Loan for Tip {
             fn value(&self) -> Result<u32, NcStatus> { Ok(23) }
         }
-        #[com_object(Derived)] pub struct Probe(RefCell<ComPtr<LoanAbi>>);
+        #[com_object(Derived)] pub struct Probe(std::rc::Rc<RefCell<ComPtr<LoanAbi>>>);
         impl Base for Probe {
             fn tooltip<R>(&self, visible: bool, lend: impl for<'a> FnOnce(Option<ComRef<'a, LoanAbi>>) -> R) -> R {
                 match self.0.try_borrow() {
@@ -417,11 +417,12 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_visitor() {
         impl Derived for Probe {
             fn with_tooltip(&self) -> Result<u32, NcStatus> { Ok(47) }
         }
-        pub fn local() -> LocalCom<Probe> {
-            Probe::into_local(Probe(RefCell::new(Tip::from_value(Tip).query().unwrap())))
+        pub fn local() -> (ComPtr<DerivedAbi>, std::rc::Rc<RefCell<ComPtr<LoanAbi>>>) {
+            let tip = std::rc::Rc::new(RefCell::new(::neocogi_com_sdk::ComPtr::new(Tip)));
+            (::neocogi_com_sdk::ComPtr::new(Probe(tip.clone())), tip)
         }
-        pub fn with_writer<R>(local: &LocalCom<Probe>, run: impl FnOnce() -> R) -> R {
-            let _tip = local.get().0.borrow_mut();
+        pub fn with_writer<R>(tip: &RefCell<ComPtr<LoanAbi>>, run: impl FnOnce() -> R) -> R {
+            let _tip = tip.borrow_mut();
             run()
         }
         "#,
@@ -450,9 +451,9 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_visitor() {
         }
 
         #[test] fn scoped_calls() {
-            let local = binding_provider::local();
-            let base = local.query::<BaseAbi>().unwrap();
-            let derived = local.query::<DerivedAbi>().unwrap();
+            let (provider, tip) = binding_provider::local();
+            let derived = provider.query::<DerivedAbi>().unwrap();
+            let base = derived.query::<BaseAbi>().unwrap();
             let writer = derived.clone();
             assert_eq!(BaseAbi::with_tooltip::<neocogi_com_sdk::ThreadLocal, _>(base.as_com_ref(), true, |tip| tip.value()), Some(Ok(23)));
 
@@ -475,7 +476,7 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_visitor() {
             assert_eq!(BaseAbi::with_checked(source, 1, |tip| tip.value()), Ok(Some(Ok(23))));
             assert_eq!(BaseAbi::with_checked(source, 2, |_| panic!("unexpected failed delivery")), Err::<Option<()>, _>(NC_E_CLOSED));
 
-            binding_provider::with_writer(&local, || {
+            binding_provider::with_writer(&tip, || {
                 assert_eq!(BaseAbi::with_tooltip(source, true, |_| panic!("busy direct delivery")), None::<()>);
                 assert_eq!(BaseAbi::with_checked(source, 1, |_| panic!("busy checked delivery")), Err::<Option<()>, _>(NC_E_BUSY));
             });
@@ -767,7 +768,7 @@ fn shared_and_packaged_sources_certify_actual_imports_before_real_calls() {
                 Ok(binding_helper::selected::Value { height: value.height, width: value.width + 1 })
             }
         }
-        pub fn root() -> neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown> { Counter::from_value(Counter) }
+        pub fn root() -> neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown> { ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Counter) }
     "#,
     );
     fixture.host(CURRENT_VALUES);
@@ -880,7 +881,7 @@ fn transitive_template_free_types_require_the_selected_leaf_identity() {
             }}
         }}
         impl service::Service for Counter {{}}
-        pub fn root() -> neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown> {{ Counter::from_value(Counter) }}
+        pub fn root() -> neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown> {{ ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Counter) }}
         "#
         ),
     );
@@ -976,7 +977,7 @@ fn object_projection_identity_still_rejects_a_stale_root_provider() {
         impl binding_helper::old::Base for Counter {
             fn tick(&self) {}
         }
-        pub fn root() -> neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown> { Counter::from_value(Counter) }
+        pub fn root() -> neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown> { ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Counter) }
     "#,
     );
     fixture.write("src/lib.rs", "#[test] fn construct() { drop(binding_provider::root()); }");
@@ -1013,7 +1014,7 @@ fn imported_provider_source(path: &str, printed: bool, witnesses: bool) -> Strin
         impl service::IBase for Provider {{
             fn get(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {{ Ok(73) }}
         }}
-        pub fn root() -> neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown> {{ Provider::from_value(Provider) }}
+        pub fn root() -> neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown> {{ ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Provider) }}
     "#
     );
     if witnesses {

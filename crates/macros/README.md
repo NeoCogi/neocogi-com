@@ -44,17 +44,11 @@ including diamonds, without retaining full inspection metadata in dispatch.
 See the [storage decision](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_INTERFACE_STORAGE.md) for the
 history of the reverted metadata-heavy version and the deliberate handle-size
 tradeoff in the current representation.
-`into_local(initialized_value)` returns a `LocalCom<Implementation>` when the
-creating binary also needs typed shared access to the owned implementation
-through `get()`. Exclusive implementations use `ComBox::new(initialized_value)`
-to select an exact interface directly. They prepare private Rust state before
-boxing and lend access through the selected interface afterward.
-The local owner's `downgrade()` returns `WeakLocalCom<Implementation>`; promoting
-it recovers a typed strong local owner while the allocation remains alive. This
-works for generated interface contracts and introduces
-no additional allocation or borrow gate. IDL defines interfaces and values;
-Rust object implementations and plugin acquisition own construction.
-Ordinary unit objects have no generated zero-argument constructor.
+Shared implementations use `ComPtr::new(initialized_value)` and exclusive
+implementations use `ComBox::new(initialized_value)`. The expected owner type
+selects a signed interface. `downgrade()` on a shared interface owner creates
+a weak observer of that interface. Rust implementations and plugin acquisition
+own construction. Unit objects also take explicit initialized values.
 
 `#[com_object(interfaces(IFoo, IBar))]` remains available for local or built-in
 objects that are not implementations of a single interface contract. All externally
@@ -75,13 +69,13 @@ struct UiFactoryObject;
 
 #[neocogi_com_sdk::plugin(name = "example.ui")]
 fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<my_contracts::UiFactoryAbi>, neocogi_com_sdk::NcStatus> {
-    UiFactoryObject::from_value(UiFactoryObject).query()
+    Ok(ComPtr::new(UiFactoryObject))
 }
 ```
 
 `#[plugin]` requires a safe Rust function taking one host-supplied `RuntimeHandle`
 argument, with an explicit
-`Result<ComPtr<RootAbi, <RootAbi as ComInterface>::Threading>, NcStatus>` return.
+`Result<ComPtr<RootAbi>, NcStatus>` return.
 A local root can omit the mode.
 Its generated C adapter accepts the host API pointer and returns a
 `NcFactoryResult` by value. The provider uses the supplied host's registry.

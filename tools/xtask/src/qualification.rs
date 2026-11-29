@@ -161,7 +161,7 @@ fn floor_semantics(runner: &Runner) -> Result<()> {
         (
             "neocogi-com-tests",
             "provider_threading",
-            vec!["shared_provider_minimum_is_independent_of_class_mode"],
+            vec!["signed_interfaces_determine_shared_owner_permissions"],
         ),
         (
             "neocogi-com-tests",
@@ -210,6 +210,14 @@ fn floor_semantics(runner: &Runner) -> Result<()> {
             &[],
         )?;
     }
+    // Run the semantic UI case on the floor compiler. The full UI target also
+    // includes snapshot comparisons for the checkout's normal compiler.
+    let case = "rust_ownership_rejections_match_the_invalid_expressions";
+    let execution = runner.cargo(
+        "1.85.0",
+        &["test", "-p", "neocogi-com-tests", "--locked", "--test", "ui", "--", "--exact", case],
+    )?;
+    require_named_execution(&execution, case)?;
     Ok(())
 }
 

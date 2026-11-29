@@ -40,7 +40,7 @@ fn metadata_diamond_order_and_independent_com_calls() {
             assert_eq!(metadata.methods.iter().map(|m|m.name).collect::<Vec<_>>(), ["base","left","right","echo"]);
             assert_eq!(metadata.values.iter().map(|v|v.qualified_name).collect::<Vec<_>>(), ["proof.order.Alpha","proof.order.Zeta"]);
             assert_eq!(producer::ABI_FINGERPRINT,consumer::ABI_FINGERPRINT);
-            let owner=Probe::from_value(Probe);
+            let owner=::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Probe);
             let leaf=owner.query::<LeafAbi>().unwrap();
             assert_eq!(leaf.base().unwrap(),11);
             assert_eq!(leaf.left().unwrap(),22);
@@ -103,7 +103,7 @@ fn wide_interface_compiles_and_dispatches_through_compact_tables() {
         #[test] fn dispatch() {{
             assert_eq!(Provider::COM_INTERFACE_COUNT, {count});
             assert_eq!(WideAbi::INTERFACE_CHAIN.len(), {wide});
-            let owner = Provider::from_value(Provider);
+            let owner = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Provider);
             let wide = owner.query::<WideAbi>().unwrap();
             assert_eq!(wide.first(), Ok(17));
             assert_eq!(wide.query::<I383Abi>().unwrap().last(), Ok(42));

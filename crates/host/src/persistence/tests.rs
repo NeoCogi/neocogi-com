@@ -86,7 +86,7 @@ impl ISerializationPlugin for Selection {
         match FAILURE.load(Ordering::Relaxed) {
             0 => {
                 FORMATS.fetch_add(1, Ordering::Relaxed);
-                Selected::from_value(Selected).query()
+                Ok(ComPtr::new(Selected))
             }
             1 => Err(neocogi_com_sdk::NC_E_NOINTERFACE),
             2 => Err(neocogi_com_sdk::NC_E_BUSY),
@@ -100,7 +100,7 @@ impl ISerializationPlugin for Selection {
 fn acquire(runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComPtr<ISerializationPluginAbi>, NcStatus> {
     reenter_catalog(runtime);
     ROOTS.fetch_add(1, Ordering::Relaxed);
-    Selection::from_value(Selection).query()
+    Ok(ComPtr::new(Selection))
 }
 
 /// Forwards sessions to the existing implementation without duplicating a codec.
@@ -200,7 +200,7 @@ impl IPersistenceFactory for Factory {
     }
     fn restore(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: ComRef<'_, IObjectChildrenAbi>) -> Result<ComPtr<IUnknown>, NcStatus> {
         self.validate(version, state, children.count()?)?;
-        Value::from_value(Value::new(version)).query()
+        Ok(ComPtr::new(Value::new(version)))
     }
 }
 
@@ -218,7 +218,7 @@ fn bytes() -> Vec<u8> {
 /// Creates the caller-owned recipe context without selecting a serialization provider.
 fn registry(runtime: &neocogi_com_sdk::RuntimeHandle) -> FactoryRegistry {
     let mut registry = FactoryRegistry::new(runtime).unwrap();
-    registry.register(KIND, Factory::from_value(Factory).query().unwrap()).unwrap();
+    registry.register(KIND, ComPtr::new(Factory)).unwrap();
     registry
 }
 
@@ -229,7 +229,7 @@ fn missing_provider_preserves_error_precedence() {
         return;
     }
     let runtime = crate::initialize_runtime();
-    let value = Value::from_value(Value::new(1));
+    let value = ComPtr::<IUnknown>::new(Value::new(1));
     let registry = registry(&runtime);
     assert_eq!(save_object_tree(&runtime, &value), Err(neocogi_com_sdk::NC_E_NOT_FOUND));
     assert_eq!(registry.restore_object_tree(&bytes()).unwrap_err(), neocogi_com_sdk::NC_E_NOT_FOUND);
@@ -263,7 +263,7 @@ fn missing_provider_preserves_error_precedence() {
         registry.restore_object_tree_with_limits(&bytes(), limits).unwrap_err(),
         neocogi_com_sdk::NC_E_INVALID_ARG
     );
-    assert_eq!(save_object_tree(&runtime, &Factory::from_value(Factory)), Err(neocogi_com_sdk::NC_E_NOT_FOUND));
+    assert_eq!(save_object_tree(&runtime, &ComPtr::<IUnknown>::new(Factory)), Err(neocogi_com_sdk::NC_E_NOT_FOUND));
     assert_eq!(VALIDATIONS.load(Ordering::Relaxed), 0);
     assert!(runtime.plugins().unwrap().is_empty(), "persistence must never seed the catalog");
 }
@@ -314,8 +314,8 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     // SAFETY: The admitted persistence table remains mapped for the entire test.
     let api = unsafe { &*host.persistence };
     let runtime = crate::initialize_runtime();
-    let value: ComPtr<IUnknown> = Value::from_value(Value::new(1)).query().unwrap();
-    let factory: ComPtr<IPersistenceFactoryAbi> = Factory::from_value(Factory).query().unwrap();
+    let value: ComPtr<IUnknown> = ComPtr::new(Value::new(1));
+    let factory: ComPtr<IPersistenceFactoryAbi> = ComPtr::new(Factory);
     let expected = bytes();
     let limits = Limits::default().into();
     let mut context = core::ptr::null_mut();
@@ -405,7 +405,7 @@ fn named_ncb_retains_capabilities_and_ignores_json_default() {
     let runtime = crate::initialize_runtime();
     // SAFETY: All descriptor metadata and callback code are linked process statics.
     unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
-    let value = Value::from_value(Value::new(1));
+    let value = ComPtr::<IUnknown>::new(Value::new(1));
     let registry = registry(&runtime);
     let saved = save_object_tree(&runtime, &value).unwrap();
     assert_eq!(saved, bytes(), "preserve the complete NCB-v1 envelope");
@@ -455,7 +455,7 @@ fn format_selection_errors_have_no_fallback() {
     // SAFETY: All descriptor metadata and callback code are linked process statics.
     unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
     let registry = registry(&runtime);
-    let value = Value::from_value(Value::new(1));
+    let value = ComPtr::<IUnknown>::new(Value::new(1));
     for (mode, status) in [
         (1, neocogi_com_sdk::NC_E_NOINTERFACE),
         (2, neocogi_com_sdk::NC_E_BUSY),
@@ -490,13 +490,13 @@ fn frozen_view_restores_as_live_model_advances() {
     unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
     let registry = registry(&runtime);
     let live_revision = Rc::new(Cell::new(1));
-    let first = Value::from_value(Value {
+    let first = ComPtr::<IUnknown>::new(Value {
         revision: live_revision.get(),
         live_revision: Some(live_revision.clone()),
     });
     let first = save_object_tree(&runtime, &first).unwrap();
     assert_eq!(live_revision.get(), 2);
-    let second = Value::from_value(Value::new(live_revision.get()));
+    let second = ComPtr::<IUnknown>::new(Value::new(live_revision.get()));
     let second = save_object_tree(&runtime, &second).unwrap();
 
     for (expected, document) in [(1, first), (2, second)] {

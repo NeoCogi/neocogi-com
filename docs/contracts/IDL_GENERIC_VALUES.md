@@ -36,8 +36,6 @@ Such aggregates are borrowed during calls; they are neither copied buffer
 values nor implicitly persistent. Direct weak method inputs are unsupported:
 borrow a named record containing the weak handle. An expired shared weak token
 is still a valid field/result, and promotion returns `None`.
-`WeakLocalCom<T>` is a native Rust construction proof, not IDL syntax; expose an
-interface projection as `WeakComPtr<I>` across the ABI.
 
 ## Option is library source
 

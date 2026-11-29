@@ -29,7 +29,7 @@ impl ITop for Probe {}
 
 /// Exercises construction, identity negotiation, method dispatch and final release.
 fn main() {
-    let object = Probe::from_value(Probe);
+    let object = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Probe);
     let top = black_box(object).query::<ITopAbi>().unwrap();
     let base = top.query::<IBaseAbi>().unwrap();
     println!("value={}", base.metadata_retention_sentinel_method().unwrap());

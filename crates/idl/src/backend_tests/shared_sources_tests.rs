@@ -96,7 +96,7 @@ fn independent_shared_source_consumers_call_through_their_own_bindings() {
                 Ok(private_values::PrivateValue {{ count: value.count + 100 }})
             }}
         }}
-        pub fn root() -> neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown> {{ Counter::from_value(Counter) }}
+        pub fn root() -> neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown> {{ ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Counter) }}
     "#
         ),
     )

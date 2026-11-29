@@ -98,8 +98,8 @@ name = "borrowed_calls"
 path = "integration-tests/borrowed_calls.rs"
 
 [[test]]
-name = "local_com"
-path = "integration-tests/local_com.rs"
+name = "provider_state"
+path = "integration-tests/provider_state.rs"
 
 [[test]]
 name = "inheritance"

@@ -2,7 +2,7 @@ pub mod facade {
     pub use renamed_nc::*;
 }
 
-use renamed_nc::{ComPtr, IUnknown, NC_E_INVALID_TAG, NcStatus};
+use renamed_nc::{ComPtr, NC_E_INVALID_TAG, NcStatus};
 
 extern crate renamed_nc as neocogi_com_sdk;
 #[allow(dead_code, unused_imports)]
@@ -11,7 +11,7 @@ mod bindings {
 }
 use bindings::*;
 
-#[renamed_nc::com_object(neocogi_com = crate::facade, thread_safe, interfaces(IOverrideResolved))]
+#[renamed_nc::com_object(neocogi_com = crate::facade, interfaces(IOverrideResolved))]
 pub struct OverrideResolved;
 
 impl IOverrideResolved for OverrideResolved {
@@ -23,10 +23,8 @@ impl IOverrideResolved for OverrideResolved {
 pub fn exercise_explicit_override_path() -> Result<u16, NcStatus> {
     // The provider was generated against the aliased SDK. Move its result
     // through a base handle before making the SDK's generated method call.
-    let base: neocogi_com::ComPtr<neocogi_com::IUnknown, neocogi_com::ThreadSafe> = OverrideResolved::from_value(OverrideResolved);
-    let unknown: ComPtr<IUnknown, renamed_nc::ThreadSafe> = base;
-    let resolved = unknown.query::<IOverrideResolvedAbi>()?;
-
+    let base: neocogi_com::ComPtr<IOverrideResolvedAbi> = ComPtr::new(OverrideResolved);
+    let resolved: ComPtr<IOverrideResolvedAbi> = base;
     resolved.value()
 }
 

@@ -37,7 +37,7 @@ fn error_status_cases() -> [(NcStatus, NcStatus); 5] {
 
 #[test]
 fn generated_thunks_normalize_only_non_negative_errors_for_every_return_shape() {
-    let invalid = InvalidStatusObject::from_value(InvalidStatusObject).query::<IInvalidStatusAbi>().unwrap();
+    let invalid = ComPtr::<IInvalidStatusAbi>::new(InvalidStatusObject);
     let raw = invalid.as_raw();
 
     for (invalid_error, expected) in error_status_cases() {

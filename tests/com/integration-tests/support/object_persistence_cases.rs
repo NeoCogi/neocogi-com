@@ -21,7 +21,7 @@ fn raw_factory_registration_validates_interface_before_retaining() {
     // SAFETY: Fresh local output. All context operations stay on this thread.
     assert_eq!(unsafe { (api.create_context)(&mut context) }, neocogi_com_sdk::NC_OK);
     let counts = Arc::new(Counts::default());
-    let identity = Factory::from_value(Factory { counts: counts.clone() });
+    let identity = ComPtr::<IUnknown>::new(Factory { counts: counts.clone() });
     let factory = identity.query::<IPersistenceFactoryAbi>().unwrap();
     // SAFETY: The mismatched pair still lends live shared storage with a
     // readable common table. The host checks exact identity before retention.
@@ -40,7 +40,7 @@ fn raw_factory_registration_validates_interface_before_retaining() {
 /// Shareable objects without persistence still report ordinary capability absence.
 #[test]
 fn shared_root_without_persistence_returns_nointerface() {
-    let owner = Factory::from_value(Factory { counts: Arc::new(Counts::default()) });
+    let owner = ComPtr::<IUnknown>::new(Factory { counts: Arc::new(Counts::default()) });
     assert_eq!(save_object_tree(&crate::host_runtime(), &owner), Err(neocogi_com_sdk::NC_E_NOINTERFACE));
 }
 
@@ -167,7 +167,7 @@ impl IPersistenceFactory for Factory {
         let children = (0..children.count()?).map(|index| children.get(index)).collect::<Result<Vec<_>, _>>()?;
         self.counts.created.fetch_add(1, Ordering::Relaxed);
         self.counts.live.fetch_add(1, Ordering::Relaxed);
-        Ok(Object::from_value(Object {
+        Ok(ComPtr::<IUnknown>::new(Object {
             state,
             children,
             counts: self.counts.clone(),
@@ -187,7 +187,7 @@ fn record(label: &str, children: Vec<SavedObject>) -> SavedObject {
 /// Registers the one explicitly selected provider and returns per-test counters.
 fn registry() -> (FactoryRegistry, Arc<Counts>) {
     let counts = Arc::new(Counts::default());
-    let factory = Factory::from_value(Factory { counts: counts.clone() }).query().unwrap();
+    let factory = ComPtr::new(Factory { counts: counts.clone() });
     let mut registry = FactoryRegistry::new(&crate::host_runtime()).unwrap();
     registry.register(KIND, factory).unwrap();
     (registry, counts)
@@ -218,7 +218,7 @@ fn persistence_projections_share_weak_ownership_with_the_root() {
     assert!(weak_root.upgrade().unwrap().is_none());
 
     // Factories use separately generated bindings and must obey the same protocol.
-    let factory_root = Factory::from_value(Factory { counts: counts.clone() });
+    let factory_root = ComPtr::<IUnknown>::new(Factory { counts: counts.clone() });
     let factory = factory_root.query::<IPersistenceFactoryAbi>().unwrap();
     let weak_factory = factory.downgrade().unwrap();
     assert!(weak_factory.same_object(&factory_root.downgrade().unwrap()));
@@ -277,7 +277,7 @@ fn runtime_construction_failure_releases_partial_tree() {
 #[test]
 fn tree_limits_and_duplicate_registration_preserve_existing_state() {
     let (mut registry, counts) = registry();
-    let duplicate = Factory::from_value(Factory { counts: counts.clone() }).query().unwrap();
+    let duplicate = ComPtr::new(Factory { counts: counts.clone() });
     assert!(registry.register(KIND, duplicate).is_err());
     let bytes = binary::to_vec(&record("parent", vec![record("child", vec![])])).unwrap();
     assert!(

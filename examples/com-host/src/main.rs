@@ -95,7 +95,7 @@ fn main(runtime: RuntimeHandle) {
     registry
         .register(
             PERSISTENT_KIND,
-            PersistenceAdapter::from_value(PersistenceAdapter { factory, queue }).query().unwrap(),
+            ComPtr::new(PersistenceAdapter { factory, queue }),
         )
         .unwrap();
     let restored = registry.restore_object_tree(&saved).unwrap();

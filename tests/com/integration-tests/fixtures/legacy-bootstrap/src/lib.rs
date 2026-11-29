@@ -32,7 +32,7 @@ impl IObjectChildren for EmptyChildren {
 #[neocogi_com_sdk::plugin(name = "nc.tests.legacy_bootstrap")]
 fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComPtr<IObjectChildrenAbi>, NcStatus> {
     record_marker(b"current");
-    EmptyChildren::from_value(EmptyChildren).query()
+    Ok(ComPtr::new(EmptyChildren))
 }
 
 #[cfg(all(not(feature = "current"), feature = "previous-v4"))]

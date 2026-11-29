@@ -9,7 +9,7 @@ impl Counter for Value {
 #[neocogi_com_sdk::plugin(name = "proof.archive.provider")]
 /// Acquire the consumer's provider through the generated runtime contract.
 fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<CounterAbi>, NcStatus> {
-    Value::from_value(Value).query()
+    Ok(::neocogi_com_sdk::ComPtr::new(Value))
 }
 /// Register and execute real COM calls through the linked host.
 fn main() {

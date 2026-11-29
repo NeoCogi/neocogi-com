@@ -22,7 +22,7 @@ pub struct MemoryByteStream {
 impl MemoryByteStream {
     /// Owns the complete source and returns its checked stream projection.
     fn create_stream(bytes: Vec<u8>) -> ComPtr<IByteStreamAbi> {
-        let unknown: ComPtr<IUnknown> = MemoryByteStream::from_value(Self { bytes, offset: std::cell::Cell::new(0) });
+        let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(Self { bytes, offset: std::cell::Cell::new(0) });
         unknown.query::<IByteStreamAbi>().expect("MemoryByteStream exposes IByteStream")
     }
 }
@@ -65,7 +65,7 @@ fn main() -> Result<(), NcStatus> {
     display_name.copy_to(0, &mut prefix)?;
     assert_eq!(&prefix, b"ne");
 
-    let counter_unknown: ComPtr<IUnknown> = ByteCounter::from_value(ByteCounter);
+    let counter_unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(ByteCounter);
     let counter = counter_unknown.query::<IByteConsumerAbi>()?;
     let stream = MemoryByteStream::create_stream(b"chunked stream over COM".to_vec());
     let peer = stream.clone();

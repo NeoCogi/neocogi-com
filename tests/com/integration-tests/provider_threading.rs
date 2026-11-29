@@ -2,9 +2,9 @@
 
 use std::{fs, path::Path, process::Command};
 
-/// Shared minimums apply independently of constructor spelling and handle permissions.
+/// Provider traits and signed owner types enforce the same interface permissions.
 #[test]
-fn shared_provider_minimum_is_independent_of_class_mode() {
+fn signed_interfaces_determine_shared_owner_permissions() {
     let owner = Path::new(env!("CARGO_MANIFEST_DIR"));
     let facade = owner.join("../../crates/com");
     let core = owner.join("../../crates/core");
@@ -59,14 +59,12 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
             format!(
                 r#"
             #![allow(dead_code, unused_imports)]
-            use neocogi_com_sdk::{{com_object, ComBox, ComInterface, ComObject, ComPtr, ComRef, NcStatus, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel}};
+            use neocogi_com_sdk::{{com_object, ComBox, ComInterface, ComPtr, ComRef, NcStatus, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel}};
             use std::{{cell::Cell, marker::PhantomData, rc::Rc, sync::{{Arc, MutexGuard}}}};
             mod bindings {{ include!(concat!(env!("OUT_DIR"), "/bindings.rs")); }}
             use bindings::*;
             fn send<T: Send>() {{}}
             fn sync<T: Sync>() {{}}
-            fn class_mode<T: ComObject>() -> u32 {{ T::Threading::ABI_THREADING_MODE.as_raw() }}
-            fn handle_mode<I: ComInterface, M: ThreadingModel>(_: &ComPtr<I, M>) -> u32 {{ M::ABI_THREADING_MODE.as_raw() }}
             {body}
         "#
             ),
@@ -85,26 +83,34 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
         output
     };
 
-    for (attribute, mode) in [("interfaces(Shared)", 0), ("Shared", 1), ("interfaces(Shared), thread_safe", 1)] {
+    for attribute in ["interfaces(Shared)", "Shared"] {
         let body = format!(
             r#"
             #[com_object({attribute})]
             struct Provider {{ state: Arc<u32> }}
             impl Shared for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(*self.state) }} }}
             fn main() {{
-                let owner = Provider::from_value(Provider {{ state: Arc::new(42) }});
-                let pointer = owner.query::<SharedAbi>().unwrap();
-                assert_eq!(pointer.value().unwrap(), 42);
-                assert_eq!(class_mode::<Provider>(), {mode});
-                assert_eq!(handle_mode(&pointer), {mode});
+                let pointer = ComPtr::<SharedAbi>::new(Provider {{ state: Arc::new(42) }});
+                send::<ComPtr<SharedAbi>>();
+                sync::<ComPtr<SharedAbi>>();
+                let raw = pointer.as_raw();
+                // SAFETY: the owner retains the table and shared backing
+                // while the checked ABI query acquires its own reference.
+                unsafe {{
+                    let selected = neocogi_com_sdk::raw::__nc_query_interface(raw.cast(), &SharedAbi::INTERFACE_ID).unwrap();
+                    assert_eq!(selected, raw.cast());
+                    assert_eq!(neocogi_com_sdk::raw::release(selected), 1);
+                }}
+                assert_eq!(pointer.clone().as_raw(), raw);
+                std::thread::spawn(move || assert_eq!(pointer.value(), Ok(42))).join().unwrap();
                 assert_eq!(<SharedAbi as ComInterface>::Threading::ABI_THREADING_MODE.as_raw(), 1);
-                println!("shared provider called; mode={mode}");
+                println!("shared provider called");
             }}
         "#
         );
         let output = invoke("run", &body);
         assert!(output.status.success(), "{attribute}: {}", String::from_utf8_lossy(&output.stderr));
-        assert!(String::from_utf8_lossy(&output.stdout).contains(&format!("shared provider called; mode={mode}")));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("shared provider called"));
     }
 
     let output = invoke(
@@ -117,7 +123,7 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
             // Establish each independent marker fixture before using it negatively.
             send::<Cell<u32>>();
             sync::<MutexGuard<'static, u32>>();
-            let pointer: ComPtr<LocalAbi, ThreadLocal> = Provider::from_value(Provider { state: Rc::new(42) }).query().unwrap();
+            let pointer: ComPtr<LocalAbi> = ComPtr::new(Provider { state: Rc::new(42) });
             assert_eq!(pointer.value().unwrap(), 42);
             println!("local provider and marker premises passed");
         }
@@ -147,7 +153,6 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
             let drops = Arc::new(AtomicUsize::new(0));
             let make = || ComBox::<DiamondAbi>::new(Provider { state: Arc::new(1u32), drops: drops.clone() });
             let owner = make();
-            assert_eq!(class_mode::<Provider<Arc<u32>>>(), 0);
             assert_eq!(Provider::<Arc<u32>>::COM_INTERFACE_COUNT, 6);
             assert_eq!(owner.as_raw(), owner.query_ref::<DiamondAbi>().unwrap().as_raw());
             assert_eq!(owner.query_ref::<DerivedAbi>().unwrap().value().unwrap(), 42);
@@ -172,7 +177,7 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
                 drop(local);
             }).join().unwrap();
             assert_eq!(drops.load(Ordering::SeqCst), 2);
-            let pointer: ComPtr<SharedAbi, ThreadLocal> = Phantom::<Rc<u32>>::from_value(Phantom { marker: PhantomData }).query().unwrap();
+            let pointer: ComPtr<SharedAbi> = ComPtr::new(Phantom::<Rc<u32>> { marker: PhantomData });
             assert_eq!(pointer.value().unwrap(), 7);
             println!("generic exclusive projections and phantom called");
         }
@@ -182,8 +187,8 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("generic exclusive projections and phantom called"));
 
     for (statement, diagnostic) in [
-        ("drop(ComBox::<TransferAbi>::new(Provider));", "boxed constructor target is absent"),
-        ("drop(ComBox::<local_root::SharedAbi>::new(Provider));", "boxed constructor target is absent"),
+        ("drop(ComBox::<TransferAbi>::new(Provider));", "constructor target is absent"),
+        ("drop(ComBox::<local_root::SharedAbi>::new(Provider));", "constructor target is absent"),
         ("drop(ComBox::<DerivedAbi>::new(Provider).upcast::<LocalAbi>());", "upcast target is not an exact declared base"),
         ("drop(ComBox::<DerivedAbi>::new(Provider).upcast::<local_root::SharedAbi>());", "upcast target is not an exact declared base"),
     ] {
@@ -202,8 +207,23 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
         assert!(!output.status.success() && error.contains("E0080") && error.contains(diagnostic), "{statement}: {error}");
     }
 
-    // The interface, explicit class policy, and lowered argument must select
-    // the same marker for each of the four capabilities.
+    for target in ["TransferAbi", "local_root::SharedAbi"] {
+        let output = invoke(
+            "build",
+            &format!(r#"
+                mod local_root {{ include!(concat!(env!("OUT_DIR"), "/local_root.rs")); }}
+                #[com_object(Derived)] struct Provider;
+                impl Shared for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
+                impl Derived for Provider {{}}
+                fn main() {{ drop(ComPtr::<{target}>::new(Provider)); }}
+            "#),
+        );
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && error.contains("E0080") && error.contains("constructor target is absent"), "{target}: {error}");
+    }
+
+    // The owner and the lowered argument use the signed marker for
+    // each of the four capabilities.
     let output = invoke(
         "run",
         r#"
@@ -211,15 +231,15 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
         struct LocalProvider;
         impl Local for LocalProvider { fn value(&self) -> Result<u32, NcStatus> { Ok(19) } }
 
-        #[com_object(interfaces(Shared), thread_safe)]
+        #[com_object(interfaces(Shared))]
         struct SharedProvider;
         impl Shared for SharedProvider { fn value(&self) -> Result<u32, NcStatus> { Ok(23) } }
 
-        #[com_object(interfaces(Transfer), thread_send)]
+        #[com_object(interfaces(Transfer))]
         struct TransferProvider;
         impl Transfer for TransferProvider {}
 
-        #[com_object(interfaces(Share), thread_sync)]
+        #[com_object(interfaces(Share))]
         struct ShareProvider;
         impl Share for ShareProvider {}
 
@@ -239,11 +259,11 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
             assert_eq!(<SharedAbi as ComInterface>::Threading::ABI_THREADING_MODE.as_raw(), 1);
             assert_eq!(<TransferAbi as ComInterface>::Threading::ABI_THREADING_MODE.as_raw(), 2);
             assert_eq!(<ShareAbi as ComInterface>::Threading::ABI_THREADING_MODE.as_raw(), 3);
-            let local: ComPtr<LocalAbi, ThreadLocal> = LocalProvider::from_value(LocalProvider).query().unwrap();
-            let shared: ComPtr<SharedAbi, ThreadSafe> = SharedProvider::from_value(SharedProvider).query().unwrap();
-            let transfer: ComPtr<TransferAbi, ThreadSend> = TransferProvider::from_value(TransferProvider).query().unwrap();
-            let share: ComPtr<ShareAbi, ThreadSync> = ShareProvider::from_value(ShareProvider).query().unwrap();
-            let slots = Slots::from_value(Slots).query::<LoanSlotsAbi>().unwrap();
+            let local: ComPtr<LocalAbi> = ComPtr::new(LocalProvider);
+            let shared: ComPtr<SharedAbi> = ComPtr::new(SharedProvider);
+            let transfer: ComPtr<TransferAbi> = ComPtr::new(TransferProvider);
+            let share: ComPtr<ShareAbi> = ComPtr::new(ShareProvider);
+            let slots = ComPtr::<LoanSlotsAbi>::new(Slots);
             assert_eq!(slots.check(local.as_com_ref(), shared.as_com_ref(), transfer.as_com_ref(), share.as_com_ref()), 42);
         }
     "#,
@@ -281,9 +301,9 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
         impl Shared for Provider { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
         impl Derived for Provider {}
         #[neocogi_com_sdk::plugin(name = "nc.tests.threading-admission")]
-        fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComPtr<SharedAbi, ThreadSafe>, NcStatus> {
+        fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComPtr<SharedAbi>, NcStatus> {
             ACQUIRED.fetch_add(1, Ordering::SeqCst);
-            Provider::from_value(Provider).query()
+            Ok(ComPtr::new(Provider))
         }
         fn main() {
             let runtime = neocogi_com_host::initialize_runtime();
@@ -327,12 +347,10 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && error.contains("E0271") && error.contains("ThreadLocal"), "{error}");
 
-    // Default-list negatives isolate the provider minimum from the stronger
-    // class-mode proof. Rc alone could not expose one accidentally missing bound.
+    // Independent Send and Sync failures catch either missing provider bound.
     for (attribute, state, marker) in [
         ("interfaces(Shared)", "Rc<u32>", "Send"),
         ("Shared", "Rc<u32>", "Send"),
-        ("interfaces(Shared), thread_safe", "Rc<u32>", "Send"),
         ("interfaces(Shared)", "Cell<u32>", "Sync"),
         ("interfaces(Shared)", "MutexGuard<'static, u32>", "Send"),
         ("interfaces(Shared), ownership = exclusive", "Rc<u32>", "Send"),
@@ -389,14 +407,6 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
             struct Provider { state: Rc<u32> }
             impl Shared for Provider { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
             fn main() {}
-        "#,
-        ),
-        (
-            "local interface with stronger class",
-            r#"
-            #[com_object(interfaces(Local), thread_safe)] struct Provider { state: Rc<u32> }
-            impl Local for Provider { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
-            fn main() { let _ = Provider::from_value(Provider { state: Rc::new(1) }); }
         "#,
         ),
     ] {

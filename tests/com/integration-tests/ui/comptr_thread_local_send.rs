@@ -15,6 +15,6 @@ impl IThreadLocalSend for ThreadLocalObject {
 }
 
 fn main() {
-    let unknown: ComPtr<IUnknown> = ThreadLocalObject::from_value(ThreadLocalObject);
+    let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(ThreadLocalObject);
     std::thread::spawn(move || drop(unknown));
 }

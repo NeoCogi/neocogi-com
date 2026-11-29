@@ -78,7 +78,7 @@ fn plugin_source(shadow: &str, explicit_version: bool, expand: bool) -> String {
     let args = quote! { name = "nc.tests.support_resolution" #version };
     let function: syn::ItemFn = syn::parse_quote! {
         fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<IRootAbi>, neocogi_com_sdk::NcStatus> {
-            Root::from_value(Root).query()
+            Ok(::neocogi_com_sdk::ComPtr::new(Root))
         }
     };
     let plugin = if expand {

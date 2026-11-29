@@ -113,6 +113,8 @@ pub use object::{
     __nc_find_interface, __ComSupportsInterfaceThreading, ComInterface, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown, IUnknownVTable,
 };
 pub use raw_handle::ComRaw;
+#[doc(hidden)]
+pub use ptr::__NcSharedConstructor;
 pub use ptr::{CanWeakenThreading, ComMut, ComPtr, ComRef, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel, raw};
 pub use runtime_abi::{
     NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS,

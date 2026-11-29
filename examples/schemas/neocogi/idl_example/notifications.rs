@@ -1,6 +1,7 @@
 //! Domain-specific construction-bound observation, without a generic event system.
 use super::{ExampleObjectAbi, Extent, ExtentBinding, ExtentNotification, IExtentObserverAbi};
 use neocogi_com_sdk::{ComPtr, NcStatus, NcValueRef, WeakComPtr};
+use std::{cell::OnceCell, rc::Rc};
 
 /// One factory-selected observer and its matching weak producer identity.
 pub enum ExtentDelivery {
@@ -11,15 +12,23 @@ pub enum ExtentDelivery {
         /// Shared destination retained at construction.
         observer: ComPtr<IExtentObserverAbi>,
         /// Exact concrete source capability; not a generic root projection.
-        source: WeakComPtr<ExampleObjectAbi>,
+        source: Rc<OnceCell<WeakComPtr<ExampleObjectAbi>>>,
     },
 }
 impl ExtentDelivery {
-    /// Connects delivery only while the factory still owns unpublished initialized storage.
-    pub fn new(binding: ExtentBinding, source: WeakComPtr<ExampleObjectAbi>) -> Self {
+    /// Builds the exact producer and completes its private origin before publication.
+    pub fn build(
+        binding: ExtentBinding,
+        make: impl FnOnce(Self) -> ComPtr<ExampleObjectAbi>,
+    ) -> Result<ComPtr<ExampleObjectAbi>, NcStatus> {
         match binding {
-            ExtentBinding::Unobserved => Self::Unobserved,
-            ExtentBinding::Observed(observer) => Self::Observed { observer, source },
+            ExtentBinding::Unobserved => Ok(make(Self::Unobserved)),
+            ExtentBinding::Observed(observer) => {
+                let source = Rc::new(OnceCell::new());
+                let owner = make(Self::Observed { observer, source: source.clone() });
+                assert!(source.set(owner.downgrade()?).is_ok(), "new delivery has no origin");
+                Ok(owner)
+            }
         }
     }
     /// Sends a copied domain fact after the caller commits the new dimensions.
@@ -28,7 +37,7 @@ impl ExtentDelivery {
         match self {
             Self::Unobserved => Ok(()),
             Self::Observed { observer, source } => {
-                let notification = ExtentNotification { source: source.clone(), extent };
+                let notification = ExtentNotification { source: source.get().expect("factory connected delivery before publication").clone(), extent };
                 observer.changed(NcValueRef::new(&notification)?)
             }
         }

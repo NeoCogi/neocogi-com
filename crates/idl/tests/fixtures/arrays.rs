@@ -9,7 +9,7 @@ mod tests {
     #[com_object(IArrays)]
     struct Arrays {
         /// Calls whose inputs passed the generated wire decoder.
-        accepted: Cell<usize>,
+        accepted: std::rc::Rc<Cell<usize>>,
     }
     impl IArrays for Arrays {
         /// Returns the complete copied array unchanged.
@@ -35,8 +35,8 @@ mod tests {
     /// Real generated thunks must reject an invalid nested boolean before dispatch.
     #[test]
     fn copied_arrays_round_trip_and_validate_raw_elements() {
-        let local = Arrays::into_local(Arrays { accepted: Cell::new(0) });
-        let arrays: ComPtr<IArraysAbi> = local.query().unwrap();
+        let calls = std::rc::Rc::new(Cell::new(0));
+        let arrays = ::neocogi_com_sdk::ComPtr::<IArraysAbi>::new(Arrays { accepted: calls.clone() });
         assert_eq!(arrays.echo([false, true, false]).unwrap(), [false, true, false]);
         assert_eq!(arrays.record(Flags { bits: [[true, false], [false, true]] }).unwrap().bits, [[true, false], [false, true]]);
         assert_eq!(arrays.input(NcCopyFromBufferOffset::new(0, &[[true; 3]])).unwrap(), 1);
@@ -53,6 +53,6 @@ mod tests {
             assert_eq!(((*raw.vtable).echo)(raw.object, bad, out.as_mut_ptr()), NC_E_INVALID_ARG);
             assert_eq!(((*raw.vtable).input)(raw.object, 0, 1, &bad, &mut count), NC_E_INVALID_ARG);
         }
-        assert_eq!(local.get().accepted.get(), 2);
+        assert_eq!(calls.get(), 2);
     }
 }

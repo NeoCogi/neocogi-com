@@ -243,7 +243,7 @@ struct ExampleFactoryImpl;
 impl ExampleFactory for ExampleFactoryImpl {
     /// Publishes one explicitly owned interface with initialized private state.
     fn create(&self, extent: Extent) -> Result<ComPtr<ExampleObjectAbi>, NcStatus> {
-        ExampleObjectImpl::from_value(ExampleObjectImpl { extent: extent.into() }).query()
+        Ok(ComPtr::new(ExampleObjectImpl { extent: extent.into() }))
     }
 }
 ```
@@ -263,7 +263,7 @@ Use `&mut self` for mutation and keep ordinary state in plain fields.
 /// Acquires one initialized provider; returns its exact interface projection.
 #[neocogi_com_sdk::plugin(name = "example.component", version = "1.0.0")]
 fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<example_contracts::ExampleFactoryAbi>, neocogi_com_sdk::NcStatus> {
-    ExampleFactoryImpl::from_value(ExampleFactoryImpl).query()
+    Ok(ComPtr::new(ExampleFactoryImpl))
 }
 ```
 
@@ -273,7 +273,7 @@ IID and signature, and one bootstrap pointer. Static assemblies call
 `plugin_descriptor()` directly. Both paths borrow the provider-authored
 `NcPluginDescriptor`; neither acquires a factory. The runtime later returns
 `PluginInfo` for inspection, adding registration origin and omitting bootstrap
-code. Every shared object uses `from_value(initialized_value)`. The supplied-host
+code. Shared objects use `ComPtr::new(initialized_value)`. The supplied-host
 Rust acquisition function owns initialization and transfers one reference. A root
 may be a finished service or an ordinary provider with typed creation methods.
 

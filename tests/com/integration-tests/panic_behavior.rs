@@ -101,7 +101,7 @@ fn abi_panic_helper_exits_if_thunk_returns_status() {
         return;
     }
 
-    let unknown: ComPtr<IUnknown> = PanickingObject::from_value(PanickingObject);
+    let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(PanickingObject);
     let panics = unknown.query::<IPanicsAbi>().unwrap();
     let raw = panics.as_raw();
 
@@ -116,7 +116,7 @@ fn abi_drop_panic_helper_exits_if_release_returns() {
         return;
     }
 
-    let unknown: ComPtr<IUnknown> = DropPanickingObject::from_value(DropPanickingObject);
+    let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(DropPanickingObject);
     let drop_panics = unknown.query::<IDropPanicsAbi>().unwrap();
     drop(drop_panics);
     drop(unknown);

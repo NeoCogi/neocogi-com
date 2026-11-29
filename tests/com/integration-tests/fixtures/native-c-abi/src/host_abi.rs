@@ -100,7 +100,7 @@ unsafe extern "C" fn infos(out: *mut NcPluginInfo, capacity: usize, len: *mut us
 
 /// A live local owner used by the mock runtime and the generated bootstrap.
 fn new_factory() -> ComPtr<IUnknown> {
-    super::NativeValue::from_value(super::NativeValue { value: 17 })
+    ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(super::NativeValue { value: 17 })
 }
 
 /// Checks the one registered slot and its signed factory identity.

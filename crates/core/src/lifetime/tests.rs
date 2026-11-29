@@ -99,6 +99,49 @@ fn allocation() -> (*mut NcSharedLifetimeState, Arc<Observations>) {
     (Box::into_raw(storage).cast(), observations)
 }
 
+std::thread_local! {
+    /// Second live allocation used only by the nonconforming callback fixture.
+    static OTHER_WEAK_SOURCE: core::cell::Cell<*mut NcSharedLifetimeState> =
+        const { core::cell::Cell::new(core::ptr::null_mut()) };
+}
+
+/// Returns a genuine transferred weak reference for the wrong allocation.
+unsafe extern "C" fn downgrade_other(_source: *mut c_void, out: *mut crate::NcSharedWeakRaw) -> NcStatus {
+    let control = OTHER_WEAK_SOURCE.with(core::cell::Cell::get);
+    // SAFETY: the test keeps both allocations live and downgrade lends the out slot.
+    unsafe {
+        (*control).weak_retain();
+        out.write(crate::NcSharedWeakRaw { control });
+    }
+    NC_OK
+}
+
+/// Preserves the source's exact interface and lifecycle while substituting its weak callback.
+static WRONG_DOWNGRADE: IUnknownVTable = IUnknownVTable { downgrade: Some(downgrade_other), ..SHARED_UNKNOWN_VTABLE };
+
+#[test]
+fn downgrade_rejects_and_releases_an_unrelated_weak_token() {
+    let (source, source_counts) = allocation();
+    let (other, other_counts) = allocation();
+    OTHER_WEAK_SOURCE.with(|slot| slot.set(other));
+    // SAFETY: each allocation supplies one strong reference and matching root storage.
+    let source_owner = unsafe {
+        crate::ComPtr::<IUnknown>::from_raw_owned(crate::ComRaw { object: source.cast(), vtable: &WRONG_DOWNGRADE })
+    }.unwrap();
+    let other_owner = unsafe {
+        crate::ComPtr::<IUnknown>::from_raw_owned(crate::ComRaw { object: other.cast(), vtable: &ROOT })
+    }.unwrap();
+    assert_eq!(source_owner.downgrade().unwrap_err(), crate::NC_E_INVALID_ARG);
+    OTHER_WEAK_SOURCE.with(|slot| slot.set(core::ptr::null_mut()));
+    // SAFETY: the ordinary owner keeps the second header live. Only its implicit weak remains.
+    assert_eq!(unsafe { (*other).weak_count.load(Ordering::Relaxed) }, 1);
+    drop((source_owner, other_owner));
+    for counts in [source_counts, other_counts] {
+        assert_eq!(counts.destroyed.load(Ordering::SeqCst), 1);
+        assert_eq!(counts.freed.load(Ordering::SeqCst), 1);
+    }
+}
+
 /// The exclusive fixture uses its own statically selected root callbacks.
 static BOX_ROOT: IUnknownVTable = IUnknownVTable {
     downgrade: None,

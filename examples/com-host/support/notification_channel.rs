@@ -16,5 +16,5 @@ impl IExtentObserver for Observer {
 /// Creates an ordinary host queue behind the domain's typed observer ABI.
 pub fn channel() -> (ComPtr<IExtentObserverAbi>, std::sync::mpsc::Receiver<ExtentNotification>) {
     let (sender, receiver) = std::sync::mpsc::channel();
-    (Observer::from_value(Observer { sender }).query().unwrap(), receiver)
+    (ComPtr::new(Observer { sender }), receiver)
 }

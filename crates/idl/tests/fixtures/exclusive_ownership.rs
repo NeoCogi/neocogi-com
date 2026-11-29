@@ -73,7 +73,7 @@ mod exclusive_tests {
     /// No Rust-only shortcut participates in factory creation, insertion, or lookup.
     #[test]
     fn factory_container_and_inspection_agree_on_ownership() {
-        let factory = Creator::from_value(Creator).query::<FactoryAbi>().unwrap();
+        let factory = ::neocogi_com_sdk::ComPtr::<FactoryAbi>::new(Creator);
         let mut parent = ::neocogi_com_sdk::ComBox::<IContainerAbi>::new(Container { child: None });
         let copied_calls = COPIED_CALLS.load(std::sync::atomic::Ordering::SeqCst);
         let child = factory.create().unwrap();

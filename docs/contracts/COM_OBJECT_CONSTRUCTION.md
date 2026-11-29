@@ -6,15 +6,14 @@ for event delivery is private factory wiring, not a reason for cyclic allocation
 
 ## Construction and exposure
 
-| Ownership | Interface owner constructor | Concrete local owner constructor |
-| --- | --- | --- |
-| Shared | `T::from_value(value)` → `ComPtr<IUnknown, T::Threading>` | `T::into_local(value)` → `LocalCom<T>` |
-| Exclusive | `ComBox::<I>::new(value)` → `ComBox<I>` | Prepare the concrete `T` before boxing. |
+| Ownership | Interface owner constructor |
+| --- | --- |
+| Shared | `ComPtr::<I>::new(value)` → `ComPtr<I>` |
+| Exclusive | `ComBox::<I>::new(value)` → `ComBox<I>` |
 
-Each constructor allocates once, owns the supplied value, and uses the same
-lifetime and borrow rules as every interface projection. The boxed constructor
-selects the exact table from the concrete provider's static catalog during
-the build. It can infer the interface from the expected type.
+Each constructor allocates once, selects the exact table from the provider's
+static catalog during compilation, and owns the supplied value. The expected
+owner type can select the interface.
 
 ```rust
 let widget: ComBox<IWidgetSharedAbi> = ComBox::new(Widget::new());
@@ -37,7 +36,7 @@ A factory that needs a weak source identity performs these steps:
 1. Validate application input and acquire the selected receiver.
 2. Allocate a complete value with a valid empty event destination.
 3. Obtain the weak source interface, then connect the destination using checked
-   concrete access or the existing owning record. Shared interface owners can
+   application-owned state shared with the provider. Shared interface owners
    supply weak identities. Boxed owners supply loans from the live owner.
 4. Expose the capability only after that wiring succeeds.
 
@@ -52,8 +51,7 @@ identities; no provisional weak owner or rollback publication protocol exists.
 
 A factory can connect application-defined observers after allocating a fully
 initialized object and before returning its public interface. Obtain weak identity
-through the selected ownership policy, then finish private wiring through checked
-local access. The [host/provider example](../../examples/com-plugin/README.md)
+through the selected ownership policy, then fill the private field shared by the factory and provider. The [host/provider example](../../examples/com-plugin/README.md)
 uses ordinary COM interfaces for notifications and keeps its queue in the host.
 
 ## Value and allocation lifetime
@@ -73,11 +71,9 @@ The caller and every input must satisfy the declared liveness and aliasing
 rules. The generated provider bound checks mutable slots throughout the
 interface's inheritance graph.
 
-`LocalCom<T>` derives concrete shared access from its live strong owner. The
-owning boxed interface lends shared or exclusive method access. Constructing
-raw pointers or querying foreign interfaces provides no proof of the concrete
-Rust type. Typed storage keeps the private payload aligned and includes a
-`MaybeUninit<T>` slot so storage release cannot drop the value twice.
+Typed storage keeps the private payload aligned and includes a
+`MaybeUninit<T>` slot so storage release cannot drop the value twice. Only the
+provider's generated thunks recover its stored Rust type for dispatch.
 
 See the [typed lifetime contracts](COM_LIFETIME_ADMISSION.md) and
 [ABI specification](../abi.md) for raw ownership, reborrowing and interfaces.

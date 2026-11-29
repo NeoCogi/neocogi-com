@@ -30,7 +30,7 @@ mod predicate {
     /// Compiles the contract and calls its real generated ABI in both views.
     #[test]
     fn interface_predicate_is_not_shadowed_by_a_handle_helper() {
-        let owner = Predicate::from_value(Predicate).query::<IPredicateAbi>().unwrap();
+        let owner = ComPtr::<IPredicateAbi>::new(Predicate);
         assert_eq!(owner.is(), Ok(true));
         assert_eq!(owner.as_com_ref().is(), Ok(true));
     }
@@ -71,11 +71,10 @@ impl contract::IWidget for Toggle {
         Ok(self.value.get())
     }
     fn button(&self) -> Result<ComPtr<IButtonAbi>, NcStatus> {
-        Toggle::from_value(Toggle {
+        Ok(ComPtr::new(Toggle {
             value: Cell::new(self.value.get()),
             drops: Rc::new(Cell::new(0)),
-        })
-        .query()
+        }))
     }
 }
 
@@ -103,7 +102,7 @@ impl IToggle for Toggle {
 #[test]
 fn inherited_methods_and_queries_share_one_allocation() {
     let drops = Rc::new(Cell::new(0));
-    let unknown = Toggle::from_value(Toggle {
+    let unknown = ComPtr::<IUnknown>::new(Toggle {
         value: Cell::new(7),
         drops: drops.clone(),
     });
@@ -114,12 +113,10 @@ fn inherited_methods_and_queries_share_one_allocation() {
     toggle.set_value(19).unwrap();
     assert_eq!(widget.value(), Ok(19));
     assert_eq!(button.value(), Ok(19));
-    let source = Toggle::from_value(Toggle {
+    let source = ComPtr::<contract::IWidgetAbi>::new(Toggle {
         value: Cell::new(23),
         drops: Rc::new(Cell::new(0)),
-    })
-    .query::<contract::IWidgetAbi>()
-    .unwrap();
+    });
     toggle.copy_value(source.as_com_ref()).unwrap();
     assert_eq!(toggle.button().unwrap().value(), Ok(23));
     assert_eq!(widget.query::<IUnknown>().unwrap().as_raw(), unknown.as_raw());
@@ -155,7 +152,7 @@ fn interface_table_entries_dispatch_to_their_concrete_implementation() {
     assert_eq!(tables.len(), IToggleAbi::INTERFACE_CHAIN.len());
 
     let drops = Rc::new(Cell::new(0));
-    let owner = Toggle::from_value(Toggle {
+    let owner = ComPtr::<IUnknown>::new(Toggle {
         value: Cell::new(0),
         drops: drops.clone(),
     });
@@ -201,7 +198,7 @@ fn interface_pairs_share_one_object_without_embedded_headers() {
     assert_eq!(core::mem::size_of::<ComRef<'_, IToggleAbi>>(), 2 * word);
     assert_eq!(core::mem::size_of::<Option<ComRef<'_, IToggleAbi>>>(), 2 * word);
     assert_eq!(core::mem::size_of::<ComRaw<IToggleAbi>>(), 2 * word);
-    let owner = Toggle::from_value(Toggle {
+    let owner = ComPtr::<IUnknown>::new(Toggle {
         value: Cell::new(41),
         drops: Rc::new(Cell::new(0)),
     });
@@ -234,9 +231,9 @@ fn interface_pairs_share_one_object_without_embedded_headers() {
     assert_eq!(widget.value(), Ok(41));
     // Only the common lifetime header precedes Rust state;
     // adding interface projections contributes no per-object fields.
-    let local = Toggle::into_local(Toggle::default());
-    let root = local.query::<IUnknown>().unwrap();
-    let state = local.get();
+    let root = ComPtr::<IUnknown>::new(Toggle::default());
+    // SAFETY: this live test owner was just created from the exact Toggle provider.
+    let state = unsafe { <Toggle as neocogi_com_sdk::ComObject>::borrow_abi_ref(root.as_raw().object) }.unwrap();
     let value_address = (state as *const Toggle) as usize;
     assert_eq!(
         value_address - root.as_raw().object as usize,
@@ -258,7 +255,7 @@ mod pair_inputs {
     /// Local and COM access observe the same invocation count.
     struct Receiver {
         /// Calls that reached the typed implementation after raw validation.
-        calls: std::cell::Cell<usize>,
+        calls: std::rc::Rc<std::cell::Cell<usize>>,
     }
     impl IAcceptPair for Receiver {
         /// Raw input validation precedes writing this call count.
@@ -272,8 +269,8 @@ mod pair_inputs {
     /// Required interface inputs admit exactly a complete present pair.
     #[test]
     fn required_pairs_validate_both_words_before_entering_rust() {
-        let local = Receiver::into_local(Receiver { calls: std::cell::Cell::new(0) });
-        let receiver = local.query::<IAcceptPairAbi>().unwrap();
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let receiver = ComPtr::<IAcceptPairAbi>::new(Receiver { calls: calls.clone() });
         let root: ComPtr<IUnknown> = receiver.query().unwrap();
         let source = receiver.as_raw();
         let present = root.as_raw();
@@ -298,6 +295,6 @@ mod pair_inputs {
             assert_eq!(((*source.vtable).accept)(source.object, present, &mut output), NC_OK);
         }
         assert_eq!(output, 1);
-        assert_eq!(local.get().calls.get(), 1);
+        assert_eq!(calls.get(), 1);
     }
 }

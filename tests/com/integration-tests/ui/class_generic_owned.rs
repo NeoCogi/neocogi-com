@@ -54,7 +54,7 @@ impl Drop for Counter {
         self.drops.set(self.drops.get() + 1);
     }
 }
-#[com_object(interfaces(IBase), thread_safe)]
+#[com_object(IShared)]
 /// Thread-safe generic implementations must prove the existing Send + Sync contract.
 struct Shared<T: Send + Sync + 'static> {
     /// Generic owned data retains its exact concrete destruction behavior.
@@ -65,17 +65,17 @@ impl<T: Send + Sync + 'static> IBase for Shared<T> {
         Ok(42)
     }
 }
+impl<T: Send + Sync + 'static> IShared for Shared<T> {}
+
 fn main() {
     let value = Rc::new(Cell::new(0));
     let drops = Rc::new(Cell::new(0));
-    let pointer: ComPtr<ISinkAbi> = Sink::<_, 3>::from_value(Sink {
+    let pointer: ComPtr<ISinkAbi> = ComPtr::new(Sink::<_, 3> {
         handler: Counter {
             value: value.clone(),
             drops: drops.clone(),
         },
-    })
-    .query()
-    .unwrap();
+    });
     assert_eq!(Sink::<Counter, 3>::COM_INTERFACE_COUNT, 3);
     pointer.receive(7).unwrap();
     assert_eq!(pointer.value().unwrap(), 21);
@@ -85,7 +85,7 @@ fn main() {
     assert_eq!(drops.get(), 0);
     drop(base);
     assert_eq!(drops.get(), 1);
-    let shared = Shared::from_value(Shared { _state: std::sync::Arc::new(9u32) });
+    let shared = ComPtr::<ISharedAbi>::new(Shared { _state: std::sync::Arc::new(9u32) });
     std::thread::spawn(move || {
         assert_eq!(shared.query::<IBaseAbi>().unwrap().value().unwrap(), 42);
     })

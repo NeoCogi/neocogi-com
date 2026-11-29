@@ -8,7 +8,7 @@ mod tests {
     };
 
     #[com_object(Counter)]
-    /// Native fields are reachable only through construction-proven local ownership.
+    /// Owns the state exposed through its Local interface.
     struct CounterObject {
         /// Independently mutable state exposed through the shared receiver.
         value: Cell<u32>,
@@ -34,7 +34,7 @@ mod tests {
         /// The entire recursive value remains weak after acquisition.
         values: References,
         /// Shared producer's thread permission must survive lowering and transport.
-        shared: WeakComPtr<SharedAbi, ThreadSafe>,
+        shared: WeakComPtr<SharedAbi>,
         /// A separate token transferred once by the output completion fixture.
         pending: Option<WeakComPtr<CounterAbi>>,
     }
@@ -49,7 +49,13 @@ mod tests {
             self.values = values.to_owned()?;
             Ok(())
         }
-        fn shared(&self) -> Result<WeakComPtr<SharedAbi, ThreadSafe>, NcStatus> { Ok(self.shared.clone()) }
+        fn shared(&self) -> Result<WeakComPtr<SharedAbi>, NcStatus> { Ok(self.shared.clone()) }
+        fn optional_shared(&self) -> Option<ComPtr<SharedAbi>> { self.shared.upgrade().unwrap() }
+        fn check_shared(&self, values: NcValueRef<'_, SharedReferences>) -> Result<u32, NcStatus> {
+            let values = values.to_owned()?;
+            assert!(values.observer.upgrade()?.is_none());
+            std::thread::spawn(move || values.owner.value()).join().unwrap()
+        }
         /// Enum acquisition preserves the same weak ownership as record fields.
         fn event(&mut self, value: NcValueRef<'_, WeakEvent>) -> Result<(), NcStatus> {
             match value.to_owned()? {
@@ -64,11 +70,11 @@ mod tests {
         References { one: one.clone(), many: vec![one.clone()], fixed: [one.clone(), one.clone()] ,
         }
     }
-    /// Creates an IDL implementation whose concrete and interface observers agree.
-    fn counter() -> (LocalCom<CounterObject>, WeakComPtr<CounterAbi>, Arc<AtomicUsize>) {
+    /// Creates an IDL implementation whose interface can be observed across strong owners.
+    fn counter() -> (ComPtr<CounterAbi>, WeakComPtr<CounterAbi>, Arc<AtomicUsize>) {
         let drops = Arc::new(AtomicUsize::new(0));
-        let local = CounterObject::into_local(CounterObject { value: Cell::new(42), drops: drops.clone() });
-        let weak = local.query::<CounterAbi>().unwrap().downgrade().unwrap();
+        let local = ::neocogi_com_sdk::ComPtr::<CounterAbi>::new(CounterObject { value: Cell::new(42), drops: drops.clone() });
+        let weak = local.downgrade().unwrap();
         (local, weak, drops)
     }
     /// Owns only the store; both referenced producers may expire independently.
@@ -81,10 +87,10 @@ mod tests {
         weak: &WeakComPtr<CounterAbi>,
         pending: Option<WeakComPtr<CounterAbi>>,
     ) -> ComBox<StoreAbi> {
-        let shared = SharedObject::into_local(SharedObject);
+        let shared = ::neocogi_com_sdk::ComPtr::<SharedAbi>::new(SharedObject);
         ComBox::new(StoreObject {
             values: references(weak),
-            shared: shared.query::<SharedAbi>().unwrap().downgrade().unwrap(),
+            shared: shared.downgrade().unwrap(),
             pending,
         })
     }
@@ -98,7 +104,7 @@ mod tests {
         let returned = store.get().unwrap();
         assert!(weak.same_object(&returned));
         returned.upgrade().unwrap().unwrap().set_value(43).unwrap();
-        assert_eq!(local_weak.upgrade().unwrap().unwrap().get().value.get(), 43);
+        assert_eq!(local_weak.upgrade().unwrap().unwrap().value(), Ok(43));
         let facts = references(&weak);
         store.capture(NcValueRef::new(&facts).unwrap()).unwrap();
         drop(local);
@@ -124,16 +130,27 @@ mod tests {
     #[test]
     fn shared_threading_survives_idl_lowering() {
         let (local, weak, _) = counter();
-        let shared = SharedObject::into_local(SharedObject);
+        let shared = ::neocogi_com_sdk::ComPtr::<SharedAbi>::new(SharedObject);
         let store = ComBox::<StoreAbi>::new(StoreObject {
             values: references(&weak),
-            shared: shared.query::<SharedAbi>().unwrap().downgrade().unwrap(),
+            shared: shared.downgrade().unwrap(),
             pending: None,
         });
         let result = store.shared().unwrap();
         std::thread::spawn(move || assert_eq!(result.upgrade().unwrap().unwrap().value(), Ok(73))).join().unwrap();
+        // SAFETY: generated descriptors and their names are immutable.
+        for name in ["shared", "optional_shared"] {
+            let method = StoreAbi::METHOD_DESCRIPTORS.iter().find(|method| unsafe { method.name.as_str().unwrap() } == name).unwrap();
+            assert_eq!(method.returns.passing.threading, NC_ABI_THREADING_THREAD_SAFE);
+        }
+        let projected = store.optional_shared().unwrap();
+        assert!(projected.as_com_ref().same_object(shared.as_com_ref()));
+        std::thread::spawn(move || assert_eq!(projected.value(), Ok(73))).join().unwrap();
         drop(shared);
+        assert!(store.optional_shared().is_none());
         assert!(store.shared().unwrap().upgrade().unwrap().is_none());
+        let payload = SharedReferences { owner: ::neocogi_com_sdk::ComPtr::new(SharedObject), observer: store.shared().unwrap() };
+        assert_eq!(store.check_shared(NcValueRef::new(&payload).unwrap()), Ok(73));
         drop(local);
     }
 
@@ -149,8 +166,8 @@ mod tests {
         raw.one = NcSharedWeakRaw::null();
         // SAFETY: the record and every other field retain valid backing storage.
         assert_eq!(store.capture(unsafe { NcValueRef::from_raw(&raw) }.unwrap()), Err(NC_E_POINTER));
-        let unrelated = SharedObject::into_local(SharedObject);
-        let wrong = unrelated.query::<SharedAbi>().unwrap().downgrade().unwrap();
+        let unrelated = ::neocogi_com_sdk::ComPtr::<SharedAbi>::new(SharedObject);
+        let wrong = unrelated.downgrade().unwrap();
         raw.one = wrong.as_raw();
         assert_eq!(store.capture(unsafe { NcValueRef::from_raw(&raw) }.unwrap()), Err(NC_E_NOINTERFACE));
         assert!(store.get().unwrap().same_object(&weak));
@@ -195,8 +212,8 @@ mod tests {
         let encoded = NcValueRef::new(&facts).unwrap();
         // SAFETY: the encoded record and its referenced storage remain live.
         let mut raw = unsafe { encoded.as_ptr().read() };
-        let unrelated = SharedObject::into_local(SharedObject);
-        let wrong = unrelated.query::<SharedAbi>().unwrap().downgrade().unwrap();
+        let unrelated = ::neocogi_com_sdk::ComPtr::<SharedAbi>::new(SharedObject);
+        let wrong = unrelated.downgrade().unwrap();
         raw.fixed.elements[1] = wrong.as_raw();
         // SAFETY: each present field borrows a genuine shared weak token.
         // The last fixed field deliberately fails exact interface lookup.
@@ -224,8 +241,8 @@ mod tests {
 
         let (_local, weak, _) = counter();
         let owner = store(&weak);
-        let wrong = SharedObject::into_local(SharedObject);
-        let weak = wrong.query::<SharedAbi>().unwrap().downgrade().unwrap();
+        let wrong = ::neocogi_com_sdk::ComPtr::<SharedAbi>::new(SharedObject);
+        let weak = wrong.downgrade().unwrap();
         drop(wrong);
         assert!(weak.upgrade().unwrap().is_none());
         let mut table = StoreVtblFor::<StoreObject>::VTABLE;

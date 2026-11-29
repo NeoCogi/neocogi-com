@@ -161,7 +161,7 @@ fn descriptions_are_literals_across_all_method_shapes_and_printed_consumers() {
                     #[neocogi_com_sdk::com_object(interfaces(Call))] struct Provider;
                     impl Call for Provider {{ fn echo(&self, raw_0: [u8;2]) -> Result<[u8;2], neocogi_com_sdk::NcStatus> {{ Ok(raw_0) }} }}
                     #[test] fn real_call() {{
-                        let owner = Provider::from_value(Provider).query::<CallAbi>().unwrap();
+                        let owner = ::neocogi_com_sdk::ComPtr::<CallAbi>::new(Provider);
                         ::core::assert_eq!(owner.echo([17,73]), Ok([17,73]));
                     }}
                 }}
@@ -384,8 +384,8 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             fn borrowed(&self) -> Result<ComRef<'_, OwnedAbi>, NcStatus> { Ok(self.shared.as_com_ref()) }
         }
         #[test] fn actual_documented_shapes_cross_com() {
-            let shared = SharedValue::from_value(SharedValue).query::<OwnedAbi>().unwrap();
-            let calls = Provider::from_value(Provider { shared }).query::<ShapesAbi>().unwrap();
+            let shared = ::neocogi_com_sdk::ComPtr::<OwnedAbi>::new(SharedValue);
+            let calls = ::neocogi_com_sdk::ComPtr::<ShapesAbi>::new(Provider { shared });
             let input = [Action::Set(73), Action::Idle];
             let mut output = NcOutputBuffer::new();
             calls.actions(NcCopyFromBufferOffset::new(0, &input), output.output(0, 2)).unwrap();

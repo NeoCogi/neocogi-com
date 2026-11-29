@@ -37,7 +37,7 @@ impl INativeCalculator for NativeCalculator {
     }
 
     fn make_value(&self, value: i32) -> Result<ComPtr<INativeValueAbi>, NcStatus> {
-        let unknown = NativeValue::from_value(NativeValue { value });
+        let unknown = ComPtr::<neocogi_com_sdk::IUnknown>::new(NativeValue { value });
         unknown.query()
     }
 
@@ -147,7 +147,7 @@ mod fixed_arrays {
     /// Strict C calls by-value slots and walks a two-element buffer by C stride.
     #[test]
     fn native_c_calls_portable_fixed_array_wires() {
-        let owner = Arrays::from_value(Arrays).query::<INativeArraysAbi>().unwrap();
+        let owner = ComPtr::<INativeArraysAbi>::new(Arrays);
         let raw = owner.as_raw();
         // SAFETY: The owner supplies its live object and exact generated slots.
         // The C fixture supplies complete, properly aligned input and output wires.
@@ -342,7 +342,7 @@ mod tests {
     /// An independent C caller can negotiate using its own fixed-width digest.
     #[test]
     fn native_c_checks_signature_contents_and_absence() {
-        let owner = NativeCalculator::from_value(NativeCalculator);
+        let owner = ComPtr::<IUnknown>::new(NativeCalculator);
         // SAFETY: The sole owner and static identity remain live; C balances
         // its successful query and never retains the borrowed stack digest.
         assert_eq!(
@@ -368,7 +368,7 @@ mod tests {
     /// C sees a fixed wire record even though the Rust provider uses a native enum.
     #[test]
     fn native_c_validates_copied_enum_tags_and_boolean_payloads() {
-        let choice = Choice::from_value(Choice).query::<INativeChoiceAbi>().unwrap();
+        let choice = ComPtr::<INativeChoiceAbi>::new(Choice);
         let raw = choice.as_raw();
         // SAFETY: the owned object/table outlive the C call; C provides initialized
         // wire inputs and writable outputs and never retains either pointer.
@@ -388,7 +388,7 @@ mod tests {
     /// Plain C retains/releases the weak token and promotes the exact generated contract.
     #[test]
     fn native_c_can_consume_weak_lifetimes() {
-        let owner = NativeCalculator::from_value(NativeCalculator);
+        let owner = ComPtr::<IUnknown>::new(NativeCalculator);
         // SAFETY: C consumes this sole owner and balances every acquired strong/weak reference.
         assert_eq!(
             unsafe {
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn native_c_can_consume_generated_com_abi() {
-        let unknown: ComPtr<IUnknown> = NativeCalculator::from_value(NativeCalculator);
+        let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(NativeCalculator);
         let mut results = NativeCResults::default();
 
         let status = unsafe { nc_c_exercise_calculator(unknown.as_raw(), &INativeCalculatorAbi::INTERFACE_ID, &mut results, NC_E_POINTER) };
@@ -492,7 +492,7 @@ unsafe extern "C" {
 #[cfg(test)]
 #[test]
 fn c_output_getter_uses_fresh_wire_storage_and_separate_prefix_count() {
-    let source = Choice::from_value(Choice).query::<INativeChoiceAbi>().unwrap();
+    let source = ComPtr::<INativeChoiceAbi>::new(Choice);
     let raw = source.as_raw();
     // SAFETY: C invokes the exact raw signature using live, aligned foreign slots.
     assert_eq!(
@@ -722,13 +722,11 @@ mod callable_slots {
 
     /// Constructs an exact live Rust-backed receiver independently of the C table.
     fn capability() -> ComPtr<INativeCapabilityAbi> {
-        let value = NativeValue::from_value(NativeValue { value: 42 }).query::<INativeValueAbi>().unwrap();
-        Capability::from_value(Capability {
+        let value = ComPtr::<INativeValueAbi>::new(NativeValue { value: 42 });
+        ComPtr::new(Capability {
             value: RefCell::new(Some(value.clone())),
             stable: value,
         })
-        .query()
-        .unwrap()
     }
 
     /// Gives the native caller one child whose value can be invalidated through a returned loan.
@@ -755,7 +753,7 @@ mod callable_slots {
         );
         assert!(receiver.find(0).is_none());
 
-        let value = NativeValue::from_value(NativeValue { value: 73 }).query().unwrap();
+        let value = ComPtr::new(NativeValue { value: 73 });
         let child = ComBox::<INativeBoxedActionsAbi>::new(BoxedActions { value: Some(value), child: None });
         let identity = child.as_raw();
         // SAFETY: C receives a live exclusive reborrow of the root and an
@@ -795,7 +793,7 @@ mod callable_slots {
             // panics instead of exposing an invalid loan or hiding the status.
             assert!(catch_unwind(AssertUnwindSafe(|| receiver.direct_loan(mode))).is_err());
         }
-        let mut choice = Choice::from_value(Choice).query::<INativeChoiceAbi>().unwrap().into_raw();
+        let mut choice = ComPtr::<INativeChoiceAbi>::new(Choice).into_raw();
         choice.vtable = &FOREIGN_CHOICE;
         // SAFETY: The table uses the same shared receiver lifecycle and exact
         // interface identity. Each C getter writes only to its wire output.

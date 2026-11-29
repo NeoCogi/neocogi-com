@@ -30,7 +30,7 @@ impl NcFactoryResult {
     /// Adapts a typed factory result to the C return record.
     /// The interface's signed threading mode determines the owner type.
     #[doc(hidden)]
-    pub fn __nc_from_result<T: ComInterface>(result: Result<ComPtr<T, T::Threading>, NcStatus>) -> Self {
+    pub fn __nc_from_result<T: ComInterface>(result: Result<ComPtr<T>, NcStatus>) -> Self {
         match result {
             Ok(owner) => {
                 // SAFETY: Consuming the typed owner transfers its existing

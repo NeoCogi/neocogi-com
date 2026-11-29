@@ -1211,11 +1211,9 @@ the declared ownership category.
 
 ## Implementation and plugin publication
 
-Shared implementations constructed with `into_local(value)` support
-`LocalCom<T>::downgrade() -> Result<WeakLocalCom<T>, NcStatus>`. Promotion returns
-`Result<Option<LocalCom<T>>, NcStatus>` and acquires an ordinary strong owner
-before typed borrowing. This concrete Rust access remains in the constructing
-binary; IDL names only its interface projection as `WeakComPtr<Interface>`.
+A shared implementation constructs `ComPtr<I>` from an initialized value.
+`ComPtr<I>::downgrade()` creates a `WeakComPtr<I>`, and promotion acquires a
+new strong interface owner while the allocation is live.
 
 For example, a contract can return `Result<WeakComPtr<Service>>`, or borrow a
 record containing `observer: WeakComPtr<Service>`. Nested records, arrays,
@@ -1229,8 +1227,7 @@ record to transfer weak facts. Structural metadata distinguishes `WeakObject`
 from the strong `Object` case.
 
 `#[com_object(Interface)]` implements any closed interface contract using private
-Rust fields. Shared providers use `from_value(initialized_value)` or
-`into_local(value)` for concrete shared access. Providers marked
+Rust fields. Shared providers use `ComPtr::new(initialized_value)`. Providers marked
 `ownership = exclusive` use `ComBox::new(initialized_value)` with the selected
 interface inferred from `ComBox<I>`. Shared weak identities can be connected
 privately after allocation and before the factory returns. Unit objects also require
@@ -1243,14 +1240,13 @@ in its implementation crate:
 ```rust,ignore
 #[neocogi_com_sdk::plugin(name = "example.plugin")]
 fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<api::IRootAbi>, neocogi_com_sdk::NcStatus> {
-    Root::from_value(Root::new()).query()
+    Ok(neocogi_com_sdk::ComPtr::new(Root::new()))
 }
 ```
 
 The return must explicitly spell
-`Result<ComPtr<RootAbi, <RootAbi as ComInterface>::Threading>, NcStatus>`.
-Qualified paths are accepted, and a local root can omit the mode as shown above.
-Rust checks the exact mode and error type. Generated roots use shared storage
+`Result<ComPtr<RootAbi>, NcStatus>`. Qualified paths are accepted. The signed
+interface determines the threading permissions and Rust checks the error type. Generated roots use shared storage
 and shared receivers for their own and inherited methods. A shared root can
 return boxed products with exclusive access. The macro reads the generated
 signed interface identity. Version defaults to `CARGO_PKG_VERSION`. It generates a static

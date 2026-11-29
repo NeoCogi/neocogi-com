@@ -20,5 +20,5 @@ fn acquire(runtime: RuntimeHandle) -> Result<ComPtr<contracts::ICounterAbi>, NcS
     if runtime.find_plugin(guid_from_qualified_name("nc.tests.linked_host.a")).is_none() {
         return Err(neocogi_com_sdk::NC_E_NOT_FOUND);
     }
-    Leaf::from_value(Leaf).query()
+    Ok(ComPtr::new(Leaf))
 }

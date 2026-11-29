@@ -137,7 +137,7 @@ unsafe impl neocogi_com_sdk::ComInterface for OtherDerivedRevision {
 #[test]
 fn shared_identity_queries_retain_once_and_reject_the_last_digest_byte() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let root = SharedValue::from_value(SharedValue {
+    let root = ComPtr::<::neocogi_com_sdk::IUnknown>::new(SharedValue {
         state: State {
             closed: Cell::new(false),
             drops: drops.clone(),
@@ -207,14 +207,12 @@ fn boxed_identity_queries_transfer_once_and_reject_the_last_digest_byte() {
 #[test]
 fn method_view_reborrows_have_no_lifecycle_traffic() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = SharedValue::from_value(SharedValue {
+    let owner = ComPtr::<IDerivedAbi>::new(SharedValue {
         state: State {
             closed: Cell::new(false),
             drops: drops.clone(),
         },
-    })
-    .query::<IDerivedAbi>()
-    .unwrap();
+    });
     let raw = owner.into_raw();
     // SAFETY: this table has the exact generated identity, method thunks and
     // allocation type. It consumes the original owner token without retaining.
@@ -268,25 +266,25 @@ impl IShared for SharedCapability {
 #[test]
 fn shared_inherited_views_preserve_identity_and_lifecycle() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let local = SharedValue::into_local(SharedValue {
+    let owner = ComPtr::<IDerivedAbi>::new(SharedValue {
         state: State {
             closed: Cell::new(false),
             drops: drops.clone(),
         },
     });
-    let owner = local.query::<IDerivedAbi>().unwrap();
+    let alias = owner.clone();
     let original = owner.as_raw();
     let borrowed = owner.as_com_ref();
     assert_eq!(borrowed.as_raw(), original);
     borrowed.close().unwrap();
-    assert_eq!(local.get().value(), Err(NC_E_CLOSED));
+    assert_eq!(alias.value(), Err(NC_E_CLOSED));
     assert_eq!(std::mem::size_of_val(&borrowed), 2 * std::mem::size_of::<usize>());
     assert_eq!(std::mem::size_of_val(&*owner), 2 * std::mem::size_of::<usize>());
     assert_eq!(std::mem::align_of_val(&*owner), std::mem::align_of::<usize>());
     assert_eq!(std::mem::size_of::<Option<ComPtr<IDerivedAbi>>>(), std::mem::size_of_val(&owner));
     drop(owner);
     assert_eq!(drops.load(Ordering::SeqCst), 0);
-    drop(local);
+    drop(alias);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 
     let exclusive_drops = Arc::new(AtomicUsize::new(0));
@@ -311,19 +309,17 @@ fn shared_inherited_views_preserve_identity_and_lifecycle() {
 fn whole_owner_swaps_and_thread_safe_wrapper_references_remain_valid() {
     fn shared<T: ?Sized + Send + Sync>() {}
     shared::<ISharedWrapper<ThreadSafe>>();
-    let shared_owner = SharedCapability::from_value(SharedCapability).query::<ISharedAbi>().unwrap();
+    let shared_owner = ComPtr::<ISharedAbi>::new(SharedCapability);
     assert_eq!(shared_owner.value(), Ok(7));
 
     let drops = Arc::new(AtomicUsize::new(0));
     let new = || {
-        SharedValue::from_value(SharedValue {
+        ComPtr::<IDerivedAbi>::new(SharedValue {
             state: State {
                 closed: Cell::new(false),
                 drops: drops.clone(),
             },
         })
-        .query::<IDerivedAbi>()
-        .unwrap()
     };
     let mut first = new();
     let mut second = new();

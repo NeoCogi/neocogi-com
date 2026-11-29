@@ -151,7 +151,7 @@ unsafe impl Sync for IUnknownVTable {}
 ///   own minimum. The actual handle mode also governs the operations reachable
 ///   through inherited and same-object projections, including lifecycle
 ///   callbacks applicable to that kind of handle. Transfer and sharing have
-///   independent bounds. A pointer can carry stronger evidence or weaken it.
+///   independent bounds. A borrowed view can carry its lender's evidence or weaken it.
 /// - The common callbacks implement the construction-selected ownership policy.
 ///   Shared AddRef and Release account for a single set of strong owners,
 ///   including built-in headerless data such as bytes, strings and child lists.
@@ -177,13 +177,9 @@ pub unsafe trait ComInterface {
     type VTable;
 }
 
-/// Compile-time proof that an implementation satisfies the selected class mode.
+/// Proof that a concrete provider meets the selected interface's Rust bounds.
 ///
-/// This hidden helper lets generated object storage derive threading from the
-/// primary IDL interface or explicit object policy. The selected mode requires
-/// the corresponding Rust transfer and sharing traits of the concrete value.
-/// Only the SDK can establish the proof, including when a provider uses an
-/// explicit negative implementation of an auto trait.
+/// Sealing ties the evidence to Rust's actual transfer and sharing traits.
 #[doc(hidden)]
 pub trait __ComSupportsInterfaceThreading<M: ThreadingModel>: provider_threading::Supports<M> {}
 

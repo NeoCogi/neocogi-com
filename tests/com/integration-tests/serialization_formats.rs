@@ -601,7 +601,7 @@ impl ISerializationFormat for JsonFormat {
 /// The same generated value implementations select two runtime format factories.
 #[test]
 fn independently_implemented_named_format_uses_the_same_value_traits() {
-    let object = JsonFormat::from_value(JsonFormat).query().unwrap();
+    let object = neocogi_com_sdk::ComPtr::new(JsonFormat);
     let json = Format::new(object, Limits::default());
     let encoded = json.serialize(&settings()).unwrap();
     let value: Value = serde_json::from_slice(&encoded).unwrap();
@@ -665,7 +665,7 @@ fn native_plugin_provides_format_objects_without_sharing_rust_layouts() {
         use neocogi_com_serialization::ncb::NcbFormat;
         #[neocogi_com_sdk::plugin(name="nc.tests.serialization_format",version="0.0.0")]
         fn acquire(_runtime:RuntimeHandle)->Result<ComPtr<ISerializationFormatAbi>,NcStatus>{
-            NcbFormat::from_value(NcbFormat).query()
+            Ok(neocogi_com_sdk::ComPtr::new(NcbFormat))
         }
     "#,
     )
@@ -786,7 +786,7 @@ enum KeywordCase {
 /// Real named-format calls agree on the exact field and case names in both directions.
 #[test]
 fn authored_names_omit_rust_raw_identifier_prefixes() {
-    let json = Format::new(JsonFormat::from_value(JsonFormat).query().unwrap(), Limits::default());
+    let json = Format::new(neocogi_com_sdk::ComPtr::new(JsonFormat), Limits::default());
     let value = KeywordField { r#type: true };
     let bytes = json.serialize(&value).unwrap();
     assert_eq!(bytes, br#"{"type":true}"#);

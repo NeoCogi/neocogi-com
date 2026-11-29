@@ -243,13 +243,13 @@ fn object_bindings_preserve_owned_generic_state_after_printing() {
             {bindings}
             {definitions}
             #[test] fn real_shared_and_exclusive_calls() {{
-                let shared = Object::<1,2,3>::from_value(Object {{saved: ::std::cell::Cell::new(73)}}).query::<IValueAbi>().unwrap();
+                let shared = ::neocogi_com_sdk::ComPtr::<IValueAbi>::new(Object::<1,2,3> {{saved: ::std::cell::Cell::new(73)}});
                 let exclusive = ::neocogi_com_sdk::ComBox::<IValueAbi>::new(Exclusive::<1,2,3> {{saved: ::std::cell::Cell::new(91)}});
                 assert_eq!(shared.value().unwrap(), 73); assert_eq!(exclusive.value().unwrap(), 91);
                 shared.replace(17).unwrap(); exclusive.replace(29).unwrap();
                 assert_eq!(shared.value().unwrap(),17); assert_eq!(exclusive.value().unwrap(),29);
                 assert_eq!(Object::<1,2,3>::COM_VTABLES,91); assert_eq!(Exclusive::<1,2,3>::COM_VTABLES,91);
-                let shared = Generic::<::core::primitive::u32>::from_value(Generic {{saved: ::std::cell::Cell::new(107)}}).query::<IValueAbi>().unwrap();
+                let shared = ::neocogi_com_sdk::ComPtr::<IValueAbi>::new(Generic::<::core::primitive::u32> {{saved: ::std::cell::Cell::new(107)}});
                 let exclusive = ::neocogi_com_sdk::ComBox::<IValueAbi>::new(GenericExclusive::<::core::primitive::u32> {{saved: ::std::cell::Cell::new(109)}});
                 assert_eq!(shared.value(), Ok(107)); assert_eq!(exclusive.value(), Ok(109));
                 shared.replace(127).unwrap(); exclusive.replace(131).unwrap();
@@ -285,7 +285,7 @@ fn plugin_implementation_items_have_private_lexical_ownership() {
                 let acquisition = if rejected {
                     "Err(neocogi_com_sdk::NC_E_CLOSED)"
                 } else {
-                    "Root::from_value(Root).query()"
+                    "Ok(::neocogi_com_sdk::ComPtr::new(Root))"
                 };
                 let declarations = format!(
                     r#"
@@ -311,7 +311,7 @@ fn plugin_implementation_items_have_private_lexical_ownership() {
                             assert_eq!(descriptor.plugin_id, {identifier});
                             assert_eq!(descriptor.dependency_count, 1);
                             assert_eq!(unsafe {{ (*descriptor.dependencies).plugin_id }}, NC_COM_PLUGIN_DEPENDENCIES);
-                            let root = Root::from_value(Root);
+                            let root = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Root);
                             // SAFETY: The real process host supplies the graph and
                             // this generated adapter initializes the selected arm.
                             let result = unsafe {{
@@ -671,7 +671,7 @@ fn value_case(family: ValueFamily, incompatible: bool) -> String {
             let decoded = unsafe {{ <Record as neocogi_com_sdk::ComValue>::decode_value(&wire, &mut neocogi_com_sdk::ValueBudget::new(0, {cost}, 2)) }}.unwrap();
             assert_eq!({read}, 73);
             drop(storage);
-            let owner = Object::from_value(Object).query::<IValueAbi>().unwrap();
+            let owner = ::neocogi_com_sdk::ComPtr::<IValueAbi>::new(Object);
             assert_eq!(owner.observe(neocogi_com_sdk::NcValueRef::new(&native).unwrap()).unwrap(), 73);
         }}
     "#
@@ -777,7 +777,7 @@ fn core_support_cannot_be_replaced_by_application_traits_or_macros() {
                 let method = IValueAbi::METHOD_DESCRIPTORS[0];
                 ::core::assert_eq!(unsafe {{ method.name.as_str() }}.unwrap(), "echo");
                 ::core::assert_eq!(unsafe {{ (*method.params).name.as_str() }}.unwrap(), "value");
-                let owner = Object::from_value(Object).query::<IValueAbi>().unwrap();
+                let owner = ::neocogi_com_sdk::ComPtr::<IValueAbi>::new(Object);
                 ::core::assert_eq!(owner.echo(73).unwrap(), 73);
             }}
         "#

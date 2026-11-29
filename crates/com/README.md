@@ -118,21 +118,12 @@ prefixes remain; this change does not deduplicate their function entries.
 See [interface storage](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_INTERFACE_STORAGE.md) and `ComPtr`
 rustdoc for the architectural rationale, ownership rules, and cost tradeoff.
 
-When the creating binary also needs the concrete implementation, use
-`Implementation::into_local(value)` to obtain `LocalCom<Implementation>`.
-Query COM interfaces and use `get()` for concrete shared access. A local
-box also provides `get_mut()` from an exclusive borrow of its owner.
-
-`local.downgrade()?` creates a `WeakLocalCom<Implementation>` without retaining
-the implementation. `weak.upgrade()?` returns `Some(LocalCom<Implementation>)`
-while any local or interface strong owner remains, and `None` after final release.
-Promotion acquires ownership. After promotion, `get()` lends the concrete
-value for shared access and the provider controls admission to any guarded field.
-Clone and Debug operate on weak bookkeeping only. Threading and concrete Rust
-type restrictions remain those of the original local owner; a foreign weak
-interface cannot be converted into a typed local handle. To pass a weak reference
-through a contract, select an interface with `local.query::<InterfaceAbi>()?`
-and downgrade that interface pointer. The concrete implementation stays local.
+Construct the interface you intend to use with `ComPtr::<I>::new(value)`.
+A shared provider's weak observer is obtained with `owner.downgrade()?`.
+`weak.upgrade()?` acquires a new `ComPtr<I>` while the allocation is live and
+returns `None` after its final strong release. Providers prepare concrete
+state as ordinary Rust values before construction and can share specific
+fields with application code using Rust ownership.
 
 ## Strings and byte buffers
 
@@ -217,7 +208,7 @@ impl UiFactory for UiFactoryObject {
 
 #[neocogi_com_sdk::plugin(name = "my.ui")]
 fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<my_contracts::UiFactoryAbi>, neocogi_com_sdk::NcStatus> {
-    UiFactoryObject::from_value(UiFactoryObject).query()
+    Ok(ComPtr::new(UiFactoryObject))
 }
 ```
 
@@ -363,8 +354,8 @@ service tables. Applications can define domain observer interfaces directly; the
 Concrete providers select one ownership policy. Shared ownership is the default;
 `#[com_object(..., ownership = exclusive)]` and
 `#[com_object(Contract, ownership = exclusive)]` select exclusive ownership.
-Shared classes have `from_value` and `into_local`. Exclusive classes use
-`ComBox::new` with the destination interface inferred from the expected type.
+Shared classes use `ComPtr::new`. Exclusive classes use `ComBox::new`. Both
+construct the interface selected by the expected type.
 Every constructor takes a fully initialized Rust value. Factories obtain weak
 identities afterward and finish private event wiring before exposing an object;
 there are no cyclic constructors or unpublished-value promotion states. See

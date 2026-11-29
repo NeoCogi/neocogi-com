@@ -686,7 +686,7 @@ fn safety(runner: &Runner) -> Result<Value> {
             ),
         ];
         let mut interfaces = vec![
-            ("local_com", "local_and_foreign_calls_share_one_field"),
+            ("provider_state", "local_and_foreign_calls_share_one_field"),
             (
                 "com_main",
                 "copied_access::copied_access_outlives_the_outer_record_and_shares_state_across_threads",

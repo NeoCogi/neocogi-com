@@ -20,5 +20,5 @@ impl IRight for Object {
 
 /// Forces the same construction path used by real providers.
 fn main() {
-    let _ = Object::from_value(Object);
+    let _ = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Object);
 }

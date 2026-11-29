@@ -13,7 +13,7 @@ extern crate self as fixture_factory_plugin_runtime;
 test_contracts::factory_plugin_runtime!();
 
 use neocogi_com_sdk::{ComPtr, ComRef, ComStringExt, INcStringAbi, NcString, NcStatus, com_object, guid_from_qualified_name};
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use neocogi_com_sdk::NC_E_BUSY;
 use crate::example::{ExampleFactory, ExampleFactoryAbi, ExampleObject, ExampleObjectAbi, Extent, IMeasured};
 
@@ -23,7 +23,7 @@ struct ExampleObjectImplementation {
     /// Current dimensions returned by both callable projections.
     extent: Cell<Extent>,
     /// The constructor supplies the sole receiver, retained as private producer state.
-    events: OnceCell<example::notifications::ExtentDelivery>,
+    events: example::notifications::ExtentDelivery,
     /// Caption owned by the provider, excluded from persistent dimensions.
     caption: RefCell<Option<ComPtr<INcStringAbi>>>,
 }
@@ -63,7 +63,7 @@ impl ExampleObject for ExampleObjectImplementation {
     /// Publishes dimensions before calling the observer.
     fn resize(&self, extent: Extent) -> Result<(), NcStatus> {
         self.extent.set(extent);
-        self.events.get().expect("factory connected delivery before publication").changed(extent)
+        self.events.changed(extent)
     }
 }
 
@@ -74,25 +74,65 @@ struct ExampleFactoryImplementation;
 impl ExampleFactory for ExampleFactoryImplementation {
     /// Creates one object directly without a runtime class registry lookup.
     fn create(&self, extent: Extent, events: neocogi_com_sdk::NcValueRef<'_, example::ExtentBinding>) -> Result<ComPtr<ExampleObjectAbi>, NcStatus> {
-        let binding = events.to_owned()?;
-        let local = ExampleObjectImplementation::into_local(ExampleObjectImplementation {
-            extent: Cell::new(extent),
-            events: OnceCell::new(),
-            caption: RefCell::new(None),
-        });
-        let origin = local.query::<ExampleObjectAbi>()?.downgrade()?;
-        assert!(
-            local.get().events.set(example::notifications::ExtentDelivery::new(binding, origin)).is_ok(),
-            "new object has no previous delivery"
-        );
-        local.query()
+        example::notifications::ExtentDelivery::build(events.to_owned()?, |events| {
+            ComPtr::new(ExampleObjectImplementation {
+                extent: Cell::new(extent),
+                events,
+                caption: RefCell::new(None),
+            })
+        })
     }
 }
 
 /// Acquires one owned root; object construction remains on its typed methods.
 #[neocogi_com_sdk::plugin(name = "nc.tests.generated_factory_plugin", version = "1.0.0")]
 fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<example::ExampleFactoryAbi>, neocogi_com_sdk::NcStatus> {
-    ExampleFactoryImplementation::from_value(ExampleFactoryImplementation).query()
+    Ok(ComPtr::new(ExampleFactoryImplementation))
+}
+
+/// An observer can use the published source and reenter after the extent commits.
+#[test]
+fn observed_factory_wires_source_before_publication() {
+    use neocogi_com_sdk::{NC_E_INVALID_ARG, NcValueRef, WeakComPtr};
+    use std::rc::Rc;
+
+    #[com_object(example::IExtentObserver)]
+    struct Observer {
+        source: Rc<RefCell<Option<WeakComPtr<ExampleObjectAbi>>>>,
+        deliveries: Rc<Cell<u32>>,
+    }
+
+    impl example::IExtentObserver for Observer {
+        fn changed(&self, event: NcValueRef<'_, example::ExtentNotification>) -> Result<(), NcStatus> {
+            let event = event.to_owned()?;
+            let source = event.source.upgrade()?.expect("resize retains its source");
+            assert_eq!(source.extent()?, event.extent);
+            let deliveries = self.deliveries.get();
+            self.deliveries.set(deliveries + 1);
+            if deliveries == 0 {
+                assert!(self.source.replace(Some(event.source)).is_none());
+                source.resize(event.extent)?;
+                return Err(NC_E_INVALID_ARG);
+            }
+            Ok(())
+        }
+    }
+
+    let source = Rc::new(RefCell::new(None));
+    let deliveries = Rc::new(Cell::new(0));
+    let observer = ComPtr::new(Observer { source: source.clone(), deliveries: deliveries.clone() });
+    let binding = example::ExtentBinding::Observed(observer);
+    let factory = ComPtr::<ExampleFactoryAbi>::new(ExampleFactoryImplementation);
+    let object = factory.create(Extent { width: 1, height: 1 }, NcValueRef::new(&binding).unwrap()).unwrap();
+    assert_eq!(deliveries.get(), 0);
+    let next = Extent { width: 42, height: 7 };
+    assert_eq!(object.resize(next), Err(NC_E_INVALID_ARG));
+    assert_eq!(deliveries.get(), 2);
+    assert_eq!(object.extent(), Ok(next));
+    let weak = source.take().unwrap();
+    assert!(weak.upgrade().unwrap().unwrap().as_com_ref().same_object(object.as_com_ref()));
+    drop(object);
+    assert!(weak.upgrade().unwrap().is_none());
 }
 
 /// Verifies one facade observes registration and typed acquisition through the
@@ -169,7 +209,7 @@ fn complete_plugin_info_and_direct_acquisition_work_without_filesystem_path() {
 
 /// A plugin may publish a finished service without a construction-role marker.
 mod service_root {
-    use neocogi_com_sdk::{ComInterface, ComPtr, IUnknown, NcStatus, ThreadLocal, ThreadSafe, com_object};
+    use neocogi_com_sdk::{ComInterface, ComPtr, IUnknown, NcStatus, com_object};
     use std::sync::atomic::{AtomicU32, Ordering};
 
     /// Tracks initialization separately from metadata inspection.
@@ -204,11 +244,10 @@ mod service_root {
 
     #[neocogi_com_sdk::plugin(name = "nc.tests.plugin.service")]
     /// Creates one initialized service with the interface's declared threading.
-    fn acquire(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<ComPtr<IServiceAbi, ThreadSafe>, NcStatus> {
-        Service::from_value(Service {
+    fn acquire(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<ComPtr<IServiceAbi>, NcStatus> {
+        Ok(ComPtr::new(Service {
             sequence: ACQUIRED.fetch_add(1, Ordering::SeqCst),
-        })
-        .query()
+        }))
     }
 
     /// Registration and discovery leave construction to acquisitions, each
@@ -225,23 +264,24 @@ mod service_root {
         let copy = plugin;
         assert!(runtime.find_plugin(copy.plugin_id()).is_some());
         assert_eq!(ACQUIRED.load(Ordering::SeqCst), 0);
-        let first: ComPtr<IServiceAbi, ThreadSafe> = plugin.acquire_root().unwrap();
+        let first: ComPtr<IServiceAbi> = plugin.acquire_root().unwrap();
         let second = copy.acquire_root::<IServiceAbi>().unwrap();
         assert_eq!(first.sequence().unwrap(), 0);
         assert_eq!(second.sequence().unwrap(), 1);
         std::thread::spawn(move || {
-            let unknown: ComPtr<IUnknown, ThreadSafe> = second.query().unwrap();
-            assert_eq!(unknown.query::<IServiceAbi>().unwrap().sequence().unwrap(), 1);
+            let unknown: ComPtr<IUnknown> = second.query().unwrap();
+            assert_eq!(second.sequence(), Ok(1));
+            assert_eq!(unknown.supports_interface_id(&IServiceAbi::INTERFACE_ID), Ok(()));
         })
         .join()
         .unwrap();
         drop(first);
         assert_eq!(DROPPED.load(Ordering::SeqCst), 2);
-        let erased: ComPtr<IUnknown, ThreadLocal> = copy.acquire_root_erased().unwrap();
+        let erased: ComPtr<IUnknown> = copy.acquire_root_erased().unwrap();
         // SAFETY: The live erased reference supplies a canonical IUnknown table
         // and its process-lived identity.
         assert_eq!(unsafe { *(*erased.as_raw().vtable).interface_id }, IUnknown::INTERFACE_ID);
-        assert_eq!(erased.query::<IServiceAbi>().unwrap().sequence().unwrap(), 2);
+        assert_eq!(erased.supports_interface_id(&IServiceAbi::INTERFACE_ID), Ok(()));
         drop(erased);
         assert_eq!(ACQUIRED.load(Ordering::SeqCst), 3);
         assert_eq!(DROPPED.load(Ordering::SeqCst), 3);

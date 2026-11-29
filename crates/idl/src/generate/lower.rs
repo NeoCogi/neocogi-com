@@ -215,11 +215,7 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
     };
     let (interface, mode_ty) = object(graph, module, ty)?;
     let nc = &graph.support;
-    let mode = match ownership {
-        InterfaceOwnership::Exclusive => None,
-        _ => mode_ty.as_ref().map(|mode| quote! { , #mode }),
-    };
-    let owner = quote! { #nc::#wrapper<#interface #mode> };
+    let owner = quote! { #nc::#wrapper<#interface> };
     let rust_ty = if optional {
         quote! { ::core::option::Option<#owner> }
     } else {

@@ -793,11 +793,10 @@ fn owned_object_type(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &I
         IdlType::WeakComPtr(target) => (target, "WeakComPtr"),
         _ => return Err(GenerateError::new("resolved type is not an object ownership wrapper")),
     };
-    let (interface, mode) = lower::object(graph, module, target)?;
-    let mode = mode.as_ref().map(|mode| quote! { , #mode });
+    let (interface, _) = lower::object(graph, module, target)?;
     let nc = &graph.support;
     let wrapper = rust_ident(wrapper)?;
-    Ok(quote! { #nc::#wrapper<#interface #mode> })
+    Ok(quote! { #nc::#wrapper<#interface> })
 }
 
 #[cfg(all(test, not(miri)))]

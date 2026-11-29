@@ -29,7 +29,7 @@ impl IFormatter for Calculator {
 }
 
 fn main() -> Result<(), NcStatus> {
-    let unknown: ComPtr<IUnknown> = Calculator::from_value(Calculator);
+    let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(Calculator);
     println!("created Calculator as IUnknown: {unknown:?}");
 
     let calculator = unknown.query::<ICalculatorAbi>()?;

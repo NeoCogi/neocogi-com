@@ -9,9 +9,9 @@ COM facade, runs IDL as a build dependency, and receives runtime access from its
 fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle)
     -> Result<neocogi_com_sdk::ComPtr<crate::contracts::ExampleFactoryAbi>, neocogi_com_sdk::NcStatus>
 {
-    DynamicExampleFactory::from_value(DynamicExampleFactory {
+    Ok(neocogi_com_sdk::ComPtr::new(DynamicExampleFactory {
         destroyed_widgets: std::rc::Rc::new(std::cell::Cell::new(0)),
-    }).query()
+    }))
 }
 ```
 

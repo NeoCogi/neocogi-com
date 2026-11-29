@@ -238,7 +238,7 @@ impl IPersistable for LazyNode {
         assert_eq!(self.active.get(), self.depth);
         let depth = self.depth + 1;
         self.active.set(depth);
-        Ok(Self::from_value(Self {
+        Ok(::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Self {
             depth,
             end_depth: self.end_depth,
             active: self.active.clone(),
@@ -262,7 +262,7 @@ fn deep_writer_releases_ephemeral_children_and_skips_failure_reporting() {
     limits.binary.depth = 2 * depth + 1;
     for fail_at_leaf in [false, true] {
         let active = Rc::new(Cell::new(1));
-        let root = LazyNode::from_value(LazyNode {
+        let root = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(LazyNode {
             depth: 1,
             end_depth: depth,
             active: active.clone(),
@@ -299,7 +299,7 @@ fn writer_faults_do_not_deliver_partial_documents() {
     let runtime = crate::initialize_runtime();
     // SAFETY: This isolated process links the complete provider graph.
     unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
-    let owner = Value::from_value(Value::new(1));
+    let owner = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Value::new(1));
     // SAFETY: The runtime owns an immutable process-lived persistence table.
     let api = unsafe { &*crate::initialize_process().persistence };
     for (mode, status) in [
