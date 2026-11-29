@@ -149,10 +149,12 @@ inductive Capability where
   | owned (token : OwnerToken)
   deriving DecidableEq, Repr
 
-structure ResultCompletion where
-  result : Except Error (Option Capability)
-  /-- At most one rejected transfer. It must be released through its declared policy. -/
-  rejectedOwner : Option OwnerToken
+/-- The checked result supplied to grouped output completion. -/
+inductive ResultCompletion where
+  /-- The capability held for publication, when the result carries one. -/
+  | accepted (value : Option Capability)
+  /-- The failure and any transferred owner still owed declared cleanup. -/
+  | rejected (cause : Error) (cleanup : Option OwnerToken)
 
 /-- The caller supplies identity reads and the result of canonical boxed lookup.
 The boxed lookup assumes established boxed backing and an immutable catalog
@@ -172,26 +174,26 @@ def completeResult (tables : TableLookup) (expected : Identity)
     {optional : Bool} (kind : ResultKind optional) (status : NativeStatus) (raw : RawPair) :
     ResultCompletion :=
   match status with
-  | .failure code => ⟨.error (.native code), none⟩
+  | .failure code => .rejected (.native code) none
   | .success =>
       match inspectPair tables.suppliedIdentity expected raw with
       | .absent =>
-          if optional then ⟨.ok none, none⟩ else ⟨.error .requiredPairAbsent, none⟩
-      | .malformed => ⟨.error .malformedPair, none⟩
+          if optional then .accepted none else .rejected .requiredPairAbsent none
+      | .malformed => .rejected .malformedPair none
       | .exact pair =>
           match kind with
-          | .borrowed access => ⟨.ok (some (.borrowed access pair)), none⟩
-          | .sharedOwner => ⟨.ok (some (.owned ⟨.shared, pair⟩)), none⟩
+          | .borrowed access => .accepted (some (.borrowed access pair))
+          | .sharedOwner => .accepted (some (.owned ⟨.shared, pair⟩))
           | .boxedOwner =>
               match tables.boxedCanonical pair.objectWord expected with
-              | .ok table => ⟨.ok (some (.owned ⟨.boxed, { pair with tableWord := table }⟩)), none⟩
-              | .error error => ⟨.error error, some ⟨.boxed, pair⟩⟩
+              | .ok table => .accepted (some (.owned ⟨.boxed, { pair with tableWord := table }⟩))
+              | .error error => .rejected error (some ⟨.boxed, pair⟩)
       | .missingIdentity pair => reject .missingIdentity pair
       | .wrongIdentity pair => reject .wrongIdentity pair
 where
   /-- The declaration determines cleanup for a rejected complete pair. -/
   reject (error : Error) (pair : PresentPair) : ResultCompletion :=
-    ⟨.error error, kind.ownerPolicy.map (fun policy => ⟨policy, pair⟩)⟩
+    .rejected error (kind.ownerPolicy.map (fun policy => ⟨policy, pair⟩))
 
 /-- The checked getter's status branch in `safe_wrapper_method_body` returns
 before `assume_init`. The model expresses independence from the raw output
@@ -199,52 +201,29 @@ words. It has no model of actual uninitialized memory. -/
 theorem failed_result_ignores_output (tables : TableLookup) (expected : Identity)
     {optional : Bool} (kind : ResultKind optional) (code : Nat) (raw : RawPair) :
     completeResult tables expected kind (.failure code) raw =
-      ⟨.error (.native code), none⟩ := rfl
-
-/-- Checked adoption cannot both return a capability and reject its transfer.
-Grouped output completion relies on this when the adopted owner stays local
-while buffers are checked. -/
-theorem successful_result_has_no_rejected_owner
-    {tables : TableLookup} {expected : Identity} {optional : Bool} {kind : ResultKind optional}
-    {status : NativeStatus} {raw : RawPair} {result : Option Capability}
-    (adopted : (completeResult tables expected kind status raw).result = .ok result) :
-    (completeResult tables expected kind status raw).rejectedOwner = none := by
-  cases status with
-  | failure _ => simp [completeResult] at adopted
-  | success =>
-      cases pairCheck : inspectPair tables.suppliedIdentity expected raw with
-      | absent => cases optional <;> simp [completeResult, pairCheck]
-      | malformed => simp [completeResult, pairCheck]
-      | missingIdentity _ | wrongIdentity _ =>
-          simp [completeResult, pairCheck, completeResult.reject] at adopted
-      | exact pair =>
-          cases kind with
-          | borrowed _ | sharedOwner => simp [completeResult, pairCheck]
-          | boxedOwner =>
-              cases canonical : tables.boxedCanonical pair.objectWord expected <;>
-                simp_all [completeResult]
+      .rejected (.native code) none := rfl
 
 /-- The `__nc_from_raw_optional_borrowed_checked` and
 `ComPtr::__nc_from_raw_optional_owned_checked` Rust constructors recognize
 both-null as `Ok(None)` after a successful call. -/
 theorem optional_absence_is_success (tables : TableLookup) (expected : Identity)
     (kind : ResultKind true) :
-    (completeResult tables expected kind .success RawPair.null).result =
-      .ok none := rfl
+    completeResult tables expected kind .success RawPair.null =
+      .accepted none := rfl
 
 /-- Required checked constructors reject absent pairs through the shape checks.
 Rust can report `NC_E_POINTER` for either required absence or half-null. -/
 theorem required_absence_is_rejected (tables : TableLookup) (expected : Identity)
     (kind : ResultKind false) :
-    (completeResult tables expected kind .success RawPair.null).result =
-      .error .requiredPairAbsent := rfl
+    completeResult tables expected kind .success RawPair.null =
+      .rejected .requiredPairAbsent none := rfl
 
 /-- Checked absence requires all three conditions. A direct optional `ComPtr`
 projection can also expose a checked error as `None` in the Rust wrapper. -/
 theorem checked_absence_iff_successful_optional_null (tables : TableLookup)
     (expected : Identity) {optional : Bool} (kind : ResultKind optional) (status : NativeStatus)
     (raw : RawPair) :
-    (completeResult tables expected kind status raw).result = .ok none ↔
+    completeResult tables expected kind status raw = .accepted none ↔
       status = .success ∧ optional = true ∧ raw = RawPair.null := by
   cases status with
   | failure _ => simp [completeResult]
@@ -275,10 +254,9 @@ releasing an owner. Failure also leaves ownership with the lender. -/
 theorem borrowed_result_has_no_owned_effect (tables : TableLookup)
     (expected : Identity) (optional : Bool) (access : Access) (status : NativeStatus)
     (raw : RawPair) :
-    (completeResult tables expected (.borrowed (optional := optional) access) status raw).rejectedOwner =
-      none ∧ ∀ token,
-        (completeResult tables expected (.borrowed (optional := optional) access) status raw).result ≠
-          .ok (some (.owned token)) := by
+    match completeResult tables expected (.borrowed (optional := optional) access) status raw with
+    | .accepted (some (.owned _)) | .rejected _ (some _) => False
+    | _ => True := by
   cases status with
   | failure _ => simp [completeResult]
   | success =>
@@ -287,14 +265,14 @@ theorem borrowed_result_has_no_owned_effect (tables : TableLookup)
 
 /-- The Rust shared constructor releases a rejected transfer through its table.
 The boxed constructor calls `NcBoxedLifetimeState::release` for known boxed
-backing. `rejectedOwner` records the cleanup to perform. It assumes the
+backing. The rejection records the cleanup to perform. It assumes the
 producer supplied the declared kind of owner. -/
 theorem owned_identity_rejection_keeps_declared_policy
     {tables : TableLookup} {expected : Identity} {raw : RawPair} {pair : PresentPair}
     (wrong : inspectPair tables.suppliedIdentity expected raw = .wrongIdentity pair)
     {optional : Bool} (kind : ResultKind optional) (policy : kind.ownerPolicy = some declared) :
     completeResult tables expected kind .success raw =
-      ⟨.error .wrongIdentity, some ⟨declared, pair⟩⟩ := by
+      .rejected .wrongIdentity (some ⟨declared, pair⟩) := by
   simp [completeResult, wrong, completeResult.reject, policy]
 
 /-- Missing identity on a full transfer still leaves one owner to release. -/
@@ -303,7 +281,7 @@ theorem owned_missing_identity_keeps_declared_policy
     (missing : inspectPair tables.suppliedIdentity expected raw = .missingIdentity pair)
     {optional : Bool} (kind : ResultKind optional) (policy : kind.ownerPolicy = some declared) :
     completeResult tables expected kind .success raw =
-      ⟨.error .missingIdentity, some ⟨declared, pair⟩⟩ := by
+      .rejected .missingIdentity (some ⟨declared, pair⟩) := by
   simp [completeResult, missing, completeResult.reject, policy]
 
 /-- The selected arm of Rust's `NcFactoryResult`. A negative native status
@@ -319,12 +297,12 @@ selects the matching registered bootstrap before this model starts.
 [SDK erased acquisition](../../crates/com/src/runtime/plugin.rs) owns the
 explicit canonical `IUnknown` query and releases the original on either outcome. -/
 def completeFactory (tables : TableLookup) (expected : Identity) : FactoryWire → ResultCompletion
-  | .error code => ⟨.error (.native code), none⟩
+  | .error code => .rejected (.native code) none
   | .ok raw => completeResult tables expected (.sharedOwner (optional := false)) .success raw
 
 /-- A native failure arm carries its original error and no release obligation. -/
 theorem factory_failure_has_no_owner (tables : TableLookup) (expected : Identity) (code : Nat) :
-    completeFactory tables expected (.error code) = ⟨.error (.native code), none⟩ := rfl
+    completeFactory tables expected (.error code) = .rejected (.native code) none := rfl
 
 /-- A complete transfer rejected for missing or wrong identity has exactly one
 shared cleanup obligation on the supplied pair. In Rust the decoder settles
@@ -332,19 +310,20 @@ that transfer before returning the error. -/
 theorem factory_identity_rejection_has_one_owner
     (rejected : inspectPair tables.suppliedIdentity expected raw = .missingIdentity pair ∨
       inspectPair tables.suppliedIdentity expected raw = .wrongIdentity pair) :
-    (completeFactory tables expected (.ok raw)).rejectedOwner = some ⟨.shared, pair⟩ := by
+    ∃ error, completeFactory tables expected (.ok raw) =
+      .rejected error (some ⟨.shared, pair⟩) := by
   rcases rejected with missing | wrong
-  · simp [completeFactory, completeResult, missing, completeResult.reject, ResultKind.ownerPolicy]
-  · simp [completeFactory, completeResult, wrong, completeResult.reject, ResultKind.ownerPolicy]
+  · exact ⟨.missingIdentity, owned_missing_identity_keeps_declared_policy missing .sharedOwner rfl⟩
+  · exact ⟨.wrongIdentity, owned_identity_rejection_keeps_declared_policy wrong .sharedOwner rfl⟩
 
 /-- The host's accepted transfer retains both original words. Forwarding its
 pair with `NcFactoryResult::__nc_from_validated_raw` to the SDK preserves that
 owner under the same expected identity and immutable table lookup. Canonical
 `IUnknown` query, when requested, follows SDK completion. -/
 theorem accepted_factory_forward_preserves_pair
-    (accepted : (completeFactory tables expected wire).result = .ok (some (.owned ⟨.shared, pair⟩))) :
+    (accepted : completeFactory tables expected wire = .accepted (some (.owned ⟨.shared, pair⟩))) :
     wire = .ok pair.toRaw ∧ tables.suppliedIdentity pair.tableWord = some expected ∧
-      completeFactory tables expected (.ok pair.toRaw) = ⟨.ok (some (.owned ⟨.shared, pair⟩)), none⟩ := by
+      completeFactory tables expected (.ok pair.toRaw) = .accepted (some (.owned ⟨.shared, pair⟩)) := by
   cases wire with
   | error code => simp [completeFactory] at accepted
   | ok raw =>
@@ -363,7 +342,7 @@ theorem boxed_adoption_uses_canonical_table
     (checked : inspectPair tables.suppliedIdentity expected raw = .exact pair)
     (canonical : tables.boxedCanonical pair.objectWord expected = .ok table) :
     completeResult tables expected .boxedOwner .success raw =
-      ⟨.ok (some (.owned ⟨.boxed, { pair with tableWord := table }⟩)), none⟩ := by
+      .accepted (some (.owned ⟨.boxed, { pair with tableWord := table }⟩)) := by
   simp [completeResult, checked, canonical]
 
 /-- The adopted table has the requested identity if successful canonical lookup
@@ -373,8 +352,8 @@ table word to that premise. -/
 theorem boxed_adoption_preserves_selected_identity
     (lookupExact : ∀ objectWord table, tables.boxedCanonical objectWord expected = .ok table →
       tables.suppliedIdentity table = some expected)
-    (adopted : (completeResult tables expected .boxedOwner .success raw).result =
-      .ok (some (.owned token))) :
+    (adopted : completeResult tables expected .boxedOwner .success raw =
+      .accepted (some (.owned token))) :
     tables.suppliedIdentity token.pair.tableWord = some expected := by
   cases checked : inspectPair tables.suppliedIdentity expected raw with
   | absent | malformed | missingIdentity | wrongIdentity =>
@@ -394,7 +373,7 @@ theorem canonical_rejection_keeps_boxed_cleanup
     (checked : inspectPair tables.suppliedIdentity expected raw = .exact pair)
     (canonical : tables.boxedCanonical pair.objectWord expected = .error error) :
     completeResult tables expected .boxedOwner .success raw =
-      ⟨.error error, some ⟨.boxed, pair⟩⟩ := by
+      .rejected error (some ⟨.boxed, pair⟩) := by
   simp [completeResult, checked, canonical]
 
 /-- A callback records only whether it observed absence or visited a valid loan.
@@ -570,17 +549,17 @@ unsafe { Self::__nc_from_raw_borrowed_checked(raw) }.map(Some)
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L858).
 -/
 
-example : (completeResult tables expected (.borrowed (optional := true) .shared) .success RawPair.null).result =
-    .ok none := rfl
+example : completeResult tables expected (.borrowed (optional := true) .shared) .success RawPair.null =
+    .accepted none := rfl
 
-example : (completeResult tables expected (.borrowed (optional := false) .shared) .success RawPair.null).result =
-    .error .requiredPairAbsent := rfl
+example : completeResult tables expected (.borrowed (optional := false) .shared) .success RawPair.null =
+    .rejected .requiredPairAbsent none := rfl
 
-example : (completeResult tables expected (.borrowed (optional := true) .shared) .success ⟨some 11, none⟩).result =
-    .error .malformedPair := rfl
+example : completeResult tables expected (.borrowed (optional := true) .shared) .success ⟨some 11, none⟩ =
+    .rejected .malformedPair none := rfl
 
-example : (completeResult tables expected (.borrowed (optional := true) .shared) (.failure 2) RawPair.null).result =
-    .error (.native 2) := rfl
+example : completeResult tables expected (.borrowed (optional := true) .shared) (.failure 2) RawPair.null =
+    .rejected (.native 2) none := rfl
 
 /-! The next examples use symbolic pairs to exercise exact identity,
 declared ownership, and canonical boxed dispatch. -/
@@ -603,16 +582,16 @@ let checked = unsafe { crate::raw::validate_interface(raw) }
 -/
 
 -- The same two words give different capabilities under different declarations.
-example : (completeResult tables expected .boxedOwner .success firstOwner.toRaw).result =
-    .ok (some (.owned ⟨.boxed, ⟨11, 22⟩⟩)) := rfl
+example : completeResult tables expected .boxedOwner .success firstOwner.toRaw =
+    .accepted (some (.owned ⟨.boxed, ⟨11, 22⟩⟩)) := rfl
 
 -- The incoming identity alone cannot manufacture a canonical projection.
 example : completeResult tables expected .boxedOwner .success secondOwner.toRaw =
-    ⟨.error .wrongIdentity, some ⟨.boxed, secondOwner⟩⟩ := rfl
+    .rejected .wrongIdentity (some ⟨.boxed, secondOwner⟩) := rfl
 
 -- Table 30 matches the request, but the canonical revision on 22 does not.
 example : completeResult tables ⟨7, 20⟩ .boxedOwner .success ⟨some 11, some 30⟩ =
-    ⟨.error .wrongIdentity, some ⟨.boxed, ⟨11, 30⟩⟩⟩ := rfl
+    .rejected .wrongIdentity (some ⟨.boxed, ⟨11, 30⟩⟩) := rfl
 
 /-!
 The missing-identity fixture starts with one reference. After the rejected
@@ -629,28 +608,25 @@ assert_eq!(source.references.load(Ordering::Relaxed), 0);
 
 -- Table 32 is present and readable with a null identity pointer.
 example : completeResult tables expected (.sharedOwner (optional := true)) .success ⟨some 11, some 32⟩ =
-    ⟨.error .missingIdentity, some ⟨.shared, ⟨11, 32⟩⟩⟩ := rfl
+    .rejected .missingIdentity (some ⟨.shared, ⟨11, 32⟩⟩) := rfl
 
 example : completeResult tables expected .boxedOwner .success ⟨some 11, some 32⟩ =
-    ⟨.error .missingIdentity, some ⟨.boxed, ⟨11, 32⟩⟩⟩ := rfl
+    .rejected .missingIdentity (some ⟨.boxed, ⟨11, 32⟩⟩) := rfl
 
 example : completeResult tables expected (.borrowed (optional := true) .shared) .success ⟨some 11, some 32⟩ =
-    ⟨.error .missingIdentity, none⟩ := rfl
+    .rejected .missingIdentity none := rfl
 
-example : (completeResult tables expected (.borrowed (optional := false) .exclusive) .success firstOwner.toRaw).result =
-    .ok (some (.borrowed .exclusive firstOwner)) := rfl
+example : completeResult tables expected (.borrowed (optional := false) .exclusive) .success firstOwner.toRaw =
+    .accepted (some (.borrowed .exclusive firstOwner)) := rfl
 
-example : (completeResult tables expected .boxedOwner .success ⟨some 11, none⟩).result =
-    .error .malformedPair := rfl
+example : completeResult tables expected (.borrowed (optional := true) .shared) .success ⟨none, some 30⟩ =
+    .rejected .malformedPair none := rfl
 
-example : (completeResult tables expected (.borrowed (optional := true) .shared) .success ⟨none, some 30⟩).result =
-    .error .malformedPair := rfl
+example : completeResult tables expected .boxedOwner .success
+    ⟨some 11, some 30⟩ = .rejected .wrongIdentity (some ⟨.boxed, ⟨11, 30⟩⟩) := rfl
 
-example : (completeResult tables expected .boxedOwner .success
-    ⟨some 11, some 30⟩).rejectedOwner = some ⟨.boxed, ⟨11, 30⟩⟩ := rfl
-
-example : (completeResult tables expected (.borrowed (optional := false) .shared) .success
-    ⟨some 11, some 31⟩).result = .error .wrongIdentity := rfl
+example : completeResult tables expected (.borrowed (optional := false) .shared) .success
+    ⟨some 11, some 31⟩ = .rejected .wrongIdentity none := rfl
 
 /-!
 ## Checked adoption of moved inputs
@@ -673,8 +649,8 @@ identity rules. A rejected complete pair carries cleanup, while an incomplete
 pair carries none. [`boxed_inputs_drop_on_early_rejection`](../../tests/com/integration-tests/exclusive_com.rs#L462).
 -/
 
-example : (completeResult tables expected .boxedOwner .success
-    ⟨some 11, none⟩).rejectedOwner = none := rfl
+example : completeResult tables expected .boxedOwner .success
+    ⟨some 11, none⟩ = .rejected .malformedPair none := rfl
 
 /-- Replay the worked fixture from the same initial state as the theorem. -/
 private def replay := replayVisitor identityAt expected .unvisited

@@ -9,7 +9,7 @@ active prefix is initialized. For a converted buffer, the codec supplies a
 checked outcome for each index in that prefix. Identity-wire checks succeed.
 
 The model uses [Wire](Wire.lean) for boxed and strong shared result adoption.
-Successful status-only and decoded copied results supply `.ok none` and no
+Successful status-only and decoded copied results supply `.accepted none` and no
 cleanup obligation. Copied-result decoding itself happens before this group
 model. NCIDL requires a checked `Result` for writable buffers and excludes
 borrowed and scoped returns with buffers. Raw storage and provider lifetime
@@ -146,9 +146,9 @@ private theorem firstBufferError_none_iff {prefixes : List Prefix} :
 
 /-- Keep acquired results local until every destination passes its check. -/
 def complete (checked : Wire.ResultCompletion) (prefixes : List Prefix) : Completion :=
-  match checked.result with
-  | .error error => .failure (.result error) checked.rejectedOwner
-  | .ok result =>
+  match checked with
+  | .rejected error owner => .failure (.result error) owner
+  | .accepted result =>
       match firstBufferError prefixes with
       | some error => .failure error (ownerOf result)
       | none => .success result (prefixes.map Prefix.written)
@@ -158,16 +158,15 @@ be valid. The published counts follow the vtable parameter order. -/
 theorem complete_success_iff {checked : Wire.ResultCompletion} {prefixes : List Prefix}
     {result : Option Wire.Capability} {counts : List Nat} :
     complete checked prefixes = .success result counts ↔
-      checked.result = .ok result ∧ (∀ buffer ∈ prefixes, buffer.Valid) ∧
+      checked = .accepted result ∧ (∀ buffer ∈ prefixes, buffer.Valid) ∧
       counts = prefixes.map Prefix.written := by
   rw [← firstBufferError_none_iff]
-  cases hr : checked.result <;> cases hs : firstBufferError prefixes <;> simp [complete, hr, hs, eq_comm]
+  cases checked <;> cases hs : firstBufferError prefixes <;> simp [complete, hs, eq_comm]
 
 /-- A rejected declared result preserves its error and cleanup without using any buffer. -/
-theorem complete_rejected_result {checked : Wire.ResultCompletion} {error : Wire.Error}
-    (rejected : checked.result = .error error) (prefixes : List Prefix) :
-    complete checked prefixes = .failure (.result error) checked.rejectedOwner := by
-  simp [complete, rejected]
+theorem complete_rejected_result (error : Wire.Error) (owner : Option Wire.OwnerToken)
+    (prefixes : List Prefix) :
+    complete (.rejected error owner) prefixes = .failure (.result error) owner := rfl
 
 private theorem firstBufferError_append {earlier : List Prefix} {bad : Prefix} {error : Error}
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid) (badCheck : acquirePrefix bad = .error error)
@@ -179,12 +178,12 @@ private theorem firstBufferError_append {earlier : List Prefix} {bad : Prefix} {
 
 /-- A bad buffer keeps the first error and discards every new prefix regardless
 of later buffers. The only local cleanup is the adopted result, if owned. -/
-theorem complete_first_buffer_error {checked : Wire.ResultCompletion} {result : Option Wire.Capability}
+theorem complete_first_buffer_error {result : Option Wire.Capability}
     {earlier : List Prefix} {bad : Prefix} {error : Error}
-    (adopted : checked.result = .ok result) (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
+    (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
     (badCheck : acquirePrefix bad = .error error) (later : List Prefix) :
-    complete checked (earlier ++ bad :: later) = .failure error (ownerOf result) := by
-  simp [complete, adopted, firstBufferError_append validEarlier badCheck later]
+    complete (.accepted result) (earlier ++ bad :: later) = .failure error (ownerOf result) := by
+  simp [complete, firstBufferError_append validEarlier badCheck later]
 
 /-- Native failure ignores both raw result words and every supplied buffer. -/
 theorem complete_native_failure (tables : Wire.TableLookup) (expected : Wire.Identity)
@@ -195,19 +194,13 @@ theorem complete_native_failure (tables : Wire.TableLookup) (expected : Wire.Ide
   rw [Wire.failed_result_ignores_output]
   rfl
 
-/-- Wire's acquired owner has no rejected transfer to settle. It becomes the
-caller's result on success or the exact drop obligation on error. -/
-theorem complete_adopted_owner {tables : Wire.TableLookup} {expected : Wire.Identity}
-    {optional : Bool} {kind : Wire.ResultKind optional} {status : Wire.NativeStatus}
-    {raw : Wire.RawPair} {token : Wire.OwnerToken}
-    (adopted : (Wire.completeResult tables expected kind status raw).result = .ok (some (.owned token)))
-    (prefixes : List Prefix) :
-    (Wire.completeResult tables expected kind status raw).rejectedOwner = none ∧
-      match complete (Wire.completeResult tables expected kind status raw) prefixes with
-      | .success result _ => result = some (.owned token)
-      | .failure _ release => release = some token := by
-  refine ⟨Wire.successful_result_has_no_rejected_owner adopted, ?_⟩
-  cases acquired : firstBufferError prefixes <;> simp [complete, adopted, acquired, ownerOf]
+/-- The acquired owner becomes the caller's result on success or the exact
+    drop obligation on error. -/
+theorem complete_adopted_owner (token : Wire.OwnerToken) (prefixes : List Prefix) :
+    match complete (.accepted (some (.owned token))) prefixes with
+    | .success result _ => result = some (.owned token)
+    | .failure _ release => release = some token := by
+  cases acquired : firstBufferError prefixes <;> simp [complete, acquired, ownerOf]
 
 /-- The outer writer starts with a private count of zero and lends exactly one
 destination. Inner completion publishes only that destination's checked count. -/
@@ -218,18 +211,17 @@ def forwardedCount : Completion → Nat
 /-- Once the inner result is adopted, forwarding publishes exactly the count
 from the single prefix check. It remains zero if that check fails. The bound
 for a published count follows from `acquirePrefix_ok_iff`. -/
-theorem forward_checked_count {checked : Wire.ResultCompletion} {result : Option Wire.Capability}
-    (adopted : checked.result = .ok result) (buffer : Prefix) :
-    forwardedCount (complete checked [buffer]) = (acquirePrefix buffer).toOption.getD 0 := by
+theorem forward_checked_count (result : Option Wire.Capability) (buffer : Prefix) :
+    forwardedCount (complete (.accepted result) [buffer]) = (acquirePrefix buffer).toOption.getD 0 := by
   cases check : acquirePrefix buffer with
   | error error =>
-      have failed := complete_first_buffer_error adopted (earlier := []) (by simp) check []
+      have failed := complete_first_buffer_error (result := result) (earlier := []) (by simp) check []
       rw [List.nil_append] at failed
       simp [failed, check, forwardedCount, Except.toOption]
   | ok count =>
       obtain ⟨valid, rfl⟩ := acquirePrefix_ok_iff.mp check
-      have accepted : complete checked [buffer] = .success result [buffer.written] :=
-        complete_success_iff.mpr ⟨adopted, by simpa using valid, rfl⟩
+      have accepted : complete (.accepted result) [buffer] = .success result [buffer.written] :=
+        complete_success_iff.mpr ⟨rfl, by simpa using valid, rfl⟩
       simp [accepted, check, forwardedCount, Except.toOption]
 
 /-!
@@ -300,13 +292,13 @@ The examples cover the private count on inner failure and a separate outer
 failure after successful forwarding.
 -/
 
-private def copiedSuccess : Wire.ResultCompletion := ⟨.ok none, none⟩
+private def copiedSuccess : Wire.ResultCompletion := .accepted none
 
 example : forwardedCount (complete copiedSuccess [invalidFlag]) = 0 := rfl
 
 example :
     let innerCount := forwardedCount (complete copiedSuccess [shortPrefix])
-    let outerError : Wire.ResultCompletion := ⟨.error (.native 2), none⟩
+    let outerError : Wire.ResultCompletion := .rejected (.native 2) none
     innerCount = 1 ∧ complete outerError [{ shortPrefix with written := innerCount }] =
       .failure (.result (.native 2)) none := ⟨rfl, rfl⟩
 
