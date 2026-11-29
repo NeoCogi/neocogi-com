@@ -83,8 +83,8 @@ def implicitWeak (s : State) : Nat :=
   | .live | .destroying _ => 1
   | .destroyed => 0
 
-/-- True while an in-flight promotion or its rollback destruction still borrows
-a caller's explicit weak token. -/
+/-- The modeled weak anchor is required while promotion holds a pending strong
+count and through the implicit weak decrement if rollback starts destruction. -/
 def hasWeakAnchor (s : State) : Prop :=
   0 < s.pending ∨ s.phase = .destroying true
 
@@ -363,9 +363,9 @@ theorem failed_lookup_releases_acquired_owner {limit : Nat} {s t : State}
   · intro last
     simpa [State.closeIfLast] using last
 
-/-- Rollback destruction keeps the caller's weak anchor borrowed until
-`finishDestruction` returns, so the sole explicit weak token cannot be released
-during rollback destruction. -/
+/-- During rollback destruction, the last explicit weak token cannot be
+released before `finishDestruction`, the implicit weak decrement. Rust keeps
+the actual token borrowed through the return from `WeakComPtr::upgrade`. -/
 theorem rollback_destruction_retains_weak_anchor {limit : Nat} {s t : State}
     (destroying : s.phase = .destroying true) (sole : s.weakOwners = 1) :
     ¬ Step limit s .releaseWeak t := by

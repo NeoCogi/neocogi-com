@@ -429,8 +429,8 @@ impl IPair for ForwardPair {
     }
 }
 
-/// Forwarding adopts the canonical table and preserves ownership selected by the provider.
-/// See Boxed.Step.transfer in proof/ComProof/Boxed.lean.
+/// The fixture checks canonical adoption, provider custody, and exact drops.
+/// Boxed.owner_action_requires_idle in proof/ComProof/Boxed.lean covers the move's precondition.
 #[test]
 fn forwarded_owners_drop_or_remain_stored_after_error() {
     for retain in [false, true] {

@@ -206,9 +206,10 @@ inductive Valid (projections : ProjectionModes) : Access → Place → Threading
       Valid projections returned target loan.mode child →
       Valid projections .exclusive place mode (.writing target returned loan child)
 
-/-- Issue an available loan or end its ordinary, visitor, or worker scope.
-An ordinary COM result enters the tree after the caller has checked the status
-and acquired a present loan. The tree also admits ordinary Rust reborrows. -/
+/-- Issue a lawful loan or end its ordinary, visitor, or worker scope.
+For COM results, acquisition supplies the actual declaration, lender, access
+and delivery form. The tree tracks loan dependencies. Callback stack order
+and lexical worker scope are premises supplied by the implementation. -/
 inductive Event where
   | issue (scope : Scope)
   | finish (scope : Scope)

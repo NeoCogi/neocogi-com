@@ -35,7 +35,7 @@ point back to the named Lean definitions and theorems.
 | Shared counts stay bounded. Strong zero stays terminal. The implicit weak retains storage through destruction. | [Shared](ComProof/Shared.lean) `published_bounds`, `terminal_zero`, `destructor_retains_storage`, `finish_destruction_releases_implicit_weak` | `retain` and `NcSharedLifetimeState::{release, weak_release}` in [lifetime.rs](../crates/core/src/lifetime.rs) |
 | A query counts its outgoing owner before publishing it. The implicit weak stays counted after the destructor returns until its weak decrement. | [Shared examples](ComProof/Shared.lean) | `nc_shared_query_interface` and `release_weak_count` in [lifetime.rs](../crates/core/src/lifetime.rs), self-only weak test in [lifetime/tests.rs](../crates/core/src/lifetime/tests.rs) |
 | Signed strong and weak queries can weaken permissions; `ComPtr`/`WeakComPtr` transfer requires both `Send` and `Sync` while `as_com_ref` uses `Sync`. Each successful query acquires an independent owner of the same allocation. Weak selection also works after expiration. | [Shared](ComProof/Shared.lean) `canTransferShared`, `canTransferShared_weakens`, `canTransferShared_implies_canSend`, and the strong and weak retain traces | [Typed query](../crates/core/src/ptr.rs#L323), [weak selection](../crates/core/src/weak.rs#L146), [provider worker promotion](../tests/com/integration-tests/provider_state.rs#L103), [last weak release on a worker](../crates/core/src/lifetime/tests.rs#L161) |
-| Weak promotion acquires before lookup and either transfers or releases that owner, keeping the caller's weak anchor borrowed through rollback destruction | [Shared](ComProof/Shared.lean) `acquisition_adds_pending_owner`, `successful_lookup_transfers_acquired_owner`, `failed_lookup_releases_acquired_owner`, `rollback_destruction_retains_weak_anchor` | `NcSharedLifetimeState::upgrade` in [lifetime.rs](../crates/core/src/lifetime.rs), `WeakComPtr::upgrade` in [weak.rs](../crates/core/src/weak.rs) |
+| Weak promotion acquires before lookup and either transfers or releases that owner. A final rollback retains a weak anchor through the implicit weak decrement. | [Shared](ComProof/Shared.lean) `acquisition_adds_pending_owner`, `successful_lookup_transfers_acquired_owner`, `failed_lookup_releases_acquired_owner`, `rollback_destruction_retains_weak_anchor` | `NcSharedLifetimeState::upgrade` in [lifetime.rs](../crates/core/src/lifetime.rs), `WeakComPtr::upgrade` in [weak.rs](../crates/core/src/weak.rs) |
 | A checked result validates status, pair shape and exact identity before adoption | [Wire](ComProof/Wire.lean) `inspectPair`, `completeResult`, `checked_absence_iff_successful_optional_null` | `ComRaw` in [raw_handle.rs](../crates/core/src/raw_handle.rs), checked constructors and `raw::__nc_validate_iunknown_interface` in [ptr.rs](../crates/core/src/ptr.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs) |
 | A native factory failure carries no owner. A complete rejected transfer has one shared cleanup, and accepted host and SDK completion preserves both original words before optional canonical query. | [Wire](ComProof/Wire.lean) `completeFactory`, `factory_failure_has_no_owner`, `factory_identity_rejection_has_one_owner`, `accepted_factory_forward_preserves_pair` | `NcFactoryResult::__nc_complete` and `__nc_from_validated_raw` in [factory_result.rs](../crates/core/src/factory_result.rs), [host acquisition](../crates/host/src/factory_acquisition.rs) and [SDK acquisition](../crates/com/src/runtime/plugin.rs) |
 | A rejected complete transfer with missing or wrong identity releases its declared owner. Boxed adoption preserves the identity selected by exact canonical lookup. | [Wire](ComProof/Wire.lean) `owned_missing_identity_keeps_declared_policy`, `owned_identity_rejection_keeps_declared_policy`, `boxed_adoption_preserves_selected_identity` | `ComPtr::__nc_from_raw_owned_checked` in [ptr.rs](../crates/core/src/ptr.rs), `ComBox::__nc_from_raw_owned_checked` in [boxed.rs](../crates/core/src/boxed.rs) |
@@ -53,24 +53,29 @@ and the test suites independently check the probes and implementation. A
 machine-checked link would require proving that the Rust implementation's
 operations match the Lean transitions.
 
-`Borrow.lean` is a standalone model of the scoped Rust borrowing rules this ABI
-needs. Rustc still supplies lifetime inference. The model reserves the whole
-source when lending. The caller supplies checked acquisition before an ordinary
-COM result enters the tree. The model does not enumerate all of Rust's legal disjoint-place
-or two-phase borrow patterns. [Aeneas](https://github.com/AeneasVerif/aeneas#targeted-subset-and-current-limitations)
+`Borrow.lean` checks the authority and dependency order of lawful loans. The
+model reserves the whole source when lending. It leaves lifetime inference,
+disjoint-place borrowing and two-phase borrowing to rustc.
+[Aeneas](https://github.com/AeneasVerif/aeneas#targeted-subset-and-current-limitations)
 uses Rust's borrow discipline for its safe sequential translation. RustBelt
 provides a [lifetime logic in Iris/Coq](https://people.mpi-sws.org/~dreyer/papers/rustbelt/paper.pdf).
 Neither supplies a drop-in Lean proof of this native ownership and worker
 contract.
 
-The loan model covers direct reborrows and ABI results for distinct projected
-children, with one declaration per place in a trace. Lean preserves the
-permission bits of a direct reborrow. Rust preserves the exact interface marker
-and object/table pair. A borrowed facet query checks that the source supplies
-the target's requirements and can select a different table with equal permissions.
-The same-place selection rule models queries through the current handle. An ABI
-result on the same object can use separate lender evidence for the signed result
-(see the [Local-receiver Shared-visitor fixture](../tests/com/integration-tests/exclusive_com.rs#L823)).
+Each projected child path can have several exact declared modes. Before a loan
+enters the tree, the generated binding and producer establish the actual slot,
+lender, receiver and result access, and ordinary or scoped delivery. Rustc
+checks lexical worker scopes and trait bounds. The tree checks the dependencies
+between admitted loans. `Wire.lean` checks visitor cardinality and outcome
+within one invocation. Nested synchronous callbacks follow the native call stack.
+
+Lean preserves the permission bits of a direct reborrow. Rust preserves the exact
+interface marker and object/table pair. A borrowed facet query checks that the
+source supplies the target's requirements and can select a different table with
+equal permissions. The same-place selection rule models queries through the
+current handle. An ABI result on the same object can use separate lender evidence
+for the signed result, as the
+[Local-receiver Shared-visitor fixture](../tests/com/integration-tests/exclusive_com.rs#L823) shows.
 
 The boxed proof assumes every valid route to the value derives from its sole
 owner or a genuine reborrow. The transition system tracks that contractual
@@ -80,14 +85,15 @@ valid pointer provenance, exact layout and callback threading. The shared
 model checks transitions at their abstract linearization points and proves
 shared-handle transfer weakening (`canTransferShared_weakens`) separately from
 aggregate allocation counts. It leaves Rust atomic ordering and allocator
-behavior to implementation validation.
+behavior to implementation validation. The rollback proof covers the anchor up
+to the implicit weak decrement. Rust borrows the actual weak token until
+`WeakComPtr::upgrade(&self)` returns.
 Root and declared child modes are producer premises established by Rust trait
 bounds or by the native provider's matching signed guarantees. Lean records
 the signed permissions of each loan and checks facet weakening and worker
 admission. The Local facet in the signed selection example is a same-place
 loan dependent on the Shared owner. Completion of an actual worker is
-a premise of its join. Rustc checks the lifetimes and trait bounds of those
-operations in the generated probes. A consuming boxed projection requires an
+a premise of its join. A consuming boxed projection requires an
 idle owner and may weaken the signed mode. The boxed traces keep one mode
 fixed. Rust tests cover the combined worker transfer, projection and destruction.
 
