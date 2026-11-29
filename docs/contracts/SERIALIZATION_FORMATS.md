@@ -196,6 +196,15 @@ surrogate pair, rejects lone surrogates/raw ASCII controls, and preserves Unicod
 Duplicate object keys, trailing commas and trailing data are rejected. Decoded
 maps also reject duplicate typed keys.
 
+The writer checks that a value has a valid destination before applying resource
+limits. Invalid UTF-8, nonzero text offsets and non-finite numbers also fail
+before resource accounting. At each start it charges the minimum JSON bytes
+required by the value, including delimiters and declared separators, before
+staging syntax. Record selection checks for a vacant field before charging and
+copying the field name. Finishing checks the exact byte length after escaping
+and numeric formatting. A failed writer retains its first error and exposes
+no output.
+
 Text syntax has a separate maximum depth of 128 and bounded overhead for explicit
 map/case framing: syntax depth is at most `min(3*depth+4,128)`, total syntax nodes
 at most `3*values+16`, and syntax containers at most `max(elements,2)`. Writers

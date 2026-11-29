@@ -19,8 +19,8 @@ use neocogi_com_sdk::serialization::Error as Failure;
 enum Phase {
     /// A document may still be traversed.
     Active,
-    /// Preserve the first status even if a caller attempts further operations.
-    Failed(NcStatus),
+    /// Preserve the first diagnostic and its status across further calls.
+    Failed(Failure),
     /// Output is immutable or the source was completely consumed.
     Finished,
 }
@@ -29,7 +29,7 @@ impl Phase {
     fn admit(&self) -> Result<(), NcStatus> {
         match self {
             Self::Active => Ok(()),
-            Self::Failed(status) => Err(*status),
+            Self::Failed(error) => Err(error.status),
             Self::Finished => Err(NC_E_INVALID_ARG),
         }
     }
@@ -103,10 +103,8 @@ struct Writer {
     root: Option<Node>,
     /// Immutable bytes after a successful finish.
     output: Vec<u8>,
-    /// Lower bound on payload bytes, limiting syntax accumulation before finish.
-    payload: usize,
-    /// Allocated only on the first failed provider operation.
-    failure: Option<Failure>,
+    /// Bytes required by the staged syntax, before precise escaping and formatting.
+    staged_bytes: usize,
 }
 impl Writer {
     /// Starts a fresh independent document with no shared cursor state.
@@ -117,8 +115,7 @@ impl Writer {
             frames: Vec::new(),
             root: None,
             output: Vec::new(),
-            payload: 0,
-            failure: None,
+            staged_bytes: 0,
         }
     }
     /// Provider-entry failures permanently close the document; ABI rejections
@@ -126,19 +123,33 @@ impl Writer {
     fn run<T>(&mut self, operation: &'static str, call: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
         self.phase.admit()?;
         call(self).inspect_err(|&status| {
-            if self.failure.is_none() {
-                self.failure = Some(Failure::new(status, operation));
+            if matches!(self.phase, Phase::Active) {
+                self.phase = Phase::Failed(Failure::new(status, operation));
             }
-            self.phase = Phase::Failed(status);
         })
     }
-    /// Checks a payload lower bound before copying text or accumulating children.
-    fn charge(&mut self, bytes: usize) -> Result<(), NcStatus> {
-        if bytes > self.budget.limits.bytes.saturating_sub(self.payload) {
-            return Err(NC_E_OUT_OF_RANGE);
-        }
-        self.payload += bytes;
+    /// Accounts for compulsory bytes before allocating their syntax.
+    fn charge(&mut self, parts: &[usize]) -> Result<(), NcStatus> {
+        self.staged_bytes = parts
+            .iter()
+            .try_fold(self.staged_bytes, |total, part| total.checked_add(*part))
+            .filter(|&total| total <= self.budget.limits.bytes)
+            .ok_or(NC_E_OUT_OF_RANGE)?;
         Ok(())
+    }
+    /// Admits a value at its destination before spending budget. Variant payload
+    /// punctuation is charged with the payload, since the variant can be empty.
+    fn begin_value(&mut self) -> Result<usize, NcStatus> {
+        let attachment = match self.frames.last() {
+            Some(WriteFrame::Record { expected, fields, selected: Some(_) }) if fields.len() < *expected => 0,
+            Some(WriteFrame::Ordered { expected, values, .. }) if values.len() < *expected => 0,
+            Some(WriteFrame::Option { present: true, child: None }) => 0,
+            Some(WriteFrame::Variant { child: None, .. }) => br#","$value":"#.len(),
+            None if self.root.is_none() => 0,
+            _ => return Err(NC_E_INVALID_ARG),
+        };
+        self.budget.enter(self.frames.len() + 1)?;
+        Ok(attachment)
     }
     /// Attaches one complete value to its selected parent, or the sole root.
     fn store(&mut self, node: Node) -> Result<(), NcStatus> {
@@ -158,26 +169,35 @@ impl Writer {
     }
     /// Scalar operations consume exactly one logical value and no persistent scope.
     fn scalar(&mut self, node: Node) -> Result<(), NcStatus> {
-        self.budget.enter(self.frames.len() + 1)?;
-        self.charge(1)?;
+        let attachment = self.begin_value()?;
+        let bytes = match &node {
+            Node::Null => b"null".len(),
+            Node::Bool(true) => b"true".len(),
+            Node::Bool(false) => b"false".len(),
+            Node::Number(_) => 1,
+            _ => unreachable!("each caller supplied a fixed scalar"),
+        };
+        self.charge(&[attachment, bytes])?;
         self.store(node)
-    }
-    /// Begins one container under the same accounting as the matching decoder.
-    fn open(&mut self, frame: WriteFrame) -> Result<(), NcStatus> {
-        self.budget.enter(self.frames.len() + 1)?;
-        self.frames.push(frame);
-        Ok(())
     }
     /// Opens an ordered collection after admitting its declared cardinality.
     fn ordered(&mut self, kind: Ordered, count: u32) -> Result<(), NcStatus> {
-        let depth = self.frames.len() + 1;
-        self.budget.enter(depth)?;
+        let attachment = self.begin_value()?;
         if kind == Ordered::Sequence && count != 0 {
-            self.budget.check_depth(depth + 1)?;
+            self.budget.check_depth(self.frames.len() + 2)?;
         }
+        let count = count as usize;
         let per_entry = if kind == Ordered::Map { 2 } else { 1 };
-        self.budget.collection(count as usize, per_entry)?;
-        let expected = (count as usize).checked_mul(per_entry).ok_or(NC_E_OUT_OF_RANGE)?;
+        self.budget.collection(count, per_entry)?;
+        let expected = count * per_entry; // The collection check validated this multiplication.
+        // A map has a bracket pair and comma inside every key/value pair. The
+        // surrounding sequence adds its own separators between pairs.
+        let (framing, per_pair) = match kind {
+            Ordered::Sequence => (b"[]".len(), 0),
+            Ordered::Map => (br#"{"$map":[]}"#.len(), b"[,]".len()),
+        };
+        let pairs = count.checked_mul(per_pair).ok_or(NC_E_OUT_OF_RANGE)?;
+        self.charge(&[attachment, framing, count.saturating_sub(1), pairs])?;
         self.frames.push(WriteFrame::Ordered { kind, expected, values: Vec::new() });
         Ok(())
     }
@@ -247,7 +267,7 @@ enum PathSite {
 }
 /// Provider-owned input syntax and exclusive typed-construction cursor.
 struct Reader {
-    /// Legal transitions, including the first failed status.
+    /// Legal transitions, including the first failure diagnostic.
     phase: Phase,
     /// Exact logical construction limits.
     budget: Budget,
@@ -259,15 +279,13 @@ struct Reader {
     opened: bool,
     /// Logical components retained without formatting on successful traversal.
     paths: Vec<Part>,
-    /// Immutable parser or typed-construction diagnostic, created only on failure.
-    failure: Option<Failure>,
 }
 impl Reader {
     /// Takes ownership of a completely parsed document; no caller borrow survives.
     fn new(node: Result<Node, Failure>, limits: Limits) -> Self {
-        let (phase, root, failure) = match node {
-            Ok(node) => (Phase::Active, Some(node), None),
-            Err(error) => (Phase::Failed(error.status), None, Some(error)),
+        let (phase, root) = match node {
+            Ok(node) => (Phase::Active, Some(node)),
+            Err(error) => (Phase::Failed(error), None),
         };
         Self {
             phase,
@@ -276,7 +294,6 @@ impl Reader {
             values: Vec::new(),
             opened: false,
             paths: Vec::new(),
-            failure,
         }
     }
 
@@ -285,7 +302,7 @@ impl Reader {
         self.phase.admit()?;
         let actual = self.actual();
         call(self).inspect_err(|&status| {
-            if self.failure.is_none() {
+            if matches!(self.phase, Phase::Active) {
                 let mut error = Failure::new(status, format!("{}; found {actual}", expectation(operation)));
                 let site = match operation {
                     "enter_value" => PathSite::NextChild,
@@ -293,9 +310,8 @@ impl Reader {
                     _ => PathSite::Current,
                 };
                 error.path = self.path(site);
-                self.failure = Some(error);
+                self.phase = Phase::Failed(error);
             }
-            self.phase = Phase::Failed(status);
         })
     }
     /// Replaces the current state only inside a gate-admitted mutable call.
@@ -527,16 +543,19 @@ impl ISerializer for JsonSerializer {
     fn serialize_string(&mut self, value: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         self.writer.run("serialize_string", |w| {
             let value = text(value)?;
-            w.charge(value.len())?;
-            w.scalar(Node::String(value.to_owned()))
+            let attachment = w.begin_value()?;
+            w.charge(&[attachment, b"\"\"".len(), value.len()])?;
+            w.store(Node::String(value.to_owned()))
         })
     }
     fn begin_record(&mut self, count: u32) -> Result<(), NcStatus> {
         self.writer.run("begin_record", |w| {
-            w.budget.enter(w.frames.len() + 1)?;
-            w.budget.collection(count as usize, 1)?;
+            let attachment = w.begin_value()?;
+            let count = count as usize;
+            w.budget.collection(count, 1)?;
+            w.charge(&[attachment, b"{}".len(), count.saturating_sub(1)])?;
             w.frames.push(WriteFrame::Record {
-                expected: count as usize,
+                expected: count,
                 fields: BTreeMap::new(),
                 selected: None,
             });
@@ -546,14 +565,18 @@ impl ISerializer for JsonSerializer {
     fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         self.writer.run("field", |w| {
             let name = text(name)?;
-            w.charge(name.len())?;
-            match w.frames.last_mut() {
-                Some(WriteFrame::Record { expected, fields, selected }) if selected.is_none() && fields.len() < *expected && !fields.contains_key(name) => {
-                    *selected = Some(name.to_owned());
-                    Ok(())
-                }
-                _ => Err(NC_E_INVALID_ARG),
+            let Some(WriteFrame::Record { expected, fields, selected }) = w.frames.last() else {
+                return Err(NC_E_INVALID_ARG);
+            };
+            if selected.is_some() || fields.len() >= *expected || fields.contains_key(name) {
+                return Err(NC_E_INVALID_ARG);
             }
+            w.charge(&[b"\"\":".len(), name.len()])?;
+            let Some(WriteFrame::Record { selected, .. }) = w.frames.last_mut() else {
+                unreachable!("charging bytes leaves the record open");
+            };
+            *selected = Some(name.to_owned());
+            Ok(())
         })
     }
     fn end_record(&mut self) -> Result<(), NcStatus> {
@@ -575,7 +598,13 @@ impl ISerializer for JsonSerializer {
         self.writer.run("end_map", |w| w.end_ordered(Ordered::Map))
     }
     fn begin_option(&mut self, present: bool) -> Result<(), NcStatus> {
-        self.writer.run("begin_option", |w| w.open(WriteFrame::Option { present, child: None }))
+        self.writer.run("begin_option", |w| {
+            let attachment = w.begin_value()?;
+            let framing = if present { br#"{"$some":}"#.len() } else { b"null".len() };
+            w.charge(&[attachment, framing])?;
+            w.frames.push(WriteFrame::Option { present, child: None });
+            Ok(())
+        })
     }
     fn end_option(&mut self) -> Result<(), NcStatus> {
         self.writer.run("end_option", |w| match w.frames.pop() {
@@ -587,8 +616,10 @@ impl ISerializer for JsonSerializer {
     fn begin_variant(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         self.writer.run("begin_variant", |w| {
             let name = text(name)?;
-            w.charge(name.len())?;
-            w.open(WriteFrame::Variant { name: name.to_owned(), child: None })
+            let attachment = w.begin_value()?;
+            w.charge(&[attachment, br#"{"$case":""}"#.len(), name.len()])?;
+            w.frames.push(WriteFrame::Variant { name: name.to_owned(), child: None });
+            Ok(())
         })
     }
     fn end_variant(&mut self) -> Result<(), NcStatus> {
@@ -606,7 +637,7 @@ impl ISerializer for JsonSerializer {
     fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         self.writer.run("fail", |w| {
             let status = status.normalize_error();
-            w.failure = Some(Failure::new(status, text(message)?));
+            w.phase = Phase::Failed(Failure::new(status, text(message)?));
             Err(status)
         })
     }
@@ -837,7 +868,7 @@ impl IDeserializer for JsonDeserializer {
             let status = status.normalize_error();
             let mut error = Failure::new(status, text(message)?);
             error.path = r.path(PathSite::SelectedField);
-            r.failure = Some(error);
+            r.phase = Phase::Failed(error);
             Err(status)
         })
     }
@@ -941,8 +972,10 @@ impl Reader {
     }
 }
 /// Borrows caller-visible diagnostic data from one failed owning text session.
-fn details(error: Option<&Failure>) -> Result<crate::diagnostics::Details<'_>, NcStatus> {
-    let error = error.ok_or(NC_E_INVALID_ARG)?;
+fn details(phase: &Phase) -> Result<crate::diagnostics::Details<'_>, NcStatus> {
+    let Phase::Failed(error) = phase else {
+        return Err(NC_E_INVALID_ARG);
+    };
     Ok(crate::diagnostics::Details {
         status: error.status,
         message: &error.message,
@@ -955,13 +988,13 @@ fn details(error: Option<&Failure>) -> Result<crate::diagnostics::Details<'_>, N
 impl JsonSerializer {
     /// Successful/active sessions expose no fabricated failure.
     fn details(&self) -> Result<crate::diagnostics::Details<'_>, NcStatus> {
-        details(self.writer.failure.as_ref())
+        details(&self.writer.phase)
     }
 }
 impl JsonDeserializer {
     /// Syntax errors and later schema errors share the same immutable projection.
     fn details(&self) -> Result<crate::diagnostics::Details<'_>, NcStatus> {
-        details(self.reader.failure.as_ref())
+        details(&self.reader.phase)
     }
 }
 diagnostic_projection!(JsonSerializer);

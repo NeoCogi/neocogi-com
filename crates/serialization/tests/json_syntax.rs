@@ -1,6 +1,7 @@
 //! Strict custom JSON grammar, Unicode, numeric precision and error coordinates.
 #![cfg(feature = "json")]
-use neocogi_com_sdk::serialization::{Format, Limits, ISerializationDiagnosticsAbi};
+use neocogi_com_sdk::{ComBox, NcCopyFromBufferOffset, NcOutputBuffer, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
+use neocogi_com_sdk::serialization::{Error, Format, Limits, ISerializationDiagnosticsAbi, ISerializationOutputAbi, ISerializerAbi};
 
 #[path = "support/json_numbers.rs"]
 mod json_numbers;
@@ -160,6 +161,176 @@ fn collection_admission_stops_before_the_next_subtree() {
     let error = format.deserialize::<Vec<()>>(b"[null,null,INVALID]").unwrap_err();
     assert_eq!(error.status, neocogi_com_sdk::NC_E_OUT_OF_RANGE);
     assert_eq!(error.byte_offset, Some(11));
+}
+
+type WriteValue = fn(&mut ComBox<ISerializerAbi>) -> Result<(), NcStatus>;
+
+fn writer(limits: Limits) -> ComBox<ISerializerAbi> {
+    Format::new(neocogi_com_serialization::json::factory(), limits).serializer().unwrap()
+}
+
+fn utf8(value: &str) -> NcCopyFromBufferOffset<'_, u8> {
+    NcCopyFromBufferOffset::new(0, value.as_bytes())
+}
+
+/// Every start must find a destination even when it has no resources left.
+#[test]
+fn json_writer_rejects_impossible_destinations_before_charging_budget() {
+    let cases: [(usize, usize, &str, WriteValue); 11] = [
+        (1, 2, "begin_record", |w| {
+            w.begin_sequence(0)?;
+            w.end_sequence()?;
+            w.begin_record(0)
+        }),
+        (1, 4, "begin_option", |w| {
+            w.begin_option(false)?;
+            w.begin_option(true)
+        }),
+        (2, 6, "serialize_bool", |w| {
+            w.begin_option(false)?;
+            w.serialize_bool(true)
+        }),
+        (2, 11, "serialize_bool", |w| {
+            w.begin_option(true)?;
+            w.serialize_u8(0)?;
+            w.serialize_bool(true)
+        }),
+        (2, 3, "begin_option", |w| {
+            w.begin_sequence(1)?;
+            w.serialize_u8(0)?;
+            w.begin_option(false)
+        }),
+        (3, 16, "begin_sequence", |w| {
+            w.begin_map(1)?;
+            w.serialize_u8(0)?;
+            w.serialize_u8(0)?;
+            w.begin_sequence(0)
+        }),
+        (2, 2, "begin_variant", |w| {
+            w.begin_record(1)?;
+            w.begin_variant(0, utf8("case"))
+        }),
+        (3, 11, "field", |w| {
+            w.begin_record(2)?;
+            w.field(utf8("a"))?;
+            w.serialize_bool(true)?;
+            w.field(utf8("a"))
+        }),
+        (2, 6, "field", |w| {
+            w.begin_record(1)?;
+            w.field(utf8("a"))?;
+            w.field(utf8("b"))
+        }),
+        (1, 2, "field", |w| {
+            w.begin_record(0)?;
+            w.field(utf8("a"))
+        }),
+        (2, 23, "serialize_string", |w| {
+            w.begin_variant(0, utf8(""))?;
+            w.serialize_u8(0)?;
+            w.serialize_string(utf8("extra"))
+        }),
+    ];
+    for (case, (values, bytes, operation, write)) in cases.into_iter().enumerate() {
+        let mut writer = writer(Limits { values, bytes, ..Limits::default() });
+        assert_eq!(write(&mut writer), Err(NC_E_INVALID_ARG), "case {case}");
+        let failure = Error::capture(NC_E_INVALID_ARG, &writer);
+        assert_eq!(failure.message, operation, "case {case}");
+        assert_eq!(writer.finish(), Err(NC_E_INVALID_ARG));
+        assert_eq!(Error::capture(NC_E_INVALID_ARG, &writer), failure);
+        assert_eq!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len(), Err(NC_E_INVALID_ARG));
+    }
+}
+
+/// Invalid input at an empty root still fails as malformed when limits are zero.
+#[test]
+fn json_writer_rejects_malformed_inputs_before_charging_budget() {
+    let limits = Limits { values: 0, depth: 0, bytes: 0, ..Limits::default() };
+    let cases: [WriteValue; 4] = [
+        |w| w.serialize_string(NcCopyFromBufferOffset::new(0, b"\xff")),
+        |w| w.begin_variant(0, NcCopyFromBufferOffset::new(1, b"name")),
+        |w| w.serialize_f32(f32::NAN),
+        |w| w.serialize_f64(f64::INFINITY),
+    ];
+    for write in cases {
+        let mut writer = writer(limits);
+        assert_eq!(write(&mut writer), Err(NC_E_INVALID_ARG));
+    }
+    assert_eq!(writer(limits).serialize_bool(false), Err(NC_E_OUT_OF_RANGE));
+}
+
+/// The staging bound includes compulsory syntax. For these unescaped,
+/// single-digit examples, it is also the final encoded length.
+#[test]
+fn json_writer_admits_mandatory_bytes_before_staging() {
+    let openings: [(usize, WriteValue); 6] = [
+        (2, |w| w.begin_sequence(2)),
+        (2, |w| w.begin_record(2)),
+        (17, |w| w.begin_map(2)),
+        (9, |w| w.begin_option(true)),
+        (12, |w| w.begin_variant(0, utf8("A"))),
+        (5, |w| {
+            w.begin_record(1)?;
+            w.field(utf8("a"))
+        }),
+    ];
+    for (bytes, begin) in openings {
+        let mut writer = writer(Limits { bytes, ..Limits::default() });
+        assert_eq!(begin(&mut writer), Err(NC_E_OUT_OF_RANGE), "{bytes} bytes");
+    }
+
+    let cases: [(&str, WriteValue); 13] = [
+        ("null", |w| w.serialize_unit()),
+        ("true", |w| w.serialize_bool(true)),
+        ("false", |w| w.serialize_bool(false)),
+        ("0", |w| w.serialize_u8(0)),
+        (r#""é""#, |w| w.serialize_string(utf8("é"))),
+        ("[]", |w| { w.begin_sequence(0)?; w.end_sequence() }),
+        ("[1,2]", |w| { w.begin_sequence(2)?; w.serialize_u8(1)?; w.serialize_u8(2)?; w.end_sequence() }),
+        (r#"{"a":1,"b":2}"#, |w| {
+            w.begin_record(2)?;
+            w.field(utf8("a"))?;
+            w.serialize_u8(1)?;
+            w.field(utf8("b"))?;
+            w.serialize_u8(2)?;
+            w.end_record()
+        }),
+        (r#"{"$map":[[1,2],[3,4]]}"#, |w| {
+            w.begin_map(2)?;
+            for n in 1..=4 {
+                w.serialize_u8(n)?;
+            }
+            w.end_map()
+        }),
+        ("null", |w| { w.begin_option(false)?; w.end_option() }),
+        (r#"{"$some":1}"#, |w| { w.begin_option(true)?; w.serialize_u8(1)?; w.end_option() }),
+        (r#"{"$case":"A"}"#, |w| { w.begin_variant(0, utf8("A"))?; w.end_variant() }),
+        (r#"{"$case":"A","$value":1}"#, |w| { w.begin_variant(0, utf8("A"))?; w.serialize_u8(1)?; w.end_variant() }),
+    ];
+    for (expected, write) in cases {
+        let bytes = expected.len();
+        let mut exact = writer(Limits { bytes, ..Limits::default() });
+        assert_eq!(write(&mut exact), Ok(()), "{expected}");
+        exact.finish().unwrap();
+        let output = exact.query_ref::<ISerializationOutputAbi>().unwrap();
+        assert_eq!(output.byte_len(), Ok(bytes as u64));
+        let mut copied = NcOutputBuffer::<u8>::new();
+        assert_eq!(output.copy_to(copied.output(0, bytes)), Ok(bytes as u64));
+        assert_eq!(copied.as_slice(), expected.as_bytes());
+
+        let mut short = writer(Limits { bytes: bytes - 1, ..Limits::default() });
+        assert_eq!(write(&mut short), Err(NC_E_OUT_OF_RANGE), "{expected}");
+        assert_eq!(short.finish(), Err(NC_E_OUT_OF_RANGE));
+    }
+}
+
+#[test]
+fn json_writer_checks_escaped_size_at_finish_without_publishing_output() {
+    let mut writer = writer(Limits { bytes: 3, ..Limits::default() });
+    writer.serialize_string(utf8("\n")).unwrap();
+    assert_eq!(writer.finish(), Err(NC_E_OUT_OF_RANGE));
+    let output = writer.query_ref::<ISerializationOutputAbi>().unwrap();
+    assert_eq!(output.byte_len(), Err(NC_E_INVALID_ARG));
 }
 
 /// Entered, selected and missing fields share the unambiguous name rendering.

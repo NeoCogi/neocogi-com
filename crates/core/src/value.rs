@@ -741,12 +741,10 @@ pub unsafe fn decode_inline<T: ComInlineValue>(wire: &T::AbiRepr) -> Result<T, N
     }
 }
 
-/// Reserves bounded element storage without initializing any application values.
-/// Call guards use this before dispatch, so completion never asks the allocator
-/// for space. The byte limit applies to the actual native/wire element layout.
+/// Reserves storage for a destination whose element layout and count already
+/// passed the shared buffer budget.
 #[cfg(feature = "alloc")]
-pub(crate) fn reserve_value_buffer<T>(len: usize) -> Result<Vec<T>, NcStatus> {
-    ValueBudget::default().sequence::<T>(len)?;
+fn reserve_value_buffer<T>(len: usize) -> Result<Vec<T>, NcStatus> {
     let mut result = Vec::new();
     result.try_reserve_exact(len).map_err(|_| NC_E_OUT_OF_MEMORY)?;
     Ok(result)
