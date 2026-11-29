@@ -3,7 +3,7 @@ use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString},
     fs,
-    io::{BufRead, BufReader},
+    io::{self, BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -11,6 +11,18 @@ use tempfile::TempDir;
 
 /// Task failures retain IO, Cargo and semantic-admission context for the CLI.
 pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+/// Reports progress without making receipt publication depend on the output stream.
+pub(crate) fn progress(arguments: std::fmt::Arguments<'_>) {
+    let _ = io::stdout().write_fmt(arguments);
+}
+
+/// Mutes a failed progress stream while leaving the child's pipe available for evidence.
+fn mirror_progress(mirror: &mut Option<impl Write>, arguments: std::fmt::Arguments<'_>) {
+    if mirror.as_mut().is_some_and(|writer| writer.write_fmt(arguments).is_err()) {
+        *mirror = None;
+    }
+}
 
 /// A source root and its explicit inherited child environment; never mutates globals.
 #[derive(Clone)]
@@ -34,9 +46,18 @@ impl Runner {
         }
     }
 
-    /// Stream stdout into CI while retaining it for Cargo JSON and test admission.
-    /// Stderr stays live on the caller's stderr. Exit status always precedes markers.
+    /// Capture stdout for evidence and mirror it to the caller's stdout when available.
+    /// Stderr stays live. Exit status always precedes marker admission.
     pub fn run<I, S>(&self, program: impl AsRef<OsStr>, args: I) -> Result<String>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        self.run_with_mirror(program, args, io::stdout())
+    }
+
+    /// Reaps the child before returning even if the progress stream closes.
+    pub(crate) fn run_with_mirror<I, S>(&self, program: impl AsRef<OsStr>, args: I, mirror: impl Write) -> Result<String>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
@@ -49,7 +70,11 @@ impl Runner {
             .envs(&self.env)
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
-        println!("+ {:?} {:?}", command.get_program(), command.get_args().collect::<Vec<_>>());
+        let mut mirror = Some(mirror);
+        mirror_progress(
+            &mut mirror,
+            format_args!("+ {:?} {:?}\n", command.get_program(), command.get_args().collect::<Vec<_>>()),
+        );
         let mut child = command.spawn()?;
         let mut output = String::new();
         let read = (|| -> std::io::Result<()> {
@@ -59,7 +84,7 @@ impl Runner {
                 if reader.read_line(&mut line)? == 0 {
                     break;
                 }
-                print!("{line}");
+                mirror_progress(&mut mirror, format_args!("{line}"));
                 output.push_str(&line);
             }
             Ok(())
@@ -92,7 +117,7 @@ impl Runner {
     {
         let mut command = Command::new(program);
         command.args(args).current_dir(&self.root).env_clear().envs(&self.env).stderr(Stdio::inherit());
-        println!("+ {:?} {:?}", command.get_program(), command.get_args().collect::<Vec<_>>());
+        progress(format_args!("+ {:?} {:?}\n", command.get_program(), command.get_args().collect::<Vec<_>>()));
         let output = command.output()?;
         if !output.status.success() {
             return Err(format!("command exited {}: {:?}", output.status, command.get_program()).into());

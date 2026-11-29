@@ -79,6 +79,74 @@ fn process_exit_precedes_output_admission() -> Result<()> {
     assert!(error.to_string().contains("7"));
     Ok(())
 }
+
+/// The child finishes producing evidence even after the mirror closes.
+#[test]
+fn mirror_child() -> Result<()> {
+    if let Some(exit) = std::env::var_os("XTASK_MIRROR_CHILD_EXIT") {
+        println!("mirror breaks here");
+        fs::write("child-complete", b"complete")?;
+        println!("retained child completion");
+        std::process::exit(exit.to_str().unwrap().parse()?);
+    }
+    Ok(())
+}
+
+#[test]
+fn failed_mirror_preserves_child_completion_and_receipt() -> Result<()> {
+    use std::io::{self, Write};
+
+    #[derive(Default)]
+    struct BrokenMirror {
+        failures: usize,
+    }
+
+    impl Write for BrokenMirror {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let marker = b"mirror breaks here";
+            if self.failures != 0 || bytes.windows(marker.len()).any(|window| window == marker) {
+                self.failures += 1;
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    for (exit, status) in [("0", "passed"), ("7", "failed")] {
+        let root = tempfile::tempdir()?;
+        let report = root.path().join("receipt.json");
+        let options = Options {
+            suite: Suite::Linked,
+            report: Some(report.clone()),
+        };
+        let mut runner = Runner::new(root.path().into());
+        runner.env.insert("XTASK_MIRROR_CHILD_EXIT".into(), exit.into());
+        let mut mirror = BrokenMirror::default();
+        let result = reported(&options, |cases| {
+            let output = runner.run_with_mirror(std::env::current_exe()?, ["--exact", "tests::mirror_child", "--nocapture"], &mut mirror)?;
+            assert!(output.contains("retained child completion"));
+            cases.push(json!({"case":"mirror", "status":"passed"}));
+            Ok(())
+        });
+        assert_eq!(mirror.failures, 1);
+        assert_eq!(fs::read(root.path().join("child-complete"))?, b"complete");
+        let receipt: Value = serde_json::from_slice(&fs::read(report)?)?;
+        assert_eq!(receipt["status"], status);
+        if exit == "0" {
+            result?;
+            assert_eq!(receipt["cases"], json!([{"case":"mirror", "status":"passed"}]));
+        } else {
+            assert!(result.unwrap_err().to_string().contains("7"));
+            assert!(receipt["error"].as_str().unwrap().contains("7"));
+        }
+    }
+    Ok(())
+}
+
 /// Exact semantic names and executed counts must survive ignored/filter cases.
 #[test]
 fn harness_admission_rejects_empty_substring_and_ignored_cases() -> Result<()> {

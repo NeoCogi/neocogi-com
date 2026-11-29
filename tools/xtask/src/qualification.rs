@@ -32,7 +32,7 @@ fn selectors(tests: bool, tooling: bool) -> Vec<OsString> {
 }
 /// Execute one labeled stable Cargo row, retaining the locked dependency graph.
 fn stable(runner: &Runner, label: &str, args: Vec<OsString>) -> Result<()> {
-    println!("==> [quality] {label}");
+    crate::process::progress(format_args!("==> [quality] {label}\n"));
     runner.run("rustup", words(&["run", "stable", "cargo"]).into_iter().chain(args))?;
     Ok(())
 }
@@ -90,7 +90,7 @@ pub(crate) fn quality(runner: &Runner) -> Result<()> {
         }
         stable(&docs, &format!("strict rustdoc: {mode}"), args)?;
     }
-    println!("quality suite passed");
+    crate::process::progress(format_args!("quality suite passed\n"));
     Ok(())
 }
 
@@ -143,7 +143,7 @@ pub(crate) fn msrv(runner: &Runner) -> Result<()> {
         ] {
             fixture.cargo("1.85.0", &args)?;
         }
-        println!("Rust 1.85.0 MSRV suite passed");
+        crate::process::progress(format_args!("Rust 1.85.0 MSRV suite passed\n"));
         Ok(())
     })();
     crate::process::retire(owner, result)

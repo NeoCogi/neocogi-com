@@ -504,7 +504,7 @@ fn clean(runner: &Runner, build: Build, target: &Path) -> Result<()> {
 }
 /// Own independently built providers and final host; publish success after cleanup.
 fn execute(runner: &Runner, case: Case, linked: bool, sanitizer: Option<Sanitizer>) -> Result<Value> {
-    println!("{}", serde_json::to_string(&case)?);
+    crate::process::progress(format_args!("{}\n", serde_json::to_string(&case)?));
     let mut versions = BTreeMap::new();
     for name in [case.host.toolchain, case.plugin.toolchain] {
         if !versions.contains_key(name) {
@@ -801,7 +801,7 @@ pub(crate) fn reported(options: &Options, task: impl FnOnce(&mut Vec<Value>) -> 
     match result {
         Ok(()) => {
             report(options, Status::Passed, &cases, None)?;
-            println!("Compatibility checks passed: {} executed case(s)", cases.len());
+            crate::process::progress(format_args!("Compatibility checks passed: {} executed case(s)\n", cases.len()));
             Ok(())
         }
         Err(error) => {
