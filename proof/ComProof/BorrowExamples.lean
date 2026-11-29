@@ -141,7 +141,7 @@ example : Boxed.Reachable (childModes safeMode) localMode root 0 .destroyed := b
 /-!
 ## Loans from moved inputs
 
-[`moved_inputs_support_receiver_and_scoped_loans`](../../tests/com/integration-tests/exclusive_com.rs#L312)
+[`moved_inputs_support_receiver_and_scoped_loans`](../../tests/com/integration-tests/exclusive_com.rs#L314)
 exercises both providers below. The ordinary result borrows stored state and
 uses the same receiver-bound `readResult` as `child_read`. The scoped
 provider lends while its local owner lives. The higher-ranked continuation
@@ -453,7 +453,7 @@ example : ¬ LoanOrigin (childModes sendMode) root safeMode field safeMode := by
   | project _ _ declared => simp [childModes, sendMode, safeMode] at declared
 
 /-- A Local receiver lends a distinct Shared child through an ordinary result.
-The generated [two-facet fixture](../../tests/com/integration-tests/exclusive_com.rs#L866)
+The generated [two-facet fixture](../../tests/com/integration-tests/exclusive_com.rs#L874)
 also exercises a Send-only view of the same child. This trace uses the Shared
 view, with one signed declaration for its child path. The worker joins before
 the outer child loan ends.

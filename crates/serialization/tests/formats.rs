@@ -313,9 +313,21 @@ fn foreign_diagnostic_text_and_coordinates_are_checked_independently() {
 
     let status = NC_E_INVALID_ARG;
     let fallback = Error::from(status);
-    let metadata = DiagnosticInfo { status, byte_offset: 12, line: 0, column: 7, message_len: 2, path_len: 3 };
+    let metadata = DiagnosticInfo {
+        status,
+        byte_offset: 12,
+        line: 0,
+        column: 7,
+        message_len: 2,
+        path_len: 3,
+    };
     for (info, message, expected_message, expected_path) in [
-        (DiagnosticInfo { message_len: (1 << 32) + 2, ..metadata }, (b"no".as_slice(), 2), fallback.message.as_str(), "$.a"),
+        (
+            DiagnosticInfo { message_len: (1 << 32) + 2, ..metadata },
+            (b"no".as_slice(), 2),
+            fallback.message.as_str(),
+            "$.a",
+        ),
         (metadata, (b"no".as_slice(), 1), fallback.message.as_str(), "$.a"),
         (metadata, (b"n".as_slice(), 2), fallback.message.as_str(), "$.a"),
         (metadata, (b"\xffx".as_slice(), 2), fallback.message.as_str(), "$.a"),
@@ -323,7 +335,10 @@ fn foreign_diagnostic_text_and_coordinates_are_checked_independently() {
     ] {
         let session = ComBox::<ISerializationDiagnosticsAbi>::new(Foreign { info: Ok(info), message });
         let error = Error::capture(status, &session);
-        assert_eq!((error.status, error.message.as_str(), error.path.as_str()), (status, expected_message, expected_path));
+        assert_eq!(
+            (error.status, error.message.as_str(), error.path.as_str()),
+            (status, expected_message, expected_path)
+        );
         assert_eq!((error.byte_offset, error.line, error.column), (Some(12), None, Some(7)));
     }
     for info in [Ok(DiagnosticInfo { status: NC_E_OUT_OF_RANGE, ..metadata }), Err(NC_E_OUT_OF_RANGE)] {
@@ -375,19 +390,13 @@ fn owning_sessions_keep_the_first_origin_status() {
         let mut writer = format.serializer().unwrap();
         Serializer::new(writer.as_com_mut()).serialize(&17_u8).unwrap();
         assert_eq!(writer.fail(custom, malformed), Err(NC_E_INVALID_ARG));
-        assert_eq!(
-            writer.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata(),
-            Err(NC_E_INVALID_ARG)
-        );
+        assert_eq!(writer.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata(), Err(NC_E_INVALID_ARG));
         assert_eq!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len(), Ok(bytes.len() as u64));
 
         let mut reader = format.deserializer(&bytes).unwrap();
         assert_eq!(Deserializer::new(reader.as_com_mut()).deserialize::<u8>(), Ok(17));
         assert_eq!(reader.fail(custom, malformed), Err(NC_E_INVALID_ARG));
-        assert_eq!(
-            reader.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata(),
-            Err(NC_E_INVALID_ARG)
-        );
+        assert_eq!(reader.query_ref::<ISerializationDiagnosticsAbi>().unwrap().metadata(), Err(NC_E_INVALID_ARG));
 
         let mut writer = format.serializer().unwrap();
         let status = writer.finish().unwrap_err();

@@ -257,7 +257,16 @@ unsafe extern "C" fn competing_sibling_errors(
     // SAFETY: callers supply real receiver backing and the generated slots.
     let status = unsafe {
         (IOneWayVtblFor::<OneWay>::VTABLE.siblings)(
-            this, scenario, left_capacity, left, left_written, right_offset, right_capacity, right, right_written, out,
+            this,
+            scenario,
+            left_capacity,
+            left,
+            left_written,
+            right_offset,
+            right_capacity,
+            right,
+            right_written,
+            out,
         )
     };
     if status == NC_OK {
@@ -269,10 +278,22 @@ unsafe extern "C" fn competing_sibling_errors(
                 (*element).payload.case_1.field_0.flags.elements[0] = 7;
             };
             match scenario {
-                0 => { (*left).tag = 99; invalid_flag(right); }
-                1 => { invalid_flag(left); (*right).tag = 99; }
-                2 => { (*left).tag = 99; invalid_flag(left.add(1)); }
-                3 => { invalid_flag(left); (*left.add(1)).tag = 99; }
+                0 => {
+                    (*left).tag = 99;
+                    invalid_flag(right);
+                }
+                1 => {
+                    invalid_flag(left);
+                    (*right).tag = 99;
+                }
+                2 => {
+                    (*left).tag = 99;
+                    invalid_flag(left.add(1));
+                }
+                3 => {
+                    invalid_flag(left);
+                    (*left.add(1)).tag = 99;
+                }
                 4 => (*right).tag = 99,
                 _ => unreachable!(),
             }
@@ -283,9 +304,15 @@ unsafe extern "C" fn competing_sibling_errors(
 
 #[test]
 fn generated_group_checks_outputs_in_parameter_and_element_order() {
-    let table = IOneWayVTable { siblings: competing_sibling_errors, ..IOneWayVtblFor::<OneWay>::VTABLE };
+    let table = IOneWayVTable {
+        siblings: competing_sibling_errors,
+        ..IOneWayVtblFor::<OneWay>::VTABLE
+    };
     let source = ComPtr::<IOneWayAbi>::new(OneWay);
-    let raw = ComRaw { object: source.as_raw().object, vtable: &table };
+    let raw = ComRaw {
+        object: source.as_raw().object,
+        vtable: &table,
+    };
     // SAFETY: this scoped table uses the source's real identity and object.
     let source = unsafe { ComRef::<IOneWayAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
     for (scenario, expected) in [(0, NC_E_INVALID_TAG), (1, NC_E_INVALID_ARG), (2, NC_E_INVALID_TAG), (3, NC_E_INVALID_ARG)] {
@@ -298,7 +325,10 @@ fn generated_group_checks_outputs_in_parameter_and_element_order() {
 
 #[test]
 fn delegated_sibling_failure_rolls_back_before_outer_success() {
-    static TABLE: IOneWayVTable = IOneWayVTable { siblings: competing_sibling_errors, ..IOneWayVtblFor::<OneWay>::VTABLE };
+    static TABLE: IOneWayVTable = IOneWayVTable {
+        siblings: competing_sibling_errors,
+        ..IOneWayVtblFor::<OneWay>::VTABLE
+    };
     let raw = ComPtr::<IOneWayAbi>::new(OneWay).into_raw();
     // SAFETY: the static shim preserves the original transfer and lifecycle.
     let source = unsafe { ComPtr::from_raw_owned(ComRaw { vtable: &TABLE, ..raw }) }.unwrap();

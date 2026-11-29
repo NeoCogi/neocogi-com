@@ -3,7 +3,10 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{__ComBoxedInner, com_object, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComPtr, ComRef, IUnknown, IUnknownVTable, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG};
+use neocogi_com_sdk::{
+    __ComBoxedInner, com_object, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComPtr, ComRef, IUnknown, IUnknownVTable, NcStatus, NC_E_BUSY,
+    NC_E_INVALID_ARG,
+};
 use std::ffi::c_void;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -835,10 +838,15 @@ fn local_receiver_lends_an_independently_owned_facet_of_its_allocation() {
             assert_eq!(raw_loan, exact_shared);
             assert_eq!(raw_loan.object, raw_local.object);
             assert_ne!(raw_loan.vtable.cast::<c_void>(), raw_local.vtable.cast::<c_void>());
-            std::thread::scope(|scope| scope.spawn(move || {
-                assert_ne!(std::thread::current().id(), invoking_thread);
-                loan.value().unwrap()
-            }).join().unwrap())
+            std::thread::scope(|scope| {
+                scope
+                    .spawn(move || {
+                        assert_ne!(std::thread::current().id(), invoking_thread);
+                        loan.value().unwrap()
+                    })
+                    .join()
+                    .unwrap()
+            })
         }),
         Some(42),
     );

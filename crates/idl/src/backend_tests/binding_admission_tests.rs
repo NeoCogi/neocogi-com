@@ -249,7 +249,10 @@ fn imported_generic_options_keep_value_and_loan_slots_distinct() {
             .declarations()
             .iter()
             .find(|definition| {
-                definition.specialization.as_ref().is_some_and(|instance| instance.template.segments.last().is_some_and(|segment| segment == name))
+                definition
+                    .specialization
+                    .as_ref()
+                    .is_some_and(|instance| instance.template.segments.last().is_some_and(|segment| segment == name))
             })
             .unwrap()
             .name
@@ -257,7 +260,12 @@ fn imported_generic_options_keep_value_and_loan_slots_distinct() {
     let (probe, option) = (closed("Probe"), closed("Option"));
     let fixture = Fixture::new("binding-generic-option", value, value);
     fixture.select("");
-    fixture.provider(value, service, "binding_helper::selected", &format!(r#"
+    fixture.provider(
+        value,
+        service,
+        "binding_helper::selected",
+        &format!(
+            r#"
         use neocogi_com_sdk::{{ComPtr, ComRef, IUnknown, NcStatus}};
         use binding_helper::selected::ItemAbi;
         #[neocogi_com_sdk::com_object(service::Service)] struct Receiver;
@@ -269,14 +277,19 @@ fn imported_generic_options_keep_value_and_loan_slots_distinct() {
             }}
         }}
         pub fn root() -> ComPtr<IUnknown> {{ ComPtr::new(Receiver) }}
-    "#));
+    "#
+        ),
+    );
 
     // The caller uses another generated interface family with the same declaration identity.
     let mut paths = RustModulePaths::default();
     paths.insert("proof.value", "binding_admission_host::value").unwrap();
     fixture.write("src/value.rs", &generate_rust_with_paths(&graph, "proof.value", &paths).unwrap());
     fixture.write("src/service.rs", &generate_rust_with_paths(&graph, "proof.service", &paths).unwrap());
-    fixture.write("src/lib.rs", &format!(r#"
+    fixture.write(
+        "src/lib.rs",
+        &format!(
+            r#"
         extern crate self as binding_admission_host;
         pub mod value; pub mod service;
         #[test] fn real_call() {{
@@ -297,7 +310,9 @@ fn imported_generic_options_keep_value_and_loan_slots_distinct() {
             assert_eq!(parameters[1].passing.tag, NC_ABI_PASSING_OPTIONAL_COM_REF);
             assert_eq!(parameters[1].ty.interface, value::ItemAbi::INTERFACE_ID);
         }}
-    "#));
+    "#
+        ),
+    );
     let result = fixture.cargo("test");
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     assert!(String::from_utf8_lossy(&result.stdout).contains("test real_call ... ok"));
@@ -388,7 +403,12 @@ fn imported_declaration_requires_exact_rust_auto_traits() {
         (false, true) => "dyn ::core::marker::Sync",
         (true, true) => "dyn ::core::marker::Send + ::core::marker::Sync",
     };
-    for (interface, send, sync) in [("Local", false, false), ("Transfer", true, false), ("Read", false, true), ("Shared", true, true)] {
+    for (interface, send, sync) in [
+        ("Local", false, false),
+        ("Transfer", true, false),
+        ("Read", false, true),
+        ("Shared", true, true),
+    ] {
         let marker = format!("pub struct {interface}Abi {{");
         let table = format!("pub struct {interface}VTable {{");
         let (before, remainder) = original.split_once(&marker).unwrap();

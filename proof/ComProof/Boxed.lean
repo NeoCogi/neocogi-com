@@ -284,7 +284,7 @@ example (projections : ProjectionModes) :
 ## Forwarding a moved owner
 
 `Step.transfer` covers same-thread forwarding when the borrow tree is idle.
-In [the forwarding fixture](../../tests/com/integration-tests/exclusive_com.rs#L434),
+In [the forwarding fixture](../../tests/com/integration-tests/exclusive_com.rs#L435),
 `ForwardPair::offer` takes both owners in declaration order and moves them into
 the downstream generated call:
 

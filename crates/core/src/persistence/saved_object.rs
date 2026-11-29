@@ -236,7 +236,12 @@ impl DecodeFrame {
         // The admitted sequence count came from the provider's u32 output.
         let child_count = child_count as u32;
         Ok(Self {
-            node: RestoreNode { type_id, schema_version, state, child_count },
+            node: RestoreNode {
+                type_id,
+                schema_version,
+                state,
+                child_count,
+            },
             preorder,
             remaining_children: child_count,
         })

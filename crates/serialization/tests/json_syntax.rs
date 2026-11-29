@@ -243,7 +243,12 @@ fn json_writer_rejects_impossible_destinations_before_charging_budget() {
 /// Invalid input at an empty root still fails as malformed when limits are zero.
 #[test]
 fn json_writer_rejects_malformed_inputs_before_charging_budget() {
-    let limits = Limits { values: 0, depth: 0, bytes: 0, ..Limits::default() };
+    let limits = Limits {
+        values: 0,
+        depth: 0,
+        bytes: 0,
+        ..Limits::default()
+    };
     let cases: [WriteValue; 4] = [
         |w| w.serialize_string(NcCopyFromBufferOffset::new(0, b"\xff")),
         |w| w.begin_variant(0, NcCopyFromBufferOffset::new(1, b"name")),
@@ -283,8 +288,16 @@ fn json_writer_admits_mandatory_bytes_before_staging() {
         ("false", |w| w.serialize_bool(false)),
         ("0", |w| w.serialize_u8(0)),
         (r#""é""#, |w| w.serialize_string(utf8("é"))),
-        ("[]", |w| { w.begin_sequence(0)?; w.end_sequence() }),
-        ("[1,2]", |w| { w.begin_sequence(2)?; w.serialize_u8(1)?; w.serialize_u8(2)?; w.end_sequence() }),
+        ("[]", |w| {
+            w.begin_sequence(0)?;
+            w.end_sequence()
+        }),
+        ("[1,2]", |w| {
+            w.begin_sequence(2)?;
+            w.serialize_u8(1)?;
+            w.serialize_u8(2)?;
+            w.end_sequence()
+        }),
         (r#"{"a":1,"b":2}"#, |w| {
             w.begin_record(2)?;
             w.field(utf8("a"))?;
@@ -300,10 +313,24 @@ fn json_writer_admits_mandatory_bytes_before_staging() {
             }
             w.end_map()
         }),
-        ("null", |w| { w.begin_option(false)?; w.end_option() }),
-        (r#"{"$some":1}"#, |w| { w.begin_option(true)?; w.serialize_u8(1)?; w.end_option() }),
-        (r#"{"$case":"A"}"#, |w| { w.begin_variant(0, utf8("A"))?; w.end_variant() }),
-        (r#"{"$case":"A","$value":1}"#, |w| { w.begin_variant(0, utf8("A"))?; w.serialize_u8(1)?; w.end_variant() }),
+        ("null", |w| {
+            w.begin_option(false)?;
+            w.end_option()
+        }),
+        (r#"{"$some":1}"#, |w| {
+            w.begin_option(true)?;
+            w.serialize_u8(1)?;
+            w.end_option()
+        }),
+        (r#"{"$case":"A"}"#, |w| {
+            w.begin_variant(0, utf8("A"))?;
+            w.end_variant()
+        }),
+        (r#"{"$case":"A","$value":1}"#, |w| {
+            w.begin_variant(0, utf8("A"))?;
+            w.serialize_u8(1)?;
+            w.end_variant()
+        }),
     ];
     for (expected, write) in cases {
         let bytes = expected.len();

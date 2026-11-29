@@ -150,7 +150,9 @@ fn with_rust_generation<T: Send>(
         }
     }
     with_generation_worker(GeneratePhase::Bindings, || {
-        let module = graph.module(module_name).ok_or_else(|| GenerateError::new(format!("resolved graph has no module {module_name:?}")))?;
+        let module = graph
+            .module(module_name)
+            .ok_or_else(|| GenerateError::new(format!("resolved graph has no module {module_name:?}")))?;
         emit(&mut Generation::new(graph, paths, crate::codegen::sdk_crate_path(None)), module)
     })
 }
@@ -224,7 +226,11 @@ fn generate_bootstrap_inner(graph: &ResolvedModules, module_name: &str) -> Resul
                 abi.push_str(&value::generate_aggregate(&mut generation, module, declaration, identity)?);
                 abi.push_str(&format_rust(binding_proof(&rust_ident(&declaration.name)?, identity.rust_binding))?);
             }
-            _ => return Err(GenerateError::new("bootstrap values must be automatic-persistence structs with only built-in scalar fields")),
+            _ => {
+                return Err(GenerateError::new(
+                    "bootstrap values must be automatic-persistence structs with only built-in scalar fields",
+                ));
+            }
         }
     }
     abi.push_str(&format_rust(generation.bindings.assertions(&generation.support))?);
@@ -256,11 +262,7 @@ pub fn generate_scoped_serialization_adapters(graph: &ResolvedModules, module_na
 /// Emits one module after validating backend mappings against its semantic graph.
 /// Generated support paths are absolute: local IDL declarations such as Option,
 /// Some and None must remain application names, never capture Rust scaffolding.
-fn generate_module(
-    graph: &mut Generation<'_>,
-    module: &ResolvedModule,
-    mut source_map: Option<&mut crate::RustSourceMap>,
-) -> Result<String, GenerateError> {
+fn generate_module(graph: &mut Generation<'_>, module: &ResolvedModule, mut source_map: Option<&mut crate::RustSourceMap>) -> Result<String, GenerateError> {
     let mut source = module_header(graph, module)?;
     let mut line_offset = 0;
     if let Some(map) = source_map.as_deref_mut() {

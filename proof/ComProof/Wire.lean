@@ -567,7 +567,7 @@ unsafe { Self::__nc_from_raw_borrowed_checked(raw) }.map(Some)
 [`ComRaw`](../../crates/core/src/raw_handle.rs#L21),
 [`ComRef::__nc_from_raw_optional_borrowed_checked`](../../crates/core/src/ptr.rs#L383),
 [`raw::__nc_validate_iunknown_interface`](../../crates/core/src/ptr.rs#L557),
-[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L847).
+[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L858).
 -/
 
 example : (completeResult tables expected (.borrowed (optional := true) .shared) .success RawPair.null).result =
@@ -670,7 +670,7 @@ assert_eq!(right_drops.load(Ordering::SeqCst), 1);
 The Lean completion rule covers one boxed transfer at a time. A moved input
 uses its successful-status branch to apply the same required shape and
 identity rules. A rejected complete pair carries cleanup, while an incomplete
-pair carries none. [`boxed_inputs_drop_on_early_rejection`](../../tests/com/integration-tests/exclusive_com.rs#L459).
+pair carries none. [`boxed_inputs_drop_on_early_rejection`](../../tests/com/integration-tests/exclusive_com.rs#L462).
 -/
 
 example : (completeResult tables expected .boxedOwner .success
@@ -700,7 +700,7 @@ The provider supplies the live lender and calls the continuation
 synchronously on the invoking thread. The generated higher-ranked closure
 bounds the Rust handle's lifetime. [`VisitorState::deliver`](../../crates/core/src/scoped_result.rs#L176),
 [`run_visitor`](../../crates/core/src/scoped_result.rs#L76),
-[`with_child_mut` fixture](../../tests/com/integration-tests/exclusive_com.rs#L765).
+[`with_child_mut` fixture](../../tests/com/integration-tests/exclusive_com.rs#L766).
 -/
 
 example : (replay [.attempt RawPair.null]).map (completeVisitor .success) = some (.ok .absent) := rfl

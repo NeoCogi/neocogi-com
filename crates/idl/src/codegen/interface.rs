@@ -79,10 +79,18 @@ pub(crate) fn expand_scoped_interface_parts(plan: InterfacePlan, nc: &syn::Path)
 #[test]
 fn stack_adapter_rejects_signed_worker_permissions() {
     use std::path::Path;
-    let module = crate::parse_module(Path::new("proof/scope.ncidl"), "#[threading(shared)] interface ISerializer { fn write(&mut self); }").unwrap();
+    let module = crate::parse_module(
+        Path::new("proof/scope.ncidl"),
+        "#[threading(shared)] interface ISerializer { fn write(&mut self); }",
+    )
+    .unwrap();
     let graph = crate::resolve_modules(vec![module]).unwrap();
     let failure = crate::generate::generate_scoped_serialization_adapters(&graph, "proof.scope").unwrap_err();
-    assert!(failure.to_string().contains("scoped adapters require thread-local root interfaces with mutable methods"));
+    assert!(
+        failure
+            .to_string()
+            .contains("scoped adapters require thread-local root interfaces with mutable methods")
+    );
 }
 
 /// Storage admission selected independently of the canonical callable contract.
@@ -792,16 +800,19 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     };
     let (raw_table_visibility, lend) = match dispatch {
         ProviderDispatch::Owned => (quote! { pub }, quote! {}),
-        ProviderDispatch::Scoped => (quote! {}, quote! {
-            /// Lends this table's local interface for the lifetime of the scope borrow.
-            pub fn lend(
-                scope: &mut #nc::serialization::scope::ScopedComProvider<#provider>,
-            ) -> #nc::ComMut<'_, #abi_ident> {
-                // SAFETY: this generated table dispatches through the scope's
-                // exact provider type and guards its local mutable storage.
-                unsafe { scope.interface(&Self::VTABLE) }
-            }
-        }),
+        ProviderDispatch::Scoped => (
+            quote! {},
+            quote! {
+                /// Lends this table's local interface for the lifetime of the scope borrow.
+                pub fn lend(
+                    scope: &mut #nc::serialization::scope::ScopedComProvider<#provider>,
+                ) -> #nc::ComMut<'_, #abi_ident> {
+                    // SAFETY: this generated table dispatches through the scope's
+                    // exact provider type and guards its local mutable storage.
+                    unsafe { scope.interface(&Self::VTABLE) }
+                }
+            },
+        ),
     };
     let provider = quote! {
         #[doc(hidden)]

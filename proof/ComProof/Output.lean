@@ -20,7 +20,7 @@ are premises. Rust tests check the actual outputs and owner destruction.
 [`PreparedOutput::convert_output`](../../crates/core/src/output.rs#L376)
 checks the reported count against capacity before decoding. The proofs
 `acquirePrefix_ok_iff` and `acquirePrefix_agree` describe the validated prefix.
-[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L847)
+[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L858)
 generates the following order for the two-output boxed return. Here `words`
 and `flags` are the exclusive prepared output guards.
 
@@ -293,7 +293,7 @@ fn get(&self, reject: bool, output: NcOutputWriter<'_, Choice>) -> Result<u32, N
 }
 ```
 
-This [delegating provider](../../tests/com/integration-tests/output_completion.rs#L216)
+This [delegating provider](../../tests/com/integration-tests/output_completion.rs#L225)
 uses a successful scalar to show that an inner error was checked before
 outer recovery. Its fresh output still has count zero.
 The examples cover the private count on inner failure and a separate outer

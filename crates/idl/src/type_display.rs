@@ -193,7 +193,10 @@ mod tests {
         let name = "WrapperInstance99c3e9a676a759be9cb322193fca168b";
         let instance = module.source.declaration(name).unwrap().specialization.as_ref().unwrap();
         assert_eq!(application(instance, None, true), "Wrapper<Option<[[Atom; 2]; 3]>>");
-        assert_eq!(application(instance, Some(&graph), false), "proof::spelling::Wrapper<neocogi::lang::Option<[[proof::base::Atom; 2]; 3]>>");
+        assert_eq!(
+            application(instance, Some(&graph), false),
+            "proof::spelling::Wrapper<neocogi::lang::Option<[[proof::base::Atom; 2]; 3]>>"
+        );
         assert_eq!(module.declaration(name).unwrap().id.to_string(), "99c3e9a6-76a7-59be-9cb3-22193fca168b");
         assert_eq!(module.fingerprint_hex(), "d1168f18e81e6d2c68b93d3d079159459649164bd3bd5f5a3f7a59b1d53f2604");
     }

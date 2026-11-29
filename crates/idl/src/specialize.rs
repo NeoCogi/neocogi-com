@@ -635,13 +635,18 @@ pub(crate) enum TypeRoot<'a> {
 pub(crate) fn inspect_types(declaration: &Declaration, visit: &mut impl FnMut(TypeRoot<'_>)) {
     use core::convert::Infallible;
     let Ok::<(), Infallible>(()) = (|| {
-        visit_type_roots!(declaration, [], |ty| -> Result<(), Infallible> {
-            visit(TypeRoot::Type(ty));
-            Ok(())
-        }, |name| -> Result<(), Infallible> {
-            visit(TypeRoot::Base(name));
-            Ok(())
-        })
+        visit_type_roots!(
+            declaration,
+            [],
+            |ty| -> Result<(), Infallible> {
+                visit(TypeRoot::Type(ty));
+                Ok(())
+            },
+            |name| -> Result<(), Infallible> {
+                visit(TypeRoot::Base(name));
+                Ok(())
+            }
+        )
     })();
 }
 

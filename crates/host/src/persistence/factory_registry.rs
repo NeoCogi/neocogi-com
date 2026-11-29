@@ -44,11 +44,7 @@ impl FactoryRegistry {
         // Providers inspect immutable initialization state; they must not publish
         // resources during validation. Their constructor validates again on direct use.
         let factory = self.factories.get(&record.type_id).ok_or(NC_E_NOT_FOUND)?;
-        factory.validate(
-            record.schema_version,
-            NcCopyFromBufferOffset::new(0, &record.state),
-            record.child_count,
-        )
+        factory.validate(record.schema_version, NcCopyFromBufferOffset::new(0, &record.state), record.child_count)
     }
     /// Children are ordinary owning COM references until the parent adopts them.
     fn construct(&self, document: &RestoreDocument) -> Result<ComPtr<IUnknown>, NcStatus> {
@@ -87,11 +83,19 @@ struct BuildFrame<'a> {
 
 impl<'a> BuildFrame<'a> {
     fn new(node: &'a RestoreNode) -> Self {
-        Self { node, remaining_children: node.child_count, children: Vec::new() }
+        Self {
+            node,
+            remaining_children: node.child_count,
+            children: Vec::new(),
+        }
     }
 
     fn complete(self, registry: &FactoryRegistry) -> Result<ComPtr<IUnknown>, NcStatus> {
-        let children = if self.children.is_empty() { None } else { Some(super::children::create(self.children)?) };
+        let children = if self.children.is_empty() {
+            None
+        } else {
+            Some(super::children::create(self.children)?)
+        };
         registry.factories.get(&self.node.type_id).ok_or(NC_E_NOT_FOUND)?.restore(
             self.node.schema_version,
             NcCopyFromBufferOffset::new(0, &self.node.state),

@@ -96,5 +96,5 @@ The Rust suites check the lookup itself and these additional boundaries.
 
 - Shared weak wire validation, rejection, and borrowed acquisition. [Weak wire tests](../tests/com/integration-tests/weak_com.rs#L410), [expired weak rejection](../crates/core/src/lifetime/tests/admission.rs#L78).
 - Caller preparation and settlement of every moved input before a thunk
-  returns. [Preparation fixture](../tests/com/integration-tests/support/output_completion_fixture.rs#L153), [thunk fixture](../tests/com/integration-tests/exclusive_com.rs#L459).
+  returns. [Preparation fixture](../tests/com/integration-tests/support/output_completion_fixture.rs#L153), [thunk fixture](../tests/com/integration-tests/exclusive_com.rs#L462).
 - Query result identity and rejection of a different allocation. [Query fixture](../crates/core/src/ptr.rs#L783).
