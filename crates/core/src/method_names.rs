@@ -31,6 +31,7 @@ pub const NC_COM_HANDLE_METHOD_NAMES: &[&str] = &[
     "as_com_ref",
     "as_com_mut",
     "query",
+    "upcast",
     "query_ref",
     "query_mut",
     "downgrade",

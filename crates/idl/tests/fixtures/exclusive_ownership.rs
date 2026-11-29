@@ -35,7 +35,7 @@ mod exclusive_tests {
     impl Factory for Creator {
         /// Selects the result projection by consuming the freshly allocated owner.
         fn create(&self) -> Result<ComBox<IValueAbi>, NcStatus> {
-            let raw = Value::into_box(Value(42)).query::<IValueAbi>().map_err(|(status, _unpublished)| status)?.into_raw();
+            let raw = ComBox::<IValueAbi>::new(Value(42)).into_raw();
             // SAFETY: copied metadata has the exact generated identity/thunks for
             // this concrete Value. Transfer the sole owner, without retaining it.
             Ok(unsafe { ComBox::from_raw_owned(neocogi_com_sdk::ComRaw { object: raw.object, vtable: &COPIED_VALUE_TABLE }) }.unwrap())
@@ -74,7 +74,7 @@ mod exclusive_tests {
     #[test]
     fn factory_container_and_inspection_agree_on_ownership() {
         let factory = Creator::from_value(Creator).query::<FactoryAbi>().unwrap();
-        let mut parent = Container::into_box(Container { child: None }).query::<IContainerAbi>().unwrap();
+        let mut parent = ::neocogi_com_sdk::ComBox::<IContainerAbi>::new(Container { child: None });
         let copied_calls = COPIED_CALLS.load(std::sync::atomic::Ordering::SeqCst);
         let child = factory.create().unwrap();
         assert_ne!(child.as_raw().vtable, &COPIED_VALUE_TABLE as *const _);

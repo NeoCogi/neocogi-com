@@ -199,7 +199,7 @@ fn shared_weak_local_can_promote_and_become_the_last_owner_on_another_thread() {
 #[allow(non_upper_case_globals)]
 mod generic_constructor_names {
     use super::{Cell, ICounter, ICounterAbi, ICounterVtblFor, NcStatus};
-    use neocogi_com_sdk::com_object;
+    use neocogi_com_sdk::{com_object, ComBox};
     use core::marker::PhantomData;
 
     #[com_object(interfaces(ICounter))]
@@ -279,28 +279,17 @@ mod generic_constructor_names {
         }
     }
 
-    /// Both boxed entrypoints lend and transfer the same sole owner.
+    /// A generic provider can be constructed directly as its selected interface.
     #[test]
     fn exclusive_generic_binders_preserve_calls_and_owner_projection() {
         type Model = Exclusive<u32>;
-        let ordinary = Model::into_local_box(Model {
+        let owner: ComBox<ICounterAbi> = ComBox::new(Model {
             value: Cell::new(35),
             marker: PhantomData,
         });
-        assert_eq!(ordinary.query_ref::<ICounterAbi>().unwrap().value(), Ok(42));
-        for local_entry in [false, true] {
-            let value = Model {
-                value: Cell::new(35),
-                marker: PhantomData,
-            };
-            let owner = if local_entry {
-                Model::into_local_box(value).into_interface::<ICounterAbi>().unwrap()
-            } else {
-                Model::into_box(value).query::<ICounterAbi>().unwrap()
-            };
-            owner.set_value(36).unwrap();
-            assert_eq!(owner.value(), Ok(43));
-        }
+        assert_eq!(owner.as_com_ref().value(), Ok(42));
+        owner.set_value(36).unwrap();
+        assert_eq!(owner.value(), Ok(43));
     }
 }
 

@@ -244,13 +244,13 @@ fn object_bindings_preserve_owned_generic_state_after_printing() {
             {definitions}
             #[test] fn real_shared_and_exclusive_calls() {{
                 let shared = Object::<1,2,3>::from_value(Object {{saved: ::std::cell::Cell::new(73)}}).query::<IValueAbi>().unwrap();
-                let exclusive = Exclusive::<1,2,3>::into_box(Exclusive {{saved: ::std::cell::Cell::new(91)}}).query::<IValueAbi>().unwrap();
+                let exclusive = ::neocogi_com_sdk::ComBox::<IValueAbi>::new(Exclusive::<1,2,3> {{saved: ::std::cell::Cell::new(91)}});
                 assert_eq!(shared.value().unwrap(), 73); assert_eq!(exclusive.value().unwrap(), 91);
                 shared.replace(17).unwrap(); exclusive.replace(29).unwrap();
                 assert_eq!(shared.value().unwrap(),17); assert_eq!(exclusive.value().unwrap(),29);
                 assert_eq!(Object::<1,2,3>::COM_VTABLES,91); assert_eq!(Exclusive::<1,2,3>::COM_VTABLES,91);
                 let shared = Generic::<::core::primitive::u32>::from_value(Generic {{saved: ::std::cell::Cell::new(107)}}).query::<IValueAbi>().unwrap();
-                let exclusive = GenericExclusive::<::core::primitive::u32>::into_box(GenericExclusive {{saved: ::std::cell::Cell::new(109)}}).query::<IValueAbi>().unwrap();
+                let exclusive = ::neocogi_com_sdk::ComBox::<IValueAbi>::new(GenericExclusive::<::core::primitive::u32> {{saved: ::std::cell::Cell::new(109)}});
                 assert_eq!(shared.value(), Ok(107)); assert_eq!(exclusive.value(), Ok(109));
                 shared.replace(127).unwrap(); exclusive.replace(131).unwrap();
                 assert_eq!(shared.value(), Ok(127)); assert_eq!(exclusive.value(), Ok(131));

@@ -577,9 +577,7 @@ impl ISerializationOutput for JsonWriter {
 struct JsonFormat;
 impl ISerializationFormat for JsonFormat {
     fn create_serializer(&self, _bytes: u64, _elements: u32, _depth: u32, _values: u64) -> Result<neocogi_com_sdk::ComBox<ISerializerAbi>, NcStatus> {
-        Ok(JsonWriter::into_box(JsonWriter { state: JsonWrite::Ready })
-            .query()
-            .unwrap_or_else(|_| unreachable!()))
+        Ok(neocogi_com_sdk::ComBox::new(JsonWriter { state: JsonWrite::Ready }))
     }
     fn create_deserializer(
         &self,
@@ -597,9 +595,7 @@ impl ISerializationFormat for JsonFormat {
             Value::String(case) => JsonRead::Variant(case),
             _ => return Err(NC_E_INVALID_ARG),
         };
-        Ok(JsonReader::into_box(JsonReader { state, depth: 0, string: None })
-            .query()
-            .unwrap_or_else(|_| unreachable!()))
+        Ok(neocogi_com_sdk::ComBox::new(JsonReader { state, depth: 0, string: None }))
     }
 }
 /// The same generated value implementations select two runtime format factories.

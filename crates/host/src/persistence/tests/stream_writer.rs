@@ -51,16 +51,14 @@ impl Writer {
         if limits.bytes < 4 {
             return Err(NC_E_OUT_OF_RANGE);
         }
-        Self::into_box(Self {
+        Ok(ComBox::new(Self {
             mode,
             limits,
             output: b"NCB\x01".to_vec(),
             values_left: limits.values,
             counts: Vec::new(),
             phase: Phase::Empty,
-        })
-        .query()
-        .map_err(|(status, _)| status)
+        }))
     }
 
     /// Records the first operation error and keeps it terminal.

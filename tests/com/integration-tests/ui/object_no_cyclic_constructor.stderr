@@ -28,32 +28,23 @@ help: there is an associated function `into_local` with a similar name
 13 +     let _ = Shared::into_local::<IUnknown>(|_| Shared);
    |
 
-error[E0599]: no associated function or constant named `into_box_cyclic` found for struct `Exclusive` in the current scope
-  --> integration-tests/ui/object_no_cyclic_constructor.rs:14:24
+error[E0599]: no associated function or constant named `new_cyclic` found for struct `ComBox<T>` in the current scope
+  --> integration-tests/ui/object_no_cyclic_constructor.rs:14:33
    |
- 9 | struct Exclusive;
-   | ---------------- associated function or constant `into_box_cyclic` not found for this struct
+14 |     let _ = ComBox::<IUnknown>::new_cyclic(|_| Exclusive);
+   |                                 ^^^^^^^^^^ associated function or constant not found in `ComBox<IUnknown>`
+   |
+note: if you're trying to build a new `ComBox<IUnknown>` consider using one of the following associated functions:
+      ComBox::<I>::new
+      ComBox::<T>::from_raw_owned
+      ComBox::<T>::__nc_from_raw_owned_checked
+  --> $WORKSPACE/crates/core/src/boxed.rs
+   |
+   |     pub fn new<T: __NcBoxConstructor + __ComSupportsInterfaceThreading<I::Threading>>(value: T) -> Self {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
-14 |     let _ = Exclusive::into_box_cyclic::<IUnknown>(|_| Exclusive);
-   |                        ^^^^^^^^^^^^^^^ associated function or constant not found in `Exclusive`
-   |
-help: there is an associated function `into_box` with a similar name
-   |
-14 -     let _ = Exclusive::into_box_cyclic::<IUnknown>(|_| Exclusive);
-14 +     let _ = Exclusive::into_box::<IUnknown>(|_| Exclusive);
-   |
-
-error[E0599]: no associated function or constant named `into_local_box_cyclic` found for struct `Exclusive` in the current scope
-  --> integration-tests/ui/object_no_cyclic_constructor.rs:15:24
-   |
- 9 | struct Exclusive;
-   | ---------------- associated function or constant `into_local_box_cyclic` not found for this struct
+   |     pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
-15 |     let _ = Exclusive::into_local_box_cyclic::<IUnknown>(|_| Exclusive);
-   |                        ^^^^^^^^^^^^^^^^^^^^^ associated function or constant not found in `Exclusive`
-   |
-help: there is an associated function `into_local_box` with a similar name
-   |
-15 -     let _ = Exclusive::into_local_box_cyclic::<IUnknown>(|_| Exclusive);
-15 +     let _ = Exclusive::into_local_box::<IUnknown>(|_| Exclusive);
-   |
+   |     pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

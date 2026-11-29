@@ -46,9 +46,9 @@ history of the reverted metadata-heavy version and the deliberate handle-size
 tradeoff in the current representation.
 `into_local(initialized_value)` returns a `LocalCom<Implementation>` when the
 creating binary also needs typed shared access to the owned implementation
-through `get()`. Exclusive implementations use `into_local_box(initialized_value)`
-and can access the implementation mutably through `get_mut()` while borrowing
-the local owner exclusively. The concrete-type proof comes from construction.
+through `get()`. Exclusive implementations use `ComBox::new(initialized_value)`
+to select an exact interface directly. They prepare private Rust state before
+boxing and lend access through the selected interface afterward.
 The local owner's `downgrade()` returns `WeakLocalCom<Implementation>`; promoting
 it recovers a typed strong local owner while the allocation remains alive. This
 works for generated interface contracts and introduces

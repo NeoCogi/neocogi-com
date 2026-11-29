@@ -44,7 +44,7 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
     let cases = [
         (
             "object_ownership_constructors",
-            [("E0599", "Service::into_box"), ("E0599", "Widget::from_value")].as_slice(),
+            [("E0277", "ComBox::<IUnknown>::new(Service)"), ("E0599", "Widget::from_value")].as_slice(),
         ),
         (
             "interface_value_ref_escape",
@@ -95,14 +95,15 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
             let line = source.lines().position(|line| line.contains(expression)).unwrap() as u64 + 1;
             // E0277 covers all trait bounds. The threading cases specifically
             // require a Send/Sync rejection, not another trait error at the call.
-            let threading = reason != "E0277"
+            let expected_bound = reason != "E0277"
+                || (name == "object_ownership_constructors" && error["message"].as_str().unwrap().contains("__NcBoxConstructor"))
                 || ["cannot be sent between threads safely", "cannot be shared between threads safely"]
                     .iter()
                     .any(|reason| error["message"].as_str().unwrap().ends_with(reason));
             // Coded errors use their stable identifier; uncoded lifetime
             // errors use only the primary reason, without rendered spans.
             (error["code"]["code"] == reason || (error["code"].is_null() && error["message"] == reason))
-                && threading
+                && expected_bound
                 && error["spans"].as_array().unwrap().iter().any(|span| {
                     span["is_primary"] == true
                         && Path::new(span["file_name"].as_str().unwrap()).file_name() == fixture.file_name()

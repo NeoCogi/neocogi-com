@@ -105,9 +105,7 @@ mod capability_dispatch {
         let shared = Capability::from_value(Capability { calls: calls.clone() }).query::<ICapabilityAbi>().unwrap();
         check!(&shared);
         check!(shared.as_com_ref());
-        let exclusive = ExclusiveCapability::into_box(ExclusiveCapability { calls: calls.clone() })
-            .query::<ICapabilityAbi>()
-            .unwrap();
+        let exclusive = ::neocogi_com_sdk::ComBox::<ICapabilityAbi>::new(ExclusiveCapability { calls: calls.clone() });
         check!(&exclusive);
         check!(exclusive.as_com_ref());
         assert_eq!(calls.load(Ordering::Relaxed), 16);
@@ -371,7 +369,7 @@ mod private_arguments {
             provider.buffers(NcCopyFromBufferOffset::new(9, &[true, false]), 1, 2, 3, 4, 5, 6, 7, 8, 9),
             Ok(73)
         );
-        let token = || Token::into_box(Token).query::<ITokenAbi>().unwrap();
+        let token = || ::neocogi_com_sdk::ComBox::<ITokenAbi>::new(Token);
         assert_eq!(provider.owner(token(), false), Err(NC_E_INVALID_ARG));
         assert_eq!(provider.owner(token(), true).unwrap(), 73);
     }

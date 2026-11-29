@@ -22,6 +22,7 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
         #[threading(shared)] interface Shared { fn value(&self) -> Result<u32>; }
         #[threading(shared)] interface Derived: Shared {}
         #[threading(shared)] interface Combined: Local + Shared {}
+        #[threading(shared)] interface Diamond: Derived + Combined {}
         #[threading(send)] interface Transfer {}
         #[threading(sync)] interface Share {}
         interface LoanSlots {
@@ -58,7 +59,7 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
             format!(
                 r#"
             #![allow(dead_code, unused_imports)]
-            use neocogi_com_sdk::{{com_object, ComInterface, ComObject, ComPtr, ComRef, NcStatus, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel}};
+            use neocogi_com_sdk::{{com_object, ComBox, ComInterface, ComObject, ComPtr, ComRef, NcStatus, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel}};
             use std::{{cell::Cell, marker::PhantomData, rc::Rc, sync::{{Arc, MutexGuard}}}};
             mod bindings {{ include!(concat!(env!("OUT_DIR"), "/bindings.rs")); }}
             use bindings::*;
@@ -128,22 +129,49 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
     let output = invoke(
         "run",
         r#"
-        #[com_object(interfaces(Derived, Combined), ownership = exclusive)]
-        struct Provider<T: Send + Sync + 'static> { state: T }
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        #[com_object(interfaces(Diamond), ownership = exclusive)]
+        struct Provider<T: Send + Sync + 'static> { state: T, drops: Arc<AtomicUsize> }
+        impl<T: Send + Sync + 'static> Drop for Provider<T> {
+            fn drop(&mut self) { self.drops.fetch_add(1, Ordering::SeqCst); }
+        }
         impl<T: Send + Sync + 'static> Local for Provider<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
         impl<T: Send + Sync + 'static> Shared for Provider<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
         impl<T: Send + Sync + 'static> Derived for Provider<T> {}
         impl<T: Send + Sync + 'static> Combined for Provider<T> {}
+        impl<T: Send + Sync + 'static> Diamond for Provider<T> {}
         #[com_object(interfaces(Shared))]
         struct Phantom<T: 'static> { marker: PhantomData<fn() -> T> }
         impl<T: 'static> Shared for Phantom<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(7) } }
         fn main() {
-            let owner = Provider::into_box(Provider { state: Arc::new(1u32) });
+            let drops = Arc::new(AtomicUsize::new(0));
+            let make = || ComBox::<DiamondAbi>::new(Provider { state: Arc::new(1u32), drops: drops.clone() });
+            let owner = make();
             assert_eq!(class_mode::<Provider<Arc<u32>>>(), 0);
-            assert_eq!(Provider::<Arc<u32>>::COM_INTERFACE_COUNT, 5);
+            assert_eq!(Provider::<Arc<u32>>::COM_INTERFACE_COUNT, 6);
+            assert_eq!(owner.as_raw(), owner.query_ref::<DiamondAbi>().unwrap().as_raw());
             assert_eq!(owner.query_ref::<DerivedAbi>().unwrap().value().unwrap(), 42);
-            assert_eq!(owner.query_ref::<CombinedAbi>().unwrap().value().unwrap(), 42);
-            assert_eq!(owner.query_ref::<SharedAbi>().unwrap().value().unwrap(), 42);
+            let expected = owner.query_ref::<CombinedAbi>().unwrap().as_raw();
+            let combined: ComBox<CombinedAbi> = owner.upcast();
+            assert_eq!(combined.as_raw(), expected);
+            let borrowed = combined.as_com_ref().into_thread_local();
+            let base: &LocalWrapper<ThreadLocal> = &*borrowed;
+            assert_eq!(base.value(), Ok(42));
+            let root = combined.query_ref::<neocogi_com_sdk::IUnknown>().unwrap().as_raw();
+            assert_eq!(combined.upcast::<neocogi_com_sdk::IUnknown>().as_raw(), root);
+            assert_eq!(drops.load(Ordering::SeqCst), 1);
+
+            let owner = make();
+            std::thread::spawn(move || {
+                let expected = owner.query_ref::<LocalAbi>().unwrap().as_raw();
+                let local: ComBox<LocalAbi> = owner.upcast();
+                assert_eq!(local.as_raw(), expected);
+                assert_eq!(local.value(), Ok(42));
+                let shared = local.query_ref::<SharedAbi>().unwrap();
+                assert_eq!(shared.value(), Ok(42));
+                drop(local);
+            }).join().unwrap();
+            assert_eq!(drops.load(Ordering::SeqCst), 2);
             let pointer: ComPtr<SharedAbi, ThreadLocal> = Phantom::<Rc<u32>>::from_value(Phantom { marker: PhantomData }).query().unwrap();
             assert_eq!(pointer.value().unwrap(), 7);
             println!("generic exclusive projections and phantom called");
@@ -152,6 +180,27 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
     );
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(String::from_utf8_lossy(&output.stdout).contains("generic exclusive projections and phantom called"));
+
+    for (statement, diagnostic) in [
+        ("drop(ComBox::<TransferAbi>::new(Provider));", "boxed constructor target is absent"),
+        ("drop(ComBox::<local_root::SharedAbi>::new(Provider));", "boxed constructor target is absent"),
+        ("drop(ComBox::<DerivedAbi>::new(Provider).upcast::<LocalAbi>());", "upcast target is not an exact declared base"),
+        ("drop(ComBox::<DerivedAbi>::new(Provider).upcast::<local_root::SharedAbi>());", "upcast target is not an exact declared base"),
+    ] {
+        let output = invoke(
+            "build",
+            &format!(r#"
+                mod local_root {{ include!(concat!(env!("OUT_DIR"), "/local_root.rs")); }}
+                #[com_object(interfaces(Derived, Local), ownership = exclusive)] struct Provider;
+                impl Shared for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
+                impl Derived for Provider {{}}
+                impl Local for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(7) }} }}
+                fn main() {{ {statement} }}
+            "#),
+        );
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && error.contains("E0080") && error.contains(diagnostic), "{statement}: {error}");
+    }
 
     // The interface, explicit class policy, and lowered argument must select
     // the same marker for each of the four capabilities.
@@ -200,6 +249,24 @@ fn shared_provider_minimum_is_independent_of_class_mode() {
     "#,
     );
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+
+    let output = invoke(
+        "check",
+        r#"
+        fn call(
+            slots: &LoanSlotsWrapper,
+            owner: &ComBox<LocalAbi>,
+            transfer: ComRef<'_, TransferAbi, ThreadSend>,
+            share: ComRef<'_, ShareAbi, ThreadSync>,
+        ) {
+            let shared = owner.query_ref::<SharedAbi>().unwrap();
+            slots.check(owner.as_com_ref(), shared, transfer, share);
+        }
+        fn main() {}
+    "#,
+    );
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && error.contains("E0308") && error.contains("ThreadSafe") && error.contains("ThreadLocal"), "{error}");
 
     // A different generated threading declaration with the same IID signs a
     // different contract. The real host rejects it before calling bootstrap.

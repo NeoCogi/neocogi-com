@@ -135,11 +135,11 @@ preparation, dispatch, and result validation errors.
 Tables have the common prefix above. A derived table can embed its first base's
 full method table at offset zero. All nested prefixes advertise the actual
 outer interface's identity. A borrowed inherited method view keeps the original
-pair and uses compatible prefix slots. It is not an owned base handle; acquiring
-one requires QueryInterface and its exact table. This design preserves static
-inherited slots; it does not claim to deduplicate their entries.
+pair and uses compatible prefix slots. An owned base projection selects the
+exact base table through shared QueryInterface or consuming boxed selection.
+The derived table retains its static inherited slots.
 
-A successful query returns the same object address and the exact requested
+A successful shared QueryInterface returns the same object address and the exact requested
 table, with one acquired reference. Failure clears both output words and
 transfers no reference. Typed wrappers validate the returned contract and reject
 object substitution. Comparing `object` tests allocation identity; comparing both
@@ -151,10 +151,8 @@ Rust method lookup uses `ComRustInterface::Wrapper<M>`: generated
 `IFooWrapper<M>` borrows an opaque `ComInterfacePointer<IFooAbi, M>` from
 its existing handle. These Rust-only wrappers retain zero-length slice metadata;
 they do not cross the C ABI or change the two-word stored handle. Inherited
-lookup borrows the physical table prefix without retaining or querying; an
-owned shared base projection requires checked `QueryInterface`. A boxed
-projection changes the interface through consuming lookup or through a borrow
-of the live owner.
+lookup borrows the physical table prefix. This preserves the lender's threading
+permissions and incurs no ownership traffic.
 
 A scoped getter's declaring ABI marker supplies a Rust helper accepting the
 same physical first-base inheritance path from a live shared or exclusive loan. A hidden unsafe
@@ -422,24 +420,22 @@ A caller that needs continued access can keep the owner and pass a borrow or
 an application handle with its own lifetime contract. The usual return shapes
 and status projections apply. See [prepared output completion](contracts/COM_OUTPUT_COMPLETION.md).
 
-`ComBox::query` and `LocalBox::into_interface` explicitly return the original owner
-on failed projection. Private builders that create fresh, unpublished candidates
-may explicitly discard a returned owner when abandoning their own construction;
-that is a caller decision, never automatic error conversion in COM.
-
-A construction-only helper can select `IWidget` once and keep that projection
-through insertion and disposal. Restoring the original concrete interface just
-before Drop is unnecessary. A consuming `ComBox::query` of the same exact
-interface reuses its already-validated table; matching includes the ABI signature,
-not just the GUID. Different revisions and interfaces still take checked lookup.
-This changes neither the wire protocol nor ownership/borrow state.
+`ComBox::query` returns the original owner when dynamic lookup fails. A query
+of the same exact interface reuses its validated table. Selection compares the
+IID and complete ABI signature. `ComBox::upcast` selects a statically declared
+base or canonical `IUnknown` and transfers the same sole owner. Every boxed
+catalog supplies the exact tables for all declared bases and canonical `IUnknown`.
+An owned projection uses that exact table. An inherited borrowed view can use
+the physical method prefix of the original table.
 
 ## Construction access
 
-`LocalBox<T>` derives concrete shared or mutable references from the unique
-owner and can borrow exact interface projections. `LocalCom<T>` derives shared
-concrete access from its strong owner. A foreign interface pair never supplies
-construction proof for a private Rust type.
+`ComBox::new(value)` constructs the selected interface directly from a fully
+initialized Rust value. The build checks that the generated provider's exact
+static catalog contains the requested interface. Concrete boxed state is
+prepared before publication and accessed afterward through interface loans.
+`LocalCom<T>` derives shared concrete access from its strong owner. A foreign
+interface pair never supplies construction proof for a private Rust type.
 
 ## Threading capabilities
 
@@ -453,15 +449,21 @@ destruction on the destination thread. Sync grants cross-thread shared access.
 | `ComRef` | Sync evidence | Sync evidence |
 | `ComPtr` and `WeakComPtr` | Both | Both |
 
-Borrowed workers obey the loan lifetime. Generated Rust providers enforce
-the declared target trait bounds. A handwritten provider promises the
-corresponding access and destruction behavior.
+Borrowed workers obey the loan lifetime. Every advertised interface honors its
+signed threading capability. Issuing a handle under a mode also obligates the
+provider to honor that mode across reachable inherited and same-object
+projections and the applicable retain, release, downgrade, promotion rollback,
+value destruction and final deallocation operations. A Local handle grants
+access on its current thread. A transferable box can move to a worker, upcast
+to a Local interface there, and be destroyed on that worker.
 
-A handle may use `into_threading::<Mode>()` to discard guarantees. For example,
-a boxed handle from a shared-threading provider can enter a slot declared
-as send-only. The conversion keeps the object, table and any loan lifetime
-and does not acquire a reference. The Rust bound permits Shared to weaken to
-Send or Sync, and permits every mode to weaken to Local.
+The signed interface determines a `ComBox` owner's mode. A consuming `query`
+or `upcast` can preserve or weaken that mode while keeping the allocation and
+sole owner. Rust rejects a consuming query from Local back to Shared even
+when the allocation still advertises the Shared interface. A Local box may lend
+a Local view of a Shared facet through an
+owner borrow. Shared and weak owners and loans use `into_threading::<Mode>()`
+to discard permissions while preserving the selected table and any loan lifetime.
 
 ## Contract declarations and checked values
 

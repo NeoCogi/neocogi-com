@@ -366,8 +366,7 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
                     Ok(())
                 }}
             }}
-            let receiver = Queue::into_box(Queue);
-            let mut producer_view = receiver.query::<producer::{receiver}Abi>().unwrap();
+            let mut producer_view = neocogi_com_sdk::ComBox::<producer::{receiver}Abi>::new(Queue);
             producer_view.as_com_mut().accept(neocogi_com_sdk::NcValueRef::new(&value).unwrap()).unwrap();
             let descriptor = producer::ReceiverAbi::IDL_INTERFACE;
             assert!(descriptor.values.iter().any(|value| value.qualified_name == producer::{node}::IDL_TYPE.qualified_name));

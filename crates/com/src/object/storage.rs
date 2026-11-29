@@ -4,7 +4,7 @@ use core::{ffi::c_void, mem::MaybeUninit, ptr::NonNull};
 
 use crate::__alloc::boxed::Box;
 use crate::lifetime::{NcBoxedLifetimeState, NcObjectTypeInfo, NcSharedLifetimeState};
-use crate::{ComBox, ComObject, ComPtr, ComRaw, IUnknown, NcStatus, NC_E_POINTER};
+use crate::{ComBox, ComExclusiveObject, ComInterface, ComObject, ComPtr, ComRaw, IUnknown, NcStatus, NC_E_POINTER, __ComSupportsInterfaceThreading};
 
 /// Live value stored immediately after its matching policy header, with T's
 /// alignment. The value is initialized before publication and dropped before
@@ -36,12 +36,8 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
     };
 
     /// Allocates the initialized object before publishing an owner.
-    fn allocate(value: T, control: Lifetime) -> ComRaw<IUnknown> {
-        let storage = Box::into_raw(Box::new(Self { control, value: MaybeUninit::new(value) }));
-        ComRaw {
-            object: storage.cast(),
-            vtable: T::UNKNOWN_VTABLE,
-        }
+    fn allocate(value: T, control: Lifetime) -> *mut c_void {
+        Box::into_raw(Box::new(Self { control, value: MaybeUninit::new(value) })).cast()
     }
 
     /// Destroys T while the allocation remains available to provider cleanup.
@@ -78,9 +74,9 @@ impl<T: ComObject> __ComSharedInner<T> {
     /// # Safety
     /// T's tables and class proof must match this exact storage and threading.
     pub unsafe fn into_shared(value: T) -> ComPtr<IUnknown, T::Threading> {
-        let raw = Self::allocate(value, NcSharedLifetimeState::new(&Self::CLASS));
+        let object = Self::allocate(value, NcSharedLifetimeState::new(&Self::CLASS));
         // SAFETY: freshly constructed storage owns one reference and exact table.
-        unsafe { ComPtr::from_raw_owned(raw) }.expect("new shared object is present")
+        unsafe { ComPtr::from_raw_owned(ComRaw { object, vtable: T::UNKNOWN_VTABLE }) }.expect("new shared object is present")
     }
 }
 
@@ -88,11 +84,24 @@ impl<T: ComObject> __ComBoxedInner<T> {
     /// Creates and transfers the sole owner of initialized boxed storage.
     ///
     /// # Safety
-    /// T's tables and class proof must match this exact storage and threading.
-    pub unsafe fn into_exclusive(value: T) -> ComBox<IUnknown, T::Threading> {
-        let raw = Self::allocate(value, NcBoxedLifetimeState::new(&Self::CLASS));
+    /// T's static catalog must match this exact boxed storage, including its
+    /// table, threading and cleanup obligations for the selected interface.
+    pub unsafe fn into_exclusive<I: ComInterface>(value: T) -> ComBox<I>
+    where
+        T: ComExclusiveObject + __ComSupportsInterfaceThreading<I::Threading>,
+    {
+        let (class, table) = const {
+            let class = &Self::CLASS;
+            // SAFETY: CLASS was assembled from the constructor's permanent catalog.
+            let tables = unsafe { core::slice::from_raw_parts(class.interfaces, class.interface_count) };
+            match unsafe { crate::__nc_find_interface(tables, &I::INTERFACE_ID) } {
+                Ok(table) => (class, table),
+                Err(_) => panic!("boxed constructor target is absent from the exact provider catalog"),
+            }
+        };
+        let object = Self::allocate(value, NcBoxedLifetimeState::new(class));
         // SAFETY: freshly constructed storage owns the sole token and exact table.
-        unsafe { ComBox::from_raw_owned(raw) }.expect("new exclusive object is present")
+        unsafe { ComBox::from_raw_owned(ComRaw { object, vtable: table.cast() }) }.expect("new exclusive object is present")
     }
 
     /// Recovers the exclusive Rust value from an admitted receiver.
@@ -127,17 +136,30 @@ mod tests {
         assert_eq!(offset_of!(__ComBoxedInner<Aligned>, value), 64);
     }
 
-    /// Local and projected loans use the same live value slot through cleanup.
+    /// Projected loans use the same live value slot through provider cleanup.
     #[cfg(feature = "std")]
     #[test]
     fn boxed_target_reborrows_and_cleanup_share_one_allocation() {
         use crate::lifetime::EXCLUSIVE_UNKNOWN_VTABLE;
-        use crate::{ComExclusiveObject, IUnknownVTable, LocalBox, ThreadSend};
+        use crate::{IUnknownVTable, NcAbiDigest, NcInterfaceId, ThreadSend, guid_from_qualified_name};
         use core::{
             cell::Cell,
             sync::atomic::{AtomicUsize, Ordering},
         };
         use std::sync::Arc;
+
+        enum SendAbi {}
+
+        // SAFETY: the static test table advertises this exact identity and
+        // dispatches only the common boxed lifecycle on the Send-only Value.
+        unsafe impl ComInterface for SendAbi {
+            const INTERFACE_ID: NcInterfaceId =
+                NcInterfaceId::new(guid_from_qualified_name("nc.tests.storage.SendAbi"), NcAbiDigest::from_static(&[0xa3; 32]));
+            type Threading = ThreadSend;
+            type VTable = IUnknownVTable;
+        }
+
+        static SEND_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &SendAbi::INTERFACE_ID, ..EXCLUSIVE_UNKNOWN_VTABLE };
 
         struct Value {
             count: Cell<u32>,
@@ -150,12 +172,12 @@ mod tests {
             }
         }
 
-        // SAFETY: this fixture publishes only the canonical boxed root. Cell
-        // makes the target Send only, and every reborrow comes from the owner.
+        // SAFETY: both tables use this exact layout. Cell is Send, and every
+        // projected loan comes from the sole owner.
         unsafe impl ComObject for Value {
             type Threading = ThreadSend;
             const UNKNOWN_VTABLE: &'static IUnknownVTable = &EXCLUSIVE_UNKNOWN_VTABLE;
-            const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE];
+            const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, &SEND_TABLE];
 
             unsafe fn borrow_abi_ref<'a>(object: *mut c_void) -> Result<&'a Self, NcStatus> {
                 unsafe { __ComBoxedInner::<Self>::borrow_ref(object) }
@@ -171,12 +193,11 @@ mod tests {
 
         let drops = Arc::new(AtomicUsize::new(0));
         let value = Value {
-            count: Cell::new(1),
+            count: Cell::new(2),
             drops: drops.clone(),
         };
         // SAFETY: these are the exact layout and typed owner implemented above.
-        let mut owner = unsafe { LocalBox::<Value>::__from_owned(__ComBoxedInner::into_exclusive(value)) };
-        *owner.get_mut().count.get_mut() = 2;
+        let mut owner = unsafe { __ComBoxedInner::into_exclusive::<SendAbi>(value) };
         let mut projection = owner.query_mut::<IUnknown>().unwrap();
         std::thread::scope(|scope| {
             let mut reborrow = projection.as_com_mut();
@@ -186,10 +207,11 @@ mod tests {
                 *value.count.get_mut() += 1;
             });
         });
-        assert_eq!(owner.get().count.get(), 3);
+        let read = owner.as_com_ref();
+        // SAFETY: the owner's read loan keeps the same exact value live.
+        assert_eq!(unsafe { Value::borrow_abi_ref(read.as_raw().object) }.unwrap().count.get(), 3);
         assert_eq!(drops.load(Ordering::Relaxed), 0);
-        let erased = owner.into_interface::<IUnknown>().unwrap();
-        std::thread::scope(|scope| scope.spawn(move || drop(erased)).join().unwrap());
+        std::thread::spawn(move || drop(owner)).join().unwrap();
         assert_eq!(drops.load(Ordering::Relaxed), 1);
     }
 }

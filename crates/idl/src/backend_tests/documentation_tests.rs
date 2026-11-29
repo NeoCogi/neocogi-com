@@ -378,7 +378,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             fn number(&self, value: u32) -> Result<u32, NcStatus> { Ok(value) }
             fn shared(&self) -> Result<ComPtr<OwnedAbi>, NcStatus> { Ok(self.shared.clone()) }
             fn exclusive(&self) -> Result<ComBox<OwnedAbi>, NcStatus> {
-                UniqueValue::into_box(UniqueValue).query().map_err(|(status, _)| status)
+                Ok(ComBox::new(UniqueValue))
             }
             fn weak_shared(&self) -> Result<WeakComPtr<OwnedAbi>, NcStatus> { self.shared.downgrade() }
             fn borrowed(&self) -> Result<ComRef<'_, OwnedAbi>, NcStatus> { Ok(self.shared.as_com_ref()) }

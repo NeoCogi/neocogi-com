@@ -133,12 +133,10 @@ A boxed input moves its pair by value. The thunk drops its adopted owners on
 early rejection. The unchecked unsafe raw constructor preserves the matched
 pair supplied by its caller. See [checked boxed transfers](COM_LIFETIME_ADMISSION.md#checked-boxed-transfers).
 
-A first-parent wrapper can borrow the physical prefix of its derived vtable for
-method lookup. It retains the derived pair and cannot convert that borrowed view
-into an owned base reference. Querying the base obtains its exact table. Static
-inherited method entries still occur in derived tables: eliminating object headers
-does **not** deduplicate those entries. Any proposal to change that is separate
-and must preserve inherited dispatch and inspection.
+A first-parent wrapper borrows the physical prefix of its derived vtable for
+method lookup and retains the derived pair. An owned projection selects the exact
+base table through a shared query or consuming boxed selection. Derived tables
+retain their separate inherited method entries.
 
 Core storage uses exact interface casts without changing ownership.
 `try_box_cast` requires genuine retained boxed storage and returns its exact table,

@@ -190,7 +190,7 @@ fn provider_lifetime_prefix_guide_executes_with_private_helpers() {
         #[test] fn selected_prefixes_release_the_matching_policy() {
             use neocogi_com_sdk::{ComRaw, IUnknown, NC_E_INVALID_ARG, NC_OK};
             let shared = Shared::from_value(Shared);
-            let exclusive = Exclusive::into_box(Exclusive);
+            let exclusive = neocogi_com_sdk::ComBox::<IUnknown>::new(Exclusive);
             assert_eq!(shared.query::<ProbeAbi>().unwrap().value(), Ok(1));
             assert_eq!(exclusive.query_ref::<ProbeAbi>().unwrap().value(), Ok(2));
             let mut out = ComRaw::<IUnknown>::null();

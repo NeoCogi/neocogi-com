@@ -665,6 +665,10 @@ fn inherited_calls_use_checked_marker_associations_instead_of_stale_names() {
             assert_eq!(dimensions(&root), ((19, 4), (19, 4)));
             root.query_mut::<BaseAbi>().unwrap().set(23).unwrap();
             assert_eq!(dimensions(&root), ((23, 4), (23, 4)));
+            let base_pair = root.query_ref::<BaseAbi>().unwrap().as_raw();
+            let base: ComBox<BaseAbi> = root.query::<ServiceAbi>().unwrap().upcast();
+            assert_eq!(base.as_raw(), base_pair);
+            assert_eq!((base.height().unwrap(), base.width().unwrap()), (23, 4));
         }
     "#,
     );
@@ -695,7 +699,7 @@ fn inherited_calls_use_checked_marker_associations_instead_of_stale_names() {
                 fn width(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {{ Ok(4) }}
             }}
             impl service::Service for Counter {{}}
-            pub fn root() -> neocogi_com_sdk::ComBox<neocogi_com_sdk::IUnknown> {{ Counter::into_box(Counter {{ height: 3 }}) }}
+            pub fn root() -> neocogi_com_sdk::ComBox<neocogi_com_sdk::IUnknown> {{ neocogi_com_sdk::ComBox::new(Counter {{ height: 3 }}) }}
         "#
             ),
         );
@@ -721,6 +725,27 @@ fn inherited_calls_use_checked_marker_associations_instead_of_stale_names() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert!(stderr.contains("E0308") || stderr.contains("E0599") || stderr.contains("E0277"), "{stderr}");
+
+    // Keep the selected native contract and simulate a stale generated Rust
+    // wrapper missing its ancestry proof.
+    fixture.select("");
+    let generated = fs::read_to_string(fixture.consumer.directory.path().join("helper/src/current.rs")).unwrap();
+    let mut generated = syn::parse_file(&generated).unwrap();
+    let mut removed = 0;
+    for item in &mut generated.items {
+        if let syn::Item::Impl(implementation) = item {
+            implementation.items.retain(|item| {
+                let stale = matches!(item, syn::ImplItem::Const(member) if member.ident == "__NC_INTERFACE_CHAIN");
+                removed += usize::from(stale);
+                !stale
+            });
+        }
+    }
+    assert_eq!(removed, 1);
+    fixture.write("helper/src/current.rs", &prettyplease::unparse(&generated));
+    let output = fixture.cargo("check");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && stderr.contains("E0046") && stderr.contains("__NC_INTERFACE_CHAIN"), "{stderr}");
 }
 
 /// Both source integrations must reject the same compiled facade mismatch.

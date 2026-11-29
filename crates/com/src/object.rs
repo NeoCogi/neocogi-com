@@ -18,13 +18,13 @@ pub use neocogi_com::{__com_add_ref_count, __com_release_ref_count};
 /// shared or boxed storage. The canonical tables and the lifetime header must
 /// agree for every instance. Shared storage permits only shared value access.
 /// Every advertised interface fulfills its own signed threading minimum.
-/// The construction mode covers all operations permitted by the resulting
-/// handles, including dispatch through inherited and same-object projections,
-/// retain, release, promotion and provider cleanup when applicable. A mode
-/// permitting transfer can put destruction and eventual deallocation on a
-/// different thread, including deallocation after the last weak release.
+/// A shared owner carries the class's construction mode. A boxed owner carries
+/// the mode of its selected interface. The supplied mode covers inherited and
+/// same-object dispatch, retain, release, promotion and provider cleanup where
+/// applicable. A transferable handle can put destruction or deallocation on a
+/// different thread, including deallocation after the final weak release.
 pub unsafe trait ComObject: Sized + 'static {
-    /// Threading capability selected at construction.
+    /// Threading capability carried by newly constructed shared owners.
     type Threading: ThreadingModel;
     /// Canonical IUnknown prefix for the declared ownership policy.
     const UNKNOWN_VTABLE: &'static crate::IUnknownVTable;

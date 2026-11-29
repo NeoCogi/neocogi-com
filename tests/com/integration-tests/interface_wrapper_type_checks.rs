@@ -86,7 +86,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         }
         fn shared_visitor_worker(
             provider: &super::ComBox<super::boxed::IContainerAbi>,
-            input: super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>,
+            input: super::ComBox<super::boxed::IValueAbi>,
         ) {
             let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |loan| {
                 std::thread::scope(|inner| inner.spawn(move || loan.value()).join().unwrap())
@@ -132,7 +132,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         // See Boxed.lean, owner_action_requires_idle.
         (
             "active input loan prevents the owner moving",
-            "fn accept(parent: &mut super::ComBox<super::boxed::IContainerAbi>, input: super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>) {
+            "fn accept(parent: &mut super::ComBox<super::boxed::IContainerAbi>, input: super::ComBox<super::boxed::IValueAbi>) {
                 let view = input.as_com_ref();
                 parent.store(input);
                 let _ = view.value();
@@ -196,14 +196,19 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         ),
         (
             "send-only target cannot transfer a shared read",
-            "fn transfer(owner: &super::ComBox<super::boxed::ITransferCellAbi, neocogi_com_sdk::ThreadSend>) { let loan = owner.as_com_ref(); std::thread::scope(|scope| { scope.spawn(move || loan.value()); }); }",
+            "fn transfer(owner: &super::ComBox<super::boxed::ITransferCellAbi>) { let loan = owner.as_com_ref(); std::thread::scope(|scope| { scope.spawn(move || loan.value()); }); }",
+            "E0277",
+        ),
+        (
+            "ordinary child result from a Shared parent retains Send-only read permissions",
+            "fn transfer(owner: &super::ComBox<super::boxed::ISharedParentAbi>) { let loan = owner.child(); std::thread::scope(|scope| { scope.spawn(move || loan.value()); }); }",
             "E0277",
         ),
         (
             "thread-local owner cannot transfer a same-place mutable loan",
             r#"
-            fn transfer(owner: &mut super::ComBox<super::boxed::IValueAbi, neocogi_com_sdk::ThreadLocal>) {
-                let mut loan = owner.as_com_mut();
+            fn transfer(owner: &mut super::ComBox<super::boxed::IContainerAbi>) {
+                let mut loan = owner.query_mut::<super::boxed::IValueAbi>().unwrap();
                 std::thread::scope(|scope| scope.spawn(move || loan.set(7)).join().unwrap());
             }
             "#,
@@ -211,8 +216,33 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         ),
         (
             "sync-only target cannot transfer its owner",
-            "fn transfer(owner: super::ComBox<super::boxed::ILocalLockAbi, neocogi_com_sdk::ThreadSync>) { std::thread::spawn(move || owner.value()); }",
+            "fn transfer(owner: super::ComBox<super::boxed::ILocalLockAbi>) { std::thread::spawn(move || owner.value()); }",
             "E0277",
+        ),
+        (
+            "erased owner cannot reacquire a Shared box",
+            "fn widen(owner: super::ComBox<neocogi_com_sdk::IUnknown>) { let _ = owner.query::<ISharedAbi>(); }",
+            "E0277",
+        ),
+        (
+            "a Local interface cannot query back to Shared",
+            "fn widen(owner: super::ComBox<super::boxed::IContainerAbi>) { let _ = owner.query::<super::boxed::IValueAbi>(); }",
+            "E0277",
+        ),
+        (
+            "Send and Sync alone cannot substitute for each other",
+            "fn switch(owner: super::ComBox<super::boxed::ITransferCellAbi>) { let _ = owner.query::<super::boxed::ILocalLockAbi>(); }",
+            "E0277",
+        ),
+        (
+            "Sync alone cannot become Send",
+            "fn switch(owner: super::ComBox<super::boxed::ILocalLockAbi>) { let _ = owner.query::<super::boxed::ITransferCellAbi>(); }",
+            "E0277",
+        ),
+        (
+            "active loan prohibits a consuming upcast",
+            "fn project(owner: super::ComBox<IDerivedAbi>) { let loan = owner.as_com_ref(); let _ = owner.upcast::<IValueAbi>(); let _ = loan.value(); }",
+            "E0505",
         ),
     ] {
         let output = check(body);
@@ -223,14 +253,14 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     // elided output lifetime must be tied to `self` in both negative cases.
     let method = |expression, moved| {
         format!(
-            "struct Provider(std::cell::RefCell<super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>>,
-                             super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>);
+            "struct Provider(std::cell::RefCell<super::ComBox<super::boxed::IValueAbi>>,
+                             super::ComBox<super::boxed::IValueAbi>);
              impl super::boxed::IReceiverLoan for Provider {{
                  fn pick(&self, other: super::ComRef<'_, super::boxed::IValueAbi, super::ThreadSafe>)
                      -> Option<super::ComRef<'_, super::boxed::IValueAbi, super::ThreadSafe>> {{
                      {expression}
                  }}
-                 fn local(&self, owned: super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>)
+                 fn local(&self, owned: super::ComBox<super::boxed::IValueAbi>)
                      -> Option<super::ComRef<'_, super::boxed::IValueAbi, super::ThreadSafe>> {{
                      let _ = &owned;
                      {moved}
@@ -253,7 +283,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     assert!(!output.status.success() && error.contains("E0515"), "{error}");
 
     let output = check(
-        "fn escape(provider: &super::ComBox<super::boxed::IContainerAbi>, input: super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>) {
+        "fn escape(provider: &super::ComBox<super::boxed::IContainerAbi>, input: super::ComBox<super::boxed::IValueAbi>) {
             let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |loan| loan);
          }",
     );
@@ -265,7 +295,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         r#"
         fn escape(
             provider: &super::ComBox<super::boxed::IContainerAbi>,
-            input: super::ComBox<super::boxed::IValueAbi, super::ThreadSafe>,
+            input: super::ComBox<super::boxed::IValueAbi>,
         ) {
             std::thread::scope(|outer| {
                 let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |loan| {
@@ -354,7 +384,6 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     // Every handle supports both bounds in ThreadSafe. Each row gives its
     // additional mode for Send and Sync, if the bound needs only one guarantee.
     for (handle, parameters, extra_send, extra_sync) in [
-        ("ComBox", "ISharedAbi, ", Some("ThreadSend"), Some("ThreadSync")),
         ("ComMut", "'static, ISharedAbi, ", Some("ThreadSend"), Some("ThreadSync")),
         ("ComRef", "'static, ISharedAbi, ", Some("ThreadSync"), Some("ThreadSync")),
         ("ComPtr", "ISharedAbi, ", None, None),
@@ -369,6 +398,21 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
                 if mode != "ThreadSafe" && Some(mode) != extra_mode {
                     rejected.insert(assertion);
                 }
+            }
+        }
+    }
+    for (interface, send, sync) in [
+        ("IDerivedAbi", false, false),
+        ("super::boxed::ITransferCellAbi", true, false),
+        ("super::boxed::ILocalLockAbi", false, true),
+        ("ISharedAbi", true, true),
+    ] {
+        for (bound, allowed) in [("send", send), ("sync", sync)] {
+            let assertion = format!("{bound}::<ComBox<{interface}>>();");
+            body.push_str(&assertion);
+            body.push('\n');
+            if !allowed {
+                rejected.insert(assertion);
             }
         }
     }

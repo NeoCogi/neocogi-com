@@ -104,15 +104,11 @@ impl ExampleFactory for DynamicExampleFactory {
 impl ICompositionFactory for DynamicExampleFactory {
     /// Creates the child, moves it into the mount and transfers the mount.
     fn composition(&self) -> Result<ComBox<IMountedCompositionAbi>, NcStatus> {
-        let child = EditableWidget::into_box(EditableWidget {
+        let child = ComBox::new(EditableWidget {
             extent: Extent { width: 8, height: 6 },
             destroyed_widgets: Rc::clone(&self.destroyed_widgets),
-        })
-        .query()
-        .map_err(|(status, _owner)| status)?;
-        MountedComposition::into_box(MountedComposition { child })
-            .query()
-            .map_err(|(status, _owner)| status)
+        });
+        Ok(ComBox::new(MountedComposition { child }))
     }
 
     fn destroyed_widgets(&self) -> u32 {

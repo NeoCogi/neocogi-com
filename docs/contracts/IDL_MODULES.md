@@ -1229,11 +1229,11 @@ record to transfer weak facts. Structural metadata distinguishes `WeakObject`
 from the strong `Object` case.
 
 `#[com_object(Interface)]` implements any closed interface contract using private
-Rust fields. Shared providers use `from_value(initialized_value)`; providers marked
-`ownership = exclusive` use `into_box(initialized_value)`. Typed local access uses
-`into_local(value)` or `into_local_box(value)`, respectively. Only the selected
-ordinary constructor family exists; weak identities can be connected privately
-after allocation and before the factory returns. Unit objects also require
+Rust fields. Shared providers use `from_value(initialized_value)` or
+`into_local(value)` for concrete shared access. Providers marked
+`ownership = exclusive` use `ComBox::new(initialized_value)` with the selected
+interface inferred from `ComBox<I>`. Shared weak identities can be connected
+privately after allocation and before the factory returns. Unit objects also require
 explicit initialized values. Open generic IDL interfaces have no callable ABI;
 a generated closed specialization can be used exactly like any other interface.
 
@@ -1391,7 +1391,8 @@ handle carries the capability that applies to its access.
 
 | Handle | Where its capability comes from |
 | --- | --- |
-| `ComBox` and `ComPtr` | The provider's class when constructed, or the declared target of a transferred owner. |
+| `ComBox<I>` | The signed threading declaration of `I`. |
+| `ComPtr` | The provider's class when constructed, or the declared target of a transferred owner. |
 | `WeakComPtr` | The shared owner it observes. |
 | `ComRef` and `ComMut` | The handle they borrow from, or the declared target of an interface argument or result. |
 

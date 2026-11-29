@@ -33,7 +33,7 @@ impl IValueReceiver for Receiver {
 
 /// Construct a real COM object so calls cross generated wrappers and entry thunks.
 fn receiver() -> ComBox<IValueReceiverAbi> {
-    Receiver::into_box(Receiver { saved: None }).query::<IValueReceiverAbi>().unwrap()
+    ComBox::<IValueReceiverAbi>::new(Receiver { saved: None })
 }
 
 /// Acquired nested strings survive both guard destruction and source mutation/drop.

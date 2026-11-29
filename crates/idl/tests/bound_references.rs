@@ -193,7 +193,7 @@ fn generated_bound_reference_peers_execute_real_com_and_method_metadata() {
             let declared=second::{events}Abi::IDL_INTERFACE.methods;
             assert_eq!(declared.len(),1);
             assert_eq!(declared[0].name,"number");
-            let event=Fact::into_box(Fact).query::<templates::IChangedAbi>().unwrap();
+            let event=::neocogi_com_sdk::ComBox::<templates::IChangedAbi>::new(Fact);
             assert_eq!(event.query_ref::<templates::IChangedAbi>().unwrap().number().unwrap(),91);
         }}
     "#

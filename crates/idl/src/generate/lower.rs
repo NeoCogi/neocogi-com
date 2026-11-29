@@ -136,9 +136,8 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
         ParameterPassing::ConsumingBox => {
             let (interface, mode_ty) = object(graph, module, ty)?;
             let nc = &graph.support;
-            let mode = mode_ty.as_ref().map(|mode| quote! { , #mode });
             (
-                rust_type(quote! { #nc::ComBox<#interface #mode> })?,
+                rust_type(quote! { #nc::ComBox<#interface> })?,
                 syn::parse_quote!(#nc::ComRaw<#interface>),
                 AbiArgKind::ComBox {
                     interface_ty: Box::new(interface),
@@ -216,7 +215,10 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
     };
     let (interface, mode_ty) = object(graph, module, ty)?;
     let nc = &graph.support;
-    let mode = mode_ty.as_ref().map(|mode| quote! { , #mode });
+    let mode = match ownership {
+        InterfaceOwnership::Exclusive => None,
+        _ => mode_ty.as_ref().map(|mode| quote! { , #mode }),
+    };
     let owner = quote! { #nc::#wrapper<#interface #mode> };
     let rust_ty = if optional {
         quote! { ::core::option::Option<#owner> }

@@ -54,10 +54,10 @@ selects another table for the same allocation after exact identity checks. The
 [storage guide](../contracts/COM_INTERFACE_STORAGE.md) explains why the two-word handle replaced
 recursive headers and records the measured tradeoffs of earlier attempts.
 
-`#[com_object(Interface)]` associates private Rust state with any closed contract. Shared ownership generates `from_value` and `ComPtr` helpers;
-`ownership = exclusive` generates `into_box` and non-clonable `ComBox` helpers.
-A provider emits only its selected constructor family and explicitly initializes
-its Rust state. `#[plugin]` wraps one typed Rust acquisition function in the fixed
+`#[com_object(Interface)]` associates private Rust state with any closed contract.
+A shared provider uses `from_value` or `into_local`. An exclusive provider uses
+`ComBox::new` to select the owning interface directly. Both accept fully
+initialized Rust values. `#[plugin]` wraps one typed Rust acquisition function in the fixed
 root ABI; it needs no bootstrap role or implementation trait. Subsequent object
 construction uses ordinary typed methods and explicit returned owners.
 

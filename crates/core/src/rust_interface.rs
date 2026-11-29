@@ -1,8 +1,8 @@
 //! Borrowed Rust method views for statically declared COM interface inheritance.
 //!
-//! Views lend methods, never COM ownership. In particular, an inherited view's
-//! table may still advertise the derived identity; obtaining an owned base
-//! projection continues to require checked QueryInterface.
+//! An inherited view lends methods through a table that still advertises the
+//! derived identity. An owned base projection selects the exact base table
+//! through shared QueryInterface or consuming boxed selection.
 
 use core::marker::PhantomData;
 use crate::{ComInterface, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel};

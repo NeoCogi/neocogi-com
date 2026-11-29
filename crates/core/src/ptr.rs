@@ -20,15 +20,16 @@
 //!
 //! [`ComPtr::query`] preserves the source marker because
 //! `QueryInterface` selects another interface on the same object; it cannot
-//! strengthen that object's threading guarantee. The `into_threading` method
-//! on each handle removes permissions while preserving ownership and lifetime.
+//! strengthen that object's threading guarantee. `into_threading` removes
+//! permissions from shared owners and loans while preserving their lifetime.
+//! A [`ComBox`](crate::ComBox) gets its permissions from the selected interface.
 //!
 //! # Why the marker is necessary
 //!
 //! The C ABI handle contains an object address and interface-table address. It has the same
 //! representation for thread-local and thread-safe objects and therefore has
-//! no runtime bit from which Rust could infer `Send` or `Sync`. The interface
-//! type `T` cannot provide the answer either: the same interface contract may
+//! no runtime bit from which Rust could infer `Send` or `Sync`. A shared handle's
+//! permission can exceed the interface's signed minimum: the same interface can
 //! be implemented by both a thread-affine object and a thread-safe object. Once a
 //! concrete implementation has been returned as `ComPtr<T, M>`, its Rust type has
 //! been erased, so [`crate::ComInterface`] identifies the vtable contract but
@@ -82,9 +83,9 @@ pub trait ThreadingModel: sealed::Sealed + 'static {
 /// implement this relation.
 ///
 /// ```compile_fail
-/// use neocogi_com::{ComBox, IUnknown, ThreadSend, ThreadSync};
-/// fn strengthen(owner: ComBox<IUnknown, ThreadSend>) {
-///     let _ = owner.into_threading::<ThreadSync>();
+/// use neocogi_com::{ComMut, IUnknown, ThreadSend, ThreadSync};
+/// fn strengthen(loan: ComMut<'_, IUnknown, ThreadSend>) {
+///     let _ = loan.into_threading::<ThreadSync>();
 /// }
 /// ```
 pub trait CanWeakenThreading<Target: ThreadingModel>: ThreadingModel + sealed::WeakensTo<Target> {}

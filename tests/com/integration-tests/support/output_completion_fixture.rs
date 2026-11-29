@@ -103,18 +103,16 @@ impl IComplete for Receiver {
 /// Constructs a provider plus observations before enabling allocation injection.
 fn receiver() -> (ComBox<ICompleteAbi>, Arc<AtomicUsize>) {
     let calls = Arc::new(AtomicUsize::new(0));
-    let owner = Receiver::into_box(Receiver {
+    let owner = ComBox::new(Receiver {
         children: [None, None],
         calls: calls.clone(),
-    })
-    .query()
-    .unwrap();
+    });
     (owner, calls)
 }
 /// Constructs two independently identifiable owners sharing only a drop counter.
 fn items() -> ([ComBox<IItemAbi>; 2], Arc<AtomicUsize>) {
     let drops = Arc::new(AtomicUsize::new(0));
-    let make = || Item::into_box(Item { drops: drops.clone() }).query().unwrap();
+    let make = || ComBox::new(Item { drops: drops.clone() });
     ([make(), make()], drops)
 }
 
@@ -430,16 +428,14 @@ fn boxed_return_drops_on_late_output_error() {
     for bad_flag in [false, true] {
         let return_drops = Arc::new(AtomicUsize::new(0));
         let input_drops = Arc::new(AtomicUsize::new(0));
-        let old = Item::into_box(Item { drops: return_drops.clone() }).query::<IItemAbi>().unwrap();
+        let old = ComBox::<IItemAbi>::new(Item { drops: return_drops.clone() });
         let old_object = old.as_raw().object;
-        let input = Item::into_box(Item { drops: input_drops.clone() }).query().unwrap();
+        let input = ComBox::new(Item { drops: input_drops.clone() });
         let calls = Arc::new(AtomicUsize::new(0));
-        let mut receiver = Receiver::into_box(Receiver {
+        let mut receiver = ComBox::<ICompleteAbi>::new(Receiver {
             children: [Some(old), None],
             calls: calls.clone(),
-        })
-        .query::<ICompleteAbi>()
-        .unwrap();
+        });
         let mut words = [std::mem::MaybeUninit::<u64>::uninit(); 2];
         let mut written = 0;
         let mut flags = NcOutputBuffer::new();

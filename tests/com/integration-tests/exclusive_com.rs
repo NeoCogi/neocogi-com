@@ -4,11 +4,12 @@ mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
 use neocogi_com_sdk::{
-    __ComBoxedInner, com_object, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComRef, IUnknown, IUnknownVTable, LocalBox, NcStatus,
+    __ComBoxedInner, com_object, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComRef, IUnknown, IUnknownVTable, NcStatus,
     ThreadLocal, ThreadSafe, ThreadSend, NC_E_BUSY, NC_E_INVALID_ARG,
 };
 use std::ffi::c_void;
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -20,7 +21,7 @@ test_contracts::exclusive_com!();
 extern crate self as fixture_exclusive_com_other_revision;
 test_contracts::exclusive_com_other_revision!();
 
-#[com_object(interfaces(IValue, ITransferCell), thread_safe, ownership = exclusive)]
+#[com_object(interfaces(IValue, ITransferCell), ownership = exclusive)]
 /// Test value with external destruction observations.
 struct Value {
     /// Plain state exposed through the owner's shared and exclusive borrows.
@@ -93,13 +94,13 @@ static STALE_VALUE_TABLE: IValueVTable = IValueVTable {
 };
 
 /// Transfers a genuine Value owner into its equivalent noncanonical table.
-fn copied_value_owner(state: Value) -> ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe> {
+fn copied_value_owner(state: Value) -> ComBox<IValueAbi> {
     let expected = state.value;
-    let raw = Value::into_box(state).query::<IValueAbi>().unwrap().into_raw();
+    let raw = ComBox::<IValueAbi>::new(state).into_raw();
     assert_ne!(raw.vtable, &COPIED_VALUE_TABLE as *const _);
     // SAFETY: object, threading, identity and methods match this concrete Value.
     // Move its existing sole owner; the copied table and provider code are static.
-    let owner: ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe> = unsafe {
+    let owner: ComBox<IValueAbi> = unsafe {
         ComBox::from_raw_owned(neocogi_com_sdk::ComRaw {
             object: raw.object,
             vtable: &COPIED_VALUE_TABLE,
@@ -115,7 +116,7 @@ fn copied_value_owner(state: Value) -> ComBox<IValueAbi, neocogi_com_sdk::Thread
 /// Existing shared-ownership protocols must not bypass the exclusive owner.
 #[test]
 fn borrowed_arguments_and_raw_queries_cannot_create_shared_owners() {
-    let owner = Value::into_box(value()).query::<IValueAbi>().unwrap();
+    let owner = ComBox::<IValueAbi>::new(value());
     let borrow = owner.as_com_ref();
     let raw = borrow.as_raw();
     let mut out = neocogi_com_sdk::ComRaw::null();
@@ -138,7 +139,7 @@ fn borrowed_arguments_and_raw_queries_cannot_create_shared_owners() {
 fn thread_safe_owner_and_scoped_loans_preserve_lifetime() {
     let state = value();
     let drops = state.drops.clone();
-    let mut owner = Value::into_box(state).query::<IValueAbi>().unwrap();
+    let mut owner = ComBox::<IValueAbi>::new(state);
     std::thread::scope(|scope| {
         let loan = owner.as_com_ref();
         let first = scope.spawn(move || loan.value());
@@ -168,11 +169,11 @@ fn owner_and_borrowed_handles_are_two_words() {
 /// The receiver's borrow governs its ordinary owned state.
 struct Container {
     /// The only strong owner, transferred into this field by insert.
-    child: Option<ComBox<IValueAbi, neocogi_com_sdk::ThreadSafe>>,
+    child: Option<ComBox<IValueAbi>>,
 }
 impl IContainer for Container {
     /// A rejected child drops from the provider local.
-    fn insert(&mut self, child: ComBox<IValueAbi, ThreadSafe>, reject: bool) -> Result<(), NcStatus> {
+    fn insert(&mut self, child: ComBox<IValueAbi>, reject: bool) -> Result<(), NcStatus> {
         // Inspect through the selected canonical table even on rejection.
         assert!(child.value().is_ok());
         if reject {
@@ -181,14 +182,14 @@ impl IContainer for Container {
         self.child = Some(child);
         Ok(())
     }
-    fn store(&mut self, child: ComBox<IValueAbi, ThreadSafe>) {
+    fn store(&mut self, child: ComBox<IValueAbi>) {
         self.child = Some(child);
     }
-    fn store_and_read(&mut self, child: ComBox<IValueAbi, ThreadSafe>) -> Option<ComRef<'_, IValueAbi, ThreadSafe>> {
+    fn store_and_read(&mut self, child: ComBox<IValueAbi>) -> Option<ComRef<'_, IValueAbi, ThreadSafe>> {
         self.child = Some(child);
         self.child.as_ref().map(ComBox::as_com_ref)
     }
-    fn visit_input<R>(&self, child: ComBox<IValueAbi, ThreadSafe>, lend: impl for<'loan> FnOnce(Option<ComRef<'loan, IValueAbi, ThreadSafe>>) -> R) -> R {
+    fn visit_input<R>(&self, child: ComBox<IValueAbi>, lend: impl for<'loan> FnOnce(Option<ComRef<'loan, IValueAbi, ThreadSafe>>) -> R) -> R {
         lend(Some(child.as_com_ref()))
     }
     /// The returned child keeps this receiver borrowed after native return.
@@ -210,11 +211,11 @@ impl IContainer for Container {
 
 #[test]
 fn abi_container_transfer_and_removal_preserve_exclusive_ownership() {
-    let mut container = Container::into_box(Container { child: None }).query::<IContainerAbi>().unwrap();
+    let mut container = ComBox::<IContainerAbi>::new(Container { child: None });
     assert!(container.child().is_none());
     let state = value();
     let drops = state.drops.clone();
-    let child = Value::into_box(state).query::<IValueAbi>().unwrap();
+    let child = ComBox::<IValueAbi>::new(state);
     let original = child.as_raw();
     container.insert(child, false).unwrap();
 
@@ -238,8 +239,8 @@ fn abi_container_transfer_and_removal_preserve_exclusive_ownership() {
 /// The child loan's mode can change without changing its two ABI words.
 #[test]
 fn copied_child_loan_can_weaken_without_changing_identity() {
-    let child = Value::into_box(value()).query::<IValueAbi>().unwrap();
-    let mut owner = Container::into_box(Container { child: Some(child) }).query::<IContainerAbi>().unwrap();
+    let child = ComBox::<IValueAbi>::new(value());
+    let mut owner = ComBox::<IContainerAbi>::new(Container { child: Some(child) });
     let first = owner.child().unwrap();
     let second = owner.child().unwrap();
     let local = first.into_thread_local();
@@ -264,7 +265,7 @@ fn copied_child_loan_can_weaken_without_changing_identity() {
 /// Stores one child reachable from either view of the same receiver.
 struct DerivedLender {
     /// The lender's sole owned child.
-    child: ComBox<IValueAbi, ThreadSafe>,
+    child: ComBox<IValueAbi>,
 }
 
 impl IExclusiveLender for DerivedLender {
@@ -286,8 +287,8 @@ impl IDerivedExclusiveLender for DerivedLender {
 /// The declaring marker consumes a reborrow of the derived loan through its base prefix.
 #[test]
 fn derived_mutable_loan_uses_inherited_ordinary_and_scoped_lenders() {
-    let child = Value::into_box(value()).query::<IValueAbi>().unwrap();
-    let mut owner = DerivedLender::into_box(DerivedLender { child }).query::<IDerivedExclusiveLenderAbi>().unwrap();
+    let child = ComBox::<IValueAbi>::new(value());
+    let mut owner = ComBox::<IDerivedExclusiveLenderAbi>::new(DerivedLender { child });
     let mut derived = owner.as_com_mut();
     let read = derived.child_read().unwrap();
     assert_eq!(read.value(), Ok(42));
@@ -299,12 +300,17 @@ fn derived_mutable_loan_uses_inherited_ordinary_and_scoped_lenders() {
     assert_eq!(derived.child_read().unwrap().value(), Ok(73));
     derived.reset().unwrap();
     assert_eq!(derived.child_read().unwrap().value(), Ok(0));
+
+    let expected = owner.query_ref::<IExclusiveLenderAbi>().unwrap().as_raw();
+    let mut base: ComBox<IExclusiveLenderAbi> = owner.upcast();
+    assert_eq!(base.as_raw(), expected);
+    assert_eq!(base.child_read().unwrap().value(), Ok(0));
 }
 
 /// A status-only move and ordinary or scoped loans use the same transfer.
 #[test]
 fn moved_inputs_support_receiver_and_scoped_loans() {
-    let mut container = Container::into_box(Container { child: None }).query::<IContainerAbi>().unwrap();
+    let mut container = ComBox::<IContainerAbi>::new(Container { child: None });
     let first = value();
     let first_drops = first.drops.clone();
     let child = copied_value_owner(first);
@@ -314,7 +320,7 @@ fn moved_inputs_support_receiver_and_scoped_loans() {
 
     let next = value();
     let next_drops = next.drops.clone();
-    let child = Value::into_box(next).query::<IValueAbi>().unwrap();
+    let child = ComBox::<IValueAbi>::new(next);
     let identity = child.as_raw();
     let loan = container.store_and_read(child).unwrap();
     assert_eq!(loan.as_raw(), identity);
@@ -326,7 +332,7 @@ fn moved_inputs_support_receiver_and_scoped_loans() {
     // See moved_input_drops_after_scoped_visit in proof/ComProof/BorrowExamples.lean.
     let local = value();
     let local_drops = local.drops.clone();
-    let child = Value::into_box(local).query::<IValueAbi>().unwrap();
+    let child = ComBox::<IValueAbi>::new(local);
     assert_eq!(
         IContainerAbi::with_visit_input(container.as_com_ref(), child, |loan| {
             assert_eq!(local_drops.load(Ordering::SeqCst), 0);
@@ -339,16 +345,16 @@ fn moved_inputs_support_receiver_and_scoped_loans() {
     assert_eq!(next_drops.load(Ordering::SeqCst), 1);
 }
 
-/// Concrete access and interface projections borrow the same unique owner.
+/// Construction publishes the selected table and preserves the initialized value.
 #[test]
-fn local_box_access_and_borrowed_projection_follow_the_owner() {
-    let state = value();
+fn boxed_construction_publishes_the_canonical_table() {
+    let mut state = value();
     let drops = state.drops.clone();
-    let mut local = Value::into_local_box(state);
-    local.get_mut().value = 17;
-    assert_eq!(local.get().value, 17);
-    assert_eq!(local.query_ref::<IValueAbi>().unwrap().value(), Ok(17));
-    let mut owner = local.into_interface::<IValueAbi>().unwrap();
+    state.value = 17;
+    let mut owner: ComBox<IValueAbi> = ComBox::new(state);
+    let selected = owner.query_ref::<IValueAbi>().unwrap();
+    assert_eq!(selected.as_raw(), owner.as_raw());
+    assert_eq!(selected.value(), Ok(17));
     owner.as_com_mut().set(19).unwrap();
     assert_eq!(owner.value(), Ok(19));
     assert_eq!(drops.load(Ordering::SeqCst), 0);
@@ -358,16 +364,18 @@ fn local_box_access_and_borrowed_projection_follow_the_owner() {
 
 /// Ordinary fields retain moved values even on provider failure.
 struct Pair {
-    values: Option<[ComBox<IValueAbi, ThreadSafe>; 2]>,
-    calls: usize,
+    values: Option<[ComBox<IValueAbi>; 2]>,
+    calls: Rc<Cell<usize>>,
     /// Injects a receiver admission error independently of raw pointer shape.
     reject_admission: bool,
 }
 
 impl Pair {
-    fn owner(reject_admission: bool) -> LocalBox<Self> {
+    fn owner(reject_admission: bool) -> (ComBox<IPairAbi>, Rc<Cell<usize>>) {
+        let calls = Rc::new(Cell::new(0));
         // SAFETY: the concrete layout and table are declared by the impls below.
-        unsafe { LocalBox::__from_owned(__ComBoxedInner::into_exclusive(Self { values: None, calls: 0, reject_admission })) }
+        let owner = unsafe { __ComBoxedInner::into_exclusive(Self { values: None, calls: calls.clone(), reject_admission }) };
+        (owner, calls)
     }
 }
 
@@ -397,8 +405,8 @@ unsafe impl ComExclusiveObject for Pair {
 }
 
 impl IPair for Pair {
-    fn offer(&mut self, left: ComBox<IValueAbi, ThreadSafe>, retain: bool, right: ComBox<IValueAbi, ThreadSafe>) -> Result<u32, NcStatus> {
-        self.calls += 1;
+    fn offer(&mut self, left: ComBox<IValueAbi>, retain: bool, right: ComBox<IValueAbi>) -> Result<u32, NcStatus> {
+        self.calls.set(self.calls.get() + 1);
         assert_eq!(left.value(), Ok(17));
         assert_eq!(right.value(), Ok(33));
         if retain {
@@ -415,7 +423,7 @@ struct ForwardPair {
 }
 
 impl IPair for ForwardPair {
-    fn offer(&mut self, left: ComBox<IValueAbi, ThreadSafe>, retain: bool, right: ComBox<IValueAbi, ThreadSafe>) -> Result<u32, NcStatus> {
+    fn offer(&mut self, left: ComBox<IValueAbi>, retain: bool, right: ComBox<IValueAbi>) -> Result<u32, NcStatus> {
         self.inner.offer(left, retain, right)
     }
 }
@@ -425,8 +433,8 @@ impl IPair for ForwardPair {
 #[test]
 fn forwarded_owners_drop_or_remain_stored_after_error() {
     for retain in [false, true] {
-        let inner = Pair::owner(false).into_interface::<IPairAbi>().unwrap();
-        let mut pair = ForwardPair::into_box(ForwardPair { inner }).query::<IPairAbi>().unwrap();
+        let (inner, _) = Pair::owner(false);
+        let mut pair = ComBox::<IPairAbi>::new(ForwardPair { inner });
         let mut left = value();
         left.value = 17;
         let left_drops = left.drops.clone();
@@ -434,7 +442,7 @@ fn forwarded_owners_drop_or_remain_stored_after_error() {
         right.value = 33;
         let right_drops = right.drops.clone();
         let left = copied_value_owner(left);
-        let right = Value::into_box(right).query::<IValueAbi>().unwrap();
+        let right = ComBox::<IValueAbi>::new(right);
         let copied_calls = COPIED_VALUE_CALLS.get();
         assert_eq!(pair.offer(left, retain, right), Err(NC_E_INVALID_ARG));
         assert_eq!(COPIED_VALUE_CALLS.get(), copied_calls);
@@ -460,8 +468,8 @@ fn boxed_inputs_drop_on_early_rejection() {
         (true, 2, false, false, true, NC_E_POINTER),
         (false, 0, false, false, false, NC_E_BUSY),
     ] {
-        let mut pair = Pair::owner(expected == NC_E_BUSY);
-        let target = pair.query_mut::<IPairAbi>().unwrap();
+        let (mut pair, calls) = Pair::owner(expected == NC_E_BUSY);
+        let target = pair.as_com_mut();
         let target = target.as_raw();
         let left = value();
         let left_drops = left.drops.clone();
@@ -491,20 +499,20 @@ fn boxed_inputs_drop_on_early_rejection() {
         assert_eq!(output, 17);
         assert_eq!(left_drops.load(Ordering::SeqCst), 1);
         assert_eq!(right_drops.load(Ordering::SeqCst), 1);
-        assert_eq!(pair.get().calls, 0);
+        assert_eq!(calls.get(), 0);
     }
 
-    let mut pair = Pair::owner(false);
-    let target = pair.query_mut::<IPairAbi>().unwrap();
+    let (mut pair, _) = Pair::owner(false);
+    let target = pair.as_com_mut();
     let raw = target.as_raw();
-    let left = Value::into_box(value()).query::<IValueAbi>().unwrap();
+    let left = ComBox::<IValueAbi>::new(value());
     let half = neocogi_com_sdk::ComRaw {
         vtable: std::ptr::null(),
         ..left.as_raw()
     };
     let right = value();
     let drops = right.drops.clone();
-    let right = Value::into_box(right).query::<IValueAbi>().unwrap();
+    let right = ComBox::<IValueAbi>::new(right);
     let mut output = 17;
     // SAFETY: the half pair grants no ownership. The other argument is one
     // independent boxed owner and the receiver/output are valid and exclusive.
@@ -521,11 +529,17 @@ fn boxed_inputs_drop_on_early_rejection() {
 /// so a convenience wrapper cannot accidentally discard a rejected ancestor.
 #[test]
 fn rejected_owner_query_returns_the_same_live_owner() {
-    let owner = Value::into_box(value()).query::<IValueAbi>().unwrap();
+    let state = value();
+    let drops = state.drops.clone();
+    let owner = copied_value_owner(state);
+    let original = owner.as_raw();
     let (status, owner) = owner.query::<IContainerAbi>().unwrap_err();
     assert_eq!(status, neocogi_com_sdk::NC_E_NOINTERFACE);
+    assert_eq!(owner.as_raw(), original);
     assert_eq!(owner.value(), Ok(42));
-    drop(owner);
+    assert_eq!(drops.load(Ordering::SeqCst), 0);
+    std::thread::spawn(move || drop(owner)).join().unwrap();
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 
 /// An identity projection moves the sole token without changing its table or
@@ -534,12 +548,14 @@ fn rejected_owner_query_returns_the_same_live_owner() {
 fn owner_identity_projection_preserves_cached_table_and_destroys_once() {
     let state = value();
     let drops = state.drops.clone();
-    let owner = Value::into_box(state).query::<IValueAbi>().unwrap();
+    let owner = copied_value_owner(state);
     let original = owner.as_raw();
     let mut owner = owner.query::<IValueAbi>().unwrap();
     assert_eq!(owner.as_raw(), original);
     owner.set(57).unwrap();
+    let copied_calls = COPIED_VALUE_CALLS.get();
     assert_eq!(owner.value(), Ok(57));
+    assert_eq!(COPIED_VALUE_CALLS.get(), copied_calls + 1);
     assert_eq!(drops.load(Ordering::SeqCst), 0);
     drop(owner);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -548,7 +564,7 @@ fn owner_identity_projection_preserves_cached_table_and_destroys_once() {
 /// Comparing only GUIDs would incorrectly allow this revision to bypass lookup.
 #[test]
 fn owner_projection_checks_the_complete_revision_before_reusing_a_table() {
-    let owner = Value::into_box(value()).query::<IValueAbi>().unwrap();
+    let owner = copied_value_owner(value());
     let original = owner.as_raw();
     assert_eq!(IValueAbi::IID, IValueOtherRevisionAbi::IID);
     let (status, owner) = owner.query::<IValueOtherRevisionAbi>().unwrap_err();
@@ -561,35 +577,33 @@ fn owner_projection_checks_the_complete_revision_before_reusing_a_table() {
 #[repr(align(128))]
 /// Generic over-aligned state exercises typed exclusive allocation.
 struct AlignedBox<T: 'static> {
-    /// Concrete payload survives local/interface projection changes.
-    marker: T,
-    /// Counts destruction independently of the owner.
-    drops: Arc<AtomicUsize>,
+    /// The provider takes the concrete payload out during destruction.
+    marker: Option<T>,
+    /// Observes the payload after the provider's destructor runs.
+    dropped: Arc<std::sync::Mutex<Option<(usize, T)>>>,
 }
 impl<T> Drop for AlignedBox<T> {
     fn drop(&mut self) {
-        self.drops.fetch_add(1, Ordering::SeqCst);
+        let misalignment = self as *const _ as usize % 128;
+        *self.dropped.lock().unwrap() = self.marker.take().map(|marker| (misalignment, marker));
     }
 }
 
 /// Provider-local storage preserves alignment and drops the exact payload.
 #[test]
 fn generic_exclusive_storage_preserves_alignment() {
-    let drops = Arc::new(AtomicUsize::new(0));
-    let local = AlignedBox::into_local_box(AlignedBox { marker: 29u32, drops: drops.clone() });
-    let unknown = local.query_ref::<IUnknown>().unwrap();
-    assert_eq!(unknown.as_raw().object as usize % 128, 0);
-    let state = local.get();
-    assert_eq!(state.marker, 29);
-    assert_eq!(state as *const _ as usize % 128, 0);
-    drop(local.into_interface::<IUnknown>().unwrap());
-    assert_eq!(drops.load(Ordering::SeqCst), 1);
+    let dropped = Arc::new(std::sync::Mutex::new(None));
+    let owner: ComBox<IUnknown> = ComBox::new(AlignedBox { marker: Some(29u32), dropped: dropped.clone() });
+    assert_eq!(owner.as_raw().object as usize % 128, 0);
+    assert_eq!(*dropped.lock().unwrap(), None);
+    drop(owner);
+    assert_eq!(*dropped.lock().unwrap(), Some((0, 29)));
 }
 
 /// Borrowed projections preserve identity and reject an unrelated table or revision.
 #[test]
 fn borrowed_interface_queries_preserve_identity_and_errors() {
-    let mut owner = Value::into_box(value()).query::<IValueAbi>().unwrap();
+    let mut owner = ComBox::<IValueAbi>::new(value());
     let projection = owner.query_ref::<IValueAbi>().unwrap();
     assert_eq!(projection.as_raw(), owner.as_raw());
     assert_eq!(projection.value(), Ok(42));
@@ -610,10 +624,9 @@ fn generated_exclusive_projections_select_their_policy_prefix() {
     use neocogi_com_sdk::lifetime::{SHARED_UNKNOWN_VTABLE, EXCLUSIVE_UNKNOWN_VTABLE};
     let state = value();
     let drops = state.drops.clone();
-    let owner = Value::into_box(state);
-    let root = owner.as_raw();
-    let interface = owner.query::<IValueAbi>().unwrap();
-    for raw in [root, interface.as_raw().cast()] {
+    let interface = ComBox::<IValueAbi>::new(state);
+    let root = interface.query_ref::<IUnknown>().unwrap();
+    for raw in [root.as_raw(), interface.as_raw().cast()] {
         // SAFETY: interface retains the allocation and immutable tables for both views.
         let table = unsafe { &*raw.vtable };
         assert!(std::ptr::fn_addr_eq(table.release, EXCLUSIVE_UNKNOWN_VTABLE.release));
@@ -641,6 +654,57 @@ impl ITransferCell for TransferCell {
     }
 }
 
+#[com_object(ISharedParent, ownership = exclusive)]
+/// The parent keeps the signed Shared owner while lending a Send-only view.
+struct SharedParent {
+    child: ComBox<IValueAbi>,
+}
+
+impl ISharedParent for SharedParent {
+    fn exchange(&mut self, child: ComBox<IValueAbi>) -> Result<ComBox<IValueAbi>, NcStatus> {
+        Ok(std::mem::replace(&mut self.child, child))
+    }
+
+    fn child(&self) -> ComRef<'_, ITransferCellAbi, ThreadSend> {
+        self.child.query_ref::<ITransferCellAbi>().unwrap().into_threading()
+    }
+}
+
+/// Input, result and borrowed-child slots preserve their declared permissions.
+#[test]
+fn shared_boxed_slots_keep_exact_owners_and_signed_threading() {
+    use neocogi_com_sdk::{NC_ABI_PASSING_COM_BOX_IN, NC_ABI_PASSING_COM_BOX_OUT, NC_ABI_THREADING_THREAD_SAFE};
+
+    let method = ISharedParentAbi::METHOD_DESCRIPTORS[0];
+    assert_eq!(method.param_count, 1);
+    // SAFETY: this generated descriptor supplies its exact static parameter.
+    let input = unsafe { &*method.params };
+    assert_eq!(input.passing.tag, NC_ABI_PASSING_COM_BOX_IN);
+    assert_eq!(input.passing.threading, NC_ABI_THREADING_THREAD_SAFE);
+    assert_eq!(method.returns.passing.tag, NC_ABI_PASSING_COM_BOX_OUT);
+    assert_eq!(method.returns.passing.threading, NC_ABI_THREADING_THREAD_SAFE);
+    assert_eq!(input.ty.interface, IValueAbi::INTERFACE_ID);
+    assert_eq!(method.returns.ty.interface, IValueAbi::INTERFACE_ID);
+
+    let old_state = value();
+    let old_drops = old_state.drops.clone();
+    let old: ComBox<IValueAbi> = ComBox::new(old_state);
+    let raw = old.as_raw();
+    let mut parent: ComBox<ISharedParentAbi> = ComBox::new(SharedParent { child: old });
+    assert_eq!(parent.child().value(), Ok(42));
+    let mut next_state = value();
+    next_state.value = 73;
+    let next_drops = next_state.drops.clone();
+    let old = parent.exchange(ComBox::new(next_state)).unwrap();
+    assert_eq!(old.as_raw(), raw);
+    assert_eq!(parent.child().value(), Ok(73));
+    std::thread::spawn(move || assert_eq!(old.value(), Ok(42))).join().unwrap();
+    assert_eq!(old_drops.load(Ordering::SeqCst), 1);
+    assert_eq!(next_drops.load(Ordering::SeqCst), 0);
+    drop(parent);
+    assert_eq!(next_drops.load(Ordering::SeqCst), 1);
+}
+
 #[com_object(ILocalLock, ownership = exclusive)]
 /// The owner keeps a non-Send lock guard on its acquiring thread.
 struct LocalLock(std::sync::MutexGuard<'static, u32>);
@@ -653,9 +717,7 @@ impl ILocalLock for LocalLock {
 
 #[test]
 fn boxed_transfer_and_sharing_follow_independent_provider_evidence() {
-    let mut owner = TransferCell::into_box(TransferCell(std::cell::Cell::new(7)))
-        .query::<ITransferCellAbi>()
-        .unwrap();
+    let mut owner = ComBox::<ITransferCellAbi>::new(TransferCell(std::cell::Cell::new(7)));
     std::thread::scope(|scope| {
         let mut loan = owner.as_com_mut();
         scope.spawn(move || loan.set(42)).join().unwrap().unwrap();
@@ -663,7 +725,7 @@ fn boxed_transfer_and_sharing_follow_independent_provider_evidence() {
     assert_eq!(std::thread::spawn(move || owner.value()).join().unwrap(), Ok(42));
 
     static LOCK: std::sync::Mutex<u32> = std::sync::Mutex::new(19);
-    let owner = LocalLock::into_box(LocalLock(LOCK.lock().unwrap())).query::<ILocalLockAbi>().unwrap();
+    let owner = ComBox::<ILocalLockAbi>::new(LocalLock(LOCK.lock().unwrap()));
     std::thread::scope(|scope| {
         let read = owner.as_com_ref();
         assert_eq!(scope.spawn(move || read.value()).join().unwrap(), Ok(19));
@@ -675,11 +737,11 @@ fn boxed_transfer_and_sharing_follow_independent_provider_evidence() {
 #[com_object(IGuardedCell)]
 /// The local provider protects its replaceable child with a field-level borrow.
 struct GuardedCell {
-    child: RefCell<Option<ComBox<ITransferCellAbi, ThreadSend>>>,
+    child: RefCell<Option<ComBox<ITransferCellAbi>>>,
 }
 
 impl IGuardedCell for GuardedCell {
-    fn replace(&self, child: ComBox<ITransferCellAbi, ThreadSend>) -> Result<(), NcStatus> {
+    fn replace(&self, child: ComBox<ITransferCellAbi>) -> Result<(), NcStatus> {
         let Ok(mut field) = self.child.try_borrow_mut() else {
             return Err(NC_E_BUSY);
         };
@@ -708,18 +770,19 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
 
     let first = value();
     let drops = first.drops.clone();
-    let mut child = Value::into_box(first).query::<ITransferCellAbi>().unwrap();
+    let mut child = ComBox::<IValueAbi>::new(first);
     let initiator = std::thread::current().id();
     std::thread::scope(|scope| {
-        let mut loan = child.as_com_mut().into_threading::<ThreadSend>();
+        let mut loan = child.query_mut::<ITransferCellAbi>().unwrap().into_threading::<ThreadSend>();
         scope.spawn(move || loan.set(43)).join().unwrap().unwrap();
     });
+    let child = child.query::<ITransferCellAbi>().unwrap();
     let first = child.as_raw();
-    provider.replace(child.into_threading::<ThreadSend>()).unwrap();
+    provider.replace(child).unwrap();
 
     let second = value();
     let rejected_drops = second.drops.clone();
-    let second = Value::into_box(second).query::<ITransferCellAbi>().unwrap().into_threading::<ThreadSend>();
+    let second = ComBox::<ITransferCellAbi>::new(second);
     IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut loan| {
         assert_eq!(std::thread::current().id(), initiator);
         assert_eq!(loan.as_raw(), first);

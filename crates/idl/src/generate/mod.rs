@@ -791,7 +791,6 @@ fn owned_object_type(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &I
     let (target, wrapper) = match ty {
         IdlType::ComPtr(target) => (target, "ComPtr"),
         IdlType::WeakComPtr(target) => (target, "WeakComPtr"),
-        IdlType::ComBox(target) => (target, "ComBox"),
         _ => return Err(GenerateError::new("resolved type is not an object ownership wrapper")),
     };
     let (interface, mode) = lower::object(graph, module, target)?;

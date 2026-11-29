@@ -22,6 +22,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
     let mut names = PrivateNames::new(quote! { #input #nc #(#declared_paths)* });
     let object_pointer = names.binding("__nc_object_pointer");
     let initial = names.binding("__nc_initial_value");
+    let target_interface = names.fresh("__NcTargetInterface");
     let object_ident = &input.ident;
     let object_vis = &input.vis;
     // Rust implementation generics stay inside the allocating binary, and COM
@@ -96,21 +97,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
                 }
             },
         ),
-        ObjectOwnership::Exclusive => (
-            quote! { #nc::__ComBoxedInner<Self> },
-            quote! {
-                /// Transfers one exclusive owner of a fully initialized value.
-                #object_vis fn into_box(#initial: Self) -> #nc::ComBox<#nc::IUnknown, #pointer_threading_model> {
-                    // SAFETY: borrow adapters use this layout's header admission.
-                    unsafe { #nc::__ComBoxedInner::<Self>::into_exclusive(#initial) }
-                }
-                /// Retains concrete construction proof until owner transfer.
-                #object_vis fn into_local_box(#initial: Self) -> #nc::LocalBox<Self> {
-                    // SAFETY: into_box constructs exactly Self's exclusive storage.
-                    unsafe { #nc::LocalBox::__from_owned(Self::into_box(#initial)) }
-                }
-            },
-        ),
+        ObjectOwnership::Exclusive => (quote! { #nc::__ComBoxedInner<Self> }, quote! {}),
     };
 
     // Shared allocations cannot manufacture a whole-value writer, even if
@@ -125,6 +112,17 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
                 ) -> ::core::result::Result<&'a mut Self, #nc::NcStatus> {
                     // SAFETY: the caller grants live, exclusive access to this allocation.
                     unsafe { <#storage>::borrow_mut(#object_pointer) }
+                }
+            }
+
+            impl #impl_generics #nc::__NcBoxConstructor for #object_type #where_clause {
+                fn __nc_construct_box<#target_interface: #nc::ComInterface>(self) -> #nc::ComBox<#target_interface>
+                where
+                    Self: #nc::__ComSupportsInterfaceThreading<<#target_interface as #nc::ComInterface>::Threading>,
+                {
+                    // SAFETY: the generated boxed borrow adapters and catalog select
+                    // this implementation's exact storage and signed dispatch.
+                    unsafe { <#storage>::into_exclusive::<#target_interface>(self) }
                 }
             }
         }

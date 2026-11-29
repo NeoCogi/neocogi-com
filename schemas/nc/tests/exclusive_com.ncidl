@@ -75,3 +75,10 @@ interface IGuardedCell {
     #[scoped]
     fn child_mut(&self) -> Result<Option<&mut ITransferCell>>;
 }
+
+#[threading(shared)]
+/// A shared parent lends a child and transfers ownership through ordinary slots.
+interface ISharedParent {
+    fn exchange(&mut self, child: ComBox<IValue>) -> Result<ComBox<IValue>>;
+    fn child(&self) -> &ITransferCell;
+}

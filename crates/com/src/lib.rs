@@ -34,16 +34,16 @@
 //!     fn get(&self, _: u32) -> Result<ComPtr<IUnknown>, NcStatus> { Err(NC_E_OUT_OF_RANGE) }
 //! }
 //!
-//! let owner: ComBox<IObjectChildrenAbi> = EmptyChildren::into_box(EmptyChildren).query().unwrap();
+//! let owner: ComBox<IObjectChildrenAbi> = ComBox::new(EmptyChildren);
 //! let children = owner.as_com_ref();
 //! assert_eq!(children.count().unwrap(), 0);
 //! drop(owner);
 //! ```
 //!
-//! Shared objects have `from_value` and `into_local`; exclusive objects have
-//! `into_box` and `into_local_box`. Each takes a complete native value. Local
-//! owners lend concrete state through `get`, with `get_mut` on a local box.
-//! Factories can finish private weak-origin wiring before publishing a result.
+//! Shared objects have `from_value` and `into_local`. Exclusive objects use
+//! `ComBox::new` to construct the selected interface owner from an initialized
+//! Rust value. Shared local owners lend concrete state through `get` and support
+//! private weak-origin wiring before a factory publishes its result.
 //! Interface projections share the allocation's object address and use static tables.
 //!
 //! [`ComPtr`] owns a shared reference; [`ComBox`] owns the sole exclusive token.
@@ -160,9 +160,9 @@ pub use object::{__com_add_ref_count, __com_release_ref_count, ComExclusiveObjec
 #[doc(hidden)]
 pub use object::{__ComBoxedInner, __ComSharedInner};
 mod local;
-pub use local::{LocalBox, LocalCom, WeakLocalCom};
+pub use local::{LocalCom, WeakLocalCom};
 #[doc(hidden)]
-pub use neocogi_com::__ComSupportsInterfaceThreading;
+pub use neocogi_com::{__ComSupportsInterfaceThreading, __NcBoxConstructor};
 #[cfg(feature = "runtime")]
 pub use runtime::{
     RuntimeDiagnostics, DebugMessenger, NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS, NC_COM_RUNTIME_MAX_ENUMERATION_RETRIES, NC_COM_RUNTIME_MAX_INSPECTION_TEXT_BYTES,

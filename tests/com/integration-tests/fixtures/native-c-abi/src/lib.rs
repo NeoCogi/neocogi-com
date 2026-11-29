@@ -733,8 +733,8 @@ mod callable_slots {
 
     /// Gives the native caller one child whose value can be invalidated through a returned loan.
     fn boxed_actions(value: ComPtr<INativeValueAbi>) -> ComBox<INativeBoxedActionsAbi> {
-        let child = BoxedActions::into_box(BoxedActions { value: Some(value), child: None }).query().unwrap();
-        BoxedActions::into_box(BoxedActions { value: None, child: Some(child) }).query().unwrap()
+        let child = ComBox::new(BoxedActions { value: Some(value), child: None });
+        ComBox::new(BoxedActions { value: None, child: Some(child) })
     }
 
     #[test]
@@ -756,9 +756,7 @@ mod callable_slots {
         assert!(receiver.find(0).is_none());
 
         let value = NativeValue::from_value(NativeValue { value: 73 }).query().unwrap();
-        let child = BoxedActions::into_box(BoxedActions { value: Some(value), child: None })
-            .query::<INativeBoxedActionsAbi>()
-            .unwrap();
+        let child = ComBox::<INativeBoxedActionsAbi>::new(BoxedActions { value: Some(value), child: None });
         let identity = child.as_raw();
         // SAFETY: C receives a live exclusive reborrow of the root and an
         // independent sole child owner. Its exact slot transfers that owner.

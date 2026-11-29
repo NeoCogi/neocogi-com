@@ -1,7 +1,7 @@
 //! Construction-backed typed access to an owned COM implementation.
 
 use core::marker::PhantomData;
-use crate::{ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComPtr, ComRef, IUnknown, NcStatus};
+use crate::{ComInterface, ComObject, ComPtr, IUnknown, NcStatus};
 
 /// An owned COM allocation whose concrete Rust implementation is known locally.
 ///
@@ -113,61 +113,5 @@ impl<T: ComObject> core::fmt::Debug for WeakLocalCom<T> {
     /// Reports weak identity without requiring T: Debug or promoting an expired value.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_tuple("WeakLocalCom").field(&self.observer).finish()
-    }
-}
-
-/// Typed access to the uniquely owned concrete value in a COM allocation.
-pub struct LocalBox<T: ComExclusiveObject> {
-    /// Sole owner of the exact T allocation.
-    owner: ComBox<IUnknown, T::Threading>,
-    /// Preserves the construction proof and concrete Rust thread constraints.
-    implementation: PhantomData<T>,
-}
-
-impl<T: ComExclusiveObject> core::fmt::Debug for LocalBox<T> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_tuple("LocalBox").field(&self.owner).finish()
-    }
-}
-
-impl<T: ComExclusiveObject> LocalBox<T> {
-    /// Adopts the exclusive allocation generated for this exact implementation.
-    ///
-    /// # Safety
-    /// The owner must come from T's generated storage with its matching
-    /// threading capability.
-    #[doc(hidden)]
-    pub unsafe fn __from_owned(owner: ComBox<IUnknown, T::Threading>) -> Self {
-        Self { owner, implementation: PhantomData }
-    }
-
-    /// Lends shared access to an exact interface of this owner.
-    pub fn query_ref<I: ComInterface>(&self) -> Result<ComRef<'_, I, T::Threading>, NcStatus> {
-        self.owner.query_ref()
-    }
-
-    /// Lends exclusive access to an exact interface of this owner.
-    pub fn query_mut<I: ComInterface>(&mut self) -> Result<ComMut<'_, I, T::Threading>, NcStatus> {
-        self.owner.query_mut()
-    }
-
-    /// Transfers the owner or returns the unchanged local owner on rejection.
-    pub fn into_interface<I: ComInterface>(self) -> Result<ComBox<I, T::Threading>, (NcStatus, Self)> {
-        self.owner
-            .query()
-            .map_err(|(status, owner)| (status, Self { owner, implementation: PhantomData }))
-    }
-
-    /// Lends the concrete value for the shared owner borrow.
-    pub fn get(&self) -> &T {
-        // SAFETY: construction proved exact boxed T storage.
-        unsafe { T::borrow_abi_ref(self.owner.as_raw().object) }.expect("live local boxed owner")
-    }
-
-    /// Lends the concrete value for the exclusive owner borrow.
-    pub fn get_mut(&mut self) -> &mut T {
-        // SAFETY: this exclusive borrow of the sole owner authorizes access
-        // to the exact initialized value for the returned lifetime.
-        unsafe { T::borrow_abi_mut(self.owner.as_raw().object) }.expect("live local boxed owner")
     }
 }

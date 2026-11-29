@@ -37,9 +37,7 @@ impl NcbSerializer {
             encoder: binary::Encoder::owned(limits)?,
             message: None,
         };
-        Ok(Self::into_box(value)
-            .query()
-            .unwrap_or_else(|_| unreachable!("generated serializer projection")))
+        Ok(ComBox::new(value))
     }
 }
 impl NcbDeserializer {
@@ -49,9 +47,7 @@ impl NcbDeserializer {
             source: Source::Ready(binary::Decoder::new(bytes, limits)?),
             message: None,
         };
-        Ok(Self::into_box(value)
-            .query()
-            .unwrap_or_else(|_| unreachable!("generated deserializer projection")))
+        Ok(ComBox::new(value))
     }
 }
 impl ISerializer for NcbSerializer {
@@ -377,9 +373,7 @@ impl NcbDeserializer {
             Ok(value) => Source::Ready(value),
             Err(error) => Source::Rejected(error),
         };
-        Self::into_box(Self { source, message: None })
-            .query()
-            .unwrap_or_else(|_| unreachable!("NCB source projection"))
+        ComBox::new(Self { source, message: None })
     }
     /// Borrows the original native diagnostic without allocating during queries.
     fn details(&self) -> Result<crate::diagnostics::Details<'_>, NcStatus> {

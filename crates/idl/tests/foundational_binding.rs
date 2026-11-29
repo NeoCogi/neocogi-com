@@ -226,7 +226,7 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
             assert_eq!(values.len(),2);
             for value in values {{ assert!(value.rust_type.starts_with("binding_peers::{metadata_owner}::"),"{{}}",value.rust_type); }}
             assert_eq!(Provider::from_value(Provider).query::<leaf::IChildAbi>().unwrap().get().unwrap().nested.value,73);
-            assert_eq!(Snapshot::into_box(Snapshot).query::<mid::FactAbi>().unwrap().value().unwrap().nested.value,91);
+            assert_eq!(::neocogi_com_sdk::ComBox::<mid::FactAbi>::new(Snapshot).value().unwrap().nested.value,91);
             assert_eq!(leaf::IChildAbi::IDL_INTERFACE.methods.len(),2);
         }}
     "#

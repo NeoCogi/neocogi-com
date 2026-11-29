@@ -7,7 +7,7 @@ mod test_contracts {
 extern crate self as fixture_weak_com;
 test_contracts::weak_com!();
 
-use neocogi_com_sdk::{com_object, ComPtr, NcStatus, ThreadSafe, NC_E_CLOSED};
+use neocogi_com_sdk::{com_object, ComBox, ComPtr, NcStatus, ThreadSafe, NC_E_CLOSED};
 use std::cell::Cell;
 use std::sync::{
     Arc,
@@ -182,14 +182,12 @@ fn shared_identity_queries_retain_once_and_reject_the_last_digest_byte() {
 #[test]
 fn boxed_identity_queries_transfer_once_and_reject_the_last_digest_byte() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = ExclusiveValue::into_box(ExclusiveValue {
+    let owner = ComBox::<IDerivedAbi>::new(ExclusiveValue {
         state: State {
             closed: Cell::new(false),
             drops: drops.clone(),
         },
-    })
-    .query::<IDerivedAbi>()
-    .unwrap();
+    });
     let original = owner.as_raw();
     let (status, owner) = owner.query::<OtherDerivedRevision>().unwrap_err();
     assert_eq!(status, neocogi_com_sdk::NC_E_ABI_VERSION);
@@ -292,14 +290,12 @@ fn shared_inherited_views_preserve_identity_and_lifecycle() {
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 
     let exclusive_drops = Arc::new(AtomicUsize::new(0));
-    let mut exclusive = ExclusiveValue::into_box(ExclusiveValue {
+    let mut exclusive = ComBox::<IDerivedAbi>::new(ExclusiveValue {
         state: State {
             closed: Cell::new(false),
             drops: exclusive_drops.clone(),
         },
-    })
-    .query::<IDerivedAbi>()
-    .unwrap();
+    });
     let original = exclusive.as_raw();
     let borrowed = exclusive.as_com_mut();
     assert_eq!(borrowed.value(), Ok(42));

@@ -82,7 +82,7 @@ impl IObjectChildren for EmptyChildren {
     fn get(&self, _: u32) -> Result<ComPtr<IUnknown>, NcStatus> { Err(NC_E_OUT_OF_RANGE) }
 }
 
-let owner: ComBox<IObjectChildrenAbi> = EmptyChildren::into_box(EmptyChildren).query().unwrap();
+let owner: ComBox<IObjectChildrenAbi> = ComBox::new(EmptyChildren);
 assert_eq!(owner.count().unwrap(), 0);
 let loan = owner.as_com_ref();
 assert_eq!(loan.count().unwrap(), 0);
@@ -211,8 +211,7 @@ struct UiFactoryObject;
 
 impl UiFactory for UiFactoryObject {
     fn create_button(&self) -> Result<ComBox<ButtonAbi>, NcStatus> {
-        ButtonObject::into_box(ButtonObject { label: String::new() })
-            .query().map_err(|(status, _owner)| status)
+        Ok(ComBox::new(ButtonObject { label: String::new() }))
     }
 }
 
@@ -364,15 +363,15 @@ service tables. Applications can define domain observer interfaces directly; the
 Concrete providers select one ownership policy. Shared ownership is the default;
 `#[com_object(..., ownership = exclusive)]` and
 `#[com_object(Contract, ownership = exclusive)]` select exclusive ownership.
-Only that policy's ordinary constructors are generated: shared classes have
-`from_value` / `into_local`; exclusive classes have `into_box` / `into_local_box`.
+Shared classes have `from_value` and `into_local`. Exclusive classes use
+`ComBox::new` with the destination interface inferred from the expected type.
 Every constructor takes a fully initialized Rust value. Factories obtain weak
 identities afterward and finish private event wiring before exposing an object;
 there are no cyclic constructors or unpublished-value promotion states. See
 [the construction contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_OBJECT_CONSTRUCTION.md).
 Factories always remain shared.
 
-Exclusive providers use `into_box` to construct a unique `ComBox`. It lends
+An exclusive provider constructs the selected `ComBox<I>` directly. It lends
 shared or exclusive interface access while its owner remains borrowed.
 Dropping the owner destroys the value and releases its storage in the provider.
 

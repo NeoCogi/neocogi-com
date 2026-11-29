@@ -9,13 +9,28 @@ for event delivery is private factory wiring, not a reason for cyclic allocation
 | Ownership | Interface owner constructor | Concrete local owner constructor |
 | --- | --- | --- |
 | Shared | `T::from_value(value)` → `ComPtr<IUnknown, T::Threading>` | `T::into_local(value)` → `LocalCom<T>` |
-| Exclusive | `T::into_box(value)` → `ComBox<IUnknown, T::Threading>` | `T::into_local_box(value)` → `LocalBox<T>` |
+| Exclusive | `ComBox::<I>::new(value)` → `ComBox<I>` | Prepare the concrete `T` before boxing. |
 
-Only the selected ownership family's two constructors exist. Each allocates
-once, owns the supplied value, and uses the same lifetime/borrow rules as every
-interface projection. Local owners retain proof of the concrete implementation;
-they introduce no second allocation and permit no foreign-value downcast.
-There are no initializer closures or cyclic constructor variants.
+Each constructor allocates once, owns the supplied value, and uses the same
+lifetime and borrow rules as every interface projection. The boxed constructor
+selects the exact table from the concrete provider's static catalog during
+the build. It can infer the interface from the expected type.
+
+```rust
+let widget: ComBox<IWidgetSharedAbi> = ComBox::new(Widget::new());
+let borrowed = widget.as_com_ref().into_thread_local();
+borrowed.draw();
+let local: ComBox<IWidgetAbi> = widget.upcast();
+```
+
+Here `IWidget` is a declared base of `IWidgetShared`. The borrow leaves the
+Shared owner available. The upcast consumes it, keeps the allocation, and
+selects the Local base. Rust rejects `local.query::<IWidgetSharedAbi>()` at
+compile time even though the allocation still implements that interface.
+Constructing `ComBox<IUnknown>` explicitly selects
+the universal Local interface. The Rust compiler checks the selected
+interface's `Send` and `Sync` requirements on the concrete value. A full build
+also checks exact catalog membership when instantiating the constructor.
 
 A factory that needs a weak source identity performs these steps:
 
@@ -58,11 +73,10 @@ The caller and every input must satisfy the declared liveness and aliasing
 rules. The generated provider bound checks mutable slots throughout the
 interface's inheritance graph.
 
-`LocalCom<T>` derives shared access from its live strong owner. `LocalBox<T>`
-derives shared or exclusive access from its unique owner. Neither uses an
-independent observer to access boxed fields. Constructing raw pointers or
-querying foreign interfaces provides no proof of the concrete Rust type.
-Typed storage keeps the private payload aligned and includes a
+`LocalCom<T>` derives concrete shared access from its live strong owner. The
+owning boxed interface lends shared or exclusive method access. Constructing
+raw pointers or querying foreign interfaces provides no proof of the concrete
+Rust type. Typed storage keeps the private payload aligned and includes a
 `MaybeUninit<T>` slot so storage release cannot drop the value twice.
 
 See the [typed lifetime contracts](COM_LIFETIME_ADMISSION.md) and

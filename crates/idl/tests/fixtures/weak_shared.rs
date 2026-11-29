@@ -82,11 +82,11 @@ mod tests {
         pending: Option<WeakComPtr<CounterAbi>>,
     ) -> ComBox<StoreAbi> {
         let shared = SharedObject::into_local(SharedObject);
-        StoreObject::into_box(StoreObject {
+        ComBox::new(StoreObject {
             values: references(weak),
             shared: shared.query::<SharedAbi>().unwrap().downgrade().unwrap(),
             pending,
-        }).query().unwrap()
+        })
     }
 
     /// Weak results and recursively borrowed fields work before and after final release.
@@ -125,11 +125,11 @@ mod tests {
     fn shared_threading_survives_idl_lowering() {
         let (local, weak, _) = counter();
         let shared = SharedObject::into_local(SharedObject);
-        let store = StoreObject::into_box(StoreObject {
+        let store = ComBox::<StoreAbi>::new(StoreObject {
             values: references(&weak),
             shared: shared.query::<SharedAbi>().unwrap().downgrade().unwrap(),
             pending: None,
-        }).query::<StoreAbi>().unwrap();
+        });
         let result = store.shared().unwrap();
         std::thread::spawn(move || assert_eq!(result.upgrade().unwrap().unwrap().value(), Ok(73))).join().unwrap();
         drop(shared);

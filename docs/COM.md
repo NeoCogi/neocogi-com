@@ -350,7 +350,8 @@ without constructing objects. IDL tools retain build-time source inventories.
   Borrowing a view adds no lifecycle traffic. Wrapper references carry zero-length
   slice metadata; stored handles and C ABI pairs remain two words. Inherited
   views retain the original pair and threading capability, and use the checked
-  base marker's wrapper association. An owned base projection requires a query.
+  base marker's wrapper association. A shared query or a consuming boxed upcast
+  selects an owning view with the exact base table.
 - `Result<()>` lowers without an output slot; other successful returns write
   one explicit output slot.
 - Copied records and payload enums use generated checked wire layouts.

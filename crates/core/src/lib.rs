@@ -54,6 +54,8 @@ mod object;
 pub mod persistence;
 mod ptr;
 pub use boxed::ComBox;
+#[doc(hidden)]
+pub use boxed::__NcBoxConstructor;
 /// Common allocation header and non-generic strong/weak lifetime operations.
 pub mod lifetime;
 mod raw_handle;

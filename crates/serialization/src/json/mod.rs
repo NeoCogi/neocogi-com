@@ -433,7 +433,7 @@ fn limits(bytes: u64, elements: u32, depth: u32, values: u64) -> Result<Limits, 
 impl ISerializationFormat for JsonFormat {
     fn create_serializer(&self, bytes: u64, elements: u32, depth: u32, values: u64) -> Result<ComBox<ISerializerAbi>, NcStatus> {
         let writer = Writer::new(limits(bytes, elements, depth, values)?);
-        JsonSerializer::into_box(JsonSerializer { writer }).query().map_err(|(status, _)| status)
+        Ok(ComBox::new(JsonSerializer { writer }))
     }
     fn create_deserializer(
         &self,
@@ -448,9 +448,7 @@ impl ISerializationFormat for JsonFormat {
         }
         let limits = limits(bytes, elements, depth, values)?;
         let node = syntax::decode(input.as_slice(), limits);
-        JsonDeserializer::into_box(JsonDeserializer { reader: Reader::new(node, limits) })
-            .query()
-            .map_err(|(status, _)| status)
+        Ok(ComBox::new(JsonDeserializer { reader: Reader::new(node, limits) }))
     }
 }
 impl ISerializationOutput for JsonSerializer {

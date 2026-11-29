@@ -193,7 +193,7 @@ fn admitted_identity_push_and_bulk_complete_through_generated_calls() {
         // SAFETY: successful generated publication initialized precisely one element.
         assert_eq!(unsafe { slots[0].assume_init() }, deep());
     }
-    let owner = Item::into_box(Item { drops: Arc::default() }).query::<IItemAbi>().unwrap();
+    let owner = ComBox::<IItemAbi>::new(Item { drops: Arc::default() });
     let identity = owner.as_raw().object;
     let mut output = NcOutputBuffer::new();
     let owner = provider.consuming(owner, output.output(0, 1)).unwrap();
@@ -247,7 +247,7 @@ fn absent_required_result_returns_status_after_input_move() {
     // slot consumes the real input and writes all promised output storage.
     let caller = unsafe { ComRef::<IOutputAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = Item::into_box(Item { drops: drops.clone() }).query::<IItemAbi>().unwrap();
+    let owner = ComBox::<IItemAbi>::new(Item { drops: drops.clone() });
     let mut output = NcOutputBuffer::new();
     assert!(matches!(caller.consuming(owner, output.output(0, 0)), Err(NC_E_POINTER)));
     assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -274,7 +274,7 @@ impl IOutput for ForwardOutput {
 fn moving_input_completes_the_forwarded_writer() {
     let target = Output::from_value(Output).query::<IOutputAbi>().unwrap();
     let outer = ForwardOutput::from_value(ForwardOutput { target }).query::<IOutputAbi>().unwrap();
-    let owner = Item::into_box(Item { drops: Arc::default() }).query::<IItemAbi>().unwrap();
+    let owner = ComBox::<IItemAbi>::new(Item { drops: Arc::default() });
     let original = owner.as_raw().object;
     let mut output = NcOutputBuffer::new();
     let owner = outer.consuming(owner, output.output(0, 1)).unwrap();

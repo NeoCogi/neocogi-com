@@ -124,8 +124,7 @@ fn accepted_names_execute_through_shared_borrowed_exclusive_and_weak_handles() {
             drop(root);
             drop(owner);
             assert!(weak.upgrade().unwrap().is_none());
-            let exclusive = Exclusive::into_box(Exclusive);
-            let boxed = exclusive.query::<RootAbi>().unwrap();
+            let boxed = neocogi_com_sdk::ComBox::<RootAbi>::new(Exclusive);
             assert_eq!(boxed.base(1, 2, 3, 67), Ok(73));
             assert_eq!(boxed.query_ref::<ChildAbi>().unwrap().unknown(), Err(NC_E_CLOSED));
             assert_eq!(ENTRIES.load(Ordering::SeqCst), 6);
