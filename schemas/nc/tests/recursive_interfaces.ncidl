@@ -14,12 +14,12 @@ struct NodeInput {
 /// First half of a mutual reference, without storing a strong ownership cycle.
 interface ILeft {
     /// Provides the opposing capability when available.
-    fn right(&self) -> Result<ComPtr<IRight>>;
+    fn right(&self) -> Option<ComPtr<IRight>>;
 }
 
 #[id("56e24810-4944-53f9-a3bf-8ff3bdb9c9fb")]
 /// Second half of a mutually recursive contract.
 interface IRight {
     /// Provides the opposing capability when available.
-    fn left(&self) -> Result<ComPtr<ILeft>>;
+    fn left(&self) -> Option<ComPtr<ILeft>>;
 }

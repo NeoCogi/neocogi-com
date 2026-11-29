@@ -1,4 +1,4 @@
-use neocogi_com_sdk::{ComValue, ComPtr, IUnknown, NcStatus, com_object};
+use neocogi_com_sdk::{ComValue, ComPtr, ComRef, IUnknown, NC_E_INVALID_TAG, NcStatus, com_object};
 
 // Contract identity and wire codecs are compiled from examples/schemas/nc/examples/tree.ncidl.
 #[allow(dead_code, unused_imports)]
@@ -29,11 +29,8 @@ impl IElement for Element {
         Ok(self.children.len() as i32)
     }
 
-    fn first_child_kind(&self) -> Result<NodeKind, NcStatus> {
-        match self.children.first() {
-            Some(child) => child.kind(),
-            None => Ok(NodeKind::from_raw(0)),
-        }
+    fn first_child(&self) -> Option<ComRef<'_, IElementAbi>> {
+        self.children.first().map(ComPtr::as_com_ref)
     }
 }
 
@@ -67,8 +64,11 @@ fn main() -> Result<(), NcStatus> {
 
     println!("document root kind = {:?}", document.root_kind()?);
     println!("document root child count = {}", document.root_child_count()?);
-    println!("body first child kind = {:?}", body.first_child_kind()?);
+    let first = body.first_child().expect("body holds a button");
+    assert!(first.same_object(button.as_com_ref()));
+    println!("body first child kind = {:?}", first.kind()?);
     println!("button child count = {}", button.child_count()?);
+    assert!(button.first_child().is_none());
 
     let body_unknown = body.query::<IUnknown>()?;
     println!("body as IUnknown: {body_unknown:?}");
@@ -77,6 +77,9 @@ fn main() -> Result<(), NcStatus> {
     println!("IUnknown -> IElementAbi kind = {:?}", body_again.kind()?);
 
     let future_kind = NodeKind::from_raw(99);
+    let future_parent = Element::create_element(NodeKind::Body, vec![Element::create_element(future_kind, Vec::new())]);
+    let future_child = future_parent.first_child().expect("the loan is present regardless of its kind");
+    assert_eq!(future_child.kind(), Err(NC_E_INVALID_TAG));
     println!("future node kind {} is known? {}", future_kind.raw(), future_kind.is_known());
 
     let mutation = TreeMutation::AttributeChanged { element: 42, name_id: 7 };

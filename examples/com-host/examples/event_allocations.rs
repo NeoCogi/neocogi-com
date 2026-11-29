@@ -57,14 +57,14 @@ unsafe impl GlobalAlloc for CountingAllocator {
     }
 }
 
-/// Measures one synchronous operation after all fixtures and channels exist.
-fn count(operation: impl FnOnce()) -> usize {
+/// Measures one synchronous operation and returns its result with the count.
+fn count<T>(operation: impl FnOnce() -> T) -> (T, usize) {
     ALLOCATIONS.store(0, Ordering::Relaxed);
     LARGEST_ALLOCATION.store(0, Ordering::Relaxed);
     COUNTING.store(true, Ordering::Relaxed);
-    operation();
+    let result = operation();
     COUNTING.store(false, Ordering::Relaxed);
-    ALLOCATIONS.load(Ordering::Relaxed)
+    (result, ALLOCATIONS.load(Ordering::Relaxed))
 }
 
 /// Emits and drains scalar events; assertion formatting only runs on a failure.
@@ -94,20 +94,20 @@ fn main(runtime: RuntimeHandle) {
     let plugin = unsafe { runtime.register_plugin_descriptor(nc_example_com::plugin_descriptor()) }.unwrap();
     let factory = plugin.acquire_root::<ExampleFactoryAbi>().unwrap();
     let unobserved = neocogi_example_com_host::contracts::ExtentBinding::Unobserved;
-    let silent = factory.create(Extent { width: 0, height: 0 }, NcValueRef::new(&unobserved).unwrap()).unwrap();
-    let silent_delivery = count(|| {
+    let (silent, unobserved_construction) = count(|| factory.create(Extent { width: 0, height: 0 }, NcValueRef::new(&unobserved).unwrap()).unwrap());
+    println!("unobserved factory construction: {unobserved_construction} allocations");
+    let ((), silent_delivery) = count(|| {
         for width in 0..10_000 {
             silent.resize(Extent { width, height: 1 }).unwrap();
         }
     });
     assert_eq!(silent_delivery, 0, "unobserved domain updates need no snapshot allocation");
     println!("10,000 unobserved updates: {silent_delivery} allocations");
-    let mut inbox = None;
-    let binding = count(|| inbox = Some(notification_channel::channel()));
-    let (queue, messages) = inbox.unwrap();
+    let ((queue, messages), binding) = count(notification_channel::channel);
     let events = neocogi_example_com_host::contracts::ExtentBinding::Observed(queue);
-    let object = factory.create(Extent { width: 0, height: 0 }, NcValueRef::new(&events).unwrap()).unwrap();
-    let delivery = count(|| deliver(&object, &messages));
+    let (object, observed_construction) = count(|| factory.create(Extent { width: 0, height: 0 }, NcValueRef::new(&events).unwrap()).unwrap());
+    let ((), delivery) = count(|| deliver(&object, &messages));
     println!("common receiver and channel: {binding} allocations");
+    println!("observed factory construction: {observed_construction} allocations");
     println!("10,000 scalar events including channel storage: {delivery} allocations");
 }

@@ -23,7 +23,7 @@ enum TreeMutation: u32 {
 interface IElement {
     fn kind(&self) -> Result<NodeKind>;
     fn child_count(&self) -> Result<i32>;
-    fn first_child_kind(&self) -> Result<NodeKind>;
+    fn first_child(&self) -> Option<&IElement>;
 }
 
 #[id("a1ce4d53-530b-530d-a2b7-f50c25d56269")]

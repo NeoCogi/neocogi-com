@@ -5,7 +5,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{ComPtr, ComRef, IUnknown, NcStatus, NcValueRef, NC_E_ABI_VERSION, NC_E_NOT_FOUND, com_object};
+use neocogi_com_sdk::{ComPtr, ComRef, IUnknown, NcStatus, NcValueRef, NC_E_ABI_VERSION, com_object};
 use std::{cell::Cell, rc::Rc};
 
 /// First revision as understood by the consumer binary.
@@ -129,20 +129,21 @@ impl INode for Node {
 }
 
 #[com_object(interfaces(ILeft, IRight))]
-/// Descriptors and both vtables must evaluate without a const cycle.
-pub struct Pair;
+/// Both vtables support the recursive contract without storing an ownership cycle.
+pub struct Pair {
+    right: Option<ComPtr<IRightAbi>>,
+}
 
 impl ILeft for Pair {
-    /// No stored peer is needed to verify contract construction.
-    fn right(&self) -> Result<ComPtr<IRightAbi>, NcStatus> {
-        Err(NC_E_NOT_FOUND)
+    fn right(&self) -> Option<ComPtr<IRightAbi>> {
+        self.right.clone()
     }
 }
 
 impl IRight for Pair {
     /// Leaves ownership acyclic while exercising the second thunk.
-    fn left(&self) -> Result<ComPtr<ILeftAbi>, NcStatus> {
-        Err(NC_E_NOT_FOUND)
+    fn left(&self) -> Option<ComPtr<ILeftAbi>> {
+        None
     }
 }
 
@@ -152,9 +153,13 @@ fn self_and_mutual_references_compile_and_preserve_identity() {
     let input = NodeInput { node: node.clone() };
     let echoed = node.echo(NcValueRef::new(&input).unwrap()).unwrap();
     assert_eq!(node.query::<IUnknown>().unwrap().as_raw(), echoed.query::<IUnknown>().unwrap().as_raw());
-    let pair = ComPtr::<IUnknown>::new(Pair);
-    assert_eq!(pair.query::<ILeftAbi>().unwrap().right().unwrap_err(), NC_E_NOT_FOUND);
-    assert_eq!(pair.query::<IRightAbi>().unwrap().left().unwrap_err(), NC_E_NOT_FOUND);
+    let right = ComPtr::<IRightAbi>::new(Pair { right: None });
+    let left = ComPtr::<ILeftAbi>::new(Pair { right: Some(right.clone()) });
+    assert!(right.query::<ILeftAbi>().unwrap().right().is_none());
+    let returned = left.right().unwrap();
+    drop(left);
+    assert_eq!(returned.as_raw(), right.as_raw());
+    assert!(returned.left().is_none());
 }
 
 /// Deliberately inconsistent dependency metadata exercises the raw boundary

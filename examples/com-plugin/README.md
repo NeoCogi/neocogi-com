@@ -76,8 +76,9 @@ also checks that a conflicting descriptor leaves the shared catalog unchanged.
 The [static relocation test](../com-host/tests/build_modes.rs) covers the monolith.
 See [qualification](../../docs/abi.md#independent-build-compatibility).
 
-The allocation probe executes 10,000 delivered notifications and 10,000 unobserved
-updates, checking that unobserved updates allocate nothing:
+The allocation probe measures observed and unobserved construction separately.
+It also runs 10,000 delivered notifications and 10,000 unobserved updates,
+checking that unobserved updates allocate nothing.
 
 ```sh
 cargo run -p neocogi-example-com-host --example event_allocations --features monolith

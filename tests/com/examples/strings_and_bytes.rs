@@ -29,7 +29,7 @@ impl MemoryByteStream {
 
 impl IByteStream for MemoryByteStream {
     /// Copies a prefix and advances its cursor without calling outside the object.
-    fn next_chunk(&self, max_len: u64) -> Result<ComPtr<INcBytesAbi>, NcStatus> {
+    fn next_chunk(&self, max_len: u64) -> Result<Option<ComPtr<INcBytesAbi>>, NcStatus> {
         // Zero remains invalid at EOF and must never advance the cursor.
         if max_len == 0 {
             return Err(NC_E_EXAMPLE_INVALID_ARG);
@@ -37,14 +37,14 @@ impl IByteStream for MemoryByteStream {
 
         let start = self.offset.get();
         if start >= self.bytes.len() {
-            return Ok(NcBytes::from_vec(Vec::new()));
+            return Ok(None);
         }
 
         let requested = if max_len > usize::MAX as u64 { usize::MAX } else { max_len as usize };
         let end = start + requested.min(self.bytes.len() - start);
         self.offset.set(end);
 
-        Ok(NcBytes::from_slice(&self.bytes[start..end]))
+        Ok(Some(NcBytes::from_slice(&self.bytes[start..end])))
     }
 }
 
@@ -72,28 +72,23 @@ fn main() -> Result<(), NcStatus> {
     assert!(matches!(stream.next_chunk(0), Err(status) if status == NC_E_EXAMPLE_INVALID_ARG));
     let mut expected = [b"chunked ".as_slice(), b"stream o", b"ver COM"].into_iter();
 
-    loop {
-        let chunk = stream.next_chunk(8)?;
+    while let Some(chunk) = stream.next_chunk(8)? {
         let len = counter.consume(chunk.as_com_ref())?;
-        if len == 0 {
-            break;
-        }
-
         let bytes = chunk.to_vec()?;
         assert_eq!(bytes.as_slice(), expected.next().expect("exactly three chunks"));
         let text = String::from_utf8(bytes).expect("example data is UTF-8");
         println!("chunk len={len}: {text:?}");
     }
     assert!(expected.next().is_none());
-    assert!(stream.next_chunk(8)?.to_vec()?.is_empty());
-    assert!(peer.next_chunk(8)?.to_vec()?.is_empty());
+    assert!(stream.next_chunk(8)?.is_none());
+    assert!(peer.next_chunk(8)?.is_none());
     assert!(matches!(stream.next_chunk(0), Err(status) if status == NC_E_EXAMPLE_INVALID_ARG));
 
     let empty = MemoryByteStream::create_stream(Vec::new());
-    assert!(empty.next_chunk(8)?.to_vec()?.is_empty());
+    assert!(empty.next_chunk(8)?.is_none());
     let short = MemoryByteStream::create_stream(b"tail".to_vec());
-    let remainder = short.next_chunk(u64::MAX)?;
-    assert!(short.next_chunk(1)?.to_vec()?.is_empty());
+    let remainder = short.next_chunk(u64::MAX)?.expect("short stream holds one chunk");
+    assert!(short.next_chunk(1)?.is_none());
     drop(short);
     assert_eq!(remainder.to_vec()?, b"tail");
 
