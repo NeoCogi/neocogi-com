@@ -20,7 +20,7 @@ are premises. Rust tests check the actual outputs and owner destruction.
 [`PreparedOutput::convert_output`](../../crates/core/src/output.rs#L376)
 checks the reported count against capacity before decoding. The proofs
 `acquirePrefix_ok_iff` and `acquirePrefix_agree` describe the validated prefix.
-[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L852)
+[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L847)
 generates the following order for the two-output boxed return. Here `words`
 and `flags` are the exclusive prepared output guards.
 

@@ -54,11 +54,6 @@ pub struct InterfaceExpansion {
     pub provider: proc_macro2::TokenStream,
 }
 
-/// Lowers both halves once so checked-in built-ins and ordinary IDL stay identical.
-pub fn expand_interface_parts(plan: InterfacePlan) -> Result<InterfaceExpansion> {
-    expand_interface_parts_with_path(plan, &super::sdk_crate_path(None))
-}
-
 /// Selects the owning provider dispatch and the caller's typed support path.
 pub(crate) fn expand_interface_parts_with_path(plan: InterfacePlan, nc: &syn::Path) -> Result<InterfaceExpansion> {
     expand_parts(plan, ProviderDispatch::Owned, nc)

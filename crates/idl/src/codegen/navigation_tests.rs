@@ -57,7 +57,7 @@ fn typed_interface_and_value_names_keep_their_supplied_identifier_spans() {
         scoped_prefixes: Vec::new(),
         methods: vec![method],
     };
-    let parts = crate::codegen::expand_interface_parts(plan).unwrap();
+    let parts = crate::codegen::expand_interface_parts_with_path(plan, &crate::codegen::sdk_crate_path(None)).unwrap();
     let abi = parts.abi;
     let provider = parts.provider;
     let expanded = quote! { #abi #provider };

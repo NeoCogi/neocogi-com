@@ -113,7 +113,7 @@ pub fn generate_rust(graph: &ResolvedModules, module_name: &str) -> Result<Strin
 /// The already-resolved graph and declaration signatures remain unchanged.
 /// Unmapped modules retain the conventional `<dotted_module_with_underscores>_contracts` crate location.
 pub fn generate_rust_with_paths(graph: &ResolvedModules, module_name: &str, paths: &RustModulePaths) -> Result<String, GenerateError> {
-    generate_rust_with_paths_and_source_map(graph, module_name, paths).map(|generated| generated.source)
+    with_rust_generation(graph, module_name, paths, |generation, module| generate_module(generation, module, None))
 }
 
 /// Generates Rust and exact formatted-source ranges with conventional module paths.
@@ -130,13 +130,28 @@ pub fn generate_rust_with_paths_and_source_map(
     module_name: &str,
     paths: &RustModulePaths,
 ) -> Result<crate::GeneratedRust, GenerateError> {
+    with_rust_generation(graph, module_name, paths, |generation, module| {
+        let mut source_map = mapping::new_map(module);
+        let source = generate_module(generation, module, Some(&mut source_map))?;
+        Ok(crate::GeneratedRust { source, source_map })
+    })
+}
+
+/// Admits Rust locations and lowers the selected module on the syntax worker.
+fn with_rust_generation<T: Send>(
+    graph: &ResolvedModules,
+    module_name: &str,
+    paths: &RustModulePaths,
+    emit: impl FnOnce(&mut Generation<'_>, &ResolvedModule) -> Result<T, GenerateError> + Send,
+) -> Result<T, GenerateError> {
     for name in paths.modules.keys().chain(paths.dependencies.keys()) {
         if graph.module(name).is_none() {
             return Err(GenerateError::new(format!("Rust location names unknown IDL module {name:?}")));
         }
     }
     with_generation_worker(GeneratePhase::Bindings, || {
-        generate_module(&mut Generation::new(graph, paths, crate::codegen::sdk_crate_path(None)), module_name)
+        let module = graph.module(module_name).ok_or_else(|| GenerateError::new(format!("resolved graph has no module {module_name:?}")))?;
+        emit(&mut Generation::new(graph, paths, crate::codegen::sdk_crate_path(None)), module)
     })
 }
 
@@ -241,15 +256,17 @@ pub fn generate_scoped_serialization_adapters(graph: &ResolvedModules, module_na
 /// Emits one module after validating backend mappings against its semantic graph.
 /// Generated support paths are absolute: local IDL declarations such as Option,
 /// Some and None must remain application names, never capture Rust scaffolding.
-fn generate_module(graph: &mut Generation<'_>, module_name: &str) -> Result<crate::GeneratedRust, GenerateError> {
-    let module = graph
-        .graph
-        .module(module_name)
-        .ok_or_else(|| GenerateError::new(format!("resolved graph has no module {module_name:?}")))?;
+fn generate_module(
+    graph: &mut Generation<'_>,
+    module: &ResolvedModule,
+    mut source_map: Option<&mut crate::RustSourceMap>,
+) -> Result<String, GenerateError> {
     let mut source = module_header(graph, module)?;
-    let mut source_map = mapping::new_map(module);
-    mapping::map_header(&source, module, &mut source_map)?;
-    let mut line_offset = source.lines().count();
+    let mut line_offset = 0;
+    if let Some(map) = source_map.as_deref_mut() {
+        mapping::map_header(&source, module, map)?;
+        line_offset = source.lines().count();
+    }
     for (index, origin) in module.source.declarations.iter().enumerate() {
         // Both pieces are already formatted Rust. Map the completed declaration
         // once, so its associated metadata and deep initializers share its cause.
@@ -257,15 +274,17 @@ fn generate_module(graph: &mut Generation<'_>, module_name: &str) -> Result<crat
         // Keep declarations visibly separated so generated files remain useful
         // during diagnostics, reviews, and editor navigation.
         source.push('\n');
-        line_offset += 1;
-        mapping::map_declaration(&declaration, line_offset, origin, declaration_origin(graph, origin), &mut source_map)?;
-        line_offset += declaration.lines().count();
+        if let Some(map) = source_map.as_deref_mut() {
+            line_offset += 1;
+            mapping::map_declaration(&declaration, line_offset, origin, declaration_origin(graph, origin), map)?;
+            line_offset += declaration.lines().count();
+        }
         source.push_str(&declaration);
     }
     // Checks follow the mapped declarations so their addition cannot move the
     // authored-source ranges. The diagnostic itself names both selected owners.
     source.push_str(&format_rust(graph.bindings.assertions(&graph.support))?);
-    Ok(crate::GeneratedRust { source, source_map })
+    Ok(source)
 }
 
 /// Formats the contract header once for ordinary emission and core bootstrap.

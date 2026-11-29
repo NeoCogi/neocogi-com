@@ -29,6 +29,7 @@ fn deeply_nested_output_types_generate_and_map_on_a_one_mebibyte_stack() {
                 assert!(bootstrap.abi.contains("pub trait Deep"));
                 assert!(bootstrap.provider.contains("ordinary"));
                 let generated = crate::generate_rust_with_source_map(&graph, "proof.deep").unwrap();
+                assert_eq!(crate::generate_rust(&graph, "proof.deep").unwrap(), generated.source);
                 assert!(generated.source.contains("pub trait Deep"));
                 for (name, line) in [("::ordinary", 2), ("::consuming", 3)] {
                     assert!(generated.source_map.mappings.iter().any(|mapping| {

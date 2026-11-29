@@ -423,12 +423,7 @@ impl NamedType {
     }
     /// Returns the source-like `::`-separated spelling of this path.
     pub fn rust_path(&self) -> String {
-        // Rendering is diagnostic only; semantic meaning is owned by binding.
-        let path = self.segments.join("::");
-        match self.arguments.is_empty() {
-            true => path,
-            false => format!("{}<{}>", path, self.arguments.iter().map(IdlType::source_name).collect::<Vec<_>>().join(", ")),
-        }
+        crate::type_display::authored_name(self)
     }
 }
 
@@ -523,23 +518,8 @@ impl IdlType {
         }
     }
 
-    /// Renders authored structural spelling for diagnostics, never for fingerprinting.
+    /// Renders the complete authored structural spelling.
     pub fn source_name(&self) -> String {
-        match self {
-            Self::Unit => "()".into(),
-            Self::Scalar(name) => name.clone(),
-            Self::String => "String".into(),
-            Self::Named(name) => name.rust_path(),
-            Self::ComPtr(value) => format!("ComPtr<{}>", value.source_name()),
-            Self::WeakComPtr(value) => format!("WeakComPtr<{}>", value.source_name()),
-            Self::ComBox(value) => format!("ComBox<{}>", value.source_name()),
-            Self::Borrowed(value) => format!("&{}", value.source_name()),
-            Self::BorrowedMut(value) => format!("&mut {}", value.source_name()),
-            Self::Vector(value) => format!("Vec<{}>", value.source_name()),
-            Self::UnsizedSlice(value) => format!("[{}]", value.source_name()),
-            Self::Slice(value) => format!("&[{}]", value.source_name()),
-            Self::OutputSlice(value) => format!("&mut [{}]", value.source_name()),
-            Self::Array { element, len } => format!("[{}; {}]", element.source_name(), len),
-        }
+        crate::type_display::authored_type(self)
     }
 }

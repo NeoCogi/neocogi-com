@@ -1,5 +1,4 @@
-//! Borrowed structural spelling for retained closed applications. This renderer
-//! never changes lexical owners or Rust projections, nor constructs a display AST.
+//! Structural spelling for authored types and retained closed applications.
 
 use std::fmt::{self, Write};
 use crate::{IdlType, NamedType, ResolvedModules, Specialization};
@@ -30,6 +29,20 @@ impl Write for Text {
     }
 }
 
+/// Writes the complete authored type without diagnostic truncation.
+pub(crate) fn authored_type(value: &IdlType) -> String {
+    let mut text = String::new();
+    ty(&mut text, value, None).expect("writing to String cannot fail");
+    text
+}
+
+/// Writes an authored path with its complete type arguments.
+pub(crate) fn authored_name(value: &NamedType) -> String {
+    let mut text = String::new();
+    named(&mut text, value, &value.arguments, None).expect("writing to String cannot fail");
+    text
+}
+
 /// Renders a borrowed template plus its retained ordered arguments. Qualified
 /// documentation uses bound owners; diagnostics preserve authored source paths.
 pub(crate) fn application(value: &Specialization, qualified: Option<&ResolvedModules>, diagnostic: bool) -> String {
@@ -44,7 +57,7 @@ pub(crate) fn application(value: &Specialization, qualified: Option<&ResolvedMod
 }
 
 /// Writes segments without allocating a temporary joined path.
-fn segments(text: &mut Text, values: &[String]) -> fmt::Result {
+fn segments(text: &mut impl Write, values: &[String]) -> fmt::Result {
     for (index, value) in values.iter().enumerate() {
         if index != 0 {
             text.write_str("::")?;
@@ -56,7 +69,7 @@ fn segments(text: &mut Text, values: &[String]) -> fmt::Result {
 
 /// Only display qualification is derived here; canonical and supplying binding
 /// keys remain unchanged and nominal declarations are never unfolded.
-fn named(text: &mut Text, name: &NamedType, arguments: &[IdlType], graph: Option<&ResolvedModules>) -> fmt::Result {
+fn named(text: &mut impl Write, name: &NamedType, arguments: &[IdlType], graph: Option<&ResolvedModules>) -> fmt::Result {
     if let Some((graph, key)) = graph.zip(name.binding.declaration()) {
         segments(text, graph.modules()[key.module].source.name.segments())?;
         text.write_str("::")?;
@@ -78,7 +91,7 @@ fn named(text: &mut Text, name: &NamedType, arguments: &[IdlType], graph: Option
 }
 
 /// Exhaustive structural spelling over finite admitted expressions only.
-fn ty(text: &mut Text, value: &IdlType, graph: Option<&ResolvedModules>) -> fmt::Result {
+fn ty(text: &mut impl Write, value: &IdlType, graph: Option<&ResolvedModules>) -> fmt::Result {
     let (prefix, child, suffix) = match value {
         IdlType::Unit => return text.write_str("()"),
         IdlType::Scalar(name) => return text.write_str(name),
@@ -90,7 +103,8 @@ fn ty(text: &mut Text, value: &IdlType, graph: Option<&ResolvedModules>) -> fmt:
         IdlType::Borrowed(child) => ("&", child, ""),
         IdlType::BorrowedMut(child) => ("&mut ", child, ""),
         IdlType::Vector(child) => ("Vec<", child, ">"),
-        IdlType::UnsizedSlice(child) | IdlType::Slice(child) => ("&[", child, "]"),
+        IdlType::UnsizedSlice(child) => ("[", child, "]"),
+        IdlType::Slice(child) => ("&[", child, "]"),
         IdlType::OutputSlice(child) => ("&mut [", child, "]"),
         IdlType::Array { element, len } => {
             text.write_str("[")?;
@@ -98,12 +112,7 @@ fn ty(text: &mut Text, value: &IdlType, graph: Option<&ResolvedModules>) -> fmt:
             return write!(text, "; {len}]");
         }
     };
-    // Unsized referents have no borrow prefix in authored spelling.
-    if matches!(value, IdlType::UnsizedSlice(_)) {
-        text.write_str("[")?;
-    } else {
-        text.write_str(prefix)?;
-    }
+    text.write_str(prefix)?;
     ty(text, child, graph)?;
     text.write_str(suffix)
 }
@@ -116,36 +125,40 @@ mod tests {
     /// allocation or complete intermediate string is needed before truncation.
     #[test]
     fn diagnostic_application_truncates_on_utf8_boundary() {
+        let name = "界".repeat(2000);
         let mut text = Text { value: String::new(), limit: Some(4093) };
-        assert!(text.write_str(&"界".repeat(2000)).is_err());
+        assert!(text.write_str(&name).is_err());
         text.value.push_str("...");
         assert!(text.value.len() <= 4096);
         assert!(text.value.ends_with("..."));
+        let authored = IdlType::Named(NamedType {
+            span: crate::SourceSpan::placeholder(),
+            segments: vec![name.clone()],
+            arguments: Vec::new(),
+            binding: crate::binding::Binding::Unbound,
+        });
+        assert_eq!(authored.source_name(), name);
     }
-}
 
-#[cfg(test)]
-mod spelling_tests {
-    use super::*;
-
-    /// Every constructor keeps the authoritative owned-model spelling when
-    /// rendered through a borrowed application. No semantic AST is rewritten.
+    /// Type spellings stay stable across standalone and applied syntax.
     #[test]
-    fn borrowed_application_constructor_spellings_match_model() {
-        for argument in [
-            "()",
-            "u8",
-            "String",
-            "IUnknown",
-            "ComPtr<IUnknown>",
-            "WeakComPtr<IUnknown>",
-            "ComBox<IUnknown>",
-            "&u8",
-            "Vec<u8>",
-            "[u8]",
-            "&[u8]",
-            "&mut [u8]",
-            "[u8; 4]",
+    fn authored_type_spellings_match_syntax() {
+        for (argument, expected) in [
+            ("()", "()"),
+            ("u8", "u8"),
+            ("String", "String"),
+            ("IUnknown", "IUnknown"),
+            ("ComPtr<IUnknown>", "ComPtr<IUnknown>"),
+            ("WeakComPtr<IUnknown>", "WeakComPtr<IUnknown>"),
+            ("ComBox<IUnknown>", "ComBox<IUnknown>"),
+            ("&u8", "&u8"),
+            ("&mut u8", "&mut u8"),
+            ("Vec<u8>", "Vec<u8>"),
+            ("[u8]", "[u8]"),
+            ("&[u8]", "&[u8]"),
+            ("&mut [u8]", "&mut [u8]"),
+            ("Array<u8,4>", "[u8; 4]"),
+            ("neocogi::lang::Option<[[u8; 2]; 3]>", "neocogi::lang::Option<[[u8; 2]; 3]>"),
         ] {
             let source = format!("struct Marker<T> {{ value: u8 }} struct Root {{ value: Marker<{argument}> }}");
             let module = crate::parse_module(std::path::Path::new("proof/spelling.ncidl"), &source).unwrap();
@@ -155,9 +168,33 @@ mod spelling_tests {
             let IdlType::Named(mut name) = record.fields[0].ty.clone() else {
                 panic!("application")
             };
-            let expected = name.rust_path();
+            assert_eq!(name.arguments[0].source_name(), expected);
+            let expected = format!("Marker<{expected}>");
+            assert_eq!(name.rust_path(), expected);
             let arguments = std::mem::take(&mut name.arguments);
             assert_eq!(application(&Specialization { template: name, arguments }, None, false), expected, "{argument}");
         }
+    }
+
+    #[test]
+    fn resolved_application_spelling_preserves_generated_identity() {
+        use std::path::Path;
+
+        let base = crate::parse_module(Path::new("proof/base.ncidl"), "struct Atom { value: u32 }").unwrap();
+        let source = r#"
+            extern proof.base;
+            use proof.base::Atom;
+            struct Wrapper<T> { value: T }
+            struct Root { value: Wrapper<Option<[[Atom; 2]; 3]>> }
+        "#;
+        let user = crate::parse_module(Path::new("proof/spelling.ncidl"), source).unwrap();
+        let graph = crate::resolve_modules(vec![base, user]).unwrap();
+        let module = graph.module("proof.spelling").unwrap();
+        let name = "WrapperInstance99c3e9a676a759be9cb322193fca168b";
+        let instance = module.source.declaration(name).unwrap().specialization.as_ref().unwrap();
+        assert_eq!(application(instance, None, true), "Wrapper<Option<[[Atom; 2]; 3]>>");
+        assert_eq!(application(instance, Some(&graph), false), "proof::spelling::Wrapper<neocogi::lang::Option<[[proof::base::Atom; 2]; 3]>>");
+        assert_eq!(module.declaration(name).unwrap().id.to_string(), "99c3e9a6-76a7-59be-9cb3-22193fca168b");
+        assert_eq!(module.fingerprint_hex(), "d1168f18e81e6d2c68b93d3d079159459649164bd3bd5f5a3f7a59b1d53f2604");
     }
 }

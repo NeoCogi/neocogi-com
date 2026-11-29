@@ -15,11 +15,11 @@ use crate::codegen::util::{interface_companion_ident, path_with_last_ident};
 /// Parsed options for concrete `#[com_object]` storage generation.
 pub struct ObjectArgs {
     /// Explicit interface list after deriving ABI and vtable helper paths.
-    pub interfaces: Vec<ObjectInterface>,
+    pub(crate) interfaces: Vec<ObjectInterface>,
     /// Constructor and call-lifetime policy fixed for every instance of this class.
-    pub ownership: ObjectOwnership,
+    pub(crate) ownership: ObjectOwnership,
     /// Optional path overriding automatic `neocogi-com-sdk` crate discovery.
-    pub runtime_crate: Option<Path>,
+    pub(crate) runtime_crate: Option<Path>,
 }
 
 /// Provider-side lifetime policy; interface ABI and threading remain independent.
