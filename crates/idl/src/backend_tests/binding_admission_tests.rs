@@ -225,6 +225,84 @@ fn imported_declaration_identity_rejects_stale_and_nominal_facades() {
     }
 }
 
+/// Specialization preserves the imported Option declaration's two wire uses.
+#[test]
+fn imported_generic_options_keep_value_and_loan_slots_distinct() {
+    let value = r#"
+        extern neocogi.lang;
+        use neocogi.lang::Option;
+        interface Item { fn value(&self) -> Result<u32>; }
+        interface Probe<T, L> {
+            fn inspect(&self, value: Option<T>, item: Option<L>) -> Result<u32>;
+        }
+    "#;
+    let service = r#"
+        extern proof.value;
+        enum Option<T> { Shadow(T) }
+        interface Service: proof::value::Probe<u32, &proof::value::Item> {}
+    "#;
+    let graph = graph(value, Some(service));
+    let module = graph.module("proof.service").unwrap();
+    let closed = |name| {
+        &module
+            .source
+            .declarations()
+            .iter()
+            .find(|definition| {
+                definition.specialization.as_ref().is_some_and(|instance| instance.template.segments.last().is_some_and(|segment| segment == name))
+            })
+            .unwrap()
+            .name
+    };
+    let (probe, option) = (closed("Probe"), closed("Option"));
+    let fixture = Fixture::new("binding-generic-option", value, value);
+    fixture.select("");
+    fixture.provider(value, service, "binding_helper::selected", &format!(r#"
+        use neocogi_com_sdk::{{ComPtr, ComRef, IUnknown, NcStatus}};
+        use binding_helper::selected::ItemAbi;
+        #[neocogi_com_sdk::com_object(service::Service)] struct Receiver;
+        impl service::Service for Receiver {{}}
+        impl service::{probe} for Receiver {{
+            fn inspect(&self, value: service::{option}, item: Option<ComRef<'_, ItemAbi>>) -> Result<u32, NcStatus> {{
+                let value = match value {{ service::{option}::Some(v) => v, service::{option}::None => 0 }};
+                Ok(value + item.map(|item| item.value()).transpose()?.unwrap_or(0))
+            }}
+        }}
+        pub fn root() -> ComPtr<IUnknown> {{ ComPtr::new(Receiver) }}
+    "#));
+
+    // The caller uses another generated interface family with the same declaration identity.
+    let mut paths = RustModulePaths::default();
+    paths.insert("proof.value", "binding_admission_host::value").unwrap();
+    fixture.write("src/value.rs", &generate_rust_with_paths(&graph, "proof.value", &paths).unwrap());
+    fixture.write("src/service.rs", &generate_rust_with_paths(&graph, "proof.service", &paths).unwrap());
+    fixture.write("src/lib.rs", &format!(r#"
+        extern crate self as binding_admission_host;
+        pub mod value; pub mod service;
+        #[test] fn real_call() {{
+            use neocogi_com_sdk::{{ComInterface, ComPtr, NcStatus, NC_ABI_PASSING_VALUE, NC_ABI_PASSING_OPTIONAL_COM_REF}};
+            #[neocogi_com_sdk::com_object(value::Item)] struct Item;
+            impl value::Item for Item {{
+                fn value(&self) -> Result<u32, NcStatus> {{ Ok(37) }}
+            }}
+            let service = binding_provider::root().query::<service::ServiceAbi>().unwrap();
+            let item = ComPtr::<value::ItemAbi>::new(Item);
+            assert_eq!(service.inspect(service::{option}::Some(5), Some(item.as_com_ref())), Ok(42));
+            assert_eq!(service.inspect(service::{option}::None, None), Ok(0));
+            let descriptor = service::{probe}Abi::METHOD_DESCRIPTORS[0];
+            assert_eq!(descriptor.param_count, 2);
+            // SAFETY: the two parameters are in the generated static table.
+            let parameters = unsafe {{ std::slice::from_raw_parts(descriptor.params, 2) }};
+            assert_eq!(parameters[0].passing.tag, NC_ABI_PASSING_VALUE);
+            assert_eq!(parameters[1].passing.tag, NC_ABI_PASSING_OPTIONAL_COM_REF);
+            assert_eq!(parameters[1].ty.interface, value::ItemAbi::INTERFACE_ID);
+        }}
+    "#));
+    let result = fixture.cargo("test");
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(String::from_utf8_lossy(&result.stdout).contains("test real_call ... ok"));
+}
+
 /// A selected generated type must prove its Rust projection even when its
 /// native value identity independently matches the resolved module.
 #[test]

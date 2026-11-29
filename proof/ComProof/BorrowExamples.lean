@@ -452,17 +452,27 @@ example : ¬ LoanOrigin (childModes sendMode) root safeMode field safeMode := by
   cases origin with
   | project _ _ declared => simp [childModes, sendMode, safeMode] at declared
 
-/-- A Local receiver lends a distinct Shared child according to the child's
-slot. Only the child loan goes to the worker, which joins before the visit
-ends. The child path has one signed declaration in this trace. -/
+/-- A Local receiver lends a distinct Shared child through an ordinary result.
+The generated [two-facet fixture](../../tests/com/integration-tests/exclusive_com.rs#L866)
+also exercises a Send-only view of the same child. This trace uses the Shared
+view, with one signed declaration for its child path. The worker joins before
+the outer child loan ends.
+
+```rust
+let shared = receiver.shared_child();
+std::thread::scope(|scope| {
+    assert_eq!(scope.spawn(move || shared.value()).join().unwrap(), Ok(42));
+});
+```
+-/
 example : Trace (childModes safeMode) .shared root localMode .idle
-    [.issue .visitor, .issue .worker, .finish .worker, .finish .visitor] .idle := by
-  let child := Tree.reading field ⟨.visitor, safeMode⟩ .idle .idle
+    [.issue .ordinary, .issue .worker, .finish .worker, .finish .ordinary] .idle := by
+  let child := Tree.reading field ordinarySafe .idle .idle
   let worker := Tree.reading field ⟨.worker, safeMode⟩ .idle .idle
-  have lend : Step (childModes safeMode) .shared root localMode .idle (.issue .visitor) child :=
+  have lend : Step (childModes safeMode) .shared root localMode .idle (.issue .ordinary) child :=
     .readIdle (field_origin safeMode) (by trivial)
   have run : Step (childModes safeMode) .shared root localMode child (.issue .worker)
-      (.reading field ⟨.visitor, safeMode⟩ worker .idle) :=
+      (.reading field ordinarySafe worker .idle) :=
     .inReader (.readIdle .reborrow rfl)
   exact .next (.next (.next (.next .refl lend) run) (.inReader .endRead)) .endRead
 

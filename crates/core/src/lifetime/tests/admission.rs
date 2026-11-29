@@ -22,6 +22,12 @@ static STALE_BOX_TABLE: IUnknownVTable = IUnknownVTable {
     interface_id: &STALE_UNKNOWN_ID,
     ..EXCLUSIVE_UNKNOWN_VTABLE
 };
+/// A stale canonical table remains a valid allocator-local boxed lifecycle.
+static STALE_BOX_CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
+    interfaces: [&STALE_BOX_TABLE as *const IUnknownVTable].as_ptr(),
+    ..BOX_CLASS
+};
+
 /// The lifecycle prefix is readable even when identity metadata is missing.
 static MISSING_IDENTITY_BOX_TABLE: IUnknownVTable = IUnknownVTable {
     interface_id: core::ptr::null(),
@@ -32,20 +38,22 @@ static MISSING_IDENTITY_BOX_TABLE: IUnknownVTable = IUnknownVTable {
 #[test]
 fn boxed_owner_identity_rejection_destroys_and_frees_once() {
     /// The test transfers a real boxed allocation with a rejected interface identity.
-    fn reject<T: ComInterface<VTable = IUnknownVTable>>(table: &'static IUnknownVTable, expected: NcStatus) {
-        let (control, observed) = boxed_allocation();
+    fn reject<T: ComInterface<VTable = IUnknownVTable>>(class: &'static NcObjectTypeInfo, table: &'static IUnknownVTable, expected: NcStatus) {
+        let (control, observed) = boxed_allocation_with_type_info(class);
         let raw = ComRaw::<T> { object: control.cast(), vtable: table };
         // SAFETY: tables and complete boxed storage remain readable. This transfers the sole owner.
         assert_eq!(unsafe { crate::ComBox::<T>::__nc_from_raw_owned_checked(raw) }.unwrap_err(), expected);
         assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
         assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
     }
-    reject::<IUnknown>(&UNLISTED_BOX_TABLE, NC_E_NOINTERFACE);
-    reject::<IUnknown>(&STALE_BOX_TABLE, NC_E_ABI_VERSION);
-    reject::<IUnknown>(&MISSING_IDENTITY_BOX_TABLE, NC_E_POINTER);
+    reject::<IUnknown>(&BOX_CLASS, &UNLISTED_BOX_TABLE, NC_E_NOINTERFACE);
+    reject::<IUnknown>(&BOX_CLASS, &STALE_BOX_TABLE, NC_E_ABI_VERSION);
+    // An exact incoming table cannot override a stale canonical entry.
+    reject::<IUnknown>(&STALE_BOX_CLASS, &BOX_ROOT, NC_E_ABI_VERSION);
+    reject::<IUnknown>(&BOX_CLASS, &MISSING_IDENTITY_BOX_TABLE, NC_E_POINTER);
     // Incoming identity matches, but cannot invent allocation membership.
-    reject::<AlternateInterface>(&UNLISTED_BOX_TABLE, NC_E_NOINTERFACE);
-    reject::<AlternateInterface>(&BOX_ROOT, NC_E_NOINTERFACE);
+    reject::<AlternateInterface>(&BOX_CLASS, &UNLISTED_BOX_TABLE, NC_E_NOINTERFACE);
+    reject::<AlternateInterface>(&BOX_CLASS, &BOX_ROOT, NC_E_NOINTERFACE);
 }
 
 /// A boxed transfer with a copied table adopts canonical dispatch without another reference.

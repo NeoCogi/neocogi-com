@@ -1000,10 +1000,17 @@ NcStatus nc_c_absent_required_boxed_result(void *object, NativeBoxedActions *out
     return 0;
 }
 
-/* Replace only the result slot in a real shared receiver's exact vtable. The
- * modes distinguish absent, malformed and failed calls from a C provider. */
+/* Rust allocates the owned value and supplies its valid lifecycle callbacks. */
+extern INativeValueAbi nc_rust_stale_optional_value(void);
+
+/* Replace only the owning result slot in a real shared receiver's exact vtable.
+ * The modes distinguish absence, bad shape, call failure and stale metadata. */
 NcStatus nc_c_adverse_optional_result(void *object, uint32_t mode, INativeValueAbi *out) {
     if (mode == 2) return -14; /* NC_E_DROPPED, without touching output. */
+    if (mode == 3) {
+        *out = nc_rust_stale_optional_value();
+        return 0;
+    }
     INativeValueAbi result = {mode == 1 ? object : NULL, NULL};
     *out = result;
     return 0;

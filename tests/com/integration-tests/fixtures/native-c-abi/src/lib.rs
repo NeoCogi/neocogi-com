@@ -512,7 +512,7 @@ mod callable_slots {
         cell::{Cell, RefCell},
         panic::{AssertUnwindSafe, catch_unwind},
     };
-    use neocogi_com_sdk::{ComBox, ComMut, ComRaw, ComValue, NcScopedResultCallback, NC_E_BUSY, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_POINTER};
+    use neocogi_com_sdk::{ComBox, ComInterface, ComMut, ComRaw, ComValue, NcScopedResultCallback, NC_E_BUSY, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_POINTER};
 
     /// Real generated provider with a replaceable field and a stable lender.
     #[com_object(INativeCapability)]
@@ -652,6 +652,7 @@ mod callable_slots {
     thread_local! {
         static NATIVE_THREAD: Cell<u8> = const { Cell::new(0) };
         static BORROWED_RELEASES: Cell<u32> = const { Cell::new(0) };
+        static OWNED_REJECTIONS: Cell<u32> = const { Cell::new(0) };
     }
 
     /// Returns an identity C can compare on every platform without a native thread API.
@@ -695,6 +696,43 @@ mod callable_slots {
         }
     }
 
+    #[com_object(INativeValue)]
+    struct StaleValue;
+    impl INativeValue for StaleValue {
+        fn value(&self) -> Result<i32, NcStatus> {
+            Ok(42)
+        }
+    }
+    impl Drop for StaleValue {
+        fn drop(&mut self) {
+            OWNED_REJECTIONS.with(|count| count.set(count.get() + 1));
+        }
+    }
+
+    const STALE_VALUE_DIGEST: [u8; 32] = {
+        // SAFETY: The generated digest addresses permanent initialized bytes.
+        let mut digest = unsafe { *INativeValueAbi::ABI_SIGNATURE.as_digest().unwrap() };
+        digest[31] ^= 1;
+        digest
+    };
+    static STALE_VALUE_ID: neocogi_com_sdk::NcInterfaceId =
+        neocogi_com_sdk::NcInterfaceId::new(INativeValueAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&STALE_VALUE_DIGEST));
+    static STALE_VALUE_TABLE: INativeValueVTable = INativeValueVTable {
+        unknown: neocogi_com_sdk::IUnknownVTable {
+            interface_id: &STALE_VALUE_ID,
+            ..INativeValueVtblFor::<StaleValue>::VTABLE.unknown
+        },
+        ..INativeValueVtblFor::<StaleValue>::VTABLE
+    };
+
+    /// Provides one owned pair with the expected IID and a different digest.
+    #[unsafe(no_mangle)]
+    extern "C" fn nc_rust_stale_optional_value() -> ComRaw<INativeValueAbi> {
+        let mut value = ComPtr::<INativeValueAbi>::new(StaleValue).into_raw();
+        value.vtable = &STALE_VALUE_TABLE;
+        value
+    }
+
     /// Keeps the allocation and its shared lifecycle while selecting native C
     /// implementations for the optional and scoped result slots.
     static FOREIGN: INativeCapabilityVTable = INativeCapabilityVTable {
@@ -702,7 +740,7 @@ mod callable_slots {
         load: nc_c_adverse_optional_result,
         observed: nc_c_adverse_scoped_result,
         stable: adverse_borrowed_result,
-        direct_loan: nc_c_adverse_optional_result,
+        direct_loan: adverse_borrowed_result,
         ..INativeCapabilityVtblFor::<Capability>::VTABLE
     };
 
@@ -793,6 +831,12 @@ mod callable_slots {
             // panics instead of exposing an invalid loan or hiding the status.
             assert!(catch_unwind(AssertUnwindSafe(|| receiver.direct_loan(mode))).is_err());
         }
+        OWNED_REJECTIONS.with(|count| count.set(0));
+        assert_eq!(receiver.load(3).unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
+        assert_eq!(OWNED_REJECTIONS.with(Cell::get), 1);
+        assert!(receiver.find(3).is_none());
+        assert_eq!(OWNED_REJECTIONS.with(Cell::get), 2);
+
         let mut choice = ComPtr::<INativeChoiceAbi>::new(Choice).into_raw();
         choice.vtable = &FOREIGN_CHOICE;
         // SAFETY: The table uses the same shared receiver lifecycle and exact

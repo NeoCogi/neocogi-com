@@ -428,7 +428,7 @@ assert!(weak.upgrade()?.is_none());
 ```
 
 [`nc_shared_downgrade`](../../crates/core/src/lifetime.rs#L226),
-[`WeakComPtr::upgrade`](../../crates/core/src/weak.rs#L113),
+[`WeakComPtr::upgrade`](../../crates/core/src/weak.rs#L114),
 [`NcSharedLifetimeState::upgrade`](../../crates/core/src/lifetime.rs#L358).
 
 This schedule assumes no other strong owner appears. Step 2 consists of
@@ -564,7 +564,7 @@ let worker = std::thread::spawn(move || owner.value());
 assert_eq!(worker.join().unwrap()?, 42);
 ```
 
-[`ComPtr::query`](../../crates/core/src/ptr.rs#L322) requires this signed bound at compile time. The Rust test
+[`ComPtr::query`](../../crates/core/src/ptr.rs#L323) requires this signed bound at compile time. The Rust test
 `signed_shared_query_releases_headerless_local_facet_on_worker` checks the
 same allocation and final release through the provider's selected table.
 The count example assumes a conforming successful query on shared-header
@@ -601,7 +601,7 @@ assert!(selected.upgrade()?.is_none());
 drop((source, selected));
 ```
 
-[`WeakComPtr::query`](../../crates/core/src/weak.rs#L145),
+[`WeakComPtr::query`](../../crates/core/src/weak.rs#L146),
 [`expired_query_retains_a_second_weak_owner`](../../crates/core/src/lifetime/tests.rs#L281)
 and [the signed worker promotion test](../../tests/com/integration-tests/provider_state.rs#L103)
 check the actual token and returned interface. Consuming `into_unknown`
@@ -623,7 +623,7 @@ example : Trace 2 ⟨0, 0, 1, .destroyed⟩ [.retainWeak, .releaseWeak, .release
 ## Rejecting a native token for another allocation
 
 A successful native downgrade must transfer a weak reference to its source.
-The [downgrade adapter](../../crates/core/src/weak.rs#L202) compares the control
+The [downgrade adapter](../../crates/core/src/weak.rs#L203) compares the control
 address with the live owner before adopting it. It explicitly releases a
 wrong but genuine transferred token through that token's own shared header.
 
