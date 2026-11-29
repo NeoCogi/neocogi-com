@@ -32,10 +32,16 @@ private def field : Place := [0]
 private def childModes (mode : Threading) : ProjectionModes :=
   fun place => if place = field then some mode else none
 
-/-- The provider lends a distinct child at the mode declared by its interface. -/
+/-- The provider lends a distinct child at a facet bounded by its declared mode. -/
+private theorem field_facet_origin {childMode loanMode : Threading}
+    (bounded : childMode.WeakensTo loanMode) {parentMode : Threading} :
+    LoanOrigin (childModes childMode) root parentMode field loanMode :=
+  .project ⟨[0], rfl⟩ (by decide) (by simp [childModes]) bounded
+
+/-- The provider lends a distinct child at the exact mode declared by its interface. -/
 private theorem field_origin (mode : Threading) {parentMode : Threading} :
     LoanOrigin (childModes mode) root parentMode field mode :=
-  .project ⟨[0], rfl⟩ (by decide) (by simp [childModes])
+  field_facet_origin mode.weakens_refl
 
 private def ordinarySafe : Loan := ⟨.ordinary, safeMode⟩
 private def ordinaryLocal : Loan := ⟨.ordinary, localMode⟩
@@ -446,35 +452,66 @@ example : safeMode.WeakensTo sendMode := by
 example : Step (childModes sendMode) .shared root safeMode .idle (.issue .ordinary) sendReader :=
   .readIdle (field_origin sendMode) (by trivial)
 
-/-- The declared Send-only slot cannot issue a Shared child loan. -/
+/-- A Send-only child cannot issue a Shared child loan. -/
 example : ¬ LoanOrigin (childModes sendMode) root safeMode field safeMode := by
   intro origin
   cases origin with
-  | project _ _ declared => simp [childModes, sendMode, safeMode] at declared
+  | project _ _ declared bounded =>
+      simp [childModes] at declared
+      subst declared
+      simp [Threading.WeakensTo, sendMode, safeMode] at bounded
 
-/-- A Local receiver lends a distinct Shared child through an ordinary result.
-The generated [two-facet fixture](../../tests/com/integration-tests/exclusive_com.rs#L874)
-also exercises a Send-only view of the same child. This trace uses the Shared
-view, with one signed declaration for its child path. The worker joins before
-the outer child loan ends.
+/-- A Local receiver simultaneously lends a Shared facet (`shared_child`) and a
+weaker Send-only facet (`transfer_child`) of the same Shared boxed child in one
+tree. The Shared facet can spawn and join a worker while the Send-only facet
+remains live; the Send-only facet itself cannot spawn a worker.
+Matches the generated [two-facet fixture](../../tests/com/integration-tests/exclusive_com.rs#L874).
 
 ```rust
 let shared = receiver.shared_child();
+let transfer = receiver.transfer_child();
+assert_eq!(transfer.value(), Ok(42));
 std::thread::scope(|scope| {
     assert_eq!(scope.spawn(move || shared.value()).join().unwrap(), Ok(42));
 });
 ```
 -/
+private def twoFacets : Tree :=
+  .reading field ⟨.ordinary, sendMode⟩ .idle (.reading field ordinarySafe .idle .idle)
+
 example : Trace (childModes safeMode) .shared root localMode .idle
-    [.issue .ordinary, .issue .worker, .finish .worker, .finish .ordinary] .idle := by
-  let child := Tree.reading field ordinarySafe .idle .idle
+    [.issue .ordinary, .issue .ordinary, .issue .worker, .finish .worker,
+      .finish .ordinary, .finish .ordinary] .idle := by
+  let sharedChild := Tree.reading field ordinarySafe .idle .idle
   let worker := Tree.reading field ⟨.worker, safeMode⟩ .idle .idle
-  have lend : Step (childModes safeMode) .shared root localMode .idle (.issue .ordinary) child :=
+  let sharedWithWorker := Tree.reading field ordinarySafe worker .idle
+  have lendShared : Step (childModes safeMode) .shared root localMode .idle
+      (.issue .ordinary) sharedChild :=
     .readIdle (field_origin safeMode) (by trivial)
-  have run : Step (childModes safeMode) .shared root localMode child (.issue .worker)
-      (.reading field ordinarySafe worker .idle) :=
-    .inReader (.readIdle .reborrow rfl)
-  exact .next (.next (.next (.next .refl lend) run) (.inReader .endRead)) .endRead
+  have lendTransfer : Step (childModes safeMode) .shared root localMode sharedChild
+      (.issue .ordinary) twoFacets :=
+    .readMore (field_facet_origin (by simp [Threading.WeakensTo, safeMode, sendMode])) (by trivial)
+  have runWorker : Step (childModes safeMode) .shared root localMode twoFacets
+      (.issue .worker) (.reading field ⟨.ordinary, sendMode⟩ .idle sharedWithWorker) :=
+    .inOlder (.inReader (.readIdle .reborrow rfl))
+  have joinWorker : Step (childModes safeMode) .shared root localMode
+      (.reading field ⟨.ordinary, sendMode⟩ .idle sharedWithWorker)
+      (.finish .worker) twoFacets :=
+    .inOlder (.inReader .endRead)
+  exact .next (.next (.next (.next (.next (.next .refl lendShared) lendTransfer)
+    runWorker) joinWorker) .endRead) .endRead
+
+/-- In the same two-facet tree, the Send-only facet cannot spawn a worker. -/
+example (workerMode : Threading) :
+    ¬ Step (childModes safeMode) .shared root localMode twoFacets (.issue .worker)
+      (.reading field ⟨.ordinary, sendMode⟩
+        (.reading field ⟨.worker, workerMode⟩ .idle .idle)
+        (.reading field ordinarySafe .idle .idle)) := by
+  intro issue
+  cases issue with
+  | inReader childStep =>
+      have sync := read_worker_requires_sync (childStep.preserves .idle)
+      simp [sendMode] at sync
 
 /-- The nested worker would reborrow the child's place via `Step.inReader`. -/
 example (workerMode : Threading) :

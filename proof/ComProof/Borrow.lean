@@ -89,37 +89,42 @@ theorem Threading.WeakensTo.canSend {source target : Threading} (bounded : sourc
   · exact bounded.2 allowed
   · exact bounded.1 allowed
 
-/-- One declaration per projected child place in the trace. A modeled projection
-assumes the producer supplies a lawful loan with the declared permissions. -/
+/-- One capability declaration per projected child place in the trace. A modeled
+projection assumes the producer supplies a lawful loan whose signed permissions
+are bounded by that child's declared mode. -/
 abbrev ProjectionModes := Place → Option Threading
 
-/-- A loan keeps its permission bits on reborrow, selects an authorized facet
-at the same place, or uses a distinct child's declared permissions. Rust
-reborrows preserve the exact interface marker and object/table pair. A Rust
-facet selection may choose a different table with equal permissions. The model
-tracks the lifetime and permissions and assumes a selected table was found. -/
+/-- A loan selects an authorized facet at the same place (with `reborrow` as the
+identity case) or projects a distinct child with permissions bounded by that
+child's declared mode. Rust reborrows preserve the exact interface marker and
+object/table pair; a facet selection may choose a different table with equal or
+weaker permissions. The model tracks lifetime and permissions and assumes a
+selected table was found. -/
 inductive LoanOrigin (projections : ProjectionModes) (lender : Place) (mode : Threading) :
     Place → Threading → Prop where
-  | reborrow : LoanOrigin projections lender mode lender mode
   | select : mode.WeakensTo loanMode → LoanOrigin projections lender mode lender loanMode
   | project : Within lender target → target ≠ lender →
-      projections target = some loanMode → LoanOrigin projections lender mode target loanMode
+      projections target = some declared → declared.WeakensTo loanMode →
+      LoanOrigin projections lender mode target loanMode
+
+/-- A direct reborrow preserves the lender's place and threading permissions. -/
+theorem LoanOrigin.reborrow {projections : ProjectionModes} {lender : Place} {mode : Threading} :
+    LoanOrigin projections lender mode lender mode :=
+  .select mode.weakens_refl
 
 /-- Each source leaves the loan within its lender's lifetime tree. -/
 theorem LoanOrigin.within (origin : LoanOrigin projections lender mode target loanMode) :
     Within lender target := by
   cases origin with
-  | reborrow => exact within_self _
   | select => exact within_self _
-  | project nested _ _ => exact nested
+  | project nested _ _ _ => exact nested
 
 /-- A same-place loan can only preserve or weaken its current lender's mode. -/
 theorem LoanOrigin.same_place (origin : LoanOrigin projections place mode place loanMode) :
     mode.WeakensTo loanMode := by
   cases origin with
-  | reborrow => exact mode.weakens_refl
   | select bounded => exact bounded
-  | project _ distinct _ => exact False.elim (distinct rfl)
+  | project _ distinct _ _ => exact False.elim (distinct rfl)
 
 /-- Distinguish ordinary regions, native visits, and workers that must join. -/
 inductive Scope where
