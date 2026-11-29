@@ -168,20 +168,20 @@ provider's destructor and deallocation as one logical event.
 private def localThread : Threading := ⟨false, false⟩
 private def liveReader : Tree := .reading [] ⟨.ordinary, localThread⟩ .idle .idle
 
-example : ¬ Step (fun _ => none) localThread [] (.owned 0 liveReader) .destroy .destroyed := by
+example : ¬ Step (fun _ => []) localThread [] (.owned 0 liveReader) .destroy .destroyed := by
   intro destroy
   have idle := owner_action_requires_idle destroy (by decide)
   contradiction
 
-example : ¬ Step (fun _ => none) localThread [] (.owned 0 liveReader) (.transfer 0) (.owned 0 .idle) := by
+example : ¬ Step (fun _ => []) localThread [] (.owned 0 liveReader) (.transfer 0) (.owned 0 .idle) := by
   intro transfer
   have idle := owner_action_requires_idle transfer (by decide)
   contradiction
 
-example : Reachable (fun _ => none) localThread [] 0 .destroyed := by
-  have issue : Step (fun _ => none) localThread [] (.owned 0 .idle) (.borrow (.issue .ordinary)) (.owned 0 liveReader) :=
+example : Reachable (fun _ => []) localThread [] 0 .destroyed := by
+  have issue : Step (fun _ => []) localThread [] (.owned 0 .idle) (.borrow (.issue .ordinary)) (.owned 0 liveReader) :=
     .borrow (.readIdle .reborrow (by trivial))
-  have finish : Step (fun _ => none) localThread [] (.owned 0 liveReader) (.borrow (.finish .ordinary)) (.owned 0 .idle) :=
+  have finish : Step (fun _ => []) localThread [] (.owned 0 liveReader) (.borrow (.finish .ordinary)) (.owned 0 .idle) :=
     .borrow .endRead
   exact .next (.next (.next .publish issue) finish) .destroy
 
@@ -249,7 +249,7 @@ fn transfer(owner: &mut ComBox<IContainerAbi>) {
 ```
 -/
 
-example : ¬ LoanOrigin (fun _ => none) [] localThread [] sharedThread := by
+example : ¬ LoanOrigin (fun _ => []) [] localThread [] sharedThread := by
   intro origin
   have bounded := origin.same_place
   simp [Threading.WeakensTo, localThread, sharedThread] at bounded

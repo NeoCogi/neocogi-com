@@ -886,4 +886,5 @@ fn local_shared_owner_lends_two_interfaces_from_one_boxed_child() {
     std::thread::scope(|scope| {
         assert_eq!(scope.spawn(move || shared.value()).join().unwrap(), Ok(42));
     });
+    assert_eq!(transfer.value(), Ok(42));
 }

@@ -28,20 +28,18 @@ private def root : Place := []
 /-- Leaf place held in a field of the parent. -/
 private def field : Place := [0]
 
-/-- The fixture declares a mode for its child field and no other projection. -/
+/-- The fixture declares one exact result mode for its child field and none elsewhere. -/
 private def childModes (mode : Threading) : ProjectionModes :=
-  fun place => if place = field then some mode else none
+  fun place => if place = field then [mode] else []
 
-/-- The provider lends a distinct child at a facet bounded by its declared mode. -/
-private theorem field_facet_origin {childMode loanMode : Threading}
-    (bounded : childMode.WeakensTo loanMode) {parentMode : Threading} :
-    LoanOrigin (childModes childMode) root parentMode field loanMode :=
-  .project ⟨[0], rfl⟩ (by decide) (by simp [childModes]) bounded
+/-- The two-facet fixture declares only its Shared and Send-only child result slots. -/
+private def twoFacetModes : ProjectionModes :=
+  fun place => if place = field then [safeMode, sendMode] else []
 
 /-- The provider lends a distinct child at the exact mode declared by its interface. -/
 private theorem field_origin (mode : Threading) {parentMode : Threading} :
     LoanOrigin (childModes mode) root parentMode field mode :=
-  field_facet_origin mode.weakens_refl
+  .project ⟨[0], rfl⟩ (by decide) (by simp [childModes])
 
 private def ordinarySafe : Loan := ⟨.ordinary, safeMode⟩
 private def ordinaryLocal : Loan := ⟨.ordinary, localMode⟩
@@ -190,12 +188,12 @@ assert_eq!(local_drops.load(Ordering::SeqCst), 1);
 The open visitor state forbids destruction. -/
 theorem provider_local_loan_ends_before_moved_input_drops :
   let localLoan : Tree := .reading root ⟨.visitor, safeMode⟩ .idle .idle
-  Boxed.Step (fun _ => none) safeMode root (.owned 0 .idle)
+  Boxed.Step (fun _ => []) safeMode root (.owned 0 .idle)
       (.borrow (.issue .visitor)) (.owned 0 localLoan) ∧
-    (¬ Boxed.Step (fun _ => none) safeMode root (.owned 0 localLoan) .destroy .destroyed) ∧
-    Boxed.Step (fun _ => none) safeMode root (.owned 0 localLoan)
+    (¬ Boxed.Step (fun _ => []) safeMode root (.owned 0 localLoan) .destroy .destroyed) ∧
+    Boxed.Step (fun _ => []) safeMode root (.owned 0 localLoan)
       (.borrow (.finish .visitor)) (.owned 0 .idle) ∧
-    Boxed.Step (fun _ => none) safeMode root (.owned 0 .idle) .destroy .destroyed := by
+    Boxed.Step (fun _ => []) safeMode root (.owned 0 .idle) .destroy .destroyed := by
   intro localLoan
   refine ⟨.borrow (.readIdle .reborrow (by trivial)), ?_, .borrow .endRead, .destroy⟩
   intro earlyDrop
@@ -309,24 +307,24 @@ private def sharedWorker : Tree := .reading root ⟨.worker, safeMode⟩ .idle .
 private def visitorWithWorker : Tree := .reading root ⟨.visitor, safeMode⟩ sharedWorker .idle
 
 private theorem issueSharedVisitor :
-    Step (fun _ => none) .shared root safeMode .idle (.issue .visitor) sharedVisitor :=
+    Step (fun _ => []) .shared root safeMode .idle (.issue .visitor) sharedVisitor :=
   .readIdle .reborrow (by trivial)
 
-example : Trace (fun _ => none) .shared root safeMode .idle
+example : Trace (fun _ => []) .shared root safeMode .idle
     [.issue .visitor, .issue .worker, .finish .visitor] sharedWorker := by
-  have issueSibling : Step (fun _ => none) .shared root safeMode sharedVisitor (.issue .worker)
+  have issueSibling : Step (fun _ => []) .shared root safeMode sharedVisitor (.issue .worker)
       (.reading root ⟨.worker, safeMode⟩ .idle sharedVisitor) :=
     .readMore .reborrow rfl
   exact .next (.next (.next .refl issueSharedVisitor) issueSibling) (.inOlder .endRead)
 
-example : ¬ Step (fun _ => none) .shared root safeMode visitorWithWorker (.finish .visitor) .idle := by
+example : ¬ Step (fun _ => []) .shared root safeMode visitorWithWorker (.finish .visitor) .idle := by
   intro finish
   obtain ⟨_, _, retained⟩ := finishing_with_live_read_child finish (by decide)
   cases retained
 
-example : Trace (fun _ => none) .shared root safeMode .idle
+example : Trace (fun _ => []) .shared root safeMode .idle
     [.issue .visitor, .issue .worker, .finish .worker, .finish .visitor] .idle := by
-  have issueChild : Step (fun _ => none) .shared root safeMode sharedVisitor (.issue .worker) visitorWithWorker :=
+  have issueChild : Step (fun _ => []) .shared root safeMode sharedVisitor (.issue .worker) visitorWithWorker :=
     .inReader (.readIdle .reborrow rfl)
   exact .next (.next (.next (.next .refl issueSharedVisitor) issueChild) (.inReader .endRead)) .endRead
 
@@ -409,11 +407,11 @@ std::thread::scope(|scope| {
 
 private def localReader : Tree := .reading root ordinaryLocal .idle .idle
 
-example : Step (fun _ => none) .exclusive root safeMode .idle (.issue .ordinary) localReader :=
+example : Step (fun _ => []) .exclusive root safeMode .idle (.issue .ordinary) localReader :=
   .readIdle (.select (by simp [Threading.WeakensTo, localMode])) (by trivial)
 
 example (workerMode : Threading) :
-    ¬ Step (fun _ => none) .exclusive root safeMode localReader (.issue .worker)
+    ¬ Step (fun _ => []) .exclusive root safeMode localReader (.issue .worker)
       (.reading root ordinaryLocal (.reading root ⟨.worker, workerMode⟩ .idle .idle) .idle) := by
   intro issue
   cases issue with
@@ -452,19 +450,17 @@ example : safeMode.WeakensTo sendMode := by
 example : Step (childModes sendMode) .shared root safeMode .idle (.issue .ordinary) sendReader :=
   .readIdle (field_origin sendMode) (by trivial)
 
-/-- A Send-only child cannot issue a Shared child loan. -/
+/-- The declared Send-only slot cannot issue a Shared child loan. -/
 example : ¬ LoanOrigin (childModes sendMode) root safeMode field safeMode := by
   intro origin
   cases origin with
-  | project _ _ declared bounded =>
-      simp [childModes] at declared
-      subst declared
-      simp [Threading.WeakensTo, sendMode, safeMode] at bounded
+  | project _ _ declared => simp [childModes, sendMode, safeMode] at declared
 
-/-- A Local receiver simultaneously lends a Shared facet (`shared_child`) and a
-weaker Send-only facet (`transfer_child`) of the same Shared boxed child in one
-tree. The Shared facet can spawn and join a worker while the Send-only facet
-remains live; the Send-only facet itself cannot spawn a worker.
+/-- A Local receiver simultaneously lends its two declared child result slots
+(`shared_child` at Shared and `transfer_child` at Send-only) in one tree.
+The Shared facet spawns and joins a worker while the Send-only facet remains
+live; the Send-only facet itself cannot spawn a worker, and an undeclared
+Sync-only result mode cannot be projected.
 Matches the generated [two-facet fixture](../../tests/com/integration-tests/exclusive_com.rs#L874).
 
 ```rust
@@ -474,27 +470,28 @@ assert_eq!(transfer.value(), Ok(42));
 std::thread::scope(|scope| {
     assert_eq!(scope.spawn(move || shared.value()).join().unwrap(), Ok(42));
 });
+assert_eq!(transfer.value(), Ok(42));
 ```
 -/
 private def twoFacets : Tree :=
   .reading field ⟨.ordinary, sendMode⟩ .idle (.reading field ordinarySafe .idle .idle)
 
-example : Trace (childModes safeMode) .shared root localMode .idle
+example : Trace twoFacetModes .shared root localMode .idle
     [.issue .ordinary, .issue .ordinary, .issue .worker, .finish .worker,
       .finish .ordinary, .finish .ordinary] .idle := by
   let sharedChild := Tree.reading field ordinarySafe .idle .idle
   let worker := Tree.reading field ⟨.worker, safeMode⟩ .idle .idle
   let sharedWithWorker := Tree.reading field ordinarySafe worker .idle
-  have lendShared : Step (childModes safeMode) .shared root localMode .idle
+  have lendShared : Step twoFacetModes .shared root localMode .idle
       (.issue .ordinary) sharedChild :=
-    .readIdle (field_origin safeMode) (by trivial)
-  have lendTransfer : Step (childModes safeMode) .shared root localMode sharedChild
+    .readIdle (.project ⟨[0], rfl⟩ (by decide) (by simp [twoFacetModes])) (by trivial)
+  have lendTransfer : Step twoFacetModes .shared root localMode sharedChild
       (.issue .ordinary) twoFacets :=
-    .readMore (field_facet_origin (by simp [Threading.WeakensTo, safeMode, sendMode])) (by trivial)
-  have runWorker : Step (childModes safeMode) .shared root localMode twoFacets
+    .readMore (.project ⟨[0], rfl⟩ (by decide) (by simp [twoFacetModes])) (by trivial)
+  have runWorker : Step twoFacetModes .shared root localMode twoFacets
       (.issue .worker) (.reading field ⟨.ordinary, sendMode⟩ .idle sharedWithWorker) :=
     .inOlder (.inReader (.readIdle .reborrow rfl))
-  have joinWorker : Step (childModes safeMode) .shared root localMode
+  have joinWorker : Step twoFacetModes .shared root localMode
       (.reading field ⟨.ordinary, sendMode⟩ .idle sharedWithWorker)
       (.finish .worker) twoFacets :=
     .inOlder (.inReader .endRead)
@@ -503,7 +500,7 @@ example : Trace (childModes safeMode) .shared root localMode .idle
 
 /-- In the same two-facet tree, the Send-only facet cannot spawn a worker. -/
 example (workerMode : Threading) :
-    ¬ Step (childModes safeMode) .shared root localMode twoFacets (.issue .worker)
+    ¬ Step twoFacetModes .shared root localMode twoFacets (.issue .worker)
       (.reading field ⟨.ordinary, sendMode⟩
         (.reading field ⟨.worker, workerMode⟩ .idle .idle)
         (.reading field ordinarySafe .idle .idle)) := by
@@ -512,6 +509,13 @@ example (workerMode : Threading) :
   | inReader childStep =>
       have sync := read_worker_requires_sync (childStep.preserves .idle)
       simp [sendMode] at sync
+
+/-- An undeclared Sync-only result mode cannot be projected even though the child
+has Shared backing. -/
+example : ¬ LoanOrigin twoFacetModes root localMode field ⟨false, true⟩ := by
+  intro origin
+  cases origin with
+  | project _ _ declared => simp [twoFacetModes, safeMode, sendMode] at declared
 
 /-- The nested worker would reborrow the child's place via `Step.inReader`. -/
 example (workerMode : Threading) :

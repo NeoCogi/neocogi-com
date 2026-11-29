@@ -89,23 +89,22 @@ theorem Threading.WeakensTo.canSend {source target : Threading} (bounded : sourc
   · exact bounded.2 allowed
   · exact bounded.1 allowed
 
-/-- One capability declaration per projected child place in the trace. A modeled
-projection assumes the producer supplies a lawful loan whose signed permissions
-are bounded by that child's declared mode. -/
-abbrev ProjectionModes := Place → Option Threading
+/-- Declared signed result modes for each projected child place in the trace. A
+modeled projection assumes the producer supplies a lawful loan matching one of
+the exact modes declared for that child place. -/
+abbrev ProjectionModes := Place → List Threading
 
 /-- A loan selects an authorized facet at the same place (with `reborrow` as the
-identity case) or projects a distinct child with permissions bounded by that
-child's declared mode. Rust reborrows preserve the exact interface marker and
-object/table pair; a facet selection may choose a different table with equal or
-weaker permissions. The model tracks lifetime and permissions and assumes a
-selected table was found. -/
+identity case) or projects a distinct child using one of the exact signed result
+modes declared for that child place. Rust reborrows preserve the exact interface
+marker and object/table pair; a same-place facet selection may choose a
+different table with equal or weaker permissions. The model tracks lifetime and
+permissions and assumes a selected table was found. -/
 inductive LoanOrigin (projections : ProjectionModes) (lender : Place) (mode : Threading) :
     Place → Threading → Prop where
   | select : mode.WeakensTo loanMode → LoanOrigin projections lender mode lender loanMode
   | project : Within lender target → target ≠ lender →
-      projections target = some declared → declared.WeakensTo loanMode →
-      LoanOrigin projections lender mode target loanMode
+      loanMode ∈ projections target → LoanOrigin projections lender mode target loanMode
 
 /-- A direct reborrow preserves the lender's place and threading permissions. -/
 theorem LoanOrigin.reborrow {projections : ProjectionModes} {lender : Place} {mode : Threading} :
@@ -117,14 +116,14 @@ theorem LoanOrigin.within (origin : LoanOrigin projections lender mode target lo
     Within lender target := by
   cases origin with
   | select => exact within_self _
-  | project nested _ _ _ => exact nested
+  | project nested _ _ => exact nested
 
 /-- A same-place loan can only preserve or weaken its current lender's mode. -/
 theorem LoanOrigin.same_place (origin : LoanOrigin projections place mode place loanMode) :
     mode.WeakensTo loanMode := by
   cases origin with
   | select bounded => exact bounded
-  | project _ distinct _ _ => exact False.elim (distinct rfl)
+  | project _ distinct _ => exact False.elim (distinct rfl)
 
 /-- Distinguish ordinary regions, native visits, and workers that must join. -/
 inductive Scope where
@@ -427,16 +426,16 @@ private def writerWithWriter : Tree := .writing [] .exclusive ordinaryLocal oute
 
 example : claims .exclusive [] writerWithReader = [(.shared, []), (.shared, [])] := rfl
 
-example : Trace (fun _ => none) .exclusive [] localMode .idle
+example : Trace (fun _ => []) .exclusive [] localMode .idle
     [.issue .ordinary, .issue .ordinary, .finish .ordinary, .issue .ordinary]
     writerWithWriter := by
-  have issueWriter : Step (fun _ => none) .exclusive [] localMode .idle (.issue .ordinary) outerWriter :=
+  have issueWriter : Step (fun _ => []) .exclusive [] localMode .idle (.issue .ordinary) outerWriter :=
     .writeIdle .reborrow (by trivial)
-  have issueReader : Step (fun _ => none) .exclusive [] localMode outerWriter (.issue .ordinary) writerWithReader :=
+  have issueReader : Step (fun _ => []) .exclusive [] localMode outerWriter (.issue .ordinary) writerWithReader :=
     .inWriter (.readIdle .reborrow (by trivial))
-  have endReader : Step (fun _ => none) .exclusive [] localMode writerWithReader (.finish .ordinary) outerWriter :=
+  have endReader : Step (fun _ => []) .exclusive [] localMode writerWithReader (.finish .ordinary) outerWriter :=
     .inWriter .endRead
-  have issueAgain : Step (fun _ => none) .exclusive [] localMode outerWriter (.issue .ordinary) writerWithWriter :=
+  have issueAgain : Step (fun _ => []) .exclusive [] localMode outerWriter (.issue .ordinary) writerWithWriter :=
     .inWriter (.writeIdle .reborrow (by trivial))
   exact .next (.next (.next (.next .refl issueWriter) issueReader) endReader) issueAgain
 
