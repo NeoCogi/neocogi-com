@@ -247,6 +247,47 @@ fn writable_output_methods_require_explicit_result() {
     }
 }
 
+#[test]
+fn imported_writable_buffer_admission_identifies_the_template_and_request() {
+    let template_path = Path::new("provider/buffers.ncidl");
+    let request_path = Path::new("consumer/call.ncidl");
+    let request = "extern provider.buffers;\nuse provider.buffers::IBuffer;\ninterface ICall: IBuffer<Slice<bool>> {}";
+    let declared = "interface IBuffer<T> {\n    fn fill(&self, output: &mut T);\n}";
+    let template = parse_module(template_path, declared).unwrap();
+    resolve_modules(vec![template.clone()]).unwrap();
+    let error = resolve_modules(vec![template, parse_module(request_path, request).unwrap()]).unwrap_err();
+    let ModuleGraphError::Resolution(error) = error else { panic!("{error}") };
+    let [diagnostic] = error.diagnostics.as_slice() else { panic!("{error}") };
+    assert_eq!(diagnostic.code, "EIDL062");
+    let [cause, instantiation] = diagnostic.labels.as_slice() else {
+        panic!("{error}")
+    };
+    for (label, path, line, source) in [(cause, template_path, 2, declared), (instantiation, request_path, 3, request)] {
+        assert_eq!(label.span.path(), path);
+        assert_eq!(label.span.start().line, line);
+        assert_eq!(label.source().unwrap().text(), source);
+    }
+
+    let accepted = declared.replace("&mut T);", "&mut T) -> Result<()>;");
+    let graph = resolve_modules(vec![
+        parse_module(template_path, &accepted).unwrap(),
+        parse_module(request_path, request).unwrap(),
+    ])
+    .unwrap();
+    let instance = graph
+        .module("consumer.call")
+        .unwrap()
+        .source
+        .declarations()
+        .iter()
+        .find(|declaration| declaration.specialization.is_some())
+        .unwrap();
+    let DeclarationKind::Interface(interface) = &instance.kind else {
+        panic!("expected an interface")
+    };
+    assert_eq!(interface.methods[0].parameters[0].passing(), Some(ParameterPassing::OutputBuffer));
+}
+
 /// A retained generic argument cannot carry the bundled optional-loan wrapper.
 #[test]
 fn wrapped_generic_loans_report_the_argument_using_bound_option_identity() {

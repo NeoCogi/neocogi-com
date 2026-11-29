@@ -781,7 +781,7 @@ fn validate_module(
                 collect_diagnostics(&mut diagnostics, validate_interface_bases(interface, entries, &declaration.name));
                 collect_diagnostics(
                     &mut diagnostics,
-                    validate_methods(interface, entries, values, values_with_empty_arrays, &declaration.name),
+                    validate_methods(interface, entries, values, values_with_empty_arrays, declaration),
                 );
             }
         }
@@ -1254,9 +1254,10 @@ fn validate_methods(
     entries: &[ModuleEntry],
     values: &crate::ValueGraph,
     values_with_empty_arrays: &BTreeSet<&str>,
-    owner: &str,
+    declaration: &Declaration,
 ) -> Result<(), ResolutionError> {
     let mut diagnostics = Vec::new();
+    let owner = &declaration.name;
     collect_diagnostics(&mut diagnostics, validate_method_names(interface));
     for method in &interface.methods {
         for parameter in &method.parameters {
@@ -1287,10 +1288,11 @@ fn validate_methods(
             _ if method.return_projection == ReturnProjection::Direct => ("writable output buffers require an explicit Result", "declare a Result return"),
             _ => continue,
         };
-        collect_diagnostics(
-            &mut diagnostics,
-            Err(source_error("EIDL062", &method.span, format!("{context}: {message}"), label)),
-        );
+        let mut diagnostic = Diagnostic::new("EIDL062", format!("{context}: {message}")).primary(&method.span, label);
+        if let Some(specialization) = &declaration.specialization {
+            diagnostic = diagnostic.secondary(&specialization.template.span, "specialization requested here");
+        }
+        diagnostics.push(diagnostic);
     }
     if diagnostics.is_empty() {
         Ok(())
