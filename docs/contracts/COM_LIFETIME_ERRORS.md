@@ -44,8 +44,13 @@ a weak handle before using the target, and propagate method errors independently
 
 ## Verification boundaries
 
-Real generated exclusive calls exercise owner destruction, unchanged rejected
-owning inputs, and joined workers using owner-dependent loans.
+`IPair::offer(first, second)` consumes both boxed arguments. If preparation
+fails before dispatch, the caller drops them. After dispatch, an early thunk
+rejection drops both. If the provider is invoked, it receives both and can
+drop them or store them even when it returns an error. Consuming `ComBox::query`
+has a separate failure contract that returns the unchanged original owner.
+The generated exclusive tests exercise transfer, rejection, and joined workers
+using owner-dependent loans. [Generated boxed calls](../../tests/com/integration-tests/exclusive_com.rs)
 Shared-object tests check successful promotion of a logically closed receiver and
 failed promotion after final destruction. The [native C fixture](../../tests/com/integration-tests/native_c_abi.rs) checks
 raw weak promotion and its status through the ABI. The

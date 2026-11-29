@@ -28,7 +28,7 @@ pub struct NcFactoryResult {
 
 impl NcFactoryResult {
     /// Adapts a typed factory result to the C return record.
-    /// The interface's signed threading mode determines the owner type.
+    /// The signed root interface determines the shared owner's permissions.
     #[doc(hidden)]
     pub fn __nc_from_result<T: ComInterface>(result: Result<ComPtr<T>, NcStatus>) -> Self {
         match result {
@@ -67,6 +67,8 @@ impl NcFactoryResult {
     }
 
     /// Consumes a factory result, returning its exact accepted pair.
+    /// `Wire.completeFactory` in `proof/ComProof/Wire.lean` models arm
+    /// selection, pair validation and the rejected transfer's release.
     ///
     /// # Safety
     /// The producer initialized the selected arm. A complete pair in the

@@ -43,8 +43,8 @@ inductive Access where
   | exclusive
   deriving DecidableEq, Repr
 
-/-- An authority path through distinct children. A built-in same-object
-table query keeps the place and selects the target interface's permissions. -/
+/-- An authority path through distinct children. Same-object borrowed table
+lookup keeps the place and selects the target interface's permissions. -/
 abbrev Place := List Nat
 
 /-- A loan can stay on the same target or project a descendant of its lender. -/
@@ -93,9 +93,11 @@ theorem Threading.WeakensTo.canSend {source target : Threading} (bounded : sourc
 assumes the producer supplies a lawful loan with the declared permissions. -/
 abbrev ProjectionModes := Place → Option Threading
 
-/-- A loan reborrows its interface, selects an authorized facet at the same
-place, or uses a distinct child's exact declared permissions. Selection
-assumes the target table was found. The rule models the permission check. -/
+/-- A loan keeps its permission bits on reborrow, selects an authorized facet
+at the same place, or uses a distinct child's declared permissions. Rust
+reborrows preserve the exact interface marker and object/table pair. A Rust
+facet selection may choose a different table with equal permissions. The model
+tracks the lifetime and permissions and assumes a selected table was found. -/
 inductive LoanOrigin (projections : ProjectionModes) (lender : Place) (mode : Threading) :
     Place → Threading → Prop where
   | reborrow : LoanOrigin projections lender mode lender mode

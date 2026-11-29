@@ -310,10 +310,14 @@ theorem owned_missing_identity_keeps_declared_policy
 is represented by its error label. A nonnegative status selects a pair. -/
 abbrev FactoryWire := Except Nat RawPair
 
-/-- Rust's `NcFactoryResult::__nc_complete` reads the status before the union.
+/-- Rust's [`NcFactoryResult::__nc_complete`](../../crates/core/src/factory_result.rs)
+reads the status before the union.
 A complete pair must supply a live shared transfer and readable lifecycle
 and identity metadata under the signed contract. The model records the
-release obligation when rejecting such a transfer. -/
+release obligation when rejecting such a transfer. [Host registration admission](../../crates/host/src/factory_acquisition.rs)
+selects the matching registered bootstrap before this model starts.
+[SDK erased acquisition](../../crates/com/src/runtime/plugin.rs) owns the
+explicit canonical `IUnknown` query and releases the original on either outcome. -/
 def completeFactory (tables : TableLookup) (expected : Identity) : FactoryWire → ResultCompletion
   | .error code => ⟨.error (.native code), none⟩
   | .ok raw => completeResult tables expected (.sharedOwner (optional := false)) .success raw
@@ -457,7 +461,8 @@ theorem later_delivery_does_not_validate (progress : VisitorProgress)
     advanceVisitor identityAt expected progress (.attempt raw) = some .duplicate := by
   cases progress <;> simp_all [advanceVisitor]
 
-/-- Further attempts and a late first finish all preserve duplicate. -/
+/-- Duplicate is terminal even for later replay events that would be invalid
+in a live visit. All further attempts and finishes preserve duplicate. -/
 theorem replay_duplicate (events : List VisitorEvent) :
     replayVisitor identityAt expected .duplicate events = some .duplicate := by
   induction events with
@@ -562,7 +567,7 @@ unsafe { Self::__nc_from_raw_borrowed_checked(raw) }.map(Some)
 [`ComRaw`](../../crates/core/src/raw_handle.rs#L21),
 [`ComRef::__nc_from_raw_optional_borrowed_checked`](../../crates/core/src/ptr.rs#L382),
 [`raw::__nc_validate_iunknown_interface`](../../crates/core/src/ptr.rs#L556),
-[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L824).
+[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L852).
 -/
 
 example : (completeResult tables expected (.borrowed (optional := true) .shared) .success RawPair.null).result =

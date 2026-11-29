@@ -329,11 +329,12 @@ the sole owner. A borrowed result transfers no ownership. Native success
 initializes the output slot. Shape and exact identity are checked before
 forming a typed loan or adopting a transfer.
 
-Direct optional owned and visitor results project failure as absence.
-The new ordinary borrowed and copied direct results panic after a checked
-dispatch or decoding failure. Optional absence on those methods is a
-successful native value. A checked `Result` projects the actual status.
-A direct unit method uses the existing status-only slot.
+Generated callers can fail during preparation, dispatch or completion. Direct
+optional owned and visitor results project those failures as absence. Direct
+ordinary borrowed and copied results panic on a checked failure. Optional
+absence on a borrowed result is a successful native value. A checked `Result`
+returns the failure. A direct unit method uses a status-only slot and discards
+errors. If preparation prevents dispatch, transferred inputs drop in the caller.
 Resolved callable methods with writable output buffers require an explicit
 `Result`. For a generic interface, this check runs after substitution.
 

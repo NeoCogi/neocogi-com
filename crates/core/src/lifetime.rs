@@ -24,9 +24,9 @@ use crate::{ComRaw, IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, NC_E_POIN
 /// runtime tag. The provider pairs these callbacks with its exact concrete storage.
 /// Metadata and code remain valid through storage deallocation. Cleanup receives
 /// the allocation address, must not unwind and must free in its allocating binary.
-/// Every advertised projection fulfills its signed threading minimum. The
-/// provider supports dispatch through every projection reachable from an admitted
-/// handle under its carried mode, including that handle's lifetime operations.
+/// Every advertised projection fulfills its own signed permissions. The source
+/// supplies permission for selection and the selected signature governs access.
+/// The immutable lookup remains live through all shared weak operations.
 /// A transferable shared owner can trigger value destruction on another thread.
 /// A transferable weak owner can trigger deallocation there after destruction.
 #[repr(C)]

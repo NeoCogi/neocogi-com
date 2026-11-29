@@ -561,15 +561,50 @@ fn shared_diagnostics_cap_without_losing_owners() {
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
 
-/// Weak clone and promotion terminate at capacity without returning or unwinding.
+/// The shared prefix acquires the last available strong owner and reports it.
+#[test]
+fn shared_prefix_retain_at_last_available_count() {
+    let (control, observed) = allocation();
+    let limit = isize::MAX as usize;
+    // SAFETY: one real owner keeps the fresh allocation live. This thread
+    // restores the private synthetic count before the real owner releases it.
+    let (diagnostic, full, remaining, balanced) = unsafe {
+        let header = &*control;
+        header.strong_count.store(limit - 1, Ordering::Relaxed);
+        let diagnostic = (ROOT.add_ref)(control.cast());
+        let full = header.strong_count.load(Ordering::Relaxed);
+        let remaining = (ROOT.release)(control.cast());
+        let balanced = header.strong_count.load(Ordering::Relaxed);
+        header.strong_count.store(1, Ordering::Relaxed);
+        (ROOT.release)(control.cast());
+        (diagnostic, full, remaining, balanced)
+    };
+    assert_eq!(diagnostic, limit.min(u32::MAX as usize) as u32);
+    assert_eq!(full, limit);
+    assert_eq!(remaining, (limit - 1).min(u32::MAX as usize) as u32);
+    assert_eq!(balanced, limit - 1);
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
+}
+
+/// Shared retain, weak clone and promotion terminate at capacity.
 #[test]
 #[cfg(not(miri))]
 fn shared_counter_exhaustion_cannot_unwind_to_its_caller() {
     const CHILD: &str = "NC_TEST_SHARED_COUNTER_EXHAUSTION";
     if let Ok(operation) = std::env::var(CHILD) {
+        let (control, _) = allocation();
+        if operation == "strong-retain" {
+            // SAFETY: The child owns this allocation and only the selected
+            // callback sees its stand-in count. The process exits on this path.
+            unsafe {
+                (*control).strong_count.store(isize::MAX as usize, Ordering::Relaxed);
+                (ROOT.add_ref)(control.cast());
+            }
+            std::process::exit(97);
+        }
         let promotion = operation == "promotion";
         assert!(promotion || operation == "weak-clone");
-        let (control, _) = allocation();
         // SAFETY: this fresh allocation has one strong owner. The child keeps
         // it and one genuine weak until process exit. Nothing sees the stand-ins
         // except the selected acquisition operation.
@@ -589,7 +624,7 @@ fn shared_counter_exhaustion_cannot_unwind_to_its_caller() {
         }));
         std::process::exit(97);
     }
-    for operation in ["weak-clone", "promotion"] {
+    for operation in ["strong-retain", "weak-clone", "promotion"] {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",

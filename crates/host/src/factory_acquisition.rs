@@ -25,6 +25,8 @@ pub(crate) fn resolve_factory(
 }
 
 /// Invokes the resolved bootstrap and validates its transferred pair.
+/// `Wire.accepted_factory_forward_preserves_pair` models forwarding the
+/// same object and signed root table to the SDK after completion.
 ///
 /// # Safety
 /// The callback is the process-lived bootstrap returned by resolution and

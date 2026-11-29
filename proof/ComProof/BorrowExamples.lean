@@ -164,7 +164,8 @@ impl IContainer for Container {
 
 The scoped part of the fixture checks the local owner on both sides of native
 callback completion. `Boxed.owner_action_requires_idle` applies to destruction
-of the provider-local owner. See also `Wire.visitor_success_iff_one_checked_delivery`
+of the provider-local owner. Once the loan ends the provider can keep or drop
+that owner independently of the caller. See also `Wire.visitor_success_iff_one_checked_delivery`
 for checked callback delivery.
 
 ```rust
@@ -181,7 +182,7 @@ assert_eq!(local_drops.load(Ordering::SeqCst), 1);
 
 /-- The provider-local owner can be destroyed once its visitor has ended.
 The open visitor state forbids destruction. -/
-theorem moved_input_drops_after_scoped_visit :
+theorem provider_local_loan_ends_before_moved_input_drops :
   let localLoan : Tree := .reading root ⟨.visitor, safeMode⟩ .idle .idle
   Boxed.Step (fun _ => none) safeMode root (.owned 0 .idle)
       (.borrow (.issue .visitor)) (.owned 0 localLoan) ∧
@@ -418,9 +419,9 @@ example (workerMode : Threading) :
 ## A Shared parent and a Send-only child
 
 The `SharedParent` in the [generated fixture](../../tests/com/integration-tests/exclusive_com.rs)
-keeps a Shared-signed `ComBox<IValueAbi>`. It uses an alternate Send-only
-interface when lending the child. The provider selects the Send-only
-facet from the Shared child owner. The selected interface determines the
+keeps a boxed child whose `IValueAbi` has Shared permissions. The Lean step's
+`.shared` is receiver access. The boxed lender selects the Send-only facet for
+the result slot. An exact reborrow keeps its original marker. The selected interface determines the
 Rust bounds of the `&ITransferCell` result:
 
 ```rust
@@ -429,8 +430,8 @@ fn child(&self) -> ComRef<'_, ITransferCellAbi> {
 }
 ```
 
-The provider witness uses the Shared backing of the child to supply the
-Send-only slot. The caller witness starts with the signed slot, so the
+The provider witness starts with the boxed owner's signed `IValueAbi` and
+supplies the loan declared by the Send-only slot. The caller starts with that slot, so the
 caller can read locally and a joined worker needs Sync from that loan.
 The Shared parent's mode belongs to the parent. The [compiler probe](../../tests/com/integration-tests/interface_wrapper_type_checks.rs)
 rejects that worker move for the actual generated Shared parent's result.
@@ -450,6 +451,20 @@ example : ¬ LoanOrigin (childModes sendMode) root safeMode field safeMode := by
   intro origin
   cases origin with
   | project _ _ declared => simp [childModes, sendMode, safeMode] at declared
+
+/-- A Local receiver lends a distinct Shared child according to the child's
+slot. Only the child loan goes to the worker, which joins before the visit
+ends. The child path has one signed declaration in this trace. -/
+example : Trace (childModes safeMode) .shared root localMode .idle
+    [.issue .visitor, .issue .worker, .finish .worker, .finish .visitor] .idle := by
+  let child := Tree.reading field ⟨.visitor, safeMode⟩ .idle .idle
+  let worker := Tree.reading field ⟨.worker, safeMode⟩ .idle .idle
+  have lend : Step (childModes safeMode) .shared root localMode .idle (.issue .visitor) child :=
+    .readIdle (field_origin safeMode) (by trivial)
+  have run : Step (childModes safeMode) .shared root localMode child (.issue .worker)
+      (.reading field ⟨.visitor, safeMode⟩ worker .idle) :=
+    .inReader (.readIdle .reborrow rfl)
+  exact .next (.next (.next (.next .refl lend) run) (.inReader .endRead)) .endRead
 
 /-- The nested worker would reborrow the child's place via `Step.inReader`. -/
 example (workerMode : Threading) :

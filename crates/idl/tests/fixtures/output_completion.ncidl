@@ -14,4 +14,6 @@ interface IComplete {
     fn excessive(&mut self, first: ComBox<IItem>) -> Result<[CountAtom; 100000]>;
     /// Replaces one owner and completes a direct and a converted output together.
     fn exchange_with_outputs(&mut self, item: ComBox<IItem>, words: &mut [u64], flags: &mut [bool]) -> Result<ComBox<IItem>>;
+    #[scoped]
+    fn visit_input(&self, item: ComBox<IItem>, flags: &[bool]) -> Option<&IItem>;
 }

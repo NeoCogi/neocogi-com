@@ -19,7 +19,7 @@ use generated_calls::Excessive;
 /// Deliberately produces valid native outputs exceeding ordinary conversion limits.
 struct OrdinaryOutputs;
 impl IOrdinaryOutputs for OrdinaryOutputs {
-    /// Each current Idle is cheap, but Filled may exceed the combined output count.
+    /// A Filled prefix may exceed this buffer's independent value budget.
     fn buffers(&self, mut flags: NcOutputWriter<'_, bool>, mut choices: NcOutputWriter<'_, Choice>) -> Result<(), NcStatus> {
         for _ in 0..flags.capacity() {
             flags.push(true)?;
@@ -204,6 +204,15 @@ impl IOneWay for OneWay {
             false => Ok(37), // Required total is independent of initialized prefix.
         }
     }
+
+    fn siblings(&self, left: NcOutputWriter<'_, Choice>, right: NcOutputWriter<'_, Choice>) -> Result<u32, NcStatus> {
+        for mut output in [left, right] {
+            for _ in 0..output.capacity() {
+                output.push(Choice::Filled(Details { flags: [true, false] }))?;
+            }
+        }
+        Ok(37)
+    }
 }
 #[com_object(IOneWay)]
 /// Real COM delegation lends the same raw wire slots and requires no scratch storage.
@@ -223,6 +232,81 @@ impl IOneWay for Forwarded {
             (_, other) => other,
         }
     }
+
+    fn siblings(&self, left: NcOutputWriter<'_, Choice>, right: NcOutputWriter<'_, Choice>) -> Result<u32, NcStatus> {
+        match self.source.siblings(left.forward()?, right.forward()?) {
+            Err(NC_E_INVALID_TAG) if self.recover_errors => Ok(101),
+            other => other,
+        }
+    }
+}
+
+/// Mutates only initialized elements after genuine ABI production succeeds.
+unsafe extern "C" fn competing_sibling_errors(
+    this: *mut core::ffi::c_void,
+    scenario: u64,
+    left_capacity: u64,
+    left: *mut <Choice as ComValue>::AbiRepr,
+    left_written: *mut u64,
+    right_offset: u64,
+    right_capacity: u64,
+    right: *mut <Choice as ComValue>::AbiRepr,
+    right_written: *mut u64,
+    out: *mut u32,
+) -> NcStatus {
+    // SAFETY: callers supply real receiver backing and the generated slots.
+    let status = unsafe {
+        (IOneWayVtblFor::<OneWay>::VTABLE.siblings)(
+            this, scenario, left_capacity, left, left_written, right_offset, right_capacity, right, right_written, out,
+        )
+    };
+    if status == NC_OK {
+        // SAFETY: on this successful fixture path both outputs contain two
+        // Filled elements. The callback modifies only the raw checked bytes.
+        unsafe {
+            assert_eq!((*left_written, *right_written), (2, 2));
+            let invalid_flag = |element: *mut <Choice as ComValue>::AbiRepr| {
+                (*element).payload.case_1.field_0.flags.elements[0] = 7;
+            };
+            match scenario {
+                0 => { (*left).tag = 99; invalid_flag(right); }
+                1 => { invalid_flag(left); (*right).tag = 99; }
+                2 => { (*left).tag = 99; invalid_flag(left.add(1)); }
+                3 => { invalid_flag(left); (*left.add(1)).tag = 99; }
+                4 => (*right).tag = 99,
+                _ => unreachable!(),
+            }
+        }
+    }
+    status
+}
+
+#[test]
+fn generated_group_checks_outputs_in_parameter_and_element_order() {
+    let table = IOneWayVTable { siblings: competing_sibling_errors, ..IOneWayVtblFor::<OneWay>::VTABLE };
+    let source = ComPtr::<IOneWayAbi>::new(OneWay);
+    let raw = ComRaw { object: source.as_raw().object, vtable: &table };
+    // SAFETY: this scoped table uses the source's real identity and object.
+    let source = unsafe { ComRef::<IOneWayAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
+    for (scenario, expected) in [(0, NC_E_INVALID_TAG), (1, NC_E_INVALID_ARG), (2, NC_E_INVALID_TAG), (3, NC_E_INVALID_ARG)] {
+        let mut left = generated_calls::seeded_output(Choice::Idle);
+        let mut right = generated_calls::seeded_output(Choice::Idle);
+        assert_eq!(source.siblings(left.output(scenario, 2), right.output(0, 2)), Err(expected));
+        assert!(left.is_empty() && right.is_empty());
+    }
+}
+
+#[test]
+fn delegated_sibling_failure_rolls_back_before_outer_success() {
+    static TABLE: IOneWayVTable = IOneWayVTable { siblings: competing_sibling_errors, ..IOneWayVtblFor::<OneWay>::VTABLE };
+    let raw = ComPtr::<IOneWayAbi>::new(OneWay).into_raw();
+    // SAFETY: the static shim preserves the original transfer and lifecycle.
+    let source = unsafe { ComPtr::from_raw_owned(ComRaw { vtable: &TABLE, ..raw }) }.unwrap();
+    let outer = ComPtr::<IOneWayAbi>::new(Forwarded { source, recover_errors: true });
+    let mut left = generated_calls::seeded_output(Choice::Idle);
+    let mut right = generated_calls::seeded_output(Choice::Idle);
+    assert_eq!(outer.siblings(left.output(4, 2), right.output(0, 2)), Ok(101));
+    assert!(left.is_empty() && right.is_empty());
 }
 
 /// Warm direct and delegated getters need no allocation and publish only initialized slots.

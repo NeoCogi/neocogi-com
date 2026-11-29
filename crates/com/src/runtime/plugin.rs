@@ -124,6 +124,8 @@ impl RegisteredPlugin {
     ///
     /// The original factory owner is released on either result of the
     /// canonical query. The issuing handle supplies the exact signed root.
+    /// This query follows the signed pair transfer modeled by
+    /// `Wire.accepted_factory_forward_preserves_pair`.
     pub fn acquire_root_erased(&self) -> Result<ComPtr<IUnknown>, NcStatus> {
         let owner = self.acquire(self.root_factory)?;
         // SAFETY: Completion transferred one live owner. The common query

@@ -210,9 +210,17 @@ query returns one owned reference. `ComPtr` calls `AddRef` on clone and
 unchanged. A mutable loan can be moved and may lend a shared reborrow.
 
 A unit method uses a status-only slot. A scoped getter uses a synchronous
-continuation. Other successful results use an output pointer. Expected failures
-return negative `NcStatus` values and leave any output pointer unwritten.
+continuation. Other successful results use an ordinary result slot. A negative
+`NcStatus` leaves that slot unwritten and the caller must leave it unread.
+Writable buffer arguments can already contain modified bytes on failure. Their
+publication rules are described under [Raw output parameter](#raw-output-parameter).
 Panics must not cross an `extern "C"` boundary.
+
+Generated Rust callers can fail during input preparation, dispatch or output
+completion. Checked methods return the failure. Direct unit methods discard
+it. Direct copied and ordinary borrowed results panic on failure. Direct
+optional owned and scoped results map failure to `None`. If preparation fails
+before dispatch, the caller drops its moved inputs locally.
 
 Mutable IDL methods lower from `&mut self` and require exclusive access
 to the target. That access comes from the live boxed owner or its
@@ -325,8 +333,9 @@ prefix copies that implementation's selected callbacks and changes only its exac
 interface identity. Shared classes reuse one shared callback family; exclusive
 classes reuse another. There are two canonical root tables, not one per class.
 
-Shared `AddRef` and `Release` operate on counted strong owners. Exclusive
-`AddRef` refuses retention. Shared query or downgrade on boxed storage clears
+Shared `AddRef` acquires exactly one strong owner and returns a nonzero count,
+capped at `UINT32_MAX`. Count exhaustion aborts inside the callback. Exclusive
+and scoped `AddRef` return zero and acquire nothing. Shared query or downgrade on boxed storage clears
 the output and rejects. A boxed caller can release the sole owner via its
 matching release slot. An interface loan grants use of the value for the
 declared duration and supplies no ownership callback authority. Exact boxed
@@ -439,7 +448,7 @@ providers keep concrete state in ordinary Rust storage.
 
 ## Threading capabilities
 
-The ABI signs four provider modes. Local grants neither cross-thread transfer
+The ABI signs four combinations of interface permissions. Local grants neither cross-thread transfer
 nor sharing. Shared grants both. Send grants transfer, including boxed
 destruction on the destination thread. Sync grants cross-thread shared access.
 
@@ -466,6 +475,11 @@ facet. Direct reborrows keep their interface, and inherited method lookup
 uses the base interface. Generated input, result and visitor slots use their
 declared interface. A Local receiver can lend a Shared result from an actual
 lender that supplies the required access for the loan's full lifetime.
+
+Native factories, persistence providers and handwritten vtable adapters obey
+the same signed interface contract. They keep their tables, immutable weak
+lookup metadata and provider code available for every operation the interface
+grants, including release of the last weak reference.
 
 ## Contract declarations and checked values
 
@@ -581,8 +595,11 @@ Zero capacity permits a null element pointer but still requires a count pointer.
 Old element contents need not be initialized; the provider must never read them.
 On success, `written <= capacity`, and every active field in that prefix is
 initialized. Padding, inactive payloads, and the tail are never inspected.
-On error no prefix is published; raw bytes may have been modified and must not
-be treated as results. Pointer checks cannot prove arbitrary memory validity.
+On error no prefix is published. Raw bytes may have been modified and must be
+ignored. An entered thunk initializes `written` to zero as it admits the buffer.
+An earlier rejection can occur before that initialization. The caller uses
+the count as a published prefix only after success. Pointer checks cannot prove arbitrary
+memory validity.
 
 ## Typed views and ordering
 
@@ -993,8 +1010,10 @@ retaining another reference, and transfers that original pair. A wrong IID retur
 `NC_E_NOINTERFACE`, a wrong signature returns `NC_E_ABI_VERSION`, and a null,
 half-null, or missing identity returns `NC_E_POINTER`. Rejection consumes one present successful
 transfer through its original table. The SDK performs the same check on the
-supplied host's returned result before typed adoption. Product construction
-occurs through factory methods.
+supplied host's returned result before typed adoption. The raw pair still uses
+the signed root table. SDK `acquire_root_erased` then explicitly queries
+canonical `IUnknown` and releases the original root on either outcome.
+Product construction occurs through factory methods.
 
 Loading and metadata queries never acquire factories. Registration does not need
 an application factory type and does not traverse the IDL contract graph. Exact

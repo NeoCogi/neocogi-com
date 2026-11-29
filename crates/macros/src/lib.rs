@@ -39,9 +39,9 @@ pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
 ///
 /// A bare `Interface` path implements one IDL interface without
 /// repeating its identity, threading, or required protocol list.
-/// `interfaces(...)` exposes a local
-/// object made only from shared interface contracts. Local object storage is
-/// thread-local by default; an IDL interface owns its threading capability.
+/// `interfaces(...)` exposes multiple implemented interfaces on the same
+/// object. The provider must satisfy each interface's signed `Send` and
+/// `Sync` requirements. Each handle uses the requirements of its own interface.
 ///
 /// ```text
 /// #[com_object(Calculator)]
@@ -58,7 +58,8 @@ pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
 /// The generated allocation owns the Rust value and its lifetime header.
 /// Queryable interfaces use static tables. Shared providers use `ComPtr::new`.
 /// Providers declared with `ownership = exclusive` use `ComBox::new`.
-/// This provider-local choice never changes an interface's C ABI or threading.
+/// The storage policy controls ownership and method admission. Each interface
+/// defines its own ABI signature and thread permissions.
 #[proc_macro_attribute]
 pub fn com_object(attr: TokenStream, item: TokenStream) -> TokenStream {
     let args = parse_macro_input!(attr as neocogi_idl::codegen::ObjectArgs);

@@ -69,16 +69,17 @@ pub struct IUnknownVTable {
     /// writable slot for one [`crate::ComRaw`] with no input alias.
     pub query_interface: unsafe extern "C" fn(this: *mut c_void, interface_id: *const NcInterfaceId, out: *mut crate::ComRaw<IUnknown>) -> NcStatus,
 
-    /// Acquires one shared owner and returns the new count.
+    /// Acquires exactly one shared owner and reports a nonzero count.
     ///
     /// The reported count is capped at `u32::MAX` when the private count is
-    /// wider. Exclusive and scoped prefixes return zero and transfer nothing.
+    /// wider. Shared count exhaustion aborts inside the callback. Exclusive
+    /// and scoped prefixes return zero and transfer nothing.
     ///
     /// # Safety
     ///
     /// Use the matched pair backed by a live shared owner for a shared retain.
     /// A rejecting prefix requires valid access to its exclusive or scoped
-    /// storage for the call. The caller owns a new token only on nonzero return.
+    /// storage for the call. A nonzero return transfers one new token.
     pub add_ref: unsafe extern "C" fn(this: *mut c_void) -> u32,
 
     /// Consumes one shared owner or the sole exclusive owner.
@@ -186,6 +187,8 @@ pub unsafe trait ComInterface: __NcSupportedBy<Self> {
 /// `Source`. Generated implementations enforce this with Rust trait bounds.
 /// The source can be the concrete provider during allocation or the interface
 /// already held by a caller during same-object selection.
+/// Imported NCIDL bindings check the marker's own `Send` and `Sync` traits.
+/// Manual adapters must also uphold this contract for each source they admit.
 #[doc(hidden)]
 pub unsafe trait __NcSupportedBy<Source: ?Sized> {}
 

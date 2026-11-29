@@ -220,9 +220,10 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
     /// # Safety
     /// A present pair must identify T's exact live implementation and table and
     /// transfer one shared reference. Every advertised interface fulfills its
-    /// signed minimum. T's signed mode applies to inherited and queried
-    /// projections and to the lifecycle operations available through the owner,
-    /// including eventual destruction and, after downgrade, weak deallocation.
+    /// own signed permissions. T governs the lifecycle operations available
+    /// through this owner, including destruction and, after downgrade, weak
+    /// deallocation. An inherited or queried view uses its selected interface's
+    /// signed permissions.
     /// Both-null absence is allowed. A half-null pair violates the raw contract.
     pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
         Some(Self {
@@ -238,7 +239,7 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
     /// lifecycle storage under this native ABI; no common allocation header is assumed.
     /// This checks interface identity, not the provider's ownership implementation.
     /// Even a wrong typed identity must be releasable through its selected table.
-    /// A matching pair carries the signed interface and handle-mode obligations
+    /// A matching pair carries the signed interface and lifecycle obligations
     /// of [`Self::from_raw_owned`]. Null shapes need no dereference.
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {

@@ -36,8 +36,8 @@ pub struct NcSharedLifetimeState {
 }
 ```
 
-[`NcSharedLifetimeState`](../../crates/core/src/lifetime.rs#L47),
-[`NcObjectTypeInfo`](../../crates/core/src/lifetime.rs#L28).
+[`NcSharedLifetimeState`](../../crates/core/src/lifetime.rs#L52),
+[`NcObjectTypeInfo`](../../crates/core/src/lifetime.rs#L33).
 
 The Lean `State` immediately below separates the contents of each counter
 into its sources.
@@ -398,7 +398,7 @@ unsafe {
 }
 ```
 
-[`nc_shared_query_interface`](../../crates/core/src/lifetime.rs#L263).
+[`nc_shared_query_interface`](../../crates/core/src/lifetime.rs#L268).
 
 Start with a sole strong owner and no explicit weak tokens. At the successful
 retain the output still contains `ComRaw::null()`. The Lean step already
@@ -427,9 +427,9 @@ drop(promoted);
 assert!(weak.upgrade()?.is_none());
 ```
 
-[`nc_shared_downgrade`](../../crates/core/src/lifetime.rs#L221),
+[`nc_shared_downgrade`](../../crates/core/src/lifetime.rs#L226),
 [`WeakComPtr::upgrade`](../../crates/core/src/weak.rs#L113),
-[`NcSharedLifetimeState::upgrade`](../../crates/core/src/lifetime.rs#L353).
+[`NcSharedLifetimeState::upgrade`](../../crates/core/src/lifetime.rs#L358).
 
 This schedule assumes no other strong owner appears. Step 2 consists of
 `.acquireForUpgrade` followed by `.lookupSucceeded`. Step 4 consists of the
@@ -504,8 +504,8 @@ A different thread with an explicit weak may clone and drop a token during
 this interval. Start at strong zero with one explicit weak, pass from weak
 count 2 to 3 to 2, then take the implicit decrement to 1. The last weak
 decrement gives its releaser responsibility for deallocation.
-[`NcSharedLifetimeState::release`](../../crates/core/src/lifetime.rs#L181),
-[`NcSharedLifetimeState::weak_release`](../../crates/core/src/lifetime.rs#L424).
+[`NcSharedLifetimeState::release`](../../crates/core/src/lifetime.rs#L186),
+[`NcSharedLifetimeState::weak_release`](../../crates/core/src/lifetime.rs#L429).
 -/
 
 example (limit : Nat) (room : 2 < limit) :

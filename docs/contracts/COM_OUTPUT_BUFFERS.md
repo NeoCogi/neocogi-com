@@ -24,6 +24,10 @@ The writer admits capacity and validates pointer shape before implementation
 entry. It never reads incoming output contents, allocates scratch vectors, or
 retains the caller's region. Partial production on failure is discarded. Count
 publication belongs to the thunk after successful implementation completion.
+The raw arguments are `offset`, `capacity`, `elements`, and `written`. A call
+can fail before the thunk initializes `written`. If the provider writes raw
+storage and then returns an error, the entered thunk resets the count and
+leaves the separate ordinary result slot untouched.
 
 ## Caller storage and publication
 

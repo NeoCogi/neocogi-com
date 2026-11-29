@@ -73,6 +73,10 @@ impl IComplete for Receiver {
     /// Direct writable integers require neither staging nor output allocation.
     fn direct(&mut self, first: ComBox<IItemAbi>, mut values: NcOutputWriter<'_, u64>) -> Result<u32, NcStatus> {
         self.calls.fetch_add(1, SeqCst);
+        if values.offset() == 1 {
+            values.push(33)?;
+            return Err(NC_E_CLOSED);
+        }
         for _ in 0..values.capacity() {
             values.push(9).unwrap();
         }
@@ -98,6 +102,16 @@ impl IComplete for Receiver {
         flags.push(true)?;
         self.children[0].replace(item).ok_or(NC_E_INVALID_ARG)
     }
+
+    fn visit_input<R>(
+        &self,
+        item: ComBox<IItemAbi>,
+        flags: NcCopyFromBufferOffset<'_, bool>,
+        lend: impl for<'loan> FnOnce(Option<ComRef<'loan, IItemAbi>>) -> R,
+    ) -> R {
+        self.calls.fetch_add(1, SeqCst);
+        lend(flags.as_slice().first().copied().unwrap_or(false).then(|| item.as_com_ref()))
+    }
 }
 
 /// Constructs a provider plus observations before enabling allocation injection.
@@ -114,6 +128,48 @@ fn items() -> ([ComBox<IItemAbi>; 2], Arc<AtomicUsize>) {
     let drops = Arc::new(AtomicUsize::new(0));
     let make = || ComBox::new(Item { drops: drops.clone() });
     ([make(), make()], drops)
+}
+
+/// A failing provider can write numeric storage while the ordinary result stays untouched.
+#[test]
+fn failure_discards_prefix_but_leaves_result_slot_unwritten() {
+    let (mut receiver, calls) = receiver();
+    let ([first, spare], drops) = items();
+    let raw = receiver.as_com_mut().as_raw();
+    let mut word = 0;
+    let mut written = 99;
+    let mut result = 17;
+    // SAFETY: this lends a live exclusive receiver, transfers the boxed argument
+    // once, and supplies separate writable wire, count and result storage.
+    let status = unsafe { ((*raw.vtable).direct)(raw.object, first.into_raw(), 1, 1, &mut word, &mut written, &mut result) };
+    assert_eq!((status, word, written, result), (NC_E_CLOSED, 33, 0, 17));
+    assert_eq!(calls.load(SeqCst), 1);
+    assert_eq!(drops.load(SeqCst), 1);
+    drop(spare);
+}
+
+/// Caller-side encoding failure drops the undispatched owner before the visit.
+#[test]
+fn scoped_preparation_failure_settles_the_moved_owner_locally() {
+    let (receiver, calls) = receiver();
+    let ([first, second], drops) = items();
+    let visits = AtomicUsize::new(0);
+    let visit = |loan: ComRef<'_, IItemAbi>| {
+        visits.fetch_add(1, SeqCst);
+        loan.value().unwrap()
+    };
+    let flags = NcCopyFromBufferOffset::new(0, &[true]);
+    let probe = Probe::start(Some(0));
+    let failed = ICompleteAbi::with_visit_input(receiver.as_com_ref(), first, flags, visit);
+    assert!(probe.finish().attempts > 0);
+    assert_eq!(failed, None);
+    assert_eq!(calls.load(SeqCst), 0);
+    assert_eq!(visits.load(SeqCst), 0);
+    assert_eq!(drops.load(SeqCst), 1);
+    assert_eq!(ICompleteAbi::with_visit_input(receiver.as_com_ref(), second, flags, visit), Some(42));
+    assert_eq!(calls.load(SeqCst), 1);
+    assert_eq!(visits.load(SeqCst), 1);
+    assert_eq!(drops.load(SeqCst), 2);
 }
 
 /// Publishes one valid old result through the real output primitive before fault injection.

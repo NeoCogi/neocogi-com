@@ -60,10 +60,11 @@ impl<T: ComInterface + ?Sized> WeakComPtr<T> {
     /// # Safety
     /// A present token must own one weak reference to NcSharedLifetimeState with
     /// matching provider metadata at the canonical allocation address.
-    /// Its provider fulfills every advertised interface's signed minimum and
-    /// supports promotion and access to resulting projections under T's signed permissions.
-    /// It also upholds atomic promotion, unique control identity, and
-    /// allocator-local release through the last weak reference, with those permissions governing destruction on failed promotion and delayed deallocation.
+    /// Its provider supports atomic promotion and keeps the immutable interface
+    /// lookup valid until the last weak reference is released. T's signed
+    /// permissions govern promotion and its rollback, including destruction,
+    /// and final weak deallocation. A selected projection uses its own signed
+    /// permissions. All cleanup uses the originating provider's operations.
     /// Null tokens transfer nothing and are rejected.
     ///
     /// Shared and boxed raw states are distinct pointer types:

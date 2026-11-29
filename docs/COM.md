@@ -348,7 +348,9 @@ without constructing objects. IDL tools retain build-time source inventories.
 `I` names the interface used to call the provider. The Arc analogy describes
 ownership. `ComPtr<I>` lends shared access, with no equivalent of `Arc::get_mut`.
 Interior mutability belongs to the provider. It can use `RefCell` for local
-state or synchronization such as `Mutex` for shared state.
+state or synchronization such as `Mutex` for shared state. Use `&self` for
+shared storage and take the needed field access inside the provider. Use
+`&mut self` for whole-value exclusive access through a box or its mutable loan.
 
 ## ABI rules
 
@@ -364,8 +366,12 @@ state or synchronization such as `Mutex` for shared state.
   views keep the original pair and use the checked base interface's wrapper
   and signed permissions. A shared query or a consuming boxed upcast selects
   an owning view with the exact base table.
-- `Result<()>` lowers without an output slot; other successful returns write
-  one explicit output slot.
+- `fn invalidate(&mut self)` and `fn flush(&mut self) -> Result<()>` both
+  use only the native status. The direct method discards the status and the
+  checked method returns it.
+- `fn count(&self) -> u32` uses an ordinary result slot on success. A scoped
+  getter uses a continuation. Successful absence leaves the user visitor
+  uncalled.
 - Copied records and payload enums use generated checked wire layouts.
 - Variable-size values use call-scoped checked views that the receiver acquires;
   shared byte/string services can also cross as explicit COM owners.

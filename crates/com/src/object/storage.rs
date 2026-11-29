@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn boxed_target_reborrows_and_cleanup_share_one_allocation() {
         use crate::lifetime::EXCLUSIVE_UNKNOWN_VTABLE;
-        use crate::{IUnknown, IUnknownVTable, NcAbiDigest, NcInterfaceId, guid_from_qualified_name};
+        use crate::{IUnknownVTable, NcAbiDigest, NcInterfaceId, guid_from_qualified_name};
         use core::{
             cell::Cell,
             sync::atomic::{AtomicUsize, Ordering},
