@@ -5,12 +5,12 @@ inputs, and no native mutable slice is reconstructed from old foreign contents.
 An actual transformation takes a readable input and a separate output. Persistence
 serialization remains independent of these live COM wire records.
 
-The provider receives `NcOutputWriter<'_, T>`; generated wrappers take
-`NcOutput<'_, T>`. Both are local Rust views. The raw ABI passes source offset,
-wire pointer, capacity, and an initialized-prefix count pointer. `T` must implement
-`ComInlineValue`: its copied wire is self-contained, with no borrowed pointees or
-transferred capabilities. Dynamic strings, vectors, and COM ownership transfers
-retain their separately defined boundary contracts.
+The provider receives `NcOutputWriter<'_, T>`, and generated wrappers take
+`NcOutput<'_, T>`. Both are local Rust views. The ABI specification defines
+the [raw output parameter and its argument order](../abi.md#raw-output-parameter).
+`T` implements `ComInlineValue`, so its copied wire is self-contained and
+carries no borrowed pointees or transferred capabilities. Dynamic strings,
+vectors, and COM ownership transfers have separate boundary contracts.
 
 ## Provider writes
 
@@ -20,14 +20,16 @@ Booleans remain bytes. `extend_from_slice` uses direct bulk copying only when th
 recursive `BORROW_ABI_REPR` proof establishes identical layout and unrestricted bits;
 otherwise it uses the same checked typed encoding as individual writes.
 
-The writer admits capacity and validates pointer shape before implementation
-entry. It never reads incoming output contents, allocates scratch vectors, or
-retains the caller's region. Partial production on failure is discarded. Count
-publication belongs to the thunk after successful implementation completion.
-The raw arguments are `offset`, `capacity`, `elements`, and `written`. A call
-can fail before the thunk initializes `written`. If the provider writes raw
-storage and then returns an error, the entered thunk resets the count and
-leaves the separate ordinary result slot untouched.
+The thunk checks the count pointer and sets `written` to zero before
+validating the element pointer and capacity. An earlier rejection can leave
+the caller's count untouched. The writer uses a private count while the
+implementation runs. It writes fresh values directly into the caller's
+storage and borrows that storage for the call.
+
+On rejection after zeroing, `written` stays zero and the ordinary result
+slot stays untouched. The caller ignores any partially written buffer
+contents. On success, after any required result encoding, the thunk
+publishes the private count and any ordinary result.
 
 ## Caller storage and publication
 
