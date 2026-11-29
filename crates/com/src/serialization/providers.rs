@@ -155,7 +155,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::enter_value(
                 __nc_dispatch_value,
@@ -185,7 +187,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::leave_value(
                 __nc_dispatch_value,
@@ -215,7 +219,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::deserialize_unit(
                 __nc_dispatch_value,
@@ -246,7 +252,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::deserialize_bool(
                 __nc_dispatch_value,
@@ -255,7 +263,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -286,7 +296,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::deserialize_u8(
                 __nc_dispatch_value,
@@ -295,7 +307,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -326,7 +340,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::deserialize_u16(
                 __nc_dispatch_value,
@@ -335,7 +351,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -366,7 +384,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::deserialize_u32(
                 __nc_dispatch_value,
@@ -375,7 +395,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -406,7 +428,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::deserialize_u64(
                 __nc_dispatch_value,
@@ -415,7 +439,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -446,7 +472,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::deserialize_i8(
                 __nc_dispatch_value,
@@ -455,7 +483,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -486,7 +516,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::deserialize_i16(
                 __nc_dispatch_value,
@@ -495,7 +527,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -526,7 +560,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::deserialize_i32(
                 __nc_dispatch_value,
@@ -535,7 +571,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -566,7 +604,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::deserialize_i64(
                 __nc_dispatch_value,
@@ -575,7 +615,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -606,7 +648,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::deserialize_f32(
                 __nc_dispatch_value,
@@ -615,7 +659,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -646,7 +692,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::deserialize_f64(
                 __nc_dispatch_value,
@@ -655,7 +703,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -686,7 +736,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::string_len(
                 __nc_dispatch_value,
@@ -695,7 +747,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -747,13 +801,17 @@ const _: () = {
                 )
             } {
                 ::core::result::Result::Ok(__nc_writer) => __nc_writer,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::copy_string(
                 __nc_dispatch_value,
@@ -763,7 +821,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_arg_0_written = __nc_arg_0_values;
@@ -797,7 +857,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::option_present(
                 __nc_dispatch_value,
@@ -806,7 +868,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -838,13 +902,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::begin_record(
                 __nc_dispatch_value,
@@ -854,7 +922,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -890,7 +960,9 @@ const _: () = {
                 >::from_raw(__nc_arg_0_1_ptr, __nc_arg_0_1_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_0_1 = crate::NcCopyFromBufferOffset::new(
                 __nc_arg_0_1_offset,
@@ -900,7 +972,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::field(
                 __nc_dispatch_value,
@@ -910,7 +984,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -940,7 +1016,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::end_record(
                 __nc_dispatch_value,
@@ -971,7 +1049,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::begin_sequence(
                 __nc_dispatch_value,
@@ -980,7 +1060,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -1010,7 +1092,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::end_sequence(
                 __nc_dispatch_value,
@@ -1041,7 +1125,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::begin_map(
                 __nc_dispatch_value,
@@ -1050,7 +1136,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -1080,7 +1168,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::end_map(
                 __nc_dispatch_value,
@@ -1115,7 +1205,9 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_2)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_1_values = match unsafe {
                 crate::DecodedInput::<
@@ -1123,7 +1215,9 @@ const _: () = {
                 >::from_raw(__nc_arg_1_ptr, __nc_arg_1_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_1 = crate::NcCopyFromBufferOffset::new(
                 __nc_arg_1_offset,
@@ -1133,7 +1227,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::variant_is(
                 __nc_dispatch_value,
@@ -1144,7 +1240,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -1179,7 +1277,9 @@ const _: () = {
                 crate::decode_inline::<crate::NcStatus>(&__nc_arg_0_3)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_1_0_values = match unsafe {
                 crate::DecodedInput::<
@@ -1187,7 +1287,9 @@ const _: () = {
                 >::from_raw(__nc_arg_1_0_ptr, __nc_arg_1_0_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_1_0 = crate::NcCopyFromBufferOffset::new(
                 __nc_arg_1_0_offset,
@@ -1197,7 +1299,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::fail(
                 __nc_dispatch_value,
@@ -1229,7 +1333,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IDeserializer>::finish(
                 __nc_dispatch_value,
@@ -1324,7 +1430,9 @@ const _: () = {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializationDiagnostics>::metadata(
                 __nc_dispatch_value,
@@ -1333,7 +1441,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -1385,13 +1495,17 @@ const _: () = {
                 )
             } {
                 ::core::result::Result::Ok(__nc_writer) => __nc_writer,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializationDiagnostics>::copy_message(
                 __nc_dispatch_value,
@@ -1401,7 +1515,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_arg_0_written = __nc_arg_0_values;
@@ -1456,13 +1572,17 @@ const _: () = {
                 )
             } {
                 ::core::result::Result::Ok(__nc_writer) => __nc_writer,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializationDiagnostics>::copy_path(
                 __nc_dispatch_value,
@@ -1472,7 +1592,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_arg_0_0_written = __nc_arg_0_0_values;
@@ -1592,31 +1714,41 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u64>(&__nc_arg_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_1 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_1)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_2 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_2)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_3 = match unsafe {
                 crate::decode_inline::<::core::primitive::u64>(&__nc_arg_3)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializationFormat>::create_serializer(
                 __nc_dispatch_value,
@@ -1665,7 +1797,9 @@ const _: () = {
                 >::from_raw(__nc_arg_0_0_ptr, __nc_arg_0_0_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_0_0 = crate::NcCopyFromBufferOffset::new(
                 __nc_arg_0_0_offset,
@@ -1675,31 +1809,41 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u64>(&__nc_arg_1_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_2_0 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_2_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_3_0 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_3_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_4 = match unsafe {
                 crate::decode_inline::<::core::primitive::u64>(&__nc_arg_4)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializationFormat>::create_deserializer(
                 __nc_dispatch_value,
@@ -1798,7 +1942,9 @@ const _: () = {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializationOutput>::byte_len(
                 __nc_dispatch_value,
@@ -1807,7 +1953,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -1859,13 +2007,17 @@ const _: () = {
                 )
             } {
                 ::core::result::Result::Ok(__nc_writer) => __nc_writer,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializationOutput>::copy_to(
                 __nc_dispatch_value,
@@ -1875,7 +2027,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_arg_0_written = __nc_arg_0_values;
@@ -1967,7 +2121,9 @@ const _: () = {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializationPlugin>::default_format(
                 __nc_dispatch_value,
@@ -2008,7 +2164,9 @@ const _: () = {
                 >::from_raw(__nc_arg_0_ptr, __nc_arg_0_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_0 = crate::NcCopyFromBufferOffset::new(
                 __nc_arg_0_offset,
@@ -2018,7 +2176,9 @@ const _: () = {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializationPlugin>::format(
                 __nc_dispatch_value,
@@ -2228,7 +2388,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::serialize_unit(
                 __nc_dispatch_value,
@@ -2259,13 +2421,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::bool>(&__nc_arg_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::serialize_bool(
                 __nc_dispatch_value,
@@ -2297,13 +2463,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u8>(&__nc_arg_0_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::serialize_u8(
                 __nc_dispatch_value,
@@ -2335,13 +2505,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u16>(&__nc_arg_0_1)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::serialize_u16(
                 __nc_dispatch_value,
@@ -2373,13 +2547,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_2)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::serialize_u32(
                 __nc_dispatch_value,
@@ -2411,13 +2589,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u64>(&__nc_arg_0_3)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::serialize_u64(
                 __nc_dispatch_value,
@@ -2449,13 +2631,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::i8>(&__nc_arg_0_4)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::serialize_i8(
                 __nc_dispatch_value,
@@ -2487,13 +2673,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::i16>(&__nc_arg_0_5)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::serialize_i16(
                 __nc_dispatch_value,
@@ -2525,13 +2715,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::i32>(&__nc_arg_0_6)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::serialize_i32(
                 __nc_dispatch_value,
@@ -2563,13 +2757,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::i64>(&__nc_arg_0_7)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::serialize_i64(
                 __nc_dispatch_value,
@@ -2601,13 +2799,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::f32>(&__nc_arg_0_8)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::serialize_f32(
                 __nc_dispatch_value,
@@ -2639,13 +2841,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::f64>(&__nc_arg_0_9)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::serialize_f64(
                 __nc_dispatch_value,
@@ -2681,7 +2887,9 @@ const _: () = {
                 >::from_raw(__nc_arg_0_10_ptr, __nc_arg_0_10_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_0_10 = crate::NcCopyFromBufferOffset::new(
                 __nc_arg_0_10_offset,
@@ -2691,7 +2899,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::serialize_string(
                 __nc_dispatch_value,
@@ -2723,13 +2933,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::bool>(&__nc_arg_0_11)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::begin_option(
                 __nc_dispatch_value,
@@ -2760,7 +2974,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::end_option(
                 __nc_dispatch_value,
@@ -2791,13 +3007,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_12)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::begin_record(
                 __nc_dispatch_value,
@@ -2833,7 +3053,9 @@ const _: () = {
                 >::from_raw(__nc_arg_0_13_ptr, __nc_arg_0_13_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_0_13 = crate::NcCopyFromBufferOffset::new(
                 __nc_arg_0_13_offset,
@@ -2843,7 +3065,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::field(
                 __nc_dispatch_value,
@@ -2874,7 +3098,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::end_record(
                 __nc_dispatch_value,
@@ -2905,13 +3131,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_14)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::begin_sequence(
                 __nc_dispatch_value,
@@ -2942,7 +3172,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::end_sequence(
                 __nc_dispatch_value,
@@ -2973,13 +3205,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_15)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::begin_map(
                 __nc_dispatch_value,
@@ -3010,7 +3246,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::end_map(
                 __nc_dispatch_value,
@@ -3044,7 +3282,9 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_16)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_1_values = match unsafe {
                 crate::DecodedInput::<
@@ -3052,7 +3292,9 @@ const _: () = {
                 >::from_raw(__nc_arg_1_ptr, __nc_arg_1_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_1 = crate::NcCopyFromBufferOffset::new(
                 __nc_arg_1_offset,
@@ -3062,7 +3304,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::begin_variant(
                 __nc_dispatch_value,
@@ -3094,7 +3338,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::end_variant(
                 __nc_dispatch_value,
@@ -3129,7 +3375,9 @@ const _: () = {
                 crate::decode_inline::<crate::NcStatus>(&__nc_arg_0_17)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_1_0_values = match unsafe {
                 crate::DecodedInput::<
@@ -3137,7 +3385,9 @@ const _: () = {
                 >::from_raw(__nc_arg_1_0_ptr, __nc_arg_1_0_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_1_0 = crate::NcCopyFromBufferOffset::new(
                 __nc_arg_1_0_offset,
@@ -3147,7 +3397,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::fail(
                 __nc_dispatch_value,
@@ -3179,7 +3431,9 @@ const _: () = {
                 <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as ISerializer>::finish(__nc_dispatch_value);
             match __nc_result {

@@ -351,7 +351,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 quote! {
                     let #ident = match #ident {
                         ::core::result::Result::Ok(#value_local) => #value_local,
-                        ::core::result::Result::Err(#status_local) => return #status_local,
+                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
                     };
                 }
             },
@@ -362,7 +362,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                     // and keeps its selected borrowed fields live for the call.
                     let #ident = match unsafe { #nc::NcValueRef::<#value_ty>::from_raw(#ident) } {
                         ::core::result::Result::Ok(#value_local) => #value_local,
-                        ::core::result::Result::Err(#status_local) => return #status_local,
+                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
                     };
                 }
             }
@@ -372,7 +372,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 quote! {
                     // SAFETY: copied wire storage is initialized; restricted fields are validated here.
                     let #ident = match unsafe { #nc::decode_inline::<#ty>(&#ident) } {
-                        ::core::result::Result::Ok(#value_local) => #value_local, ::core::result::Result::Err(#status_local) => return #status_local,
+                        ::core::result::Result::Ok(#value_local) => #value_local, ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
                     };
                 }
             }
@@ -387,7 +387,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                     // identity borrowing additionally requires the codec proof.
                     let #values = match unsafe { #nc::DecodedInput::<#element_ty>::from_raw(#ptr, #len) } {
                         ::core::result::Result::Ok(#values_local) => #values_local,
-                        ::core::result::Result::Err(#status_local) => return #status_local,
+                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
                     };
                     let #ident = #nc::NcCopyFromBufferOffset::new(#offset, #values.as_slice());
                 }
@@ -411,7 +411,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                     // capacity. No old destination field is read or decoded.
                     let #ident = match unsafe { #nc::NcOutputWriter::<#element_ty>::from_raw(#offset, #ptr, #len, &mut #values) } {
                         ::core::result::Result::Ok(#writer_local) => #writer_local,
-                        ::core::result::Result::Err(#status_local) => return #status_local,
+                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
                     };
                 }
             }
@@ -433,7 +433,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                         #nc::#loan::<#interface_ty>::#decode(#ident)
                     } {
                         ::core::result::Result::Ok(#value_local) => #value_local,
-                        ::core::result::Result::Err(#status_local) => return #status_local,
+                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
                     }
                 };
                 quote! { let #ident = #checked; }
@@ -486,7 +486,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 ::core::result::Result::Ok(#value_local) => {
                     // SAFETY: Non-void thunks checked `__nc_out` for null before the
                     // Rust method was called.
-                    let #raw_local = match #nc::encode_inline(&#value_local) { ::core::result::Result::Ok(#raw_local) => #raw_local, ::core::result::Result::Err(#status_local) => return #status_local, };
+                    let #raw_local = match #nc::encode_inline(&#value_local) { ::core::result::Result::Ok(#raw_local) => #raw_local, ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(), };
                     #(#buffer_publication)*
                     unsafe { *#output_local = #raw_local; }
                     #nc::NC_OK
@@ -598,7 +598,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 // supplies the lifetime and access declared by this receiver.
                 let #receiver_mut #value_ident = match unsafe { #borrow } {
                     ::core::result::Result::Ok(#value_local) => #value_local,
-                    ::core::result::Result::Err(#status_local) => return #status_local,
+                    ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
                 };
                 #completion
             }

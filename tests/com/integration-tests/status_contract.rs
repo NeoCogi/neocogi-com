@@ -71,6 +71,79 @@ fn generated_thunks_normalize_only_non_negative_errors_for_every_return_shape() 
 }
 
 #[test]
+fn generated_thunks_normalize_early_receiver_admission_errors() {
+    use core::ffi::c_void;
+    use neocogi_com_sdk::{ComObject, ComRaw, ComRef, IUnknownVTable, lifetime::SHARED_UNKNOWN_VTABLE};
+
+    struct FailingAdmissionObject {
+        status: NcStatus,
+    }
+
+    // SAFETY: test-only object whose borrow hook intentionally returns a configured
+    // status before method entry; its table is never used for Retain/Release.
+    unsafe impl ComObject for FailingAdmissionObject {
+        const UNKNOWN_VTABLE: &'static IUnknownVTable = &SHARED_UNKNOWN_VTABLE;
+        const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE];
+
+        unsafe fn borrow_abi_ref<'a>(object: *mut c_void) -> Result<&'a Self, NcStatus> {
+            // SAFETY: caller passes a live stack-pinned FailingAdmissionObject pointer.
+            let state = unsafe { &*object.cast::<Self>() };
+            Err(state.status)
+        }
+    }
+
+    impl IInvalidStatus for FailingAdmissionObject {
+        fn plain(&self, _status: NcStatus) -> Result<u32, NcStatus> {
+            panic!("receiver admission must fail before entering plain");
+        }
+
+        fn object(&self, _status: NcStatus) -> Result<ComPtr<IUnknown>, NcStatus> {
+            panic!("receiver admission must fail before entering object");
+        }
+
+        fn void(&self, _status: NcStatus) -> Result<(), NcStatus> {
+            panic!("receiver admission must fail before entering void");
+        }
+    }
+
+    for (raw_error, expected) in error_status_cases() {
+        let mut target = FailingAdmissionObject { status: raw_error };
+        let raw = ComRaw::<IInvalidStatusAbi> {
+            object: core::ptr::from_mut(&mut target).cast(),
+            vtable: &IInvalidStatusVtblFor::<FailingAdmissionObject>::VTABLE,
+        };
+        // SAFETY: target and static VTABLE stay live across the synchronous calls.
+        let view = unsafe { ComRef::<IInvalidStatusAbi>::from_raw_borrowed(raw) }.unwrap();
+
+        let mut plain_out = 0xfeed_beef;
+        // SAFETY: raw points to live FailingAdmissionObject and plain_out is writable.
+        let status = unsafe { ((*raw.vtable).plain)(raw.object, NC_OK, &mut plain_out) };
+        assert_eq!(status, expected);
+        assert_eq!(plain_out, 0xfeed_beef);
+        assert_eq!(view.plain(NC_OK), Err(expected));
+
+        let sentinel = ComRaw::<IUnknown> {
+            object: core::ptr::dangling_mut(),
+            vtable: core::ptr::null(),
+        };
+        let mut object_out = sentinel;
+        // SAFETY: object_out is writable; failing admission never initializes or reads it.
+        let status = unsafe { ((*raw.vtable).object)(raw.object, NC_OK, &mut object_out) };
+        assert_eq!(status, expected);
+        assert_eq!(object_out, sentinel);
+        match view.object(NC_OK) {
+            Ok(_) => panic!("failing receiver admission unexpectedly produced an object"),
+            Err(status) => assert_eq!(status, expected),
+        }
+
+        // SAFETY: void has no output slot; admission still normalizes its status.
+        let status = unsafe { ((*raw.vtable).void)(raw.object, NC_OK) };
+        assert_eq!(status, expected);
+        assert_eq!(view.void(NC_OK), Err(expected));
+    }
+}
+
+#[test]
 fn keyword_shaped_payload_variants_round_trip_without_identifier_collisions() {
     for value in [
         KeywordPayload::Move(7),

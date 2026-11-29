@@ -79,7 +79,9 @@ const _: () = {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IObjectChildren>::count(
                 __nc_dispatch_value,
@@ -88,7 +90,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -120,13 +124,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IObjectChildren>::get(
                 __nc_dispatch_value,
@@ -228,7 +236,9 @@ const _: () = {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IPersistable>::type_id(
                 __nc_dispatch_value,
@@ -237,7 +247,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -268,7 +280,9 @@ const _: () = {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IPersistable>::schema_version(
                 __nc_dispatch_value,
@@ -277,7 +291,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -308,7 +324,9 @@ const _: () = {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IPersistable>::save_state(
                 __nc_dispatch_value,
@@ -344,7 +362,9 @@ const _: () = {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IPersistable>::child_count(
                 __nc_dispatch_value,
@@ -353,7 +373,9 @@ const _: () = {
                 ::core::result::Result::Ok(__nc_value) => {
                     let __nc_raw = match crate::encode_inline(&__nc_value) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,
-                        ::core::result::Result::Err(__nc_status) => return __nc_status,
+                        ::core::result::Result::Err(__nc_status) => {
+                            return __nc_status.normalize_error();
+                        }
                     };
                     unsafe {
                         *__nc_out = __nc_raw;
@@ -385,13 +407,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IPersistable>::child(
                 __nc_dispatch_value,
@@ -505,7 +531,9 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_1_values = match unsafe {
                 crate::DecodedInput::<
@@ -513,7 +541,9 @@ const _: () = {
                 >::from_raw(__nc_arg_1_ptr, __nc_arg_1_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_1 = crate::NcCopyFromBufferOffset::new(
                 __nc_arg_1_offset,
@@ -523,13 +553,17 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_2)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IPersistenceFactory>::validate(
                 __nc_dispatch_value,
@@ -570,7 +604,9 @@ const _: () = {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_1_0_values = match unsafe {
                 crate::DecodedInput::<
@@ -578,7 +614,9 @@ const _: () = {
                 >::from_raw(__nc_arg_1_0_ptr, __nc_arg_1_0_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_arg_1_0 = crate::NcCopyFromBufferOffset::new(
                 __nc_arg_1_0_offset,
@@ -590,13 +628,17 @@ const _: () = {
                 >::__nc_from_raw_optional_borrowed_checked(__nc_arg_2_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => return __nc_status,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
             };
             let __nc_result = <__NcProvider as IPersistenceFactory>::restore(
                 __nc_dispatch_value,
