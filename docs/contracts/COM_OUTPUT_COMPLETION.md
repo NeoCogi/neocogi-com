@@ -142,11 +142,12 @@ short prefixes and the exact returned object.
 
 [Output.lean](../../proof/ComProof/Output.lean) checks reported prefix bounds,
 group publication, the first failing element and buffer, and the private count
-for a single forwarded output. Its custody theorem covers adopted boxed and
-strong shared returns. Weak return token handling follows the
+for a single forwarded output. Its custody theorem covers adopted boxed, strong
+shared, and weak shared returns (via `Wire.completeResult` and
+`Wire.completeWeakResult`). Weak value transport follows the
 [weak result contract](../abi.md#shared-weak-result-and-value-transport).
 The model assumes valid raw storage and takes codec outcomes as inputs.
-The generated-call regression checks the actual boxed Rust behavior.
+The generated-call regressions check the actual boxed and weak Rust behavior.
 
 [Native C](../../tests/com/integration-tests/fixtures/native-c-abi/native/caller.c)
 uses independent output signatures and raw storage. Readable-input regressions

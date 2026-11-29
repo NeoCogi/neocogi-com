@@ -8,9 +8,9 @@ borrowed destinations. On native success with a count that fits, the reported
 active prefix is initialized. For a converted buffer, the codec supplies a
 checked outcome for each index in that prefix. Identity-wire checks succeed.
 
-The model uses [Wire](Wire.lean) for boxed and strong shared result adoption.
-Successful status-only and decoded copied results supply `.accepted none` and no
-cleanup obligation. Copied-result decoding itself happens before this group
+The model uses [Wire](Wire.lean) for boxed, strong shared, and weak shared
+result adoption. Successful status-only and decoded copied results supply
+`.accepted none` and no cleanup obligation. Copied-result decoding itself happens before this group
 model. NCIDL requires a checked `Result` for writable buffers and excludes
 borrowed and scoped returns with buffers. Raw storage and provider lifetime
 are premises. Rust tests check the actual outputs and owner destruction.
@@ -261,10 +261,29 @@ private def shortPrefix : Prefix := ⟨2, 1, fun _ => .ok ()⟩
 private def invalidFlag : Prefix := { shortPrefix with check := fun _ => .error 1 }
 
 example : complete exchangeResult [shortPrefix, shortPrefix] =
-    .success (some (.owned ⟨.boxed, ⟨11, 20⟩⟩)) [1, 1] := rfl
+    .success (some (.owned (.pair .boxed ⟨11, 20⟩))) [1, 1] := rfl
 
 example : complete exchangeResult [shortPrefix, invalidFlag] =
-    .failure (.element 1) (some ⟨.boxed, ⟨11, 20⟩⟩) := rfl
+    .failure (.element 1) (some (.pair .boxed ⟨11, 20⟩)) := rfl
+
+/-!
+## Weak shared return and a late conversion error
+
+In [`adopted_weak_result_drops_on_late_output_error`](../../crates/idl/tests/fixtures/weak_shared.rs#L266),
+the generated caller adopts a valid 1-word `NcSharedWeakRaw` return before
+validating the companion boolean output buffer. A late boolean conversion error
+leaves the output buffer unpublished and drops the adopted `WeakComPtr` once,
+even when the underlying allocation has already expired.
+-/
+
+private def weakReturn : Wire.ResultCompletion :=
+  Wire.completeWeakResult (fun _ _ => .ok ()) ⟨7, 9⟩ .success (some 41)
+
+example : complete weakReturn [shortPrefix] =
+    .success (some (.owned (.weakShared 41))) [1] := rfl
+
+example : complete weakReturn [invalidFlag] =
+    .failure (.element 1) (some (.weakShared 41)) := rfl
 
 /-!
 ## Forwarding one output
