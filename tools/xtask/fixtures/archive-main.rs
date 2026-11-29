@@ -1,4 +1,4 @@
-include!(concat!(env!("OUT_DIR"), "/proof_archive.include.rs"));
+include!(concat!(env!("OUT_DIR"), "/ncidl.include.rs"));
 use neocogi_com_sdk::{com_object, NcStatus};
 #[com_object(Counter)]
 /// Concrete provider for a generated counter call in an archive-only assembly.

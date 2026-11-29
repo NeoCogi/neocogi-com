@@ -48,9 +48,11 @@ monolithic builds.
 Cargo writes a `.rs.map` JSON sidecar beside each generated Rust file and inserts
 readable IDL-origin documentation on declarations and authored members. The map
 covers final formatted ranges, including closed generic and message helpers, while
-ABI identity remains independent of paths and locations. Build scripts obtain
-the exact map path from `BuildOutput::source_map`; the repository exposes include
-paths in Cargo’s build-script JSON. The
+ABI identity remains independent of paths and locations. Bindings and maps use a
+bounded UUID-based name. A packaged contract crate includes `ncidl.include.rs` in
+its `OUT_DIR`. A shared-source consumer uses its returned per-module include path.
+Build scripts obtain the exact map path from `BuildOutput::source_map`. The
+repository exposes include paths in Cargo’s build-script JSON. The
 [source mapping guide](../guides/IDL_SOURCE_MAPS.md) defines the format and lookup rules.
 
 Authored text is tokenized once before Syn admission. The existing iterative

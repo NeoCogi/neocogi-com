@@ -49,9 +49,9 @@ mod tests {
         for input in [MaybeCount::None, MaybeCount::Some(7)] {
             assert_eq!(interface.number(input).unwrap(), input);
         }
-        let text = MaybeText::Some("retained".into());
-        interface.text(NcValueRef::new(&text).unwrap()).unwrap();
-        drop(text);
+        let supplied_text = MaybeText::Some("retained".into());
+        interface.text(NcValueRef::new(&supplied_text).unwrap()).unwrap();
+        drop(supplied_text);
         let token = MaybeToken::Some(::neocogi_com_sdk::ComPtr::new(Token));
         assert_eq!(interface.capability(NcValueRef::new(&token).unwrap()).unwrap(), 42);
         drop(token);

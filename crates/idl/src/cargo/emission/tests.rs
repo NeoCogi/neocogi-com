@@ -6,7 +6,7 @@ use std::{
     path::Path,
     time::{Duration, UNIX_EPOCH},
 };
-use super::{ModuleEmission, generate_module_emission, write_emissions};
+use super::{ModuleEmission, generate_module_emission, module_file_stem, write_emissions};
 use crate::{
     ResolvedModules,
     generate::RustModulePaths,
@@ -43,7 +43,7 @@ fn prepare(root: &Path, output: &Path) -> (ResolvedModules, GraphRecord, Vec<Mod
     let resolved = crate::resolve_modules(modules).unwrap();
     let emissions = names
         .into_iter()
-        .map(|name| generate_module_emission(&resolved, name, &paths, output, &name.replace('.', "_"), "// Test-owned completed emission.").unwrap())
+        .map(|name| generate_module_emission(&resolved, name, &paths, output, None, "// Test-owned completed emission.").unwrap())
         .collect();
     let graph = GraphRecord {
         schema: GRAPH_SCHEMA,
@@ -147,6 +147,24 @@ fn unchanged_publication_preserves_bytes_and_timestamps() {
     }
 }
 
+#[test]
+fn physical_names_are_bounded_and_distinguish_logical_spellings() {
+    use std::collections::BTreeSet;
+    let names = ["a_b.c", "a.b_c", "Case.same", "case.same"];
+    let modules = names
+        .iter()
+        .map(|name| crate::parse_module(Path::new(&format!("{}.ncidl", name.replace('.', "/"))), "interface Plain {}").unwrap())
+        .collect();
+    let resolved = crate::resolve_modules(modules).unwrap();
+    let names = names.map(|name| module_file_stem(resolved.module(name).unwrap().module_id));
+    for name in &names {
+        let uuid = name.strip_prefix("module_").unwrap();
+        assert_eq!(uuid.len(), 32);
+        assert!(uuid.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+    }
+    assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), names.len());
+}
+
 /// Reads actual emitted Rust use trees, not the policy helper under test.
 fn use_names(tree: &syn::UseTree) -> Vec<String> {
     match tree {
@@ -175,7 +193,7 @@ fn imported_interface_export_inventory_matches_both_actual_surfaces() {
     paths.insert("proof.consumer", "consumer::api").unwrap();
     paths.route_dependency(&graph, "proof.base", "proof.base").unwrap();
     let owner = tempfile::tempdir().unwrap();
-    let emission = generate_module_emission(&graph, "proof.consumer", &paths, owner.path(), "consumer", "// test").unwrap();
+    let emission = generate_module_emission(&graph, "proof.consumer", &paths, owner.path(), None, "// test").unwrap();
     let family: BTreeSet<_> = std::iter::once("IBase".to_string())
         .chain(
             neocogi_com::NcComInterfaceCompanion::ALL

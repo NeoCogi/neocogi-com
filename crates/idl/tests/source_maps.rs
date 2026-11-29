@@ -278,16 +278,15 @@ fn cargo_maps_resolve_transitive_templates_and_bundled_sources() {
         fs::write(
             directory.join("build.rs"),
             format!(
-                "fn main() {{ neocogi_idl::cargo::Module::{constructor}({source_root:?}, {input:?}).rust_path({:?}).build().unwrap(); }}",
+                "fn main() {{
+                    let output = neocogi_idl::cargo::Module::{constructor}({source_root:?}, {input:?}).rust_path({:?}).build().unwrap();
+                    println!(\"cargo::rustc-env=PROOF_SOURCE_MAP={{}}\", output.source_map.display());
+                }}",
                 package.replace('-', "_")
             ),
         )
         .unwrap();
-        fs::write(
-            directory.join("src/lib.rs"),
-            format!("include!(concat!(env!(\"OUT_DIR\"), \"/{}.include.rs\"));", module.replace('.', "_")),
-        )
-        .unwrap();
+        fs::write(directory.join("src/lib.rs"), "include!(concat!(env!(\"OUT_DIR\"), \"/ncidl.include.rs\"));").unwrap();
         let path = directory.join(source_root).join(input);
         if package == "maps-provider" {
             fs::create_dir_all(&path).unwrap();
@@ -372,15 +371,17 @@ mod metadata_calls {
         String::from_utf8_lossy(&output.stdout).contains("test metadata_calls::metadata_and_actual_com_call_agree ... ok"),
         "the generated consumer must execute its real metadata/COM test"
     );
-    let out_dir = String::from_utf8_lossy(&output.stdout)
+    let build_message = String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
         .find(|message| message["reason"] == "build-script-executed" && message["package_id"].as_str().is_some_and(|id| id.contains("/maps-host#")))
-        .unwrap()["out_dir"]
-        .as_str()
-        .map(std::path::PathBuf::from)
         .unwrap();
-    let map: RustSourceMap = serde_json::from_str(&fs::read_to_string(out_dir.join("proof_maps.rs.map")).unwrap()).unwrap();
+    let out_dir = Path::new(build_message["out_dir"].as_str().unwrap());
+    let environment = build_message["env"].as_array().unwrap();
+    let map_path = Path::new(environment.iter().find(|entry| entry[0] == "PROOF_SOURCE_MAP").unwrap()[1].as_str().unwrap());
+    let map: RustSourceMap = serde_json::from_str(&fs::read_to_string(map_path).unwrap()).unwrap();
+    assert_eq!(map_path.file_name().unwrap(), format!("{}.map", map.generated_file).as_str());
+    assert!(out_dir.join(&map.generated_file).is_file());
     assert_eq!(map.schema, 2);
     for file in &map.sources {
         assert!(out_dir.join(file.location.as_ref().unwrap()).is_file(), "{}:{}", file.module, file.path);
@@ -411,7 +412,7 @@ mod metadata_calls {
         .unwrap();
     let file = &map.sources[variant.original.source];
     assert_eq!(file.module, "neocogi.lang");
-    assert!(out_dir.join(file.location.as_ref().unwrap()).starts_with(&out_dir));
+    assert!(out_dir.join(file.location.as_ref().unwrap()).starts_with(out_dir));
     assert!(
         fs::read_to_string(out_dir.join(file.location.as_ref().unwrap()))
             .unwrap()
@@ -432,7 +433,7 @@ mod metadata_calls {
         assert_eq!(map.sources[entry.original.source].path, format!("proof/maps/{part}"));
         assert_eq!(entry.original.range.start, position(text, name));
     }
-    let rust = fs::read_to_string(out_dir.join("proof_maps.rs")).unwrap();
+    let rust = fs::read_to_string(out_dir.join(&map.generated_file)).unwrap();
     assert!(rust.contains("Closed IDL type: `origin::generic::Value<u32>`"));
     assert!(rust.contains("not reversibly mangled source text"));
 }

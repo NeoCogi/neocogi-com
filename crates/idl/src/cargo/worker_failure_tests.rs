@@ -71,10 +71,14 @@ fn worker_failures_preserve_artifacts_and_metadata() {
             fs::create_dir_all(source.parent().unwrap()).unwrap();
             fs::write(source, "interface Plain {}").unwrap();
             if seeded {
+                let parsed = crate::parse_module(Path::new("proof/build.ncidl"), "interface Plain {}").unwrap();
+                let resolved = crate::resolve_modules(vec![parsed]).unwrap();
+                let stem = super::emission::module_file_stem(resolved.module("proof.build").unwrap().module_id);
                 for name in [
-                    "proof_build.rs",
-                    "proof_build.rs.map",
-                    "proof_build.include.rs",
+                    &format!("{stem}.rs"),
+                    &format!("{stem}.rs.map"),
+                    &format!("{stem}.include.rs"),
+                    super::emission::PACKAGED_INCLUDE,
                     "neocogi-idl-graph.json",
                     "unrelated",
                 ] {

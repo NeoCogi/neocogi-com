@@ -10,6 +10,14 @@ use crate::{
     generate::{RustModulePaths, generate_rust_with_paths_and_source_map},
 };
 
+/// A packaged build owns one module in OUT_DIR and uses this stable entry name.
+pub(super) const PACKAGED_INCLUDE: &str = "ncidl.include.rs";
+
+/// Logical module UUIDs distinguish separator and case variants on every host.
+pub(super) fn module_file_stem(module_id: neocogi_com::NcGuid) -> String {
+    format!("module_{}", module_id.to_string().replace('-', ""))
+}
+
 /// One completed compiler result; physical source locations are finished later.
 /// No filesystem operation occurs while constructing this owner. All requested
 /// modules must reach this boundary before an invocation starts writing output.
@@ -30,7 +38,7 @@ pub(super) fn generate_module_emission(
     module_name: &str,
     paths: &RustModulePaths,
     output_dir: &Path,
-    stem: &str,
+    include_filename: Option<&str>,
     ownership_note: &str,
 ) -> Result<ModuleEmission, BuildError> {
     let resolved_module = resolved
@@ -38,12 +46,13 @@ pub(super) fn generate_module_emission(
         .ok_or_else(|| BuildError::Idl(format!("resolved graph lost module {module_name:?}")))?;
     let mut bindings = generate_rust_with_paths_and_source_map(resolved, module_name, paths)
         .map_err(|source| BuildError::Generation { module: module_name.to_owned(), source })?;
+    let stem = module_file_stem(resolved_module.module_id);
     let generated_file = format!("{stem}.rs");
     let bindings_path = output_dir.join(&generated_file);
     // Cargo owns physical naming, while the pure generator supplies only its
     // logical-name placeholder. The finished map must describe this exact file.
     bindings.source_map.generated_file = generated_file;
-    let include_path = output_dir.join(format!("{stem}.include.rs"));
+    let include_path = include_filename.map_or_else(|| output_dir.join(format!("{stem}.include.rs")), |name| output_dir.join(name));
     let source_map_path = output_dir.join(format!("{stem}.rs.map"));
     // Only this small entry is macro-included. A normal Rust module gives
     // attribute-macro definitions an actual source file for IDE navigation.

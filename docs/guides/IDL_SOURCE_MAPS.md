@@ -10,8 +10,9 @@ module_<logical-module-UUID>.include.rs
 neocogi-idl-graph.json
 ```
 
-The UUID is the existing logical module identity. Bounded lowercase filenames
-keep case/separator variants distinct on every host. Obtain exact paths from
+The UUID is the existing logical module identity, written in lowercase without
+hyphens. Bounded filenames keep case and separator variants distinct on every
+host. Obtain exact paths from
 `BuildOutput::bindings`, `include` and `source_map`; do not reconstruct a filename
 from the dotted name. Repository build scripts expose their include paths through
 `IDL_<MODULE_NAME>` environment entries in Cargo's build-script JSON:
@@ -37,7 +38,8 @@ The entry loads its generated definitions through a normal private Rust module
 and re-exports their public surface. It remains relocatable with its adjacent
 binding file, and source-map coordinates describe that actual formatted file.
 `cargo::Module` builds for separately distributed source dependencies expose the
-same `BuildOutput` fields and use their per-package conventional filenames.
+same `BuildOutput` fields and use the same bindings and source map filenames.
+Each packaged build owns one module and writes `ncidl.include.rs` in its `OUT_DIR`.
 
 The module entry was introduced when contract attribute expansion caused
 rust-analyzer navigation to stop at `include!`. Current IDL generation emits

@@ -22,23 +22,26 @@ fn contract_owner_names_round_trip_without_normalization_collisions() {
     }
 }
 
-/// Four ordinary contract packages compose through their build scripts, including names
+/// Independently built contracts compose through their build scripts, including names
 /// that formerly collided before Cargo ran, plus case-only DEP_* names. Generated
 /// copied-value codecs and a real COM call exercise the selected source graphs.
 #[test]
 fn colliding_display_names_build_and_call_together() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
     let project = tempfile::tempdir().unwrap();
+    let long_module = format!("{}.{}", "a".repeat(130), "b".repeat(130));
     let packages = [
         ("left", "a_b.c", "Left", 1),
         ("right", "a.b_c", "Right", 2),
         ("upper", "Case.same", "Upper", 4),
         ("lower", "case.same", "Lower", 8),
+        ("remote", long_module.as_str(), "IRemote", 0),
         ("host", "proof.host", "Host", 0),
     ];
+    let providers = &packages[..packages.len() - 1];
     fs::write(
         project.path().join("Cargo.toml"),
-        "[workspace]\nresolver='2'\nmembers=['left','right','upper','lower','host']\n",
+        "[workspace]\nresolver='2'\nmembers=['left','right','upper','lower','remote','host']\n",
     )
     .unwrap();
     for (package, module, name, _) in packages {
@@ -53,7 +56,7 @@ fn colliding_display_names_build_and_call_together() {
             root.join("crates/com"),
         );
         if package == "host" {
-            for (dependency, _, _, _) in &packages[..4] {
+            for (dependency, _, _, _) in providers {
                 manifest.push_str(&format!("{dependency}={{path='../{dependency}'}}\n"));
             }
         }
@@ -64,7 +67,7 @@ fn colliding_display_names_build_and_call_together() {
             format!("fn main() {{ neocogi_idl::cargo::Module::new(\"idl\", {source_path:?}).rust_path({package:?}).build().unwrap(); }}\n"),
         )
         .unwrap();
-        let mut library = format!("include!(concat!(env!(\"OUT_DIR\"), \"/{}.include.rs\"));\n", module.replace('.', "_"));
+        let mut library = String::from("include!(concat!(env!(\"OUT_DIR\"), \"/ncidl.include.rs\"));\n");
         let idl = if package == "host" {
             library.push_str(
                 r#"
@@ -75,6 +78,9 @@ impl Host for Probe {
     fn sum(&self, value: Combined) -> Result<u32, NcStatus> {
         Ok(value.left.value + value.right.value + value.upper.value + value.lower.value)
     }
+    fn read_remote(&self, source: neocogi_com_sdk::ComRef<'_, IRemoteAbi>) -> Result<u32, NcStatus> {
+        source.read()
+    }
 }
 #[test]
 fn selected_contracts_execute() {
@@ -82,21 +88,35 @@ fn selected_contracts_execute() {
         left: Left { value: 1 }, right: Right { value: 2 },
         upper: Upper { value: 4 }, lower: Lower { value: 8 },
     };
-    assert_eq!(::neocogi_com_sdk::ComPtr::<HostAbi>::new(Probe).sum(value), Ok(15));
-    let entry = include_str!(concat!(env!("OUT_DIR"), "/proof_host.include.rs"));
+    let owner = ::neocogi_com_sdk::ComPtr::<HostAbi>::new(Probe);
+    assert_eq!(owner.sum(value), Ok(15));
+    assert_eq!(owner.read_remote(remote::open().as_com_ref()), Ok(73));
+    let entry = include_str!(concat!(env!("OUT_DIR"), "/ncidl.include.rs"));
     assert!(entry.contains("IDL module `proof.host`"));
     assert!(entry.contains("Demangle:"));
 }
 "#,
             );
             let mut text = String::new();
-            for (_, dependency, imported, _) in &packages[..4] {
+            for (_, dependency, imported, _) in providers {
                 text.push_str(&format!("extern {dependency};\nuse {dependency}::{imported};\n"));
             }
             text.push_str(
-                "struct Combined { left: Left, right: Right, upper: Upper, lower: Lower }\ninterface Host { fn sum(&self, value: Combined) -> Result<u32>; }\n",
+                "struct Combined { left: Left, right: Right, upper: Upper, lower: Lower }\n\
+                 interface Host { fn sum(&self, value: Combined) -> Result<u32>; fn read_remote(&self, source: &IRemote) -> Result<u32>; }\n",
             );
             text
+        } else if package == "remote" {
+            library.push_str(
+                r#"
+use neocogi_com_sdk::{com_object, ComPtr, NcStatus};
+#[com_object(IRemote)]
+struct Remote;
+impl IRemote for Remote { fn read(&self) -> Result<u32, NcStatus> { Ok(73) } }
+pub fn open() -> ComPtr<IRemoteAbi> { ComPtr::new(Remote) }
+"#,
+            );
+            "interface IRemote { fn read(&self) -> Result<u32>; }".into()
         } else {
             format!("struct {name} {{ value: u32 }}\n")
         };
@@ -104,7 +124,7 @@ fn selected_contracts_execute() {
         fs::write(path.join("src/lib.rs"), library).unwrap();
     }
     let output = Command::new("cargo")
-        .args(["test", "--offline", "-p", "host", "--manifest-path"])
+        .args(["test", "--offline", "--message-format=json", "-p", "host", "--manifest-path"])
         .arg(project.path().join("Cargo.toml"))
         .env(
             "CARGO_TARGET_DIR",
@@ -118,7 +138,28 @@ fn selected_contracts_execute() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("test selected_contracts_execute ... ok"));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("test selected_contracts_execute ... ok"));
+    let remote_out = stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|message| message["reason"] == "build-script-executed" && message["package_id"].as_str().is_some_and(|id| id.contains("/remote#")))
+        .map(|message| std::path::PathBuf::from(message["out_dir"].as_str().unwrap()))
+        .unwrap();
+    let source = format!("{}.ncidl", long_module.replace('.', "/"));
+    let parsed = neocogi_idl::parse_module(Path::new(&source), "interface IRemote { fn read(&self) -> Result<u32>; }").unwrap();
+    let resolved = neocogi_idl::resolve_modules(vec![parsed]).unwrap();
+    let id = resolved.module(&long_module).unwrap().module_id;
+    let generated = format!("module_{}.rs", id.to_string().replace('-', ""));
+    let map: neocogi_idl::RustSourceMap = serde_json::from_slice(&fs::read(remote_out.join(format!("{generated}.map"))).unwrap()).unwrap();
+    assert_eq!(map.generated_file, generated);
+    assert!(remote_out.join(generated).is_file());
+    let file = map.sources.iter().find(|file| file.module == long_module).unwrap();
+    assert_eq!(file.path, source);
+    assert_eq!(
+        remote_out.join(file.location.as_ref().unwrap()).canonicalize().unwrap(),
+        project.path().join("remote/idl").join(file.path.as_str()).canonicalize().unwrap()
+    );
 }
 
 /// Real Cargo packages carry free value/interface types through two provider hops
@@ -250,7 +291,7 @@ fn imported_generics_use_typed_routes_through_direct_providers() {
         )
         .unwrap();
         fs::write(source, text).unwrap();
-        let entry = format!("include!(concat!(env!(\"OUT_DIR\"), \"/{}.include.rs\"));", module.replace('.', "_"));
+        let entry = "include!(concat!(env!(\"OUT_DIR\"), \"/ncidl.include.rs\"));";
         let library = match *package {
             "leaf" => format!("pub mod r#type {{ {entry} }}"),
             // These convenience exports let the test implement the public

@@ -167,7 +167,7 @@ fn optional_copied_values_and_borrowed_owned_values_cross_com() {
     let DeclarationKind::Struct(names) = &module.source.declaration("OptionalValues").unwrap().kind else {
         unreachable!()
     };
-    let mut generated = String::from(r#"include!(concat!(env!("OUT_DIR"), "/proof_options.include.rs"));"#);
+    let mut generated = String::from(r#"include!(concat!(env!("OUT_DIR"), "/ncidl.include.rs"));"#);
     for (field, alias) in [
         (&names.fields[0], "MaybeCount"),
         (&names.fields[1], "MaybeText"),

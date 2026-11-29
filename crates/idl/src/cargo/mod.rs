@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::generate::RustModulePaths;
 
 mod emission;
-use emission::{generate_module_emission, write_emissions};
+use emission::{PACKAGED_INCLUDE, generate_module_emission, write_emissions};
 
 mod source;
 mod source_map;
@@ -191,7 +191,6 @@ impl Module {
             }
         }
 
-        let stem = own_module.name.segments().join("_");
         let mut own_module = Some(own_module);
         let parsed = records
             .iter()
@@ -236,7 +235,7 @@ impl Module {
             &module_name,
             &paths,
             &output_dir,
-            &stem,
+            Some(PACKAGED_INCLUDE),
             &format!(
                 "// Cargo links `{expected_links}` encodes that exact module name as UTF-8 hex.\n// Demangle: strip `nc_contract_`, decode hex pairs, then read UTF-8."
             ),
@@ -276,6 +275,7 @@ pub struct BuildOutput {
     /// Generated Rust definitions loaded as a normal module by `include`.
     pub bindings: PathBuf,
     /// Small `.include.rs` entry that the contract crate includes and re-exports.
+    /// A packaged [`Module`] always uses `ncidl.include.rs` inside `OUT_DIR`.
     /// Loading the definitions through a module preserves editor navigation.
     pub include: PathBuf,
     /// Readable provenance sidecar for exactly the generated bindings.

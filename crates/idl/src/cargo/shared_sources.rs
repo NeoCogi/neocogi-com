@@ -199,23 +199,12 @@ impl SharedSources {
         let paths = RustModulePaths::from_validated_modules(paths);
         let mut emissions = Vec::new();
         for name in local {
-            // Module UUIDs are already the canonical logical identity. Bounded,
-            // lowercase filenames distinguish separator/case variants on Windows.
-            let stem = format!(
-                "module_{}",
-                resolved
-                    .module(name)
-                    .ok_or_else(|| BuildError::Idl(format!("resolved graph lost local module {name:?}")))?
-                    .module_id
-                    .to_string()
-                    .replace('-', "")
-            );
             emissions.push(generate_module_emission(
                 &resolved,
                 name,
                 &paths,
                 output,
-                &stem,
+                None,
                 "// Consumer-owned bindings from shared IDL sources; no Cargo links owner.",
             )?);
         }
