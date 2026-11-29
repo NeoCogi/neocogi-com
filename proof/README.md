@@ -18,6 +18,10 @@ project uses Lean's standard library and treats warnings as errors. The
 artifacts in a temporary directory. They compile and run positive examples and
 require each invalid example to produce its expected diagnostic.
 
+The Linux SDK CI job builds this project with the checked-in Lean toolchain.
+The native Linux, macOS, and Windows jobs run the Rust probes independently.
+The [proof boundary](#proof-boundary) describes the manual correspondence.
+
 ## Find the proof from the Rust code
 
 The links below identify the Rust operations that correspond to the model.

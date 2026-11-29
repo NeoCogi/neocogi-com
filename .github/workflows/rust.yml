@@ -36,6 +36,15 @@ jobs:
       - name: Rust proof probes
         if: ${{ !cancelled() }}
         run: python3 -B proof/tests/run.py
+      - name: Build the pinned Lean proof project
+        if: ${{ !cancelled() }}
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          lake-package-directory: proof
+          build: true
+          auto-config: false
+          use-github-cache: false
+          use-mathlib-cache: false
       - name: Qualification driver regressions
         if: ${{ !cancelled() }}
         run: cargo test -p xtask --locked
