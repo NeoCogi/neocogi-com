@@ -44,11 +44,11 @@ def _fixture(role):
     """Create a finite test tree whose children inherit both output files."""
     if role == "nested":
         result = run_command(
-            [sys.executable, "-c", "print('inside nested job')"],
+            [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'inside nested job\\n')"],
             cwd=Path.cwd(), env=os.environ.copy(), timeout=5, capture_output=True,
         )
         result.check_returncode()
-        print(result.stdout, end="")
+        sys.stdout.buffer.write(result.stdout)
         return 0
     if role == "grandchild":
         print("grandchild stdout", flush=True)
@@ -128,7 +128,7 @@ class ProcessTests(unittest.TestCase):
             "level": "error", "code": {"code": expected},
             "message": "cannot move out of a borrowed value",
             "spans": [{"is_primary": True, "file_name": str(source), "line_start": line}],
-        })
+        }).encode("utf-8")
         expired = []
         second_steps = []
 
@@ -148,7 +148,7 @@ class ProcessTests(unittest.TestCase):
 
             second_steps.append(argv)
             if "--error-format=json" in argv:
-                return subprocess.CompletedProcess(argv, 1, "", diagnostic)
+                return subprocess.CompletedProcess(argv, 1, b"", diagnostic)
             return subprocess.CompletedProcess(argv, 0)
 
         with (
@@ -174,8 +174,8 @@ class ProcessTests(unittest.TestCase):
                 cwd=work, env=os.environ.copy(), timeout=5, capture_output=True,
             )
             self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertIn("root stderr", result.stderr)
-            self.assertIn("grandchild stdout", result.stdout)
+            self.assertIn(b"root stderr", result.stderr)
+            self.assertIn(b"grandchild stdout", result.stdout)
             self.assert_tree_stopped(work)
         self.assertFalse(work.exists())
 
@@ -225,7 +225,7 @@ class ProcessTests(unittest.TestCase):
             code = 259 if os.name == "nt" else 1
             argv = [sys.executable, "-c", program, directory_name, str(code)]
             result = run_command(argv, cwd=work, env=env, timeout=5, capture_output=True)
-            self.assertEqual((result.returncode, result.stdout, result.stderr), (code, "stdout\n", "stderr\n"))
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (code, b"stdout\r\n", b"stderr\r\n"))
             result = run_command(
                 [sys.executable, "-c", "pass"], cwd=work, env=env, timeout=5, capture_output=True,
             )
@@ -288,7 +288,7 @@ class ProcessTests(unittest.TestCase):
                 cwd=work, env=os.environ.copy(), timeout=8, capture_output=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout, "inside nested job\n")
+            self.assertEqual(result.stdout, b"inside nested job\n")
 
             real_attributes = native._launch_attributes
             with patch.object(native, "_launch_attributes", lambda handles, job: real_attributes(handles, None)):

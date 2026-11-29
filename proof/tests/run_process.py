@@ -115,14 +115,9 @@ def _read_capture(file):
     return file.read(length)
 
 
-def _encoding():
+def text_encoding():
     """Use the same default encoding as subprocess text mode."""
     return "utf-8" if sys.flags.utf8_mode else locale.getpreferredencoding(False)
-
-
-def _decode_capture(data):
-    """Apply the decoding and universal newlines of subprocess text mode."""
-    return data.decode(_encoding()).replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _replay(file, stream):
@@ -133,7 +128,7 @@ def _replay(file, stream):
     # WindowsConsoleIO expects a complete UTF-8 sequence on every write.
     buffer = None if windows_console else getattr(stream, "buffer", None)
     decoder = None if buffer is not None else codecs.getincrementaldecoder(
-        "utf-8" if windows_console else _encoding()
+        "utf-8" if windows_console else text_encoding()
     )(errors="replace")
     if windows_console:
         decoder = io.IncrementalNewlineDecoder(decoder, True)
@@ -152,7 +147,7 @@ def _replay(file, stream):
 
 
 def run_command(argv, *, cwd, env, timeout, capture_output=False):
-    """Run a noninteractive command with separate file-backed diagnostics."""
+    """Run a noninteractive command and capture both streams as bytes when requested."""
     if os.name == "nt":
         from windows_process import WindowsCommand
         launch = WindowsCommand
@@ -178,7 +173,5 @@ def run_command(argv, *, cwd, env, timeout, capture_output=False):
                 _replay(stderr, sys.stderr)
 
         if capture_output:
-            return subprocess.CompletedProcess(
-                argv, status, _decode_capture(_read_capture(stdout)), _decode_capture(_read_capture(stderr)),
-            )
+            return subprocess.CompletedProcess(argv, status, _read_capture(stdout), _read_capture(stderr))
         return subprocess.CompletedProcess(argv, status)

@@ -9,7 +9,7 @@ import sys
 import tempfile
 import traceback
 
-from run_process import run_command
+from run_process import run_command, text_encoding
 
 
 TESTS = Path(__file__).resolve().parent
@@ -40,6 +40,11 @@ def _failure_text(error, summary):
     return summary
 
 
+def _rustup_text(data):
+    """Decode Rustup's human-readable output using subprocess text conventions."""
+    return data.decode(text_encoding()).replace("\r\n", "\n").replace("\r", "\n")
+
+
 def compilers(work, environment):
     """Select installed compilers using Rustup's clean-home host detection."""
     rustup = shutil.which("rustup")
@@ -61,8 +66,8 @@ def compilers(work, environment):
             summary = f"rustup {' '.join(arguments)} timed out after {error.timeout}s."
             raise SystemExit(_failure_text(error, summary)) from None
         if result.returncode != 0:
-            raise SystemExit(f"rustup {' '.join(arguments)} failed: {result.stderr.strip()}")
-        return result.stdout
+            raise SystemExit(f"rustup {' '.join(arguments)} failed: {_rustup_text(result.stderr).strip()}")
+        return _rustup_text(result.stdout)
 
     # The real home's configured default host can differ from the local platform.
     empty_home = work / "host-detection"
@@ -108,6 +113,15 @@ def expected_failure(source):
     return markers[0]
 
 
+def _rustc_path(filename):
+    """Compare rustc's UTF-8 path using the same filesystem spelling as the probe."""
+    if os.name != "nt":
+        # Python may use surrogate escapes for a valid UTF-8 pathname under an
+        # ASCII locale. Round-trip its bytes before comparing Path objects.
+        filename = os.fsdecode(filename.encode("utf-8"))
+    return Path(filename)
+
+
 def check_rejection(compiler, case, work, environment):
     """Require an ordinary rustc rejection on the annotated expression."""
     source, line, expected = case
@@ -124,13 +138,13 @@ def check_rejection(compiler, case, work, environment):
     if result.returncode != 1:
         raise RuntimeError(
             f"{source.name}:{line}: expected rustc rejection (exit 1), "
-            f"got {result.returncode}\n{result.stderr}"
+            f"got {result.returncode}\n{result.stderr.decode('utf-8', errors='replace')}"
         )
 
     diagnostics = [
-        json.loads(message)
-        for message in result.stderr.splitlines()
-        if message.startswith("{")
+        json.loads(message.decode("utf-8"))
+        for message in result.stderr.split(b"\n")
+        if message.startswith(b"{")
     ]
     errors = [
         diagnostic for diagnostic in diagnostics
@@ -141,13 +155,13 @@ def check_rejection(compiler, case, work, environment):
         code = (error["code"] or {}).get("code")
         primary_lines = {
             span["line_start"] for span in error["spans"]
-            if span["is_primary"] and Path(span["file_name"]) == source
+            if span["is_primary"] and _rustc_path(span["file_name"]) == source
         }
         if line in primary_lines and expected in (code, error["message"]):
             print(f"  {source.name} rejected as expected ({expected})", flush=True)
             return
 
-    observed = "".join(error["rendered"] for error in errors) or result.stderr
+    observed = "".join(error["rendered"] for error in errors) or result.stderr.decode("utf-8", errors="replace")
     raise RuntimeError(f"{source.name}:{line}: expected {expected}\n{observed}")
 
 

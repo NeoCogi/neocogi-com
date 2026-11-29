@@ -31,7 +31,8 @@ Each `fail/` case marks the source line and diagnostic expected from rustc.
 The runner verifies the required case inventory before starting a compiler.
 A negative probe requires rustc to exit with status `1` and report the
 matching diagnostic at that line. Any other exit status fails the probe
-even if the diagnostic matches.
+even if the diagnostic matches. The runner parses rustc's LF-delimited UTF-8
+JSON and compares primary spans to the expected filesystem path and line.
 These probes use standard Rust boxes and references as the reference behavior
 for the ABI v4 WIP COM contract. Generated bindings, native pointer provenance,
 and C ABI behavior require separate evidence.
