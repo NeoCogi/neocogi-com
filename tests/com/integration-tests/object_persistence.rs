@@ -7,6 +7,18 @@ include!("support/object_persistence_cases.rs");
 #[path = "support/allocation_probe.rs"]
 mod allocation_probe;
 
+// Private restore allocation shapes are checked in the defining modules.
+type RestoreNode = neocogi_com_sdk::persistence::RestoreNode;
+type RestoreRecord = (usize, RestoreNode);
+type DecodeParent = (RestoreNode, Option<usize>, u32);
+type BuildParent = (&'static RestoreNode, u32, Vec<ComPtr<IUnknown>>);
+
+fn initial_vec_layout<T>() -> std::alloc::Layout {
+    let mut values = Vec::<std::mem::MaybeUninit<T>>::new();
+    values.try_reserve(1).unwrap();
+    std::alloc::Layout::array::<T>(values.capacity()).unwrap()
+}
+
 /// Refusing host storage must return a status without allocating diagnostics.
 #[test]
 fn save_reservations_fail_cleanly_and_allow_retry() {
@@ -68,14 +80,11 @@ fn restore_checks_declared_child_slots_before_descending() {
         ..Limits::default()
     };
     for limits in [Limits { objects: 4, ..exact }, Limits { depth: 2, ..exact }] {
-        for slots in [1, 2] {
-            let layout = std::alloc::Layout::array::<SavedObject>(slots).unwrap();
-            let probe = allocation_probe::Probe::matching(layout, None);
-            let outcome = registry.restore_object_tree_with_limits(prefix, limits);
-            let report = probe.finish();
-            assert_eq!(outcome.err(), Some(NC_E_OUT_OF_RANGE));
-            assert_eq!(report.attempts, 0, "no completed child should request storage");
-        }
+        let probe = allocation_probe::Probe::matching(initial_vec_layout::<RestoreRecord>(), None);
+        let outcome = registry.restore_object_tree_with_limits(prefix, limits);
+        let report = probe.finish();
+        assert_eq!(outcome.err(), Some(NC_E_OUT_OF_RANGE));
+        assert_eq!(report.attempts, 0, "no completed child should request storage");
     }
     assert_eq!(registry.restore_object_tree_with_limits(prefix, exact).err(), Some(NC_E_INVALID_ARG));
     for limits in [Limits { objects: 0, ..exact }, Limits { depth: 0, ..exact }] {
@@ -165,7 +174,9 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
         (&small, Layout::array::<u8>(small.state.len()).unwrap(), 1, 0, NC_E_OUT_OF_MEMORY),
         (&large, Layout::array::<u8>(4096).unwrap(), 1, 0, NC_E_OUT_OF_MEMORY),
         (&large, Layout::array::<u8>(8192).unwrap(), 1, 0, NC_E_OUT_OF_MEMORY),
-        (&parent, Layout::new::<SavedObject>(), 1, 0, NC_E_OUT_OF_MEMORY),
+        (&parent, initial_vec_layout::<DecodeParent>(), 1, 0, NC_E_OUT_OF_MEMORY),
+        (&parent, initial_vec_layout::<RestoreRecord>(), 1, 0, NC_E_OUT_OF_MEMORY),
+        (&parent, initial_vec_layout::<BuildParent>(), 1, 0, NC_E_OUT_OF_MEMORY),
         (
             &parent,
             Layout::array::<ComPtr<IUnknown>>(next_capacity).unwrap(),
@@ -206,7 +217,9 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
         assert!(out.is_null());
         assert_eq!(counts.created.load(Ordering::Relaxed), expected_created, "{layout:?}, request {ordinal}");
         assert_eq!(counts.live.load(Ordering::Relaxed), 0);
-        if expected_created == 0 {
+        if layout == initial_vec_layout::<BuildParent>() {
+            assert_eq!(counts.validated.load(Ordering::Relaxed), siblings + 1);
+        } else if expected_created == 0 {
             assert_eq!(counts.validated.load(Ordering::Relaxed), 0);
         }
         // SAFETY: Retry uses the same live context after restoring allocation.

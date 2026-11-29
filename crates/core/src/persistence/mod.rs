@@ -11,3 +11,6 @@ pub use interfaces::*;
 mod saved_object;
 #[cfg(feature = "alloc")]
 pub use saved_object::{Limits, SavedObject, LeafSize};
+#[cfg(feature = "alloc")]
+#[doc(hidden)]
+pub use saved_object::{RestoreDocument, RestoreNode};

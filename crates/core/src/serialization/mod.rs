@@ -14,7 +14,7 @@ mod scoped;
 #[doc(hidden)]
 pub use scoped::{ISerializerVtblFor as ScopedSerializer, IDeserializerVtblFor as ScopedDeserializer};
 
-use crate::{ComDeserialize, ComSerialize, ComMut, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE};
+use crate::{ComDeserialize, ComSerialize, ComMut, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
 
 /// Finite resource policy shared by format providers and typed construction.
 #[derive(Clone, Copy, Debug)]
@@ -122,8 +122,8 @@ pub struct Deserializer<'a> {
     interface: ComMut<'a, IDeserializerAbi>,
     /// Caller-side caps also bound allocation requests from foreign implementations.
     limits: Limits,
-    /// Whether to request a provider diagnostic after an allocation failure.
-    report_oom: bool,
+    /// Whether to report facade errors through the provider's diagnostics.
+    report_failure: bool,
 }
 impl<'a> Deserializer<'a> {
     /// Uses default construction limits with the caller-retained format object.
@@ -132,23 +132,22 @@ impl<'a> Deserializer<'a> {
     }
     /// Supplies explicit allocation and collection caps in addition to provider limits.
     pub fn with_limits(interface: ComMut<'a, IDeserializerAbi>, limits: Limits) -> Self {
-        Self { interface, limits, report_oom: true }
+        Self { interface, limits, report_failure: true }
     }
-    /// Restore consumes the owning source. Its discard path can return an
-    /// allocation failure without asking the provider to allocate diagnostics.
+    /// Restore discards the owning source and returns only the error status.
     #[cfg(feature = "alloc")]
     pub(crate) fn for_restore(interface: ComMut<'a, IDeserializerAbi>, limits: Limits) -> Self {
-        Self { interface, limits, report_oom: false }
+        Self { interface, limits, report_failure: false }
     }
     /// Constructs one root and requires complete document consumption.
     pub fn deserialize<T: ComDeserialize>(&mut self) -> Result<T, NcStatus> {
-        self.deserialize_with(T::com_deserialize)
-    }
-    /// Completes a document whose typed reader needs caller-owned context.
-    pub(crate) fn deserialize_with<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
-        let value = self.value(read)?;
-        self.interface.finish()?;
+        let value = self.read()?;
+        self.finish()?;
         Ok(value)
+    }
+    /// Requires complete consumption of the provider's document.
+    pub(crate) fn finish(&mut self) -> Result<(), NcStatus> {
+        self.interface.finish()
     }
     /// Acquires one typed child under the provider's structural budget.
     pub fn read<T: ComDeserialize>(&mut self) -> Result<T, NcStatus> {
@@ -156,19 +155,27 @@ impl<'a> Deserializer<'a> {
     }
     /// Opens a scope for an aggregate enum payload without erasing its type.
     pub fn value<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
-        self.interface.enter_value()?;
+        self.enter_value()?;
         let value = read(self).map_err(|status| self.fail(status, "invalid persistent value"))?;
-        self.interface.leave_value()?;
+        self.leave_value()?;
         Ok(value)
+    }
+    /// Opens a value scope, also used by the iterative persistence reader.
+    pub(crate) fn enter_value(&mut self) -> Result<(), NcStatus> {
+        self.interface.enter_value()
+    }
+    /// Closes a successfully consumed value scope.
+    pub(crate) fn leave_value(&mut self) -> Result<(), NcStatus> {
+        self.interface.leave_value()
     }
     /// Reports an invalid application value or schema and returns `NC_E_INVALID_ARG`.
     pub fn error(&mut self, message: &str) -> NcStatus {
         self.fail(NC_E_INVALID_ARG, message)
     }
-    /// Reports the originating status, except on the allocation-free restore discard path.
+    /// Reports the originating status when the caller can use the diagnostic.
     fn fail(&mut self, status: NcStatus, message: &str) -> NcStatus {
         let status = status.normalize_error();
-        if self.report_oom || status != NC_E_OUT_OF_MEMORY {
+        if self.report_failure {
             let _ = self.interface.fail(status, text(message));
         }
         status
@@ -200,15 +207,23 @@ impl<'a> Deserializer<'a> {
     }
     /// Opens an ordered, counted collection and requires complete consumption.
     pub fn sequence<T>(&mut self, read: impl FnOnce(&mut SequenceReader<'_, 'a>) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
-        let count = self.interface.begin_sequence()?;
-        let count = self.count(count)?;
+        let count = self.begin_sequence()?;
         let mut sequence = SequenceReader { reader: self, remaining: count };
         let value = read(&mut sequence)?;
         if sequence.remaining != 0 {
             return Err(sequence.error("unconsumed sequence elements"));
         }
-        sequence.reader.interface.end_sequence()?;
+        sequence.reader.end_sequence()?;
         Ok(value)
+    }
+    /// Opens a sequence and admits its count before allocating or reading elements.
+    pub(crate) fn begin_sequence(&mut self) -> Result<usize, NcStatus> {
+        let count = self.interface.begin_sequence()?;
+        self.count(count)
+    }
+    /// Closes a sequence after the caller has consumed its full admitted count.
+    pub(crate) fn end_sequence(&mut self) -> Result<(), NcStatus> {
+        self.interface.end_sequence()
     }
     /// Maps authored case names and ordinals to this source's selected payload.
     pub fn variant(&mut self, names: &[&str]) -> Result<u32, NcStatus> {
@@ -319,15 +334,11 @@ impl SequenceReader<'_, '_> {
     }
     /// Acquires the next typed element, or None at a genuine collection end.
     pub fn read_next<T: ComDeserialize>(&mut self) -> Result<Option<T>, NcStatus> {
-        self.read_next_with(T::com_deserialize)
-    }
-    /// Reads an element with local context after opening its ordinary value scope.
-    pub(crate) fn read_next_with<T>(&mut self, read: impl FnOnce(&mut Deserializer<'_>) -> Result<T, NcStatus>) -> Result<Option<T>, NcStatus> {
         if self.remaining == 0 {
             Ok(None)
         } else {
             self.remaining -= 1;
-            self.reader.value(read).map(Some)
+            self.reader.read().map(Some)
         }
     }
     /// Gives a bounded count for conservative preallocation.

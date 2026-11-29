@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 use crate::{serialization, ComBox, ComDeserialize, ComSerialize, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcStatus};
-use serialization::Serializer;
+use serialization::{Deserializer, Serializer};
 
 /// Recipe, initialization bytes, and child records needed to rebuild one object.
 ///
@@ -116,61 +116,130 @@ impl ComSerialize for ByteCount {
     }
 }
 
-impl SavedObject {
-    /// Decodes a complete restore document under the caller's object policy.
-    ///
-    /// Consumes and releases the selected format's source, including on failure.
-    /// Codec errors map to invalid argument. Local shape admission reports range,
-    /// and refusal of local state or child storage reports out of memory.
-    /// The latter discards the source without requesting a provider diagnostic.
-    #[doc(hidden)]
-    pub fn decode_for_restore(mut source: ComBox<serialization::IDeserializerAbi>, limits: Limits) -> Result<Self, NcStatus> {
-        let mut reader = serialization::Deserializer::for_restore(source.as_com_mut(), limits.binary);
-        let mut budget = RestoreBudget {
-            remaining: limits.objects,
-            depth: limits.depth,
-            rejected: None,
-        };
-        reader
-            .deserialize_with(|reader| Self::read_record(reader, Some(&mut budget), 1))
-            .map_err(|_| budget.rejected.unwrap_or(NC_E_INVALID_ARG))
-    }
-
-    /// Reads the four positional values for both authoring and host restore.
-    fn read_record(reader: &mut serialization::Deserializer<'_>, mut budget: Option<&mut RestoreBudget>, depth: usize) -> Result<Self, NcStatus> {
+impl ComDeserialize for SavedObject {
+    /// Authoring tools use the selected format's binary limits alone.
+    fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
         reader.sequence(|fields| {
             if fields.remaining() != Self::FIELD_COUNT {
                 return Err(fields.error("invalid sequence length"));
             }
-            if let (1, Some(budget)) = (depth, budget.as_deref_mut()) {
-                budget.charge(1, 0)?;
-            }
             let type_id = fields.read_next()?.ok_or(NC_E_INVALID_ARG)?;
             let schema_version = fields.read_next()?.ok_or(NC_E_INVALID_ARG)?;
-            let state = fields
-                .read_next_with(|reader| {
-                    reader.sequence(|sequence| {
-                        sequence.read_vec(|| match budget.as_deref_mut() {
-                            Some(budget) => budget.reject(NC_E_OUT_OF_MEMORY),
-                            None => NC_E_OUT_OF_MEMORY,
-                        })
-                    })
-                })?
-                .ok_or(NC_E_INVALID_ARG)?;
-            let children = match budget {
-                Some(budget) => fields.read_next_with(|reader| budget.read_children(reader, depth))?,
-                None => fields.read_next()?,
-            }
-            .ok_or(NC_E_INVALID_ARG)?;
+            let state = fields.read_next()?.ok_or(NC_E_INVALID_ARG)?;
+            let children = fields.read_next()?.ok_or(NC_E_INVALID_ARG)?;
             Ok(Self { type_id, schema_version, state, children })
         })
     }
 }
 
-impl ComDeserialize for SavedObject {
-    /// Authoring tools use the selected format's binary limits alone.
-    fn com_deserialize(reader: &mut serialization::Deserializer<'_>) -> Result<Self, NcStatus> {
-        Self::read_record(reader, None, 1)
+/// Flat initialization records read by the host's two restore passes.
+#[doc(hidden)]
+pub struct RestoreDocument {
+    root: RestoreNode,
+    descendants: Vec<IndexedRecord>,
+}
+
+/// Recipe and admitted child count in a restore document's preorder view.
+#[doc(hidden)]
+pub struct RestoreNode {
+    pub type_id: [u8; 16],
+    pub schema_version: u32,
+    pub state: Vec<u8>,
+    pub child_count: u32,
+}
+
+struct IndexedRecord {
+    /// Destination in the descendant vector after all scopes have closed.
+    preorder: usize,
+    node: RestoreNode,
+}
+
+struct DecodeFrame {
+    node: RestoreNode,
+    /// The root lives separately from descendants and has no ordinal.
+    preorder: Option<usize>,
+    remaining_children: u32,
+}
+
+impl RestoreDocument {
+    /// Reads a complete document and releases its exclusive format source.
+    pub fn decode(mut source: ComBox<serialization::IDeserializerAbi>, limits: Limits) -> Result<Self, NcStatus> {
+        let mut reader = Deserializer::for_restore(source.as_com_mut(), limits.binary);
+        let mut budget = RestoreBudget {
+            remaining: limits.objects,
+            depth: limits.depth,
+            rejected: None,
+        };
+        let mut document = Self::read(&mut reader, &mut budget).map_err(|_| budget.rejected.unwrap_or(NC_E_INVALID_ARG))?;
+        drop(source);
+
+        // Each swap sends one postorder entry to its unique preorder slot.
+        for i in 0..document.descendants.len() {
+            while document.descendants[i].preorder != i {
+                let destination = document.descendants[i].preorder;
+                document.descendants.swap(i, destination);
+            }
+        }
+        Ok(document)
+    }
+
+    /// Provides the same parent-first, left-to-right view for both host passes.
+    pub fn records(&self) -> impl Iterator<Item = &RestoreNode> {
+        core::iter::once(&self.root).chain(self.descendants.iter().map(|record| &record.node))
+    }
+
+    fn read(reader: &mut Deserializer<'_>, budget: &mut RestoreBudget) -> Result<Self, NcStatus> {
+        let mut parents = Vec::new();
+        let mut descendants = Vec::new();
+        let mut next_preorder = 0;
+        let mut current = DecodeFrame::open(reader, budget, None, 0)?;
+        loop {
+            if current.remaining_children != 0 {
+                current.remaining_children -= 1;
+                parents.try_reserve(1).map_err(|_| budget.reject(NC_E_OUT_OF_MEMORY))?;
+                parents.push(current);
+                current = DecodeFrame::open(reader, budget, Some(next_preorder), parents.len())?;
+                next_preorder += 1;
+                continue;
+            }
+
+            reader.end_sequence()?;
+            reader.leave_value()?;
+            reader.end_sequence()?;
+            reader.leave_value()?;
+            let Some(preorder) = current.preorder else {
+                reader.finish()?;
+                return Ok(Self { root: current.node, descendants });
+            };
+            descendants.try_reserve(1).map_err(|_| budget.reject(NC_E_OUT_OF_MEMORY))?;
+            descendants.push(IndexedRecord { preorder, node: current.node });
+            current = parents.pop().expect("a descendant has an open parent");
+        }
+    }
+}
+
+impl DecodeFrame {
+    fn open(reader: &mut Deserializer<'_>, budget: &mut RestoreBudget, preorder: Option<usize>, parent_depth: usize) -> Result<Self, NcStatus> {
+        reader.enter_value()?;
+        if reader.begin_sequence()? != SavedObject::FIELD_COUNT {
+            return Err(reader.error("invalid sequence length"));
+        }
+        if preorder.is_none() {
+            budget.charge(1, 0)?;
+        }
+        let type_id = reader.read()?;
+        let schema_version = reader.read()?;
+        let state = reader.value(|reader| reader.sequence(|sequence| sequence.read_vec(|| budget.reject(NC_E_OUT_OF_MEMORY))))?;
+        reader.enter_value()?;
+        let child_count = reader.begin_sequence()?;
+        budget.charge(child_count, parent_depth + 1)?;
+        // The admitted sequence count came from the provider's u32 output.
+        let child_count = child_count as u32;
+        Ok(Self {
+            node: RestoreNode { type_id, schema_version, state, child_count },
+            preorder,
+            remaining_children: child_count,
+        })
     }
 }
 
@@ -199,25 +268,15 @@ impl RestoreBudget {
         self.rejected = Some(status);
         status
     }
+}
 
-    /// Charges all declared siblings once, then allocates only for completed records.
-    fn read_children(&mut self, reader: &mut serialization::Deserializer<'_>, depth: usize) -> Result<Vec<SavedObject>, NcStatus> {
-        reader.sequence(|sequence| {
-            let count = sequence.remaining();
-            self.charge(count, depth)?;
-            let mut children = Vec::new();
-            while let Some(child) = sequence.read_next_with(|reader| SavedObject::read_record(reader, Some(self), depth + 1))? {
-                if children.len() == children.capacity() {
-                    let capacity = children.len().saturating_mul(2).max(1).min(count);
-                    children
-                        .try_reserve_exact(capacity - children.len())
-                        .map_err(|_| self.reject(NC_E_OUT_OF_MEMORY))?;
-                }
-                children.push(child);
-            }
-            Ok(children)
-        })
-    }
+#[cfg(test)]
+#[test]
+fn restore_allocation_layouts_match_integration_probes() {
+    use core::alloc::Layout;
+
+    assert_eq!(Layout::new::<IndexedRecord>(), Layout::new::<(usize, RestoreNode)>());
+    assert_eq!(Layout::new::<DecodeFrame>(), Layout::new::<(RestoreNode, Option<usize>, u32)>());
 }
 
 /// Resource limits for saving and restoring object trees.

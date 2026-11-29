@@ -10,6 +10,7 @@ use neocogi_com_sdk::persistence::*;
 use neocogi_com_sdk::persistence::Limits;
 use neocogi_com_sdk::serialization::*;
 
+mod restore_reader;
 mod stream_writer;
 
 /// Explicit semantic recipe, independent of the serialization plugin identity.
@@ -139,6 +140,15 @@ impl ISerializationFormat for Selected {
         if REFUSE_SOURCE.load(Ordering::Relaxed) {
             return Err(neocogi_com_sdk::NC_E_OUT_OF_MEMORY);
         }
+        if restore_reader::ENABLED.with(Cell::get) {
+            let limits = neocogi_com_sdk::serialization::Limits {
+                bytes: usize::try_from(bytes).unwrap(),
+                elements: elements as usize,
+                depth: depth as usize,
+                values: usize::try_from(values).unwrap(),
+            };
+            return restore_reader::Reader::create(input.as_slice(), limits);
+        }
         neocogi_com_serialization::ncb::factory().create_deserializer(input, bytes, elements, depth, values)
     }
 }
@@ -266,6 +276,19 @@ fn missing_provider_preserves_error_precedence() {
     assert_eq!(save_object_tree(&runtime, &ComPtr::<IUnknown>::new(Factory)), Err(neocogi_com_sdk::NC_E_NOT_FOUND));
     assert_eq!(VALIDATIONS.load(Ordering::Relaxed), 0);
     assert!(runtime.plugins().unwrap().is_empty(), "persistence must never seed the catalog");
+}
+
+#[test]
+fn restore_uses_flat_records_and_unwinds_inner_owners_first() {
+    if isolated("restore_uses_flat_records_and_unwinds_inner_owners_first") {
+        return;
+    }
+    std::thread::Builder::new()
+        .stack_size(64 * 1024)
+        .spawn(restore_reader::exercise)
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 /// Caller-owned observation of actual byte delivery across the persistence ABI.

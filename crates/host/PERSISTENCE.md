@@ -122,13 +122,16 @@ required prefix before the host acquires that child.
 Restore charges the root and each declared child count during decoding. Pending
 siblings count toward the object limit as soon as their sequence's binary count
 is admitted. An impossible count or path returns `NC_E_OUT_OF_RANGE` before
-reading the children or reserving their record storage. Child storage grows
-fallibly as child records complete. Decoded state uses fallible vector growth
-with at most 4 KiB of eager capacity. Refused host storage for decoded state,
-child records, constructed child owners, or the immutable child list returns
-`NC_E_OUT_OF_MEMORY`. A decode-time refusal discards the source without
-requesting a diagnostic. A reconstruction refusal releases the host's partial
-owners. The same context can retry after either failure.
+reading the children or reserving their record storage. The host decodes
+into flat records with an explicit parent stack. Decoded state uses fallible
+vector growth with at most 4 KiB of eager capacity. After a successful finish,
+the host releases the source and orders records for parent-first preflight.
+It then uses the same ordered records to build children before their parents
+with a separate explicit stack. Refused host storage for state, records,
+pending parents, constructed child owners, or the immutable child list returns
+`NC_E_OUT_OF_MEMORY`. Decode failures discard the source without calling its
+diagnostic method. A reconstruction failure releases partial owners from the
+deepest active frame outward. The same context can retry after either failure.
 The selected format owns its input copy and binary limits for the document and
 provider-state bytes.
 The format COM ABI represents container and value-depth ceilings as `u32`.
