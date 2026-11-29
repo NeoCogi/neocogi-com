@@ -17,6 +17,9 @@ uses the available `rustc`. Compilation and execution use a temporary directory.
 guard, joined worker scopes, and separate transfer and sharing requirements.
 Each `fail/` case marks the source line and diagnostic expected from rustc.
 The runner verifies the required case inventory before starting a compiler.
+A negative probe requires rustc to exit with status `1` and report the
+matching diagnostic at that line. Any other exit status fails the probe
+even if the diagnostic matches.
 These probes use standard Rust boxes and references as the reference behavior
 for the ABI v4 WIP COM contract. Generated bindings, native pointer provenance,
 and C ABI behavior require separate evidence.
@@ -26,5 +29,5 @@ points to the corresponding Lean statements, generated bindings, and COM
 fixtures. [BorrowExamples.lean](../ComProof/BorrowExamples.lean) shows the
 receiver and worker traces alongside their Rust examples.
 
-Run the selection and inventory regressions with
+Run the runner regressions with
 `python3 -m unittest discover -s proof/tests`.

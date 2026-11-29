@@ -1,7 +1,8 @@
-"""Test proof registry and compiler selection without installing toolchains."""
+"""Test compiler selection and proof evidence without installing toolchains."""
 
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -11,7 +12,90 @@ from unittest.mock import patch
 import run
 
 
+def compiler_error(source, line):
+    """A rustc JSON diagnostic with one primary span on the expected line."""
+    return {
+        "level": "error", "code": {"code": "E0505"},
+        "message": "cannot move out of a borrowed value", "rendered": "error[E0505]",
+        "spans": [{"file_name": str(source), "line_start": line, "is_primary": True}],
+    }
+
+
 class RunnerTests(unittest.TestCase):
+    def test_negative_probe_requires_ordinary_exit(self):
+        source = run.TESTS / "fail" / "ancestor_move.rs"
+        line, expected = run.expected_failure(source)
+        case = (source, line, expected)
+        matching = json.dumps(compiler_error(source, line))
+        for status, stderr in [(0, matching), (101, matching), (-15, matching), (101, "{invalid json")]:
+            with self.subTest(status=status, stderr=stderr):
+                result = subprocess.CompletedProcess(["rustc"], status, "", stderr)
+                with patch.object(run.subprocess, "run", return_value=result):
+                    with self.assertRaisesRegex(RuntimeError, rf"got {status}") as error:
+                        run.check_rejection(result.args, case, source.parent, {})
+                self.assertIn(stderr, str(error.exception))
+
+    def test_ordinary_exit_requires_diagnostic_evidence(self):
+        source = run.TESTS / "fail" / "ancestor_move.rs"
+        line, expected = run.expected_failure(source)
+        diagnostic = compiler_error(source, line)
+        matching = json.dumps(diagnostic)
+        footer = json.dumps({"level": "error", "spans": [], "message": "aborting due to 1 previous error"})
+        message = "lifetime may not live long enough"
+        uncoded = json.dumps(dict(diagnostic, code=None, message=message))
+        secondary_only = json.dumps(dict(diagnostic, spans=[dict(diagnostic["spans"][0], is_primary=False)]))
+        cases = [
+            ("coded with footer", expected, line, matching + "\n" + footer, None),
+            ("exact uncoded message", message, line, uncoded, None),
+            ("wrong code", "E0277", line, matching, RuntimeError),
+            ("inexact message", "lifetime", line, uncoded, RuntimeError),
+            ("wrong file", expected, line, json.dumps(compiler_error(source.with_name("other.rs"), line)), RuntimeError),
+            ("wrong line", expected, line + 1, matching, RuntimeError),
+            ("secondary span", expected, line, secondary_only, RuntimeError),
+            ("extra error", expected, line, matching + "\n" + matching, RuntimeError),
+            ("malformed JSON", expected, line, "{invalid json", json.JSONDecodeError),
+        ]
+        for name, expected, line, stderr, failure in cases:
+            with self.subTest(name=name):
+                result = subprocess.CompletedProcess(["rustc"], 1, "", stderr)
+                case = (source, line, expected)
+                with patch.object(run.subprocess, "run", return_value=result), redirect_stdout(io.StringIO()) as output:
+                    if failure:
+                        with self.assertRaises(failure):
+                            run.check_rejection(result.args, case, source.parent, {})
+                    else:
+                        run.check_rejection(result.args, case, source.parent, {})
+                        self.assertIn("rejected as expected", output.getvalue())
+
+    def test_abnormal_exit_still_runs_the_other_compiler(self):
+        compilers = [["rustup", "run", "stable", "rustc"], ["rustup", "run", "1.85.0", "rustc"]]
+        source = run.TESTS / "fail" / "ancestor_move.rs"
+        line, expected = run.expected_failure(source)
+        case = (source, line, expected)
+        stderr = json.dumps(compiler_error(source, line))
+        negative_compilers = []
+
+        def probe(command, **options):
+            if "--error-format=json" not in command:
+                return subprocess.CompletedProcess(command, 0, "", "")
+            negative_compilers.append(command[:4])
+            status = 101 if command[:4] == compilers[0] else 1
+            return subprocess.CompletedProcess(command, status, "", stderr)
+
+        with (
+            patch.object(run, "compilers", return_value=compilers),
+            patch.object(run, "failure_cases", return_value=[case]),
+            patch.object(run.subprocess, "run", side_effect=probe),
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            with self.assertRaisesRegex(SystemExit, "proof probes failed"):
+                run.main()
+        self.assertEqual(negative_compilers, compilers)
+        self.assertEqual(output.getvalue().count("Completed 1 expected rejections"), 1)
+        self.assertIn("rustup run stable rustc: RuntimeError:", errors.getvalue())
+        self.assertIn("got 101", errors.getvalue())
+
     def test_detected_host_controls_selection(self):
         # The configured home's default differs from the local Rustup platform.
         environment = {"RUSTUP_HOME": "/configured", "RUSTUP_AUTO_INSTALL": "0"}

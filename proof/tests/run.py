@@ -88,7 +88,7 @@ def expected_failure(source):
 
 
 def check_rejection(compiler, case, work, environment):
-    """Require the expected compiler error on the annotated expression."""
+    """Require an ordinary rustc rejection on the annotated expression."""
     source, line, expected = case
     result = subprocess.run(
         compiler + [
@@ -100,6 +100,12 @@ def check_rejection(compiler, case, work, environment):
         capture_output=True,
         text=True,
     )
+    if result.returncode != 1:
+        raise RuntimeError(
+            f"{source.name}:{line}: expected rustc rejection (exit 1), "
+            f"got {result.returncode}\n{result.stderr}"
+        )
+
     diagnostics = [
         json.loads(message)
         for message in result.stderr.splitlines()
@@ -109,7 +115,7 @@ def check_rejection(compiler, case, work, environment):
         diagnostic for diagnostic in diagnostics
         if diagnostic["level"] == "error" and diagnostic["spans"]
     ]
-    if result.returncode != 0 and len(errors) == 1:
+    if len(errors) == 1:
         error = errors[0]
         code = (error["code"] or {}).get("code")
         primary_lines = {
