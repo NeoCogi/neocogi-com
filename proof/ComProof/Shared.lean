@@ -612,7 +612,8 @@ theorem canTransferShared_weakens {source target : Borrow.Threading}
   simp [canTransferShared] at allowed ⊢
   exact ⟨bounded.1 allowed.1, bounded.2 allowed.2⟩
 
-/-- A transferable shared handle also authorizes borrowed worker access. -/
+/-- A transferable shared handle's trait bits also satisfy `Borrow.canSend` for
+an independently lawful borrowed worker loan. -/
 theorem canTransferShared_implies_canSend {mode : Borrow.Threading}
     (allowed : canTransferShared mode = true) (access : Borrow.Access) :
     Borrow.canSend mode access = true := by

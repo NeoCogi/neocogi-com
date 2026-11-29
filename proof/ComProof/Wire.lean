@@ -455,7 +455,8 @@ def advanceVisitor (identityAt : Nat → Option Identity) (expected : Identity) 
   | .duplicate, .finish => some .duplicate
   | _, .finish => none
 
-/-- Replay in chronological order. An invalid finish rejects the event list. -/
+/-- Replay in chronological order. An invalid finish before duplicate delivery
+rejects the event list; once `.duplicate` is reached, later events remain absorbing. -/
 def replayVisitor (identityAt : Nat → Option Identity) (expected : Identity)
     (progress : VisitorProgress) : List VisitorEvent → Option VisitorProgress
   | [] => some progress
