@@ -9,11 +9,11 @@ fn main() {
 
 /// Public marker association and named wrapper resolve to the same borrowed method type.
 fn wrapper(owner: &neocogi_com_sdk::ComPtr<INoncollidingGeneratedNamesAbi>) -> &INoncollidingGeneratedNamesWrapper {
-    let associated: &<INoncollidingGeneratedNamesAbi as neocogi_com_sdk::ComRustInterface>::Wrapper<neocogi_com_sdk::ThreadLocal> = owner;
+    let associated: &<INoncollidingGeneratedNamesAbi as neocogi_com_sdk::ComRustInterface>::Wrapper<neocogi_com_sdk::__nc_access::LocalOnly> = owner;
     associated
 }
 
 /// Foreign generated bindings can name the opaque Rust pointer through the SDK export.
-fn raw<T: neocogi_com_sdk::ComInterface, M: neocogi_com_sdk::ThreadingModel>(pointer: &neocogi_com_sdk::ComInterfacePointer<T, M>) -> neocogi_com_sdk::ComRaw<T> {
+fn raw<T: neocogi_com_sdk::ComInterface, M: neocogi_com_sdk::__nc_access::Mode>(pointer: &neocogi_com_sdk::ComInterfacePointer<T, M>) -> neocogi_com_sdk::ComRaw<T> {
     pointer.as_raw()
 }

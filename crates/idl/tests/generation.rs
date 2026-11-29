@@ -151,7 +151,7 @@ fn generates_rust_bindings_for_a_module_graph() {
     assert!(generated.contains("pub const fn canonical_name"));
     assert!(!generated.contains("fn index"));
     assert!(generated.contains("trait UiFactory"));
-    assert!(generated.contains("type Threading = ::neocogi_com_sdk::ThreadSafe"));
+    assert!(generated.contains("type Threading = ::neocogi_com_sdk::__nc_access::Shared"));
     assert!(generated.contains("NcOutputWriter"));
     assert!(generated_render.contains("pub status: ::neocogi_com_sdk::NcStatus"));
     assert!(generated_render.contains("unsafe impl ::neocogi_com_sdk::AbiType for Size"));

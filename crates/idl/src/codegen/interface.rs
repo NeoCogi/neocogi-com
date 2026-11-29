@@ -214,7 +214,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         };
         prefix_value = quote! { #prefix: #base_vtable_for::<#provider>::with_identity(#identity_local), };
         wrapper_base = quote! {
-            impl<#mode: #nc::ThreadingModel> ::core::ops::Deref for #wrapper_ident<#mode> {
+            impl<#mode: #nc::__nc_access::Mode> ::core::ops::Deref for #wrapper_ident<#mode> {
                 type Target = <#base_abi as #nc::ComRustInterface>::Wrapper<#mode>;
                 fn deref(&self) -> &Self::Target {
                     // SAFETY: the checked first base supplies the physical table
@@ -226,7 +226,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 }
             }
 
-            impl<#mode: #nc::ThreadingModel> ::core::ops::DerefMut for #wrapper_ident<#mode> {
+            impl<#mode: #nc::__nc_access::Mode> ::core::ops::DerefMut for #wrapper_ident<#mode> {
                 fn deref_mut(&mut self) -> &mut Self::Target {
                     // SAFETY: the same checked prefix proof, retaining this
                     // exclusive reborrow and its original threading capability.
@@ -399,16 +399,9 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                     };
                 }
             }
-            AbiArgKind::ComRef { interface_ty, mode_ty, access } => {
+            AbiArgKind::ComRef { interface_ty, access } => {
                 let ident = &arg.binding;
                 let interface_ty = interface_ty.as_ref();
-                let mode_ty = mode_ty
-                    .as_ref()
-                    .map(|ty| {
-                        let ty = ty.as_ref();
-                        quote! { #ty }
-                    })
-                    .unwrap_or_else(|| quote! { #nc::ThreadLocal });
                 let (loan, decode) = match access {
                     InterfaceBorrow::Shared => (quote! { ComRef }, quote! { __nc_from_raw_borrowed_checked }),
                     InterfaceBorrow::OptionalShared => (quote! { ComRef }, quote! { __nc_from_raw_optional_borrowed_checked }),
@@ -421,7 +414,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                         // against the callee's expected full interface identity.
                         // The caller lends live storage with this slot's access
                         // contract for the entire synchronous operation.
-                        #nc::#loan::<#interface_ty, #mode_ty>::#decode(#ident)
+                        #nc::#loan::<#interface_ty>::#decode(#ident)
                     } {
                         ::core::result::Result::Ok(#value_local) => #value_local,
                         ::core::result::Result::Err(#status_local) => return #status_local,
@@ -491,7 +484,8 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 };
                 quote! {
                     ::core::result::Result::Ok(#value_local) => {
-                        // The receiver's lender anchors the borrowed result after return.
+                        // The actual lender grants the slot permissions for the
+                        // receiver-bounded lifetime, including after return.
                         unsafe { #output_local.write(#pair); }
                         #nc::NC_OK
                     }
@@ -690,7 +684,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         // module cannot swap its inner field and replace the lender's pair.
         #[repr(transparent)]
         #wrapper_doc
-        #vis struct #wrapper_ident<#mode: #nc::ThreadingModel = #nc::ThreadLocal> {
+        #vis struct #wrapper_ident<#mode: #nc::__nc_access::Mode = #nc::__nc_access::LocalOnly> {
             /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
             __nc_pointer: #nc::ComInterfacePointer<#abi_ident, #mode>,
         }
@@ -699,17 +693,17 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         // both hooks preserve its exact borrow, metadata and threading marker.
         // The ancestry and the advertised provider tables use the same chain.
         unsafe impl #nc::ComRustInterface for #abi_ident {
-            type Wrapper<#mode: #nc::ThreadingModel> = #wrapper_ident<#mode>;
+            type Wrapper<#mode: #nc::__nc_access::Mode> = #wrapper_ident<#mode>;
             const __NC_INTERFACE_CHAIN: &'static [&'static #nc::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
 
-            fn __nc_wrapper_ref<#mode: #nc::ThreadingModel>(
+            fn __nc_wrapper_ref<#mode: #nc::__nc_access::Mode>(
                 pointer: &#nc::ComInterfacePointer<Self, #mode>,
             ) -> &Self::Wrapper<#mode> {
                 // SAFETY: concrete transparent DST wrappers share zero-tail metadata.
                 unsafe { &*(::core::ptr::from_ref(pointer) as *const #wrapper_ident<#mode>) }
             }
 
-            fn __nc_wrapper_mut<#mode: #nc::ThreadingModel>(
+            fn __nc_wrapper_mut<#mode: #nc::__nc_access::Mode>(
                 pointer: &mut #nc::ComInterfacePointer<Self, #mode>,
             ) -> &mut Self::Wrapper<#mode> {
                 // SAFETY: same layout/metadata proof within the exclusive source borrow.
@@ -719,7 +713,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
 
         const _: () = {
         #binding_imports
-        impl<#mode: #nc::ThreadingModel> #wrapper_ident<#mode> {
+        impl<#mode: #nc::__nc_access::Mode> #wrapper_ident<#mode> {
             #(#wrapper_methods)*
         }
 
@@ -886,10 +880,9 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                 AbiReturnKind::ComPtr { optional: false, .. } => quote! {
                     (unsafe { <#rust_ret>::__nc_from_raw_owned_checked(#output_local.assume_init()) })?
                 },
-                AbiReturnKind::BorrowedLoan { interface_ty, mode_ty, mutable, optional } => {
+                AbiReturnKind::BorrowedLoan { interface_ty, mutable, optional } => {
                     // Borrow.exclusive_source_suspends_lender in proof/ComProof/Borrow.lean
                     // describes the source authority after checked acquisition.
-                    let mode = mode_ty.as_deref().map_or_else(|| quote! { #nc::ThreadLocal }, |mode| quote! { #mode });
                     let handle = if *mutable {
                         quote! { ComMut }
                     } else {
@@ -902,8 +895,8 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                     };
                     quote! {
                         // SAFETY: native success lends the exact interface
-                        // from this receiver's borrow, which bounds the result.
-                        (unsafe { #nc::#handle::<#interface_ty, #mode>::#decode(#output_local.assume_init()) })?
+                        // for the receiver-bounded lifetime under the signed slot.
+                        (unsafe { #nc::#handle::<#interface_ty>::#decode(#output_local.assume_init()) })?
                     }
                 }
                 AbiReturnKind::Void | AbiReturnKind::ScopedLoan { .. } => unreachable!(),
@@ -1005,8 +998,8 @@ fn method_return_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::
 /// Maps an argument kind to its C-shaped passing descriptor.
 fn arg_passing_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> proc_macro2::TokenStream {
     match &arg.kind {
-        AbiArgKind::ComBox { mode_ty, .. } => {
-            let mode = threading_mode_expr(nc, mode_ty.as_deref());
+        AbiArgKind::ComBox { interface_ty, .. } => {
+            let mode = threading_mode_expr(nc, interface_ty);
             quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::ComBoxIn { mode: #mode }) }
         }
         AbiArgKind::BorrowedValue { .. } => quote! {
@@ -1021,8 +1014,8 @@ fn arg_passing_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -
         AbiArgKind::OutputBuffer { .. } => quote! {
             #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::OutputBuffer)
         },
-        AbiArgKind::ComRef { mode_ty, access, .. } => {
-            let mode = threading_mode_expr(nc, mode_ty.as_deref());
+        AbiArgKind::ComRef { interface_ty, access, .. } => {
+            let mode = threading_mode_expr(nc, interface_ty);
             let passing = match access {
                 InterfaceBorrow::Shared => quote! { ComRef },
                 InterfaceBorrow::OptionalShared => quote! { OptionalComRef },
@@ -1072,8 +1065,8 @@ fn arg_type_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> p
 /// Maps a return kind to its C-shaped output passing descriptor.
 fn return_passing_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::TokenStream {
     match &method.ok.kind {
-        AbiReturnKind::ScopedLoan { mode_ty, mutable, .. } => {
-            let mode = threading_mode_expr(nc, mode_ty.as_deref());
+        AbiReturnKind::ScopedLoan { interface_ty, mutable, .. } => {
+            let mode = threading_mode_expr(nc, interface_ty);
             let passing = if *mutable {
                 quote! { ScopedComMutOut }
             } else {
@@ -1081,8 +1074,8 @@ fn return_passing_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2:
             };
             quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing { mode: #mode }) }
         }
-        AbiReturnKind::BorrowedLoan { mode_ty, mutable, optional, .. } => {
-            let mode = threading_mode_expr(nc, mode_ty.as_deref());
+        AbiReturnKind::BorrowedLoan { interface_ty, mutable, optional, .. } => {
+            let mode = threading_mode_expr(nc, interface_ty);
             let passing = match (mutable, optional) {
                 (false, false) => quote! { ComRefOut },
                 (false, true) => quote! { OptionalComRefOut },
@@ -1097,8 +1090,8 @@ fn return_passing_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2:
         AbiReturnKind::Plain => quote! {
             #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::Out)
         },
-        AbiReturnKind::ComPtr { mode_ty, ownership, optional, .. } => {
-            let mode = threading_mode_expr(nc, mode_ty.as_deref());
+        AbiReturnKind::ComPtr { interface_ty, ownership, optional, .. } => {
+            let mode = threading_mode_expr(nc, interface_ty);
             let passing = match ownership {
                 crate::codegen::model::InterfaceOwnership::Shared if *optional => quote! { OptionalComPtrOut },
                 crate::codegen::model::InterfaceOwnership::Shared => quote! { ComPtrOut },
@@ -1241,12 +1234,9 @@ fn buffer_values_ident(ident: &syn::Ident) -> syn::Ident {
     private_ident(&format!("{ident}_values"))
 }
 
-/// Emits the logical threading mode for an optional pointer marker type.
-fn threading_mode_expr(nc: &syn::Path, mode_ty: Option<&syn::Type>) -> proc_macro2::TokenStream {
-    match mode_ty {
-        Some(mode_ty) => quote! { <#mode_ty as #nc::ThreadingModel>::ABI_THREADING_MODE },
-        None => quote! { <#nc::ThreadLocal as #nc::ThreadingModel>::ABI_THREADING_MODE },
-    }
+/// Derives physical slot permissions from the exact Rust interface marker.
+fn threading_mode_expr(nc: &syn::Path, interface_ty: &syn::Type) -> proc_macro2::TokenStream {
+    quote! { <<#interface_ty as #nc::ComInterface>::Threading as #nc::__nc_access::Mode>::ABI_THREADING_MODE }
 }
 
 /// Preserves a base's module path while selecting one generated companion type.

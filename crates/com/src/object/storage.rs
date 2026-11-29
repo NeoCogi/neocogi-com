@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn boxed_target_reborrows_and_cleanup_share_one_allocation() {
         use crate::lifetime::EXCLUSIVE_UNKNOWN_VTABLE;
-        use crate::{IUnknown, IUnknownVTable, NcAbiDigest, NcInterfaceId, ThreadSend, guid_from_qualified_name};
+        use crate::{IUnknown, IUnknownVTable, NcAbiDigest, NcInterfaceId, guid_from_qualified_name};
         use core::{
             cell::Cell,
             sync::atomic::{AtomicUsize, Ordering},
@@ -164,7 +164,7 @@ mod tests {
         unsafe impl ComInterface for SendAbi {
             const INTERFACE_ID: NcInterfaceId =
                 NcInterfaceId::new(guid_from_qualified_name("nc.tests.storage.SendAbi"), NcAbiDigest::from_static(&[0xa3; 32]));
-            type Threading = ThreadSend;
+            type Threading = crate::__nc_access::SendOnly;
             type VTable = IUnknownVTable;
         }
 

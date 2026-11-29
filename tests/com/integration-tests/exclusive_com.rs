@@ -3,10 +3,8 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{
-    __ComBoxedInner, com_object, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComRef, IUnknown, IUnknownVTable, NcStatus,
-    ThreadSafe, ThreadSend, NC_E_BUSY, NC_E_INVALID_ARG,
-};
+use neocogi_com_sdk::{__ComBoxedInner, com_object, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComRef, IUnknown, IUnknownVTable, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG};
+use neocogi_com_sdk::__nc_access::SendOnly;
 use std::ffi::c_void;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -185,22 +183,22 @@ impl IContainer for Container {
     fn store(&mut self, child: ComBox<IValueAbi>) {
         self.child = Some(child);
     }
-    fn store_and_read(&mut self, child: ComBox<IValueAbi>) -> Option<ComRef<'_, IValueAbi, ThreadSafe>> {
+    fn store_and_read(&mut self, child: ComBox<IValueAbi>) -> Option<ComRef<'_, IValueAbi>> {
         self.child = Some(child);
         self.child.as_ref().map(ComBox::as_com_ref)
     }
-    fn visit_input<R>(&self, child: ComBox<IValueAbi>, lend: impl for<'loan> FnOnce(Option<ComRef<'loan, IValueAbi, ThreadSafe>>) -> R) -> R {
+    fn visit_input<R>(&self, child: ComBox<IValueAbi>, lend: impl for<'loan> FnOnce(Option<ComRef<'loan, IValueAbi>>) -> R) -> R {
         lend(Some(child.as_com_ref()))
     }
     /// The returned child keeps this receiver borrowed after native return.
-    fn child(&self) -> Option<ComRef<'_, IValueAbi, ThreadSafe>> {
+    fn child(&self) -> Option<ComRef<'_, IValueAbi>> {
         self.child.as_ref().map(ComBox::as_com_ref)
     }
     /// The returned child keeps this receiver exclusively borrowed.
-    fn child_mut(&mut self) -> Option<ComMut<'_, IValueAbi, ThreadSafe>> {
+    fn child_mut(&mut self) -> Option<ComMut<'_, IValueAbi>> {
         self.child.as_mut().map(ComBox::as_com_mut)
     }
-    fn child_read(&mut self) -> Option<ComRef<'_, IValueAbi, ThreadSafe>> {
+    fn child_read(&mut self) -> Option<ComRef<'_, IValueAbi>> {
         self.child.as_ref().map(ComBox::as_com_ref)
     }
     fn remove(&mut self) -> Result<(), NcStatus> {
@@ -269,11 +267,11 @@ struct DerivedLender {
 }
 
 impl IExclusiveLender for DerivedLender {
-    fn child_read(&mut self) -> Option<ComRef<'_, IValueAbi, ThreadSafe>> {
+    fn child_read(&mut self) -> Option<ComRef<'_, IValueAbi>> {
         Some(self.child.as_com_ref())
     }
 
-    fn child_visit<R>(&mut self, lend: impl for<'loan> FnOnce(Result<Option<ComMut<'loan, IValueAbi, ThreadSafe>>, NcStatus>) -> R) -> R {
+    fn child_visit<R>(&mut self, lend: impl for<'loan> FnOnce(Result<Option<ComMut<'loan, IValueAbi>>, NcStatus>) -> R) -> R {
         lend(Ok(Some(self.child.as_com_mut())))
     }
 }
@@ -291,11 +289,13 @@ fn derived_mutable_loan_uses_inherited_ordinary_and_scoped_lenders() {
     let mut owner = ComBox::<IDerivedExclusiveLenderAbi>::new(DerivedLender { child });
     let mut derived = owner.as_com_mut();
     let read = derived.child_read().unwrap();
-    assert_eq!(read.value(), Ok(42));
+    std::thread::scope(|scope| scope.spawn(move || assert_eq!(read.value(), Ok(42))).join().unwrap());
     derived.reset().unwrap();
     assert_eq!(derived.child_read().unwrap().value(), Ok(0));
 
-    let written = IExclusiveLenderAbi::with_child_visit(derived.as_com_mut(), |mut child| child.set(73));
+    let written = IExclusiveLenderAbi::with_child_visit(derived.as_com_mut(), |mut child| {
+        std::thread::scope(|scope| scope.spawn(move || child.set(73)).join().unwrap())
+    });
     assert_eq!(written, Ok(Some(Ok(()))));
     assert_eq!(derived.child_read().unwrap().value(), Ok(73));
     derived.reset().unwrap();
@@ -664,7 +664,7 @@ impl ISharedParent for SharedParent {
         Ok(std::mem::replace(&mut self.child, child))
     }
 
-    fn child(&self) -> ComRef<'_, ITransferCellAbi, ThreadSend> {
+    fn child(&self) -> ComRef<'_, ITransferCellAbi> {
         self.child.query_ref::<ITransferCellAbi>().unwrap().into_threading()
     }
 }
@@ -750,7 +750,7 @@ impl IGuardedCell for GuardedCell {
         Ok(())
     }
 
-    fn child_mut<R>(&self, lend: impl for<'loan> FnOnce(Result<Option<ComMut<'loan, ITransferCellAbi, ThreadSend>>, NcStatus>) -> R) -> R {
+    fn child_mut<R>(&self, lend: impl for<'loan> FnOnce(Result<Option<ComMut<'loan, ITransferCellAbi>>, NcStatus>) -> R) -> R {
         match self.child.try_borrow_mut() {
             Ok(mut field) => lend(Ok(field.as_mut().map(ComBox::as_com_mut))),
             Err(_) => lend(Err(NC_E_BUSY)),
@@ -770,7 +770,7 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
     let mut child = ComBox::<IValueAbi>::new(first);
     let initiator = std::thread::current().id();
     std::thread::scope(|scope| {
-        let mut loan = child.query_mut::<ITransferCellAbi>().unwrap().into_threading::<ThreadSend>();
+        let mut loan = child.query_mut::<ITransferCellAbi>().unwrap().into_threading::<SendOnly>();
         scope.spawn(move || loan.set(43)).join().unwrap().unwrap();
     });
     let child = child.query::<ITransferCellAbi>().unwrap();

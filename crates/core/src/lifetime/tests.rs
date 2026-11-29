@@ -70,7 +70,7 @@ enum AlternateInterface {}
 // SAFETY: its complete table is IUnknownVTable with this exact independent identity.
 unsafe impl crate::ComInterface for AlternateInterface {
     const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(crate::NcGuid::from_fields(42, 1, 2, [3; 8]), crate::NcAbiDigest::from_static(&[4; 32]));
-    type Threading = crate::ThreadLocal;
+    type Threading = crate::LocalOnly;
     type VTable = IUnknownVTable;
 }
 /// Shared callbacks with the alternate contract's complete immutable identity.
@@ -140,6 +140,54 @@ fn downgrade_rejects_and_releases_an_unrelated_weak_token() {
         assert_eq!(counts.destroyed.load(Ordering::SeqCst), 1);
         assert_eq!(counts.freed.load(Ordering::SeqCst), 1);
     }
+}
+
+/// A shared facet with no callable methods beyond its atomic lifecycle.
+enum WorkerShared {}
+
+// SAFETY: the fixture's exact root uses only the common shared callbacks.
+unsafe impl ComInterface for WorkerShared {
+    const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(
+        crate::guid_from_qualified_name("nc.tests.worker_weak"),
+        crate::NcAbiDigest::from_static(&[5; 32]),
+    );
+    type Threading = crate::Shared;
+    type VTable = IUnknownVTable;
+}
+
+#[test]
+fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
+    static WORKER_TABLE: IUnknownVTable =
+        IUnknownVTable { interface_id: &WorkerShared::INTERFACE_ID, ..SHARED_UNKNOWN_VTABLE };
+    static WORKER_CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
+        destroy_value: destroy::<NcSharedLifetimeState, ()>,
+        deallocate: free::<NcSharedLifetimeState, ()>,
+        interfaces: [&SHARED_UNKNOWN_VTABLE as *const IUnknownVTable, &WORKER_TABLE as *const IUnknownVTable].as_ptr(),
+        interface_count: 2,
+    };
+    let observed = Arc::new(Observations::default());
+    let object = Box::into_raw(Box::new(Allocation::<NcSharedLifetimeState, ()> {
+        control: NcSharedLifetimeState::new(&WORKER_CLASS),
+        value: MaybeUninit::new(Value { observations: observed.clone(), self_weak: None }),
+        observations: observed.clone(),
+    }));
+    // SAFETY: the selected table, counter and allocator match this exact
+    // initialized storage. The payload contains only worker-safe state.
+    let owner = unsafe {
+        crate::ComPtr::<WorkerShared>::from_raw_owned(crate::ComRaw {
+            object: object.cast(),
+            vtable: &WORKER_TABLE,
+        })
+    }.unwrap();
+    let weak = owner.downgrade().unwrap();
+    drop(owner);
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
+    std::thread::spawn(move || {
+        assert!(weak.upgrade().unwrap().is_none());
+        drop(weak);
+    }).join().unwrap();
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
 
 /// The exclusive fixture uses its own statically selected root callbacks.

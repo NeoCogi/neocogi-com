@@ -223,14 +223,14 @@ pub enum NcAbiThreadingMode {
     ///
     /// For object metadata this is the strongest capability the producer promises.
     /// For a pointer it may also be a conservative view of a thread-safe object.
-    ThreadLocal,
+    LocalOnly,
     /// Positively guarantees that calls and final release may occur from any
     /// thread, including concurrent calls through aliases.
-    ThreadSafe,
+    Shared,
     /// Permits transferring a unique owner or an exclusive target loan.
-    ThreadSend,
+    SendOnly,
     /// Permits using shared target loans across threads.
-    ThreadSync,
+    SyncOnly,
 }
 
 /// Borrowing permission required by one generated COM method.
@@ -266,27 +266,27 @@ impl NcAbiThreadingMode {
     pub const fn supports(self, required: Self) -> bool {
         matches!(
             (self, required),
-            (_, Self::ThreadLocal) | (Self::ThreadSafe, _) | (Self::ThreadSend, Self::ThreadSend) | (Self::ThreadSync, Self::ThreadSync)
+            (_, Self::LocalOnly) | (Self::Shared, _) | (Self::SendOnly, Self::SendOnly) | (Self::SyncOnly, Self::SyncOnly)
         )
     }
 
     /// Returns the C-stable `NC_ABI_THREADING_*` value.
     pub const fn as_raw(self) -> u32 {
         match self {
-            Self::ThreadLocal => NC_ABI_THREADING_THREAD_LOCAL,
-            Self::ThreadSafe => NC_ABI_THREADING_THREAD_SAFE,
-            Self::ThreadSend => NC_ABI_THREADING_THREAD_SEND,
-            Self::ThreadSync => NC_ABI_THREADING_THREAD_SYNC,
+            Self::LocalOnly => NC_ABI_THREADING_THREAD_LOCAL,
+            Self::Shared => NC_ABI_THREADING_THREAD_SAFE,
+            Self::SendOnly => NC_ABI_THREADING_THREAD_SEND,
+            Self::SyncOnly => NC_ABI_THREADING_THREAD_SYNC,
         }
     }
 
     /// Decodes one C-stable `NC_ABI_THREADING_*` value.
     pub const fn from_raw(value: u32) -> Option<Self> {
         match value {
-            NC_ABI_THREADING_THREAD_LOCAL => Some(Self::ThreadLocal),
-            NC_ABI_THREADING_THREAD_SAFE => Some(Self::ThreadSafe),
-            NC_ABI_THREADING_THREAD_SEND => Some(Self::ThreadSend),
-            NC_ABI_THREADING_THREAD_SYNC => Some(Self::ThreadSync),
+            NC_ABI_THREADING_THREAD_LOCAL => Some(Self::LocalOnly),
+            NC_ABI_THREADING_THREAD_SAFE => Some(Self::Shared),
+            NC_ABI_THREADING_THREAD_SEND => Some(Self::SendOnly),
+            NC_ABI_THREADING_THREAD_SYNC => Some(Self::SyncOnly),
             _ => None,
         }
     }

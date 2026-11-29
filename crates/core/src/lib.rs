@@ -115,7 +115,13 @@ pub use object::{
 pub use raw_handle::ComRaw;
 #[doc(hidden)]
 pub use ptr::__NcSharedConstructor;
-pub use ptr::{CanWeakenThreading, ComMut, ComPtr, ComRef, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel, raw};
+pub use ptr::{ComMut, ComPtr, ComRef, raw};
+/// Sealed signed permissions used by generated Rust bindings.
+#[doc(hidden)]
+#[path = "access.rs"]
+pub mod __nc_access;
+
+pub(crate) use __nc_access::{LocalOnly, Mode, SendOnly, Shared, SyncOnly, WeakensTo};
 pub use runtime_abi::{
     NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS,
     NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS, NC_DEBUG_SEVERITY_ALL, NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_SEVERITY_INFO, NC_DEBUG_SEVERITY_WARNING, NC_DEBUG_TYPE_ALL,

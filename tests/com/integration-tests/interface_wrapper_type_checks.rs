@@ -48,7 +48,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             format!(
                 r#"
             #![allow(dead_code)]
-            use neocogi_com_sdk::{{ComPtr,ComRef,ComMut,ComBox,ThreadSafe}};
+            use neocogi_com_sdk::{{ComPtr, ComRef, ComMut, ComBox}};
+            use neocogi_com_sdk::__nc_access::Shared;
             mod boxed {{ include!(concat!(env!("OUT_DIR"),"/boxed.rs")); }}
             mod abi {{ include!(concat!(env!("OUT_DIR"),"/bindings.rs")); {body} }}
         "#
@@ -101,7 +102,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             let _ = loan.child_read();
         }
         fn shared<T: ?Sized+Send+Sync>() {}
-        fn reference_proof() { shared::<ISharedWrapper<super::ThreadSafe>>(); }
+        fn reference_proof() { shared::<ISharedWrapper<super::Shared>>(); }
     "#,
     );
     assert!(positive.status.success(), "{}", String::from_utf8_lossy(&positive.stderr));
@@ -256,12 +257,12 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "struct Provider(std::cell::RefCell<super::ComBox<super::boxed::IValueAbi>>,
                              super::ComBox<super::boxed::IValueAbi>);
              impl super::boxed::IReceiverLoan for Provider {{
-                 fn pick(&self, other: super::ComRef<'_, super::boxed::IValueAbi, super::ThreadSafe>)
-                     -> Option<super::ComRef<'_, super::boxed::IValueAbi, super::ThreadSafe>> {{
+                 fn pick(&self, other: super::ComRef<'_, super::boxed::IValueAbi, super::Shared>)
+                     -> Option<super::ComRef<'_, super::boxed::IValueAbi, super::Shared>> {{
                      {expression}
                  }}
                  fn local(&self, owned: super::ComBox<super::boxed::IValueAbi>)
-                     -> Option<super::ComRef<'_, super::boxed::IValueAbi, super::ThreadSafe>> {{
+                     -> Option<super::ComRef<'_, super::boxed::IValueAbi, super::Shared>> {{
                      let _ = &owned;
                      {moved}
                  }}
@@ -392,6 +393,27 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         }
     }
 
+    for handle in ["ComPtr", "WeakComPtr"] {
+        let output = check(&format!(r#"
+            use neocogi_com_sdk::{{ComInterface, IUnknownVTable, NcInterfaceId, IUNKNOWN_INTERFACE_ID}};
+            struct Contract<T>(core::marker::PhantomData<T>);
+            // SAFETY: the marker is used only for type checking and always
+            // names the canonical IUnknown table and signed Local permissions.
+            unsafe impl<T> ComInterface for Contract<T> {{
+                const INTERFACE_ID: NcInterfaceId = IUNKNOWN_INTERFACE_ID;
+                type VTable = IUnknownVTable;
+                type Threading = neocogi_com_sdk::__nc_access::LocalOnly;
+            }}
+            fn substitute(
+                owner: neocogi_com_sdk::{handle}<Contract<for<'a> fn(&'a ())>>,
+            ) -> neocogi_com_sdk::{handle}<Contract<fn(&'static ())>> {{
+                owner
+            }}
+        "#));
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && error.contains("error[E0308]") && error.contains("one type is more general"), "{error}");
+    }
+
     let output = check("fn send<T:?Sized+Send>(){} fn sync<T:?Sized+Sync>(){} fn local(){send::<IDerivedWrapper>();sync::<IDerivedWrapper>();}");
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -402,25 +424,25 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     // Keep every assertion on its own source line to check positive and negative
     // entries independently in one Cargo invocation.
     let mut body = String::from(
-        "use neocogi_com_sdk::{ComBox, ComMut, ComPtr, ComRef, WeakComPtr, ThreadLocal, ThreadSend, ThreadSync, ThreadSafe};\n\
+        "use neocogi_com_sdk::{ComBox, ComMut, ComPtr, ComRef, WeakComPtr, __nc_access::{LocalOnly, SendOnly, SyncOnly, Shared}};\n\
          fn send<T: ?Sized + Send>() {}\n\
          fn sync<T: ?Sized + Sync>() {}\n\
          fn check_threading() {\n",
     );
     let mut rejected = BTreeSet::new();
-    // Every handle supports both bounds in ThreadSafe. Each row gives its
+    // Every handle supports both bounds in Shared. Each row gives its
     // additional mode for Send and Sync, if the bound needs only one guarantee.
     for (handle, parameters, extra_send, extra_sync) in [
-        ("ComMut", "'static, ISharedAbi, ", Some("ThreadSend"), Some("ThreadSync")),
-        ("ComRef", "'static, ISharedAbi, ", Some("ThreadSync"), Some("ThreadSync")),
-        ("ISharedWrapper", "", Some("ThreadSend"), Some("ThreadSync")),
+        ("ComMut", "'static, ISharedAbi, ", Some("SendOnly"), Some("SyncOnly")),
+        ("ComRef", "'static, ISharedAbi, ", Some("SyncOnly"), Some("SyncOnly")),
+        ("ISharedWrapper", "", Some("SendOnly"), Some("SyncOnly")),
     ] {
-        for mode in ["ThreadLocal", "ThreadSend", "ThreadSync", "ThreadSafe"] {
+        for mode in ["LocalOnly", "SendOnly", "SyncOnly", "Shared"] {
             for (bound, extra_mode) in [("send", extra_send), ("sync", extra_sync)] {
                 let assertion = format!("{bound}::<{handle}<{parameters}{mode}>>();");
                 body.push_str(&assertion);
                 body.push('\n');
-                if mode != "ThreadSafe" && Some(mode) != extra_mode {
+                if mode != "Shared" && Some(mode) != extra_mode {
                     rejected.insert(assertion);
                 }
             }

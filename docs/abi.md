@@ -106,8 +106,9 @@ mutable pair grants exclusive access to the target across all its projections.
 An optional input permits the both-null pair. The receiver and all arguments
 must jointly obey their declared borrowing rules.
 
-An ordinary borrowed result writes a pair on success. Its lender is the
-receiver borrow and remains live after native return. A read result from a
+An ordinary borrowed result writes a pair on success. The receiver borrow
+bounds the caller's use. The actual lender supplies the signed slot permissions
+and keeps the target live for that entire lifetime. A read result from a
 mutable receiver still retains that mutable receiver borrow. Required results
 reject null. Optional results use both-null for absence. Borrowed results
 transfer no ownership and rejected pairs require no ownership cleanup.
@@ -464,8 +465,9 @@ interfaces with the same or weaker permissions. They retain a new strong
 or weak reference and leave the original handle unchanged. Rust rejects
 selection from Local to Shared, even when the same allocation advertises a
 Shared facet. A Local box can still lend a Local view of a Shared facet.
-Loans carry their lender's permissions. They can discard permissions while
-preserving the selected table and borrow lifetime.
+A direct loan carries its lender's permissions through inherited views. A
+generated input, result, or visitor slot uses its interface's signed mode. A
+loan can discard permissions while preserving its table and lifetime.
 
 ## Contract declarations and checked values
 

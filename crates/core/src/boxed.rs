@@ -11,8 +11,8 @@ use core::ops::{Deref, DerefMut};
 use crate::lifetime::{try_box_cast, NcBoxedLifetimeState};
 use crate::ptr::NonNullComRaw;
 use crate::{
-    __ComSupportsInterfaceThreading, CanWeakenThreading, ComInterface, ComMut, ComRaw, ComRef, ComRustInterface, IUNKNOWN_INTERFACE_ID,
-    NcInterfaceId, NcStatus, ThreadSend, ThreadSync, NC_E_POINTER,
+    __ComSupportsInterfaceThreading, WeakensTo, ComInterface, ComMut, ComRaw, ComRef, ComRustInterface, IUNKNOWN_INTERFACE_ID,
+    NcInterfaceId, NcStatus, SendOnly, SyncOnly, NC_E_POINTER,
 };
 
 /// Generated bridge from a concrete exclusive provider to its SDK allocator.
@@ -133,7 +133,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// The target can retain or discard this owner's threading permissions.
     pub fn query<U: ComInterface>(self) -> Result<ComBox<U>, (NcStatus, Self)>
     where
-        T::Threading: CanWeakenThreading<U::Threading>,
+        T::Threading: WeakensTo<U::Threading>,
     {
         // This owner already proves its exact interface contract. Resolve the
         // identity comparison during compilation: relying on LTO to fold ordinary
@@ -164,7 +164,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     pub fn upcast<U: ComInterface>(self) -> ComBox<U>
     where
         T: ComRustInterface,
-        T::Threading: CanWeakenThreading<U::Threading>,
+        T::Threading: WeakensTo<U::Threading>,
     {
         const {
             if !U::INTERFACE_ID.const_eq(IUNKNOWN_INTERFACE_ID) {
@@ -216,9 +216,9 @@ impl<T: ComInterface + ?Sized> Drop for ComBox<T> {
 }
 
 // SAFETY: The producer's transfer capability covers both use and destruction.
-unsafe impl<T: ComInterface + ?Sized> Send for ComBox<T> where T::Threading: CanWeakenThreading<ThreadSend> {}
+unsafe impl<T: ComInterface + ?Sized> Send for ComBox<T> where T::Threading: WeakensTo<SendOnly> {}
 // SAFETY: Sharing the owner by reference permits only shared target access.
-unsafe impl<T: ComInterface + ?Sized> Sync for ComBox<T> where T::Threading: CanWeakenThreading<ThreadSync> {}
+unsafe impl<T: ComInterface + ?Sized> Sync for ComBox<T> where T::Threading: WeakensTo<SyncOnly> {}
 
 impl<T: ComRustInterface> Deref for ComBox<T> {
     type Target = T::Wrapper<T::Threading>;

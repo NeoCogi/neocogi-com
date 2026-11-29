@@ -15,10 +15,10 @@ use crate::codegen::args::PluginGuid;
 /// Maps an IDL capability to its Rust marker through the selected SDK path.
 pub(crate) fn threading_marker(threading: Threading, nc: &Path) -> proc_macro2::TokenStream {
     match threading {
-        Threading::Local => quote! { #nc::ThreadLocal },
-        Threading::Shared => quote! { #nc::ThreadSafe },
-        Threading::Send => quote! { #nc::ThreadSend },
-        Threading::Sync => quote! { #nc::ThreadSync },
+        Threading::Local => quote! { #nc::__nc_access::LocalOnly },
+        Threading::Shared => quote! { #nc::__nc_access::Shared },
+        Threading::Send => quote! { #nc::__nc_access::SendOnly },
+        Threading::Sync => quote! { #nc::__nc_access::SyncOnly },
     }
 }
 

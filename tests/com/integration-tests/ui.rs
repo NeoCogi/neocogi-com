@@ -97,10 +97,10 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
                     } else {
                         "__NcSharedConstructor"
                     }))
-                || (name == "comptr_thread_local_send"
+                || (matches!(name, "comptr_thread_local_send" | "query_ref_thread_affinity")
                     && error["children"].as_array().unwrap().iter().any(|note| {
                         let message = note["message"].as_str().unwrap_or_default();
-                        message.contains("ComPtr<") && message.contains("to implement `Send`")
+                        (message.contains("ComPtr<") || message.contains("ComRef<")) && message.contains("to implement `Send`")
                     }))
                 || ["cannot be sent between threads safely", "cannot be shared between threads safely"]
                     .iter()

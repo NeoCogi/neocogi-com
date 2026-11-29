@@ -50,8 +50,8 @@ impl ExternalBindings<'_> {
                                 [#(#bytes),*]
                             ), #message);
                             ::core::assert!(
-                                <<#ty as #nc::ComInterface>::Threading as #nc::ThreadingModel>::ABI_THREADING_MODE.as_raw()
-                                    == <#mode as #nc::ThreadingModel>::ABI_THREADING_MODE.as_raw(),
+                                <<#ty as #nc::ComInterface>::Threading as #nc::__nc_access::Mode>::ABI_THREADING_MODE.as_raw()
+                                    == <#mode as #nc::__nc_access::Mode>::ABI_THREADING_MODE.as_raw(),
                                 #threading_message
                             );
                         },

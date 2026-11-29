@@ -35,7 +35,7 @@ A factory that needs a weak source identity performs these steps:
 
 1. Validate application input and acquire the selected receiver.
 2. Allocate a complete value with a valid empty event destination.
-3. Obtain the weak source interface, then connect the destination using checked
+3. Obtain the weak source interface, then connect the destination using
    application-owned state shared with the provider. Shared interface owners
    supply weak identities. Boxed owners supply loans from the live owner.
 4. Expose the capability only after that wiring succeeds.

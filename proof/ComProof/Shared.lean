@@ -1,4 +1,4 @@
-import Std
+import ComProof.Borrow
 
 /-!
 # Shared ownership
@@ -137,8 +137,8 @@ inductive Step (limit : Nat) : State → Action → State → Prop where
       Step limit s .retainWeak { s with weakOwners := s.weakOwners + 1 }
   -- Aggregate accounting tracks the existence of an anchor. Lawful Rust use
   -- keeps the particular borrowed token alive. Multiple concurrent calls to
-  -- `WeakComPtr<T, ThreadSafe>::upgrade(&self)` can borrow one token, so
-  -- pending promotions can outnumber explicit weak owners. See weak.rs:110,203.
+  -- `WeakComPtr<ISharedAbi>::upgrade(&self)` can borrow one token, so
+  -- pending promotions can outnumber explicit weak owners.
   | releaseWeak {s : State} (token : 0 < s.weakOwners)
       (keepsAnchor : s.pending = 0 ∨ 1 < s.weakOwners) :
       Step limit s .releaseWeak { s with weakOwners := s.weakOwners - 1 }
@@ -428,7 +428,7 @@ assert!(weak.upgrade()?.is_none());
 ```
 
 [`nc_shared_downgrade`](../../crates/core/src/lifetime.rs#L221),
-[`WeakComPtr::upgrade`](../../crates/core/src/weak.rs#L110),
+[`WeakComPtr::upgrade`](../../crates/core/src/weak.rs#L113),
 [`NcSharedLifetimeState::upgrade`](../../crates/core/src/lifetime.rs#L353).
 
 This schedule assumes no other strong owner appears. Step 2 consists of
@@ -467,7 +467,7 @@ assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
 assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
 ```
 
-[`failed_promotion_rollback_destroys_the_final_owner`](../../crates/core/src/lifetime/tests.rs#L551).
+[`failed_promotion_rollback_destroys_the_final_owner`](../../crates/core/src/lifetime/tests.rs#L642).
 
 The test hook releases the published owner after acquisition and before
 lookup. A rejected lookup then consumes the pending owner and starts
@@ -535,7 +535,7 @@ if let Some(control) = self.self_weak.take() {
 ```
 
 [`Value::drop`](../../crates/core/src/lifetime/tests.rs#L30),
-[`final_strong_frees_after_destructor_releases_its_sole_weak`](../../crates/core/src/lifetime/tests.rs#L172).
+[`final_strong_frees_after_destructor_releases_its_sole_weak`](../../crates/core/src/lifetime/tests.rs#L263).
 -/
 
 /-- Dropping the last explicit weak token during value destruction does not free
@@ -545,6 +545,42 @@ example : Trace 2 State.initial [.retainWeak, .releaseStrong, .releaseWeak]
   exact .cons (.retainWeak (by decide) (by decide))
     (.cons (.releaseStrong (by decide)) (.cons (.releaseWeak (by decide) (by decide)) (.nil _)))
 
+private def sharedMode : Borrow.Threading := ⟨true, true⟩
+private def localMode : Borrow.Threading := ⟨false, false⟩
+
+/-!
+## Selecting a Local owner from a Shared owner
+
+The selected interface must require a subset of the source interface's signed
+permissions. The original reference remains Shared. The selected reference
+owns the same allocation and has the Local interface's Rust thread bounds.
+
+```rust
+let owner = ComPtr::<ISharedAbi>::new(SharedProvider::new());
+let local: ComPtr<IUnknown> = owner.query()?;
+assert!(local.as_com_ref().same_object(owner.as_com_ref()));
+drop(local);
+let worker = std::thread::spawn(move || owner.value());
+assert_eq!(worker.join().unwrap()?, 42);
+```
+
+[`ComPtr::query`](../../crates/core/src/ptr.rs#L329) requires this signed bound at compile time. The Rust test
+`signed_shared_query_releases_headerless_local_facet_on_worker` checks the
+same allocation and final release through the provider's selected table.
+The count example assumes a conforming successful query on shared-header
+storage. It increases the allocation-wide strong count by one while the original
+owner stays unchanged.
+-/
+
+example : sharedMode.WeakensTo localMode := by
+  simp [Borrow.Threading.WeakensTo, sharedMode, localMode]
+
+example : ¬ localMode.WeakensTo sharedMode := by
+  simp [Borrow.Threading.WeakensTo, sharedMode, localMode]
+
+example : Trace 2 State.initial [.retainStrong, .releaseStrong] State.initial := by
+  exact .cons (.retainStrong (by decide) (by decide)) (.cons (.releaseStrong (by decide)) (.nil _))
+
 /-!
 ## Selecting an interface on an expired weak token
 
@@ -552,15 +588,25 @@ example : Trace 2 State.initial [.retainWeak, .releaseStrong, .releaseWeak]
 by the source weak. Its successful `weak_retain` maps to `Step.retainWeak`
 even at strong zero. The returned token holds the same control address and
 one separate count. The source and selected types can both observe expiration.
-The existing core allocation provides both interfaces for this test.
+Assume that the source was issued for a Shared interface and the target is
+its allocation's canonical Local IUnknown. The same weakening premise
+used for strong selection applies.
 
 ```rust
-let selected = core::mem::ManuallyDrop::new(source.query::<AlternateInterface>().unwrap());
-assert!(source.same_object(&*selected));
+let source = owner.downgrade()?;
+drop(owner); // Assume this was the last strong owner.
+let selected: WeakComPtr<IUnknown> = source.query()?;
+assert!(source.same_object(&selected));
+assert!(selected.upgrade()?.is_none());
+drop((source, selected));
 ```
 
-[`WeakComPtr::query`](../../crates/core/src/weak.rs#L142),
-[`expired_query_retains_a_second_weak_owner`](../../crates/core/src/lifetime/tests.rs#L190).
+[`WeakComPtr::query`](../../crates/core/src/weak.rs#L145),
+[`expired_query_retains_a_second_weak_owner`](../../crates/core/src/lifetime/tests.rs#L281)
+and [the signed worker promotion test](../../tests/com/integration-tests/provider_state.rs#L103)
+check the actual token and returned interface. Consuming `into_unknown`
+moves a weak token to the Local type without an extra count. This query
+trace instead keeps the original token and obtains another reference.
 
 The trace starts after the value is destroyed with one explicit weak
 remaining. It retains a second and releases both in order. On the last
@@ -572,6 +618,27 @@ example : Trace 2 ⟨0, 0, 1, .destroyed⟩ [.retainWeak, .releaseWeak, .release
   exact .cons (.retainWeak (Or.inr (by decide)) (by decide))
     (.cons (.releaseWeak (by decide) (Or.inl rfl))
       (.cons (.releaseWeak (by decide) (Or.inl rfl)) (.nil _)))
+
+/-!
+## Rejecting a native token for another allocation
+
+A successful native downgrade must transfer a weak reference to its source.
+The [downgrade adapter](../../crates/core/src/weak.rs#L202) compares the control
+address with the live owner before adopting it. It explicitly releases a
+wrong but genuine transferred token through that token's own shared header.
+
+```rust
+// The fixture returns a retained weak token for other_owner.
+assert_eq!(source_owner.downgrade().unwrap_err(), NC_E_INVALID_ARG);
+drop((source_owner, other_owner));
+assert_eq!(other_counts.freed.load(Ordering::SeqCst), 1);
+```
+
+The [actual downgrade regression](../../crates/core/src/lifetime/tests.rs#L123)
+compares addresses and observes deallocation. The single-allocation count
+model describes the cleanup as `Step.releaseWeak` with the rejected token's
+allocation as its state.
+-/
 
 /-!
 ## Checking the count limit
@@ -587,7 +654,7 @@ assert_eq!(full, limit, "{operation}");
 assert_eq!(after_release, Some(limit - 1), "{operation}");
 ```
 
-[`shared_retain_and_promotion_can_take_the_last_count`](../../crates/core/src/lifetime/tests.rs#L395).
+[`shared_retain_and_promotion_can_take_the_last_count`](../../crates/core/src/lifetime/tests.rs#L486).
 
 At limit two, ordinary retain and promotion can both reach strong two and
 release the acquired owner back to strong one. Promotion holds a pending
@@ -619,7 +686,7 @@ if promotion {
 }
 ```
 
-[`shared_counter_exhaustion_cannot_unwind_to_its_caller`](../../crates/core/src/lifetime/tests.rs#L474).
+[`shared_counter_exhaustion_cannot_unwind_to_its_caller`](../../crates/core/src/lifetime/tests.rs#L565).
 
 `upgrade_at_capacity` excludes a successful Lean acquisition at the bound.
 The Rust test below exercises the same `retain` arithmetic used by
@@ -635,7 +702,7 @@ assert_eq!(retain(&AtomicUsize::new(0)), None);
 assert_eq!(count.load(Ordering::Relaxed), isize::MAX as usize);
 ```
 
-[`count_exhaustion_never_wraps_or_changes_the_counter`](../../crates/core/src/lifetime/tests.rs#L295).
+[`count_exhaustion_never_wraps_or_changes_the_counter`](../../crates/core/src/lifetime/tests.rs#L386).
 -/
 
 example {s : State} : ¬ Step 2 ⟨1, 0, 1, .live⟩ .retainWeak s := by

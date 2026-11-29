@@ -3,7 +3,7 @@
 use std::{fmt, io};
 
 use crate::{
-    IdlType, Declaration, DeclarationKind, EnumNames, EnumRepr, Method, NamedType, Receiver, ResolvedDeclaration, ResolvedModule, ResolvedModules, Threading,
+    IdlType, Declaration, DeclarationKind, EnumNames, EnumRepr, Method, NamedType, Receiver, ResolvedDeclaration, ResolvedModule, ResolvedModules,
     VariantFields,
 };
 use proc_macro2::{Ident, Literal, TokenStream};
@@ -793,7 +793,7 @@ fn owned_object_type(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &I
         IdlType::WeakComPtr(target) => (target, "WeakComPtr"),
         _ => return Err(GenerateError::new("resolved type is not an object ownership wrapper")),
     };
-    let (interface, _) = lower::object(graph, module, target)?;
+    let interface = lower::object(graph, module, target)?;
     let nc = &graph.support;
     let wrapper = rust_ident(wrapper)?;
     Ok(quote! { #nc::#wrapper<#interface> })

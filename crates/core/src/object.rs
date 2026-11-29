@@ -10,7 +10,7 @@ use crate::guid::NcGuid;
 use crate::metadata::{NcInterfaceDescriptor, NcInterfaceId, NcStaticUtf8};
 use crate::abi_digest::NcAbiDigest;
 use crate::status::NcStatus;
-use crate::{ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel};
+use crate::{LocalOnly, Shared, SendOnly, SyncOnly, Mode};
 
 /// Interface identifier for [`IUnknown`].
 pub const IID_IUNKNOWN: NcGuid = NcGuid::from_fields(0x0000_0000, 0x0000, 0x0000, [0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46]);
@@ -171,7 +171,7 @@ pub unsafe trait ComInterface {
     const ABI_SIGNATURE: NcAbiDigest = Self::INTERFACE_ID.abi_signature;
 
     /// Minimum threading capability required of an implementation.
-    type Threading: ThreadingModel;
+    type Threading: Mode;
 
     /// The C-compatible vtable type for this interface.
     type VTable;
@@ -181,20 +181,20 @@ pub unsafe trait ComInterface {
 ///
 /// Sealing ties the evidence to Rust's actual transfer and sharing traits.
 #[doc(hidden)]
-pub trait __ComSupportsInterfaceThreading<M: ThreadingModel>: provider_threading::Supports<M> {}
+pub trait __ComSupportsInterfaceThreading<M: Mode>: provider_threading::Supports<M> {}
 
-impl<T: provider_threading::Supports<M>, M: ThreadingModel> __ComSupportsInterfaceThreading<M> for T {}
+impl<T: provider_threading::Supports<M>, M: Mode> __ComSupportsInterfaceThreading<M> for T {}
 
 mod provider_threading {
-    use super::{ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel};
+    use super::{LocalOnly, Shared, SendOnly, SyncOnly, Mode};
 
     /// Seals provider evidence to Rust's actual transfer and sharing bounds.
-    pub trait Supports<M: ThreadingModel> {}
+    pub trait Supports<M: Mode> {}
 
-    impl<T: 'static> Supports<ThreadLocal> for T {}
-    impl<T: Send + 'static> Supports<ThreadSend> for T {}
-    impl<T: Sync + 'static> Supports<ThreadSync> for T {}
-    impl<T: Send + Sync + 'static> Supports<ThreadSafe> for T {}
+    impl<T: 'static> Supports<LocalOnly> for T {}
+    impl<T: Send + 'static> Supports<SendOnly> for T {}
+    impl<T: Sync + 'static> Supports<SyncOnly> for T {}
+    impl<T: Send + Sync + 'static> Supports<Shared> for T {}
 }
 
 // SAFETY: IUnknown names the canonical common vtable contract. Its marker stores
@@ -202,7 +202,7 @@ mod provider_threading {
 unsafe impl ComInterface for IUnknown {
     const INTERFACE_ID: NcInterfaceId = IUNKNOWN_INTERFACE_ID;
 
-    type Threading = ThreadLocal;
+    type Threading = LocalOnly;
     type VTable = IUnknownVTable;
 }
 

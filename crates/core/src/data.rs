@@ -67,7 +67,7 @@ pub struct INcBytesVTable {
 // SAFETY: This marker names an exact table with an IUnknownVTable prefix.
 // Every method receives the matching implementation allocation directly.
 unsafe impl ComInterface for INcBytesAbi {
-    type Threading = crate::ThreadLocal;
+    type Threading = crate::LocalOnly;
     const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(IID_INC_BYTES, Self::ABI_SIGNATURE);
 
     type VTable = INcBytesVTable;
@@ -197,7 +197,7 @@ pub struct INcStringVTable {
 // SAFETY: This marker names an exact table with an IUnknownVTable prefix.
 // Every method receives the matching implementation allocation directly.
 unsafe impl ComInterface for INcStringAbi {
-    type Threading = crate::ThreadLocal;
+    type Threading = crate::LocalOnly;
     const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(IID_INC_STRING, Self::ABI_SIGNATURE);
 
     type VTable = INcStringVTable;

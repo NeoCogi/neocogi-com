@@ -256,7 +256,7 @@ unsafe impl neocogi_com_sdk::ComInterface for AbsentLocal {
         neocogi_com_sdk::NcAbiDigest::from_static(&[7; 32]),
     );
     type VTable = neocogi_com_sdk::IUnknownVTable;
-    type Threading = neocogi_com_sdk::ThreadLocal;
+    type Threading = neocogi_com_sdk::__nc_access::LocalOnly;
 }
 
 /// Generated promotion transfers one owner and does not prolong expiration after it drops.
@@ -398,7 +398,7 @@ unsafe impl neocogi_com_sdk::ComInterface for WrongRevision {
     const INTERFACE_ID: neocogi_com_sdk::NcInterfaceId =
         neocogi_com_sdk::NcInterfaceId::new(IValueAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&[0; 32]));
     type VTable = IValueVTable;
-    type Threading = neocogi_com_sdk::ThreadLocal;
+    type Threading = neocogi_com_sdk::__nc_access::LocalOnly;
 }
 
 /// Wire checking validates immutable metadata even when promotion is impossible.

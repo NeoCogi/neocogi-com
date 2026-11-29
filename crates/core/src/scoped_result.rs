@@ -2,7 +2,7 @@
 
 use core::{cell::Cell, ffi::c_void, ptr};
 
-use crate::{ComInterface, ComMut, ComRaw, ComRef, NC_E_INVALID_ARG, NcStatus, ThreadingModel};
+use crate::{ComInterface, ComMut, ComRaw, ComRef, NC_E_INVALID_ARG, NcStatus};
 
 /// C continuation for delivery of a call-scoped interface loan.
 ///
@@ -21,10 +21,10 @@ pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, 
 /// visitor's return value remain independent. The loan cannot escape the visitor.
 ///
 /// ```compile_fail
-/// use neocogi_com::{ComRef, IUnknown, NC_OK, NcStatus, ThreadLocal, __nc_with_scoped_result};
+/// use neocogi_com::{ComRef, IUnknown, NC_OK, NcStatus, __nc_with_scoped_result};
 ///
 /// fn escape() -> Result<Option<ComRef<'static, IUnknown>>, NcStatus> {
-///     unsafe { __nc_with_scoped_result::<IUnknown, ThreadLocal, _>(|loan| loan, |_, _| NC_OK) }
+///     unsafe { __nc_with_scoped_result::<IUnknown, _>(|loan| loan, |_, _| NC_OK) }
 /// }
 /// ```
 ///
@@ -34,20 +34,19 @@ pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, 
 /// It must pass the context unchanged and preserve it through every invocation.
 /// Present pairs must expose readable common tables and identities. A pair with
 /// the exact identity must identify a live matching interface with the declared
-/// slot mode `M`, supported by its lender for the callback's entire execution.
+/// slot mode of `I`, supported by its lender for the callback's entire execution.
 /// Inherited operations on that loan use the same carried permissions. The
 /// callback, context and loans must not be used after their respective scopes.
 #[doc(hidden)]
-pub unsafe fn __nc_with_scoped_result<I, M, R>(
-    visit: impl for<'loan> FnOnce(ComRef<'loan, I, M>) -> R,
+pub unsafe fn __nc_with_scoped_result<I, R>(
+    visit: impl for<'loan> FnOnce(ComRef<'loan, I>) -> R,
     invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
 ) -> Result<Option<R>, NcStatus>
 where
     I: ComInterface,
-    M: ThreadingModel,
 {
     let state = VisitorState::new(visit);
-    run_visitor(&state, state.shared_callback::<I, M>(), invoke)
+    run_visitor(&state, state.shared_callback::<I>(), invoke)
 }
 
 /// Invokes an exclusive scoped visitor whose callable result remains valid
@@ -59,16 +58,15 @@ where
 /// [`__nc_with_scoped_result`]. A present pair must additionally carry an
 /// exclusive target reborrow for the complete visit.
 #[doc(hidden)]
-pub unsafe fn __nc_with_scoped_mut_result<I, M, R>(
-    visit: impl for<'loan> FnOnce(ComMut<'loan, I, M>) -> R,
+pub unsafe fn __nc_with_scoped_mut_result<I, R>(
+    visit: impl for<'loan> FnOnce(ComMut<'loan, I>) -> R,
     invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
 ) -> Result<Option<R>, NcStatus>
 where
     I: ComInterface,
-    M: ThreadingModel,
 {
     let state = VisitorState::new(visit);
-    run_visitor(&state, state.mutable_callback::<I, M>(), invoke)
+    run_visitor(&state, state.mutable_callback::<I>(), invoke)
 }
 
 /// The caller owns the callback context until native return, including any
@@ -120,19 +118,19 @@ impl<F, R> VisitorState<F, R> {
     }
 
     /// Selects the shared callback for this context's exact Rust visitor type.
-    fn shared_callback<I: ComInterface, M: ThreadingModel>(&self) -> NcScopedResultCallback<I>
+    fn shared_callback<I: ComInterface>(&self) -> NcScopedResultCallback<I>
     where
-        F: for<'loan> FnOnce(ComRef<'loan, I, M>) -> R,
+        F: for<'loan> FnOnce(ComRef<'loan, I>) -> R,
     {
-        Self::receive::<I, M>
+        Self::receive::<I>
     }
 
     /// Selects the mutable callback for the matching Rust visitor type.
-    fn mutable_callback<I: ComInterface, M: ThreadingModel>(&self) -> NcScopedResultCallback<I>
+    fn mutable_callback<I: ComInterface>(&self) -> NcScopedResultCallback<I>
     where
-        F: for<'loan> FnOnce(ComMut<'loan, I, M>) -> R,
+        F: for<'loan> FnOnce(ComMut<'loan, I>) -> R,
     {
-        Self::receive_mut::<I, M>
+        Self::receive_mut::<I>
     }
 
     /// Validates the first pair and records the output without retaining the loan.
@@ -141,34 +139,32 @@ impl<F, R> VisitorState<F, R> {
     ///
     /// The context is the shared-derived pointer to this invocation's live state.
     /// The raw pair and calling thread satisfy the enclosing invocation contract.
-    unsafe extern "C" fn receive<I, M>(context: *mut c_void, raw: ComRaw<I>)
+    unsafe extern "C" fn receive<I>(context: *mut c_void, raw: ComRaw<I>)
     where
         I: ComInterface,
-        M: ThreadingModel,
-        F: for<'loan> FnOnce(ComRef<'loan, I, M>) -> R,
+        F: for<'loan> FnOnce(ComRef<'loan, I>) -> R,
     {
         // SAFETY: The invocation supplies this exact state for one synchronous call.
         let state = unsafe { &*context.cast::<Self>() };
         state.deliver(
             // SAFETY: The native call supplies the live declared lender.
-            || unsafe { ComRef::<'_, I, M>::__nc_from_raw_optional_borrowed_checked(raw) },
+            || unsafe { ComRef::<'_, I>::__nc_from_raw_optional_borrowed_checked(raw) },
             |visit, loan| visit(loan),
         );
     }
 
     /// Exclusive entry selects the mutable validator while sharing the same
     /// one-delivery state machine and lifetime-independent visitor result.
-    unsafe extern "C" fn receive_mut<I, M>(context: *mut c_void, raw: ComRaw<I>)
+    unsafe extern "C" fn receive_mut<I>(context: *mut c_void, raw: ComRaw<I>)
     where
         I: ComInterface,
-        M: ThreadingModel,
-        F: for<'loan> FnOnce(ComMut<'loan, I, M>) -> R,
+        F: for<'loan> FnOnce(ComMut<'loan, I>) -> R,
     {
         // SAFETY: The synchronous caller supplied this exact context.
         let state = unsafe { &*context.cast::<Self>() };
         state.deliver(
             // SAFETY: The native call supplies a live exclusive target loan.
-            || unsafe { ComMut::<'_, I, M>::__nc_from_raw_optional_borrowed_checked(raw) },
+            || unsafe { ComMut::<'_, I>::__nc_from_raw_optional_borrowed_checked(raw) },
             |visit, loan| visit(loan),
         );
     }

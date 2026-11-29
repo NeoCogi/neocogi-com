@@ -586,7 +586,6 @@ const _: () = {
             let __nc_arg_2_0 = match unsafe {
                 crate::ComRef::<
                     self::IObjectChildrenAbi,
-                    crate::ThreadLocal,
                 >::__nc_from_raw_borrowed_checked(__nc_arg_2_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,

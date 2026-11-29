@@ -7,7 +7,7 @@ mod test_contracts {
 extern crate self as fixture_weak_com;
 test_contracts::weak_com!();
 
-use neocogi_com_sdk::{com_object, ComBox, ComPtr, NcStatus, ThreadSafe, NC_E_CLOSED};
+use neocogi_com_sdk::{com_object, ComBox, ComPtr, NcStatus, NC_E_CLOSED, __nc_access::{Shared}};
 use std::cell::Cell;
 use std::sync::{
     Arc,
@@ -232,7 +232,7 @@ fn method_view_reborrows_have_no_lifecycle_traffic() {
         )
     };
     let before = counts();
-    let wrapper: &<IDerivedAbi as neocogi_com_sdk::ComRustInterface>::Wrapper<neocogi_com_sdk::ThreadLocal> = &owner;
+    let wrapper: &<IDerivedAbi as neocogi_com_sdk::ComRustInterface>::Wrapper<neocogi_com_sdk::__nc_access::LocalOnly> = &owner;
     let named: &IDerivedWrapper = wrapper;
     assert_eq!(named.value(), Ok(42));
     {
@@ -308,7 +308,7 @@ fn shared_inherited_views_preserve_identity_and_lifecycle() {
 #[test]
 fn whole_owner_swaps_and_thread_safe_wrapper_references_remain_valid() {
     fn shared<T: ?Sized + Send + Sync>() {}
-    shared::<ISharedWrapper<ThreadSafe>>();
+    shared::<ISharedWrapper<Shared>>();
     let shared_owner = ComPtr::<ISharedAbi>::new(SharedCapability);
     assert_eq!(shared_owner.value(), Ok(7));
 

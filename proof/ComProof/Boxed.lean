@@ -203,7 +203,7 @@ let shared: ComBox<CombinedAbi> = ComBox::new(Provider {
 });
 {
     let loan = shared.as_com_ref().into_thread_local();
-    let view: &LocalWrapper<ThreadLocal> = &*loan;
+    let view: &LocalWrapper = &*loan;
     assert_eq!(view.value(), Ok(42));
 }
 let local: ComBox<LocalAbi> = shared.upcast();
@@ -211,8 +211,7 @@ assert_eq!(local.value(), Ok(42));
 // local.query::<CombinedAbi>(); // E0277: Local cannot supply Shared.
 ```
 
-The examples below check the direction of `CanWeakenThreading` as represented
-by `Threading.WeakensTo`. The earlier idle-tree theorem requires dependent
+The examples below check the signed weakening bound as represented by `Threading.WeakensTo`. The earlier idle-tree theorem requires dependent
 loans to end before consuming the owner. The Rust fixtures check exact tables,
 failed-query recovery, and a move to a worker followed by narrowing and
 destruction on that worker.
@@ -236,7 +235,7 @@ exclusive reborrow of a local owner:
 fn transfer(owner: &mut ComBox<IContainerAbi>) {
     let mut loan = owner.query_mut::<IValueAbi>().unwrap();
     std::thread::scope(|scope| {
-        scope.spawn(move || loan.set(7)); // ComMut<_, ThreadLocal> is !Send.
+        scope.spawn(move || loan.set(7)); // This Local mutable loan has no Send evidence.
     });
 }
 ```

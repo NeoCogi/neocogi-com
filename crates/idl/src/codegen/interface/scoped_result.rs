@@ -44,12 +44,8 @@ pub(super) fn success_arm(nc: &Path, value: &Ident, context: &Ident, callback: &
 /// `ending_exclusive` and `finishing_with_live_read_child` in
 /// `proof/ComProof/Borrow.lean` describe the callback's dependent loans.
 pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi_com::NcGuid, names: &mut PrivateNames) -> Option<TokenStream> {
-    let AbiReturnKind::ScopedLoan { interface_ty, mode_ty, mutable } = &method.ok.kind else {
+    let AbiReturnKind::ScopedLoan { interface_ty, mutable } = &method.ok.kind else {
         return None;
-    };
-    let mode = match mode_ty {
-        Some(mode) => quote! { #mode },
-        None => quote! { #nc::ThreadLocal },
     };
     let (output_handle, runtime_helper) = if *mutable {
         (quote! { ComMut }, quote! { __nc_with_scoped_mut_result })
@@ -94,7 +90,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         // last through this synchronous call. The raw slot admits the receiver and lends its result
         // through the installed continuation on the calling thread.
         unsafe {
-            #nc::#runtime_helper::<#interface_ty, #mode, #result>(
+            #nc::#runtime_helper::<#interface_ty, #result>(
                 #visit,
                 |#context, #callback| {
                     ((*#table).#method_ident)(
@@ -142,10 +138,10 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         /// An uncaught panic in the visitor terminates the process at the
         /// non-unwinding C callback boundary.
         #[allow(non_camel_case_types, reason = "Generated type parameters can need a numeric hygiene suffix.")]
-        pub fn #helper<#source_mode: #nc::ThreadingModel, #result>(
+        pub fn #helper<#source_mode: #nc::__nc_access::Mode, #result>(
             #source: #nc::#source_handle<'_, impl #nc::__NcScopedPrefix<#iid, Base = Self>, #source_mode>,
             #(#arguments,)*
-            #visit: impl for<#loan> ::core::ops::FnOnce(#nc::#output_handle<#loan, #interface_ty, #mode>) -> #result,
+            #visit: impl for<#loan> ::core::ops::FnOnce(#nc::#output_handle<#loan, #interface_ty>) -> #result,
         ) -> #return_ty {
             #body
         }

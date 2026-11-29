@@ -59,7 +59,8 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             format!(
                 r#"
             #![allow(dead_code, unused_imports)]
-            use neocogi_com_sdk::{{com_object, ComBox, ComInterface, ComPtr, ComRef, NcStatus, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel}};
+            use neocogi_com_sdk::{{com_object, ComBox, ComInterface, ComPtr, ComRef, NcStatus}};
+            use neocogi_com_sdk::__nc_access::{{LocalOnly, Mode}};
             use std::{{cell::Cell, marker::PhantomData, rc::Rc, sync::{{Arc, MutexGuard}}}};
             mod bindings {{ include!(concat!(env!("OUT_DIR"), "/bindings.rs")); }}
             use bindings::*;
@@ -155,12 +156,14 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             let owner = make();
             assert_eq!(Provider::<Arc<u32>>::COM_INTERFACE_COUNT, 6);
             assert_eq!(owner.as_raw(), owner.query_ref::<DiamondAbi>().unwrap().as_raw());
-            assert_eq!(owner.query_ref::<DerivedAbi>().unwrap().value().unwrap(), 42);
+            let derived = owner.query_ref::<DerivedAbi>().unwrap();
+            let base = &**derived;
+            std::thread::scope(|scope| scope.spawn(move || assert_eq!(base.value(), Ok(42))).join().unwrap());
             let expected = owner.query_ref::<CombinedAbi>().unwrap().as_raw();
             let combined: ComBox<CombinedAbi> = owner.upcast();
             assert_eq!(combined.as_raw(), expected);
             let borrowed = combined.as_com_ref().into_thread_local();
-            let base: &LocalWrapper<ThreadLocal> = &*borrowed;
+            let base: &LocalWrapper<LocalOnly> = &*borrowed;
             assert_eq!(base.value(), Ok(42));
             let root = combined.query_ref::<neocogi_com_sdk::IUnknown>().unwrap().as_raw();
             assert_eq!(combined.upcast::<neocogi_com_sdk::IUnknown>().as_raw(), root);
@@ -247,8 +250,8 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         struct Slots;
         impl LoanSlots for Slots {
             fn check(
-                &self, local: ComRef<'_, LocalAbi, ThreadLocal>, shared: ComRef<'_, SharedAbi, ThreadSafe>,
-                _transfer: ComRef<'_, TransferAbi, ThreadSend>, _share: ComRef<'_, ShareAbi, ThreadSync>,
+                &self, local: ComRef<'_, LocalAbi>, shared: ComRef<'_, SharedAbi>,
+                _transfer: ComRef<'_, TransferAbi>, _share: ComRef<'_, ShareAbi>,
             ) -> u32 {
                 local.value().unwrap() + shared.value().unwrap()
             }
@@ -263,6 +266,8 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             let shared: ComPtr<SharedAbi> = ComPtr::new(SharedProvider);
             let transfer: ComPtr<TransferAbi> = ComPtr::new(TransferProvider);
             let share: ComPtr<ShareAbi> = ComPtr::new(ShareProvider);
+            let loan = share.as_com_ref();
+            std::thread::scope(|scope| scope.spawn(move || assert!(loan.as_raw().is_present())).join().unwrap());
             let slots = ComPtr::<LoanSlotsAbi>::new(Slots);
             assert_eq!(slots.check(local.as_com_ref(), shared.as_com_ref(), transfer.as_com_ref(), share.as_com_ref()), 42);
         }
@@ -276,8 +281,8 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         fn call(
             slots: &LoanSlotsWrapper,
             owner: &ComBox<LocalAbi>,
-            transfer: ComRef<'_, TransferAbi, ThreadSend>,
-            share: ComRef<'_, ShareAbi, ThreadSync>,
+            transfer: ComRef<'_, TransferAbi>,
+            share: ComRef<'_, ShareAbi>,
         ) {
             let shared = owner.query_ref::<SharedAbi>().unwrap();
             slots.check(owner.as_com_ref(), shared, transfer, share);
@@ -286,7 +291,19 @@ fn signed_interfaces_determine_shared_owner_permissions() {
     "#,
     );
     let error = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success() && error.contains("E0308") && error.contains("ThreadSafe") && error.contains("ThreadLocal"), "{error}");
+    assert!(!output.status.success() && error.contains("E0308") && error.contains("Shared") && error.contains("LocalOnly"), "{error}");
+
+    let output = invoke("check", r#"
+        fn cannot_send_base_of_local_loan(owner: &ComBox<LocalAbi>) {
+            let derived = owner.query_ref::<DerivedAbi>().unwrap();
+            let base = &**derived;
+            assert_eq!(base.value(), Ok(42));
+            std::thread::scope(|scope| scope.spawn(move || base.value()).join().unwrap());
+        }
+        fn main() {}
+    "#);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && error.contains("E0277") && error.contains("move || base.value()"), "{error}");
 
     // A different generated threading declaration with the same IID signs a
     // different contract. The real host rejects it before calling bootstrap.
@@ -345,7 +362,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
     "#,
     );
     let error = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success() && error.contains("E0271") && error.contains("ThreadLocal"), "{error}");
+    assert!(!output.status.success() && error.contains("E0271") && error.contains("LocalOnly"), "{error}");
 
     // Independent Send and Sync failures catch either missing provider bound.
     for (attribute, state, marker) in [

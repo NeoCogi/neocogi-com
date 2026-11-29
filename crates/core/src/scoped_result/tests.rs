@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::serialization::scope;
-use crate::{INcStringAbi, IUnknown, IUnknownVTable, NC_E_ABI_VERSION, NC_E_BUSY, NC_E_NOINTERFACE, NC_E_POINTER, NC_OK, NcAbiDigest, NcInterfaceId, ThreadLocal};
+use crate::{INcStringAbi, IUnknown, IUnknownVTable, NC_E_ABI_VERSION, NC_E_BUSY, NC_E_NOINTERFACE, NC_E_POINTER, NC_OK, NcAbiDigest, NcInterfaceId};
 
 /// One valid thread-local scoped table. The lender supplies a live stack object.
 static SCOPED: IUnknownVTable = IUnknownVTable {
@@ -40,7 +40,7 @@ fn deliver(raw: ComRaw<IUnknown>, status: NcStatus, visits: &Cell<usize>) -> Res
     // SAFETY: Tests call this only with live scoped storage, a checked null shape,
     // or a readable common table with missing or mismatching identity metadata.
     unsafe {
-        __nc_with_scoped_result::<IUnknown, ThreadLocal, _>(
+        __nc_with_scoped_result::<IUnknown, _>(
             |loan| {
                 visits.set(visits.get() + 1);
                 loan.as_raw().object
@@ -87,7 +87,7 @@ fn malformed_deliveries_do_not_invoke_the_visitor() {
 fn status_and_delivery_must_indicate_one_completion() {
     for (status, expected) in [(NC_E_BUSY, NC_E_BUSY), (NC_E_INVALID_ARG, NC_E_INVALID_ARG), (NC_OK, NC_E_INVALID_ARG)] {
         // SAFETY: The native stand-in returns before calling the continuation.
-        let result = unsafe { __nc_with_scoped_result::<IUnknown, ThreadLocal, ()>(|_| panic!("unexpected visitor entry"), |_, _| status) };
+        let result = unsafe { __nc_with_scoped_result::<IUnknown, ()>(|_| panic!("unexpected visitor entry"), |_, _| status) };
         assert_eq!(result, Err(expected));
     }
     let lender = scope::ScopedComProvider::new(31u8);
@@ -105,7 +105,7 @@ fn visitor_result_is_independent_of_native_status() {
     let lender = scope::ScopedComProvider::new(31u8);
     // SAFETY: The callback uses a live exact scoped pair on the invoking thread.
     let result = unsafe {
-        __nc_with_scoped_result::<IUnknown, ThreadLocal, _>(
+        __nc_with_scoped_result::<IUnknown, _>(
             |_| Err::<(), _>(NC_E_BUSY),
             |context, callback| {
                 callback(context, view(&lender, &SCOPED));
@@ -142,7 +142,7 @@ fn a_reentrant_duplicate_is_terminal_and_drops_the_result_after_return() {
     // SAFETY: Both deliveries are on this thread with the exact live loan and
     // freshly installed context. Duplicate delivery is the tested protocol error.
     let result = unsafe {
-        __nc_with_scoped_result::<IUnknown, ThreadLocal, _>(
+        __nc_with_scoped_result::<IUnknown, _>(
             |_| {
                 visits.set(visits.get() + 1);
                 let (context, callback) = reentry.get().unwrap();
@@ -175,7 +175,7 @@ fn a_duplicate_after_absence_drops_the_unused_visitor_after_return() {
     let probe = DropProbe { in_call: &in_call, drops: &drops };
     // SAFETY: Both deliveries use the same live context and synchronous thread.
     let result = unsafe {
-        __nc_with_scoped_result::<IUnknown, ThreadLocal, _>(
+        __nc_with_scoped_result::<IUnknown, _>(
             move |_| drop(probe),
             |context, callback| {
                 in_call.set(true);

@@ -236,10 +236,10 @@ impl Threading {
     /// Selects the corresponding native capability for admission comparisons.
     const fn native_mode(self) -> NcAbiThreadingMode {
         match self {
-            Self::Local => NcAbiThreadingMode::ThreadLocal,
-            Self::Shared => NcAbiThreadingMode::ThreadSafe,
-            Self::Send => NcAbiThreadingMode::ThreadSend,
-            Self::Sync => NcAbiThreadingMode::ThreadSync,
+            Self::Local => NcAbiThreadingMode::LocalOnly,
+            Self::Shared => NcAbiThreadingMode::Shared,
+            Self::Send => NcAbiThreadingMode::SendOnly,
+            Self::Sync => NcAbiThreadingMode::SyncOnly,
         }
     }
 }

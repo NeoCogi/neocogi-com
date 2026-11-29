@@ -120,6 +120,8 @@ mod tests;
 
 pub use neocogi_com::lifetime;
 pub use neocogi_com::ComBox;
+#[doc(hidden)]
+pub use neocogi_com::__nc_access;
 pub use neocogi_com::{NcCopyFromBufferOffset, WeakComPtr, NcSharedWeakRaw};
 pub use neocogi_com::{NcHostApi, validate_host_api};
 #[cfg(feature = "alloc")]
@@ -149,7 +151,7 @@ pub use neocogi_com::{
     NcInspectPluginDescriptorCallback, NcInterfaceDescriptor, NcInterfaceId, NcMethodDescriptor, NcMethodParamDescriptor, NcPersistenceApi,
     NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NcMethodReturnDescriptor, NcPluginDependencyDescriptor, NcFactoryInfo, NcFactoryResult,
     NcPluginInfo, NcPluginRegistration, NcQualifiedNameError, NcPluginApi, NcStaticUtf8, NcStatus, NcUtf8View, NcVersionTextError, ParseGuidError,
-    QUALIFIED_NAME_INC_BYTES, QUALIFIED_NAME_INC_STRING, CanWeakenThreading, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel,
+    QUALIFIED_NAME_INC_BYTES, QUALIFIED_NAME_INC_STRING,
     guid_from_qualified_name, raw, return_plugin_descriptor, validate_plugin_descriptor, validate_qualified_name, validate_version_text, validate_rust_path,
     NcRustPathError, NC_DESCRIPTOR_RUST_PATH_MAX_LEN,
 };

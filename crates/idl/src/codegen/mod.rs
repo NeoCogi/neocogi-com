@@ -51,7 +51,7 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
         let ty = &arg.rust_ty;
         quote! { #name: #ty }
     });
-    if let model::AbiReturnKind::ScopedLoan { interface_ty, mode_ty, mutable } = &method.ok.kind {
+    if let model::AbiReturnKind::ScopedLoan { interface_ty, mutable } = &method.ok.kind {
         let parameters = parameters.collect::<Vec<_>>();
         let mut private = util::PrivateNames::new(quote! { #name #(#parameters)* #interface_ty #nc });
         let result = private.fresh("__NcVisitorResult");
@@ -63,8 +63,7 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
         } else {
             quote! { ComRef }
         };
-        let mode = mode_ty.as_deref().map_or_else(|| quote! { #nc::ThreadLocal }, |mode| quote! { #mode });
-        let loan = quote! { ::core::option::Option<#nc::#handle<#lifetime, #interface_ty, #mode>> };
+        let loan = quote! { ::core::option::Option<#nc::#handle<#lifetime, #interface_ty>> };
         let delivery = match method.projection {
             crate::ReturnProjection::Direct => loan,
             crate::ReturnProjection::Fallible => quote! { ::core::result::Result<#loan, #nc::NcStatus> },

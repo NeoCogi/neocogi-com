@@ -24,112 +24,7 @@
 
 use core::marker::PhantomData;
 
-use crate::{ComRaw, ComInterface, NC_E_POINTER, NcAbiThreadingMode, NcStatus};
-
-/// Sealed marker for the compile-time threading capability of a COM handle.
-///
-/// The marker is part of the Rust type only; C ABI interface pairs have the
-/// same representation regardless of threading mode. Sealing is important
-/// because the crate's safe `Send` and `Sync` implementations recognize only
-/// these capabilities and must not accept downstream-invented modes with
-/// unspecified semantics.
-pub trait ThreadingModel: Sized + sealed::Sealed + sealed::WeakensTo<Self> + 'static {
-    /// Canonical ABI signature identity for this pointer threading mode.
-    const ABI_THREADING_MODE: NcAbiThreadingMode;
-}
-
-/// A threading mode that supplies all the permissions of `Target`.
-///
-/// Every mode can be weakened to [`ThreadLocal`] or retained unchanged.
-/// [`ThreadSafe`] also supplies either intermediate mode. Only the SDK can
-/// implement this relation.
-///
-/// ```compile_fail
-/// use neocogi_com::{ComMut, IUnknown, ThreadSend, ThreadSync};
-/// fn strengthen(loan: ComMut<'_, IUnknown, ThreadSend>) {
-///     let _ = loan.into_threading::<ThreadSync>();
-/// }
-/// ```
-pub trait CanWeakenThreading<Target: ThreadingModel>: ThreadingModel + sealed::WeakensTo<Target> {}
-
-impl<Source, Target> CanWeakenThreading<Target> for Source
-where
-    Source: ThreadingModel + sealed::WeakensTo<Target>,
-    Target: ThreadingModel,
-{
-}
-
-/// Default pointer mode carrying no permission for cross-thread use.
-///
-/// This restricts the particular pointer, not every alias to the underlying
-/// object. A thread-safe object may be viewed through a `ThreadLocal` pointer as
-/// a conservative capability downgrade. The marker deliberately makes both
-/// owning and borrowed handles neither `Send` nor `Sync`.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct ThreadLocal {
-    _not_send_sync: PhantomData<*mut ()>,
-}
-
-/// Pointer mode positively guaranteeing cross-thread calls and destruction.
-///
-/// Handles carrying this marker are `Send` and `Sync`, so the producer must
-/// guarantee safe concurrent method calls and final release on an arbitrary
-/// thread. The marker records that pre-existing guarantee; it does not create
-/// synchronization or make a thread-local object safe.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct ThreadSafe;
-
-/// Permits moving a unique owner or mutable loan to another thread.
-///
-/// A shared target loan remains thread-local. The provider permits use and
-/// destruction on the thread that receives the unique owner.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct ThreadSend;
-
-/// Permits sharing a live target reference across threads.
-///
-/// A whole owner or writable loan stays on its original thread. The shared
-/// access guarantee applies while a live lender remains in place.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct ThreadSync;
-
-impl ThreadingModel for ThreadLocal {
-    const ABI_THREADING_MODE: NcAbiThreadingMode = NcAbiThreadingMode::ThreadLocal;
-}
-
-impl ThreadingModel for ThreadSafe {
-    const ABI_THREADING_MODE: NcAbiThreadingMode = NcAbiThreadingMode::ThreadSafe;
-}
-
-impl ThreadingModel for ThreadSend {
-    const ABI_THREADING_MODE: NcAbiThreadingMode = NcAbiThreadingMode::ThreadSend;
-}
-
-impl ThreadingModel for ThreadSync {
-    const ABI_THREADING_MODE: NcAbiThreadingMode = NcAbiThreadingMode::ThreadSync;
-}
-
-mod sealed {
-    use super::{ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel};
-
-    /// Prevents downstream crates from inventing unsupported threading modes.
-    pub trait Sealed {}
-
-    impl Sealed for ThreadLocal {}
-    impl Sealed for ThreadSafe {}
-    impl Sealed for ThreadSend {}
-    impl Sealed for ThreadSync {}
-
-    /// Defines the weakening allowed by the safe handle conversions.
-    pub trait WeakensTo<Target: ThreadingModel> {}
-
-    impl<Source: ThreadingModel> WeakensTo<ThreadLocal> for Source {}
-    impl WeakensTo<ThreadSafe> for ThreadSafe {}
-    impl WeakensTo<ThreadSend> for ThreadSafe {}
-    impl WeakensTo<ThreadSync> for ThreadSafe {}
-    impl WeakensTo<ThreadSend> for ThreadSend {}
-    impl WeakensTo<ThreadSync> for ThreadSync {}
-}
+use crate::{ComInterface, ComRaw, LocalOnly, Mode, NC_E_POINTER, NcStatus, SendOnly, Shared, SyncOnly, WeakensTo};
 
 /// Private non-null object/table pair shared by Rust owners and borrowed wrappers.
 /// NonNull preserves the two-word niche for Option<ComPtr>, unlike storing the
@@ -232,13 +127,14 @@ impl<I: ComInterface> ComPtr<I> {
 }
 
 // SAFETY: signed Shared construction grants concurrent calls and arbitrary-thread cleanup.
-unsafe impl<T: ComInterface + ?Sized> Send for ComPtr<T> where T::Threading: CanWeakenThreading<ThreadSafe> {}
+unsafe impl<T: ComInterface + ?Sized> Send for ComPtr<T> where T::Threading: WeakensTo<Shared> {}
 // SAFETY: the same signed guarantee permits simultaneous calls through aliases.
-unsafe impl<T: ComInterface + ?Sized> Sync for ComPtr<T> where T::Threading: CanWeakenThreading<ThreadSafe> {}
+unsafe impl<T: ComInterface + ?Sized> Sync for ComPtr<T> where T::Threading: WeakensTo<Shared> {}
 
 /// Shared method access to a live COM interface for the lender's lifetime.
 ///
-/// Copying the view leaves ownership unchanged. Shared owners, boxed owners
+/// A declared slot defaults to the interface's signed mode. Reborrows carry
+/// the lender's own evidence. Copying the view leaves ownership unchanged. Shared owners, boxed owners
 /// and call-scoped providers can all supply a live loan. Calls use the
 /// shared target borrow supplied by its lender.
 /// `Trace.shared_never_writes` in `proof/ComProof/Borrow.lean` covers a tree
@@ -250,7 +146,7 @@ unsafe impl<T: ComInterface + ?Sized> Sync for ComPtr<T> where T::Threading: Can
 ///     owner.as_com_ref()
 /// }
 /// ```
-pub struct ComRef<'a, T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
+pub struct ComRef<'a, T: ComInterface + ?Sized, M: Mode = <T as ComInterface>::Threading> {
     /// Present pair borrowed for the declared lifetime.
     raw: NonNullComRaw<T>,
     /// Prevents the view from outliving its lending owner.
@@ -258,27 +154,25 @@ pub struct ComRef<'a, T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal>
     /// Preserves thread affinity without changing the C representation.
     _mode: PhantomData<M>,
 }
-impl<T: ComInterface + ?Sized, M: ThreadingModel> Copy for ComRef<'_, T, M> {}
-impl<T: ComInterface + ?Sized, M: ThreadingModel> Clone for ComRef<'_, T, M> {
+impl<T: ComInterface + ?Sized, M: Mode> Copy for ComRef<'_, T, M> {}
+impl<T: ComInterface + ?Sized, M: Mode> Clone for ComRef<'_, T, M> {
     /// Copies only an existing borrow, never another owned reference.
     fn clone(&self) -> Self {
         *self
     }
 }
-// SAFETY: construction establishes cross-thread permission for the borrow's lifetime.
-unsafe impl<T: ComInterface + ?Sized> Send for ComRef<'_, T, ThreadSync> {}
-unsafe impl<T: ComInterface + ?Sized> Send for ComRef<'_, T, ThreadSafe> {}
-// SAFETY: concurrent access follows that same producer guarantee.
-unsafe impl<T: ComInterface + ?Sized> Sync for ComRef<'_, T, ThreadSync> {}
-unsafe impl<T: ComInterface + ?Sized> Sync for ComRef<'_, T, ThreadSafe> {}
+// SAFETY: a shared target loan can travel or be shared only if its lender grants Sync.
+unsafe impl<T: ComInterface + ?Sized, M: Mode + WeakensTo<SyncOnly>> Send for ComRef<'_, T, M> {}
+unsafe impl<T: ComInterface + ?Sized, M: Mode + WeakensTo<SyncOnly>> Sync for ComRef<'_, T, M> {}
 
 /// Exclusive target access borrowed from a live COM lender.
 ///
-/// The loan holds exclusive authority for its lifetime. It can move between
+/// A declared slot defaults to the interface's signed mode. A direct reborrow
+/// preserves the lender's evidence. The loan holds exclusive authority for its lifetime. It can move between
 /// calls and make shorter shared or exclusive reborrows.
 /// `exclusive_source_suspends_lender` in `proof/ComProof/Borrow.lean` also
 /// applies when an exclusive receiver lends a read-only result.
-pub struct ComMut<'a, T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal> {
+pub struct ComMut<'a, T: ComInterface + ?Sized, M: Mode = <T as ComInterface>::Threading> {
     /// Present pair borrowed for the declared lifetime.
     raw: NonNullComRaw<T>,
     /// Binds the loan to the lender's mutable borrow.
@@ -287,12 +181,10 @@ pub struct ComMut<'a, T: ComInterface + ?Sized, M: ThreadingModel = ThreadLocal>
     _mode: PhantomData<M>,
 }
 
-// SAFETY: Construction establishes cross-thread permission for the loan's life.
-unsafe impl<T: ComInterface + ?Sized> Send for ComMut<'_, T, ThreadSend> {}
-unsafe impl<T: ComInterface + ?Sized> Send for ComMut<'_, T, ThreadSafe> {}
-// SAFETY: Shared access to the loan grants only shared method lookup.
-unsafe impl<T: ComInterface + ?Sized> Sync for ComMut<'_, T, ThreadSync> {}
-unsafe impl<T: ComInterface + ?Sized> Sync for ComMut<'_, T, ThreadSafe> {}
+// SAFETY: transferring the exclusive loan requires lender Send. Sharing the
+// loan only permits shared method access and requires lender Sync.
+unsafe impl<T: ComInterface + ?Sized, M: Mode + WeakensTo<SendOnly>> Send for ComMut<'_, T, M> {}
+unsafe impl<T: ComInterface + ?Sized, M: Mode + WeakensTo<SyncOnly>> Sync for ComMut<'_, T, M> {}
 
 impl<T: crate::ComRustInterface> core::ops::Deref for ComPtr<T> {
     type Target = T::Wrapper<T::Threading>;
@@ -302,7 +194,7 @@ impl<T: crate::ComRustInterface> core::ops::Deref for ComPtr<T> {
         T::__nc_wrapper_ref(unsafe { crate::ComInterfacePointer::borrow_pair(&self.raw) })
     }
 }
-impl<T: crate::ComRustInterface, M: ThreadingModel> core::ops::Deref for ComRef<'_, T, M> {
+impl<T: crate::ComRustInterface, M: Mode> core::ops::Deref for ComRef<'_, T, M> {
     type Target = T::Wrapper<M>;
     /// Lends method access within the existing borrowed lifetime.
     fn deref(&self) -> &Self::Target {
@@ -310,7 +202,7 @@ impl<T: crate::ComRustInterface, M: ThreadingModel> core::ops::Deref for ComRef<
         T::__nc_wrapper_ref(unsafe { crate::ComInterfacePointer::borrow_pair(&self.raw) })
     }
 }
-impl<T: crate::ComRustInterface, M: ThreadingModel> core::ops::Deref for ComMut<'_, T, M> {
+impl<T: crate::ComRustInterface, M: Mode> core::ops::Deref for ComMut<'_, T, M> {
     type Target = T::Wrapper<M>;
     /// Lends shared method access while the mutable loan is shared-borrowed.
     fn deref(&self) -> &Self::Target {
@@ -318,7 +210,7 @@ impl<T: crate::ComRustInterface, M: ThreadingModel> core::ops::Deref for ComMut<
         T::__nc_wrapper_ref(unsafe { crate::ComInterfacePointer::borrow_pair(&self.raw) })
     }
 }
-impl<T: crate::ComRustInterface, M: ThreadingModel> core::ops::DerefMut for ComMut<'_, T, M> {
+impl<T: crate::ComRustInterface, M: Mode> core::ops::DerefMut for ComMut<'_, T, M> {
     /// Lends mutable lookup using this exclusive target borrow.
     fn deref_mut(&mut self) -> &mut Self::Target {
         // SAFETY: mutable lookup cannot replace the opaque unsized pair storage.
@@ -436,7 +328,7 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
     /// source's signed permissions, and the original owner keeps its type.
     pub fn query<U: ComInterface>(&self) -> Result<ComPtr<U>, NcStatus>
     where
-        T::Threading: CanWeakenThreading<U::Threading>,
+        T::Threading: WeakensTo<U::Threading>,
     {
         let identical = const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) };
         if identical {
@@ -472,7 +364,7 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
         Ok(())
     }
 }
-impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComRef<'a, T, M> {
+impl<'a, T: ComInterface + ?Sized, M: Mode> ComRef<'a, T, M> {
     /// Validates an incoming borrowed contract before exposing typed methods.
     /// `borrowed_result_has_no_owned_effect` in `proof/ComProof/Wire.lean`
     /// describes validation that leaves ownership with the lender.
@@ -523,14 +415,14 @@ impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComRef<'a, T, M> {
     /// Compares two live capabilities without querying or borrowing object state.
     /// The object/table ABI guarantees one canonical object address across all
     /// projections. Both lenders prevent their allocations from being reused.
-    pub fn same_object<U: ComInterface + ?Sized, N: ThreadingModel>(&self, other: ComRef<'_, U, N>) -> bool {
+    pub fn same_object<U: ComInterface + ?Sized, N: Mode>(&self, other: ComRef<'_, U, N>) -> bool {
         self.raw.object == other.raw.object
     }
 
     /// Preserves the shared loan with weaker threading evidence.
-    pub fn into_threading<N: ThreadingModel>(self) -> ComRef<'a, T, N>
+    pub fn into_threading<N: Mode>(self) -> ComRef<'a, T, N>
     where
-        M: CanWeakenThreading<N>,
+        M: WeakensTo<N>,
     {
         ComRef {
             raw: self.raw,
@@ -540,8 +432,8 @@ impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComRef<'a, T, M> {
     }
 
     /// Removes cross-thread permission without changing the borrow or count.
-    pub fn into_thread_local(self) -> ComRef<'a, T, ThreadLocal> {
-        self.into_threading::<ThreadLocal>()
+    pub fn into_thread_local(self) -> ComRef<'a, T, LocalOnly> {
+        self.into_threading::<LocalOnly>()
     }
 }
 impl<'a, T: ComInterface + ?Sized> From<&'a ComPtr<T>> for ComRef<'a, T, T::Threading> {
@@ -550,7 +442,7 @@ impl<'a, T: ComInterface + ?Sized> From<&'a ComPtr<T>> for ComRef<'a, T, T::Thre
         value.as_com_ref()
     }
 }
-impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComMut<'a, T, M> {
+impl<'a, T: ComInterface + ?Sized, M: Mode> ComMut<'a, T, M> {
     /// Validates a raw mutable loan before exposing typed methods.
     ///
     /// # Safety
@@ -619,9 +511,9 @@ impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComMut<'a, T, M> {
     }
 
     /// Moves the exclusive loan with weaker threading evidence.
-    pub fn into_threading<N: ThreadingModel>(self) -> ComMut<'a, T, N>
+    pub fn into_threading<N: Mode>(self) -> ComMut<'a, T, N>
     where
-        M: CanWeakenThreading<N>,
+        M: WeakensTo<N>,
     {
         ComMut {
             raw: self.raw,
@@ -631,8 +523,8 @@ impl<'a, T: ComInterface + ?Sized, M: ThreadingModel> ComMut<'a, T, M> {
     }
 
     /// Weakens threading permission for the remainder of the mutable loan.
-    pub fn into_thread_local(self) -> ComMut<'a, T, ThreadLocal> {
-        self.into_threading::<ThreadLocal>()
+    pub fn into_thread_local(self) -> ComMut<'a, T, LocalOnly> {
+        self.into_threading::<LocalOnly>()
     }
 }
 
@@ -657,7 +549,7 @@ impl<T: ComInterface + ?Sized> core::fmt::Debug for ComPtr<T> {
         f.debug_tuple("ComPtr").field(&self.as_raw()).finish()
     }
 }
-impl<T: ComInterface + ?Sized, M: ThreadingModel> core::fmt::Debug for ComRef<'_, T, M> {
+impl<T: ComInterface + ?Sized, M: Mode> core::fmt::Debug for ComRef<'_, T, M> {
     /// Formats the borrowed pair without extending its lifetime.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_tuple("ComRef").field(&self.as_raw()).finish()
@@ -792,7 +684,7 @@ mod tests {
             crate::NcGuid::from_fields(0x1234_5678, 0x1234, 0x5678, [1, 2, 3, 4, 5, 6, 7, 8]),
             crate::abi_digest::NcAbiDigest::from_static(&[1u8; 32]),
         );
-        type Threading = ThreadLocal;
+        type Threading = LocalOnly;
         type VTable = IUnknownVTable;
     }
     static PROBE_TABLE: IUnknownVTable = IUnknownVTable {
@@ -849,7 +741,7 @@ mod tests {
             crate::guid_from_qualified_name("nc.tests.shared_headerless"),
             crate::NcAbiDigest::from_static(&[2; 32]),
         );
-        type Threading = ThreadSafe;
+        type Threading = Shared;
         type VTable = IUnknownVTable;
     }
 
@@ -931,7 +823,7 @@ mod tests {
         // is atomic, its destination field stays null, and all tables are static.
         let owner = unsafe { ComPtr::<IUnknown>::from_raw_owned(raw) }.unwrap();
         assert_eq!(owner.as_raw(), raw);
-        assert_eq!(owner.as_com_ref().into_threading::<ThreadLocal>().as_raw(), raw);
+        assert_eq!(owner.as_com_ref().into_threading::<LocalOnly>().as_raw(), raw);
         assert_eq!(source.references.load(Ordering::Relaxed), 1);
         drop(owner);
         assert_eq!(source.references.load(Ordering::Relaxed), 0);

@@ -315,11 +315,12 @@ Open interface templates check the outer result shape even when unused.
 A bound template parameter can supply the result or the payload of the
 bundled `Option` after substitution. The closed method checks the resulting
 interface target and access rules.
-Receiver-bound and scoped loan results can accompany boxed inputs. An ordinary
-result must borrow from the receiver, for example from a field into which the
-provider stored the input. A scoped visitor can borrow from a provider-local
-box during synchronous delivery. A borrowed result requires a method without
-writable output buffers.
+Receiver-bound and scoped loan results can accompany boxed inputs. The
+receiver borrow bounds use of an ordinary result. The actual lender keeps the
+target live and supplies the signed access and threading permissions for that
+lifetime. It can be a field of the receiver or other storage that lives long
+enough. A scoped visitor can borrow from a provider-local box during synchronous
+delivery. A borrowed result requires a method without writable output buffers.
 
 A required `ComPtr<I>` result transfers one strong owner. An optional
 transfer uses both-null for successful absence. A boxed result transfers

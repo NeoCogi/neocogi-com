@@ -326,31 +326,31 @@ mod tests {
 
     #[test]
     fn threading_mode_raw_values_are_stable_and_checked() {
-        assert_eq!(NcAbiThreadingMode::ThreadLocal.as_raw(), NC_ABI_THREADING_THREAD_LOCAL);
-        assert_eq!(NcAbiThreadingMode::ThreadSafe.as_raw(), NC_ABI_THREADING_THREAD_SAFE);
-        assert_eq!(NcAbiThreadingMode::ThreadSend.as_raw(), 2);
-        assert_eq!(NcAbiThreadingMode::ThreadSync.as_raw(), 3);
+        assert_eq!(NcAbiThreadingMode::LocalOnly.as_raw(), NC_ABI_THREADING_THREAD_LOCAL);
+        assert_eq!(NcAbiThreadingMode::Shared.as_raw(), NC_ABI_THREADING_THREAD_SAFE);
+        assert_eq!(NcAbiThreadingMode::SendOnly.as_raw(), 2);
+        assert_eq!(NcAbiThreadingMode::SyncOnly.as_raw(), 3);
         assert_eq!(
             NcAbiThreadingMode::from_raw(NC_ABI_THREADING_THREAD_LOCAL),
-            Some(NcAbiThreadingMode::ThreadLocal)
+            Some(NcAbiThreadingMode::LocalOnly)
         );
-        assert_eq!(NcAbiThreadingMode::from_raw(NC_ABI_THREADING_THREAD_SAFE), Some(NcAbiThreadingMode::ThreadSafe));
-        assert_eq!(NcAbiThreadingMode::from_raw(2), Some(NcAbiThreadingMode::ThreadSend));
-        assert_eq!(NcAbiThreadingMode::from_raw(3), Some(NcAbiThreadingMode::ThreadSync));
+        assert_eq!(NcAbiThreadingMode::from_raw(NC_ABI_THREADING_THREAD_SAFE), Some(NcAbiThreadingMode::Shared));
+        assert_eq!(NcAbiThreadingMode::from_raw(2), Some(NcAbiThreadingMode::SendOnly));
+        assert_eq!(NcAbiThreadingMode::from_raw(3), Some(NcAbiThreadingMode::SyncOnly));
         assert_eq!(NcAbiThreadingMode::from_raw(u32::MAX), None);
     }
 
     #[test]
     fn threading_mode_supports_independent_capabilities() {
-        use NcAbiThreadingMode::{ThreadLocal, ThreadSafe, ThreadSend, ThreadSync};
+        use NcAbiThreadingMode::{LocalOnly, Shared, SendOnly, SyncOnly};
         for (mode, supported) in [
-            (ThreadLocal, [true, false, false, false]),
-            (ThreadSafe, [true, true, true, true]),
-            (ThreadSend, [true, false, true, false]),
-            (ThreadSync, [true, false, false, true]),
+            (LocalOnly, [true, false, false, false]),
+            (Shared, [true, true, true, true]),
+            (SendOnly, [true, false, true, false]),
+            (SyncOnly, [true, false, false, true]),
         ] {
             assert_eq!(
-                [ThreadLocal, ThreadSafe, ThreadSend, ThreadSync].map(|required| mode.supports(required)),
+                [LocalOnly, Shared, SendOnly, SyncOnly].map(|required| mode.supports(required)),
                 supported
             );
         }

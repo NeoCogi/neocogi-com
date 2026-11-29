@@ -41,10 +41,7 @@ mod previous_v4;
 #[cfg(all(not(feature = "current"), not(feature = "previous-v4")))]
 mod legacy {
     use super::{IObjectChildrenAbi, NcStatus, record_marker};
-    use neocogi_com::{
-        ComInterface, ComRaw, IUnknown, NcGuid, NcInterfaceId, NcPluginDependencyDescriptor, NcStaticUtf8, NC_E_POINTER, NC_OK, ThreadingModel,
-        guid_from_qualified_name,
-    };
+    use neocogi_com::{ComInterface, ComRaw, IUnknown, NcGuid, NcInterfaceId, NcPluginDependencyDescriptor, NcStaticUtf8, NC_E_POINTER, NC_OK, guid_from_qualified_name, __nc_access::{Mode}};
 
     /// Stale-prefix rejection fixture with a deliberately retired one-argument trap.
     /// It need not model published callback semantics: no callback may be read.
@@ -129,7 +126,7 @@ mod legacy {
         dependency_count: 0,
         dependencies: core::ptr::null(),
         root_factory: <IObjectChildrenAbi as ComInterface>::INTERFACE_ID,
-        root_factory_threading: <<IObjectChildrenAbi as ComInterface>::Threading as ThreadingModel>::ABI_THREADING_MODE.as_raw(),
+        root_factory_threading: <<IObjectChildrenAbi as ComInterface>::Threading as Mode>::ABI_THREADING_MODE.as_raw(),
         acquire: Some(retired_acquire),
     };
 

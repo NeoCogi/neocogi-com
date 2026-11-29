@@ -44,25 +44,20 @@ fn syntax_error(error: syn::Error) -> GenerateError {
     GenerateError::new(format!("invalid emitted Rust type: {error}"))
 }
 
-/// Selects one exact interface marker and threading proof from its bound target.
-pub(super) fn object(graph: &mut Generation<'_>, module: &ResolvedModule, target: &IdlType) -> Result<(syn::Type, Option<Box<syn::Type>>), GenerateError> {
+/// Selects the exact interface marker for a resolved interface slot.
+pub(super) fn object(graph: &mut Generation<'_>, module: &ResolvedModule, target: &IdlType) -> Result<syn::Type, GenerateError> {
     let IdlType::Named(name) = target else {
         return Err(GenerateError::new("resolved object target is not named"));
     };
     let nc = &graph.support;
     if let Some(abi) = builtin_object_type(nc, name) {
-        return Ok((rust_type(abi)?, None));
+        return rust_type(abi);
     }
     let resolved = resolve(graph, module, name)?;
-    let DeclarationKind::Interface(interface) = &resolved.declaration.kind else {
+    if !matches!(&resolved.declaration.kind, DeclarationKind::Interface(_)) {
         return Err(GenerateError::new("resolved object target is a value"));
-    };
-    let mode = if interface.threading == Threading::Local {
-        None
-    } else {
-        Some(Box::new(rust_type(crate::codegen::threading_marker(interface.threading, nc))?))
-    };
-    Ok((rust_type(named_rust_type(graph, module, resolved, true)?)?, mode))
+    }
+    rust_type(named_rust_type(graph, module, resolved, true)?)
 }
 
 /// Builds a bounded readable/writable element plan without inspecting Rust wrappers.
@@ -107,19 +102,19 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
             )
         }
         ParameterPassing::SharedLoan { .. } | ParameterPassing::MutableLoan { .. } => {
-            let (interface, mode_ty) = object(graph, module, ty)?;
+            let interface = object(graph, module, ty)?;
             let nc = &graph.support;
-            let mode = mode_ty.as_ref().map(|mode| quote! { , #mode });
+
             let (access, rust_ty) = match passing {
-                ParameterPassing::SharedLoan { optional: false } => (InterfaceBorrow::Shared, quote! { #nc::ComRef<'_, #interface #mode> }),
+                ParameterPassing::SharedLoan { optional: false } => (InterfaceBorrow::Shared, quote! { #nc::ComRef<'_, #interface> }),
                 ParameterPassing::SharedLoan { optional: true } => (
                     InterfaceBorrow::OptionalShared,
-                    quote! { ::core::option::Option<#nc::ComRef<'_, #interface #mode>> },
+                    quote! { ::core::option::Option<#nc::ComRef<'_, #interface>> },
                 ),
-                ParameterPassing::MutableLoan { optional: false } => (InterfaceBorrow::Mutable, quote! { #nc::ComMut<'_, #interface #mode> }),
+                ParameterPassing::MutableLoan { optional: false } => (InterfaceBorrow::Mutable, quote! { #nc::ComMut<'_, #interface> }),
                 ParameterPassing::MutableLoan { optional: true } => (
                     InterfaceBorrow::OptionalMutable,
-                    quote! { ::core::option::Option<#nc::ComMut<'_, #interface #mode>> },
+                    quote! { ::core::option::Option<#nc::ComMut<'_, #interface>> },
                 ),
                 _ => unreachable!("filtered interface loans"),
             };
@@ -128,20 +123,18 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
                 syn::parse_quote!(#nc::ComRaw<#interface>),
                 AbiArgKind::ComRef {
                     interface_ty: Box::new(interface),
-                    mode_ty,
                     access,
                 },
             )
         }
         ParameterPassing::ConsumingBox => {
-            let (interface, mode_ty) = object(graph, module, ty)?;
+            let interface = object(graph, module, ty)?;
             let nc = &graph.support;
             (
                 rust_type(quote! { #nc::ComBox<#interface> })?,
                 syn::parse_quote!(#nc::ComRaw<#interface>),
                 AbiArgKind::ComBox {
                     interface_ty: Box::new(interface),
-                    mode_ty,
                 },
             )
         }
@@ -184,15 +177,15 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
         ReturnPassing::BoxOwner => (InterfaceOwnership::Exclusive, quote! { ComBox }, false),
         ReturnPassing::SharedObserver => (InterfaceOwnership::WeakShared, quote! { WeakComPtr }, false),
         ReturnPassing::BorrowedLoan { mutable, .. } | ReturnPassing::ScopedLoan { mutable } => {
-            let (interface_ty, mode_ty) = object(graph, module, ty)?;
+            let interface_ty = object(graph, module, ty)?;
             let nc = &graph.support;
-            let mode = mode_ty.as_ref().map(|mode| quote! { , #mode });
+
             let wrapper = if mutable {
                 quote! { ComMut }
             } else {
                 quote! { ComRef }
             };
-            let loan = quote! { #nc::#wrapper<'_, #interface_ty #mode> };
+            let loan = quote! { #nc::#wrapper<'_, #interface_ty> };
             let optional = !matches!(passing, ReturnPassing::BorrowedLoan { optional: false, .. });
             let rust_ty = if optional {
                 quote! { ::core::option::Option<#loan> }
@@ -202,9 +195,9 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
             let abi_ty = syn::parse_quote!(#nc::ComRaw<#interface_ty>);
             let interface_ty = Box::new(interface_ty);
             let kind = if matches!(passing, ReturnPassing::ScopedLoan { .. }) {
-                AbiReturnKind::ScopedLoan { interface_ty, mode_ty, mutable }
+                AbiReturnKind::ScopedLoan { interface_ty, mutable }
             } else {
-                AbiReturnKind::BorrowedLoan { interface_ty, mode_ty, mutable, optional }
+                AbiReturnKind::BorrowedLoan { interface_ty, mutable, optional }
             };
             return Ok(AbiReturn {
                 rust_ty: rust_type(rust_ty)?,
@@ -213,7 +206,7 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
             });
         }
     };
-    let (interface, mode_ty) = object(graph, module, ty)?;
+    let interface = object(graph, module, ty)?;
     let nc = &graph.support;
     let owner = quote! { #nc::#wrapper<#interface> };
     let rust_ty = if optional {
@@ -232,7 +225,6 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
             optional,
             ownership,
             interface_ty: Box::new(interface),
-            mode_ty,
         },
     })
 }

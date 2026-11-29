@@ -5,7 +5,7 @@
 //! through shared QueryInterface or consuming boxed selection.
 
 use core::marker::PhantomData;
-use crate::{ComInterface, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, ThreadingModel};
+use crate::{ComInterface, LocalOnly, Mode, SendOnly, SyncOnly, WeakensTo};
 
 /// Associates a COM ABI marker with its generated borrowed Rust method wrapper.
 ///
@@ -28,7 +28,7 @@ use crate::{ComInterface, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, Threa
 /// the object catalog.
 pub unsafe trait ComRustInterface: ComInterface + Sized {
     /// Generated method wrapper whose lifetime is tied to its lending handle.
-    type Wrapper<M: ThreadingModel>: ?Sized;
+    type Wrapper<M: Mode>: ?Sized;
 
     /// This interface and its deduplicated, exact declared ancestry.
     #[doc(hidden)]
@@ -36,11 +36,11 @@ pub unsafe trait ComRustInterface: ComInterface + Sized {
 
     /// Reconstructs the concrete shared method facade from core-owned opaque storage.
     #[doc(hidden)]
-    fn __nc_wrapper_ref<M: ThreadingModel>(pointer: &ComInterfacePointer<Self, M>) -> &Self::Wrapper<M>;
+    fn __nc_wrapper_ref<M: Mode>(pointer: &ComInterfacePointer<Self, M>) -> &Self::Wrapper<M>;
 
     /// Reconstructs the concrete mutable facade without exposing replaceable pair storage.
     #[doc(hidden)]
-    fn __nc_wrapper_mut<M: ThreadingModel>(pointer: &mut ComInterfacePointer<Self, M>) -> &mut Self::Wrapper<M>;
+    fn __nc_wrapper_mut<M: Mode>(pointer: &mut ComInterfacePointer<Self, M>) -> &mut Self::Wrapper<M>;
 }
 
 /// Certifies a declaring interface as a physical vtable prefix of this marker.
@@ -70,7 +70,7 @@ pub unsafe trait __NcScopedPrefix<const IID: u128>: ComInterface {
 /// Its unsized tail always has length zero: the dynamic extent is exactly the
 /// pair's two words. References are fat, while all stored handles remain two words.
 #[repr(C)]
-pub struct ComInterfacePointer<T: ComInterface, M: ThreadingModel = ThreadLocal> {
+pub struct ComInterfacePointer<T: ComInterface, M: Mode = LocalOnly> {
     /// Object/table pair kept valid by the lending owner or borrow.
     pointer: crate::ComRaw<T>,
     /// Preserves the handle's thread-affinity restriction in the borrowed view.
@@ -79,7 +79,7 @@ pub struct ComInterfacePointer<T: ComInterface, M: ThreadingModel = ThreadLocal>
     tail: [()],
 }
 
-impl<T: ComInterface, M: ThreadingModel> ComInterfacePointer<T, M> {
+impl<T: ComInterface, M: Mode> ComInterfacePointer<T, M> {
     /// Lends a zero-tail method wrapper over a handle's non-null object/table pair.
     ///
     /// # Safety
@@ -139,11 +139,7 @@ impl<T: ComInterface, M: ThreadingModel> ComInterfacePointer<T, M> {
     }
 }
 
-// SAFETY: A send-capable view inherits its lender’s permission for exclusive
-// transfer. Moving a shared reference to a view requires its Sync mode.
-unsafe impl<T: ComInterface> Send for ComInterfacePointer<T, ThreadSend> {}
-unsafe impl<T: ComInterface> Send for ComInterfacePointer<T, ThreadSafe> {}
-// SAFETY: Sharing the view grants the same synchronous call permission as its
-// ThreadSafe owner; it does not extend the owner's lifetime.
-unsafe impl<T: ComInterface> Sync for ComInterfacePointer<T, ThreadSync> {}
-unsafe impl<T: ComInterface> Sync for ComInterfacePointer<T, ThreadSafe> {}
+// SAFETY: transferring the wrapper requires the lender's exclusive transfer permission.
+// Sharing it grants only shared access and keeps the original borrow lifetime.
+unsafe impl<T: ComInterface, M: Mode + WeakensTo<SendOnly>> Send for ComInterfacePointer<T, M> {}
+unsafe impl<T: ComInterface, M: Mode + WeakensTo<SyncOnly>> Sync for ComInterfacePointer<T, M> {}

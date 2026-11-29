@@ -54,8 +54,6 @@ pub enum AbiArgKind {
     ComBox {
         /// Exact generated interface transferred into the receiving object.
         interface_ty: Box<Type>,
-        /// Provider threading guarantee preserved by the transferred owner.
-        mode_ty: Option<Box<Type>>,
     },
     /// Concrete generated message borrowed through its own C record.
     BorrowedValue {
@@ -80,8 +78,6 @@ pub enum AbiArgKind {
         access: InterfaceBorrow,
         /// Generated ABI interface type borrowed by the parameter.
         interface_ty: Box<Type>,
-        /// Optional explicit `ThreadLocal` or `ThreadSafe` marker.
-        mode_ty: Option<Box<Type>>,
     },
 }
 
@@ -118,8 +114,6 @@ pub enum AbiReturnKind {
     BorrowedLoan {
         /// Exact interface marker of the borrowed result.
         interface_ty: Box<Type>,
-        /// Thread transfer and sharing guarantees of the target.
-        mode_ty: Option<Box<Type>>,
         /// Whether the lender supplies an exclusive reborrow.
         mutable: bool,
         /// Whether both words can be null.
@@ -129,8 +123,6 @@ pub enum AbiReturnKind {
     ScopedLoan {
         /// Exact generated interface marker lent to the scoped visitor.
         interface_ty: Box<Type>,
-        /// Threading guarantee of the declared result.
-        mode_ty: Option<Box<Type>>,
         /// Whether the delivered child has exclusive access.
         mutable: bool,
     },
@@ -142,8 +134,6 @@ pub enum AbiReturnKind {
         ownership: InterfaceOwnership,
         /// Generated ABI interface type transferred to the caller.
         interface_ty: Box<Type>,
-        /// Optional explicit `ThreadLocal` or `ThreadSafe` marker.
-        mode_ty: Option<Box<Type>>,
     },
 }
 
