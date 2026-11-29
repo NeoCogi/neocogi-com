@@ -146,7 +146,7 @@ exercises both providers below. The ordinary result borrows stored state and
 uses the same receiver-bound `readResult` as `child_read`. The scoped
 provider lends while its local owner lives. The higher-ranked continuation
 ends the loan before the local can drop. The corresponding
-[compiler checks](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L286)
+[compiler checks in `interface_wrappers_cannot_replace_pointer_pair`](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L284)
 reject giving the caller a direct loan from a local box or returning the
 scoped loan from the continuation.
 

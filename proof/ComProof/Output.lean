@@ -227,7 +227,7 @@ theorem forward_checked_count (result : Option Wire.Capability) (buffer : Prefix
 /-!
 ## Boxed return and a late conversion error
 
-In [the generated-call regression](../../tests/com/integration-tests/support/output_completion_fixture.rs#L427),
+In [`boxed_return_drops_on_late_output_error`](../../tests/com/integration-tests/support/output_completion_fixture.rs#L483),
 the caller and provider exchange distinct boxes. The provider stores the input
 and returns the old box. It writes one value to each of two capacity-two
 outputs. The fixture's forwarding slot passes through the real thunk, then

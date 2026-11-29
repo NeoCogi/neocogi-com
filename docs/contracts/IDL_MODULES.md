@@ -1386,17 +1386,10 @@ Callers prepare output buffer storage before dispatch. Converted output buffers
 require a finite allocation-free element maximum and checked capacity. Copied
 returns use actual-value accounting. See [prepared output completion](COM_OUTPUT_COMPLETION.md).
 
-The generated interface declares its minimum threading capability. Each Rust
-handle carries the capability that applies to its access.
-
-| Handle | Where its capability comes from |
-| --- | --- |
-| `ComBox<I>` | The signed threading declaration of `I`. |
-| `ComPtr` | The provider's class when constructed, or the declared target of a transferred owner. |
-| `WeakComPtr` | The shared owner it observes. |
-| `ComRef` and `ComMut` | The handle they borrow from, or the declared target of an interface argument or result. |
-
-See [threading capabilities](../abi.md#threading-capabilities) for each handle's transfer and sharing rules.
+The signed interface marker `I` supplies the threading requirements for
+`ComBox<I>`, `ComPtr<I>`, `WeakComPtr<I>`, `ComRef<'a, I>` and `ComMut<'a, I>`.
+See the [ABI threading table](../abi.md#threading-capabilities) for the `Send`
+and `Sync` bounds that each handle applies to `I`.
 
 ## Interpreting generated names
 
@@ -1404,13 +1397,13 @@ See [threading capabilities](../abi.md#threading-capabilities) for each handle's
 | --- | --- | --- |
 | Cargo `nc_contract_<hex>` | Exact dotted logical IDL module name | Strip the prefix, decode hex pairs, read UTF-8; dots, underscores and case survive. |
 | `__nc_dependencies::module_<UUIDhex>` | Build-generated typed route to a transitive owner | The existing logical module UUID names the alias; generated comments retain the module name. This re-exports its Rust types and does not create a runtime identity. |
-| Local `<module_with_underscores>.rs` and `__nc_idl_<stem>` | Package-local output/module name | Dots become underscores, so this spelling alone is not reversible. The generated entry names the original module explicitly. |
+| `module_<UUIDhex>.rs` and `__nc_idl_module_<UUIDhex>` | Generated bindings file and its Rust module name | The suffix is the logical module UUID. Packaged crates include the stable `ncidl.include.rs` entry. |
 | `NameInstance<hex>` | Nominal identity of a closed generic IDL type | Decode hex to UUID bytes only. Read the generated closed-type comment for the template and arguments; the UUID cannot recover them. |
 
 Cargo ownership keys are never native library filenames. Specialization UUIDs
 are never ABI signatures. Generated comments keep the original logical module
 or closed type beside these names. Their spelling and build-sidecar schemas evolve independently of
-the native ABI version. See
+the native ABI version. See [generated source provenance](#generated-source-provenance),
 [generic name documentation](IDL_GENERIC_VALUES.md#reading-generated-specialization-names)
 and [source-map lookup](../guides/IDL_SOURCE_MAPS.md).
 

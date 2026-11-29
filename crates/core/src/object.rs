@@ -108,7 +108,9 @@ pub struct IUnknownVTable {
     /// shared downgrade with `NC_E_INVALID_ARG` on valid arguments.
     /// Success transfers one shared [`crate::NcSharedWeakRaw`]
     /// at the canonical allocation address for every interface of the object.
-    /// The weak token keeps the shared header alive through final weak release.
+    /// The weak token keeps the shared header and its immutable interface
+    /// catalog alive through final weak release. The catalog includes the
+    /// source interface's exact IID and full ABI signature.
     /// Every callback failure clears the output and transfers no weak token.
     ///
     /// # Safety

@@ -122,12 +122,9 @@ after it returns. The Rust wrapper checks pair shape, exact identity and
 cardinality. It runs the visitor only for a valid present loan. Any workers
 borrowing that loan must finish before the visit ends.
 
-Unit uses the status-only slot. Direct and checked Rust projections of the
-same native slot share its ABI signature. Direct unit discards checked status.
-Existing direct optional owned and scoped outputs map checked failure to
-absence. Direct ordinary borrowed and copied results panic on unexpected
-checked dispatch or decoding failure. Their optional absence is a successful
-output value. A checked declaration exposes the error status.
+Direct and checked Rust projections of the same native slot share its ABI
+signature. Optional absence in an ordinary borrowed or copied result is a
+successful output value.
 
 Resolved NCIDL methods with writable output buffers require an explicit `Result`.
 The Rust provider can propagate writer failure, and the caller can observe
@@ -283,10 +280,12 @@ let _ = NcAbiDigest::from_static(&WRONG_WIDTH);
 
 The callback in `IUnknownVTable.downgrade` is optional. When it is absent,
 `ComPtr::downgrade` reports `NC_E_NOINTERFACE`. A successful callback transfers
-one retained shared weak token at the source allocation address. Downgrade
-checks that address and releases a rejected genuine token once. A failed
-callback clears its output. Handwritten providers opting in implement
-the common header and lifetime protocol, not an opaque Rust Weak token.
+one retained shared weak token at the source allocation address. Its immutable
+interface catalog includes the source interface's exact IID and full ABI
+signature through final weak release. `ComPtr<T>::downgrade` checks the
+allocation address before adopting `WeakComPtr<T>` and releases a rejected
+genuine token once. A failed callback clears its output. Handwritten providers
+opting in implement the common header and lifetime protocol.
 
 The raw shared weak token contains one opaque allocation address:
 
@@ -954,12 +953,9 @@ contract to explain what the plugin supplies without creating a factory object.
 The generated factory example in the COM/IDL documentation tests exercises actual
 typed acquisition; catalog tests exercise these direct methods against C tables.
 
-A generic host can call `registered.acquire_root_erased()` to acquire the exact
-root recorded in the registration and query canonical `IUnknown`. An erased
-raw factory table has the common lifecycle prefix but is not itself canonical
-`IUnknown`; the query is required before typed adoption. The original bootstrap
-reference is released on every path. The returned handle stays on the caller's
-thread even if the provider supports shared threading.
+A generic host can call `registered.acquire_root_erased()` to obtain a
+thread-local `ComPtr<IUnknown>`. See [acquisition and ownership](#acquisition-and-ownership)
+for the root transfer and canonical query.
 
 ## Acquisition and ownership
 
@@ -970,9 +966,8 @@ The raw bootstrap is `unsafe extern "C" fn(*const NcHostApi) -> NcFactoryResult`
 The host acquisition slot takes the issued `NcPluginRegistration` and the
 expected `NcInterfaceId` and returns the same record by value.
 The authored `#[plugin]` function accepts one `RuntimeHandle` and returns
-`Result<ComPtr<RootAbi>, NcStatus>`.
-For a local root, `ComPtr<RootAbi>` uses the default local mode. The generated
-adapter validates the supplied host before calling the provider.
+`Result<ComPtr<RootAbi>, NcStatus>`. The generated adapter validates the supplied
+host before calling the provider.
 
 ```c
 typedef union {
@@ -1010,9 +1005,10 @@ retaining another reference, and transfers that original pair. A wrong IID retur
 `NC_E_NOINTERFACE`, a wrong signature returns `NC_E_ABI_VERSION`, and a null,
 half-null, or missing identity returns `NC_E_POINTER`. Rejection consumes one present successful
 transfer through its original table. The SDK performs the same check on the
-supplied host's returned result before typed adoption. The raw pair still uses
-the signed root table. SDK `acquire_root_erased` then explicitly queries
-canonical `IUnknown` and releases the original root on either outcome.
+supplied host's returned result before typed adoption. The raw pair preserves
+the signed root table. That can already be the canonical `IUnknown` table for
+a declared `IUnknown` root. SDK `acquire_root_erased` explicitly queries
+canonical `IUnknown` and releases the original root once on either outcome.
 Product construction occurs through factory methods.
 
 Loading and metadata queries never acquire factories. Registration does not need

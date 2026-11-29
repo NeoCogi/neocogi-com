@@ -330,9 +330,10 @@ theorem Trace.preserves (trace : Trace projections access place mode first event
   | refl => exact valid
   | next _ step ih => exact step.preserves ih
 
-/-- A shared owner can create arbitrary shared reborrow traces but no whole-value
-writer. `ComPtr::as_com_ref` uses this shared path. A shared method can still
-mutate synchronized fields or use interior mutability under its own rules. -/
+/-- A trace rooted in shared access has no whole-value writer in that tree.
+`ComPtr::as_com_ref` uses this shared path. A shared method can still use
+interior mutability. A field guard can grant a separate exclusive root, as
+`GuardedCell::child_mut` does in `BorrowExamples.lean`. -/
 theorem Trace.shared_never_writes
     (trace : Trace projections .shared place mode .idle events last) (target : Place) :
     (.exclusive, target) ∉ claims .shared place last :=

@@ -467,7 +467,7 @@ assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
 assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
 ```
 
-[`failed_promotion_rollback_destroys_the_final_owner`](../../crates/core/src/lifetime/tests.rs#L642).
+[`failed_promotion_rollback_destroys_the_final_owner`](../../crates/core/src/lifetime/tests.rs#L679).
 
 The test hook releases the published owner after acquisition and before
 lookup. A rejected lookup then consumes the pending owner and starts
@@ -674,11 +674,22 @@ example :
     .releaseStrong (by decide), rfl, rfl⟩
 
 /-!
-The full-counter test checks weak clone and promotion in separate children.
-The child exits with the sentinel if the operation returns or unwinds.
+The full-counter test checks strong `AddRef`, weak clone and weak promotion
+in separate children. The strong child calls the shared prefix at capacity
+and exits with the sentinel if it returns. The weak children use the same
+sentinel if the operation returns or unwinds.
 The parent requires the exhaustion diagnostic and checks for abort on Unix.
+[`counter_exhausted`](../../crates/core/src/lifetime.rs#L131) supplies the
+diagnostic at the non-unwinding boundary.
 
-```rust
+```rust,ignore
+// Strong retain child.
+unsafe {
+    (*control).strong_count.store(isize::MAX as usize, Ordering::Relaxed);
+    (ROOT.add_ref)(control.cast());
+}
+
+// Weak promotion and clone children.
 if promotion {
     drop(weak.upgrade());
 } else {
@@ -686,7 +697,7 @@ if promotion {
 }
 ```
 
-[`shared_counter_exhaustion_cannot_unwind_to_its_caller`](../../crates/core/src/lifetime/tests.rs#L565).
+[`shared_counter_exhaustion_cannot_unwind_to_its_caller`](../../crates/core/src/lifetime/tests.rs#L593).
 
 `upgrade_at_capacity` excludes a successful Lean acquisition at the bound.
 The Rust test below exercises the same `retain` arithmetic used by

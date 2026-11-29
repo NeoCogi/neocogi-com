@@ -133,7 +133,7 @@ The fixture exercises discarding previous results, caller-side preparation
 failures, destruction of moved owners, output completion with allocation
 disabled, maximum-cost rejection, and malformed successful output.
 
-The [boxed-return regression](../../tests/com/integration-tests/support/output_completion_fixture.rs#L429)
+[`boxed_return_drops_on_late_output_error`](../../tests/com/integration-tests/support/output_completion_fixture.rs#L483)
 passes an input box that the provider stores, then acquires a separate boxed
 return. A late boolean conversion failure leaves the earlier numeric stack
 prefix unpublished and destroys the returned box once. The stored input
