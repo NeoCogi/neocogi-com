@@ -16,10 +16,14 @@ namespace ComProof.Shared
 
 /-- The last strong release starts destruction. Returning from the destructor
 leaves the implicit storage reference in place until its weak decrement.
-`.destroyed` starts at that decrement. Explicit weak tokens may remain. -/
+`destroying true` records that destruction was entered by a failed promotion's
+rollback while `WeakComPtr::upgrade(&self)` still borrows its weak anchor;
+`destroying false` records destruction entered by an ordinary strong release.
+`.destroyed` starts at the implicit weak decrement. Explicit weak tokens may
+remain. -/
 inductive Phase where
   | live
-  | destroying
+  | destroying (fromRollback : Bool)
   | destroyed
   deriving DecidableEq, Repr
 
@@ -76,8 +80,13 @@ def strong (s : State) : Nat := s.owners + s.pending
 /-- The implicit weak reference protects storage through the destructor. -/
 def implicitWeak (s : State) : Nat :=
   match s.phase with
-  | .live | .destroying => 1
+  | .live | .destroying _ => 1
   | .destroyed => 0
+
+/-- True while an in-flight promotion or its rollback destruction still borrows
+a caller's explicit weak token. -/
+def hasWeakAnchor (s : State) : Prop :=
+  0 < s.pending ∨ s.phase = .destroying true
 
 /-- Weak count in the shared header. Zero ends token-authorized access.
 The final releaser still reads cleanup metadata and invokes the deallocator. -/
@@ -87,18 +96,22 @@ def weak (s : State) : Nat := s.weakOwners + s.implicitWeak
 `NcSharedLifetimeState::new` initializes both Rust header counts to one. -/
 def initial : State := ⟨1, 0, 0, .live⟩
 
-/-- A strong release enters destruction exactly when its decrement leaves zero. -/
-def closeIfLast (s : State) : State :=
-  { s with phase := if s.strong = 0 then .destroying else .live }
+/-- A strong release enters destruction exactly when its decrement leaves zero.
+`fromRollback` records whether a failed promotion's `upgrade(&self)` still
+borrows a weak anchor through destruction and the implicit weak decrement. -/
+def closeIfLast (fromRollback : Bool) (s : State) : State :=
+  { s with phase := if s.strong = 0 then .destroying fromRollback else .live }
 
-@[simp] theorem strong_closeIfLast (s : State) : s.closeIfLast.strong = s.strong := rfl
+@[simp] theorem strong_closeIfLast (fromRollback : Bool) (s : State) :
+    (s.closeIfLast fromRollback).strong = s.strong := rfl
 
-@[simp] theorem weak_closeIfLast (s : State) : s.closeIfLast.weak = s.weakOwners + 1 := by
+@[simp] theorem weak_closeIfLast (fromRollback : Bool) (s : State) :
+    (s.closeIfLast fromRollback).weak = s.weakOwners + 1 := by
   unfold closeIfLast weak implicitWeak
   split <;> rfl
 
-@[simp] theorem closeIfLast_live (s : State) :
-    s.closeIfLast.phase = .live ↔ 0 < s.strong := by
+@[simp] theorem closeIfLast_live (fromRollback : Bool) (s : State) :
+    (s.closeIfLast fromRollback).phase = .live ↔ 0 < s.strong := by
   unfold closeIfLast
   split <;> simp_all <;> omega
 
@@ -132,15 +145,16 @@ inductive Step (limit : Nat) : State → Action → State → Prop where
   | retainStrong {s : State} (owner : 0 < s.owners) (room : s.strong < limit) :
       Step limit s .retainStrong { s with owners := s.owners + 1 }
   | releaseStrong {s : State} (owner : 0 < s.owners) :
-      Step limit s .releaseStrong ({ s with owners := s.owners - 1 } : State).closeIfLast
+      Step limit s .releaseStrong (({ s with owners := s.owners - 1 } : State).closeIfLast false)
   | retainWeak {s : State} (anchor : 0 < s.owners ∨ 0 < s.weakOwners) (room : s.weak < limit) :
       Step limit s .retainWeak { s with weakOwners := s.weakOwners + 1 }
   -- Aggregate accounting tracks the existence of an anchor. Lawful Rust use
-  -- keeps the particular borrowed token alive. Multiple concurrent calls to
-  -- `WeakComPtr<ISharedAbi>::upgrade(&self)` can borrow one token, so
-  -- pending promotions can outnumber explicit weak owners.
+  -- keeps the particular borrowed token alive through `WeakComPtr::upgrade(&self)`,
+  -- including rollback destruction and its implicit weak decrement. Multiple
+  -- concurrent calls can borrow one token, so pending promotions can outnumber
+  -- explicit weak owners.
   | releaseWeak {s : State} (token : 0 < s.weakOwners)
-      (keepsAnchor : s.pending = 0 ∨ 1 < s.weakOwners) :
+      (keepsAnchor : ¬ s.hasWeakAnchor ∨ 1 < s.weakOwners) :
       Step limit s .releaseWeak { s with weakOwners := s.weakOwners - 1 }
   | acquireForUpgrade {s : State} (token : 0 < s.weakOwners) (live : 0 < s.strong)
       (room : s.strong < limit) :
@@ -148,8 +162,8 @@ inductive Step (limit : Nat) : State → Action → State → Prop where
   | lookupSucceeded {s : State} (acquired : 0 < s.pending) :
       Step limit s .lookupSucceeded { s with owners := s.owners + 1, pending := s.pending - 1 }
   | lookupFailed {s : State} (acquired : 0 < s.pending) :
-      Step limit s .lookupFailed ({ s with pending := s.pending - 1 } : State).closeIfLast
-  | finishDestruction {s : State} (destroying : s.phase = .destroying) :
+      Step limit s .lookupFailed (({ s with pending := s.pending - 1 } : State).closeIfLast true)
+  | finishDestruction {s : State} {fromRollback : Bool} (destroying : s.phase = .destroying fromRollback) :
       Step limit s .finishDestruction { s with phase := .destroyed }
 
 /-- A finite sequence of successful events for the same allocation identity. -/
@@ -160,15 +174,15 @@ inductive Trace (limit : Nat) : State → List Action → State → Prop where
       Trace limit s (action :: rest) u
 
 /-- Header counts fit the configured bound. Zero strong count ends value access,
-and an in-progress promotion requires the caller's weak anchor. -/
+and an in-progress promotion or its rollback destruction requires a caller's weak anchor. -/
 structure Valid (limit : Nat) (s : State) : Prop where
   strongBound : s.strong ≤ limit
   weakBound : s.weak ≤ limit
   liveIffStrong : s.phase = .live ↔ 0 < s.strong
-  pendingAnchored : 0 < s.pending → 0 < s.weakOwners
+  pendingAnchored : s.hasWeakAnchor → 0 < s.weakOwners
 
 theorem initial_valid {limit : Nat} (capacity : 0 < limit) : Valid limit State.initial := by
-  refine ⟨?_, ?_, ?_, ?_⟩ <;> simp [State.initial, State.strong, State.weak, State.implicitWeak] <;> omega
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> simp [State.initial, State.strong, State.weak, State.implicitWeak, State.hasWeakAnchor] <;> omega
 
 theorem step_valid {limit : Nat} {s t : State} {action : Action}
     (transition : Step limit s action t) (before : Valid limit s) : Valid limit t := by
@@ -183,7 +197,7 @@ theorem step_valid {limit : Nat} {s t : State} {action : Action}
         simp [wasLive]
         omega
   | releaseStrong owner =>
-      refine ⟨?_, ?_, State.closeIfLast_live _, pendingAnchored⟩
+      refine ⟨?_, ?_, State.closeIfLast_live false _, ?_⟩
       · rw [State.strong_closeIfLast]
         change s.owners - 1 + s.pending ≤ limit
         unfold State.strong at strongBound
@@ -191,19 +205,31 @@ theorem step_valid {limit : Nat} {s t : State} {action : Action}
       · rw [State.weak_closeIfLast]
         have wasLive := live.mpr (by change 0 < _ + _; omega)
         simpa [State.weak, State.implicitWeak, wasLive] using weakBound
+      · intro h
+        apply pendingAnchored
+        rcases h with hp | hrb
+        · exact Or.inl hp
+        · unfold State.closeIfLast at hrb
+          split at hrb <;> cases hrb
   | retainWeak anchor room =>
       refine ⟨strongBound, ?_, live, ?_⟩
       · change s.weakOwners + 1 + s.implicitWeak ≤ limit
         unfold State.weak at room
         omega
-      · simp
+      · intro _
+        change 0 < s.weakOwners + 1
+        omega
   | releaseWeak token keepsAnchor =>
       refine ⟨strongBound, ?_, live, ?_⟩
       · change s.weakOwners - 1 + s.implicitWeak ≤ limit
         unfold State.weak at weakBound
         omega
-      · change 0 < s.pending → 0 < s.weakOwners - 1
-        omega
+      · intro h
+        have h' : s.hasWeakAnchor := h
+        rcases keepsAnchor with noAnchor | multi
+        · exact False.elim (noAnchor h')
+        · change 0 < s.weakOwners - 1
+          omega
   | acquireForUpgrade token positive room =>
       refine ⟨?_, weakBound, ?_, fun _ => token⟩
       · simp [State.strong] at room ⊢
@@ -216,13 +242,13 @@ theorem step_valid {limit : Nat} {s t : State} {action : Action}
       have count : s.owners + 1 + (s.pending - 1) = s.strong := by
         unfold State.strong
         omega
-      refine ⟨?_, weakBound, ?_, fun _ => pendingAnchored acquired⟩
+      refine ⟨?_, weakBound, ?_, fun _ => pendingAnchored (Or.inl acquired)⟩
       · change s.owners + 1 + (s.pending - 1) ≤ limit
         rwa [count]
       · change s.phase = .live ↔ 0 < s.owners + 1 + (s.pending - 1)
         rwa [count]
   | lookupFailed acquired =>
-      refine ⟨?_, ?_, State.closeIfLast_live _, fun _ => pendingAnchored acquired⟩
+      refine ⟨?_, ?_, State.closeIfLast_live true _, fun _ => pendingAnchored (Or.inl acquired)⟩
       · rw [State.strong_closeIfLast]
         change s.owners + (s.pending - 1) ≤ limit
         unfold State.strong at strongBound
@@ -231,11 +257,18 @@ theorem step_valid {limit : Nat} {s t : State} {action : Action}
         have wasLive := live.mpr (by change 0 < _ + _; omega)
         simpa [State.weak, State.implicitWeak, wasLive] using weakBound
   | finishDestruction destroying =>
-      refine ⟨strongBound, ?_, ?_, pendingAnchored⟩
+      refine ⟨strongBound, ?_, ?_, ?_⟩
       · simp [State.weak, State.implicitWeak, destroying] at weakBound ⊢
         omega
       · simp [destroying] at live
         simpa [State.strong] using live
+      · intro h
+        simp [destroying] at live
+        rcases h with hp | hrb
+        · dsimp at hp
+          unfold State.strong at live
+          omega
+        · cases hrb
 
 /-- Configured counter bounds and lifecycle invariants hold on entire traces. -/
 theorem trace_valid {limit : Nat} {s t : State} {actions : List Action}
@@ -319,7 +352,7 @@ strong owner, rollback starts the normal destructor path. The error branch of
 theorem failed_lookup_releases_acquired_owner {limit : Nat} {s t : State}
     (transition : Step limit s .lookupFailed t) :
     t.owners = s.owners ∧ t.strong + 1 = s.strong ∧
-      (t.strong = 0 → t.phase = .destroying) := by
+      (t.strong = 0 → t.phase = .destroying true) := by
   cases transition
   constructor
   · rfl
@@ -330,12 +363,25 @@ theorem failed_lookup_releases_acquired_owner {limit : Nat} {s t : State}
   · intro last
     simpa [State.closeIfLast] using last
 
+/-- Rollback destruction keeps the caller's weak anchor borrowed until
+`finishDestruction` returns, so the sole explicit weak token cannot be released
+during rollback destruction. -/
+theorem rollback_destruction_retains_weak_anchor {limit : Nat} {s t : State}
+    (destroying : s.phase = .destroying true) (sole : s.weakOwners = 1) :
+    ¬ Step limit s .releaseWeak t := by
+  intro transition
+  cases transition with
+  | releaseWeak _ keepsAnchor =>
+      rcases keepsAnchor with noAnchor | multi
+      · exact noAnchor (Or.inr destroying)
+      · omega
+
 /-- The last ordinary strong release starts destruction as soon as the count
 reaches zero. The `previous == 1` branch in `NcSharedLifetimeState::release`
 runs the allocating provider's `destroy_value` callback. -/
 theorem final_strong_release_starts_destruction {limit : Nat} {s t : State}
     (transition : Step limit s .releaseStrong t) (last : s.strong = 1) :
-    t.strong = 0 ∧ t.phase = .destroying := by
+    t.strong = 0 ∧ t.phase = .destroying false := by
   cases transition with
   | releaseStrong owner =>
       have noRemaining : s.owners - 1 + s.pending = 0 := by
@@ -346,7 +392,8 @@ theorem final_strong_release_starts_destruction {limit : Nat} {s t : State}
 /-- Storage remains retained until the implicit weak decrement. It stays held
 through `destroy_value`, including a weak-to-self drop, and after the callback
 returns until `weak_release` decrements it. -/
-theorem destructor_retains_storage {s : State} (destroying : s.phase = .destroying) :
+theorem destructor_retains_storage {s : State} {fromRollback : Bool}
+    (destroying : s.phase = .destroying fromRollback) :
     0 < s.weak := by
   simp [State.weak, State.implicitWeak, destroying]
 
@@ -448,7 +495,7 @@ example : Trace 2 State.initial
       (.cons (.lookupSucceeded (by decide))
         (.cons (.releaseStrong (by decide))
           (.cons (.releaseStrong (by decide))
-            (.cons (.finishDestruction (by decide)) (.nil _))))))
+            (.cons (.finishDestruction rfl) (.nil _))))))
 
 example {s : State} : ¬ Step 2 ⟨0, 0, 1, .destroyed⟩ .acquireForUpgrade s :=
   upgrade_expires_before_lookup (by decide)
@@ -485,9 +532,15 @@ example : Trace 3 State.initial
   refine .cons (.acquireForUpgrade (by decide) (by decide) (by decide)) ?_
   refine .cons (.releaseStrong (by decide)) ?_
   refine .cons (.lookupFailed (by decide)) ?_
-  refine .cons (.releaseWeak (by decide) (by decide)) ?_
-  refine .cons (.finishDestruction (by decide)) ?_
-  exact .cons (.releaseWeak (by decide) (by decide)) (.nil _)
+  refine .cons (.releaseWeak (by decide) (Or.inr (by decide))) ?_
+  refine .cons (.finishDestruction rfl) ?_
+  exact .cons (.releaseWeak (by decide) (Or.inl (by simp [State.hasWeakAnchor, State.closeIfLast, State.initial, State.strong]))) (.nil _)
+
+/-- With only one explicit weak token, that token is the caller's borrowed
+`WeakComPtr::upgrade(&self)` anchor and cannot be released between `lookupFailed`
+and `finishDestruction`. -/
+example {t : State} : ¬ Step 2 ⟨0, 0, 1, .destroying true⟩ .releaseWeak t :=
+  rollback_destruction_retains_weak_anchor rfl rfl
 
 /-!
 ## The interval before releasing the implicit weak
@@ -509,15 +562,15 @@ decrement gives its releaser responsibility for deallocation.
 -/
 
 example (limit : Nat) (room : 2 < limit) :
-    let before : State := ⟨0, 0, 1, .destroying⟩
-    let cloned : State := ⟨0, 0, 2, .destroying⟩
+    let before : State := ⟨0, 0, 1, .destroying false⟩
+    let cloned : State := ⟨0, 0, 2, .destroying false⟩
     let after : State := ⟨0, 0, 1, .destroyed⟩
     (before.strong, before.weak) = (0, 2) ∧
     Step limit before .retainWeak cloned ∧ cloned.weak = 3 ∧
     Step limit cloned .releaseWeak before ∧
     Step limit before .finishDestruction after ∧ (after.strong, after.weak) = (0, 1) := by
   exact ⟨rfl, .retainWeak (Or.inr (by decide)) room, rfl,
-    .releaseWeak (by decide) (Or.inl rfl), .finishDestruction rfl, rfl⟩
+    .releaseWeak (by decide) (Or.inr (by decide)), .finishDestruction rfl, rfl⟩
 
 /-!
 ## Dropping the last explicit weak in the destructor
@@ -541,9 +594,10 @@ if let Some(control) = self.self_weak.take() {
 /-- Dropping the last explicit weak token during value destruction does not free
 storage before the implicit weak reference is released. -/
 example : Trace 2 State.initial [.retainWeak, .releaseStrong, .releaseWeak]
-    ⟨0, 0, 0, .destroying⟩ := by
+    ⟨0, 0, 0, .destroying false⟩ := by
   exact .cons (.retainWeak (by decide) (by decide))
-    (.cons (.releaseStrong (by decide)) (.cons (.releaseWeak (by decide) (by decide)) (.nil _)))
+    (.cons (.releaseStrong (by decide))
+      (.cons (.releaseWeak (by decide) (Or.inl (by simp [State.hasWeakAnchor, State.closeIfLast, State.initial, State.strong]))) (.nil _)))
 
 /-- `ComPtr<T>` and `WeakComPtr<T>` require both `Send` and `Sync` on `T` for
 either `Send` or `Sync`, collapsing `SendOnly` and `SyncOnly` to thread-local
@@ -653,8 +707,8 @@ decrement the Rust test observes allocator-local deallocation.
 example : Trace 2 ⟨0, 0, 1, .destroyed⟩ [.retainWeak, .releaseWeak, .releaseWeak]
     ⟨0, 0, 0, .destroyed⟩ := by
   exact .cons (.retainWeak (Or.inr (by decide)) (by decide))
-    (.cons (.releaseWeak (by decide) (Or.inl rfl))
-      (.cons (.releaseWeak (by decide) (Or.inl rfl)) (.nil _)))
+    (.cons (.releaseWeak (by decide) (Or.inl (by simp [State.hasWeakAnchor])))
+      (.cons (.releaseWeak (by decide) (Or.inl (by simp [State.hasWeakAnchor]))) (.nil _)))
 
 /-!
 ## Rejecting a native token for another allocation
