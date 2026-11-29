@@ -2,6 +2,7 @@
 
 import _thread
 from contextlib import redirect_stderr, redirect_stdout
+import errno
 import io
 import json
 import os
@@ -13,7 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import run
 import run_process
@@ -234,6 +235,34 @@ class ProcessTests(unittest.TestCase):
                 self.assertEqual(result.returncode, code)
                 self.assertEqual(stdout.getvalue(), "stdout\r\n")
                 self.assertEqual(stderr.getvalue(), "stderr\r\n")
+
+    @unittest.skipIf(os.name == "nt", "POSIX process group test")
+    def test_darwin_group_permission_error_checks_for_live_members(self):
+        for state in ("Z", "R", "E", None):
+            with self.subTest(state=state):
+                process = Mock(pid=432)
+                process.wait.return_value = 1
+
+                def inspect(argv, **_):
+                    process.wait.assert_not_called()
+                    if state is None:
+                        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="Failure calling sysctl")
+                    return subprocess.CompletedProcess(argv, 0, stdout=f" 432 Z\n 123 R\n 432 {state}\n", stderr="")
+
+                with (
+                    patch.object(run_process.sys, "platform", "darwin"),
+                    patch.object(run_process.subprocess, "Popen", return_value=process),
+                    patch.object(run_process.os, "killpg", side_effect=PermissionError(errno.EPERM, "killpg")),
+                    patch.object(run_process.subprocess, "run", side_effect=inspect) as listing,
+                ):
+                    command = run_process.PosixCommand([], cwd=None, env=None, stdin=None, stdout=None, stderr=None)
+                    if state == "Z":
+                        self.assertEqual(command.finish(), 1)
+                    else:
+                        with self.assertRaises(PermissionError):
+                            command.finish()
+                listing.assert_called_once()
+                process.wait.assert_called_once()
 
     def test_windows_console_replay_keeps_utf8_characters_whole(self):
         console = io.StringIO()

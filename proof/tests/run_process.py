@@ -2,6 +2,7 @@
 
 import codecs
 from contextlib import closing
+import errno
 import io
 import locale
 import os
@@ -63,13 +64,33 @@ class PosixCommand:
         if not self.owns_group:
             raise RuntimeError("Lost ownership of the proof command's process group.")
         self.owns_group = False
+        deadline = time.monotonic() + CLEANUP_TIMEOUT_SECONDS
         try:
             os.killpg(self.process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        except PermissionError as error:
+            if sys.platform != "darwin" or error.errno != errno.EPERM:
+                raise
+            # Darwin skips zombies in killpg and can return EPERM for a group
+            # containing only exited processes. The unreaped leader still pins
+            # the group ID while we distinguish that from a live member.
+            members = subprocess.run(
+                ["/bin/ps", "-A", "-o", "pgid=", "-o", "state="], capture_output=True, text=True,
+                check=True, timeout=max(0, deadline - time.monotonic()),
+            )
+            # Apple's ps can report a process-table read error on stderr with exit 0.
+            if members.stderr or not members.stdout.strip():
+                raise
+            group = str(self.process.pid)
+            if any(
+                pgid == group and not state.startswith("Z")
+                for pgid, state in map(str.split, members.stdout.splitlines())
+            ):
+                raise
         finally:
             # An actual compiler exit remains available after signalling its group.
-            status = self.process.wait(timeout=CLEANUP_TIMEOUT_SECONDS)
+            status = self.process.wait(timeout=max(0, deadline - time.monotonic()))
         return status
 
 
