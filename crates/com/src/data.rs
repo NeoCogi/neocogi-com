@@ -23,7 +23,6 @@ use crate::__alloc::string::String;
 use crate::__alloc::vec::Vec;
 use crate::object::{__com_add_ref_count, __com_release_ref_count};
 use crate::{ComRaw, ComPtr, ComRef};
-use crate::__nc_access::Mode;
 
 #[cfg(all(test, feature = "std"))]
 mod tests;
@@ -168,8 +167,8 @@ pub trait ComBytesExt {
 // Share the complete method lowering between owned and borrowed pointers.
 // Each pointer type already establishes a live interface for the call lifetime.
 macro_rules! impl_bytes_methods {
-    ($pointer:ty $(, $mode:ident)?) => {
-        impl$(<$mode: Mode>)? ComBytesExt for $pointer {
+    ($pointer:ty) => {
+        impl ComBytesExt for $pointer {
             /// Calls the raw `len` slot and reads its initialized output on success.
             fn len(&self) -> Result<u64, NcStatus> {
                 let mut out = MaybeUninit::<u64>::uninit();
@@ -236,7 +235,7 @@ macro_rules! impl_bytes_methods {
 }
 
 impl_bytes_methods!(ComPtr<INcBytesAbi>);
-impl_bytes_methods!(ComRef<'_, INcBytesAbi, M>, M);
+impl_bytes_methods!(ComRef<'_, INcBytesAbi>);
 
 /// Safe call helpers for owned and borrowed `INcStringAbi` pointers.
 pub trait ComStringExt {
@@ -277,8 +276,8 @@ pub trait ComStringExt {
 // Share the complete method lowering between owned and borrowed pointers.
 // Each pointer type already establishes a live interface for the call lifetime.
 macro_rules! impl_string_methods {
-    ($pointer:ty $(, $mode:ident)?) => {
-        impl$(<$mode: Mode>)? ComStringExt for $pointer {
+    ($pointer:ty) => {
+        impl ComStringExt for $pointer {
             /// Calls the raw byte-length slot and reads its output on success.
             fn byte_len(&self) -> Result<u64, NcStatus> {
                 let mut out = MaybeUninit::<u64>::uninit();
@@ -345,7 +344,7 @@ macro_rules! impl_string_methods {
 }
 
 impl_string_methods!(ComPtr<INcStringAbi>);
-impl_string_methods!(ComRef<'_, INcStringAbi, M>, M);
+impl_string_methods!(ComRef<'_, INcStringAbi>);
 
 /// Allocates an exactly sized byte vector and lets one ABI operation fill it.
 ///

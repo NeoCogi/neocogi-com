@@ -18,14 +18,12 @@ to a boxed value must belong to the same tree for the exclusion theorem to apply
 `ComBox::as_com_ref` and `ComBox::as_com_mut` in `crates/core/src/boxed.rs`
 lend from `&self` and `&mut self` respectively. `ComMut::as_com_ref` and
 `ComMut::as_com_mut` in `crates/core/src/ptr.rs` lend again from a live loan.
-The `ComRef<'a, T, M>` and `ComMut<'a, T, M>` types carry the lifetime and
-threading mode. Declared thread permissions are producer premises. Generated
-Rust supplies trait bounds and native providers owe the same guarantees for
-their signed interfaces. Direct reborrows can keep or weaken the current mode.
-An ABI return slot can supply threading evidence from its declared target,
-including for a result on the receiver's own object. This model uses that
-independent evidence for distinct child places and uses the reborrow rule
-for its same-place edges. Both paths track the lender's lifetime.
+The `ComRef<'a, T>` and `ComMut<'a, T>` types carry a lifetime and a signed
+interface. Rust reads the marker's Send and Sync traits. Native providers owe
+the same guarantees for their signed interfaces. A reborrow keeps the same
+signature. Selecting another facet uses its signature, checked against the
+source. An ABI return slot can also obtain permissions from a separate lender.
+The child rule models that case for distinct child places.
 
 `Valid`, `Step.preserves`, and `Trace.preserves` check that every modeled step
 maintains the permission tree. `Within`, `within_self`, `within_trans`, and
@@ -46,7 +44,7 @@ inductive Access where
   deriving DecidableEq, Repr
 
 /-- An authority path through distinct children. A built-in same-object
-table query keeps the place and the current handle's mode. -/
+table query keeps the place and selects the target interface's permissions. -/
 abbrev Place := List Nat
 
 /-- A loan can stay on the same target or project a descendant of its lender. -/
@@ -95,28 +93,31 @@ theorem Threading.WeakensTo.canSend {source target : Threading} (bounded : sourc
 assumes the producer supplies a lawful loan with the declared permissions. -/
 abbrev ProjectionModes := Place → Option Threading
 
-/-- A modeled loan either reborrows the current handle or uses a distinct
-child's declared mode. Reborrowing a weakened handle follows its current mode. -/
+/-- A loan reborrows its interface, selects an authorized facet at the same
+place, or uses a distinct child's exact declared permissions. Selection
+assumes the target table was found. The rule models the permission check. -/
 inductive LoanOrigin (projections : ProjectionModes) (lender : Place) (mode : Threading) :
     Place → Threading → Prop where
-  | reborrow : mode.WeakensTo loanMode → LoanOrigin projections lender mode lender loanMode
+  | reborrow : LoanOrigin projections lender mode lender mode
+  | select : mode.WeakensTo loanMode → LoanOrigin projections lender mode lender loanMode
   | project : Within lender target → target ≠ lender →
-      projections target = some declared → declared.WeakensTo loanMode →
-      LoanOrigin projections lender mode target loanMode
+      projections target = some loanMode → LoanOrigin projections lender mode target loanMode
 
-/-- Both sources leave the loan within its lender's lifetime tree. -/
+/-- Each source leaves the loan within its lender's lifetime tree. -/
 theorem LoanOrigin.within (origin : LoanOrigin projections lender mode target loanMode) :
     Within lender target := by
   cases origin with
   | reborrow => exact within_self _
-  | project nested _ _ _ => exact nested
+  | select => exact within_self _
+  | project nested _ _ => exact nested
 
 /-- A same-place loan can only preserve or weaken its current lender's mode. -/
 theorem LoanOrigin.same_place (origin : LoanOrigin projections place mode place loanMode) :
     mode.WeakensTo loanMode := by
   cases origin with
-  | reborrow bounded => exact bounded
-  | project _ distinct _ _ => exact False.elim (distinct rfl)
+  | reborrow => exact mode.weakens_refl
+  | select bounded => exact bounded
+  | project _ distinct _ => exact False.elim (distinct rfl)
 
 /-- Distinguish ordinary regions, native visits, and workers that must join. -/
 inductive Scope where
@@ -129,7 +130,7 @@ inductive Scope where
 structure Loan where
   /-- The event that ends this loan. -/
   scope : Scope
-  /-- Thread permissions of this handle after any weakening. -/
+  /-- Thread permissions of the loan's signed interface. -/
   mode : Threading
   deriving DecidableEq, Repr
 
@@ -383,7 +384,7 @@ lifetime is tied to the borrow of the owner. See `ComBox::as_com_mut` in
 ```rust
 fn borrow_mut<T: ComInterface + ?Sized>(
     owner: &mut ComBox<T>,
-) -> ComMut<'_, T, T::Threading> {
+) -> ComMut<'_, T> {
     owner.as_com_mut()
 }
 ```
@@ -422,13 +423,13 @@ example : Trace (fun _ => none) .exclusive [] localMode .idle
     [.issue .ordinary, .issue .ordinary, .finish .ordinary, .issue .ordinary]
     writerWithWriter := by
   have issueWriter : Step (fun _ => none) .exclusive [] localMode .idle (.issue .ordinary) outerWriter :=
-    .writeIdle (.reborrow (Threading.weakens_refl _)) (by trivial)
+    .writeIdle .reborrow (by trivial)
   have issueReader : Step (fun _ => none) .exclusive [] localMode outerWriter (.issue .ordinary) writerWithReader :=
-    .inWriter (.readIdle (.reborrow (Threading.weakens_refl _)) (by trivial))
+    .inWriter (.readIdle .reborrow (by trivial))
   have endReader : Step (fun _ => none) .exclusive [] localMode writerWithReader (.finish .ordinary) outerWriter :=
     .inWriter .endRead
   have issueAgain : Step (fun _ => none) .exclusive [] localMode outerWriter (.issue .ordinary) writerWithWriter :=
-    .inWriter (.writeIdle (.reborrow (Threading.weakens_refl _)) (by trivial))
+    .inWriter (.writeIdle .reborrow (by trivial))
   exact .next (.next (.next (.next .refl issueWriter) issueReader) endReader) issueAgain
 
 example : claims .exclusive [] writerWithWriter = [(.exclusive, [])] := rfl

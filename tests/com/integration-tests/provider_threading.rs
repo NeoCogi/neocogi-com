@@ -60,7 +60,6 @@ fn signed_interfaces_determine_shared_owner_permissions() {
                 r#"
             #![allow(dead_code, unused_imports)]
             use neocogi_com_sdk::{{com_object, ComBox, ComInterface, ComPtr, ComRef, NcStatus}};
-            use neocogi_com_sdk::__nc_access::{{LocalOnly, Mode}};
             use std::{{cell::Cell, marker::PhantomData, rc::Rc, sync::{{Arc, MutexGuard}}}};
             mod bindings {{ include!(concat!(env!("OUT_DIR"), "/bindings.rs")); }}
             use bindings::*;
@@ -104,7 +103,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
                 }}
                 assert_eq!(pointer.clone().as_raw(), raw);
                 std::thread::spawn(move || assert_eq!(pointer.value(), Ok(42))).join().unwrap();
-                assert_eq!(<SharedAbi as ComInterface>::Threading::ABI_THREADING_MODE.as_raw(), 1);
+                assert_eq!(<SharedAbi as ComInterface>::THREADING.as_raw(), 1);
                 println!("shared provider called");
             }}
         "#
@@ -156,14 +155,22 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             let owner = make();
             assert_eq!(Provider::<Arc<u32>>::COM_INTERFACE_COUNT, 6);
             assert_eq!(owner.as_raw(), owner.query_ref::<DiamondAbi>().unwrap().as_raw());
+            let local = owner.query_ref::<LocalAbi>().unwrap();
+            assert!(local.same_object(owner.as_com_ref()));
+            std::thread::scope(|scope| {
+                let shared = owner.query_ref::<SharedAbi>().unwrap();
+                let worker = scope.spawn(move || assert_eq!(shared.value(), Ok(42)));
+                assert_eq!(local.value(), Ok(42));
+                worker.join().unwrap();
+            });
             let derived = owner.query_ref::<DerivedAbi>().unwrap();
             let base = &**derived;
             std::thread::scope(|scope| scope.spawn(move || assert_eq!(base.value(), Ok(42))).join().unwrap());
             let expected = owner.query_ref::<CombinedAbi>().unwrap().as_raw();
             let combined: ComBox<CombinedAbi> = owner.upcast();
             assert_eq!(combined.as_raw(), expected);
-            let borrowed = combined.as_com_ref().into_thread_local();
-            let base: &LocalWrapper<LocalOnly> = &*borrowed;
+            let borrowed = combined.as_com_ref();
+            let base: &LocalWrapper = &*borrowed;
             assert_eq!(base.value(), Ok(42));
             let root = combined.query_ref::<neocogi_com_sdk::IUnknown>().unwrap().as_raw();
             assert_eq!(combined.upcast::<neocogi_com_sdk::IUnknown>().as_raw(), root);
@@ -175,8 +182,6 @@ fn signed_interfaces_determine_shared_owner_permissions() {
                 let local: ComBox<LocalAbi> = owner.upcast();
                 assert_eq!(local.as_raw(), expected);
                 assert_eq!(local.value(), Ok(42));
-                let shared = local.query_ref::<SharedAbi>().unwrap();
-                assert_eq!(shared.value(), Ok(42));
                 drop(local);
             }).join().unwrap();
             assert_eq!(drops.load(Ordering::SeqCst), 2);
@@ -258,10 +263,10 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         }
 
         fn main() {
-            assert_eq!(<LocalAbi as ComInterface>::Threading::ABI_THREADING_MODE.as_raw(), 0);
-            assert_eq!(<SharedAbi as ComInterface>::Threading::ABI_THREADING_MODE.as_raw(), 1);
-            assert_eq!(<TransferAbi as ComInterface>::Threading::ABI_THREADING_MODE.as_raw(), 2);
-            assert_eq!(<ShareAbi as ComInterface>::Threading::ABI_THREADING_MODE.as_raw(), 3);
+            assert_eq!(<LocalAbi as ComInterface>::THREADING.as_raw(), 0);
+            assert_eq!(<SharedAbi as ComInterface>::THREADING.as_raw(), 1);
+            assert_eq!(<TransferAbi as ComInterface>::THREADING.as_raw(), 2);
+            assert_eq!(<ShareAbi as ComInterface>::THREADING.as_raw(), 3);
             let local: ComPtr<LocalAbi> = ComPtr::new(LocalProvider);
             let shared: ComPtr<SharedAbi> = ComPtr::new(SharedProvider);
             let transfer: ComPtr<TransferAbi> = ComPtr::new(TransferProvider);
@@ -278,32 +283,35 @@ fn signed_interfaces_determine_shared_owner_permissions() {
     let output = invoke(
         "check",
         r#"
-        fn call(
-            slots: &LoanSlotsWrapper,
-            owner: &ComBox<LocalAbi>,
-            transfer: ComRef<'_, TransferAbi>,
-            share: ComRef<'_, ShareAbi>,
-        ) {
-            let shared = owner.query_ref::<SharedAbi>().unwrap();
-            slots.check(owner.as_com_ref(), shared, transfer, share);
+        fn cannot_borrow_shared(owner: &ComBox<LocalAbi>) {
+            let _ = owner.query_ref::<SharedAbi>();
         }
         fn main() {}
     "#,
     );
     let error = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success() && error.contains("E0308") && error.contains("Shared") && error.contains("LocalOnly"), "{error}");
+    assert!(
+        !output.status.success() && error.contains("E0277") && error.contains("query_ref::<SharedAbi>"),
+        "{error}"
+    );
 
-    let output = invoke("check", r#"
-        fn cannot_send_base_of_local_loan(owner: &ComBox<LocalAbi>) {
-            let derived = owner.query_ref::<DerivedAbi>().unwrap();
-            let base = &**derived;
+    let output = invoke(
+        "check",
+        r#"
+        fn cannot_send_local_base_of_shared_loan(owner: &ComBox<CombinedAbi>) {
+            let combined = owner.as_com_ref();
+            let base: &LocalWrapper = &combined;
             assert_eq!(base.value(), Ok(42));
             std::thread::scope(|scope| scope.spawn(move || base.value()).join().unwrap());
         }
         fn main() {}
-    "#);
+    "#,
+    );
     let error = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success() && error.contains("E0277") && error.contains("move || base.value()"), "{error}");
+    assert!(
+        !output.status.success() && error.contains("E0277") && error.contains("move || base.value()"),
+        "{error}"
+    );
 
     // A different generated threading declaration with the same IID signs a
     // different contract. The real host rejects it before calling bootstrap.
@@ -362,7 +370,10 @@ fn signed_interfaces_determine_shared_owner_permissions() {
     "#,
     );
     let error = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success() && error.contains("E0271") && error.contains("LocalOnly"), "{error}");
+    assert!(
+        !output.status.success() && error.contains("E0277") && error.contains("interface::<SharedAbi>") && error.contains("__NcSupportedBy<IUnknown>"),
+        "{error}"
+    );
 
     // Independent Send and Sync failures catch either missing provider bound.
     for (attribute, state, marker) in [

@@ -7,7 +7,7 @@ mod test_contracts {
 extern crate self as fixture_weak_com;
 test_contracts::weak_com!();
 
-use neocogi_com_sdk::{com_object, ComBox, ComPtr, NcStatus, NC_E_CLOSED, __nc_access::{Shared}};
+use neocogi_com_sdk::{com_object, ComBox, ComPtr, NcStatus, NC_E_CLOSED};
 use std::cell::Cell;
 use std::sync::{
     Arc,
@@ -114,23 +114,27 @@ static OTHER_DERIVED_DIGEST: [u8; 32] = {
     bytes
 };
 /// The same physical contract with its digest stored independently.
-enum EquivalentDerived {}
+struct EquivalentDerived(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
+// SAFETY: this Local interface requires neither Rust worker trait.
+unsafe impl<S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for EquivalentDerived {}
 // SAFETY: identity contents, physical table and threading exactly match IDerived.
 unsafe impl neocogi_com_sdk::ComInterface for EquivalentDerived {
     const INTERFACE_ID: neocogi_com_sdk::NcInterfaceId =
         neocogi_com_sdk::NcInterfaceId::new(IDerivedAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&EQUIVALENT_DERIVED_DIGEST));
     type VTable = IDerivedVTable;
-    type Threading = <IDerivedAbi as neocogi_com_sdk::ComInterface>::Threading;
+    const THREADING: neocogi_com_sdk::NcAbiThreadingMode = <IDerivedAbi as neocogi_com_sdk::ComInterface>::THREADING;
 }
 /// Hypothetical revision requested only for rejection; no provider publishes it.
-enum OtherDerivedRevision {}
+struct OtherDerivedRevision(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
+// SAFETY: this Local interface requires neither Rust worker trait.
+unsafe impl<S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for OtherDerivedRevision {}
 // SAFETY: the hypothetical revision uses this physical table and threading;
 // rejection tests never publish a provider or call through this unsupported view.
 unsafe impl neocogi_com_sdk::ComInterface for OtherDerivedRevision {
     const INTERFACE_ID: neocogi_com_sdk::NcInterfaceId =
         neocogi_com_sdk::NcInterfaceId::new(IDerivedAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&OTHER_DERIVED_DIGEST));
     type VTable = IDerivedVTable;
-    type Threading = <IDerivedAbi as neocogi_com_sdk::ComInterface>::Threading;
+    const THREADING: neocogi_com_sdk::NcAbiThreadingMode = <IDerivedAbi as neocogi_com_sdk::ComInterface>::THREADING;
 }
 
 /// Content-equal static identity bypasses discovery but still adds one shared owner.
@@ -232,7 +236,7 @@ fn method_view_reborrows_have_no_lifecycle_traffic() {
         )
     };
     let before = counts();
-    let wrapper: &<IDerivedAbi as neocogi_com_sdk::ComRustInterface>::Wrapper<neocogi_com_sdk::__nc_access::LocalOnly> = &owner;
+    let wrapper: &<IDerivedAbi as neocogi_com_sdk::ComRustInterface>::Wrapper = &owner;
     let named: &IDerivedWrapper = wrapper;
     assert_eq!(named.value(), Ok(42));
     {
@@ -308,7 +312,7 @@ fn shared_inherited_views_preserve_identity_and_lifecycle() {
 #[test]
 fn whole_owner_swaps_and_thread_safe_wrapper_references_remain_valid() {
     fn shared<T: ?Sized + Send + Sync>() {}
-    shared::<ISharedWrapper<Shared>>();
+    shared::<ISharedWrapper>();
     let shared_owner = ComPtr::<ISharedAbi>::new(SharedCapability);
     assert_eq!(shared_owner.value(), Ok(7));
 

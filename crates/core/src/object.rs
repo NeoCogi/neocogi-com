@@ -10,7 +10,7 @@ use crate::guid::NcGuid;
 use crate::metadata::{NcInterfaceDescriptor, NcInterfaceId, NcStaticUtf8};
 use crate::abi_digest::NcAbiDigest;
 use crate::status::NcStatus;
-use crate::{LocalOnly, Shared, SendOnly, SyncOnly, Mode};
+use crate::NcAbiThreadingMode;
 
 /// Interface identifier for [`IUnknown`].
 pub const IID_IUNKNOWN: NcGuid = NcGuid::from_fields(0x0000_0000, 0x0000, 0x0000, [0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46]);
@@ -34,7 +34,10 @@ pub const IUNKNOWN_INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(IID_IUNKNOWN
 
 /// The root contract marker implemented by every COM object.
 /// No instance of this marker is stored in the allocation; ComRaw carries its table.
-pub enum IUnknown {}
+pub struct IUnknown {
+    _never: core::convert::Infallible,
+    _local: core::marker::PhantomData<*mut ()>,
+}
 
 /// C-compatible vtable for [`IUnknown`].
 ///
@@ -146,12 +149,10 @@ unsafe impl Sync for IUnknownVTable {}
 ///   carries a live shared or exclusive target loan from its lender.
 /// - Exact identity checks precede typed argument/result dispatch. Borrowed
 ///   inherited method views may use a physically compatible base table prefix.
-/// - `Self::Threading` matches the minimum implementation guarantee of the
-///   signed interface identity, and every advertised projection fulfills its
-///   own minimum. The actual handle mode also governs the operations reachable
-///   through inherited and same-object projections, including lifecycle
-///   callbacks applicable to that kind of handle. Transfer and sharing have
-///   independent bounds. A borrowed view can carry its lender's evidence or weaken it.
+/// - The marker's Rust `Send` and `Sync` traits and `Self::THREADING` agree
+///   with its signed identity. Every advertised interface fulfills its own
+///   signed requirements, including method admission and applicable lifecycle
+///   callbacks. A projection uses the selected interface's permissions.
 /// - The common callbacks implement the construction-selected ownership policy.
 ///   Shared AddRef and Release account for a single set of strong owners,
 ///   including built-in headerless data such as bytes, strings and child lists.
@@ -160,7 +161,7 @@ unsafe impl Sync for IUnknownVTable {}
 ///
 /// Violating these invariants can make safe operations such as
 /// [`crate::ComPtr::query`], `Clone`, or `Drop` cause undefined behavior.
-pub unsafe trait ComInterface {
+pub unsafe trait ComInterface: __NcSupportedBy<Self> {
     /// Stable interface identity used by `QueryInterface`.
     const INTERFACE_ID: NcInterfaceId;
 
@@ -170,39 +171,33 @@ pub unsafe trait ComInterface {
     /// Canonical validation form of this interface's typed ABI contract.
     const ABI_SIGNATURE: NcAbiDigest = Self::INTERFACE_ID.abi_signature;
 
-    /// Minimum threading capability required of an implementation.
-    type Threading: Mode;
+    /// Signed thread permissions used in native passing descriptors.
+    const THREADING: NcAbiThreadingMode;
 
     /// The C-compatible vtable type for this interface.
     type VTable;
 }
 
-/// Proof that a concrete provider meets the selected interface's Rust bounds.
+/// A source meets the Rust auto-trait requirements of this interface.
 ///
-/// Sealing ties the evidence to Rust's actual transfer and sharing traits.
+/// # Safety
+///
+/// Every `Send` or `Sync` guarantee of the target interface must also hold for
+/// `Source`. Generated implementations enforce this with Rust trait bounds.
+/// The source can be the concrete provider during allocation or the interface
+/// already held by a caller during same-object selection.
 #[doc(hidden)]
-pub trait __ComSupportsInterfaceThreading<M: Mode>: provider_threading::Supports<M> {}
+pub unsafe trait __NcSupportedBy<Source: ?Sized> {}
 
-impl<T: provider_threading::Supports<M>, M: Mode> __ComSupportsInterfaceThreading<M> for T {}
-
-mod provider_threading {
-    use super::{LocalOnly, Shared, SendOnly, SyncOnly, Mode};
-
-    /// Seals provider evidence to Rust's actual transfer and sharing bounds.
-    pub trait Supports<M: Mode> {}
-
-    impl<T: 'static> Supports<LocalOnly> for T {}
-    impl<T: Send + 'static> Supports<SendOnly> for T {}
-    impl<T: Sync + 'static> Supports<SyncOnly> for T {}
-    impl<T: Send + Sync + 'static> Supports<Shared> for T {}
-}
+// SAFETY: the Local IUnknown interface requires neither Send nor Sync.
+unsafe impl<Source: ?Sized> __NcSupportedBy<Source> for IUnknown {}
 
 // SAFETY: IUnknown names the canonical common vtable contract. Its marker stores
 // no object data; the constants describe the exact built-in root interface.
 unsafe impl ComInterface for IUnknown {
     const INTERFACE_ID: NcInterfaceId = IUNKNOWN_INTERFACE_ID;
 
-    type Threading = LocalOnly;
+    const THREADING: NcAbiThreadingMode = NcAbiThreadingMode::LocalOnly;
     type VTable = IUnknownVTable;
 }
 

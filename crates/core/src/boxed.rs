@@ -10,18 +10,15 @@ use core::ops::{Deref, DerefMut};
 
 use crate::lifetime::{try_box_cast, NcBoxedLifetimeState};
 use crate::ptr::NonNullComRaw;
-use crate::{
-    __ComSupportsInterfaceThreading, WeakensTo, ComInterface, ComMut, ComRaw, ComRef, ComRustInterface, IUNKNOWN_INTERFACE_ID,
-    NcInterfaceId, NcStatus, SendOnly, SyncOnly, NC_E_POINTER,
-};
+use crate::{__NcSupportedBy, ComInterface, ComMut, ComRaw, ComRef, ComRustInterface, IUNKNOWN_INTERFACE_ID, NcInterfaceId, NcStatus, NC_E_POINTER};
 
 /// Generated bridge from a concrete exclusive provider to its SDK allocator.
 #[doc(hidden)]
-pub trait __NcBoxConstructor: Sized {
+pub trait __NcBoxConstructor: Sized + 'static {
     /// Publishes the exact selected interface directly from the concrete value.
     fn __nc_construct_box<I: ComInterface>(self) -> ComBox<I>
     where
-        Self: __ComSupportsInterfaceThreading<I::Threading>;
+        I: __NcSupportedBy<Self>;
 }
 
 /// The sole transferable owner of a live COM value.
@@ -48,7 +45,10 @@ impl<I: ComInterface> ComBox<I> {
     /// The expected type of `ComBox<I>` selects `I`. A build rejects a target
     /// absent from the provider's exact static catalog when it instantiates this
     /// call. The concrete Rust value must satisfy the selected threading bounds.
-    pub fn new<T: __NcBoxConstructor + __ComSupportsInterfaceThreading<I::Threading>>(value: T) -> Self {
+    pub fn new<T: __NcBoxConstructor>(value: T) -> Self
+    where
+        I: __NcSupportedBy<T>,
+    {
         value.__nc_construct_box()
     }
 }
@@ -114,13 +114,13 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     }
 
     /// Lends shared target access while this owner keeps the value live.
-    pub fn as_com_ref(&self) -> ComRef<'_, T, T::Threading> {
+    pub fn as_com_ref(&self) -> ComRef<'_, T> {
         // SAFETY: this owner keeps the initialized value alive throughout the borrow.
         unsafe { ComRef::from_raw_borrowed(self.as_raw()) }.expect("present exclusive owner")
     }
 
     /// Lends exclusive target access while this owner keeps the value live.
-    pub fn as_com_mut(&mut self) -> ComMut<'_, T, T::Threading> {
+    pub fn as_com_mut(&mut self) -> ComMut<'_, T> {
         // SAFETY: The exclusive owner reborrow grants unique access to the live target.
         unsafe { ComMut::from_raw_borrowed(self.as_raw()) }.expect("present exclusive owner")
     }
@@ -133,7 +133,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// The target can retain or discard this owner's threading permissions.
     pub fn query<U: ComInterface>(self) -> Result<ComBox<U>, (NcStatus, Self)>
     where
-        T::Threading: WeakensTo<U::Threading>,
+        U: __NcSupportedBy<T>,
     {
         // This owner already proves its exact interface contract. Resolve the
         // identity comparison during compilation: relying on LTO to fold ordinary
@@ -164,7 +164,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     pub fn upcast<U: ComInterface>(self) -> ComBox<U>
     where
         T: ComRustInterface,
-        T::Threading: WeakensTo<U::Threading>,
+        U: __NcSupportedBy<T>,
     {
         const {
             if !U::INTERFACE_ID.const_eq(IUNKNOWN_INTERFACE_ID) {
@@ -186,9 +186,12 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
 
     /// Lends shared target access through another exact interface.
     ///
-    /// The view inherits the owner borrow and its threading permission. Missing
-    /// contracts and revision mismatches remain distinct errors.
-    pub fn query_ref<U: ComInterface>(&self) -> Result<ComRef<'_, U, T::Threading>, NcStatus> {
+    /// The owner borrow bounds the view's lifetime. The selected interface cannot
+    /// require additional worker permissions. Lookup checks its exact identity.
+    pub fn query_ref<U: ComInterface>(&self) -> Result<ComRef<'_, U>, NcStatus>
+    where
+        U: __NcSupportedBy<T>,
+    {
         let object = self.as_raw().object;
         // SAFETY: this owner retains common exclusive storage and immutable class
         // tables. Lookup checks U's exact identity without changing ownership.
@@ -198,8 +201,12 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
         unsafe { ComRef::from_raw_borrowed(ComRaw { object, vtable: vtable.cast() }) }.ok_or(NC_E_POINTER)
     }
 
-    /// Lends exclusive target access through another exact interface.
-    pub fn query_mut<U: ComInterface>(&mut self) -> Result<ComMut<'_, U, T::Threading>, NcStatus> {
+    /// Lends exclusive target access through another exact interface whose
+    /// worker permissions are supported by this owner.
+    pub fn query_mut<U: ComInterface>(&mut self) -> Result<ComMut<'_, U>, NcStatus>
+    where
+        U: __NcSupportedBy<T>,
+    {
         let object = self.as_raw().object;
         // SAFETY: the exclusive owner borrow retains boxed storage and authorizes
         // mutable access. Lookup selects U's exact table without transferring it.
@@ -216,12 +223,12 @@ impl<T: ComInterface + ?Sized> Drop for ComBox<T> {
 }
 
 // SAFETY: The producer's transfer capability covers both use and destruction.
-unsafe impl<T: ComInterface + ?Sized> Send for ComBox<T> where T::Threading: WeakensTo<SendOnly> {}
+unsafe impl<T: ComInterface + ?Sized> Send for ComBox<T> where T: Send {}
 // SAFETY: Sharing the owner by reference permits only shared target access.
-unsafe impl<T: ComInterface + ?Sized> Sync for ComBox<T> where T::Threading: WeakensTo<SyncOnly> {}
+unsafe impl<T: ComInterface + ?Sized> Sync for ComBox<T> where T: Sync {}
 
 impl<T: ComRustInterface> Deref for ComBox<T> {
-    type Target = T::Wrapper<T::Threading>;
+    type Target = T::Wrapper;
 
     fn deref(&self) -> &Self::Target {
         // SAFETY: the owner borrow retains the target and grants shared access.

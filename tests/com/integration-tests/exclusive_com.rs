@@ -4,7 +4,6 @@ mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
 use neocogi_com_sdk::{__ComBoxedInner, com_object, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComRef, IUnknown, IUnknownVTable, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG};
-use neocogi_com_sdk::__nc_access::SendOnly;
 use std::ffi::c_void;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -234,20 +233,20 @@ fn abi_container_transfer_and_removal_preserve_exclusive_ownership() {
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 
-/// The child loan's mode can change without changing its two ABI words.
+/// Copies of the same child loan use one signed interface and retain its lifetime.
 #[test]
-fn copied_child_loan_can_weaken_without_changing_identity() {
+fn copied_child_loan_retains_identity() {
     let child = ComBox::<IValueAbi>::new(value());
     let mut owner = ComBox::<IContainerAbi>::new(Container { child: Some(child) });
     let first = owner.child().unwrap();
     let second = owner.child().unwrap();
-    let local = first.into_thread_local();
-    assert!(first.same_object(local));
-    assert_eq!(first.as_raw(), local.as_raw());
+    let copied = first;
+    assert!(first.same_object(copied));
+    assert_eq!(first.as_raw(), copied.as_raw());
 
     std::thread::scope(|scope| {
         let worker = scope.spawn(move || first.value());
-        assert_eq!(local.value(), Ok(42));
+        assert_eq!(copied.value(), Ok(42));
         assert_eq!(worker.join().unwrap(), Ok(42));
         assert_eq!(second.value(), Ok(42));
     });
@@ -665,7 +664,7 @@ impl ISharedParent for SharedParent {
     }
 
     fn child(&self) -> ComRef<'_, ITransferCellAbi> {
-        self.child.query_ref::<ITransferCellAbi>().unwrap().into_threading()
+        self.child.query_ref::<ITransferCellAbi>().unwrap()
     }
 }
 
@@ -770,7 +769,7 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
     let mut child = ComBox::<IValueAbi>::new(first);
     let initiator = std::thread::current().id();
     std::thread::scope(|scope| {
-        let mut loan = child.query_mut::<ITransferCellAbi>().unwrap().into_threading::<SendOnly>();
+        let mut loan = child.query_mut::<ITransferCellAbi>().unwrap();
         scope.spawn(move || loan.set(43)).join().unwrap().unwrap();
     });
     let child = child.query::<ITransferCellAbi>().unwrap();

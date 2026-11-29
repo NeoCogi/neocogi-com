@@ -560,8 +560,8 @@ unsafe { Self::__nc_from_raw_borrowed_checked(raw) }.map(Some)
 ```
 
 [`ComRaw`](../../crates/core/src/raw_handle.rs#L21),
-[`ComRef::__nc_from_raw_optional_borrowed_checked`](../../crates/core/src/ptr.rs#L389),
-[`raw::__nc_validate_iunknown_interface`](../../crates/core/src/ptr.rs#L610),
+[`ComRef::__nc_from_raw_optional_borrowed_checked`](../../crates/core/src/ptr.rs#L382),
+[`raw::__nc_validate_iunknown_interface`](../../crates/core/src/ptr.rs#L556),
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L824).
 -/
 
@@ -593,7 +593,7 @@ let checked = unsafe { crate::raw::validate_interface(raw) }
     .and_then(|()| unsafe { try_box_cast(raw.object.cast(), &T::INTERFACE_ID) });
 ```
 
-[`ComPtr::__nc_from_raw_owned_checked`](../../crates/core/src/ptr.rs#L247),
+[`ComPtr::__nc_from_raw_owned_checked`](../../crates/core/src/ptr.rs#L244),
 [`ComBox::__nc_from_raw_owned_checked`](../../crates/core/src/boxed.rs#L87).
 -/
 
@@ -619,7 +619,7 @@ assert_eq!(source.references.load(Ordering::Relaxed), 1);
 assert_eq!(source.references.load(Ordering::Relaxed), 0);
 ```
 
-[`missing_identity_preserves_borrow_and_releases_shared_transfer`](../../crates/core/src/ptr.rs#L919).
+[`missing_identity_preserves_borrow_and_releases_shared_transfer`](../../crates/core/src/ptr.rs#L867).
 -/
 
 -- Table 32 is present and readable with a null identity pointer.

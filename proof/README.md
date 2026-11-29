@@ -30,11 +30,11 @@ point back to the named Lean definitions and theorems.
 | One usable whole-value writer in a valid ownership root | [Borrow](ComProof/Borrow.lean) `Step.preserves`, `writer_is_only_claim`, `Trace.shared_never_writes` | `ComBox::{as_com_ref, as_com_mut, query_ref, query_mut}` in [boxed.rs](../crates/core/src/boxed.rs), `ComRef` and `ComMut` in [ptr.rs](../crates/core/src/ptr.rs) |
 | An acquired ordinary result keeps its receiver loan active, even for a read-only child of an exclusive receiver | [Borrow](ComProof/Borrow.lean) `exclusive_source_suspends_lender` and the [example traces](ComProof/BorrowExamples.lean) | `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs), `Container::child_read` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
 | An owner cannot move or drop until dependent loans end | [Boxed](ComProof/Boxed.lean) `owner_action_requires_idle`, `destroyed_is_terminal` | Consuming `ComBox::{into_raw, query}`, its `Drop` in [boxed.rs](../crates/core/src/boxed.rs), and `NcBoxedLifetimeState::release` in [lifetime.rs](../crates/core/src/lifetime.rs) |
-| A worker uses the loan’s own mode. A same-place reborrow inherits or weakens its lender’s permissions. A distinct child can use its declared mode. | [Borrow](ComProof/Borrow.lean) `LoanOrigin.same_place`, `read_worker_requires_sync`, `writing_worker_checks_returned_permission`, `ending_exclusive` and the [example traces](ComProof/BorrowExamples.lean) | `Send` and `ComRef::into_thread_local` in [ptr.rs](../crates/core/src/ptr.rs), copied child and guarded visitor tests in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) and the [generated compiler checks](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
+| A direct reborrow keeps its interface's permissions. A same-object facet selection can weaken them. A distinct child loan uses its declared permissions. | [Borrow](ComProof/Borrow.lean) `LoanOrigin.same_place`, `read_worker_requires_sync`, `writing_worker_checks_returned_permission`, `ending_exclusive` and the [example traces](ComProof/BorrowExamples.lean) | `Send` in [ptr.rs](../crates/core/src/ptr.rs) and `ComBox::query_ref` in [boxed.rs](../crates/core/src/boxed.rs), copied child and guarded visitor tests in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) and the [generated compiler checks](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
 | Reachable loans retain their issuance evidence. A visitor waits for workers using its loan. Shared siblings can end independently. | [Borrow](ComProof/Borrow.lean) `Valid`, `Trace.preserves`, `finishing_with_live_read_child`, [Boxed](ComProof/Boxed.lean) `reachable_loans_valid`, and [shared visitor examples](ComProof/BorrowExamples.lean) | [Compiler probes for workers using the callback loan](../tests/com/integration-tests/interface_wrapper_type_checks.rs) and the [standard Rust example for an independent sibling](ComProof/BorrowExamples.lean) |
 | Shared counts stay bounded. Strong zero stays terminal. The implicit weak retains storage through destruction. | [Shared](ComProof/Shared.lean) `published_bounds`, `terminal_zero`, `destructor_retains_storage`, `finish_destruction_releases_implicit_weak` | `retain` and `NcSharedLifetimeState::{release, weak_release}` in [lifetime.rs](../crates/core/src/lifetime.rs) |
 | A query counts its outgoing owner before publishing it. The implicit weak stays counted after the destructor returns until its weak decrement. | [Shared examples](ComProof/Shared.lean) | `nc_shared_query_interface` and `release_weak_count` in [lifetime.rs](../crates/core/src/lifetime.rs), self-only weak test in [lifetime/tests.rs](../crates/core/src/lifetime/tests.rs) |
-| Signed strong and weak queries can weaken permissions. Each successful query acquires an independent owner of the same allocation. Weak selection also works after expiration. | [Shared examples](ComProof/Shared.lean) `Borrow.Threading.WeakensTo` and the strong and weak retain traces | [Typed query](../crates/core/src/ptr.rs#L329), [weak selection](../crates/core/src/weak.rs#L145), [provider worker promotion](../tests/com/integration-tests/provider_state.rs#L103), [last weak release on a worker](../crates/core/src/lifetime/tests.rs#L159) |
+| Signed strong and weak queries can weaken permissions. Each successful query acquires an independent owner of the same allocation. Weak selection also works after expiration. | [Shared examples](ComProof/Shared.lean) `Borrow.Threading.WeakensTo` and the strong and weak retain traces | [Typed query](../crates/core/src/ptr.rs#L322), [weak selection](../crates/core/src/weak.rs#L145), [provider worker promotion](../tests/com/integration-tests/provider_state.rs#L103), [last weak release on a worker](../crates/core/src/lifetime/tests.rs#L159) |
 | Weak promotion acquires before lookup and either transfers or releases that owner | [Shared](ComProof/Shared.lean) `acquisition_adds_pending_owner`, `successful_lookup_transfers_acquired_owner`, `failed_lookup_releases_acquired_owner` | `NcSharedLifetimeState::upgrade` in [lifetime.rs](../crates/core/src/lifetime.rs), `WeakComPtr::upgrade` in [weak.rs](../crates/core/src/weak.rs) |
 | A checked result validates status, pair shape and exact identity before adoption | [Wire](ComProof/Wire.lean) `inspectPair`, `completeResult`, `checked_absence_iff_successful_optional_null` | `ComRaw` in [raw_handle.rs](../crates/core/src/raw_handle.rs), checked constructors and `raw::__nc_validate_iunknown_interface` in [ptr.rs](../crates/core/src/ptr.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs) |
 | A factory error carries no owner. A complete rejected transfer has one shared cleanup, and acceptance at the host and SDK preserves both original words. | [Wire](ComProof/Wire.lean) `completeFactory`, `factory_failure_has_no_owner`, `factory_identity_rejection_has_one_owner`, `accepted_factory_forward_preserves_pair` | `NcFactoryResult::__nc_complete` and `__nc_from_validated_raw` in [factory_result.rs](../crates/core/src/factory_result.rs), [host acquisition](../crates/host/src/factory_acquisition.rs) and [SDK acquisition](../crates/com/src/runtime/plugin.rs) |
@@ -64,10 +64,11 @@ Neither supplies a drop-in Lean proof of this native ownership and worker
 contract.
 
 The loan model covers direct reborrows and ABI results for distinct projected
-children, with one declaration per place in a trace. Borrowed interface
-queries keep the lender's mode. An ABI result on the same object can carry
-separate evidence from the declared return slot. That case is outside the
-modeled same-place reborrow rule.
+children, with one declaration per place in a trace. An exact reborrow keeps
+the current interface. A borrowed facet query uses the target interface and
+checks that the source already supplies its requirements. An ABI result on the
+same object can use separate evidence for the signed result. The same-place
+facet-selection rule covers selection through the current handle.
 
 The boxed proof assumes every valid route to the value derives from its sole
 owner or a genuine reborrow. The transition system tracks that contractual
@@ -78,9 +79,9 @@ model checks transitions at their abstract linearization points. It leaves
 Rust atomic ordering and allocator behavior to implementation validation.
 Root and declared child modes are producer premises established by Rust trait
 bounds or by the native provider's matching signed guarantees. Lean records
-the mode of each loan and checks weakening and worker
-admission. The weakened shared copy is represented as a same-place loan
-dependent on the original in that trace. Completion of an actual worker is
+the signed permissions of each loan and checks facet weakening and worker
+admission. The Local facet in the signed selection example is a same-place
+loan dependent on the Shared owner. Completion of an actual worker is
 a premise of its join. Rustc checks the lifetimes and trait bounds of those
 operations in the generated probes. A consuming boxed projection requires an
 idle owner and may weaken the signed mode. The boxed traces keep one mode
@@ -96,4 +97,4 @@ The Rust suites check the lookup itself and these additional boundaries.
 - Shared weak wire validation, rejection, and borrowed acquisition. [Weak wire tests](../tests/com/integration-tests/weak_com.rs#L396), [expired weak rejection](../crates/core/src/lifetime/tests/admission.rs#L70).
 - Caller preparation and settlement of every moved input before a thunk
   returns. [Preparation fixture](../tests/com/integration-tests/support/output_completion_fixture.rs#L137), [thunk fixture](../tests/com/integration-tests/exclusive_com.rs#L461).
-- Query result identity and rejection of a different allocation. [Query fixture](../crates/core/src/ptr.rs#L834).
+- Query result identity and rejection of a different allocation. [Query fixture](../crates/core/src/ptr.rs#L782).

@@ -11,7 +11,7 @@ use syn::Result;
 
 use crate::codegen::method_docs::{literal_doc, raw_vtable_method_docs, safe_method_docs};
 use crate::Threading;
-use crate::codegen::threading_marker;
+use crate::codegen::threading_descriptor;
 mod scoped_result;
 
 use crate::codegen::model::{AbiArgKind, AbiMethod, AbiReceiver, AbiReturnKind, InterfaceBorrow, InterfacePlan};
@@ -107,16 +107,21 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         mut methods,
     } = plan;
     let declarations = methods.iter().map(|method| super::method_declaration_with_path(method, nc));
-    // The interface minimum belongs to every Rust provider implementation,
-    // independently of a constructor's conservative handle mode. Only the
-    // original interface_paths below select COM bases, identities and tables.
+    // This one list drives the provider bounds, marker auto traits and
+    // admissible sources for typed construction and interface selection.
+    let worker_traits = match requirement {
+        Threading::Local => vec![],
+        Threading::Send => vec![quote! { ::core::marker::Send }],
+        Threading::Sync => vec![quote! { ::core::marker::Sync }],
+        Threading::Shared => vec![quote! { ::core::marker::Send }, quote! { ::core::marker::Sync }],
+    };
+    let marker = if worker_traits.is_empty() {
+        quote! { *mut () }
+    } else {
+        quote! { dyn #(#worker_traits)+* }
+    };
     let mut provider_bounds = interface_paths.iter().map(|path| quote! { #path }).collect::<Vec<_>>();
-    match requirement {
-        Threading::Local => {}
-        Threading::Shared => provider_bounds.extend([quote! { ::core::marker::Send }, quote! { ::core::marker::Sync }]),
-        Threading::Send => provider_bounds.push(quote! { ::core::marker::Send }),
-        Threading::Sync => provider_bounds.push(quote! { ::core::marker::Sync }),
-    }
+    provider_bounds.extend(worker_traits.iter().cloned());
     let supertraits = if provider_bounds.is_empty() {
         quote! {}
     } else {
@@ -127,7 +132,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     // executable locals. The same spelling policy survives printing/reparsing.
     let mut names = PrivateNames::new(quote! { #input #nc });
     let provider = names.fresh("__NcProvider");
-    let mode = names.fresh("__NcThreading");
+    let source_type = names.fresh("__NcSource");
     let value_ident = names.binding("__nc_dispatch_value");
     for method in &mut methods {
         for (position, argument) in method.args.iter_mut().enumerate() {
@@ -154,7 +159,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     let vtable_ident = interface_companion_ident(trait_ident, Companion::VTable);
     let vtable_for_ident = interface_companion_ident(trait_ident, Companion::Provider);
     let wrapper_ident = interface_companion_ident(trait_ident, Companion::Wrapper);
-    let threading = threading_marker(requirement, nc);
+    let threading = threading_descriptor(requirement, nc);
     let qualified_name = syn::LitStr::new(&qualified_name, trait_ident.span());
     let guid = guid_tokens(id, nc)?;
     let assigned_signature = syn::LitByteStr::new(&signature, trait_ident.span());
@@ -214,8 +219,8 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         };
         prefix_value = quote! { #prefix: #base_vtable_for::<#provider>::with_identity(#identity_local), };
         wrapper_base = quote! {
-            impl<#mode: #nc::__nc_access::Mode> ::core::ops::Deref for #wrapper_ident<#mode> {
-                type Target = <#base_abi as #nc::ComRustInterface>::Wrapper<#mode>;
+            impl ::core::ops::Deref for #wrapper_ident {
+                type Target = <#base_abi as #nc::ComRustInterface>::Wrapper;
                 fn deref(&self) -> &Self::Target {
                     // SAFETY: the checked first base supplies the physical table
                     // prefix. Its marker selects the wrapper, independent of an
@@ -226,10 +231,10 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 }
             }
 
-            impl<#mode: #nc::__nc_access::Mode> ::core::ops::DerefMut for #wrapper_ident<#mode> {
+            impl ::core::ops::DerefMut for #wrapper_ident {
                 fn deref_mut(&mut self) -> &mut Self::Target {
                     // SAFETY: the same checked prefix proof, retaining this
-                    // exclusive reborrow and its original threading capability.
+                    // exclusive reborrow and selecting the base's signed permissions.
                     <#base_abi as #nc::ComRustInterface>::__nc_wrapper_mut(
                         unsafe { self.__nc_pointer.prefix_mut::<#base_abi>() }
                     )
@@ -656,7 +661,14 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         // The marker gives ComRaw/ComPtr their static interface contract.
         // No IFooAbi instance is stored in the object allocation.
         #marker_doc
-        #vis enum #abi_ident {}
+        #vis struct #abi_ident {
+            _never: ::core::convert::Infallible,
+            _worker_traits: ::core::marker::PhantomData<#marker>,
+        }
+
+        // SAFETY: each Send or Sync requirement of the target is an actual
+        // Rust trait bound on the source.
+        unsafe impl<#source_type: ?Sized #( + #worker_traits)*> #nc::__NcSupportedBy<#source_type> for #abi_ident {}
 
         // Vtables start with the `IUnknown` function table, then append the
         // interface-specific methods in source order.
@@ -675,45 +687,43 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             const INTERFACE_ID: #nc::NcInterfaceId =
                 #nc::NcInterfaceId::new(#guid, #abi_ident::ABI_SIGNATURE);
             type VTable = #vtable_ident;
-            type Threading = #threading;
-
-
+            const THREADING: #nc::NcAbiThreadingMode = #threading;
         }
 
         // Opaque core storage is itself unsized. Even code in this generated
         // module cannot swap its inner field and replace the lender's pair.
         #[repr(transparent)]
         #wrapper_doc
-        #vis struct #wrapper_ident<#mode: #nc::__nc_access::Mode = #nc::__nc_access::LocalOnly> {
+        #vis struct #wrapper_ident {
             /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
-            __nc_pointer: #nc::ComInterfacePointer<#abi_ident, #mode>,
+            __nc_pointer: #nc::ComInterfacePointer<#abi_ident>,
         }
 
         // SAFETY: the wrapper is transparent over the opaque zero-tail storage;
-        // both hooks preserve its exact borrow, metadata and threading marker.
+        // both hooks preserve its exact borrow and metadata.
         // The ancestry and the advertised provider tables use the same chain.
         unsafe impl #nc::ComRustInterface for #abi_ident {
-            type Wrapper<#mode: #nc::__nc_access::Mode> = #wrapper_ident<#mode>;
+            type Wrapper = #wrapper_ident;
             const __NC_INTERFACE_CHAIN: &'static [&'static #nc::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
 
-            fn __nc_wrapper_ref<#mode: #nc::__nc_access::Mode>(
-                pointer: &#nc::ComInterfacePointer<Self, #mode>,
-            ) -> &Self::Wrapper<#mode> {
+            fn __nc_wrapper_ref(
+                pointer: &#nc::ComInterfacePointer<Self>,
+            ) -> &Self::Wrapper {
                 // SAFETY: concrete transparent DST wrappers share zero-tail metadata.
-                unsafe { &*(::core::ptr::from_ref(pointer) as *const #wrapper_ident<#mode>) }
+                unsafe { &*(::core::ptr::from_ref(pointer) as *const #wrapper_ident) }
             }
 
-            fn __nc_wrapper_mut<#mode: #nc::__nc_access::Mode>(
-                pointer: &mut #nc::ComInterfacePointer<Self, #mode>,
-            ) -> &mut Self::Wrapper<#mode> {
+            fn __nc_wrapper_mut(
+                pointer: &mut #nc::ComInterfacePointer<Self>,
+            ) -> &mut Self::Wrapper {
                 // SAFETY: same layout/metadata proof within the exclusive source borrow.
-                unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut #wrapper_ident<#mode>) }
+                unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut #wrapper_ident) }
             }
         }
 
         const _: () = {
         #binding_imports
-        impl<#mode: #nc::__nc_access::Mode> #wrapper_ident<#mode> {
+        impl #wrapper_ident {
             #(#wrapper_methods)*
         }
 
@@ -1236,7 +1246,7 @@ fn buffer_values_ident(ident: &syn::Ident) -> syn::Ident {
 
 /// Derives physical slot permissions from the exact Rust interface marker.
 fn threading_mode_expr(nc: &syn::Path, interface_ty: &syn::Type) -> proc_macro2::TokenStream {
-    quote! { <<#interface_ty as #nc::ComInterface>::Threading as #nc::__nc_access::Mode>::ABI_THREADING_MODE }
+    quote! { <#interface_ty as #nc::ComInterface>::THREADING }
 }
 
 /// Preserves a base's module path while selecting one generated companion type.

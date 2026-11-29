@@ -33,12 +33,11 @@ this settled representation and the earlier reverted experiments. Interfaces
 default to local threading. `#[threading(send)]` requires Send and
 `#[threading(sync)]` requires Sync. `#[threading(shared)]` requires implementations to
 be `Send + Sync`; a derived interface cannot weaken a required shared promise.
-Generated shared provider traits enforce both bounds on their concrete
-implementations, including inherited and required projections. The selected
-object/handle mode is separate: an explicit interface list may keep a local
-handle over a valid shared implementation, and queries retain that local mode.
-A local-only interface can use non-Send/non-Sync state unless its object explicitly
-requests thread-safe handles. Shared ownership and shared threading are independent.
+Generated Rust provider traits enforce these requirements on the concrete
+implementation. Each interface marker has the corresponding Rust auto traits.
+Ownership and borrowing are separate from those permissions. A provider can
+expose a Local facet alongside a Shared facet. A Local interface allows
+non-Send/non-Sync state when the provider's other contracts allow it.
 
 See [component design](../architecture/COM_DESIGN.md) for ownership and historical rationale,
 and the [plain-Cargo sample](../../examples/com-plugin/README.md) for dynamic and
@@ -1009,7 +1008,7 @@ contract that differs from its codec. No runtime registry entry or extra object
 state is created, and canonical ABI signatures are unchanged.
 
 Inherited physical table fields use `<BaseAbi as ComInterface>::VTable` and
-borrowed inherited wrappers use `<BaseAbi as ComRustInterface>::Wrapper<M>`.
+borrowed inherited wrappers use `<BaseAbi as ComRustInterface>::Wrapper`.
 The checked marker therefore selects both representations, even if a facade
 also exposes an unrelated old `BaseVTable` or `BaseWrapper` convenience name.
 Each direct base provider's `with_identity` constructor must produce the
@@ -1309,7 +1308,8 @@ Exclusive objects use `ownership = exclusive`; shared services use the default
 shared policy. Keep event receivers in explicit private fields initialized by
 ordinary interface methods. Use interface `IID`, `INTERFACE_ID` and
 `INTERFACE_DESCRIPTOR`. Low-level
-handwritten `ComInterface` implementations must specify `type Threading`.
+handwritten `ComInterface` implementations must match the signed `THREADING`
+value with the marker's Rust auto traits and its supported source bounds.
 Remove contract registration and `MODULE` imports, and rebuild against runtime
 ABI v4 and the stable `nc_get_plugin_descriptor` getter. No legacy adapter retains the
 removed runtime contract mechanism.

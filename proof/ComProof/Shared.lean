@@ -564,7 +564,7 @@ let worker = std::thread::spawn(move || owner.value());
 assert_eq!(worker.join().unwrap()?, 42);
 ```
 
-[`ComPtr::query`](../../crates/core/src/ptr.rs#L329) requires this signed bound at compile time. The Rust test
+[`ComPtr::query`](../../crates/core/src/ptr.rs#L322) requires this signed bound at compile time. The Rust test
 `signed_shared_query_releases_headerless_local_facet_on_worker` checks the
 same allocation and final release through the provider's selected table.
 The count example assumes a conforming successful query on shared-header

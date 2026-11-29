@@ -35,7 +35,7 @@ pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, 
 /// Present pairs must expose readable common tables and identities. A pair with
 /// the exact identity must identify a live matching interface with the declared
 /// slot mode of `I`, supported by its lender for the callback's entire execution.
-/// Inherited operations on that loan use the same carried permissions. The
+/// An inherited operation uses the base interface's signed permissions. The
 /// callback, context and loans must not be used after their respective scopes.
 #[doc(hidden)]
 pub unsafe fn __nc_with_scoped_result<I, R>(

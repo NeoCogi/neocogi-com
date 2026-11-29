@@ -71,7 +71,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
             impl #impl_generics #nc::__NcSharedConstructor for #object_type #where_clause {
                 fn __nc_construct_shared<#target_interface: #nc::ComInterface>(self) -> #nc::ComPtr<#target_interface>
                 where
-                    Self: #nc::__ComSupportsInterfaceThreading<<#target_interface as #nc::ComInterface>::Threading>,
+                    #target_interface: #nc::__NcSupportedBy<Self>,
                 {
                     // SAFETY: generated tables and borrow adapters use this exact shared storage.
                     unsafe { <#storage>::into_shared::<#target_interface>(self) }
@@ -98,7 +98,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
             impl #impl_generics #nc::__NcBoxConstructor for #object_type #where_clause {
                 fn __nc_construct_box<#target_interface: #nc::ComInterface>(self) -> #nc::ComBox<#target_interface>
                 where
-                    Self: #nc::__ComSupportsInterfaceThreading<<#target_interface as #nc::ComInterface>::Threading>,
+                    #target_interface: #nc::__NcSupportedBy<Self>,
                 {
                     // SAFETY: the generated boxed borrow adapters and catalog select
                     // this implementation's exact storage and signed dispatch.

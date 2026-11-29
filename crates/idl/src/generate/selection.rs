@@ -40,8 +40,8 @@ impl ExternalBindings<'_> {
                     // A literal array pattern is const-compatible on Rust 1.85;
                     // it needs neither const PartialEq nor new helper/local names.
                     let bytes = binding.declaration.identity.id.to_uuid_bytes();
-                    let mode = crate::codegen::threading_marker(interface.threading, nc);
-                    let threading_message = Literal::string(&format!("{mismatch} has the wrong associated threading mode"));
+                    let mode = crate::codegen::threading_descriptor(interface.threading, nc);
+                    let threading_message = Literal::string(&format!("{mismatch} has the wrong signed threading capability"));
                     (
                         quote! { <#ty as #nc::ComInterface>::INTERFACE_ID.abi_signature },
                         quote! {
@@ -50,8 +50,7 @@ impl ExternalBindings<'_> {
                                 [#(#bytes),*]
                             ), #message);
                             ::core::assert!(
-                                <<#ty as #nc::ComInterface>::Threading as #nc::__nc_access::Mode>::ABI_THREADING_MODE.as_raw()
-                                    == <#mode as #nc::__nc_access::Mode>::ABI_THREADING_MODE.as_raw(),
+                                <#ty as #nc::ComInterface>::THREADING.as_raw() == #mode.as_raw(),
                                 #threading_message
                             );
                         },

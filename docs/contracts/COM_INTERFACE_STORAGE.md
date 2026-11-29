@@ -65,10 +65,10 @@ let status = ((*handle.vtable).set_text)(handle.object, text_wire);
 ```
 
 `ComPtr<T>` owns one reference; cloning acquires one and dropping releases one.
-`ComRef<'a, T, M>` lends shared methods and `ComMut<'a, T, M>` lends mutable
+`ComRef<'a, T>` lends shared methods and `ComMut<'a, T>` lends mutable
 methods from a live lender. Both use the same pair without retain or release. The
 reference count stays once in the allocation, never inside either handle.
-Threading markers retain their previous meaning. There is no `Any` downcast,
+Each selected interface supplies its own signed thread permissions. There is no `Any` downcast,
 Rust trait object, or runtime lookup of the concrete Rust type.
 
 Raw optional absence is exactly `{null, null}`. Half-null records are malformed;

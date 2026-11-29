@@ -148,19 +148,18 @@ fields tests the selected view. Table addresses alone are not contract identitie
 GUID and signature are authoritative. Implementations may share or duplicate
 identical static tables without changing those contracts.
 
-Rust method lookup uses `ComRustInterface::Wrapper<M>`: generated
-`IFooWrapper<M>` borrows an opaque `ComInterfacePointer<IFooAbi, M>` from
-its existing handle. These Rust-only wrappers retain zero-length slice metadata;
-they do not cross the C ABI or change the two-word stored handle. Inherited
-lookup borrows the physical table prefix. This preserves the lender's threading
-permissions and incurs no ownership traffic.
+Rust method lookup uses `ComRustInterface::Wrapper`. The generated
+`IFooWrapper` borrows an opaque `ComInterfacePointer<IFooAbi>` from the live
+handle. The Rust-only wrapper references use zero-length slice metadata.
+Inherited lookup borrows the physical table prefix, uses the base
+interface's signed permissions and incurs no ownership traffic.
 
 A scoped getter's declaring ABI marker supplies a Rust helper accepting the
 same physical first-base inheritance path from a live shared or exclusive loan. A hidden unsafe
 Rust witness certifies the offset-zero prefix and exact declaring marker. The
 helper casts the borrowed table pointer for dispatch, preserves its object
-address and threading marker, and uses the existing synchronous guarded visitor.
-Its native slot, ownership, status and lifetime rules follow the declaration.
+address, and uses the synchronous guarded visitor. Its native slot, ownership,
+status and lifetime rules follow the declaration.
 
 The former `ComClientInterface`, `NcClientPointer`, associated `Client<M>` and
 `IFooClient` names have been replaced without compatibility aliases. This is a
@@ -450,24 +449,23 @@ destruction on the destination thread. Sync grants cross-thread shared access.
 | `ComRef` | Sync evidence | Sync evidence |
 | `ComPtr` and `WeakComPtr` | Both | Both |
 
-Borrowed workers obey the loan lifetime. Every advertised interface honors its
-signed threading capability. Issuing a handle under a mode also obligates the
-provider to honor that mode across reachable inherited and same-object
-projections and the applicable retain, release, downgrade, promotion rollback,
-value destruction and final deallocation operations. A Local handle grants
-access on its current thread. A transferable box can move to a worker, upcast
-to a Local interface there, and be destroyed on that worker.
+The signed interface determines the Rust handle's thread permissions.
+Generated markers implement the declared Rust `Send` and `Sync` traits.
+Providers honor those permissions for methods and applicable lifecycle
+operations, including retain, release, downgrade, promotion rollback, value
+destruction and final deallocation. A Local handle grants access on its
+current thread. A transferable box can move to a worker, upcast to a Local
+interface there, and be destroyed on that worker.
 
-A signed interface determines the permissions of its owner. A consuming
-`ComBox::query` or `upcast` can preserve or weaken the mode while keeping the
-allocation and sole owner. `ComPtr::query` and `WeakComPtr::query` can select
-interfaces with the same or weaker permissions. They retain a new strong
-or weak reference and leave the original handle unchanged. Rust rejects
-selection from Local to Shared, even when the same allocation advertises a
-Shared facet. A Local box can still lend a Local view of a Shared facet.
-A direct loan carries its lender's permissions through inherited views. A
-generated input, result, or visitor slot uses its interface's signed mode. A
-loan can discard permissions while preserving its table and lifetime.
+A consuming `ComBox::query` or `upcast` can select an interface whose
+requirements the source already satisfies. A shared or weak query acquires
+an independent reference under the same rule. Boxed `query_ref` and `query_mut`
+use that rule and borrow the owner. A Shared owner can lend a Local facet
+without giving up its own permissions. A Local owner cannot select a Shared
+facet. Direct reborrows keep their interface, and inherited method lookup
+uses the base interface. Generated input, result and visitor slots use their
+declared interface. A Local receiver can lend a Shared result from an actual
+lender that supplies the required access for the loan's full lifetime.
 
 ## Contract declarations and checked values
 

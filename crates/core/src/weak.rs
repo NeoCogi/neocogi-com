@@ -5,7 +5,7 @@
 //! value. Logical domain closure is deliberately independent of this protocol.
 use core::{marker::PhantomData, ptr::NonNull};
 use crate::lifetime::NcSharedLifetimeState;
-use crate::{WeakensTo, ComInterface, ComPtr, ComRaw, IUnknown, NcStatus, Shared, NC_E_NOINTERFACE, NC_E_POINTER};
+use crate::{__NcSupportedBy, ComInterface, ComPtr, ComRaw, IUnknown, NcStatus, NC_E_NOINTERFACE, NC_E_POINTER};
 
 /// An ABI token for one nullable shared lifetime header.
 ///
@@ -144,7 +144,7 @@ impl<T: ComInterface + ?Sized> WeakComPtr<T> {
     /// weak reference while the source keeps the header alive.
     pub fn query<U: ComInterface>(&self) -> Result<WeakComPtr<U>, NcStatus>
     where
-        T::Threading: WeakensTo<U::Threading>,
+        U: __NcSupportedBy<T>,
     {
         // SAFETY: this observer retains the common shared header and class tables.
         unsafe { self.control.as_ref().try_cast(&U::INTERFACE_ID) }?;
@@ -188,9 +188,9 @@ impl<T: ComInterface + ?Sized> core::fmt::Debug for WeakComPtr<T> {
 }
 // SAFETY: the original Shared capability requires concurrent lifetime operations
 // and permits final destruction on any thread. Local weak handles gain neither trait.
-unsafe impl<T: ComInterface + ?Sized> Send for WeakComPtr<T> where T::Threading: WeakensTo<Shared> {}
+unsafe impl<T: ComInterface + ?Sized> Send for WeakComPtr<T> where T: Send + Sync {}
 // SAFETY: as above; immutable sharing only invokes the provider's atomic weak protocol.
-unsafe impl<T: ComInterface + ?Sized> Sync for WeakComPtr<T> where T::Threading: WeakensTo<Shared> {}
+unsafe impl<T: ComInterface + ?Sized> Sync for WeakComPtr<T> where T: Send + Sync {}
 
 /// Obtains a provider weak token while a strong reference keeps its source alive.
 ///

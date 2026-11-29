@@ -39,8 +39,6 @@ pub const NC_COM_HANDLE_METHOD_NAMES: &[&str] = &[
     "supports_interface_bytes",
     "same_object",
     "into_unknown",
-    "into_threading",
-    "into_thread_local",
     "fmt",
     "deref",
     "deref_mut",

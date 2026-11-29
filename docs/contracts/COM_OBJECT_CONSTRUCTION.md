@@ -17,7 +17,7 @@ owner type can select the interface.
 
 ```rust
 let widget: ComBox<IWidgetSharedAbi> = ComBox::new(Widget::new());
-let borrowed = widget.as_com_ref().into_thread_local();
+let borrowed = widget.query_ref::<IWidgetAbi>()?;
 borrowed.draw();
 let local: ComBox<IWidgetAbi> = widget.upcast();
 ```

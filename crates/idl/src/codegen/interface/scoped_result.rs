@@ -58,7 +58,6 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
     };
     let method_ident = &method.ident;
     let helper = format_ident!("with_{}", method_ident.unraw(), span = method_ident.span());
-    let source_mode = names.fresh("__NcScopedSourceThreading");
     let result = names.fresh("__NcScopedResult");
     let loan = names.fresh("__nc_scoped_loan");
     let loan = Lifetime::new(&format!("'{loan}"), loan.span());
@@ -138,8 +137,8 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         /// An uncaught panic in the visitor terminates the process at the
         /// non-unwinding C callback boundary.
         #[allow(non_camel_case_types, reason = "Generated type parameters can need a numeric hygiene suffix.")]
-        pub fn #helper<#source_mode: #nc::__nc_access::Mode, #result>(
-            #source: #nc::#source_handle<'_, impl #nc::__NcScopedPrefix<#iid, Base = Self>, #source_mode>,
+        pub fn #helper<#result>(
+            #source: #nc::#source_handle<'_, impl #nc::__NcScopedPrefix<#iid, Base = Self>>,
             #(#arguments,)*
             #visit: impl for<#loan> ::core::ops::FnOnce(#nc::#output_handle<#loan, #interface_ty>) -> #result,
         ) -> #return_ty {

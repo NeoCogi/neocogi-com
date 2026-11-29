@@ -109,19 +109,11 @@ pub use metadata::{
     NcAbiTypeDescriptor, NcInterfaceDescriptor, NcInterfaceId, NcMethodDescriptor, NcMethodParamDescriptor, NcMethodReturnDescriptor,
     NcPluginDependencyDescriptor, NcQualifiedNameError, NcStaticUtf8, NcVersionTextError, validate_qualified_name, validate_version_text,
 };
-pub use object::{
-    __nc_find_interface, __ComSupportsInterfaceThreading, ComInterface, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown, IUnknownVTable,
-};
+pub use object::{__nc_find_interface, __NcSupportedBy, ComInterface, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown, IUnknownVTable};
 pub use raw_handle::ComRaw;
 #[doc(hidden)]
 pub use ptr::__NcSharedConstructor;
 pub use ptr::{ComMut, ComPtr, ComRef, raw};
-/// Sealed signed permissions used by generated Rust bindings.
-#[doc(hidden)]
-#[path = "access.rs"]
-pub mod __nc_access;
-
-pub(crate) use __nc_access::{LocalOnly, Mode, SendOnly, Shared, SyncOnly, WeakensTo};
 pub use runtime_abi::{
     NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS,
     NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS, NC_DEBUG_SEVERITY_ALL, NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_SEVERITY_INFO, NC_DEBUG_SEVERITY_WARNING, NC_DEBUG_TYPE_ALL,

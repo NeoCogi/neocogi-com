@@ -120,8 +120,6 @@ mod tests;
 
 pub use neocogi_com::lifetime;
 pub use neocogi_com::ComBox;
-#[doc(hidden)]
-pub use neocogi_com::__nc_access;
 pub use neocogi_com::{NcCopyFromBufferOffset, WeakComPtr, NcSharedWeakRaw};
 pub use neocogi_com::{NcHostApi, validate_host_api};
 #[cfg(feature = "alloc")]
@@ -160,7 +158,7 @@ pub use object::{__com_add_ref_count, __com_release_ref_count, ComExclusiveObjec
 #[doc(hidden)]
 pub use object::{__ComBoxedInner, __ComSharedInner};
 #[doc(hidden)]
-pub use neocogi_com::{__ComSupportsInterfaceThreading, __NcBoxConstructor, __NcSharedConstructor};
+pub use neocogi_com::{__NcSupportedBy, __NcBoxConstructor, __NcSharedConstructor};
 #[cfg(feature = "runtime")]
 pub use runtime::{
     RuntimeDiagnostics, DebugMessenger, NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS, NC_COM_RUNTIME_MAX_ENUMERATION_RETRIES, NC_COM_RUNTIME_MAX_INSPECTION_TEXT_BYTES,

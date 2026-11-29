@@ -4,7 +4,7 @@ use core::{ffi::c_void, mem::MaybeUninit, ptr::NonNull};
 
 use crate::__alloc::boxed::Box;
 use crate::lifetime::{NcBoxedLifetimeState, NcObjectTypeInfo, NcSharedLifetimeState};
-use crate::{ComBox, ComExclusiveObject, ComInterface, ComObject, ComPtr, ComRaw, NcStatus, NC_E_POINTER, __ComSupportsInterfaceThreading};
+use crate::{ComBox, ComExclusiveObject, ComInterface, ComObject, ComPtr, ComRaw, NcStatus, NC_E_POINTER, __NcSupportedBy};
 
 /// Live value stored immediately after its matching policy header, with T's
 /// alignment. The value is initialized before publication and dropped before
@@ -88,7 +88,7 @@ impl<T: ComObject> __ComSharedInner<T> {
     /// honor the selected interface's call and lifecycle permissions.
     pub unsafe fn into_shared<I: ComInterface>(value: T) -> ComPtr<I>
     where
-        T: __ComSupportsInterfaceThreading<I::Threading>,
+        I: __NcSupportedBy<T>,
     {
         let (class, table) = const { Self::select_table::<I>() };
         let object = Self::allocate(value, NcSharedLifetimeState::new(class));
@@ -105,7 +105,8 @@ impl<T: ComObject> __ComBoxedInner<T> {
     /// table, threading and cleanup obligations for the selected interface.
     pub unsafe fn into_exclusive<I: ComInterface>(value: T) -> ComBox<I>
     where
-        T: ComExclusiveObject + __ComSupportsInterfaceThreading<I::Threading>,
+        T: ComExclusiveObject,
+        I: __NcSupportedBy<T>,
     {
         let (class, table) = const { Self::select_table::<I>() };
         let object = Self::allocate(value, NcBoxedLifetimeState::new(class));
@@ -157,14 +158,15 @@ mod tests {
         };
         use std::sync::Arc;
 
-        enum SendAbi {}
+        struct SendAbi(core::convert::Infallible, core::marker::PhantomData<dyn Send>);
 
         // SAFETY: the static test table advertises this exact identity and
         // dispatches only the common boxed lifecycle on the Send-only Value.
+        unsafe impl<S: ?Sized + Send> crate::__NcSupportedBy<S> for SendAbi {}
         unsafe impl ComInterface for SendAbi {
             const INTERFACE_ID: NcInterfaceId =
                 NcInterfaceId::new(guid_from_qualified_name("nc.tests.storage.SendAbi"), NcAbiDigest::from_static(&[0xa3; 32]));
-            type Threading = crate::__nc_access::SendOnly;
+            const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::SendOnly;
             type VTable = IUnknownVTable;
         }
 
@@ -206,7 +208,7 @@ mod tests {
         };
         // SAFETY: these are the exact layout and typed owner implemented above.
         let mut owner = unsafe { __ComBoxedInner::into_exclusive::<SendAbi>(value) };
-        let mut projection = owner.query_mut::<IUnknown>().unwrap();
+        let mut projection = owner.query_mut::<SendAbi>().unwrap();
         std::thread::scope(|scope| {
             let mut reborrow = projection.as_com_mut();
             scope.spawn(move || {

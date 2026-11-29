@@ -35,7 +35,7 @@ private def childModes (mode : Threading) : ProjectionModes :=
 /-- The provider lends a distinct child at the mode declared by its interface. -/
 private theorem field_origin (mode : Threading) {parentMode : Threading} :
     LoanOrigin (childModes mode) root parentMode field mode :=
-  .project ⟨[0], rfl⟩ (by decide) (by simp [childModes]) (mode.weakens_refl)
+  .project ⟨[0], rfl⟩ (by decide) (by simp [childModes])
 
 private def ordinarySafe : Loan := ⟨.ordinary, safeMode⟩
 private def ordinaryLocal : Loan := ⟨.ordinary, localMode⟩
@@ -190,7 +190,7 @@ theorem moved_input_drops_after_scoped_visit :
       (.borrow (.finish .visitor)) (.owned 0 .idle) ∧
     Boxed.Step (fun _ => none) safeMode root (.owned 0 .idle) .destroy .destroyed := by
   intro localLoan
-  refine ⟨.borrow (.readIdle (.reborrow safeMode.weakens_refl) (by trivial)), ?_, .borrow .endRead, .destroy⟩
+  refine ⟨.borrow (.readIdle .reborrow (by trivial)), ?_, .borrow .endRead, .destroy⟩
   intro earlyDrop
   dsimp [localLoan] at earlyDrop
   cases earlyDrop
@@ -248,7 +248,7 @@ private theorem issueVisitor :
 
 private theorem issueWorker :
     Step (childModes sendMode) .exclusive root localMode visitor (.issue .worker) running :=
-  .inWriter (.writeIdle (.reborrow (sendMode.weakens_refl)) rfl)
+  .inWriter (.writeIdle .reborrow rfl)
 
 example : ¬ Step (childModes sendMode) .exclusive root localMode running (.finish .visitor) .idle := by
   intro endVisit
@@ -303,13 +303,13 @@ private def visitorWithWorker : Tree := .reading root ⟨.visitor, safeMode⟩ s
 
 private theorem issueSharedVisitor :
     Step (fun _ => none) .shared root safeMode .idle (.issue .visitor) sharedVisitor :=
-  .readIdle (.reborrow safeMode.weakens_refl) (by trivial)
+  .readIdle .reborrow (by trivial)
 
 example : Trace (fun _ => none) .shared root safeMode .idle
     [.issue .visitor, .issue .worker, .finish .visitor] sharedWorker := by
   have issueSibling : Step (fun _ => none) .shared root safeMode sharedVisitor (.issue .worker)
       (.reading root ⟨.worker, safeMode⟩ .idle sharedVisitor) :=
-    .readMore (.reborrow safeMode.weakens_refl) rfl
+    .readMore .reborrow rfl
   exact .next (.next (.next .refl issueSharedVisitor) issueSibling) (.inOlder .endRead)
 
 example : ¬ Step (fun _ => none) .shared root safeMode visitorWithWorker (.finish .visitor) .idle := by
@@ -320,26 +320,24 @@ example : ¬ Step (fun _ => none) .shared root safeMode visitorWithWorker (.fini
 example : Trace (fun _ => none) .shared root safeMode .idle
     [.issue .visitor, .issue .worker, .finish .worker, .finish .visitor] .idle := by
   have issueChild : Step (fun _ => none) .shared root safeMode sharedVisitor (.issue .worker) visitorWithWorker :=
-    .inReader (.readIdle (.reborrow safeMode.weakens_refl) rfl)
+    .inReader (.readIdle .reborrow rfl)
   exact .next (.next (.next (.next .refl issueSharedVisitor) issueChild) (.inReader .endRead)) .endRead
 
 /-!
 ## Two readers of one child
 
-The local container lends the same thread-safe child twice. Weakening a
-copy of a shared loan to Local preserves its object and table words.
-The original can still enter a joined worker. The generated type-check suite
-rejects sending the weakened copy, using the same interface and receiver.
+The local container lends the same Shared child twice. Copying a loan
+preserves its signed interface, identity and lifetime.
 
 ```rust
 let first = owner.child().unwrap();
 let second = owner.child().unwrap();
-let local = first.into_thread_local(); // ComRef is Copy. first keeps its mode.
-assert_eq!(first.as_raw(), local.as_raw());
+let copied = first;
+assert_eq!(first.as_raw(), copied.as_raw());
 
 std::thread::scope(|scope| {
     let worker = scope.spawn(move || first.value());
-    assert_eq!(local.value(), Ok(42));
+    assert_eq!(copied.value(), Ok(42));
     assert_eq!(worker.join().unwrap(), Ok(42));
     assert_eq!(second.value(), Ok(42));
 });
@@ -375,55 +373,59 @@ example : Trace (childModes safeMode) .exclusive root localMode readers
     [.finish .ordinary, .finish .ordinary, .issue .ordinary] (.writing field .exclusive ordinarySafe .idle) :=
   .next (.next (.next .refl .endRead) .endRead) (.writeIdle (field_origin safeMode) (by trivial))
 
-/-- A copy of the first reader discards both permissions. The original keeps its
-mode and the copy remains within its lending lifetime in this trace. -/
-private def localReader : Tree := .reading field ordinaryLocal .idle .idle
-private def copiedReaders : Tree :=
-  .reading field ordinarySafe .idle (.reading field ordinarySafe localReader .idle)
-
-private theorem copyLocal :
-    Step (childModes safeMode) .exclusive root localMode readers (.issue .ordinary) copiedReaders :=
-  .inOlder (.inReader (.readIdle (.reborrow (by simp [Threading.WeakensTo, localMode])) (by trivial)))
-
-/-- The unweakened first reader can still spawn while its local copy stays live. -/
+/-- A worker can borrow the first reader while the second reader stays live. -/
 private def workerRead : Tree := .reading field ordinarySafe .idle
-  (.reading field ordinarySafe (.reading field ⟨.worker, safeMode⟩ .idle localReader) .idle)
+  (.reading field ordinarySafe (.reading field ⟨.worker, safeMode⟩ .idle .idle) .idle)
 
 example : Trace (childModes safeMode) .exclusive root localMode readers
-    [.issue .ordinary, .issue .worker, .finish .worker] copiedReaders := by
-  have issue : Step (childModes safeMode) .exclusive root localMode copiedReaders (.issue .worker) workerRead :=
-    .inOlder (.inReader (.readMore (.reborrow (safeMode.weakens_refl)) rfl))
-  have join : Step (childModes safeMode) .exclusive root localMode workerRead (.finish .worker) copiedReaders :=
-    .inOlder (.inReader .endRead)
-  exact .next (.next (.next .refl copyLocal) issue) join
+    [.issue .worker, .finish .worker] readers := by
+  have issue : Step (childModes safeMode) .exclusive root localMode readers (.issue .worker) workerRead :=
+    .inOlder (.inReader (.readIdle .reborrow rfl))
+  exact .next (.next .refl issue) (.inOlder (.inReader .endRead))
 
-/-- The same-place local copy cannot spawn under any proposed worker mode,
-even though this field was originally acquired with Shared permissions. -/
+/-!
+## A Local facet selected from a Shared owner
+
+`query_ref` keeps the receiver alive and selects a different signed interface
+on the same object. The Shared owner can still lend Shared views. The Local
+view may only be used on the calling thread.
+
+```rust
+let local = owner.query_ref::<IUnknown>()?;
+assert!(local.same_object(owner.as_com_ref()));
+std::thread::scope(|scope| {
+    let shared = owner.as_com_ref();
+    scope.spawn(move || shared.value()).join().unwrap()
+})?;
+```
+-/
+
+private def localReader : Tree := .reading root ordinaryLocal .idle .idle
+
+example : Step (fun _ => none) .exclusive root safeMode .idle (.issue .ordinary) localReader :=
+  .readIdle (.select (by simp [Threading.WeakensTo, localMode])) (by trivial)
+
 example (workerMode : Threading) :
-    ¬ Step (childModes safeMode) .exclusive root localMode copiedReaders (.issue .worker)
-      (.reading field ordinarySafe .idle (.reading field ordinarySafe
-        (.reading field ordinaryLocal (.reading field ⟨.worker, workerMode⟩ .idle .idle) .idle) .idle)) := by
+    ¬ Step (fun _ => none) .exclusive root safeMode localReader (.issue .worker)
+      (.reading root ordinaryLocal (.reading root ⟨.worker, workerMode⟩ .idle .idle) .idle) := by
   intro issue
   cases issue with
-  | inOlder older =>
-      cases older with
-      | inReader readerStep =>
-          cases readerStep with
-          | inReader localStep =>
-              have sync := read_worker_requires_sync (localStep.preserves .idle)
-              simp [ordinaryLocal, localMode] at sync
+  | inReader childStep =>
+      have sync := read_worker_requires_sync (childStep.preserves .idle)
+      simp [ordinaryLocal, localMode] at sync
 
 /-!
 ## A Shared parent and a Send-only child
 
 The `SharedParent` in the [generated fixture](../../tests/com/integration-tests/exclusive_com.rs)
 keeps a Shared-signed `ComBox<IValueAbi>`. It uses an alternate Send-only
-interface when lending the child. The lookup starts with the lender's Shared
-mode, and the returned `&ITransferCell` uses the loan's narrowed Send mode:
+interface when lending the child. The provider selects the Send-only
+facet from the Shared child owner. The selected interface determines the
+Rust bounds of the `&ITransferCell` result:
 
 ```rust
 fn child(&self) -> ComRef<'_, ITransferCellAbi> {
-    self.child.query_ref::<ITransferCellAbi>().unwrap().into_threading()
+    self.child.query_ref::<ITransferCellAbi>().unwrap()
 }
 ```
 
@@ -436,13 +438,18 @@ rejects that worker move for the actual generated Shared parent's result.
 
 private def sendReader : Tree := .reading field ⟨.ordinary, sendMode⟩ .idle .idle
 
-example : Step (childModes safeMode) .shared root safeMode .idle (.issue .ordinary) sendReader :=
-  .readIdle (.project (declared := safeMode) ⟨[0], rfl⟩ (by decide) (by simp [childModes])
-    (by simp [Threading.WeakensTo, safeMode, sendMode])) (by trivial)
+example : safeMode.WeakensTo sendMode := by
+  simp [Threading.WeakensTo, safeMode, sendMode]
 
 /-- The caller acquires the declared Send-only evidence from the same slot. -/
 example : Step (childModes sendMode) .shared root safeMode .idle (.issue .ordinary) sendReader :=
   .readIdle (field_origin sendMode) (by trivial)
+
+/-- The declared Send-only slot cannot issue a Shared child loan. -/
+example : ¬ LoanOrigin (childModes sendMode) root safeMode field safeMode := by
+  intro origin
+  cases origin with
+  | project _ _ declared => simp [childModes, sendMode, safeMode] at declared
 
 /-- The nested worker would reborrow the child's place via `Step.inReader`. -/
 example (workerMode : Threading) :

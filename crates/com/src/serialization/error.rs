@@ -38,7 +38,6 @@ impl Error {
         let Ok(details) = source.query_ref::<ISerializationDiagnosticsAbi>() else {
             return result;
         };
-        let details = details.into_thread_local();
         if details.failure_status() != Ok(status) {
             return result;
         }

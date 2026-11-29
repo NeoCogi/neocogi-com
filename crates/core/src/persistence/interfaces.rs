@@ -30,7 +30,12 @@ pub trait IObjectChildren {
     ) -> ::core::result::Result<crate::ComPtr<crate::IUnknown>, crate::NcStatus>;
 }
 ///Interface marker for [`IObjectChildren`]; handles carry its object/table pair.
-pub enum IObjectChildrenAbi {}
+pub struct IObjectChildrenAbi {
+    _never: ::core::convert::Infallible,
+    _worker_traits: ::core::marker::PhantomData<*mut ()>,
+}
+unsafe impl<__NcSource: ?Sized> crate::__NcSupportedBy<__NcSource>
+for IObjectChildrenAbi {}
 #[repr(C)]
 ///C-compatible vtable for [`IObjectChildren`].
 pub struct IObjectChildrenVTable {
@@ -100,36 +105,24 @@ unsafe impl crate::ComInterface for IObjectChildrenAbi {
         IObjectChildrenAbi::ABI_SIGNATURE,
     );
     type VTable = IObjectChildrenVTable;
-    type Threading = crate::__nc_access::LocalOnly;
+    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
 }
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`IObjectChildren`].
-pub struct IObjectChildrenWrapper<
-    __NcThreading: crate::__nc_access::Mode = crate::__nc_access::LocalOnly,
-> {
+pub struct IObjectChildrenWrapper {
     /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
-    __nc_pointer: crate::ComInterfacePointer<IObjectChildrenAbi, __NcThreading>,
+    __nc_pointer: crate::ComInterfacePointer<IObjectChildrenAbi>,
 }
 unsafe impl crate::ComRustInterface for IObjectChildrenAbi {
-    type Wrapper<__NcThreading: crate::__nc_access::Mode> = IObjectChildrenWrapper<
-        __NcThreading,
-    >;
+    type Wrapper = IObjectChildrenWrapper;
     const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &Self::Wrapper<__NcThreading> {
-        unsafe {
-            &*(::core::ptr::from_ref(pointer)
-                as *const IObjectChildrenWrapper<__NcThreading>)
-        }
+    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
+        unsafe { &*(::core::ptr::from_ref(pointer) as *const IObjectChildrenWrapper) }
     }
-    fn __nc_wrapper_mut<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &mut crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &mut Self::Wrapper<__NcThreading> {
-        unsafe {
-            &mut *(::core::ptr::from_mut(pointer)
-                as *mut IObjectChildrenWrapper<__NcThreading>)
-        }
+    fn __nc_wrapper_mut(
+        pointer: &mut crate::ComInterfacePointer<Self>,
+    ) -> &mut Self::Wrapper {
+        unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut IObjectChildrenWrapper) }
     }
 }
 const _: () = {
@@ -146,7 +139,7 @@ const _: () = {
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
     };
-    impl<__NcThreading: crate::__nc_access::Mode> IObjectChildrenWrapper<__NcThreading> {
+    impl IObjectChildrenWrapper {
         /// Returns the number of fully initialized child objects.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:4:8` (module `neocogi.com.persistence`).
         ///
@@ -251,7 +244,7 @@ impl IObjectChildrenAbi {
                 .as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
                 passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComPtrOut {
-                    mode: <<crate::IUnknown as crate::ComInterface>::Threading as crate::__nc_access::Mode>::ABI_THREADING_MODE,
+                    mode: <crate::IUnknown as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,
@@ -313,7 +306,11 @@ pub trait IPersistable {
     ) -> ::core::result::Result<crate::ComPtr<crate::IUnknown>, crate::NcStatus>;
 }
 ///Interface marker for [`IPersistable`]; handles carry its object/table pair.
-pub enum IPersistableAbi {}
+pub struct IPersistableAbi {
+    _never: ::core::convert::Infallible,
+    _worker_traits: ::core::marker::PhantomData<*mut ()>,
+}
+unsafe impl<__NcSource: ?Sized> crate::__NcSupportedBy<__NcSource> for IPersistableAbi {}
 #[repr(C)]
 ///C-compatible vtable for [`IPersistable`].
 pub struct IPersistableVTable {
@@ -449,36 +446,24 @@ unsafe impl crate::ComInterface for IPersistableAbi {
         IPersistableAbi::ABI_SIGNATURE,
     );
     type VTable = IPersistableVTable;
-    type Threading = crate::__nc_access::LocalOnly;
+    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
 }
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`IPersistable`].
-pub struct IPersistableWrapper<
-    __NcThreading: crate::__nc_access::Mode = crate::__nc_access::LocalOnly,
-> {
+pub struct IPersistableWrapper {
     /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
-    __nc_pointer: crate::ComInterfacePointer<IPersistableAbi, __NcThreading>,
+    __nc_pointer: crate::ComInterfacePointer<IPersistableAbi>,
 }
 unsafe impl crate::ComRustInterface for IPersistableAbi {
-    type Wrapper<__NcThreading: crate::__nc_access::Mode> = IPersistableWrapper<
-        __NcThreading,
-    >;
+    type Wrapper = IPersistableWrapper;
     const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &Self::Wrapper<__NcThreading> {
-        unsafe {
-            &*(::core::ptr::from_ref(pointer)
-                as *const IPersistableWrapper<__NcThreading>)
-        }
+    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
+        unsafe { &*(::core::ptr::from_ref(pointer) as *const IPersistableWrapper) }
     }
-    fn __nc_wrapper_mut<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &mut crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &mut Self::Wrapper<__NcThreading> {
-        unsafe {
-            &mut *(::core::ptr::from_mut(pointer)
-                as *mut IPersistableWrapper<__NcThreading>)
-        }
+    fn __nc_wrapper_mut(
+        pointer: &mut crate::ComInterfacePointer<Self>,
+    ) -> &mut Self::Wrapper {
+        unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut IPersistableWrapper) }
     }
 }
 const _: () = {
@@ -499,7 +484,7 @@ const _: () = {
         identity as __nc_result_3, identity as __nc_out_3, identity as __nc_this_4,
         identity as __nc_status_4, identity as __nc_result_4, identity as __nc_out_4,
     };
-    impl<__NcThreading: crate::__nc_access::Mode> IPersistableWrapper<__NcThreading> {
+    impl IPersistableWrapper {
         /// Identifies the registered construction recipe, not this object instance.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:12:8` (module `neocogi.com.persistence`).
         ///
@@ -693,7 +678,7 @@ impl IPersistableAbi {
             params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
                 passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComPtrOut {
-                    mode: <<crate::INcBytesAbi as crate::ComInterface>::Threading as crate::__nc_access::Mode>::ABI_THREADING_MODE,
+                    mode: <crate::INcBytesAbi as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <crate::INcBytesAbi as crate::ComInterface>::INTERFACE_ID,
@@ -732,7 +717,7 @@ impl IPersistableAbi {
                 .as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
                 passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComPtrOut {
-                    mode: <<crate::IUnknown as crate::ComInterface>::Threading as crate::__nc_access::Mode>::ABI_THREADING_MODE,
+                    mode: <crate::IUnknown as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,
@@ -787,7 +772,12 @@ pub trait IPersistenceFactory {
     ) -> ::core::result::Result<crate::ComPtr<crate::IUnknown>, crate::NcStatus>;
 }
 ///Interface marker for [`IPersistenceFactory`]; handles carry its object/table pair.
-pub enum IPersistenceFactoryAbi {}
+pub struct IPersistenceFactoryAbi {
+    _never: ::core::convert::Infallible,
+    _worker_traits: ::core::marker::PhantomData<*mut ()>,
+}
+unsafe impl<__NcSource: ?Sized> crate::__NcSupportedBy<__NcSource>
+for IPersistenceFactoryAbi {}
 #[repr(C)]
 ///C-compatible vtable for [`IPersistenceFactory`].
 pub struct IPersistenceFactoryVTable {
@@ -870,35 +860,27 @@ unsafe impl crate::ComInterface for IPersistenceFactoryAbi {
         IPersistenceFactoryAbi::ABI_SIGNATURE,
     );
     type VTable = IPersistenceFactoryVTable;
-    type Threading = crate::__nc_access::LocalOnly;
+    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
 }
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`IPersistenceFactory`].
-pub struct IPersistenceFactoryWrapper<
-    __NcThreading: crate::__nc_access::Mode = crate::__nc_access::LocalOnly,
-> {
+pub struct IPersistenceFactoryWrapper {
     /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
-    __nc_pointer: crate::ComInterfacePointer<IPersistenceFactoryAbi, __NcThreading>,
+    __nc_pointer: crate::ComInterfacePointer<IPersistenceFactoryAbi>,
 }
 unsafe impl crate::ComRustInterface for IPersistenceFactoryAbi {
-    type Wrapper<__NcThreading: crate::__nc_access::Mode> = IPersistenceFactoryWrapper<
-        __NcThreading,
-    >;
+    type Wrapper = IPersistenceFactoryWrapper;
     const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &Self::Wrapper<__NcThreading> {
+    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
         unsafe {
-            &*(::core::ptr::from_ref(pointer)
-                as *const IPersistenceFactoryWrapper<__NcThreading>)
+            &*(::core::ptr::from_ref(pointer) as *const IPersistenceFactoryWrapper)
         }
     }
-    fn __nc_wrapper_mut<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &mut crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &mut Self::Wrapper<__NcThreading> {
+    fn __nc_wrapper_mut(
+        pointer: &mut crate::ComInterfacePointer<Self>,
+    ) -> &mut Self::Wrapper {
         unsafe {
-            &mut *(::core::ptr::from_mut(pointer)
-                as *mut IPersistenceFactoryWrapper<__NcThreading>)
+            &mut *(::core::ptr::from_mut(pointer) as *mut IPersistenceFactoryWrapper)
         }
     }
 }
@@ -931,9 +913,7 @@ const _: () = {
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
     };
-    impl<
-        __NcThreading: crate::__nc_access::Mode,
-    > IPersistenceFactoryWrapper<__NcThreading> {
+    impl IPersistenceFactoryWrapper {
         /// Rejects unsupported revisions before any child object is constructed.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:26:8` (module `neocogi.com.persistence`).
         ///
@@ -1096,7 +1076,7 @@ impl IPersistenceFactoryAbi {
                 crate::NcMethodParamDescriptor {
                     name: crate::NcStaticUtf8::from_static("children"),
                     passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComRef {
-                        mode: <<self::IObjectChildrenAbi as crate::ComInterface>::Threading as crate::__nc_access::Mode>::ABI_THREADING_MODE,
+                        mode: <self::IObjectChildrenAbi as crate::ComInterface>::THREADING,
                     }),
                     ty: crate::NcAbiTypeDescriptor::from_interface(
                         <self::IObjectChildrenAbi as crate::ComInterface>::INTERFACE_ID,
@@ -1106,7 +1086,7 @@ impl IPersistenceFactoryAbi {
                 .as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
                 passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComPtrOut {
-                    mode: <<crate::IUnknown as crate::ComInterface>::Threading as crate::__nc_access::Mode>::ABI_THREADING_MODE,
+                    mode: <crate::IUnknown as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <crate::IUnknown as crate::ComInterface>::INTERFACE_ID,

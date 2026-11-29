@@ -73,9 +73,9 @@ selects the common table prefix without acquiring that interface's own table.
 | `ComRef<'a, I>` | Shared loan | Sync | Sync |
 | `ComMut<'a, I>` | Exclusive loan | Send | Sync |
 
-An owner's signed interface supplies the evidence. A loan gets its evidence
-from the lender or from its declared ABI slot.
-A thread-safe view may be weakened safely; no safe API upgrades a local view.
+The signed interface supplies each handle's Rust bounds. A loan also needs a
+live lender that grants the declared access for its lifetime. Selecting a
+different interface can preserve or weaken the source's thread permissions.
 
 `ComDeserialize` is typed local source decoding. It does not use `Any`, an erased
 value tree, descriptor-offset mutation, or a runtime type registry.

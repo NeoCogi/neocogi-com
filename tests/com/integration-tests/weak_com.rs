@@ -246,7 +246,9 @@ fn failed_factory_after_connection_drops_the_value_and_expires_its_weak_identity
     assert!(escaped.unwrap().upgrade().unwrap().is_none());
 }
 
-enum AbsentLocal {}
+struct AbsentLocal(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
+// SAFETY: this Local interface requires neither Rust worker trait.
+unsafe impl<S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for AbsentLocal {}
 
 // SAFETY: This fixture identity is used only for a catalog lookup that cannot
 // find it. It names the common table layout and declares Local permissions.
@@ -256,7 +258,7 @@ unsafe impl neocogi_com_sdk::ComInterface for AbsentLocal {
         neocogi_com_sdk::NcAbiDigest::from_static(&[7; 32]),
     );
     type VTable = neocogi_com_sdk::IUnknownVTable;
-    type Threading = neocogi_com_sdk::__nc_access::LocalOnly;
+    const THREADING: neocogi_com_sdk::NcAbiThreadingMode = neocogi_com_sdk::NcAbiThreadingMode::LocalOnly;
 }
 
 /// Generated promotion transfers one owner and does not prolong expiration after it drops.
@@ -391,14 +393,16 @@ fn weak_identity_sent_after_configuration_observes_the_complete_value() {
 }
 
 /// A different revision of an existing IID is deliberately never implemented.
-enum WrongRevision {}
+struct WrongRevision(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
+// SAFETY: this Local interface requires neither Rust worker trait.
+unsafe impl<S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for WrongRevision {}
 // SAFETY: this marker describes IValue's physical table with a different revision;
 // only rejection tests use it, and no provider publishes that revision.
 unsafe impl neocogi_com_sdk::ComInterface for WrongRevision {
     const INTERFACE_ID: neocogi_com_sdk::NcInterfaceId =
         neocogi_com_sdk::NcInterfaceId::new(IValueAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&[0; 32]));
     type VTable = IValueVTable;
-    type Threading = neocogi_com_sdk::__nc_access::LocalOnly;
+    const THREADING: neocogi_com_sdk::NcAbiThreadingMode = neocogi_com_sdk::NcAbiThreadingMode::LocalOnly;
 }
 
 /// Wire checking validates immutable metadata even when promotion is impossible.

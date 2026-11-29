@@ -253,19 +253,22 @@ fn imported_declaration_requires_the_signed_threading_mode() {
     let service = "extern proof.value; use proof.value::Base; #[threading(shared)] interface Service: Base {}";
     let fixture = Fixture::new("binding-threading-proof", base, base);
     let old = fs::read_to_string(fixture.consumer.directory.path().join("helper/src/old.rs")).unwrap();
-    // Change only the associated mode. The marker keeps the generated IID,
+    // Change only the native descriptor capability. The marker keeps the generated IID,
     // signature and Rust binding witness for the Shared declaration.
-    let shared_mode = "type Threading = ::neocogi_com_sdk::__nc_access::Shared;";
+    let shared_mode = "const THREADING: ::neocogi_com_sdk::NcAbiThreadingMode = ::neocogi_com_sdk::NcAbiThreadingMode::Shared;";
     assert_eq!(old.matches(shared_mode).count(), 1);
     fixture.write(
         "helper/src/old.rs",
-        &old.replace(shared_mode, "type Threading = ::neocogi_com_sdk::__nc_access::SendOnly;"),
+        &old.replace(
+            shared_mode,
+            "const THREADING: ::neocogi_com_sdk::NcAbiThreadingMode = ::neocogi_com_sdk::NcAbiThreadingMode::SendOnly;",
+        ),
     );
     fixture.provider(base, service, "binding_helper::selected", "");
     fixture.select("pub use super::old::BaseAbi;");
-    let output = fixture.rejected("same identity, mismatched associated mode", "proof.value.Base");
+    let output = fixture.rejected("same identity, mismatched signed threading capability", "proof.value.Base");
     let diagnostic = String::from_utf8_lossy(&output.stderr);
-    assert!(diagnostic.contains("wrong associated threading mode"), "{diagnostic}");
+    assert!(diagnostic.contains("wrong signed threading capability"), "{diagnostic}");
 
     fixture.select("");
     let result = fixture.cargo("check");
@@ -455,7 +458,7 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_visitor() {
             let derived = provider.query::<DerivedAbi>().unwrap();
             let base = derived.query::<BaseAbi>().unwrap();
             let writer = derived.clone();
-            assert_eq!(BaseAbi::with_tooltip::<neocogi_com_sdk::__nc_access::LocalOnly, _>(base.as_com_ref(), true, |tip| tip.value()), Some(Ok(23)));
+            assert_eq!(BaseAbi::with_tooltip(base.as_com_ref(), true, |tip| tip.value()), Some(Ok(23)));
 
             let raw = derived.as_raw();
             // SAFETY: The live exact table contains only copyable C slot data.
@@ -1106,9 +1109,7 @@ fn imported_rival_source() -> String {
         let name = format!("IBase{}", companion.suffix());
         match companion {
             neocogi_com::NcComInterfaceCompanion::Provider => source.push_str(&format!("pub struct {name}<T>(core::marker::PhantomData<T>);\n")),
-            neocogi_com::NcComInterfaceCompanion::Wrapper => {
-                source.push_str(&format!("pub struct {name}<M = neocogi_com_sdk::__nc_access::LocalOnly>(core::marker::PhantomData<M>);\n"))
-            }
+            neocogi_com::NcComInterfaceCompanion::Wrapper => source.push_str(&format!("pub struct {name};\n")),
             neocogi_com::NcComInterfaceCompanion::Abi | neocogi_com::NcComInterfaceCompanion::VTable => source.push_str(&format!("pub struct {name};\n")),
         }
     }

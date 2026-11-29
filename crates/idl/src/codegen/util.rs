@@ -12,13 +12,13 @@ use syn::{Generics, Ident, LitStr, Path, Result};
 use crate::Threading;
 use crate::codegen::args::PluginGuid;
 
-/// Maps an IDL capability to its Rust marker through the selected SDK path.
-pub(crate) fn threading_marker(threading: Threading, nc: &Path) -> proc_macro2::TokenStream {
+/// Spells the signed capability in native interface and passing descriptors.
+pub(crate) fn threading_descriptor(threading: Threading, nc: &Path) -> proc_macro2::TokenStream {
     match threading {
-        Threading::Local => quote! { #nc::__nc_access::LocalOnly },
-        Threading::Shared => quote! { #nc::__nc_access::Shared },
-        Threading::Send => quote! { #nc::__nc_access::SendOnly },
-        Threading::Sync => quote! { #nc::__nc_access::SyncOnly },
+        Threading::Local => quote! { #nc::NcAbiThreadingMode::LocalOnly },
+        Threading::Shared => quote! { #nc::NcAbiThreadingMode::Shared },
+        Threading::Send => quote! { #nc::NcAbiThreadingMode::SendOnly },
+        Threading::Sync => quote! { #nc::NcAbiThreadingMode::SyncOnly },
     }
 }
 

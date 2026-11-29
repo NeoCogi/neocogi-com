@@ -12,20 +12,22 @@ note: if you're trying to build a new `ComPtr<IUnknown>` consider using one of t
       ComPtr::<T>::__nc_clone_from_raw_checked
   --> $WORKSPACE/crates/core/src/ptr.rs
    |
-   |     pub fn new<T: __NcSharedConstructor + crate::__ComSupportsInterfaceThreading<I::Threading>>(value: T) -> Self {
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | /     pub fn new<T: __NcSharedConstructor>(value: T) -> Self
+   | |     where
+   | |         I: __NcSupportedBy<T>,
+   | |______________________________^
 ...
-   |     pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |       pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
-   |     pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |       pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
-   |     pub unsafe fn clone_from_raw(raw: ComRaw<T>) -> Option<Self> {
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |       pub unsafe fn clone_from_raw(raw: ComRaw<T>) -> Option<Self> {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
-   |     pub unsafe fn __nc_clone_from_raw_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |       pub unsafe fn __nc_clone_from_raw_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0599]: no associated function or constant named `new_cyclic` found for struct `ComBox<T>` in the current scope
   --> integration-tests/ui/object_no_cyclic_constructor.rs:13:33
@@ -39,11 +41,13 @@ note: if you're trying to build a new `ComBox<IUnknown>` consider using one of t
       ComBox::<T>::__nc_from_raw_owned_checked
   --> $WORKSPACE/crates/core/src/boxed.rs
    |
-   |     pub fn new<T: __NcBoxConstructor + __ComSupportsInterfaceThreading<I::Threading>>(value: T) -> Self {
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | /     pub fn new<T: __NcBoxConstructor>(value: T) -> Self
+   | |     where
+   | |         I: __NcSupportedBy<T>,
+   | |______________________________^
 ...
-   |     pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |       pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
-   |     pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |       pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

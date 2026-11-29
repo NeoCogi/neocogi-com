@@ -2,8 +2,7 @@
 //!
 //! [`ComPtr`] models one owned reference and performs `AddRef`/`Release` on
 //! clone/drop. [`ComRef`] lends shared method access and [`ComMut`] lends mutable method access.
-//! An owner's signed interface determines its compile-time thread permissions.
-//! A borrow carries its actual lender's permissions through method lookup.
+//! The signed interface determines thread permissions. A borrow also stays tied to its lender.
 //! All of these views use the same C object/table pair.
 //!
 //! | Rust handle | Required for Send | Required for Sync |
@@ -24,7 +23,7 @@
 
 use core::marker::PhantomData;
 
-use crate::{ComInterface, ComRaw, LocalOnly, Mode, NC_E_POINTER, NcStatus, SendOnly, Shared, SyncOnly, WeakensTo};
+use crate::{ComInterface, ComRaw, NC_E_POINTER, NcStatus, __NcSupportedBy};
 
 /// Private non-null object/table pair shared by Rust owners and borrowed wrappers.
 /// NonNull preserves the two-word niche for Option<ComPtr>, unlike storing the
@@ -66,8 +65,8 @@ impl<T: ComInterface + ?Sized> NonNullComRaw<T> {
 /// Owning, typed `{ object, interface_vtable }` COM handle.
 ///
 /// Clone acquires one reference and Drop releases one. A counted owner may lend
-/// shared access for its borrow lifetime. The interface marker and threading
-/// mode remain static.
+/// shared access for its borrow lifetime. The marker supplies the exact interface
+/// identity and its Rust worker bounds.
 ///
 /// # Why two pointers are intentional
 ///
@@ -109,11 +108,11 @@ pub struct ComPtr<T: ComInterface + ?Sized> {
 
 /// Generated bridge from a concrete shared provider to its SDK allocator.
 #[doc(hidden)]
-pub trait __NcSharedConstructor: Sized {
+pub trait __NcSharedConstructor: Sized + 'static {
     /// Publishes the exact selected interface directly from the concrete value.
     fn __nc_construct_shared<I: ComInterface>(self) -> ComPtr<I>
     where
-        Self: crate::__ComSupportsInterfaceThreading<I::Threading>;
+        I: __NcSupportedBy<Self>;
 }
 
 impl<I: ComInterface> ComPtr<I> {
@@ -121,22 +120,24 @@ impl<I: ComInterface> ComPtr<I> {
     ///
     /// The concrete value must satisfy the selected interface's Rust bounds.
     /// Building the call requires that interface in the provider's static catalog.
-    pub fn new<T: __NcSharedConstructor + crate::__ComSupportsInterfaceThreading<I::Threading>>(value: T) -> Self {
+    pub fn new<T: __NcSharedConstructor>(value: T) -> Self
+    where
+        I: __NcSupportedBy<T>,
+    {
         value.__nc_construct_shared()
     }
 }
 
 // SAFETY: signed Shared construction grants concurrent calls and arbitrary-thread cleanup.
-unsafe impl<T: ComInterface + ?Sized> Send for ComPtr<T> where T::Threading: WeakensTo<Shared> {}
+unsafe impl<T: ComInterface + ?Sized> Send for ComPtr<T> where T: Send + Sync {}
 // SAFETY: the same signed guarantee permits simultaneous calls through aliases.
-unsafe impl<T: ComInterface + ?Sized> Sync for ComPtr<T> where T::Threading: WeakensTo<Shared> {}
+unsafe impl<T: ComInterface + ?Sized> Sync for ComPtr<T> where T: Send + Sync {}
 
 /// Shared method access to a live COM interface for the lender's lifetime.
 ///
-/// A declared slot defaults to the interface's signed mode. Reborrows carry
-/// the lender's own evidence. Copying the view leaves ownership unchanged. Shared owners, boxed owners
-/// and call-scoped providers can all supply a live loan. Calls use the
-/// shared target borrow supplied by its lender.
+/// The signed interface determines worker permissions. Copying the view leaves
+/// ownership unchanged. Shared owners, boxed owners and call-scoped providers
+/// can all lend the live target for shared access.
 /// `Trace.shared_never_writes` in `proof/ComProof/Borrow.lean` covers a tree
 /// with shared source permission. A provider may still synchronize its own fields.
 ///
@@ -146,71 +147,67 @@ unsafe impl<T: ComInterface + ?Sized> Sync for ComPtr<T> where T::Threading: Wea
 ///     owner.as_com_ref()
 /// }
 /// ```
-pub struct ComRef<'a, T: ComInterface + ?Sized, M: Mode = <T as ComInterface>::Threading> {
+pub struct ComRef<'a, T: ComInterface + ?Sized> {
     /// Present pair borrowed for the declared lifetime.
     raw: NonNullComRaw<T>,
     /// Prevents the view from outliving its lending owner.
     _interface: PhantomData<&'a T>,
-    /// Preserves thread affinity without changing the C representation.
-    _mode: PhantomData<M>,
 }
-impl<T: ComInterface + ?Sized, M: Mode> Copy for ComRef<'_, T, M> {}
-impl<T: ComInterface + ?Sized, M: Mode> Clone for ComRef<'_, T, M> {
+impl<T: ComInterface + ?Sized> Copy for ComRef<'_, T> {}
+impl<T: ComInterface + ?Sized> Clone for ComRef<'_, T> {
     /// Copies only an existing borrow, never another owned reference.
     fn clone(&self) -> Self {
         *self
     }
 }
-// SAFETY: a shared target loan can travel or be shared only if its lender grants Sync.
-unsafe impl<T: ComInterface + ?Sized, M: Mode + WeakensTo<SyncOnly>> Send for ComRef<'_, T, M> {}
-unsafe impl<T: ComInterface + ?Sized, M: Mode + WeakensTo<SyncOnly>> Sync for ComRef<'_, T, M> {}
+// SAFETY: the signed Sync guarantee permits shared target access from a worker.
+unsafe impl<T: ComInterface + ?Sized + Sync> Send for ComRef<'_, T> {}
+// SAFETY: the same signed Sync guarantee permits simultaneous shared access.
+unsafe impl<T: ComInterface + ?Sized + Sync> Sync for ComRef<'_, T> {}
 
 /// Exclusive target access borrowed from a live COM lender.
 ///
-/// A declared slot defaults to the interface's signed mode. A direct reborrow
-/// preserves the lender's evidence. The loan holds exclusive authority for its lifetime. It can move between
-/// calls and make shorter shared or exclusive reborrows.
+/// The signed interface determines worker permissions. The loan holds exclusive
+/// authority for its lifetime and can make shorter shared or exclusive reborrows.
 /// `exclusive_source_suspends_lender` in `proof/ComProof/Borrow.lean` also
 /// applies when an exclusive receiver lends a read-only result.
-pub struct ComMut<'a, T: ComInterface + ?Sized, M: Mode = <T as ComInterface>::Threading> {
+pub struct ComMut<'a, T: ComInterface + ?Sized> {
     /// Present pair borrowed for the declared lifetime.
     raw: NonNullComRaw<T>,
     /// Binds the loan to the lender's mutable borrow.
     _interface: PhantomData<&'a mut T>,
-    /// Preserves the lender's threading capability.
-    _mode: PhantomData<M>,
 }
 
 // SAFETY: transferring the exclusive loan requires lender Send. Sharing the
 // loan only permits shared method access and requires lender Sync.
-unsafe impl<T: ComInterface + ?Sized, M: Mode + WeakensTo<SendOnly>> Send for ComMut<'_, T, M> {}
-unsafe impl<T: ComInterface + ?Sized, M: Mode + WeakensTo<SyncOnly>> Sync for ComMut<'_, T, M> {}
+unsafe impl<T: ComInterface + ?Sized + Send> Send for ComMut<'_, T> {}
+unsafe impl<T: ComInterface + ?Sized + Sync> Sync for ComMut<'_, T> {}
 
 impl<T: crate::ComRustInterface> core::ops::Deref for ComPtr<T> {
-    type Target = T::Wrapper<T::Threading>;
+    type Target = T::Wrapper;
     /// Lends a transparent method view over this pair without allocating or retaining.
     fn deref(&self) -> &Self::Target {
         // SAFETY: this owner retains the pair/table and its threading evidence.
         T::__nc_wrapper_ref(unsafe { crate::ComInterfacePointer::borrow_pair(&self.raw) })
     }
 }
-impl<T: crate::ComRustInterface, M: Mode> core::ops::Deref for ComRef<'_, T, M> {
-    type Target = T::Wrapper<M>;
+impl<T: crate::ComRustInterface> core::ops::Deref for ComRef<'_, T> {
+    type Target = T::Wrapper;
     /// Lends method access within the existing borrowed lifetime.
     fn deref(&self) -> &Self::Target {
         // SAFETY: the existing source borrow certifies this table and call lifetime.
         T::__nc_wrapper_ref(unsafe { crate::ComInterfacePointer::borrow_pair(&self.raw) })
     }
 }
-impl<T: crate::ComRustInterface, M: Mode> core::ops::Deref for ComMut<'_, T, M> {
-    type Target = T::Wrapper<M>;
+impl<T: crate::ComRustInterface> core::ops::Deref for ComMut<'_, T> {
+    type Target = T::Wrapper;
     /// Lends shared method access while the mutable loan is shared-borrowed.
     fn deref(&self) -> &Self::Target {
         // SAFETY: The lender keeps the matching object and table alive.
         T::__nc_wrapper_ref(unsafe { crate::ComInterfacePointer::borrow_pair(&self.raw) })
     }
 }
-impl<T: crate::ComRustInterface, M: Mode> core::ops::DerefMut for ComMut<'_, T, M> {
+impl<T: crate::ComRustInterface> core::ops::DerefMut for ComMut<'_, T> {
     /// Lends mutable lookup using this exclusive target borrow.
     fn deref_mut(&mut self) -> &mut Self::Target {
         // SAFETY: mutable lookup cannot replace the opaque unsized pair storage.
@@ -311,12 +308,8 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
     }
 
     /// Borrows a typed view without changing the count.
-    pub fn as_com_ref(&self) -> ComRef<'_, T, T::Threading> {
-        ComRef {
-            raw: self.raw,
-            _interface: PhantomData,
-            _mode: PhantomData,
-        }
+    pub fn as_com_ref(&self) -> ComRef<'_, T> {
+        ComRef { raw: self.raw, _interface: PhantomData }
     }
     /// Transfers this owner's pair; the recipient must eventually release it once.
     pub fn into_raw(self) -> ComRaw<T> {
@@ -328,7 +321,7 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
     /// source's signed permissions, and the original owner keeps its type.
     pub fn query<U: ComInterface>(&self) -> Result<ComPtr<U>, NcStatus>
     where
-        T::Threading: WeakensTo<U::Threading>,
+        U: __NcSupportedBy<T>,
     {
         let identical = const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) };
         if identical {
@@ -364,7 +357,7 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
         Ok(())
     }
 }
-impl<'a, T: ComInterface + ?Sized, M: Mode> ComRef<'a, T, M> {
+impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
     /// Validates an incoming borrowed contract before exposing typed methods.
     /// `borrowed_result_has_no_owned_effect` in `proof/ComProof/Wire.lean`
     /// describes validation that leaves ownership with the lender.
@@ -398,14 +391,12 @@ impl<'a, T: ComInterface + ?Sized, M: Mode> ComRef<'a, T, M> {
     ///
     /// # Safety
     /// A present pair implements T and grants shared target access. Its lender
-    /// keeps the value, allocation, table and provider code live for 'a under M.
-    /// Every advertised interface honors its signed minimum. The loan preserves
-    /// M for all inherited shared access it exposes.
+    /// keeps the value, allocation, table and provider code live for 'a and
+    /// satisfies T's signed shared access and worker permissions.
     pub unsafe fn from_raw_borrowed(raw: ComRaw<T>) -> Option<Self> {
         Some(Self {
             raw: NonNullComRaw::new(raw)?,
             _interface: PhantomData,
-            _mode: PhantomData,
         })
     }
     /// Borrows the raw pair without reference-count changes.
@@ -415,34 +406,17 @@ impl<'a, T: ComInterface + ?Sized, M: Mode> ComRef<'a, T, M> {
     /// Compares two live capabilities without querying or borrowing object state.
     /// The object/table ABI guarantees one canonical object address across all
     /// projections. Both lenders prevent their allocations from being reused.
-    pub fn same_object<U: ComInterface + ?Sized, N: Mode>(&self, other: ComRef<'_, U, N>) -> bool {
+    pub fn same_object<U: ComInterface + ?Sized>(&self, other: ComRef<'_, U>) -> bool {
         self.raw.object == other.raw.object
     }
-
-    /// Preserves the shared loan with weaker threading evidence.
-    pub fn into_threading<N: Mode>(self) -> ComRef<'a, T, N>
-    where
-        M: WeakensTo<N>,
-    {
-        ComRef {
-            raw: self.raw,
-            _interface: PhantomData,
-            _mode: PhantomData,
-        }
-    }
-
-    /// Removes cross-thread permission without changing the borrow or count.
-    pub fn into_thread_local(self) -> ComRef<'a, T, LocalOnly> {
-        self.into_threading::<LocalOnly>()
-    }
 }
-impl<'a, T: ComInterface + ?Sized> From<&'a ComPtr<T>> for ComRef<'a, T, T::Threading> {
+impl<'a, T: ComInterface + ?Sized> From<&'a ComPtr<T>> for ComRef<'a, T> {
     /// Borrows the owner for exactly the supplied lifetime.
     fn from(value: &'a ComPtr<T>) -> Self {
         value.as_com_ref()
     }
 }
-impl<'a, T: ComInterface + ?Sized, M: Mode> ComMut<'a, T, M> {
+impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
     /// Validates a raw mutable loan before exposing typed methods.
     ///
     /// # Safety
@@ -475,56 +449,28 @@ impl<'a, T: ComInterface + ?Sized, M: Mode> ComMut<'a, T, M> {
     ///
     /// # Safety
     /// A present pair implements T. Its lender keeps the implementation value,
-    /// allocation, table and code live and grants exclusive target access under
-    /// M for the full loan lifetime 'a.
-    /// Every advertised interface honors its signed minimum. The loan preserves
-    /// M for all inherited access and shared reborrows it exposes.
+    /// allocation, table and code live and grants exclusive target access with
+    /// T's signed worker permissions for the full loan lifetime 'a.
     pub(crate) unsafe fn from_raw_borrowed(raw: ComRaw<T>) -> Option<Self> {
         Some(Self {
             raw: NonNullComRaw::new(raw)?,
             _interface: PhantomData,
-            _mode: PhantomData,
         })
     }
 
     /// Lends shared method access for the duration of this shared reborrow.
-    pub fn as_com_ref(&self) -> ComRef<'_, T, M> {
-        ComRef {
-            raw: self.raw,
-            _interface: PhantomData,
-            _mode: PhantomData,
-        }
+    pub fn as_com_ref(&self) -> ComRef<'_, T> {
+        ComRef { raw: self.raw, _interface: PhantomData }
     }
 
     /// Lends exclusive target access for the duration of this shorter reborrow.
-    pub fn as_com_mut(&mut self) -> ComMut<'_, T, M> {
-        ComMut {
-            raw: self.raw,
-            _interface: PhantomData,
-            _mode: PhantomData,
-        }
+    pub fn as_com_mut(&mut self) -> ComMut<'_, T> {
+        ComMut { raw: self.raw, _interface: PhantomData }
     }
 
     /// Borrows the raw pair without transferring ownership.
     pub fn as_raw(&self) -> ComRaw<T> {
         self.raw.as_raw()
-    }
-
-    /// Moves the exclusive loan with weaker threading evidence.
-    pub fn into_threading<N: Mode>(self) -> ComMut<'a, T, N>
-    where
-        M: WeakensTo<N>,
-    {
-        ComMut {
-            raw: self.raw,
-            _interface: PhantomData,
-            _mode: PhantomData,
-        }
-    }
-
-    /// Weakens threading permission for the remainder of the mutable loan.
-    pub fn into_thread_local(self) -> ComMut<'a, T, LocalOnly> {
-        self.into_threading::<LocalOnly>()
     }
 }
 
@@ -549,7 +495,7 @@ impl<T: ComInterface + ?Sized> core::fmt::Debug for ComPtr<T> {
         f.debug_tuple("ComPtr").field(&self.as_raw()).finish()
     }
 }
-impl<T: ComInterface + ?Sized, M: Mode> core::fmt::Debug for ComRef<'_, T, M> {
+impl<T: ComInterface + ?Sized> core::fmt::Debug for ComRef<'_, T> {
     /// Formats the borrowed pair without extending its lifetime.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_tuple("ComRef").field(&self.as_raw()).finish()
@@ -678,13 +624,14 @@ mod tests {
         /// Optional substitute allocation simulating a broken QueryInterface.
         destination: *mut c_void,
     }
-    enum IProbe {}
+    struct IProbe(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
+    unsafe impl<S: ?Sized> crate::__NcSupportedBy<S> for IProbe {}
     unsafe impl ComInterface for IProbe {
         const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(
             crate::NcGuid::from_fields(0x1234_5678, 0x1234, 0x5678, [1, 2, 3, 4, 5, 6, 7, 8]),
             crate::abi_digest::NcAbiDigest::from_static(&[1u8; 32]),
         );
-        type Threading = LocalOnly;
+        const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
         type VTable = IUnknownVTable;
     }
     static PROBE_TABLE: IUnknownVTable = IUnknownVTable {
@@ -736,12 +683,13 @@ mod tests {
     /// A zero-method Shared contract for a provider without an SDK header.
     enum SharedProbe {}
     // SAFETY: this table is static and dispatches only atomic lifecycle callbacks.
+    unsafe impl<S: ?Sized + Send + Sync> crate::__NcSupportedBy<S> for SharedProbe {}
     unsafe impl ComInterface for SharedProbe {
         const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(
             crate::guid_from_qualified_name("nc.tests.shared_headerless"),
             crate::NcAbiDigest::from_static(&[2; 32]),
         );
-        type Threading = Shared;
+        const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::Shared;
         type VTable = IUnknownVTable;
     }
 
@@ -823,7 +771,7 @@ mod tests {
         // is atomic, its destination field stays null, and all tables are static.
         let owner = unsafe { ComPtr::<IUnknown>::from_raw_owned(raw) }.unwrap();
         assert_eq!(owner.as_raw(), raw);
-        assert_eq!(owner.as_com_ref().into_threading::<LocalOnly>().as_raw(), raw);
+        assert_eq!(owner.as_com_ref().as_raw(), raw);
         assert_eq!(source.references.load(Ordering::Relaxed), 1);
         drop(owner);
         assert_eq!(source.references.load(Ordering::Relaxed), 0);

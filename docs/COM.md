@@ -336,22 +336,34 @@ contract revisions can coexist; incompatible pointer transfers are rejected.
 `neocogi-inspect` emits schema 12 with plugin/dependency/root-factory metadata,
 without constructing objects. IDL tools retain build-time source inventories.
 
+## Rust pointer equivalents
+
+| Rust | COM | What it grants |
+| --- | --- | --- |
+| `&'a T` | `ComRef<'a, I>` | Shared method access for the borrow lifetime |
+| `&'a mut T` | `ComMut<'a, I>` | Exclusive method access, with shorter shared or mutable reborrows |
+| `Box<T>` | `ComBox<I>` | Sole ownership, with shared and exclusive borrows |
+| `Arc<T>` and `std::sync::Weak<T>` | `ComPtr<I>` and `WeakComPtr<I>` | Counted strong ownership and weak observation |
+
+`I` names the interface used to call the provider. The Arc analogy describes
+ownership. `ComPtr<I>` lends shared access, with no equivalent of `Arc::get_mut`.
+Interior mutability belongs to the provider. It can use `RefCell` for local
+state or synchronization such as `Mutex` for shared state.
+
 ## ABI rules
 
 - Interface calls are `extern "C"` vtable functions returning `NcStatus`.
 - Compatibility requires both generated interface ID and exact ABI signature.
-- `ComPtr<T>` owns one reference. `ComRef<'a, T>` borrows shared method access
-  to a live interface for `'a`. `ComMut<'a, T>` borrows mutable method access
-  and can lend a shared reborrow. Interface parameters restrict a loan to one call.
+- Borrowed interface parameters lend access for the duration of the call.
 - Owners and loans use the same generated Rust method wrapper. Derived
   wrappers provide inherited lookup without generating another calling trait.
   These views are unsized, with private core storage: mutable lookup permits
   declared mutable calls but cannot replace the lender's object/table pair.
   Borrowing a view adds no lifecycle traffic. Wrapper references carry zero-length
   slice metadata; stored handles and C ABI pairs remain two words. Inherited
-  views retain the original pair and threading capability, and use the checked
-  base marker's wrapper association. A shared query or a consuming boxed upcast
-  selects an owning view with the exact base table.
+  views keep the original pair and use the checked base interface's wrapper
+  and signed permissions. A shared query or a consuming boxed upcast selects
+  an owning view with the exact base table.
 - `Result<()>` lowers without an output slot; other successful returns write
   one explicit output slot.
 - Copied records and payload enums use generated checked wire layouts.
@@ -361,9 +373,8 @@ without constructing objects. IDL tools retain build-time source inventories.
 - Rust trait objects, `String`, `Vec<T>`, arbitrary references, allocator
   ownership, unwinding, and `Any` do not cross the ABI.
 
-Object pointers record independent Send and Sync evidence. Local objects
-grant neither. Combined evidence requires both. Generated safe Rust
-enforces the lifetime of loans sent to scoped workers.
+The signed interface determines each pointer's Rust `Send` and `Sync` bounds.
+Rust checks those bounds and the lifetime of any loan sent to a scoped worker.
 
 `neocogi-idl` computes one SHA-256 fingerprint from the canonical typed
 module graph, derives a distinct signature for each declaration, and embeds

@@ -49,7 +49,6 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
                 r#"
             #![allow(dead_code)]
             use neocogi_com_sdk::{{ComPtr, ComRef, ComMut, ComBox}};
-            use neocogi_com_sdk::__nc_access::Shared;
             mod boxed {{ include!(concat!(env!("OUT_DIR"),"/boxed.rs")); }}
             mod abi {{ include!(concat!(env!("OUT_DIR"),"/bindings.rs")); {body} }}
         "#
@@ -102,7 +101,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             let _ = loan.child_read();
         }
         fn shared<T: ?Sized+Send+Sync>() {}
-        fn reference_proof() { shared::<ISharedWrapper<super::Shared>>(); }
+        fn reference_proof() { shared::<ISharedWrapper>(); }
     "#,
     );
     assert!(positive.status.success(), "{}", String::from_utf8_lossy(&positive.stderr));
@@ -181,8 +180,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "E0502",
         ),
         (
-            "a weakened child cannot enter a joined worker",
-            "fn transfer(owner: &super::ComBox<super::boxed::IContainerAbi>) { let local = owner.child().unwrap().into_thread_local(); std::thread::scope(|scope| { scope.spawn(move || local.value()); }); }",
+            "a Local facet loan from a Shared lender cannot enter a joined worker",
+            "fn transfer(owner: &super::ComBox<ISharedAbi>) { let local = owner.query_ref::<neocogi_com_sdk::IUnknown>().unwrap(); std::thread::scope(|scope| { scope.spawn(move || local.as_raw().is_present()); }); }",
             "E0277",
         ),
         (
@@ -206,11 +205,10 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "E0277",
         ),
         (
-            "thread-local owner cannot transfer a same-place mutable loan",
+            "Local owner cannot select a Shared mutable facet",
             r#"
             fn transfer(owner: &mut super::ComBox<super::boxed::IContainerAbi>) {
-                let mut loan = owner.query_mut::<super::boxed::IValueAbi>().unwrap();
-                std::thread::scope(|scope| scope.spawn(move || loan.set(7)).join().unwrap());
+                let _loan = owner.query_mut::<super::boxed::IValueAbi>();
             }
             "#,
             "E0277",
@@ -250,6 +248,10 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success() && error.contains(diagnostic), "{label}: {error}");
     }
+    let output = check("fn extra(_: super::ComRef<'_, ISharedAbi, ()>, _: super::ComMut<'_, ISharedAbi, ()>, _: &ISharedWrapper<()>) {}");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && errors.matches("error[E0107]").count() == 3, "{errors}");
+
     // Override just the body of one real generated provider method. Its
     // elided output lifetime must be tied to `self` in both negative cases.
     let method = |expression, moved| {
@@ -257,12 +259,12 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "struct Provider(std::cell::RefCell<super::ComBox<super::boxed::IValueAbi>>,
                              super::ComBox<super::boxed::IValueAbi>);
              impl super::boxed::IReceiverLoan for Provider {{
-                 fn pick(&self, other: super::ComRef<'_, super::boxed::IValueAbi, super::Shared>)
-                     -> Option<super::ComRef<'_, super::boxed::IValueAbi, super::Shared>> {{
+                 fn pick(&self, other: super::ComRef<'_, super::boxed::IValueAbi>)
+                     -> Option<super::ComRef<'_, super::boxed::IValueAbi>> {{
                      {expression}
                  }}
                  fn local(&self, owned: super::ComBox<super::boxed::IValueAbi>)
-                     -> Option<super::ComRef<'_, super::boxed::IValueAbi, super::Shared>> {{
+                     -> Option<super::ComRef<'_, super::boxed::IValueAbi>> {{
                      let _ = &owned;
                      {moved}
                  }}
@@ -372,7 +374,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             let _ = strong.query::<I>();
             let _ = weak.query::<I>();
         }
-        fn equal<I: ComInterface, J: ComInterface<Threading = I::Threading>>(strong: &ComPtr<I>, weak: &WeakComPtr<I>) {
+        fn equal<I: ComInterface, J: ComInterface + neocogi_com_sdk::__NcSupportedBy<I>>(strong: &ComPtr<I>, weak: &WeakComPtr<I>) {
             let _ = strong.query::<J>();
             let _ = weak.query::<J>();
         }
@@ -389,20 +391,24 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
                 "fn widen(owner: neocogi_com_sdk::{handle}<{source}>) {{ let _ = owner.query::<{target}>(); }}"
             ));
             let error = String::from_utf8_lossy(&output.stderr);
-            assert!(!output.status.success() && error.contains("error[E0277]") && error.contains("WeakensTo"), "{error}");
+            assert!(
+                !output.status.success() && error.contains("error[E0277]") && error.contains("__NcSupportedBy"),
+                "{error}"
+            );
         }
     }
 
     for handle in ["ComPtr", "WeakComPtr"] {
         let output = check(&format!(r#"
             use neocogi_com_sdk::{{ComInterface, IUnknownVTable, NcInterfaceId, IUNKNOWN_INTERFACE_ID}};
-            struct Contract<T>(core::marker::PhantomData<T>);
+            struct Contract<T>(core::marker::PhantomData<(T, *mut ())>);
+            unsafe impl<T, S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for Contract<T> {{}}
             // SAFETY: the marker is used only for type checking and always
             // names the canonical IUnknown table and signed Local permissions.
             unsafe impl<T> ComInterface for Contract<T> {{
                 const INTERFACE_ID: NcInterfaceId = IUNKNOWN_INTERFACE_ID;
                 type VTable = IUnknownVTable;
-                type Threading = neocogi_com_sdk::__nc_access::LocalOnly;
+                const THREADING: neocogi_com_sdk::NcAbiThreadingMode = neocogi_com_sdk::NcAbiThreadingMode::LocalOnly;
             }}
             fn substitute(
                 owner: neocogi_com_sdk::{handle}<Contract<for<'a> fn(&'a ())>>,
@@ -424,43 +430,29 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     // Keep every assertion on its own source line to check positive and negative
     // entries independently in one Cargo invocation.
     let mut body = String::from(
-        "use neocogi_com_sdk::{ComBox, ComMut, ComPtr, ComRef, WeakComPtr, __nc_access::{LocalOnly, SendOnly, SyncOnly, Shared}};\n\
+        "use neocogi_com_sdk::{ComBox, ComMut, ComPtr, ComRef, WeakComPtr};\n\
          fn send<T: ?Sized + Send>() {}\n\
          fn sync<T: ?Sized + Sync>() {}\n\
          fn check_threading() {\n",
     );
     let mut rejected = BTreeSet::new();
-    // Every handle supports both bounds in Shared. Each row gives its
-    // additional mode for Send and Sync, if the bound needs only one guarantee.
-    for (handle, parameters, extra_send, extra_sync) in [
-        ("ComMut", "'static, ISharedAbi, ", Some("SendOnly"), Some("SyncOnly")),
-        ("ComRef", "'static, ISharedAbi, ", Some("SyncOnly"), Some("SyncOnly")),
-        ("ISharedWrapper", "", Some("SendOnly"), Some("SyncOnly")),
-    ] {
-        for mode in ["LocalOnly", "SendOnly", "SyncOnly", "Shared"] {
-            for (bound, extra_mode) in [("send", extra_send), ("sync", extra_sync)] {
-                let assertion = format!("{bound}::<{handle}<{parameters}{mode}>>();");
-                body.push_str(&assertion);
-                body.push('\n');
-                if mode != "Shared" && Some(mode) != extra_mode {
-                    rejected.insert(assertion);
-                }
-            }
-        }
-    }
-    for (interface, send, sync) in [
-        ("IDerivedAbi", false, false),
-        ("super::boxed::ITransferCellAbi", true, false),
-        ("super::boxed::ILocalLockAbi", false, true),
-        ("ISharedAbi", true, true),
+    for (interface, wrapper, send, sync) in [
+        ("IDerivedAbi", "IDerivedWrapper", false, false),
+        ("super::boxed::ITransferCellAbi", "super::boxed::ITransferCellWrapper", true, false),
+        ("super::boxed::ILocalLockAbi", "super::boxed::ILocalLockWrapper", false, true),
+        ("ISharedAbi", "ISharedWrapper", true, true),
     ] {
         for (handle, allow_send, allow_sync) in [
-            ("ComBox", send, sync),
-            ("ComPtr", send && sync, send && sync),
-            ("WeakComPtr", send && sync, send && sync),
+            (interface.to_owned(), send, sync),
+            (wrapper.to_owned(), send, sync),
+            (format!("ComBox<{interface}>"), send, sync),
+            (format!("ComMut<'static, {interface}>"), send, sync),
+            (format!("ComRef<'static, {interface}>"), sync, sync),
+            (format!("ComPtr<{interface}>"), send && sync, send && sync),
+            (format!("WeakComPtr<{interface}>"), send && sync, send && sync),
         ] {
             for (bound, allowed) in [("send", allow_send), ("sync", allow_sync)] {
-                let assertion = format!("{bound}::<{handle}<{interface}>>();");
+                let assertion = format!("{bound}::<{handle}>();");
                 body.push_str(&assertion);
                 body.push('\n');
                 if !allowed {

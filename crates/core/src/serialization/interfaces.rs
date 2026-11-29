@@ -150,7 +150,11 @@ pub trait IDeserializer {
     fn finish(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
 }
 ///Interface marker for [`IDeserializer`]; handles carry its object/table pair.
-pub enum IDeserializerAbi {}
+pub struct IDeserializerAbi {
+    _never: ::core::convert::Infallible,
+    _worker_traits: ::core::marker::PhantomData<*mut ()>,
+}
+unsafe impl<__NcSource: ?Sized> crate::__NcSupportedBy<__NcSource> for IDeserializerAbi {}
 #[repr(C)]
 ///C-compatible vtable for [`IDeserializer`].
 pub struct IDeserializerVTable {
@@ -776,36 +780,24 @@ unsafe impl crate::ComInterface for IDeserializerAbi {
         IDeserializerAbi::ABI_SIGNATURE,
     );
     type VTable = IDeserializerVTable;
-    type Threading = crate::__nc_access::LocalOnly;
+    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
 }
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`IDeserializer`].
-pub struct IDeserializerWrapper<
-    __NcThreading: crate::__nc_access::Mode = crate::__nc_access::LocalOnly,
-> {
+pub struct IDeserializerWrapper {
     /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
-    __nc_pointer: crate::ComInterfacePointer<IDeserializerAbi, __NcThreading>,
+    __nc_pointer: crate::ComInterfacePointer<IDeserializerAbi>,
 }
 unsafe impl crate::ComRustInterface for IDeserializerAbi {
-    type Wrapper<__NcThreading: crate::__nc_access::Mode> = IDeserializerWrapper<
-        __NcThreading,
-    >;
+    type Wrapper = IDeserializerWrapper;
     const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &Self::Wrapper<__NcThreading> {
-        unsafe {
-            &*(::core::ptr::from_ref(pointer)
-                as *const IDeserializerWrapper<__NcThreading>)
-        }
+    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
+        unsafe { &*(::core::ptr::from_ref(pointer) as *const IDeserializerWrapper) }
     }
-    fn __nc_wrapper_mut<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &mut crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &mut Self::Wrapper<__NcThreading> {
-        unsafe {
-            &mut *(::core::ptr::from_mut(pointer)
-                as *mut IDeserializerWrapper<__NcThreading>)
-        }
+    fn __nc_wrapper_mut(
+        pointer: &mut crate::ComInterfacePointer<Self>,
+    ) -> &mut Self::Wrapper {
+        unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut IDeserializerWrapper) }
     }
 }
 const _: () = {
@@ -874,7 +866,7 @@ const _: () = {
         identity as __nc_this_26, identity as __nc_status_26, identity as __nc_result_26,
         identity as __nc_out_26,
     };
-    impl<__NcThreading: crate::__nc_access::Mode> IDeserializerWrapper<__NcThreading> {
+    impl IDeserializerWrapper {
         /// Opens one typed value, charging nesting and construction limits.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
         ///
@@ -2176,7 +2168,12 @@ pub trait ISerializationDiagnostics {
     ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus>;
 }
 ///Interface marker for [`ISerializationDiagnostics`]; handles carry its object/table pair.
-pub enum ISerializationDiagnosticsAbi {}
+pub struct ISerializationDiagnosticsAbi {
+    _never: ::core::convert::Infallible,
+    _worker_traits: ::core::marker::PhantomData<*mut ()>,
+}
+unsafe impl<__NcSource: ?Sized> crate::__NcSupportedBy<__NcSource>
+for ISerializationDiagnosticsAbi {}
 #[repr(C)]
 ///C-compatible vtable for [`ISerializationDiagnostics`].
 pub struct ISerializationDiagnosticsVTable {
@@ -2386,38 +2383,28 @@ unsafe impl crate::ComInterface for ISerializationDiagnosticsAbi {
         ISerializationDiagnosticsAbi::ABI_SIGNATURE,
     );
     type VTable = ISerializationDiagnosticsVTable;
-    type Threading = crate::__nc_access::LocalOnly;
+    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
 }
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`ISerializationDiagnostics`].
-pub struct ISerializationDiagnosticsWrapper<
-    __NcThreading: crate::__nc_access::Mode = crate::__nc_access::LocalOnly,
-> {
+pub struct ISerializationDiagnosticsWrapper {
     /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
-    __nc_pointer: crate::ComInterfacePointer<
-        ISerializationDiagnosticsAbi,
-        __NcThreading,
-    >,
+    __nc_pointer: crate::ComInterfacePointer<ISerializationDiagnosticsAbi>,
 }
 unsafe impl crate::ComRustInterface for ISerializationDiagnosticsAbi {
-    type Wrapper<__NcThreading: crate::__nc_access::Mode> = ISerializationDiagnosticsWrapper<
-        __NcThreading,
-    >;
+    type Wrapper = ISerializationDiagnosticsWrapper;
     const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &Self::Wrapper<__NcThreading> {
+    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
         unsafe {
-            &*(::core::ptr::from_ref(pointer)
-                as *const ISerializationDiagnosticsWrapper<__NcThreading>)
+            &*(::core::ptr::from_ref(pointer) as *const ISerializationDiagnosticsWrapper)
         }
     }
-    fn __nc_wrapper_mut<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &mut crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &mut Self::Wrapper<__NcThreading> {
+    fn __nc_wrapper_mut(
+        pointer: &mut crate::ComInterfacePointer<Self>,
+    ) -> &mut Self::Wrapper {
         unsafe {
             &mut *(::core::ptr::from_mut(pointer)
-                as *mut ISerializationDiagnosticsWrapper<__NcThreading>)
+                as *mut ISerializationDiagnosticsWrapper)
         }
     }
 }
@@ -2446,9 +2433,7 @@ const _: () = {
         identity as __nc_result_6, identity as __nc_out_6, identity as __nc_this_7,
         identity as __nc_status_7, identity as __nc_result_7, identity as __nc_out_7,
     };
-    impl<
-        __NcThreading: crate::__nc_access::Mode,
-    > ISerializationDiagnosticsWrapper<__NcThreading> {
+    impl ISerializationDiagnosticsWrapper {
         /// Returns the original failed operation's status, as data.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:145:8` (module `neocogi.com.serialization`).
         ///
@@ -2903,7 +2888,12 @@ pub trait ISerializationFormat {
     ) -> ::core::result::Result<crate::ComBox<self::IDeserializerAbi>, crate::NcStatus>;
 }
 ///Interface marker for [`ISerializationFormat`]; handles carry its object/table pair.
-pub enum ISerializationFormatAbi {}
+pub struct ISerializationFormatAbi {
+    _never: ::core::convert::Infallible,
+    _worker_traits: ::core::marker::PhantomData<*mut ()>,
+}
+unsafe impl<__NcSource: ?Sized> crate::__NcSupportedBy<__NcSource>
+for ISerializationFormatAbi {}
 #[repr(C)]
 ///C-compatible vtable for [`ISerializationFormat`].
 pub struct ISerializationFormatVTable {
@@ -2991,35 +2981,27 @@ unsafe impl crate::ComInterface for ISerializationFormatAbi {
         ISerializationFormatAbi::ABI_SIGNATURE,
     );
     type VTable = ISerializationFormatVTable;
-    type Threading = crate::__nc_access::LocalOnly;
+    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
 }
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`ISerializationFormat`].
-pub struct ISerializationFormatWrapper<
-    __NcThreading: crate::__nc_access::Mode = crate::__nc_access::LocalOnly,
-> {
+pub struct ISerializationFormatWrapper {
     /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
-    __nc_pointer: crate::ComInterfacePointer<ISerializationFormatAbi, __NcThreading>,
+    __nc_pointer: crate::ComInterfacePointer<ISerializationFormatAbi>,
 }
 unsafe impl crate::ComRustInterface for ISerializationFormatAbi {
-    type Wrapper<__NcThreading: crate::__nc_access::Mode> = ISerializationFormatWrapper<
-        __NcThreading,
-    >;
+    type Wrapper = ISerializationFormatWrapper;
     const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &Self::Wrapper<__NcThreading> {
+    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
         unsafe {
-            &*(::core::ptr::from_ref(pointer)
-                as *const ISerializationFormatWrapper<__NcThreading>)
+            &*(::core::ptr::from_ref(pointer) as *const ISerializationFormatWrapper)
         }
     }
-    fn __nc_wrapper_mut<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &mut crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &mut Self::Wrapper<__NcThreading> {
+    fn __nc_wrapper_mut(
+        pointer: &mut crate::ComInterfacePointer<Self>,
+    ) -> &mut Self::Wrapper {
         unsafe {
-            &mut *(::core::ptr::from_mut(pointer)
-                as *mut ISerializationFormatWrapper<__NcThreading>)
+            &mut *(::core::ptr::from_mut(pointer) as *mut ISerializationFormatWrapper)
         }
     }
 }
@@ -3061,9 +3043,7 @@ const _: () = {
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
     };
-    impl<
-        __NcThreading: crate::__nc_access::Mode,
-    > ISerializationFormatWrapper<__NcThreading> {
+    impl ISerializationFormatWrapper {
         /// Creates a bounded serializer with format-owned output storage.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:128:8` (module `neocogi.com.serialization`).
         ///
@@ -3228,7 +3208,7 @@ impl ISerializationFormatAbi {
                 .as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
                 passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComBoxOut {
-                    mode: <<self::ISerializerAbi as crate::ComInterface>::Threading as crate::__nc_access::Mode>::ABI_THREADING_MODE,
+                    mode: <self::ISerializerAbi as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <self::ISerializerAbi as crate::ComInterface>::INTERFACE_ID,
@@ -3289,7 +3269,7 @@ impl ISerializationFormatAbi {
                 .as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
                 passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComBoxOut {
-                    mode: <<self::IDeserializerAbi as crate::ComInterface>::Threading as crate::__nc_access::Mode>::ABI_THREADING_MODE,
+                    mode: <self::IDeserializerAbi as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <self::IDeserializerAbi as crate::ComInterface>::INTERFACE_ID,
@@ -3338,7 +3318,12 @@ pub trait ISerializationOutput {
     ) -> ::core::result::Result<::core::primitive::u64, crate::NcStatus>;
 }
 ///Interface marker for [`ISerializationOutput`]; handles carry its object/table pair.
-pub enum ISerializationOutputAbi {}
+pub struct ISerializationOutputAbi {
+    _never: ::core::convert::Infallible,
+    _worker_traits: ::core::marker::PhantomData<*mut ()>,
+}
+unsafe impl<__NcSource: ?Sized> crate::__NcSupportedBy<__NcSource>
+for ISerializationOutputAbi {}
 #[repr(C)]
 ///C-compatible vtable for [`ISerializationOutput`].
 pub struct ISerializationOutputVTable {
@@ -3411,35 +3396,27 @@ unsafe impl crate::ComInterface for ISerializationOutputAbi {
         ISerializationOutputAbi::ABI_SIGNATURE,
     );
     type VTable = ISerializationOutputVTable;
-    type Threading = crate::__nc_access::LocalOnly;
+    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
 }
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`ISerializationOutput`].
-pub struct ISerializationOutputWrapper<
-    __NcThreading: crate::__nc_access::Mode = crate::__nc_access::LocalOnly,
-> {
+pub struct ISerializationOutputWrapper {
     /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
-    __nc_pointer: crate::ComInterfacePointer<ISerializationOutputAbi, __NcThreading>,
+    __nc_pointer: crate::ComInterfacePointer<ISerializationOutputAbi>,
 }
 unsafe impl crate::ComRustInterface for ISerializationOutputAbi {
-    type Wrapper<__NcThreading: crate::__nc_access::Mode> = ISerializationOutputWrapper<
-        __NcThreading,
-    >;
+    type Wrapper = ISerializationOutputWrapper;
     const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &Self::Wrapper<__NcThreading> {
+    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
         unsafe {
-            &*(::core::ptr::from_ref(pointer)
-                as *const ISerializationOutputWrapper<__NcThreading>)
+            &*(::core::ptr::from_ref(pointer) as *const ISerializationOutputWrapper)
         }
     }
-    fn __nc_wrapper_mut<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &mut crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &mut Self::Wrapper<__NcThreading> {
+    fn __nc_wrapper_mut(
+        pointer: &mut crate::ComInterfacePointer<Self>,
+    ) -> &mut Self::Wrapper {
         unsafe {
-            &mut *(::core::ptr::from_mut(pointer)
-                as *mut ISerializationOutputWrapper<__NcThreading>)
+            &mut *(::core::ptr::from_mut(pointer) as *mut ISerializationOutputWrapper)
         }
     }
 }
@@ -3457,9 +3434,7 @@ const _: () = {
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
     };
-    impl<
-        __NcThreading: crate::__nc_access::Mode,
-    > ISerializationOutputWrapper<__NcThreading> {
+    impl ISerializationOutputWrapper {
         /// Reports the complete document length after successful finish.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:120:8` (module `neocogi.com.serialization`).
         ///
@@ -3628,7 +3603,12 @@ pub trait ISerializationPlugin {
     >;
 }
 ///Interface marker for [`ISerializationPlugin`]; handles carry its object/table pair.
-pub enum ISerializationPluginAbi {}
+pub struct ISerializationPluginAbi {
+    _never: ::core::convert::Infallible,
+    _worker_traits: ::core::marker::PhantomData<*mut ()>,
+}
+unsafe impl<__NcSource: ?Sized> crate::__NcSupportedBy<__NcSource>
+for ISerializationPluginAbi {}
 #[repr(C)]
 ///C-compatible vtable for [`ISerializationPlugin`].
 pub struct ISerializationPluginVTable {
@@ -3700,35 +3680,27 @@ unsafe impl crate::ComInterface for ISerializationPluginAbi {
         ISerializationPluginAbi::ABI_SIGNATURE,
     );
     type VTable = ISerializationPluginVTable;
-    type Threading = crate::__nc_access::LocalOnly;
+    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
 }
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`ISerializationPlugin`].
-pub struct ISerializationPluginWrapper<
-    __NcThreading: crate::__nc_access::Mode = crate::__nc_access::LocalOnly,
-> {
+pub struct ISerializationPluginWrapper {
     /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
-    __nc_pointer: crate::ComInterfacePointer<ISerializationPluginAbi, __NcThreading>,
+    __nc_pointer: crate::ComInterfacePointer<ISerializationPluginAbi>,
 }
 unsafe impl crate::ComRustInterface for ISerializationPluginAbi {
-    type Wrapper<__NcThreading: crate::__nc_access::Mode> = ISerializationPluginWrapper<
-        __NcThreading,
-    >;
+    type Wrapper = ISerializationPluginWrapper;
     const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &Self::Wrapper<__NcThreading> {
+    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
         unsafe {
-            &*(::core::ptr::from_ref(pointer)
-                as *const ISerializationPluginWrapper<__NcThreading>)
+            &*(::core::ptr::from_ref(pointer) as *const ISerializationPluginWrapper)
         }
     }
-    fn __nc_wrapper_mut<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &mut crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &mut Self::Wrapper<__NcThreading> {
+    fn __nc_wrapper_mut(
+        pointer: &mut crate::ComInterfacePointer<Self>,
+    ) -> &mut Self::Wrapper {
         unsafe {
-            &mut *(::core::ptr::from_mut(pointer)
-                as *mut ISerializationPluginWrapper<__NcThreading>)
+            &mut *(::core::ptr::from_mut(pointer) as *mut ISerializationPluginWrapper)
         }
     }
 }
@@ -3746,9 +3718,7 @@ const _: () = {
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
     };
-    impl<
-        __NcThreading: crate::__nc_access::Mode,
-    > ISerializationPluginWrapper<__NcThreading> {
+    impl ISerializationPluginWrapper {
         /// Returns the unconditional default NCB format factory.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
         ///
@@ -3840,7 +3810,7 @@ impl ISerializationPluginAbi {
             params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
                 passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComPtrOut {
-                    mode: <<self::ISerializationFormatAbi as crate::ComInterface>::Threading as crate::__nc_access::Mode>::ABI_THREADING_MODE,
+                    mode: <self::ISerializationFormatAbi as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <self::ISerializationFormatAbi as crate::ComInterface>::INTERFACE_ID,
@@ -3865,7 +3835,7 @@ impl ISerializationPluginAbi {
                 .as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
                 passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComPtrOut {
-                    mode: <<self::ISerializationFormatAbi as crate::ComInterface>::Threading as crate::__nc_access::Mode>::ABI_THREADING_MODE,
+                    mode: <self::ISerializationFormatAbi as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
                     <self::ISerializationFormatAbi as crate::ComInterface>::INTERFACE_ID,
@@ -4041,7 +4011,11 @@ pub trait ISerializer {
     fn finish(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
 }
 ///Interface marker for [`ISerializer`]; handles carry its object/table pair.
-pub enum ISerializerAbi {}
+pub struct ISerializerAbi {
+    _never: ::core::convert::Infallible,
+    _worker_traits: ::core::marker::PhantomData<*mut ()>,
+}
+unsafe impl<__NcSource: ?Sized> crate::__NcSupportedBy<__NcSource> for ISerializerAbi {}
 #[repr(C)]
 ///C-compatible vtable for [`ISerializer`].
 pub struct ISerializerVTable {
@@ -4636,36 +4610,24 @@ unsafe impl crate::ComInterface for ISerializerAbi {
         ISerializerAbi::ABI_SIGNATURE,
     );
     type VTable = ISerializerVTable;
-    type Threading = crate::__nc_access::LocalOnly;
+    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
 }
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`ISerializer`].
-pub struct ISerializerWrapper<
-    __NcThreading: crate::__nc_access::Mode = crate::__nc_access::LocalOnly,
-> {
+pub struct ISerializerWrapper {
     /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
-    __nc_pointer: crate::ComInterfacePointer<ISerializerAbi, __NcThreading>,
+    __nc_pointer: crate::ComInterfacePointer<ISerializerAbi>,
 }
 unsafe impl crate::ComRustInterface for ISerializerAbi {
-    type Wrapper<__NcThreading: crate::__nc_access::Mode> = ISerializerWrapper<
-        __NcThreading,
-    >;
+    type Wrapper = ISerializerWrapper;
     const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
-    fn __nc_wrapper_ref<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &Self::Wrapper<__NcThreading> {
-        unsafe {
-            &*(::core::ptr::from_ref(pointer)
-                as *const ISerializerWrapper<__NcThreading>)
-        }
+    fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
+        unsafe { &*(::core::ptr::from_ref(pointer) as *const ISerializerWrapper) }
     }
-    fn __nc_wrapper_mut<__NcThreading: crate::__nc_access::Mode>(
-        pointer: &mut crate::ComInterfacePointer<Self, __NcThreading>,
-    ) -> &mut Self::Wrapper<__NcThreading> {
-        unsafe {
-            &mut *(::core::ptr::from_mut(pointer)
-                as *mut ISerializerWrapper<__NcThreading>)
-        }
+    fn __nc_wrapper_mut(
+        pointer: &mut crate::ComInterfacePointer<Self>,
+    ) -> &mut Self::Wrapper {
+        unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut ISerializerWrapper) }
     }
 }
 const _: () = {
@@ -4774,7 +4736,7 @@ const _: () = {
         identity as __nc_result_24, identity as __nc_out_24, identity as __nc_this_25,
         identity as __nc_status_25, identity as __nc_result_25, identity as __nc_out_25,
     };
-    impl<__NcThreading: crate::__nc_access::Mode> ISerializerWrapper<__NcThreading> {
+    impl ISerializerWrapper {
         /// Writes a unit value.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:4:8` (module `neocogi.com.serialization`).
         ///

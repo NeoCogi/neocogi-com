@@ -32,7 +32,10 @@ pub const IID_INC_STRING: NcGuid = guid_from_qualified_name(QUALIFIED_NAME_INC_S
 /// bit-preserving `Vec<i8>` data crossing an `neocogi-com-sdk` boundary. Ownership is
 /// still carried by COM reference counting; Rust vector layout and allocator
 /// ownership never cross the boundary.
-pub enum INcBytesAbi {}
+pub struct INcBytesAbi(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
+
+// SAFETY: this Local interface requires neither Send nor Sync.
+unsafe impl<S: ?Sized> crate::__NcSupportedBy<S> for INcBytesAbi {}
 
 /// Raw vtable for [`INcBytesAbi`].
 #[repr(C)]
@@ -67,7 +70,7 @@ pub struct INcBytesVTable {
 // SAFETY: This marker names an exact table with an IUnknownVTable prefix.
 // Every method receives the matching implementation allocation directly.
 unsafe impl ComInterface for INcBytesAbi {
-    type Threading = crate::LocalOnly;
+    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
     const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(IID_INC_BYTES, Self::ABI_SIGNATURE);
 
     type VTable = INcBytesVTable;
@@ -162,7 +165,10 @@ impl INcBytesAbi {
 /// an `neocogi-com-sdk` boundary. The bytes exposed by this interface are guaranteed by
 /// the object contract to be valid UTF-8 and can be copied in bounded bulk
 /// ranges through [`INcStringVTable::copy_to`].
-pub enum INcStringAbi {}
+pub struct INcStringAbi(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
+
+// SAFETY: this Local interface requires neither Send nor Sync.
+unsafe impl<S: ?Sized> crate::__NcSupportedBy<S> for INcStringAbi {}
 
 /// Raw vtable for [`INcStringAbi`].
 #[repr(C)]
@@ -197,7 +203,7 @@ pub struct INcStringVTable {
 // SAFETY: This marker names an exact table with an IUnknownVTable prefix.
 // Every method receives the matching implementation allocation directly.
 unsafe impl ComInterface for INcStringAbi {
-    type Threading = crate::LocalOnly;
+    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
     const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(IID_INC_STRING, Self::ABI_SIGNATURE);
 
     type VTable = INcStringVTable;

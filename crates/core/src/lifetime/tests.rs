@@ -66,11 +66,12 @@ static ROOT: IUnknownVTable = IUnknownVTable {
     downgrade: None,
 };
 /// A real zero-method contract gives erased promotions a distinct valid table identity.
-enum AlternateInterface {}
+struct AlternateInterface(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
 // SAFETY: its complete table is IUnknownVTable with this exact independent identity.
+unsafe impl<S: ?Sized> crate::__NcSupportedBy<S> for AlternateInterface {}
 unsafe impl crate::ComInterface for AlternateInterface {
     const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(crate::NcGuid::from_fields(42, 1, 2, [3; 8]), crate::NcAbiDigest::from_static(&[4; 32]));
-    type Threading = crate::LocalOnly;
+    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
     type VTable = IUnknownVTable;
 }
 /// Shared callbacks with the alternate contract's complete immutable identity.
@@ -146,12 +147,13 @@ fn downgrade_rejects_and_releases_an_unrelated_weak_token() {
 enum WorkerShared {}
 
 // SAFETY: the fixture's exact root uses only the common shared callbacks.
+unsafe impl<S: ?Sized + Send + Sync> crate::__NcSupportedBy<S> for WorkerShared {}
 unsafe impl ComInterface for WorkerShared {
     const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(
         crate::guid_from_qualified_name("nc.tests.worker_weak"),
         crate::NcAbiDigest::from_static(&[5; 32]),
     );
-    type Threading = crate::Shared;
+    const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::Shared;
     type VTable = IUnknownVTable;
 }
 

@@ -180,7 +180,7 @@ example : ¬ Step (fun _ => none) localThread [] (.owned 0 liveReader) (.transfe
 
 example : Reachable (fun _ => none) localThread [] 0 .destroyed := by
   have issue : Step (fun _ => none) localThread [] (.owned 0 .idle) (.borrow (.issue .ordinary)) (.owned 0 liveReader) :=
-    .borrow (.readIdle (.reborrow (Threading.weakens_refl _)) (by trivial))
+    .borrow (.readIdle .reborrow (by trivial))
   have finish : Step (fun _ => none) localThread [] (.owned 0 liveReader) (.borrow (.finish .ordinary)) (.owned 0 .idle) :=
     .borrow .endRead
   exact .next (.next (.next .publish issue) finish) .destroy
@@ -202,7 +202,7 @@ let shared: ComBox<CombinedAbi> = ComBox::new(Provider {
     drops: drops.clone(),
 });
 {
-    let loan = shared.as_com_ref().into_thread_local();
+    let loan = shared.as_com_ref();
     let view: &LocalWrapper = &*loan;
     assert_eq!(view.value(), Ok(42));
 }
@@ -228,18 +228,31 @@ example : ¬ localThread.WeakensTo sharedThread := by simp [Threading.WeakensTo,
 
 The generated COM probes in
 `tests/com/integration-tests/interface_wrapper_type_checks.rs` exercise
-the compiler's thread bounds. For example, the compiler rejects this
-exclusive reborrow of a local owner:
+the compiler's thread bounds. A Local owner cannot select a Shared facet:
 
 ```rust,compile_fail
 fn transfer(owner: &mut ComBox<IContainerAbi>) {
-    let mut loan = owner.query_mut::<IValueAbi>().unwrap();
+    let _ = owner.query_mut::<IValueAbi>(); // E0277: this Local owner cannot lend the Shared facet.
+}
+```
+
+A direct mutable reborrow keeps the Local interface, which also rules out
+starting a joined worker with that loan.
+
+```rust,compile_fail
+fn transfer(owner: &mut ComBox<IContainerAbi>) {
+    let local = owner.as_com_mut();
     std::thread::scope(|scope| {
-        scope.spawn(move || loan.set(7)); // This Local mutable loan has no Send evidence.
+        scope.spawn(move || local.as_raw().is_present());
     });
 }
 ```
 -/
+
+example : ¬ LoanOrigin (fun _ => none) [] localThread [] sharedThread := by
+  intro origin
+  have bounded := origin.same_place
+  simp [Threading.WeakensTo, localThread, sharedThread] at bounded
 
 /-- Every proposed worker mode is rejected for a local owner's direct mutable loan. -/
 example (projections : ProjectionModes) (workerMode : Threading) :
@@ -265,7 +278,7 @@ example (projections : ProjectionModes) (workerMode : Threading) :
 example (projections : ProjectionModes) :
     Step projections ⟨false, true⟩ [] (.owned 0 .idle) (.borrow (.issue .worker))
       (.owned 0 (.reading [] ⟨.worker, ⟨false, true⟩⟩ .idle .idle)) :=
-  .borrow (.readIdle (.reborrow (Threading.weakens_refl _)) rfl)
+  .borrow (.readIdle .reborrow rfl)
 
 /-!
 ## Forwarding a moved owner
