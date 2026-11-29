@@ -545,7 +545,30 @@ example : Trace 2 State.initial [.retainWeak, .releaseStrong, .releaseWeak]
   exact .cons (.retainWeak (by decide) (by decide))
     (.cons (.releaseStrong (by decide)) (.cons (.releaseWeak (by decide) (by decide)) (.nil _)))
 
+/-- `ComPtr<T>` and `WeakComPtr<T>` require both `Send` and `Sync` on `T` for
+either `Send` or `Sync`, collapsing `SendOnly` and `SyncOnly` to thread-local
+owning handles while preserving `Borrow.canSend` for borrowed views. -/
+def canTransferShared (mode : Borrow.Threading) : Bool :=
+  mode.send && mode.sync
+
+/-- Weakening cannot grant shared-handle transferability that the source lacked. -/
+theorem canTransferShared_weakens {source target : Borrow.Threading}
+    (bounded : source.WeakensTo target) (allowed : canTransferShared target = true) :
+    canTransferShared source = true := by
+  simp [canTransferShared] at allowed ⊢
+  exact ⟨bounded.1 allowed.1, bounded.2 allowed.2⟩
+
+/-- A transferable shared handle also authorizes borrowed worker access. -/
+theorem canTransferShared_implies_canSend {mode : Borrow.Threading}
+    (allowed : canTransferShared mode = true) (access : Borrow.Access) :
+    Borrow.canSend mode access = true := by
+  cases access <;> simp [canTransferShared, Borrow.canSend] at allowed ⊢
+  · exact allowed.2
+  · exact allowed.1
+
 private def sharedMode : Borrow.Threading := ⟨true, true⟩
+private def sendOnlyMode : Borrow.Threading := ⟨true, false⟩
+private def syncOnlyMode : Borrow.Threading := ⟨false, true⟩
 private def localMode : Borrow.Threading := ⟨false, false⟩
 
 /-!
@@ -554,6 +577,10 @@ private def localMode : Borrow.Threading := ⟨false, false⟩
 The selected interface must require a subset of the source interface's signed
 permissions. The original reference remains Shared. The selected reference
 owns the same allocation and has the Local interface's Rust thread bounds.
+Shared owning handles (`ComPtr` and `WeakComPtr`) require both `Send` and `Sync`
+to move or share across threads (`canTransferShared`), whereas a borrowed view
+(`ComPtr::as_com_ref`) uses `Borrow.canSend` and therefore still allows a
+`SyncOnly` shared reference on a worker.
 
 ```rust
 let owner = ComPtr::<ISharedAbi>::new(SharedProvider::new());
@@ -577,6 +604,16 @@ example : sharedMode.WeakensTo localMode := by
 
 example : ¬ localMode.WeakensTo sharedMode := by
   simp [Borrow.Threading.WeakensTo, sharedMode, localMode]
+
+example : canTransferShared sharedMode = true ∧
+    canTransferShared sendOnlyMode = false ∧
+    canTransferShared syncOnlyMode = false ∧
+    canTransferShared localMode = false := ⟨rfl, rfl, rfl, rfl⟩
+
+example : Borrow.canSend syncOnlyMode .shared = true := rfl
+
+example : ¬ syncOnlyMode.WeakensTo sendOnlyMode ∧ ¬ sendOnlyMode.WeakensTo syncOnlyMode := by
+  simp [Borrow.Threading.WeakensTo, syncOnlyMode, sendOnlyMode]
 
 example : Trace 2 State.initial [.retainStrong, .releaseStrong] State.initial := by
   exact .cons (.retainStrong (by decide) (by decide)) (.cons (.releaseStrong (by decide)) (.nil _))
