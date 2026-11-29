@@ -6,7 +6,7 @@
 //! cannot change the dependency-first output or impose filesystem discovery policy.
 
 use core::fmt;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::string::String;
 use std::vec::Vec;
 
@@ -75,15 +75,15 @@ impl fmt::Display for PluginDependencyPlanError {
 
 impl std::error::Error for PluginDependencyPlanError {}
 
-/// Computes a deterministic dependency-first load order.
+/// Returns input indices in deterministic dependency-first load order.
 ///
 /// This function never loads plugins. All hard dependencies must be present in
 /// `plugins`; duplicate identities, missing dependencies, and cycles are
 /// rejected. It also rejects a GUID associated with multiple
-/// qualified names or one qualified name associated with multiple GUIDs anywhere
-/// in the selected plugin and contract metadata. Independent nodes are ordered
+/// qualified names or one qualified name associated with multiple GUIDs among
+/// the selected plugins. Independent nodes are ordered
 /// by GUID field value so filesystem enumeration order cannot affect the result.
-pub fn plan_plugin_load_order(plugins: &[PluginInspection]) -> Result<Vec<NcGuid>, PluginDependencyPlanError> {
+pub fn plan_plugin_load_order(plugins: &[&PluginInspection]) -> Result<Vec<usize>, PluginDependencyPlanError> {
     validate_identity_mappings(plugins)?;
     let mut by_id = HashMap::with_capacity(plugins.len());
     for (index, plugin) in plugins.iter().enumerate() {
@@ -96,8 +96,8 @@ pub fn plan_plugin_load_order(plugins: &[PluginInspection]) -> Result<Vec<NcGuid
     let mut dependents = vec![Vec::new(); plugins.len()];
     let mut indices: Vec<_> = (0..plugins.len()).collect();
     indices.sort_by_key(|&index| guid_key(plugins[index].plugin_id));
-    for index in indices {
-        let plugin = &plugins[index];
+    for &index in &indices {
+        let plugin = plugins[index];
         for dependency_id in &plugin.dependencies {
             let Some(&dependency_index) = by_id.get(dependency_id) else {
                 return Err(PluginDependencyPlanError::MissingDependency {
@@ -110,52 +110,45 @@ pub fn plan_plugin_load_order(plugins: &[PluginInspection]) -> Result<Vec<NcGuid
         }
     }
 
-    let mut ready: Vec<_> = indegree
+    let mut ready: BTreeSet<_> = indegree
         .iter()
         .enumerate()
-        .filter_map(|(index, &degree)| (degree == 0).then_some(index))
+        .filter(|&(_, &degree)| degree == 0)
+        .map(|(index, _)| (guid_key(plugins[index].plugin_id), index))
         .collect();
     let mut ordered = Vec::with_capacity(plugins.len());
-    while !ready.is_empty() {
-        ready.sort_by_key(|&index| guid_key(plugins[index].plugin_id));
-        let index = ready.remove(0);
-        ordered.push(plugins[index].plugin_id);
+    while let Some((_, index)) = ready.pop_first() {
+        ordered.push(index);
         for &dependent in &dependents[index] {
             indegree[dependent] -= 1;
             if indegree[dependent] == 0 {
-                ready.push(dependent);
+                ready.insert((guid_key(plugins[dependent].plugin_id), dependent));
             }
         }
     }
 
     if ordered.len() != plugins.len() {
-        let mut plugin_ids: Vec<_> = indegree
-            .iter()
-            .enumerate()
-            .filter_map(|(index, &degree)| (degree != 0).then_some(plugins[index].plugin_id))
+        let plugin_ids = indices
+            .into_iter()
+            .filter(|&index| indegree[index] != 0)
+            .map(|index| plugins[index].plugin_id)
             .collect();
-        plugin_ids.sort_by_key(|plugin_id| guid_key(*plugin_id));
         return Err(PluginDependencyPlanError::DependencyCycle { plugin_ids });
     }
 
     Ok(ordered)
 }
 
-/// Enforces a one-to-one mapping between every reachable GUID and qualified name.
-fn validate_identity_mappings(plugins: &[PluginInspection]) -> Result<(), PluginDependencyPlanError> {
-    let mut identities = Vec::new();
-    for plugin in plugins {
-        identities.push((plugin.plugin_id, plugin.qualified_name.as_str()));
-    }
-
-    for (index, &(first_id, first_name)) in identities.iter().enumerate() {
-        for &(second_id, second_name) in &identities[index + 1..] {
-            if (first_id == second_id) != (first_name == second_name) {
+/// Enforces a one-to-one mapping and reports the first conflicting input pair.
+fn validate_identity_mappings(plugins: &[&PluginInspection]) -> Result<(), PluginDependencyPlanError> {
+    for (index, first) in plugins.iter().enumerate() {
+        for second in &plugins[index + 1..] {
+            if (first.plugin_id == second.plugin_id) != (first.qualified_name == second.qualified_name) {
                 return Err(PluginDependencyPlanError::IdentityMappingConflict {
-                    first_id,
-                    first_name: first_name.to_string(),
-                    second_id,
-                    second_name: second_name.to_string(),
+                    first_id: first.plugin_id,
+                    first_name: first.qualified_name.clone(),
+                    second_id: second.plugin_id,
+                    second_name: second.qualified_name.clone(),
                 });
             }
         }
@@ -194,17 +187,26 @@ mod tests {
     #[test]
     fn orders_dependencies_before_dependents_deterministically() {
         let plugins = [plugin(3, &[2]), plugin(2, &[1]), plugin(4, &[]), plugin(1, &[])];
-        assert_eq!(plan_plugin_load_order(&plugins).unwrap(), vec![guid(1), guid(2), guid(3), guid(4)]);
+        assert_eq!(plan_plugin_load_order(&plugins.each_ref()).unwrap(), vec![3, 1, 0, 2]);
     }
 
     #[test]
     fn rejects_missing_dependencies() {
         assert_eq!(
-            plan_plugin_load_order(&[plugin(1, &[2])]),
+            plan_plugin_load_order(&[&plugin(2, &[1, 7]), &plugin(1, &[6, 5])]),
             Err(PluginDependencyPlanError::MissingDependency {
                 plugin_id: guid(1),
-                dependency_id: guid(2),
+                dependency_id: guid(6),
             })
+        );
+    }
+
+    #[test]
+    fn duplicate_ids_precede_missing_dependencies() {
+        let plugins = [plugin(1, &[3]), plugin(2, &[]), plugin(2, &[]), plugin(1, &[])];
+        assert_eq!(
+            plan_plugin_load_order(&plugins.each_ref()),
+            Err(PluginDependencyPlanError::DuplicatePluginId { plugin_id: guid(2) })
         );
     }
 
@@ -212,7 +214,7 @@ mod tests {
     #[test]
     fn reports_plugins_blocked_by_cycles() {
         let plugins = [plugin(3, &[1]), plugin(2, &[1]), plugin(4, &[]), plugin(1, &[2])];
-        let error = plan_plugin_load_order(&plugins).unwrap_err();
+        let error = plan_plugin_load_order(&plugins.each_ref()).unwrap_err();
         let blocked = [guid(1), guid(2), guid(3)];
         assert_eq!(error, PluginDependencyPlanError::DependencyCycle { plugin_ids: blocked.to_vec() });
         assert_eq!(
@@ -226,9 +228,14 @@ mod tests {
         let first = plugin(1, &[]);
         let mut second = plugin(1, &[]);
         second.qualified_name = "nc.tests.different".to_string();
+        let third = plugin(2, &[]);
+        let mut fourth = plugin(2, &[]);
+        fourth.qualified_name = "nc.tests.other".to_string();
 
+        // The first conflict starts at index zero, even though a conflict
+        // starting at index one would be detected earlier in a single scan.
         assert_eq!(
-            plan_plugin_load_order(&[first, second]),
+            plan_plugin_load_order(&[&first, &third, &fourth, &second]),
             Err(PluginDependencyPlanError::IdentityMappingConflict {
                 first_id: guid(1),
                 first_name: "nc.tests.plugin1".to_string(),
@@ -244,6 +251,6 @@ mod tests {
         let first = plugin(1, &[]);
         let mut second = plugin(2, &[]);
         second.factory.root_factory_signature = [2; 32];
-        assert_eq!(plan_plugin_load_order(&[second, first]).unwrap(), vec![guid(1), guid(2)]);
+        assert_eq!(plan_plugin_load_order(&[&second, &first]).unwrap(), vec![1, 0]);
     }
 }

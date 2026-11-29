@@ -44,6 +44,11 @@ impl PinnedLibrary {
     /// The selected image is trusted code whose loader initializers do not
     /// start nested COM loads. Opened code remains pinned for process lifetime.
     unsafe fn open(path: &Path) -> Result<Self, PluginLoadError> {
+        // Empty paths can select the running program on native loaders.
+        #[cfg(any(unix, windows))]
+        if path.as_os_str().is_empty() {
+            return Err(PluginLoadError::new(PluginLoadErrorKind::OpenLibrary, path, None, "library path is empty"));
+        }
         // Both live loading and inspection pin every successfully opened mapping;
         // only live loading additionally publishes a plugin record.
         // SAFETY: forwarded trusted-image obligations from the selected plugin path.
@@ -157,4 +162,22 @@ pub(crate) unsafe fn open_plugin_descriptor(path: &Path) -> Result<ValidatedPlug
     // also grants complete immutable process-lived metadata and callable code.
     unsafe { ValidatedPluginDescriptor::new(raw) }
         .map_err(|status| PluginLoadError::new(PluginLoadErrorKind::Metadata, path, Some(status), "invalid plugin descriptor"))
+}
+
+#[cfg(all(test, any(unix, windows)))]
+mod path_tests {
+    use super::{PluginLoadErrorKind, inspect_plugin_library};
+    use std::path::Path;
+
+    /// An empty selection fails during open before descriptor lookup.
+    #[test]
+    fn empty_plugin_path_fails_at_open() {
+        let path = Path::new("");
+        // SAFETY: An empty path selects no native image. The test must never call a getter.
+        let error = unsafe { inspect_plugin_library(path) }.unwrap_err();
+        assert_eq!(error.kind(), PluginLoadErrorKind::OpenLibrary);
+        assert_eq!(error.path(), path);
+        assert_eq!(error.status(), None);
+        assert_eq!(error.message(), "library path is empty");
+    }
 }

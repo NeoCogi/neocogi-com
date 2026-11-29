@@ -98,7 +98,7 @@ fn run() -> Result<ExitCode, CliError> {
             if !errors.is_empty() {
                 return Err(CliError::PlanInspection(errors));
             }
-            let inspections: Vec<_> = artifacts.iter().map(|(_, inspection)| inspection.clone()).collect();
+            let inspections: Vec<_> = artifacts.iter().map(|(_, inspection)| inspection).collect();
             let order = plan_plugin_load_order(&inspections).map_err(CliError::Plan)?;
             let rendered = match format {
                 OutputFormat::Json => render_plan_json(&artifacts, &order).map_err(CliError::Json)?,

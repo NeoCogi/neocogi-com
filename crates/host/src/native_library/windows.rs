@@ -68,9 +68,6 @@ impl DynamicLibrary {
     /// # Safety
     /// The selected image and its loader initializers must be trusted native code.
     pub unsafe fn open(path: &Path) -> Result<Self, OpenLibraryError> {
-        if path.as_os_str().is_empty() {
-            return Err(OpenLibraryError::OpenLibrary("library path is empty".to_string()));
-        }
         // Check the original native spelling before resolving it: a terminator
         // must never turn an explicitly selected path into a different image.
         if path.as_os_str().encode_wide().any(|unit| unit == 0) {

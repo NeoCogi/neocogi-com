@@ -1,10 +1,8 @@
 //! Serialized and human-readable dependency activation plans.
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use neocogi_com::NcGuid;
 use neocogi_com_host::PluginInspection;
 use serde::Serialize;
 
@@ -54,8 +52,7 @@ struct JsonLoadEntry<'a> {
 /// Borrowed Path serialization preserves Unicode spelling or returns a data
 /// error. Failure drops the private String before stdout/file publication;
 /// inspection and dependency validation have already run in the caller.
-pub(crate) fn render_plan_json(artifacts: &[(PathBuf, PluginInspection)], order: &[NcGuid]) -> Result<String, serde_json::Error> {
-    let by_id = artifacts_by_id(artifacts);
+pub(crate) fn render_plan_json(artifacts: &[(PathBuf, PluginInspection)], order: &[usize]) -> Result<String, serde_json::Error> {
     let mut plugins: Vec<_> = artifacts.iter().collect();
     plugins.sort_by_key(|(_, plugin)| plugin.plugin_id.to_string());
     let plan = JsonPlan {
@@ -72,10 +69,10 @@ pub(crate) fn render_plan_json(artifacts: &[(PathBuf, PluginInspection)], order:
             .collect(),
         load_order: order
             .iter()
-            .map(|plugin_id| {
-                let (path, plugin) = by_id[plugin_id];
+            .map(|&index| {
+                let (path, plugin) = &artifacts[index];
                 JsonLoadEntry {
-                    id: plugin_id.to_string(),
+                    id: plugin.plugin_id.to_string(),
                     name: &plugin.qualified_name,
                     path,
                 }
@@ -88,21 +85,15 @@ pub(crate) fn render_plan_json(artifacts: &[(PathBuf, PluginInspection)], order:
 }
 
 /// Renders diagnostic text with native-path Display; no machine-path encoding is promised.
-pub(crate) fn render_plan_text(artifacts: &[(PathBuf, PluginInspection)], order: &[NcGuid]) -> String {
-    let by_id = artifacts_by_id(artifacts);
+pub(crate) fn render_plan_text(artifacts: &[(PathBuf, PluginInspection)], order: &[usize]) -> String {
     let mut out = String::new();
     writeln!(out, "schema: {PLAN_SCHEMA}").unwrap();
     writeln!(out, "load_order:").unwrap();
-    for (position, plugin_id) in order.iter().enumerate() {
-        let (path, plugin) = by_id[plugin_id];
-        writeln!(out, "  {}. {} ({}) [{}]", position + 1, plugin.qualified_name, plugin_id, path.display()).unwrap();
+    for (position, &index) in order.iter().enumerate() {
+        let (path, plugin) = &artifacts[index];
+        writeln!(out, "  {}. {} ({}) [{}]", position + 1, plugin.qualified_name, plugin.plugin_id, path.display()).unwrap();
     }
     out
-}
-
-/// Borrows original artifact paths for the planner-validated unique plugin IDs.
-fn artifacts_by_id(artifacts: &[(PathBuf, PluginInspection)]) -> HashMap<NcGuid, (&Path, &PluginInspection)> {
-    artifacts.iter().map(|(path, plugin)| (plugin.plugin_id, (path.as_path(), plugin))).collect()
 }
 
 #[cfg(test)]
@@ -128,7 +119,7 @@ mod tests {
     #[test]
     fn renders_plugin_in_json_and_text_plans() {
         let plugin = plugin();
-        let order = [plugin.plugin_id];
+        let order = [0];
         let artifacts = [(PathBuf::from("plugin.so"), plugin)];
 
         assert!(render_plan_json(&artifacts, &order).unwrap().contains("nc.tests.plan"));
@@ -145,7 +136,7 @@ mod tests {
     #[test]
     fn json_source_paths_preserve_unicode_escapes_and_relative_spelling() {
         let plugin = plugin();
-        let order = [plugin.plugin_id];
+        let order = [0];
         let spelling = "../providers/é-e\u{301}-\"quoted\"-line\n.so";
         let artifacts = [(PathBuf::from(spelling), plugin)];
         let rendered = render_plan_json(&artifacts, &order).unwrap();
@@ -163,18 +154,18 @@ mod tests {
         provider.qualified_name = "nc.tests.provider".into();
         let mut dependent = plugin();
         dependent.dependencies = vec![provider.plugin_id];
-        let order = [provider.plugin_id, dependent.plugin_id];
+        let order = [0, 1];
         let mut artifacts = [(PathBuf::from("provider-é.so"), provider), (PathBuf::from("dependent.so"), dependent)];
         let expected = render_plan_json(&artifacts, &order).unwrap();
         let value: serde_json::Value = serde_json::from_str(&expected).unwrap();
-        assert_eq!(value["plugins"][0]["id"], order[1].to_string());
+        assert_eq!(value["plugins"][0]["id"], artifacts[1].1.plugin_id.to_string());
         assert_eq!(value["plugins"][0]["path"], "dependent.so");
         assert_eq!(value["plugins"][1]["path"], "provider-é.so");
-        assert_eq!(value["load_order"][0]["id"], order[0].to_string());
+        assert_eq!(value["load_order"][0]["id"], artifacts[0].1.plugin_id.to_string());
         assert_eq!(value["load_order"][0]["path"], "provider-é.so");
         assert_eq!(value["load_order"][1]["path"], "dependent.so");
         artifacts.reverse();
-        assert_eq!(render_plan_json(&artifacts, &order).unwrap(), expected);
+        assert_eq!(render_plan_json(&artifacts, &[1, 0]).unwrap(), expected);
     }
 
     /// Constructs a valid native OsString that cannot be represented by a JSON string.
@@ -196,7 +187,7 @@ mod tests {
     #[test]
     fn json_rejects_non_unicode_sources_even_without_a_load_order_entry() {
         let plugin = plugin();
-        let order = [plugin.plugin_id];
+        let order = [0];
         let path = non_unicode_source();
         assert!(path.to_str().is_none());
         let artifacts = [(path, plugin)];
