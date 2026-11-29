@@ -114,6 +114,7 @@ unsafe impl crate::ComRustInterface for IObjectChildrenAbi {
     type Wrapper<__NcThreading: crate::ThreadingModel> = IObjectChildrenWrapper<
         __NcThreading,
     >;
+    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref<__NcThreading: crate::ThreadingModel>(
         pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
     ) -> &Self::Wrapper<__NcThreading> {
@@ -462,6 +463,7 @@ unsafe impl crate::ComRustInterface for IPersistableAbi {
     type Wrapper<__NcThreading: crate::ThreadingModel> = IPersistableWrapper<
         __NcThreading,
     >;
+    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref<__NcThreading: crate::ThreadingModel>(
         pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
     ) -> &Self::Wrapper<__NcThreading> {
@@ -882,6 +884,7 @@ unsafe impl crate::ComRustInterface for IPersistenceFactoryAbi {
     type Wrapper<__NcThreading: crate::ThreadingModel> = IPersistenceFactoryWrapper<
         __NcThreading,
     >;
+    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref<__NcThreading: crate::ThreadingModel>(
         pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
     ) -> &Self::Wrapper<__NcThreading> {

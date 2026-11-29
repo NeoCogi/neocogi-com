@@ -235,22 +235,26 @@ impl IUnknown {
 /// This shared lookup has no implementation-type parameter and reads no inspection
 /// descriptors. The caller owns reference transfer, so failed lookup cannot leak a
 /// reference and successful lookup alone does not extend the allocation's lifetime.
+/// The same selection works in constant evaluation for generated static catalogs.
 ///
 /// # Safety
 /// Every table must have a permanently valid IUnknownVTable prefix with a readable
 /// generated identity and remain immutable while this function runs. The caller
 /// must pair the returned table with an allocation of its matching implementation.
 #[doc(hidden)]
-pub unsafe fn __nc_find_interface(vtables: &[*const IUnknownVTable], requested: &NcInterfaceId) -> Result<*const IUnknownVTable, crate::NcStatus> {
-    for &vtable in vtables {
+pub const unsafe fn __nc_find_interface(vtables: &[*const IUnknownVTable], requested: &NcInterfaceId) -> Result<*const IUnknownVTable, crate::NcStatus> {
+    let mut index = 0;
+    while index < vtables.len() {
+        let vtable = vtables[index];
         // SAFETY: generated compact tables retain only valid permanent vtables.
         let actual = unsafe { &*(*vtable).interface_id };
-        if actual.iid == requested.iid {
-            return match actual.abi_signature == requested.abi_signature {
+        if actual.iid.const_eq(requested.iid) {
+            return match actual.abi_signature.__const_eq(requested.abi_signature) {
                 true => Ok(vtable),
                 false => Err(crate::NC_E_ABI_VERSION),
             };
         }
+        index += 1;
     }
     Err(crate::NC_E_NOINTERFACE)
 }
@@ -258,6 +262,23 @@ pub unsafe fn __nc_find_interface(vtables: &[*const IUnknownVTable], requested: 
 #[cfg(test)]
 mod tests {
     use super::{ComInterface, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown};
+    use crate::lifetime::EXCLUSIVE_UNKNOWN_VTABLE;
+    use crate::{IUnknownVTable, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NcAbiDigest, NcGuid, NcInterfaceId, NcStatus, __nc_find_interface};
+
+    #[test]
+    fn static_table_selection_uses_the_runtime_identity_contract() {
+        const TABLES: &[*const IUnknownVTable] = &[&EXCLUSIVE_UNKNOWN_VTABLE];
+        // SAFETY: the catalog contains the permanent boxed IUnknown table.
+        const EXACT: Result<*const IUnknownVTable, NcStatus> = unsafe { __nc_find_interface(TABLES, &IUNKNOWN_INTERFACE_ID) };
+        const STALE: Result<*const IUnknownVTable, NcStatus> =
+            unsafe { __nc_find_interface(TABLES, &NcInterfaceId::new(IID_IUNKNOWN, NcAbiDigest::from_static(&[0; 32]))) };
+        const MISSING: Result<*const IUnknownVTable, NcStatus> =
+            unsafe { __nc_find_interface(TABLES, &NcInterfaceId::new(NcGuid::nil(), IUnknown::ABI_SIGNATURE)) };
+
+        assert_eq!(EXACT, Ok(&EXCLUSIVE_UNKNOWN_VTABLE as *const _));
+        assert_eq!(STALE, Err(NC_E_ABI_VERSION));
+        assert_eq!(MISSING, Err(NC_E_NOINTERFACE));
+    }
 
     #[test]
     fn iunknown_interface_identity_is_stable() {

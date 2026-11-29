@@ -790,6 +790,7 @@ unsafe impl crate::ComRustInterface for IDeserializerAbi {
     type Wrapper<__NcThreading: crate::ThreadingModel> = IDeserializerWrapper<
         __NcThreading,
     >;
+    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref<__NcThreading: crate::ThreadingModel>(
         pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
     ) -> &Self::Wrapper<__NcThreading> {
@@ -2402,6 +2403,7 @@ unsafe impl crate::ComRustInterface for ISerializationDiagnosticsAbi {
     type Wrapper<__NcThreading: crate::ThreadingModel> = ISerializationDiagnosticsWrapper<
         __NcThreading,
     >;
+    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref<__NcThreading: crate::ThreadingModel>(
         pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
     ) -> &Self::Wrapper<__NcThreading> {
@@ -3003,6 +3005,7 @@ unsafe impl crate::ComRustInterface for ISerializationFormatAbi {
     type Wrapper<__NcThreading: crate::ThreadingModel> = ISerializationFormatWrapper<
         __NcThreading,
     >;
+    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref<__NcThreading: crate::ThreadingModel>(
         pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
     ) -> &Self::Wrapper<__NcThreading> {
@@ -3422,6 +3425,7 @@ unsafe impl crate::ComRustInterface for ISerializationOutputAbi {
     type Wrapper<__NcThreading: crate::ThreadingModel> = ISerializationOutputWrapper<
         __NcThreading,
     >;
+    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref<__NcThreading: crate::ThreadingModel>(
         pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
     ) -> &Self::Wrapper<__NcThreading> {
@@ -3710,6 +3714,7 @@ unsafe impl crate::ComRustInterface for ISerializationPluginAbi {
     type Wrapper<__NcThreading: crate::ThreadingModel> = ISerializationPluginWrapper<
         __NcThreading,
     >;
+    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref<__NcThreading: crate::ThreadingModel>(
         pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
     ) -> &Self::Wrapper<__NcThreading> {
@@ -4645,6 +4650,7 @@ unsafe impl crate::ComRustInterface for ISerializerAbi {
     type Wrapper<__NcThreading: crate::ThreadingModel> = ISerializerWrapper<
         __NcThreading,
     >;
+    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref<__NcThreading: crate::ThreadingModel>(
         pointer: &crate::ComInterfacePointer<Self, __NcThreading>,
     ) -> &Self::Wrapper<__NcThreading> {

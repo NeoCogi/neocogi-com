@@ -697,8 +697,10 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
 
         // SAFETY: the wrapper is transparent over the opaque zero-tail storage;
         // both hooks preserve its exact borrow, metadata and threading marker.
+        // The ancestry and the advertised provider tables use the same chain.
         unsafe impl #nc::ComRustInterface for #abi_ident {
             type Wrapper<#mode: #nc::ThreadingModel> = #wrapper_ident<#mode>;
+            const __NC_INTERFACE_CHAIN: &'static [&'static #nc::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
 
             fn __nc_wrapper_ref<#mode: #nc::ThreadingModel>(
                 pointer: &#nc::ComInterfacePointer<Self, #mode>,

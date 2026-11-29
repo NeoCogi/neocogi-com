@@ -23,9 +23,16 @@ use crate::{ComInterface, ThreadLocal, ThreadSafe, ThreadSend, ThreadSync, Threa
 /// storage, preserving its lifetime, zero-length metadata and threading marker.
 /// The opaque unsized field prevents safe replacement of the underlying pair,
 /// including generic `mem::swap` from the generated type's own module.
+/// The ancestry starts with this interface and then lists its exact declared
+/// bases, including all transitive bases. Implicit `IUnknown` is supplied by
+/// the object catalog.
 pub unsafe trait ComRustInterface: ComInterface + Sized {
     /// Generated method wrapper whose lifetime is tied to its lending handle.
     type Wrapper<M: ThreadingModel>: ?Sized;
+
+    /// This interface and its deduplicated, exact declared ancestry.
+    #[doc(hidden)]
+    const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor];
 
     /// Reconstructs the concrete shared method facade from core-owned opaque storage.
     #[doc(hidden)]
