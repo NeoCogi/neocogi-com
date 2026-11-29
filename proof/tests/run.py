@@ -154,8 +154,10 @@ def main():
             try:
                 with tempfile.TemporaryDirectory(dir=work) as compiler_work:
                     run_probes(compiler, failures, Path(compiler_work), environment)
-            except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
-                errors.append(f"{' '.join(compiler)}: {error}")
+            except Exception as error:
+                # A broken compiler or its diagnostics must fail this run
+                # without suppressing the checks for the next toolchain.
+                errors.append(f"{' '.join(compiler)}: {type(error).__name__}: {error}")
     if errors:
         for error in errors:
             print(error, file=sys.stderr)

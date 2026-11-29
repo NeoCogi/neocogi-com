@@ -263,7 +263,7 @@ fn imported_writable_buffer_admission_identifies_the_template_and_request() {
         panic!("{error}")
     };
     for (label, path, line, source) in [(cause, template_path, 2, declared), (instantiation, request_path, 3, request)] {
-        assert_eq!(label.span.path(), path);
+        assert_eq!(label.span.path(), path.to_str().unwrap());
         assert_eq!(label.span.start().line, line);
         assert_eq!(label.source().unwrap().text(), source);
     }

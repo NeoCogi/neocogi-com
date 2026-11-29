@@ -58,13 +58,16 @@ class RunnerTests(unittest.TestCase):
 
     def test_broken_compiler_still_checks_the_other(self):
         commands = [["rustup", "run", "stable", "rustc"], ["rustup", "run", "1.85.0", "rustc"]]
-        with (
-            patch.object(run, "compilers", return_value=commands),
-            patch.object(run, "run_probes", side_effect=[ValueError("invalid compiler diagnostic"), None]) as probes,
-            redirect_stderr(io.StringIO()) as errors,
-        ):
-            with self.assertRaisesRegex(SystemExit, "proof probes failed"):
-                run.main()
-            self.assertEqual([call.args[0] for call in probes.call_args_list], commands)
-            self.assertNotEqual(probes.call_args_list[0].args[2], probes.call_args_list[1].args[2])
-            self.assertIn("invalid compiler diagnostic", errors.getvalue())
+        for malformed in (ValueError, KeyError, TypeError, AttributeError):
+            diagnostic = malformed("invalid compiler diagnostic")
+            with (
+                self.subTest(failure=malformed),
+                patch.object(run, "compilers", return_value=commands),
+                patch.object(run, "run_probes", side_effect=[diagnostic, None]) as probes,
+                redirect_stderr(io.StringIO()) as errors,
+            ):
+                with self.assertRaisesRegex(SystemExit, "proof probes failed"):
+                    run.main()
+                self.assertEqual([call.args[0] for call in probes.call_args_list], commands)
+                self.assertNotEqual(probes.call_args_list[0].args[2], probes.call_args_list[1].args[2])
+                self.assertIn("invalid compiler diagnostic", errors.getvalue())
