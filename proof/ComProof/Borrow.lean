@@ -376,14 +376,14 @@ theorem writing_worker_checks_returned_permission
 /-!
 ## Reading through a writer before reborrowing mutably
 
-The Rust owner and loan use the same mode parameter `M`. The returned lifetime
-is tied to the borrow of the owner. See `ComBox::as_com_mut` in
+The Rust loan uses the mode of the boxed owner's selected interface. The returned
+lifetime is tied to the borrow of the owner. See `ComBox::as_com_mut` in
 `crates/core/src/boxed.rs` for the body and checked construction contract.
 
 ```rust
-fn borrow_mut<T: ComInterface + ?Sized, M: ThreadingModel>(
-    owner: &mut ComBox<T, M>,
-) -> ComMut<'_, T, M> {
+fn borrow_mut<T: ComInterface + ?Sized>(
+    owner: &mut ComBox<T>,
+) -> ComMut<'_, T, T::Threading> {
     owner.as_com_mut()
 }
 ```

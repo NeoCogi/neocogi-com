@@ -594,7 +594,7 @@ let checked = unsafe { crate::raw::validate_interface(raw) }
 ```
 
 [`ComPtr::__nc_from_raw_owned_checked`](../../crates/core/src/ptr.rs#L377),
-[`ComBox::__nc_from_raw_owned_checked`](../../crates/core/src/boxed.rs#L70).
+[`ComBox::__nc_from_raw_owned_checked`](../../crates/core/src/boxed.rs#L87).
 -/
 
 -- The same two words give different capabilities under different declarations.
@@ -665,7 +665,7 @@ assert_eq!(right_drops.load(Ordering::SeqCst), 1);
 The Lean completion rule covers one boxed transfer at a time. A moved input
 uses its successful-status branch to apply the same required shape and
 identity rules. A rejected complete pair carries cleanup, while an incomplete
-pair carries none. [`boxed_inputs_drop_on_early_rejection`](../../tests/com/integration-tests/exclusive_com.rs#L453).
+pair carries none. [`boxed_inputs_drop_on_early_rejection`](../../tests/com/integration-tests/exclusive_com.rs#L461).
 -/
 
 example : (completeResult tables expected .boxedOwner .success
@@ -695,7 +695,7 @@ The provider supplies the live lender and calls the continuation
 synchronously on the invoking thread. The generated higher-ranked closure
 bounds the Rust handle's lifetime. [`VisitorState::deliver`](../../crates/core/src/scoped_result.rs#L177),
 [`run_visitor`](../../crates/core/src/scoped_result.rs#L75),
-[`with_child_mut` fixture](../../tests/com/integration-tests/exclusive_com.rs#L738).
+[`with_child_mut` fixture](../../tests/com/integration-tests/exclusive_com.rs#L765).
 -/
 
 example : (replay [.attempt RawPair.null]).map (completeVisitor .success) = some (.ok .absent) := rfl

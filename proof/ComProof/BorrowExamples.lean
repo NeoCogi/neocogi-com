@@ -49,7 +49,7 @@ loan from `child_read` keeps the mutable receiver borrowed.
 
 ```rust
 struct Container {
-    child: Option<ComBox<IValueAbi, ThreadSafe>>,
+    child: Option<ComBox<IValueAbi>>,
 }
 
 impl Container {
@@ -141,22 +141,22 @@ example : Boxed.Reachable (childModes safeMode) localMode root 0 .destroyed := b
 /-!
 ## Loans from moved inputs
 
-[`moved_inputs_support_receiver_and_scoped_loans`](../../tests/com/integration-tests/exclusive_com.rs#L306)
+[`moved_inputs_support_receiver_and_scoped_loans`](../../tests/com/integration-tests/exclusive_com.rs#L312)
 exercises both providers below. The ordinary result borrows stored state and
 uses the same receiver-bound `readResult` as `child_read`. The scoped
 provider lends while its local owner lives. The higher-ranked continuation
 ends the loan before the local can drop. The corresponding
-[compiler checks](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L243)
+[compiler checks](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L286)
 reject giving the caller a direct loan from a local box or returning the
 scoped loan from the continuation.
 
 ```rust
 impl IContainer for Container {
-    fn store_and_read(&mut self, child: ComBox<IValueAbi, ThreadSafe>) -> Option<ComRef<'_, IValueAbi, ThreadSafe>> {
+    fn store_and_read(&mut self, child: ComBox<IValueAbi>) -> Option<ComRef<'_, IValueAbi, ThreadSafe>> {
         self.child = Some(child);
         self.child.as_ref().map(ComBox::as_com_ref)
     }
-    fn visit_input<R>(&self, child: ComBox<IValueAbi, ThreadSafe>, lend: impl for<'loan> FnOnce(Option<ComRef<'loan, IValueAbi, ThreadSafe>>) -> R) -> R {
+    fn visit_input<R>(&self, child: ComBox<IValueAbi>, lend: impl for<'loan> FnOnce(Option<ComRef<'loan, IValueAbi, ThreadSafe>>) -> R) -> R {
         lend(Some(child.as_com_ref()))
     }
 }
@@ -170,7 +170,7 @@ for checked callback delivery.
 ```rust
 let local = value();
 let local_drops = local.drops.clone();
-let child = Value::into_box(local).query::<IValueAbi>().unwrap();
+let child: ComBox<IValueAbi> = ComBox::new(local);
 assert_eq!(IContainerAbi::with_visit_input(container.as_com_ref(), child, |loan| {
     assert_eq!(local_drops.load(Ordering::SeqCst), 0);
     loan.value().unwrap()
@@ -416,31 +416,32 @@ example (workerMode : Threading) :
 /-!
 ## A Shared parent and a Send-only child
 
-A Shared parent can keep a `ComBox<ITransferCellAbi, ThreadSafe>` field
-constructed by a provider with both guarantees. An ordinary generated result
-declared `&ITransferCell` uses the child's signed `send` mode:
+The `SharedParent` in the [generated fixture](../../tests/com/integration-tests/exclusive_com.rs)
+keeps a Shared-signed `ComBox<IValueAbi>`. It uses an alternate Send-only
+interface when lending the child. The lookup starts with the lender's Shared
+mode, and the returned `&ITransferCell` uses the loan's narrowed Send mode:
 
 ```rust
 fn child(&self) -> ComRef<'_, ITransferCellAbi, ThreadSend> {
-    self.child.as_com_ref().into_threading()
+    self.child.query_ref::<ITransferCellAbi>().unwrap().into_threading()
 }
 ```
 
 The caller can use the child's shared loan on its own thread. A joined worker
 using that loan requires Sync from the loan's mode. The parent's Shared mode
-does not grant this permission to the child. The existing `send-only target
-cannot transfer a shared read` [compiler probe](../../tests/com/integration-tests/interface_wrapper_type_checks.rs)
-checks the corresponding `ComRef<ITransferCellAbi, ThreadSend>` restriction.
+does not grant this permission to the child. The [compiler probe](../../tests/com/integration-tests/interface_wrapper_type_checks.rs)
+rejects that worker move for the actual generated Shared parent's result.
 -/
 
 private def sendReader : Tree := .reading field ⟨.ordinary, sendMode⟩ .idle .idle
 
-example : Step (childModes sendMode) .shared root safeMode .idle (.issue .ordinary) sendReader :=
-  .readIdle (field_origin sendMode) (by trivial)
+example : Step (childModes safeMode) .shared root safeMode .idle (.issue .ordinary) sendReader :=
+  .readIdle (.project (declared := safeMode) ⟨[0], rfl⟩ (by decide) (by simp [childModes])
+    (by simp [Threading.WeakensTo, safeMode, sendMode])) (by trivial)
 
 /-- The nested worker would reborrow the child's place via `Step.inReader`. -/
 example (workerMode : Threading) :
-    ¬ Step (childModes sendMode) .shared root safeMode sendReader (.issue .worker)
+    ¬ Step (childModes safeMode) .shared root safeMode sendReader (.issue .worker)
       (.reading field ⟨.ordinary, sendMode⟩ (.reading field ⟨.worker, workerMode⟩ .idle .idle) .idle) := by
   intro issue
   cases issue with

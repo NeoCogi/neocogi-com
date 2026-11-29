@@ -38,7 +38,7 @@ point back to the named Lean definitions and theorems.
 | A checked result validates status, pair shape and exact identity before adoption | [Wire](ComProof/Wire.lean) `inspectPair`, `completeResult`, `checked_absence_iff_successful_optional_null` | `ComRaw` in [raw_handle.rs](../crates/core/src/raw_handle.rs), checked constructors and `raw::__nc_validate_iunknown_interface` in [ptr.rs](../crates/core/src/ptr.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs) |
 | A factory error carries no owner. A complete rejected transfer has one shared cleanup, and acceptance at the host and SDK preserves both original words. | [Wire](ComProof/Wire.lean) `completeFactory`, `factory_failure_has_no_owner`, `factory_identity_rejection_has_one_owner`, `accepted_factory_forward_preserves_pair` | `NcFactoryResult::__nc_complete` and `__nc_from_validated_raw` in [factory_result.rs](../crates/core/src/factory_result.rs), [host acquisition](../crates/host/src/factory_acquisition.rs) and [SDK acquisition](../crates/com/src/runtime/plugin.rs) |
 | A rejected complete transfer with missing or wrong identity releases its declared owner. Boxed adoption preserves the identity selected by exact canonical lookup. | [Wire](ComProof/Wire.lean) `owned_missing_identity_keeps_declared_policy`, `owned_identity_rejection_keeps_declared_policy`, `boxed_adoption_preserves_selected_identity` | `ComPtr::__nc_from_raw_owned_checked` in [ptr.rs](../crates/core/src/ptr.rs), `ComBox::__nc_from_raw_owned_checked` in [boxed.rs](../crates/core/src/boxed.rs) |
-| A late buffer error leaves every prefix unpublished and drops an acquired boxed or strong shared return. An inner call with one fresh forwarded output publishes only its checked count. | [Output](ComProof/Output.lean) `acquirePrefix_ok_iff`, `acquirePrefix_first_element_error`, `complete_success_iff`, `complete_first_buffer_error`, `complete_adopted_owner`, `forward_checked_count` and [Wire](ComProof/Wire.lean) `successful_result_has_no_rejected_owner` | `PreparedOutput::convert_output` and `NcOutputWriter::forward` in [output.rs](../crates/core/src/output.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs), [generated boxed-return regression](../tests/com/integration-tests/support/output_completion_fixture.rs#L429) |
+| A late buffer error leaves every prefix unpublished and drops an acquired boxed or strong shared return. An inner call with one fresh forwarded output publishes only its checked count. | [Output](ComProof/Output.lean) `acquirePrefix_ok_iff`, `acquirePrefix_first_element_error`, `complete_success_iff`, `complete_first_buffer_error`, `complete_adopted_owner`, `forward_checked_count` and [Wire](ComProof/Wire.lean) `successful_result_has_no_rejected_owner` | `PreparedOutput::convert_output` and `NcOutputWriter::forward` in [output.rs](../crates/core/src/output.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs), [generated boxed-return regression](../tests/com/integration-tests/support/output_completion_fixture.rs#L427) |
 | A boxed input uses the shape and canonical-table rules of required boxed adoption. The Rust fixture checks all-input settlement on entry. | [Wire](ComProof/Wire.lean) `completeResult`, `boxed_adoption_uses_canonical_table`, `owned_identity_rejection_keeps_declared_policy` | `ComBox::__nc_from_raw_owned_checked` in [boxed.rs](../crates/core/src/boxed.rs), `boxed_inputs_drop_on_early_rejection` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
 | A provider can forward an owner or store it across an error. A caller checks result status before reading output. | [Boxed](ComProof/Boxed.lean) `Step.transfer`, [Wire](ComProof/Wire.lean) `failed_result_ignores_output` | `forwarded_owners_drop_or_remain_stored_after_error` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs) |
 | A moved input can supply a receiver-bound loan after being stored or a scoped loan while still local. | [Borrow examples](ComProof/BorrowExamples.lean) | `moved_inputs_support_receiver_and_scoped_loans` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
@@ -63,8 +63,8 @@ Neither supplies a drop-in Lean proof of this native ownership and worker
 contract.
 
 The loan model covers direct reborrows and ABI results for distinct projected
-children, with one declaration per place in a trace. Built-in interface
-queries keep the handle's mode. An ABI result on the same object can carry
+children, with one declaration per place in a trace. Borrowed interface
+queries keep the lender's mode. An ABI result on the same object can carry
 separate evidence from the declared return slot. That case is outside the
 modeled same-place reborrow rule.
 
@@ -81,7 +81,9 @@ the mode of each loan and checks weakening and worker
 admission. The weakened shared copy is represented as a same-place loan
 dependent on the original in that trace. Completion of an actual worker is
 a premise of its join. Rustc checks the lifetimes and trait bounds of those
-operations in the generated probes.
+operations in the generated probes. A consuming boxed projection requires an
+idle owner and may weaken the signed mode. The boxed traces keep one mode
+fixed. Rust tests cover the combined worker transfer, projection and destruction.
 
 `Wire.lean` uses exact canonical lookup as a premise. It proves what adoption
 does with the selected table under the provider's immutable-catalog contract.
@@ -92,5 +94,5 @@ The Rust suites check the lookup itself and these additional boundaries.
 
 - Shared weak wire validation, rejection, and borrowed acquisition. [Weak wire tests](../tests/com/integration-tests/weak_com.rs#L396), [expired weak rejection](../crates/core/src/lifetime/tests/admission.rs#L70).
 - Caller preparation and settlement of every moved input before a thunk
-  returns. [Preparation fixture](../tests/com/integration-tests/support/output_completion_fixture.rs#L139), [thunk fixture](../tests/com/integration-tests/exclusive_com.rs#L453).
+  returns. [Preparation fixture](../tests/com/integration-tests/support/output_completion_fixture.rs#L137), [thunk fixture](../tests/com/integration-tests/exclusive_com.rs#L461).
 - Query result identity and rejection of a different allocation. [Query fixture](../crates/core/src/ptr.rs#L909).

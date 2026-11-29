@@ -16,18 +16,19 @@ allocating provider still has to implement both effects with valid pointers.
 `ComBox` in `crates/core/src/boxed.rs` is the sole owner. For an ordinary safe
 caller, `as_com_ref`, `as_com_mut`, `query_ref`, and `query_mut` tie the returned
 loan to the owner. The borrow checker prevents moving it into `into_raw`, a
-consuming `query`, or `drop` while a dependent loan is still in use.
+consuming `query` or `upcast`, or `drop` while a dependent loan is still in use.
 
 The COM test
 `abi_container_transfer_and_removal_preserve_exclusive_ownership` in
 `tests/com/integration-tests/exclusive_com.rs` exercises loan use after native
 return and checks destruction when the container removes the child.
 
-The `Send` implementations of `ComBox` admit an owner move across threads
-when the provider permits use and destruction there. The model records a thread
-change in `.transfer`. A consuming `query` or ABI transfer can also move the
-same token on the same thread. `Wire.lean` models the independent checked
-adoption decision after the ABI transfer.
+The signed interface determines the `Send` and `Sync` implementations of
+`ComBox`. A move to another thread requires Send, including when destruction
+will run there. The model records the change of holder in `.transfer`.
+Consuming interface selection also moves the same token and may narrow its mode.
+The idle-owner and narrowing checks are modeled separately. `Wire.lean` models
+checked adoption after an ABI transfer.
 -/
 
 namespace ComProof.Boxed
@@ -84,10 +85,9 @@ theorem destroyed_is_terminal : ¬ Step projections ownerMode root .destroyed ac
   intro step
   cases step
 
-/-- Execution starts from a freshly initialized, uniquely owned value. The
-trace observes one static mode of its owning handle. Rust's
-`ComBox::into_threading` consumes the idle owner and supplies the weaker
-static mode for subsequent operations. -/
+/-- Execution starts from a freshly initialized, uniquely owned value. Each
+trace observes one static mode. A successful `ComBox::query` or
+`ComBox::upcast` supplies the target's mode for subsequent operations. -/
 inductive Reachable (projections : ProjectionModes) (ownerMode : Threading) (root : Place) (creator : Nat) :
     State → Prop where
   | publish : Reachable projections ownerMode root creator (.owned creator .idle)
@@ -135,12 +135,12 @@ fn discard_ancestor() {
 ```
 
 The generated bindings are checked by
-[`interface_wrappers_cannot_replace_pointer_pair`](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L126).
+[`interface_wrappers_cannot_replace_pointer_pair`](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L135).
 Its active-loan case moves the box into the status-only `store` call before
 the loan's last use:
 
 ```rust,compile_fail
-fn accept(parent: &mut ComBox<IContainerAbi>, input: ComBox<IValueAbi, ThreadSafe>) {
+fn accept(parent: &mut ComBox<IContainerAbi>, input: ComBox<IValueAbi>) {
     let view = input.as_com_ref();
     parent.store(input); // E0505
     let _ = view.value();
@@ -186,6 +186,45 @@ example : Reachable (fun _ => none) localThread [] 0 .destroyed := by
   exact .next (.next (.next .publish issue) finish) .destroy
 
 /-!
+## Direct construction and consuming projection
+
+In [the generated provider fixture](../../tests/com/integration-tests/provider_threading.rs),
+`ComBox::new` selects the exact advertised table from the expected interface
+type. The fixture constructs a Shared box, lends a Local view, and consumes the
+owner into the Local base. An upcast selects the exact base table. A dynamic
+query that fails returns the original owner and table, as checked by
+`rejected_owner_query_returns_the_same_live_owner` in the
+[exclusive owner fixture](../../tests/com/integration-tests/exclusive_com.rs).
+
+```rust
+let shared: ComBox<CombinedAbi> = ComBox::new(Provider {
+    state: Arc::new(1u32),
+    drops: drops.clone(),
+});
+{
+    let loan = shared.as_com_ref().into_thread_local();
+    let view: &LocalWrapper<ThreadLocal> = &*loan;
+    assert_eq!(view.value(), Ok(42));
+}
+let local: ComBox<LocalAbi> = shared.upcast();
+assert_eq!(local.value(), Ok(42));
+// local.query::<CombinedAbi>(); // E0277: Local cannot supply Shared.
+```
+
+The examples below check the direction of `CanWeakenThreading` as represented
+by `Threading.WeakensTo`. The earlier idle-tree theorem requires dependent
+loans to end before consuming the owner. The Rust fixtures check exact tables,
+failed-query recovery, and a move to a worker followed by narrowing and
+destruction on that worker.
+-/
+
+private def sharedThread : Threading := ⟨true, true⟩
+
+example : sharedThread.WeakensTo sharedThread := sharedThread.weakens_refl
+example : sharedThread.WeakensTo localThread := by simp [Threading.WeakensTo, sharedThread, localThread]
+example : ¬ localThread.WeakensTo sharedThread := by simp [Threading.WeakensTo, localThread, sharedThread]
+
+/-!
 ## Worker loans at the owner's place
 
 The generated COM probes in
@@ -194,8 +233,8 @@ the compiler's thread bounds. For example, the compiler rejects this
 exclusive reborrow of a local owner:
 
 ```rust,compile_fail
-fn transfer(owner: &mut ComBox<IValueAbi, ThreadLocal>) {
-    let mut loan = owner.as_com_mut();
+fn transfer(owner: &mut ComBox<IContainerAbi>) {
+    let mut loan = owner.query_mut::<IValueAbi>().unwrap();
     std::thread::scope(|scope| {
         scope.spawn(move || loan.set(7)); // ComMut<_, ThreadLocal> is !Send.
     });
@@ -233,13 +272,13 @@ example (projections : ProjectionModes) :
 ## Forwarding a moved owner
 
 `Step.transfer` covers same-thread forwarding when the borrow tree is idle.
-In [the forwarding fixture](../../tests/com/integration-tests/exclusive_com.rs#L426),
+In [the forwarding fixture](../../tests/com/integration-tests/exclusive_com.rs#L434),
 `ForwardPair::offer` takes both owners in declaration order and moves them into
 the downstream generated call:
 
 ```rust
 impl IPair for ForwardPair {
-    fn offer(&mut self, left: ComBox<IValueAbi, ThreadSafe>, retain: bool, right: ComBox<IValueAbi, ThreadSafe>) -> Result<u32, NcStatus> {
+    fn offer(&mut self, left: ComBox<IValueAbi>, retain: bool, right: ComBox<IValueAbi>) -> Result<u32, NcStatus> {
         self.inner.offer(left, retain, right)
     }
 }
