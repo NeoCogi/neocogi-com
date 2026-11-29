@@ -873,7 +873,7 @@ const _: () = {
         ///Calls [`IDeserializer::enter_value`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn enter_value(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
@@ -893,7 +893,7 @@ const _: () = {
         ///Calls [`IDeserializer::leave_value`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn leave_value(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
@@ -913,7 +913,7 @@ const _: () = {
         ///Calls [`IDeserializer::deserialize_unit`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn deserialize_unit(
@@ -935,7 +935,7 @@ const _: () = {
         ///Calls [`IDeserializer::deserialize_bool`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: bool` from the ABI out slot.
         pub fn deserialize_bool(
@@ -965,7 +965,7 @@ const _: () = {
         ///Calls [`IDeserializer::deserialize_u8`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u8` from the ABI out slot.
         pub fn deserialize_u8(
@@ -995,7 +995,7 @@ const _: () = {
         ///Calls [`IDeserializer::deserialize_u16`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u16` from the ABI out slot.
         pub fn deserialize_u16(
@@ -1025,7 +1025,7 @@ const _: () = {
         ///Calls [`IDeserializer::deserialize_u32`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
         pub fn deserialize_u32(
@@ -1055,7 +1055,7 @@ const _: () = {
         ///Calls [`IDeserializer::deserialize_u64`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u64` from the ABI out slot.
         pub fn deserialize_u64(
@@ -1085,7 +1085,7 @@ const _: () = {
         ///Calls [`IDeserializer::deserialize_i8`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: i8` from the ABI out slot.
         pub fn deserialize_i8(
@@ -1115,7 +1115,7 @@ const _: () = {
         ///Calls [`IDeserializer::deserialize_i16`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: i16` from the ABI out slot.
         pub fn deserialize_i16(
@@ -1145,7 +1145,7 @@ const _: () = {
         ///Calls [`IDeserializer::deserialize_i32`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: i32` from the ABI out slot.
         pub fn deserialize_i32(
@@ -1175,7 +1175,7 @@ const _: () = {
         ///Calls [`IDeserializer::deserialize_i64`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: i64` from the ABI out slot.
         pub fn deserialize_i64(
@@ -1205,7 +1205,7 @@ const _: () = {
         ///Calls [`IDeserializer::deserialize_f32`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: f32` from the ABI out slot.
         pub fn deserialize_f32(
@@ -1235,7 +1235,7 @@ const _: () = {
         ///Calls [`IDeserializer::deserialize_f64`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: f64` from the ABI out slot.
         pub fn deserialize_f64(
@@ -1265,7 +1265,7 @@ const _: () = {
         ///Calls [`IDeserializer::string_len`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
         pub fn string_len(
@@ -1295,7 +1295,7 @@ const _: () = {
         ///Calls [`IDeserializer::copy_string`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `output` supplies output storage for `:: core :: primitive :: u8` through [`crate::NcOutput`]. See its lifecycle contract for acquisition, preparation and publication.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
@@ -1337,7 +1337,7 @@ const _: () = {
         ///Calls [`IDeserializer::option_present`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: bool` from the ABI out slot.
         pub fn option_present(
@@ -1367,7 +1367,7 @@ const _: () = {
         ///Calls [`IDeserializer::begin_record`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `maximum` is passed by value as `:: core :: primitive :: u32`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
@@ -1404,7 +1404,7 @@ const _: () = {
         ///Calls [`IDeserializer::field`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///
         ///On success, returns `:: core :: primitive :: bool` from the ABI out slot.
@@ -1443,7 +1443,7 @@ const _: () = {
         ///Calls [`IDeserializer::end_record`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn end_record(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
@@ -1463,7 +1463,7 @@ const _: () = {
         ///Calls [`IDeserializer::begin_sequence`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
         pub fn begin_sequence(
@@ -1493,7 +1493,7 @@ const _: () = {
         ///Calls [`IDeserializer::end_sequence`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn end_sequence(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
@@ -1513,7 +1513,7 @@ const _: () = {
         ///Calls [`IDeserializer::begin_map`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
         pub fn begin_map(
@@ -1543,7 +1543,7 @@ const _: () = {
         ///Calls [`IDeserializer::end_map`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn end_map(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
@@ -1563,7 +1563,7 @@ const _: () = {
         ///Calls [`IDeserializer::variant_is`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `index` is passed by value as `:: core :: primitive :: u32`.
         ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///
@@ -1607,7 +1607,7 @@ const _: () = {
         ///Calls [`IDeserializer::fail`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `status` is passed by value as `crate :: NcStatus`.
         ///- `message` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///
@@ -1642,7 +1642,7 @@ const _: () = {
         ///Calls [`IDeserializer::finish`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn finish(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
@@ -2440,7 +2440,7 @@ const _: () = {
         ///Calls [`ISerializationDiagnostics::failure_status`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `crate :: NcStatus` from the ABI out slot.
         pub fn failure_status(
@@ -2468,7 +2468,7 @@ const _: () = {
         ///Calls [`ISerializationDiagnostics::byte_offset`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u64` from the ABI out slot.
         pub fn byte_offset(
@@ -2498,7 +2498,7 @@ const _: () = {
         ///Calls [`ISerializationDiagnostics::line`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
         pub fn line(
@@ -2527,7 +2527,7 @@ const _: () = {
         ///Calls [`ISerializationDiagnostics::column`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
         pub fn column(
@@ -2557,7 +2557,7 @@ const _: () = {
         ///Calls [`ISerializationDiagnostics::message_len`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
         pub fn message_len(
@@ -2587,7 +2587,7 @@ const _: () = {
         ///Calls [`ISerializationDiagnostics::copy_message`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `output` supplies output storage for `:: core :: primitive :: u8` through [`crate::NcOutput`]. See its lifecycle contract for acquisition, preparation and publication.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
@@ -2629,7 +2629,7 @@ const _: () = {
         ///Calls [`ISerializationDiagnostics::path_len`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
         pub fn path_len(
@@ -2659,7 +2659,7 @@ const _: () = {
         ///Calls [`ISerializationDiagnostics::copy_path`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `output` supplies output storage for `:: core :: primitive :: u8` through [`crate::NcOutput`]. See its lifecycle contract for acquisition, preparation and publication.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
@@ -3050,7 +3050,7 @@ const _: () = {
         ///Calls [`ISerializationFormat::create_serializer`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `max_bytes` is passed by value as `:: core :: primitive :: u64`.
         ///- `max_elements` is passed by value as `:: core :: primitive :: u32`.
         ///- `max_depth` is passed by value as `:: core :: primitive :: u32`.
@@ -3102,7 +3102,7 @@ const _: () = {
         ///Calls [`ISerializationFormat::create_deserializer`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `input` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///- `max_bytes` is passed by value as `:: core :: primitive :: u64`.
         ///- `max_elements` is passed by value as `:: core :: primitive :: u32`.
@@ -3441,7 +3441,7 @@ const _: () = {
         ///Calls [`ISerializationOutput::byte_len`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u64` from the ABI out slot.
         pub fn byte_len(
@@ -3471,7 +3471,7 @@ const _: () = {
         ///Calls [`ISerializationOutput::copy_to`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `output` supplies output storage for `:: core :: primitive :: u8` through [`crate::NcOutput`]. See its lifecycle contract for acquisition, preparation and publication.
         ///
         ///On success, returns `:: core :: primitive :: u64` from the ABI out slot.
@@ -3725,7 +3725,7 @@ const _: () = {
         ///Calls [`ISerializationPlugin::default_format`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `crate :: ComPtr < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
         pub fn default_format(
@@ -3758,7 +3758,7 @@ const _: () = {
         ///Calls [`ISerializationPlugin::format`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///
         ///On success, returns `crate :: ComPtr < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
@@ -4743,7 +4743,7 @@ const _: () = {
         ///Calls [`ISerializer::serialize_unit`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn serialize_unit(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
@@ -4763,7 +4763,7 @@ const _: () = {
         ///Calls [`ISerializer::serialize_bool`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `value` is passed by value as `:: core :: primitive :: bool`.
         ///
         ///On success, returns `()`.
@@ -4788,7 +4788,7 @@ const _: () = {
         ///Calls [`ISerializer::serialize_u8`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `value` is passed by value as `:: core :: primitive :: u8`.
         ///
         ///On success, returns `()`.
@@ -4813,7 +4813,7 @@ const _: () = {
         ///Calls [`ISerializer::serialize_u16`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `value` is passed by value as `:: core :: primitive :: u16`.
         ///
         ///On success, returns `()`.
@@ -4838,7 +4838,7 @@ const _: () = {
         ///Calls [`ISerializer::serialize_u32`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `value` is passed by value as `:: core :: primitive :: u32`.
         ///
         ///On success, returns `()`.
@@ -4863,7 +4863,7 @@ const _: () = {
         ///Calls [`ISerializer::serialize_u64`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `value` is passed by value as `:: core :: primitive :: u64`.
         ///
         ///On success, returns `()`.
@@ -4888,7 +4888,7 @@ const _: () = {
         ///Calls [`ISerializer::serialize_i8`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `value` is passed by value as `:: core :: primitive :: i8`.
         ///
         ///On success, returns `()`.
@@ -4913,7 +4913,7 @@ const _: () = {
         ///Calls [`ISerializer::serialize_i16`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `value` is passed by value as `:: core :: primitive :: i16`.
         ///
         ///On success, returns `()`.
@@ -4938,7 +4938,7 @@ const _: () = {
         ///Calls [`ISerializer::serialize_i32`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `value` is passed by value as `:: core :: primitive :: i32`.
         ///
         ///On success, returns `()`.
@@ -4963,7 +4963,7 @@ const _: () = {
         ///Calls [`ISerializer::serialize_i64`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `value` is passed by value as `:: core :: primitive :: i64`.
         ///
         ///On success, returns `()`.
@@ -4988,7 +4988,7 @@ const _: () = {
         ///Calls [`ISerializer::serialize_f32`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `value` is passed by value as `:: core :: primitive :: f32`.
         ///
         ///On success, returns `()`.
@@ -5013,7 +5013,7 @@ const _: () = {
         ///Calls [`ISerializer::serialize_f64`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `value` is passed by value as `:: core :: primitive :: f64`.
         ///
         ///On success, returns `()`.
@@ -5038,7 +5038,7 @@ const _: () = {
         ///Calls [`ISerializer::serialize_string`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `value` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///
         ///On success, returns `()`.
@@ -5069,7 +5069,7 @@ const _: () = {
         ///Calls [`ISerializer::begin_option`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `present` is passed by value as `:: core :: primitive :: bool`.
         ///
         ///On success, returns `()`.
@@ -5094,7 +5094,7 @@ const _: () = {
         ///Calls [`ISerializer::end_option`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn end_option(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
@@ -5114,7 +5114,7 @@ const _: () = {
         ///Calls [`ISerializer::begin_record`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `fields` is passed by value as `:: core :: primitive :: u32`.
         ///
         ///On success, returns `()`.
@@ -5139,7 +5139,7 @@ const _: () = {
         ///Calls [`ISerializer::field`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///
         ///On success, returns `()`.
@@ -5170,7 +5170,7 @@ const _: () = {
         ///Calls [`ISerializer::end_record`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn end_record(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
@@ -5190,7 +5190,7 @@ const _: () = {
         ///Calls [`ISerializer::begin_sequence`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `length` is passed by value as `:: core :: primitive :: u32`.
         ///
         ///On success, returns `()`.
@@ -5216,7 +5216,7 @@ const _: () = {
         ///Calls [`ISerializer::end_sequence`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn end_sequence(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
@@ -5236,7 +5236,7 @@ const _: () = {
         ///Calls [`ISerializer::begin_map`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `pairs` is passed by value as `:: core :: primitive :: u32`.
         ///
         ///On success, returns `()`.
@@ -5261,7 +5261,7 @@ const _: () = {
         ///Calls [`ISerializer::end_map`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn end_map(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
@@ -5281,7 +5281,7 @@ const _: () = {
         ///Calls [`ISerializer::begin_variant`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `index` is passed by value as `:: core :: primitive :: u32`.
         ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///
@@ -5316,7 +5316,7 @@ const _: () = {
         ///Calls [`ISerializer::end_variant`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn end_variant(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
@@ -5337,7 +5337,7 @@ const _: () = {
         ///Calls [`ISerializer::fail`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `status` is passed by value as `crate :: NcStatus`.
         ///- `message` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///
@@ -5372,7 +5372,7 @@ const _: () = {
         ///Calls [`ISerializer::finish`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `()`.
         pub fn finish(&mut self) -> ::core::result::Result<(), crate::NcStatus> {

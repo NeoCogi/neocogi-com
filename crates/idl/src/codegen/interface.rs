@@ -81,6 +81,15 @@ pub(crate) fn expand_scoped_interface_parts(plan: InterfacePlan, nc: &syn::Path)
     expand_parts(plan, ProviderDispatch::Scoped, nc)
 }
 
+#[test]
+fn stack_adapter_rejects_signed_worker_permissions() {
+    use std::path::Path;
+    let module = crate::parse_module(Path::new("proof/scope.ncidl"), "#[threading(shared)] interface ISerializer { fn write(&mut self); }").unwrap();
+    let graph = crate::resolve_modules(vec![module]).unwrap();
+    let failure = crate::generate::generate_scoped_serialization_adapters(&graph, "proof.scope").unwrap_err();
+    assert!(failure.to_string().contains("scoped adapters require thread-local root interfaces with mutable methods"));
+}
+
 /// Storage admission selected independently of the canonical callable contract.
 #[derive(Clone, Copy)]
 enum ProviderDispatch {
@@ -786,6 +795,19 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         },
         ProviderDispatch::Scoped => quote! {},
     };
+    let (raw_table_visibility, lend) = match dispatch {
+        ProviderDispatch::Owned => (quote! { pub }, quote! {}),
+        ProviderDispatch::Scoped => (quote! {}, quote! {
+            /// Lends this table's local interface for the lifetime of the scope borrow.
+            pub fn lend(
+                scope: &mut #nc::serialization::scope::ScopedComProvider<#provider>,
+            ) -> #nc::ComMut<'_, #abi_ident> {
+                // SAFETY: this generated table dispatches through the scope's
+                // exact provider type and guards its local mutable storage.
+                unsafe { scope.interface(&Self::VTABLE) }
+            }
+        }),
+    };
     let provider = quote! {
         #[doc(hidden)]
         /// Statically typed vtable and lifecycle adapters for one provider type.
@@ -801,12 +823,13 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             #provider: #trait_ident #object_bound,
         {
             #interface_table
+            #lend
 
             /// Table for a standalone projection of this interface.
-            pub const VTABLE: #vtable_ident = Self::with_identity(&<#abi_ident as #nc::ComInterface>::INTERFACE_ID);
+            #raw_table_visibility const VTABLE: #vtable_ident = Self::with_identity(&<#abi_ident as #nc::ComInterface>::INTERFACE_ID);
 
             /// Builds an inherited prefix advertising the actual outer projection.
-            pub const fn with_identity(#identity_local: &'static #nc::NcInterfaceId) -> #vtable_ident {
+            #raw_table_visibility const fn with_identity(#identity_local: &'static #nc::NcInterfaceId) -> #vtable_ident {
                 #vtable_ident {
                     #prefix_value
                     #(#vtable_entries,)*
@@ -949,7 +972,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                 AbiReturnKind::ComPtr { optional: true, .. } => quote! { #result_local.ok().flatten() },
                 AbiReturnKind::Plain | AbiReturnKind::BorrowedLoan { .. } => quote! {
                     #result_local.unwrap_or_else(|status| {
-                        ::core::panic!(::core::concat!("COM method ", ::core::stringify!(#method_ident), " failed: {:?}"), status)
+                        ::core::panic!(::core::concat!("COM method ", ::core::stringify!(#method_ident), " failed during preparation, dispatch or completion: {:?}"), status)
                     })
                 },
                 _ => unreachable!("unsupported direct return"),

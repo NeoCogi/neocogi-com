@@ -50,8 +50,7 @@ struct Output {
 fn decode<T: ComDeserialize>(bytes: Vec<u8>, stage: Stage) -> (Result<T, NcStatus>, FaultSource) {
     let mut scoped = ScopedComProvider::new(FaultSource::new(bytes, stage));
     let result = {
-        // SAFETY: the generated scoped table matches this exact provider type.
-        let interface = unsafe { scoped.interface(&ScopedDeserializer::<FaultSource>::VTABLE) };
+        let interface = ScopedDeserializer::<FaultSource>::lend(&mut scoped);
         Deserializer::new(interface).deserialize()
     };
     (result, scoped.into_inner())

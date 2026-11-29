@@ -705,8 +705,7 @@ mod tests {
     /// Calls the generated scoped deserializer and recovers the private cursor.
     fn decode_scoped<'a>(bytes: &'a [u8], call: impl FnOnce(neocogi_com_sdk::ComMut<'_, neocogi_com_sdk::serialization::IDeserializerAbi>)) -> Decoder<'a> {
         let mut scope = ScopedComProvider::new(Decoder::borrowed(bytes, Limits::default()).unwrap());
-        // SAFETY: the generated table matches this exact retained decoder scope.
-        let view = unsafe { scope.interface(&neocogi_com_sdk::serialization::ScopedDeserializer::<Decoder<'_>>::VTABLE) };
+        let view = neocogi_com_sdk::serialization::ScopedDeserializer::<Decoder<'_>>::lend(&mut scope);
         call(view);
         scope.into_inner()
     }
@@ -867,8 +866,7 @@ mod tests {
         let invalid_offset = NcCopyFromBufferOffset::new(1, b"fallback");
 
         let mut scope = ScopedComProvider::new(writer());
-        // SAFETY: this generated table lends the exact retained encoder type.
-        let mut view: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = unsafe { scope.interface(&ScopedSerializer::<Encoder<'_>>::VTABLE) };
+        let mut view: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::lend(&mut scope);
         let raw = view.as_raw();
         // SAFETY: the provider and status are valid. The null/nonempty input
         // explicitly exercises the buffer admission check in the thunk.
@@ -911,8 +909,7 @@ mod tests {
     #[test]
     fn scoped_capabilities_reject_retention_and_reentrant_mutation() {
         let mut scope = ScopedComProvider::new(writer());
-        // SAFETY: generated adapters use exactly this ScopedComProvider<Encoder> type.
-        let mut interface: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = unsafe { scope.interface(&ScopedSerializer::<Encoder<'_>>::VTABLE) };
+        let mut interface: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::lend(&mut scope);
         let raw = interface.as_raw();
         // SAFETY: This is the scope's exact table and the loan retains its storage.
         let prefix = unsafe { &(*raw.vtable).unknown };
@@ -935,8 +932,7 @@ mod tests {
     #[test]
     fn malformed_bool_wire_is_rejected_before_provider_state_changes() {
         let mut scope = ScopedComProvider::new(writer());
-        // SAFETY: the exact generated table lends this retained scope's state.
-        let mut interface: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = unsafe { scope.interface(&ScopedSerializer::<Encoder<'_>>::VTABLE) };
+        let mut interface: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::lend(&mut scope);
         let raw = interface.as_raw();
         // SAFETY: only the scalar wire is malformed; the object/table pair is real and live.
         assert_eq!(unsafe { ((*raw.vtable).serialize_bool)(raw.object, 2) }, neocogi_com_sdk::NC_E_INVALID_ARG);

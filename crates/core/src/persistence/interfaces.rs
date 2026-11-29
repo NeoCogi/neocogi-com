@@ -146,7 +146,7 @@ const _: () = {
         ///Calls [`IObjectChildren::count`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
         pub fn count(
@@ -176,7 +176,7 @@ const _: () = {
         ///Calls [`IObjectChildren::get`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `index` is passed by value as `:: core :: primitive :: u32`.
         ///
         ///On success, returns `crate :: ComPtr < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
@@ -491,7 +491,7 @@ const _: () = {
         ///Calls [`IPersistable::type_id`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `crate :: NcGuid` from the ABI out slot.
         pub fn type_id(&self) -> ::core::result::Result<crate::NcGuid, crate::NcStatus> {
@@ -517,7 +517,7 @@ const _: () = {
         ///Calls [`IPersistable::schema_version`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
         pub fn schema_version(
@@ -547,7 +547,7 @@ const _: () = {
         ///Calls [`IPersistable::save_state`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `crate :: ComPtr < crate :: INcBytesAbi >`. The caller receives one shared owner and releases it when finished.
         pub fn save_state(
@@ -577,7 +577,7 @@ const _: () = {
         ///Calls [`IPersistable::child_count`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
         pub fn child_count(
@@ -607,7 +607,7 @@ const _: () = {
         ///Calls [`IPersistable::child`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `index` is passed by value as `:: core :: primitive :: u32`.
         ///
         ///On success, returns `crate :: ComPtr < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
@@ -922,7 +922,7 @@ const _: () = {
         ///Calls [`IPersistenceFactory::validate`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `version` is passed by value as `:: core :: primitive :: u32`.
         ///- `state` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///- `child_count` is passed by value as `:: core :: primitive :: u32`.
@@ -963,10 +963,10 @@ const _: () = {
         ///Calls [`IPersistenceFactory::restore`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `version` is passed by value as `:: core :: primitive :: u32`.
         ///- `state` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
-        ///- `children` is a optional shared loan of the `self :: IObjectChildrenAbi` interface for the call.
+        ///- `children` is an optional shared loan of the `self :: IObjectChildrenAbi` interface for the call.
         ///
         ///On success, returns `crate :: ComPtr < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
         pub fn restore(

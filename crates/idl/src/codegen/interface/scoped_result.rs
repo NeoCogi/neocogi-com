@@ -114,13 +114,13 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
             (
                 quote! { ::core::option::Option<#result> },
                 quote! { #checked.ok().flatten() },
-                "Returns None when the getter has no value or the COM call fails.",
+                "Returns None for successful absence or an error in preparation, dispatch or visitor completion.",
             )
         }
         ReturnProjection::Fallible => (
             quote! { ::core::result::Result<::core::option::Option<#result>, #nc::NcStatus> },
             checked,
-            "Returns Ok(None) for successful absence and Err for a failed COM call.",
+            "Returns Ok(None) for successful absence and Err for a failure in preparation, dispatch or visitor completion.",
         ),
     };
     Some(quote! {

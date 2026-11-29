@@ -113,8 +113,7 @@ fn encode<'a, T: ComSerialize + ?Sized>(value: &T, limits: Limits, output: Outpu
     encoder.write(MAGIC)?;
     let mut scoped = neocogi_com_sdk::serialization::scope::ScopedComProvider::new(encoder);
     let result = {
-        // SAFETY: this generated table guards exactly ScopedComProvider<Encoder> and rejects ownership.
-        let interface = unsafe { scoped.interface(&neocogi_com_sdk::serialization::ScopedSerializer::<Encoder<'_>>::VTABLE) };
+        let interface = neocogi_com_sdk::serialization::ScopedSerializer::<Encoder<'_>>::lend(&mut scoped);
         neocogi_com_sdk::serialization::Serializer::new(interface).serialize(value)
     };
     let encoder = scoped.into_inner();
@@ -130,8 +129,7 @@ pub fn from_slice_with_limits<T: ComDeserialize>(bytes: &[u8], limits: Limits) -
     let decoder = Decoder::borrowed(bytes, limits)?;
     let mut scoped = neocogi_com_sdk::serialization::scope::ScopedComProvider::new(decoder);
     let result = {
-        // SAFETY: the table and the borrowed state have this scope's exact provider type.
-        let interface = unsafe { scoped.interface(&neocogi_com_sdk::serialization::ScopedDeserializer::<Decoder<'_>>::VTABLE) };
+        let interface = neocogi_com_sdk::serialization::ScopedDeserializer::<Decoder<'_>>::lend(&mut scoped);
         neocogi_com_sdk::serialization::Deserializer::with_limits(interface, limits).deserialize()
     };
     let decoder = scoped.into_inner();

@@ -78,12 +78,18 @@ const _: () = {
     where
         __NcProvider: IDeserializer,
     {
+        /// Lends this table's local interface for the lifetime of the scope borrow.
+        pub fn lend(
+            scope: &mut crate::serialization::scope::ScopedComProvider<__NcProvider>,
+        ) -> crate::ComMut<'_, IDeserializerAbi> {
+            unsafe { scope.interface(&Self::VTABLE) }
+        }
         /// Table for a standalone projection of this interface.
-        pub const VTABLE: IDeserializerVTable = Self::with_identity(
+        const VTABLE: IDeserializerVTable = Self::with_identity(
             &<IDeserializerAbi as crate::ComInterface>::INTERFACE_ID,
         );
         /// Builds an inherited prefix advertising the actual outer projection.
-        pub const fn with_identity(
+        const fn with_identity(
             __nc_identity: &'static crate::NcInterfaceId,
         ) -> IDeserializerVTable {
             IDeserializerVTable {
@@ -1426,12 +1432,18 @@ const _: () = {
     where
         __NcProvider: ISerializer,
     {
+        /// Lends this table's local interface for the lifetime of the scope borrow.
+        pub fn lend(
+            scope: &mut crate::serialization::scope::ScopedComProvider<__NcProvider>,
+        ) -> crate::ComMut<'_, ISerializerAbi> {
+            unsafe { scope.interface(&Self::VTABLE) }
+        }
         /// Table for a standalone projection of this interface.
-        pub const VTABLE: ISerializerVTable = Self::with_identity(
+        const VTABLE: ISerializerVTable = Self::with_identity(
             &<ISerializerAbi as crate::ComInterface>::INTERFACE_ID,
         );
         /// Builds an inherited prefix advertising the actual outer projection.
-        pub const fn with_identity(
+        const fn with_identity(
             __nc_identity: &'static crate::NcInterfaceId,
         ) -> ISerializerVTable {
             ISerializerVTable {

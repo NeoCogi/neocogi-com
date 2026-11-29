@@ -351,9 +351,10 @@ fn signed_interfaces_determine_shared_owner_permissions() {
     let output = invoke(
         "check",
         r#"
+        use neocogi_com::serialization::{IDeserializer, IDeserializerAbi, ScopedDeserializer};
         use neocogi_com::serialization::scope::ScopedComProvider;
-        unsafe fn local_codec(owner: &mut ScopedComProvider<()>, table: &'static LocalVTable) {
-            let _ = unsafe { owner.interface::<LocalAbi>(table) };
+        fn local_codec<T: IDeserializer>(owner: &mut ScopedComProvider<T>) -> neocogi_com::ComMut<'_, IDeserializerAbi> {
+            ScopedDeserializer::<T>::lend(owner)
         }
         fn main() {}
     "#,
@@ -362,16 +363,34 @@ fn signed_interfaces_determine_shared_owner_permissions() {
     let output = invoke(
         "check",
         r#"
+        use neocogi_com::serialization::{IDeserializer, ScopedDeserializer};
         use neocogi_com::serialization::scope::ScopedComProvider;
-        unsafe fn shared_codec(owner: &mut ScopedComProvider<()>, table: &'static SharedVTable) {
-            let _ = unsafe { owner.interface::<SharedAbi>(table) };
+        fn wrong_storage<A: IDeserializer, B: IDeserializer>(owner: &mut ScopedComProvider<A>) {
+            let _ = ScopedDeserializer::<B>::lend(owner);
         }
         fn main() {}
     "#,
     );
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        !output.status.success() && error.contains("E0277") && error.contains("interface::<SharedAbi>") && error.contains("__NcSupportedBy<IUnknown>"),
+        !output.status.success() && error.contains("E0308") && error.contains("ScopedDeserializer::<B>::lend(owner)"),
+        "{error}"
+    );
+    let output = invoke(
+        "check",
+        r#"
+        use neocogi_com::serialization::{IDeserializer, ScopedDeserializer};
+        use neocogi_com::serialization::scope::ScopedComProvider;
+        fn wrong_thread<T: IDeserializer>(owner: &mut ScopedComProvider<T>) {
+            let loan = ScopedDeserializer::lend(owner);
+            std::thread::scope(|scope| scope.spawn(move || loan.as_raw().is_present()).join().unwrap());
+        }
+        fn main() {}
+    "#,
+    );
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && error.contains("E0277") && error.contains("IDeserializerAbi") && error.contains("move || loan.as_raw()"),
         "{error}"
     );
 

@@ -173,17 +173,17 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
     let return_docs = safe_return_docs(&method.ok);
     let projection = match method.projection {
         crate::ReturnProjection::Fallible => quote! {
-            #[doc = "Call errors remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`."]
+            #[doc = "Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`."]
         },
         crate::ReturnProjection::Direct if matches!(method.ok.kind, AbiReturnKind::Void) => quote! {
-            #[doc = "This method returns unit and discards the checked call status."]
+            #[doc = "This method returns unit and discards errors from call preparation, dispatch or output completion."]
         },
         crate::ReturnProjection::Direct if matches!(method.ok.kind, AbiReturnKind::ComPtr { optional: true, .. }) => quote! {
-            #[doc = "Call failure and successful absence both produce `None`."]
+            #[doc = "Successful absence or an error in call preparation, dispatch or output completion produces `None`."]
         },
         crate::ReturnProjection::Direct => quote! {
             #[doc = "# Panics"]
-            #[doc = "Panics when dispatch fails or the returned native output is invalid."]
+            #[doc = "Panics if call preparation, dispatch or output completion fails."]
         },
     };
 
@@ -226,14 +226,14 @@ pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path) -> Vec<proc_macro2::To
         AbiArgKind::ComRef { interface_ty, access, .. } => {
             let interface_ty = interface_ty.as_ref();
             let loan = match access {
-                InterfaceBorrow::Shared => "required shared loan",
-                InterfaceBorrow::OptionalShared => "optional shared loan",
-                InterfaceBorrow::Mutable => "required mutable loan",
-                InterfaceBorrow::OptionalMutable => "optional mutable loan",
+                InterfaceBorrow::Shared => "a required shared loan",
+                InterfaceBorrow::OptionalShared => "an optional shared loan",
+                InterfaceBorrow::Mutable => "a required mutable loan",
+                InterfaceBorrow::OptionalMutable => "an optional mutable loan",
             };
             vec![literal_doc(
                 format!(
-                    "- `{ident}` is a {loan} of the `{interface_ty}` interface for the call.",
+                    "- `{ident}` is {loan} of the `{interface_ty}` interface for the call.",
                     interface_ty = interface_ty.to_token_stream()
                 ),
                 ident.span(),

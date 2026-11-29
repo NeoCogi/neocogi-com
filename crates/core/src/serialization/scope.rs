@@ -36,22 +36,11 @@ impl<T> ScopedComProvider<T> {
     }
     /// Lends mutable method access to this scope's signed local interface.
     ///
-    /// The stack adapter's reentrancy gate is local to the lending thread.
-    ///
-    /// ```compile_fail
-    /// use neocogi_com::ComInterface;
-    /// use neocogi_com::serialization::scope::ScopedComProvider;
-    ///
-    /// fn lend<I: ComInterface + Send + Sync>(scope: &mut ScopedComProvider<()>, table: &'static I::VTable) {
-    ///     unsafe { scope.interface::<I>(table) };
-    /// }
-    /// ```
-    ///
     /// # Safety
     /// The table's thunks must use this exact ScopedComProvider<T> storage, reject retained
     /// ownership, and guard all provider access with borrow_mut. I's metadata must
     /// describe that table. The Rust borrow keeps both the scope and T alive.
-    pub unsafe fn interface<I: ComInterface + __NcSupportedBy<IUnknown>>(&mut self, table: &'static I::VTable) -> ComMut<'_, I> {
+    pub(crate) unsafe fn interface<I: ComInterface + __NcSupportedBy<IUnknown>>(&mut self, table: &'static I::VTable) -> ComMut<'_, I> {
         // SAFETY: the caller proves the typed table; this borrow retains storage.
         unsafe {
             ComMut::from_raw_borrowed(ComRaw {
