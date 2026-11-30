@@ -1,4 +1,4 @@
-use neocogi_com_sdk::{ComPtr, IUnknown, NcStatus, com_object};
+use neocogi_com_sdk::{ComArc, IUnknown, NcStatus, com_object};
 
 // Contract identity and wire codecs are compiled from examples/schemas/nc/examples/tagged_objects.ncidl.
 #[allow(dead_code, unused_imports)]
@@ -14,8 +14,8 @@ pub struct Element {
 }
 
 impl Element {
-    fn create_element(id: u64, kind: ElementKind) -> ComPtr<IElementAbi> {
-        let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(Self { id, kind });
+    fn create_element(id: u64, kind: ElementKind) -> ComArc<IElementAbi> {
+        let unknown: ComArc<IUnknown> = ComArc::<IUnknown>::new(Self { id, kind });
         unknown.query::<IElementAbi>().expect("Element exposes IElement")
     }
 }
@@ -32,12 +32,12 @@ impl IElement for Element {
 
 #[com_object(interfaces(IDocument))]
 pub struct Document {
-    root: ComPtr<IElementAbi>,
+    root: ComArc<IElementAbi>,
 }
 
 impl Document {
-    fn create_document(root: ComPtr<IElementAbi>) -> ComPtr<IDocumentAbi> {
-        let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(Self { root });
+    fn create_document(root: ComArc<IElementAbi>) -> ComArc<IDocumentAbi> {
+        let unknown: ComArc<IUnknown> = ComArc::<IUnknown>::new(Self { root });
         unknown.query::<IDocumentAbi>().expect("Document exposes IDocument")
     }
 }

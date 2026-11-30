@@ -77,8 +77,8 @@ fn plugin_source(shadow: &str, explicit_version: bool, expand: bool) -> String {
     let version = explicit_version.then(|| quote! { , version = "4.5.6" });
     let args = quote! { name = "nc.tests.support_resolution" #version };
     let function: syn::ItemFn = syn::parse_quote! {
-        fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<IRootAbi>, neocogi_com_sdk::NcStatus> {
-            Ok(::neocogi_com_sdk::ComPtr::new(Root))
+        fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<IRootAbi>, neocogi_com_sdk::NcStatus> {
+            Ok(::neocogi_com_sdk::ComArc::new(Root))
         }
     };
     let plugin = if expand {
@@ -117,7 +117,7 @@ fn plugin_source(shadow: &str, explicit_version: bool, expand: bool) -> String {
             assert_eq!(unsafe {{ neocogi_com_sdk::raw::validate_interface(raw) }}, Err(neocogi_com_sdk::NC_E_NOINTERFACE));
             // SAFETY: checked adoption validates the exact factory and consumes
             // its transferred reference, including on rejection.
-            let root = unsafe {{ neocogi_com_sdk::ComPtr::<IRootAbi>::__nc_from_raw_owned_checked(raw.cast()) }}.unwrap();
+            let root = unsafe {{ neocogi_com_sdk::ComArc::<IRootAbi>::__nc_from_raw_owned_checked(raw.cast()) }}.unwrap();
             assert_eq!(root.value().unwrap(), 73);
         }}
     "#

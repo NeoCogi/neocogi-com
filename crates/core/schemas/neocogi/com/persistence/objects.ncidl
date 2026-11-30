@@ -3,7 +3,7 @@ interface IObjectChildren {
     /// Returns the number of fully initialized child objects.
     fn count(&self) -> Result<u32>;
     /// Returns an owned reference; indices must be less than count.
-    fn get(&self, index: u32) -> Result<ComPtr<IUnknown>>;
+    fn get(&self, index: u32) -> Result<ComArc<IUnknown>>;
 }
 
 /// Supplies data for an owned object tree. The application keeps the complete saved view stable throughout a synchronous save, including during reentry.
@@ -13,11 +13,11 @@ interface IPersistable {
     /// Identifies the persistent initialization schema, independently of COM ABI.
     fn schema_version(&self) -> Result<u32>;
     /// Exports initialization data without process-local resources. The returned length and contents stay stable throughout the save.
-    fn save_state(&self) -> Result<ComPtr<INcBytes>>;
+    fn save_state(&self) -> Result<ComArc<INcBytes>>;
     /// Returns the number of owned persistent children; parent links are excluded.
     fn child_count(&self) -> Result<u32>;
     /// Returns one child in the order described by the parent's initialization.
-    fn child(&self, index: u32) -> Result<ComPtr<IUnknown>>;
+    fn child(&self, index: u32) -> Result<ComArc<IUnknown>>;
 }
 
 /// A provider bound to the runtime services required by its construction recipe.
@@ -27,5 +27,5 @@ interface IPersistenceFactory {
     /// Returns a fully initialized object; a present list contains already constructed children.
     /// Leaves have no child list.
     /// Failure must release resources acquired by this call and publish no root.
-    fn restore(&self, version: u32, state: &[u8], children: Option<&IObjectChildren>) -> Result<ComPtr<IUnknown>>;
+    fn restore(&self, version: u32, state: &[u8], children: Option<&IObjectChildren>) -> Result<ComArc<IUnknown>>;
 }

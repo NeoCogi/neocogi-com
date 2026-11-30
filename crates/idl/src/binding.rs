@@ -96,9 +96,9 @@ pub(crate) enum SemanticOrigin {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Constructor {
     /// Strong shared COM owner.
-    ComPtr,
+    ComArc,
     /// Shared weak observer.
-    WeakComPtr,
+    ComWeak,
     /// Exclusive COM owner.
     ComBox,
     /// Synchronous borrow.
@@ -127,8 +127,8 @@ pub(crate) fn semantic_origin(ty: &crate::IdlType) -> Result<SemanticOrigin, cra
         T::Scalar(name) => Ok(O::Scalar(name.clone())),
         T::String => Ok(O::Text),
         T::Named(name) => semantic_origin_named(name, &name.arguments),
-        T::ComPtr(child) => constructor(Constructor::ComPtr, None, child),
-        T::WeakComPtr(child) => constructor(Constructor::WeakComPtr, None, child),
+        T::ComArc(child) => constructor(Constructor::ComArc, None, child),
+        T::ComWeak(child) => constructor(Constructor::ComWeak, None, child),
         T::ComBox(child) => constructor(Constructor::ComBox, None, child),
         T::Borrowed(child) => constructor(Constructor::Borrowed, None, child),
         T::BorrowedMut(child) => constructor(Constructor::BorrowedMut, None, child),

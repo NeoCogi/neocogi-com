@@ -93,7 +93,7 @@ fn exercise_staged_plugin(artifact: &Path) {
 /// This process never registers a static serialization descriptor.
 fn persistence_round_trip(runtime: &neocogi_com_sdk::RuntimeHandle) {
     use neocogi_com_sdk::persistence::{FactoryRegistry, IPersistableAbi, SavedObject, save_object_tree};
-    let value = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Persistent);
+    let value = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Persistent);
     let bytes = save_object_tree(runtime, &value).unwrap();
     let expected = neocogi_com_serialization::ncb::to_vec(&SavedObject {
         type_id: PERSISTENT_KIND.to_uuid_bytes(),
@@ -104,7 +104,7 @@ fn persistence_round_trip(runtime: &neocogi_com_sdk::RuntimeHandle) {
     .unwrap();
     assert_eq!(bytes, expected, "the loaded provider preserves NCB-v1 bytes");
     let mut registry = FactoryRegistry::new(runtime).unwrap();
-    registry.register(PERSISTENT_KIND, ::neocogi_com_sdk::ComPtr::new(PersistenceFactory)).unwrap();
+    registry.register(PERSISTENT_KIND, ::neocogi_com_sdk::ComArc::new(PersistenceFactory)).unwrap();
     let restored = registry.restore_object_tree(&bytes).unwrap();
     assert_eq!(restored.query::<IPersistableAbi>().unwrap().schema_version().unwrap(), 1);
     assert_eq!(save_object_tree(runtime, &restored).unwrap(), bytes);
@@ -129,13 +129,13 @@ impl neocogi_com_sdk::persistence::IPersistable for Persistent {
     fn schema_version(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {
         Ok(1)
     }
-    fn save_state(&self) -> Result<neocogi_com_sdk::ComPtr<neocogi_com_sdk::INcBytesAbi>, neocogi_com_sdk::NcStatus> {
+    fn save_state(&self) -> Result<neocogi_com_sdk::ComArc<neocogi_com_sdk::INcBytesAbi>, neocogi_com_sdk::NcStatus> {
         Ok(neocogi_com_sdk::NcBytes::from_vec(vec![1, 2, 3]))
     }
     fn child_count(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {
         Ok(0)
     }
-    fn child(&self, _: u32) -> Result<neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown>, neocogi_com_sdk::NcStatus> {
+    fn child(&self, _: u32) -> Result<neocogi_com_sdk::ComArc<neocogi_com_sdk::IUnknown>, neocogi_com_sdk::NcStatus> {
         Err(neocogi_com_sdk::NC_E_OUT_OF_RANGE)
     }
 }
@@ -156,10 +156,10 @@ impl neocogi_com_sdk::persistence::IPersistenceFactory for PersistenceFactory {
         version: u32,
         state: NcCopyFromBufferOffset<'_, u8>,
         children: Option<neocogi_com_sdk::ComRef<'_, neocogi_com_sdk::persistence::IObjectChildrenAbi>>,
-    ) -> Result<neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown>, neocogi_com_sdk::NcStatus> {
+    ) -> Result<neocogi_com_sdk::ComArc<neocogi_com_sdk::IUnknown>, neocogi_com_sdk::NcStatus> {
         assert!(children.is_none());
         self.validate(version, state, 0)?;
-        Ok(::neocogi_com_sdk::ComPtr::new(Persistent))
+        Ok(::neocogi_com_sdk::ComArc::new(Persistent))
     }
 }
 

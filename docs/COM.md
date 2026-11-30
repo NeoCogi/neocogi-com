@@ -69,7 +69,7 @@ and initializes a linked `neocogi-com-host` implementation. Its Rust rlib,
 `neocogi_com_host`, owns the plugin catalog, loading policy and host services.
 
 An **interface caller** is any code that calls a COM
-interface through a generated Rust interface wrapper, `ComPtr`, `ComRef` or another
+interface through a generated Rust interface wrapper, `ComArc`, `ComRef` or another
 appropriate handle. It can live in the host, a plugin, or an ordinary library.
 Calling an object directly requires its
 interface contract and handle, not plugin registration or a runtime lookup on
@@ -181,7 +181,7 @@ interface ExampleObject: IMeasured {
 }
 
 interface ExampleFactory {
-    fn create(&self, extent: Extent) -> Result<ComPtr<ExampleObject>>;
+    fn create(&self, extent: Extent) -> Result<ComArc<ExampleObject>>;
 }
 ```
 
@@ -211,7 +211,7 @@ interface contract, including an interface whose methods create other objects:
 
 <!-- checked-example: implementation -->
 ```rust,ignore
-use neocogi_com_sdk::{ComPtr, NcStatus, com_object};
+use neocogi_com_sdk::{ComArc, NcStatus, com_object};
 use example_contracts::*;
 
 /// Private state; shared COM ownership protects its allocation.
@@ -242,8 +242,8 @@ struct ExampleFactoryImpl;
 
 impl ExampleFactory for ExampleFactoryImpl {
     /// Publishes one explicitly owned interface with initialized private state.
-    fn create(&self, extent: Extent) -> Result<ComPtr<ExampleObjectAbi>, NcStatus> {
-        Ok(ComPtr::new(ExampleObjectImpl { extent: extent.into() }))
+    fn create(&self, extent: Extent) -> Result<ComArc<ExampleObjectAbi>, NcStatus> {
+        Ok(ComArc::new(ExampleObjectImpl { extent: extent.into() }))
     }
 }
 ```
@@ -262,8 +262,8 @@ Use `&mut self` for mutation and keep ordinary state in plain fields.
 ```rust,ignore
 /// Acquires one initialized provider; returns its exact interface projection.
 #[neocogi_com_sdk::plugin(name = "example.component", version = "1.0.0")]
-fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<example_contracts::ExampleFactoryAbi>, neocogi_com_sdk::NcStatus> {
-    Ok(ComPtr::new(ExampleFactoryImpl))
+fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<example_contracts::ExampleFactoryAbi>, neocogi_com_sdk::NcStatus> {
+    Ok(ComArc::new(ExampleFactoryImpl))
 }
 ```
 
@@ -273,7 +273,7 @@ IID and signature, and one bootstrap pointer. Static assemblies call
 `plugin_descriptor()` directly. Both paths borrow the provider-authored
 `NcPluginDescriptor`; neither acquires a factory. The runtime later returns
 `PluginInfo` for inspection, adding registration origin and omitting bootstrap
-code. Shared objects use `ComPtr::new(initialized_value)`. The supplied-host
+code. Shared objects use `ComArc::new(initialized_value)`. The supplied-host
 Rust acquisition function owns initialization and transfers one reference. A root
 may be a finished service or an ordinary provider with typed creation methods.
 
@@ -343,10 +343,10 @@ without constructing objects. IDL tools retain build-time source inventories.
 | `&'a T` | `ComRef<'a, I>` | Shared method access for the borrow lifetime |
 | `&'a mut T` | `ComMut<'a, I>` | Exclusive method access, with shorter shared or mutable reborrows |
 | `Box<T>` | `ComBox<I>` | Sole ownership, with shared and exclusive borrows |
-| `Arc<T>` and `std::sync::Weak<T>` | `ComPtr<I>` and `WeakComPtr<I>` | Counted strong ownership and weak observation |
+| `Arc<T>` and `std::sync::Weak<T>` | `ComArc<I>` and `ComWeak<I>` | Counted strong ownership and weak observation |
 
 `I` names the interface used to call the provider. The Arc analogy describes
-ownership. `ComPtr<I>` lends shared access, with no equivalent of `Arc::get_mut`.
+ownership. `ComArc<I>` lends shared access, with no equivalent of `Arc::get_mut`.
 Interior mutability belongs to the provider. It can use `RefCell` for local
 state or synchronization such as `Mutex` for shared state. Use `&self` for
 shared storage and take the needed field access inside the provider. Use

@@ -11,7 +11,7 @@ fn graph(source: &str) -> Result<neocogi_idl::ResolvedModules, neocogi_idl::Modu
 #[test]
 fn weak_shared_identity_and_capabilities_are_distinct() {
     let mut fingerprints = std::collections::BTreeSet::new();
-    for wrapper in ["ComPtr", "WeakComPtr", "ComBox"] {
+    for wrapper in ["ComArc", "ComWeak", "ComBox"] {
         let g = graph(&format!(
             "interface IValue {{}} interface Source {{ fn get(&self) -> Result<{wrapper}<IValue>>; }}"
         ))
@@ -23,9 +23,9 @@ fn weak_shared_identity_and_capabilities_are_distinct() {
         interface IValue {}
         struct Handle<T> { value: T }
         struct References {
-            strong: Handle<ComPtr<IValue>>,
-            weak: Handle<WeakComPtr<IValue>>,
-            nested: Option<Vec<WeakComPtr<INcString>>>,
+            strong: Handle<ComArc<IValue>>,
+            weak: Handle<ComWeak<IValue>>,
+            nested: Option<Vec<ComWeak<INcString>>>,
         }
     "#,
     )
@@ -37,26 +37,26 @@ fn weak_shared_identity_and_capabilities_are_distinct() {
     assert_eq!(value.persistence, neocogi_idl::Persistence::Unsupported);
     let source = generate_rust(&g, "proof.weak").unwrap();
     assert!(source.contains("ValueType::WeakObject"));
-    assert!(source.contains("WeakComPtr<::neocogi_com_sdk::INcStringAbi>"));
+    assert!(source.contains("ComWeak<::neocogi_com_sdk::INcStringAbi>"));
 }
 
 /// Weak handles require an interface target and borrowed aggregate input ownership.
 #[test]
 fn invalid_weak_positions_and_targets_are_rejected() {
     for body in [
-        "struct Bad { value: WeakComPtr<u32> }",
-        "struct Bad { value: WeakComPtr<ComPtr<IValue>> }",
-        "struct Bad { value: WeakComPtr<Unknown> }",
-        "interface Bad { fn take(&self, value: WeakComPtr<IValue>) -> Result<()>; }",
-        "interface Bad { fn take(&self, value: &[WeakComPtr<IValue>]) -> Result<()>; }",
-        "interface Bad { fn get(&self) -> Result<Vec<WeakComPtr<IValue>>>; }",
-        "struct WeakComPtr { value: u32 }",
-        "#[persistence(default)] struct Bad { value: WeakComPtr<IValue> }",
-        "struct Record { value: WeakComPtr<IValue> } interface Bad { fn take(&self, value: Record) -> Result<()>; }",
+        "struct Bad { value: ComWeak<u32> }",
+        "struct Bad { value: ComWeak<ComArc<IValue>> }",
+        "struct Bad { value: ComWeak<Unknown> }",
+        "interface Bad { fn take(&self, value: ComWeak<IValue>) -> Result<()>; }",
+        "interface Bad { fn take(&self, value: &[ComWeak<IValue>]) -> Result<()>; }",
+        "interface Bad { fn get(&self) -> Result<Vec<ComWeak<IValue>>>; }",
+        "struct ComWeak { value: u32 }",
+        "#[persistence(default)] struct Bad { value: ComWeak<IValue> }",
+        "struct Record { value: ComWeak<IValue> } interface Bad { fn take(&self, value: Record) -> Result<()>; }",
     ] {
         assert!(graph(&format!("interface IValue {{}} {body}")).is_err(), "accepted {body}");
     }
-    for ty in ["WeakComPtr<>", "WeakComPtr<IValue, IValue>"] {
+    for ty in ["ComWeak<>", "ComWeak<IValue, IValue>"] {
         assert!(parse_module(Path::new("proof/weak.ncidl"), &format!("struct Bad {{ value: {ty} }}")).is_err());
     }
 }
@@ -72,18 +72,18 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
         }
         #[threading(shared)] interface Shared { fn value(&self) -> Result<u32>; }
         struct References {
-            one: WeakComPtr<Counter>,
-            many: Vec<WeakComPtr<Counter>>,
-            fixed: [WeakComPtr<Counter>; 2],
+            one: ComWeak<Counter>,
+            many: Vec<ComWeak<Counter>>,
+            fixed: [ComWeak<Counter>; 2],
         }
-        enum WeakEvent { Observed(WeakComPtr<Counter>), Empty }
-        struct SharedReferences { owner: ComPtr<Shared>, observer: WeakComPtr<Shared> }
+        enum WeakEvent { Observed(ComWeak<Counter>), Empty }
+        struct SharedReferences { owner: ComArc<Shared>, observer: ComWeak<Shared> }
         interface Store {
-            fn get(&self) -> Result<WeakComPtr<Counter>>;
-            fn take_with_flags(&mut self, flags: &mut [bool]) -> Result<WeakComPtr<Counter>>;
+            fn get(&self) -> Result<ComWeak<Counter>>;
+            fn take_with_flags(&mut self, flags: &mut [bool]) -> Result<ComWeak<Counter>>;
             fn capture(&mut self, values: &References) -> Result<()>;
-            fn shared(&self) -> Result<WeakComPtr<Shared>>;
-            fn optional_shared(&self) -> Option<ComPtr<Shared>>;
+            fn shared(&self) -> Result<ComWeak<Shared>>;
+            fn optional_shared(&self) -> Option<ComArc<Shared>>;
             fn check_shared(&self, values: &SharedReferences) -> Result<u32>;
             fn event(&mut self, value: &WeakEvent) -> Result<()>;
         }

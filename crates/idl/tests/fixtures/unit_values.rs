@@ -14,7 +14,7 @@ mod unit_tests {
     struct Item { drops: Arc<AtomicUsize> }
     impl neocogi_com_sdk::persistence::IObjectChildren for Item {
         fn count(&self)->Result<u32,NcStatus> { Ok(0) }
-        fn get(&self,_:u32)->Result<ComPtr<IUnknown>,NcStatus> { Err(NC_E_OUT_OF_RANGE) }
+        fn get(&self,_:u32)->Result<ComArc<IUnknown>,NcStatus> { Err(NC_E_OUT_OF_RANGE) }
     }
     impl Drop for Item { fn drop(&mut self) { self.drops.fetch_add(1,Ordering::SeqCst); } }
     impl IUnits for Units {
@@ -27,9 +27,9 @@ mod unit_tests {
         fn buffers(&self,input:NcCopyFromBufferOffset<'_,()>,mut output:NcOutputWriter<'_,()>)->Result<(),NcStatus> {
             self.accepted.set(self.accepted.get() + 1); output.extend_from_slice(input.as_slice())
         }
-        fn finish(&self,mut output:NcOutputWriter<'_,Completion>)->Result<ComPtr<IUnknown>,NcStatus> {
+        fn finish(&self,mut output:NcOutputWriter<'_,Completion>)->Result<ComArc<IUnknown>,NcStatus> {
             output.push(Completion::Done(()))?;
-            Ok(::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Item { drops:self.drops.clone() }))
+            Ok(::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Item { drops:self.drops.clone() }))
         }
     }
 
@@ -55,7 +55,7 @@ mod unit_tests {
         const { assert!(!<()>::BORROW_ABI_REPR); assert!(!<[();2]>::BORROW_ABI_REPR); assert!(!Mixed::BORROW_ABI_REPR); }
         let drops=Arc::new(AtomicUsize::new(0));
         let calls = std::rc::Rc::new(Cell::new(0));
-        let owner = ::neocogi_com_sdk::ComPtr::<IUnitsAbi>::new(Units { accepted: calls.clone(),drops:drops.clone() });
+        let owner = ::neocogi_com_sdk::ComArc::<IUnitsAbi>::new(Units { accepted: calls.clone(),drops:drops.clone() });
         owner.status().unwrap();
         assert_eq!(owner.completion(Completion::Done(())).unwrap(),Completion::Done(()));
         assert_eq!(owner.optional(Maybe::Some(())).unwrap(),Maybe::Some(()));
@@ -115,7 +115,7 @@ mod unit_tests {
         let pair=owner.into_raw();
         // SAFETY: exact same object/identity/thunks, with one checked output
         // corrupted after successful provider dispatch; consumes the owner token.
-        let malformed=unsafe { ComPtr::<IUnitsAbi>::from_raw_owned(ComRaw { object:pair.object,vtable:&MALFORMED }) }.unwrap();
+        let malformed=unsafe { ComArc::<IUnitsAbi>::from_raw_owned(ComRaw { object:pair.object,vtable:&MALFORMED }) }.unwrap();
         let mut destination=NcOutputBuffer::new();
         let returned=malformed.finish(destination.output(0,1));
         assert_eq!(returned.err(),Some(NC_E_INVALID_ARG));

@@ -3,7 +3,7 @@
 mod tests {
     use super::*;
     use std::cell::Cell;
-    use neocogi_com_sdk::{com_object, ComPtr, NcStatus, NcCopyFromBufferOffset, NcOutputWriter, ValueArray, NC_E_INVALID_ARG};
+    use neocogi_com_sdk::{com_object, ComArc, NcStatus, NcCopyFromBufferOffset, NcOutputWriter, ValueArray, NC_E_INVALID_ARG};
 
     /// Counts accepted input calls, so validation failures cannot hide dispatch.
     #[com_object(IArrays)]
@@ -36,7 +36,7 @@ mod tests {
     #[test]
     fn copied_arrays_round_trip_and_validate_raw_elements() {
         let calls = std::rc::Rc::new(Cell::new(0));
-        let arrays = ::neocogi_com_sdk::ComPtr::<IArraysAbi>::new(Arrays { accepted: calls.clone() });
+        let arrays = ::neocogi_com_sdk::ComArc::<IArraysAbi>::new(Arrays { accepted: calls.clone() });
         assert_eq!(arrays.echo([false, true, false]).unwrap(), [false, true, false]);
         assert_eq!(arrays.record(Flags { bits: [[true, false], [false, true]] }).unwrap().bits, [[true, false], [false, true]]);
         assert_eq!(arrays.input(NcCopyFromBufferOffset::new(0, &[[true; 3]])).unwrap(), 1);

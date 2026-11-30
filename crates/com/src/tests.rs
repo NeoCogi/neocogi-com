@@ -404,7 +404,7 @@ fn foreign_string_to_bytes_uses_one_bulk_copy_without_inc_bytes() {
     // SAFETY: the complete probe remains at this
     // address until string is dropped. The test vtable does not free stack storage.
     let string = unsafe {
-        ComPtr::<INcStringAbi>::from_raw_owned(ComRaw {
+        ComArc::<INcStringAbi>::from_raw_owned(ComRaw {
             object: core::ptr::addr_of_mut!(probe).cast(),
             vtable: &PROBE_STRING_VTABLE,
         })
@@ -429,7 +429,7 @@ fn foreign_string_rejects_unrepresentable_reported_lengths_before_copying() {
     // SAFETY: the complete probe remains at this
     // address until string is dropped. The test vtable does not free stack storage.
     let string = unsafe {
-        ComPtr::<INcStringAbi>::from_raw_owned(ComRaw {
+        ComArc::<INcStringAbi>::from_raw_owned(ComRaw {
             object: core::ptr::addr_of_mut!(probe).cast(),
             vtable: &PROBE_STRING_VTABLE,
         })

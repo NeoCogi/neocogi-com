@@ -4,7 +4,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{ComPtr, IUnknown, NcStatus, com_object};
+use neocogi_com_sdk::{ComArc, IUnknown, NcStatus, com_object};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Output};
 
@@ -101,7 +101,7 @@ fn abi_panic_helper_exits_if_thunk_returns_status() {
         return;
     }
 
-    let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(PanickingObject);
+    let unknown: ComArc<IUnknown> = ComArc::<IUnknown>::new(PanickingObject);
     let panics = unknown.query::<IPanicsAbi>().unwrap();
     let raw = panics.as_raw();
 
@@ -116,7 +116,7 @@ fn abi_drop_panic_helper_exits_if_release_returns() {
         return;
     }
 
-    let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(DropPanickingObject);
+    let unknown: ComArc<IUnknown> = ComArc::<IUnknown>::new(DropPanickingObject);
     let drop_panics = unknown.query::<IDropPanicsAbi>().unwrap();
     drop(drop_panics);
     drop(unknown);

@@ -4,7 +4,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{com_object, ComPtr, NcStatus, NC_E_BUSY};
+use neocogi_com_sdk::{com_object, ComArc, NcStatus, NC_E_BUSY};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -41,7 +41,7 @@ impl Drop for Counter {
 fn local_and_foreign_calls_share_one_field() {
     let drops = Rc::new(AtomicUsize::new(0));
     let value = Rc::new(RefCell::new(1));
-    let owner = ComPtr::<ICounterAbi>::new(Counter {
+    let owner = ComArc::<ICounterAbi>::new(Counter {
         value: value.clone(),
         drops: drops.clone(),
     });
@@ -70,7 +70,7 @@ fn local_and_foreign_calls_share_one_field() {
 fn field_guard_releases_on_unwind() {
     let drops = Rc::new(AtomicUsize::new(0));
     let value = Rc::new(RefCell::new(1));
-    let owner = ComPtr::<ICounterAbi>::new(Counter {
+    let owner = ComArc::<ICounterAbi>::new(Counter {
         value: value.clone(),
         drops: drops.clone(),
     });
@@ -108,7 +108,7 @@ impl Drop for Shared {
 #[test]
 fn signed_weak_promotion_keeps_the_last_strong_owner_on_the_worker() {
     let drops = std::sync::Arc::new(AtomicUsize::new(0));
-    let owner = ComPtr::<ISharedAbi>::new(Shared {
+    let owner = ComArc::<ISharedAbi>::new(Shared {
         value: std::sync::atomic::AtomicU32::new(42),
         drops: drops.clone(),
     });
@@ -141,7 +141,7 @@ fn signed_weak_promotion_keeps_the_last_strong_owner_on_the_worker() {
 #[allow(non_upper_case_globals)]
 mod generic_constructor_names {
     use super::{Cell, ICounter, ICounterAbi, ICounterVtblFor, NcStatus};
-    use neocogi_com_sdk::{com_object, ComBox, ComPtr};
+    use neocogi_com_sdk::{com_object, ComBox, ComArc};
     use core::marker::PhantomData;
 
     #[com_object(interfaces(ICounter))]
@@ -196,7 +196,7 @@ mod generic_constructor_names {
     #[test]
     fn shared_generic_binders_preserve_calls_and_weak_lifetimes() {
         type Model = __NcInterface2<u32>;
-        let pointer = ComPtr::<ICounterAbi>::new(Model {
+        let pointer = ComArc::<ICounterAbi>::new(Model {
             value: Cell::new(35),
             marker: PhantomData,
         });
@@ -252,7 +252,7 @@ mod storage_names {
     /// Real COM calls share one allocation and the same field as local generic access.
     #[test]
     fn generic_names_and_former_storage_companion_are_ordinary_user_names() {
-        let foreign = ComPtr::<ICounterAbi>::new(Generic { value: Cell::new(3u32), _state: () });
+        let foreign = ComArc::<ICounterAbi>::new(Generic { value: Cell::new(3u32), _state: () });
         foreign.set_value(17).unwrap();
         assert_eq!(foreign.value(), Ok(17));
     }

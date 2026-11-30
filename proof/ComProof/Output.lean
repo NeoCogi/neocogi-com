@@ -272,7 +272,7 @@ example : complete exchangeResult [shortPrefix, invalidFlag] =
 In [`adopted_weak_result_drops_on_late_output_error`](../../crates/idl/tests/fixtures/weak_shared.rs#L266),
 the generated caller adopts a valid 1-word `NcSharedWeakRaw` return before
 validating the companion boolean output buffer. A late boolean conversion error
-leaves the output buffer unpublished and drops the adopted `WeakComPtr` once,
+leaves the output buffer unpublished and drops the adopted `ComWeak` once,
 even when the underlying allocation has already expired.
 -/
 

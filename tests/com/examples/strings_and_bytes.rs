@@ -1,4 +1,4 @@
-use neocogi_com_sdk::{ComPtr, ComRef, INcBytesAbi, ComBytesExt, ComStringExt, IUnknown, NcBytes, NcStatus, NcString, com_object};
+use neocogi_com_sdk::{ComArc, ComRef, INcBytesAbi, ComBytesExt, ComStringExt, IUnknown, NcBytes, NcStatus, NcString, com_object};
 
 const NC_E_EXAMPLE_INVALID_ARG_CODE: i32 = -101;
 const NC_E_EXAMPLE_INVALID_ARG: NcStatus = NcStatus::from_code(NC_E_EXAMPLE_INVALID_ARG_CODE);
@@ -21,15 +21,15 @@ pub struct MemoryByteStream {
 
 impl MemoryByteStream {
     /// Owns the complete source and returns its checked stream projection.
-    fn create_stream(bytes: Vec<u8>) -> ComPtr<IByteStreamAbi> {
-        let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(Self { bytes, offset: std::cell::Cell::new(0) });
+    fn create_stream(bytes: Vec<u8>) -> ComArc<IByteStreamAbi> {
+        let unknown: ComArc<IUnknown> = ComArc::<IUnknown>::new(Self { bytes, offset: std::cell::Cell::new(0) });
         unknown.query::<IByteStreamAbi>().expect("MemoryByteStream exposes IByteStream")
     }
 }
 
 impl IByteStream for MemoryByteStream {
     /// Copies a prefix and advances its cursor without calling outside the object.
-    fn next_chunk(&self, max_len: u64) -> Result<Option<ComPtr<INcBytesAbi>>, NcStatus> {
+    fn next_chunk(&self, max_len: u64) -> Result<Option<ComArc<INcBytesAbi>>, NcStatus> {
         // Zero remains invalid at EOF and must never advance the cursor.
         if max_len == 0 {
             return Err(NC_E_EXAMPLE_INVALID_ARG);
@@ -65,7 +65,7 @@ fn main() -> Result<(), NcStatus> {
     display_name.copy_to(0, &mut prefix)?;
     assert_eq!(&prefix, b"ne");
 
-    let counter_unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(ByteCounter);
+    let counter_unknown: ComArc<IUnknown> = ComArc::<IUnknown>::new(ByteCounter);
     let counter = counter_unknown.query::<IByteConsumerAbi>()?;
     let stream = MemoryByteStream::create_stream(b"chunked stream over COM".to_vec());
     let peer = stream.clone();

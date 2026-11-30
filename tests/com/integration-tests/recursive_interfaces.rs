@@ -5,7 +5,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{ComPtr, ComRef, IUnknown, NcStatus, NcValueRef, NC_E_ABI_VERSION, com_object};
+use neocogi_com_sdk::{ComArc, ComRef, IUnknown, NcStatus, NcValueRef, NC_E_ABI_VERSION, com_object};
 use std::{cell::Cell, rc::Rc};
 
 /// First revision as understood by the consumer binary.
@@ -104,8 +104,8 @@ pub mod producer {
         }
 
         /// Constructs a fresh producer value and transfers one reference.
-        fn produce(&self) -> Result<ComPtr<IValueAbi>, NcStatus> {
-            Ok(ComPtr::new(Value { drops: self.drops.clone() }))
+        fn produce(&self) -> Result<ComArc<IValueAbi>, NcStatus> {
+            Ok(ComArc::new(Value { drops: self.drops.clone() }))
         }
     }
 }
@@ -123,7 +123,7 @@ pub struct Node;
 
 impl INode for Node {
     /// Transfers the shared owner acquired when decoding the input value.
-    fn echo(&self, input: NcValueRef<'_, NodeInput>) -> Result<ComPtr<INodeAbi>, NcStatus> {
+    fn echo(&self, input: NcValueRef<'_, NodeInput>) -> Result<ComArc<INodeAbi>, NcStatus> {
         Ok(input.to_owned()?.node)
     }
 }
@@ -131,30 +131,30 @@ impl INode for Node {
 #[com_object(interfaces(ILeft, IRight))]
 /// Both vtables support the recursive contract without storing an ownership cycle.
 pub struct Pair {
-    right: Option<ComPtr<IRightAbi>>,
+    right: Option<ComArc<IRightAbi>>,
 }
 
 impl ILeft for Pair {
-    fn right(&self) -> Option<ComPtr<IRightAbi>> {
+    fn right(&self) -> Option<ComArc<IRightAbi>> {
         self.right.clone()
     }
 }
 
 impl IRight for Pair {
     /// Leaves ownership acyclic while exercising the second thunk.
-    fn left(&self) -> Option<ComPtr<ILeftAbi>> {
+    fn left(&self) -> Option<ComArc<ILeftAbi>> {
         None
     }
 }
 
 #[test]
 fn self_and_mutual_references_compile_and_preserve_identity() {
-    let node: ComPtr<INodeAbi> = ComPtr::new(Node);
+    let node: ComArc<INodeAbi> = ComArc::new(Node);
     let input = NodeInput { node: node.clone() };
     let echoed = node.echo(NcValueRef::new(&input).unwrap()).unwrap();
     assert_eq!(node.query::<IUnknown>().unwrap().as_raw(), echoed.query::<IUnknown>().unwrap().as_raw());
-    let right = ComPtr::<IRightAbi>::new(Pair { right: None });
-    let left = ComPtr::<ILeftAbi>::new(Pair { right: Some(right.clone()) });
+    let right = ComArc::<IRightAbi>::new(Pair { right: None });
+    let left = ComArc::<ILeftAbi>::new(Pair { right: Some(right.clone()) });
     assert!(right.query::<ILeftAbi>().unwrap().right().is_none());
     let returned = left.right().unwrap();
     drop(left);
@@ -200,7 +200,7 @@ fn full_pointer_checks_reject_incompatible_arguments_and_release_owned_returns()
     assert_ne!(consumer::IValueAbi::ABI_SIGNATURE, producer::IValueAbi::ABI_SIGNATURE);
     let calls = Rc::new(Cell::new(0));
     let drops = Rc::new(Cell::new(0));
-    let exchange_owner: ComPtr<producer::IExchangeAbi> = ComPtr::new(producer::Exchange {
+    let exchange_owner: ComArc<producer::IExchangeAbi> = ComArc::new(producer::Exchange {
         calls: calls.clone(),
         drops: drops.clone(),
     });
@@ -217,7 +217,7 @@ fn full_pointer_checks_reject_incompatible_arguments_and_release_owned_returns()
         })
     }
     .unwrap();
-    let value: ComPtr<consumer::IValueAbi> = ComPtr::new(consumer::Value);
+    let value: ComArc<consumer::IValueAbi> = ComArc::new(consumer::Value);
     assert_eq!(exchange.accept(value.as_com_ref()), Err(NC_E_ABI_VERSION));
     assert_eq!(calls.get(), 0, "rejected arguments must not enter the implementation");
     // The failed borrowed call must leave its owner's reference alive.

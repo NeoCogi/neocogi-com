@@ -701,7 +701,7 @@ fn generated_root_threading_change_rejects_before_bootstrap() {
     std::fs::write(&source, format!("{before}{replacement}{after}")).unwrap();
     let provider = root.join("plugin/src/lib.rs");
     let old = std::fs::read_to_string(&provider).unwrap();
-    let body = "    Ok(ComPtr::new(Calculator";
+    let body = "    Ok(ComArc::new(Calculator";
     assert_eq!(old.matches(body).count(), 1);
     std::fs::write(
         &provider,
@@ -710,7 +710,7 @@ fn generated_root_threading_change_rejects_before_bootstrap() {
             r#"    if let Some(path) = std::env::var_os("NC_INSPECT_CALCULATOR_BOOTSTRAP_MARKER") {
         std::fs::write(path, b"bootstrap called").unwrap();
     }
-    Ok(ComPtr::new(Calculator"#,
+    Ok(ComArc::new(Calculator"#,
         ),
     )
     .unwrap();
@@ -724,7 +724,7 @@ fn generated_root_threading_change_rejects_before_bootstrap() {
     assert!(old.contains("interface Calculator"));
     std::fs::write(&schema, old.replace("interface Calculator", "#[threading(shared)]\ninterface Calculator")).unwrap();
     let old = std::fs::read_to_string(&provider).unwrap();
-    assert!(old.contains("ComPtr<contracts::CalculatorAbi>"));
+    assert!(old.contains("ComArc<contracts::CalculatorAbi>"));
     assert!(old.contains("labeled: Cell<bool>"));
     // The macro takes the thread mode from the interface. The same label
     // state needs a thread-safe representation in this generated variant.

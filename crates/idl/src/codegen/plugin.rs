@@ -142,11 +142,11 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
     let ReturnType::Type(_, output) = &signature.output else {
         return Err(syn::Error::new_spanned(
             signature,
-            "plugin acquisition must return Result<ComPtr<RootAbi>, NcStatus>",
+            "plugin acquisition must return Result<ComArc<RootAbi>, NcStatus>",
         ));
     };
     let owned = first_type_argument(output, "Result")?;
-    let interface = first_type_argument(owned, "ComPtr")?;
+    let interface = first_type_argument(owned, "ComArc")?;
     if let Some(version) = &args.version {
         validate_version_literal(version)?;
     }
@@ -252,7 +252,7 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
     })
 }
 
-/// Requires explicit Result/ComPtr syntax so metadata is derived from the typed return.
+/// Requires explicit Result/ComArc syntax so metadata is derived from the typed return.
 /// Rust checks the complete function signature, status type and threading afterward.
 fn first_type_argument<'a>(ty: &'a Type, expected: &str) -> Result<&'a Type> {
     if let Type::Path(path) = ty {
@@ -296,16 +296,16 @@ mod signature_tests {
     #[test]
     fn rejects_non_bootstrap_function_shapes() {
         for source in [
-            "fn root() -> Result<ComPtr<I>, NcStatus> { todo!() }",
-            "unsafe fn root(runtime: RuntimeHandle) -> Result<ComPtr<I>, NcStatus> { todo!() }",
-            "async fn root(runtime: RuntimeHandle) -> Result<ComPtr<I>, NcStatus> { todo!() }",
-            "extern \"C\" fn root(runtime: RuntimeHandle) -> Result<ComPtr<I>, NcStatus> { todo!() }",
-            "fn root<T>(runtime: RuntimeHandle) -> Result<ComPtr<I>, NcStatus> { todo!() }",
+            "fn root() -> Result<ComArc<I>, NcStatus> { todo!() }",
+            "unsafe fn root(runtime: RuntimeHandle) -> Result<ComArc<I>, NcStatus> { todo!() }",
+            "async fn root(runtime: RuntimeHandle) -> Result<ComArc<I>, NcStatus> { todo!() }",
+            "extern \"C\" fn root(runtime: RuntimeHandle) -> Result<ComArc<I>, NcStatus> { todo!() }",
+            "fn root<T>(runtime: RuntimeHandle) -> Result<ComArc<I>, NcStatus> { todo!() }",
             "fn root(runtime: RuntimeHandle) -> Result<ComBox<I>, NcStatus> { todo!() }",
             "fn root(runtime: RuntimeHandle) -> AliasedResult { todo!() }",
             "fn root(runtime: RuntimeHandle) {}",
-            "fn root(a: RuntimeHandle, b: RuntimeHandle) -> Result<ComPtr<I>, NcStatus> { todo!() }",
-            "fn root(runtime: RuntimeHandle) -> Result<ComPtr<I>, NcStatus> where RuntimeHandle: Copy { todo!() }",
+            "fn root(a: RuntimeHandle, b: RuntimeHandle) -> Result<ComArc<I>, NcStatus> { todo!() }",
+            "fn root(runtime: RuntimeHandle) -> Result<ComArc<I>, NcStatus> where RuntimeHandle: Copy { todo!() }",
         ] {
             let args = syn::parse_str("name = \"nc.test.invalid\"").unwrap();
             let function = syn::parse_str(source).unwrap();

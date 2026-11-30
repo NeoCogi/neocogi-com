@@ -494,8 +494,8 @@ pub fn format(limits: Limits) -> neocogi_com_sdk::serialization::Format {
 }
 /// Constructs a shared NCB COM factory without loading a host implementation.
 #[cfg(feature = "alloc")]
-pub fn factory() -> neocogi_com_sdk::ComPtr<neocogi_com_sdk::serialization::ISerializationFormatAbi> {
-    ::neocogi_com_sdk::ComPtr::new(NcbFormat)
+pub fn factory() -> neocogi_com_sdk::ComArc<neocogi_com_sdk::serialization::ISerializationFormatAbi> {
+    ::neocogi_com_sdk::ComArc::new(NcbFormat)
 }
 /// Measures a leaf envelope using its authoritative format-neutral value schema.
 #[cfg(feature = "alloc")]

@@ -6,7 +6,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 use neocogi_com_sdk::{
-    com_object, guid_from_qualified_name, ComDeserialize, ComSerialize, ComPtr, ComRef, INcBytesAbi, IUnknown, NcBytes, NcCopyFromBufferOffset, NcGuid,
+    com_object, guid_from_qualified_name, ComDeserialize, ComSerialize, ComArc, ComRef, INcBytesAbi, IUnknown, NcBytes, NcCopyFromBufferOffset, NcGuid,
     NcStatus, NC_E_ABI_VERSION, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE,
 };
 use neocogi_com_sdk::persistence::*;
@@ -21,7 +21,7 @@ fn raw_factory_registration_validates_interface_before_retaining() {
     // SAFETY: Fresh local output. All context operations stay on this thread.
     assert_eq!(unsafe { (api.create_context)(&mut context) }, neocogi_com_sdk::NC_OK);
     let counts = Arc::new(Counts::default());
-    let identity = ComPtr::<IUnknown>::new(Factory { counts: counts.clone() });
+    let identity = ComArc::<IUnknown>::new(Factory { counts: counts.clone() });
     let factory = identity.query::<IPersistenceFactoryAbi>().unwrap();
     // SAFETY: The mismatched pair still lends live shared storage with a
     // readable common table. The host checks exact identity before retention.
@@ -40,7 +40,7 @@ fn raw_factory_registration_validates_interface_before_retaining() {
 /// Shareable objects without persistence still report ordinary capability absence.
 #[test]
 fn shared_root_without_persistence_returns_nointerface() {
-    let owner = ComPtr::<IUnknown>::new(Factory { counts: Arc::new(Counts::default()) });
+    let owner = ComArc::<IUnknown>::new(Factory { counts: Arc::new(Counts::default()) });
     assert_eq!(save_object_tree(&crate::host_runtime(), &owner), Err(neocogi_com_sdk::NC_E_NOINTERFACE));
 }
 
@@ -73,7 +73,7 @@ struct Object {
     /// Authored settings owned by this instance.
     state: State,
     /// Sole owned child list; no parent references or cycles.
-    children: Vec<ComPtr<IUnknown>>,
+    children: Vec<ComArc<IUnknown>>,
     /// Test instrumentation, deliberately excluded from the saved state.
     counts: Arc<Counts>,
 }
@@ -93,7 +93,7 @@ impl IPersistable for Object {
         Ok(1)
     }
     /// Export observes the current configuration, not its original input bytes.
-    fn save_state(&self) -> Result<ComPtr<INcBytesAbi>, NcStatus> {
+    fn save_state(&self) -> Result<ComArc<INcBytesAbi>, NcStatus> {
         Ok(NcBytes::from_vec(binary::to_vec(&self.state).map_err(|_| NC_E_INVALID_ARG)?))
     }
     /// Child order belongs to the owning object.
@@ -101,7 +101,7 @@ impl IPersistable for Object {
         Ok(self.children.len() as u32)
     }
     /// Exports one borrowed tree edge as an owned COM reference.
-    fn child(&self, index: u32) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn child(&self, index: u32) -> Result<ComArc<IUnknown>, NcStatus> {
         self.children.get(index as usize).cloned().ok_or(NC_E_OUT_OF_RANGE)
     }
 }
@@ -158,7 +158,7 @@ impl IPersistenceFactory for Factory {
         Ok(())
     }
     /// The simulated runtime failure occurs after children exist, testing cleanup.
-    fn restore(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: Option<ComRef<'_, IObjectChildrenAbi>>) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn restore(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: Option<ComRef<'_, IObjectChildrenAbi>>) -> Result<ComArc<IUnknown>, NcStatus> {
         let count = children.as_ref().map_or(Ok(0), |list| list.count())?;
         assert_eq!(children.is_none(), count == 0);
         self.validate(version, state, count)?;
@@ -172,7 +172,7 @@ impl IPersistenceFactory for Factory {
         };
         self.counts.created.fetch_add(1, Ordering::Relaxed);
         self.counts.live.fetch_add(1, Ordering::Relaxed);
-        Ok(ComPtr::<IUnknown>::new(Object {
+        Ok(ComArc::<IUnknown>::new(Object {
             state,
             children,
             counts: self.counts.clone(),
@@ -192,7 +192,7 @@ fn record(label: &str, children: Vec<SavedObject>) -> SavedObject {
 /// Registers the one explicitly selected provider and returns per-test counters.
 fn registry() -> (FactoryRegistry, Arc<Counts>) {
     let counts = Arc::new(Counts::default());
-    let factory = ComPtr::new(Factory { counts: counts.clone() });
+    let factory = ComArc::new(Factory { counts: counts.clone() });
     let mut registry = FactoryRegistry::new(&crate::host_runtime()).unwrap();
     registry.register(KIND, factory).unwrap();
     (registry, counts)
@@ -223,7 +223,7 @@ fn persistence_projections_share_weak_ownership_with_the_root() {
     assert!(weak_root.upgrade().unwrap().is_none());
 
     // Factories use separately generated bindings and must obey the same protocol.
-    let factory_root = ComPtr::<IUnknown>::new(Factory { counts: counts.clone() });
+    let factory_root = ComArc::<IUnknown>::new(Factory { counts: counts.clone() });
     let factory = factory_root.query::<IPersistenceFactoryAbi>().unwrap();
     let weak_factory = factory.downgrade().unwrap();
     assert!(weak_factory.same_object(&factory_root.downgrade().unwrap()));
@@ -282,7 +282,7 @@ fn runtime_construction_failure_releases_partial_tree() {
 #[test]
 fn tree_limits_and_duplicate_registration_preserve_existing_state() {
     let (mut registry, counts) = registry();
-    let duplicate = ComPtr::new(Factory { counts: counts.clone() });
+    let duplicate = ComArc::new(Factory { counts: counts.clone() });
     assert!(registry.register(KIND, duplicate).is_err());
     let bytes = binary::to_vec(&record("parent", vec![record("child", vec![])])).unwrap();
     assert!(

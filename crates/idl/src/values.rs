@@ -279,12 +279,12 @@ impl ValueGraph {
                 match ty {
                     ValueType::Object(name) => {
                         return Some(format!(
-                            "ComPtr<{name}> transports an existing object; persistence requires an explicit object reconstruction contract"
+                            "ComArc<{name}> transports an existing object; persistence requires an explicit object reconstruction contract"
                         ));
                     }
                     ValueType::WeakObject(name) => {
                         return Some(format!(
-                            "WeakComPtr<{name}> transports lifetime bookkeeping; persistence requires an explicit object reconstruction contract"
+                            "ComWeak<{name}> transports lifetime bookkeeping; persistence requires an explicit object reconstruction contract"
                         ));
                     }
                     ValueType::Scalar(name) => return Some(format!("{name} has no format-neutral ComDeserialize implementation")),

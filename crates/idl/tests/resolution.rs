@@ -46,7 +46,7 @@ fn nongeneric_values_reject_type_arguments() {
     let source = module(
         "example/events.ncidl",
         &format!(
-            "struct Settings {{ enabled: bool }} {declaration} interface SourceFactory {{ fn create(&self, events: &Settings<Source, Changed>) -> Result<ComPtr<Source>>; }}
+            "struct Settings {{ enabled: bool }} {declaration} interface SourceFactory {{ fn create(&self, events: &Settings<Source, Changed>) -> Result<ComArc<Source>>; }}
     interface Source {{}}"
         ),
     );
@@ -78,7 +78,7 @@ fn resolves_a_contract_dependency_graph() {
             }
 
             interface UiFactory {
-                fn create_button(&self, size: Size) -> Result<ComPtr<Button>>;
+                fn create_button(&self, size: Size) -> Result<ComArc<Button>>;
             }
         "#,
     );

@@ -8,7 +8,7 @@ use std::string::String;
 use std::vec::Vec;
 
 use crate::{
-    ComInterface, ComPtr, ComRaw, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcPluginApi, NcPluginDescriptor, NcGuid, NcInterfaceId,
+    ComInterface, ComArc, ComRaw, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcPluginApi, NcPluginDescriptor, NcGuid, NcInterfaceId,
     NcPluginInfo, NcPluginRegistration, NcStatus, raw,
 };
 
@@ -113,11 +113,11 @@ impl RegisteredPlugin {
     /// The issuing host checks the requested identity before bootstrap. This
     /// method validates the transfer before adopting the factory with
     /// the signed interface `T`. Interface mismatch and provider errors are returned.
-    pub fn acquire_root<T: ComInterface>(&self) -> Result<ComPtr<T>, NcStatus> {
+    pub fn acquire_root<T: ComInterface>(&self) -> Result<ComArc<T>, NcStatus> {
         let owner = self.acquire(T::INTERFACE_ID)?;
         // SAFETY: Completion verified the live shared transfer's exact T
         // identity. The issuing host and provider honor its signed threading.
-        Ok(unsafe { ComPtr::from_raw_owned(owner.cast()) }.expect("validated factory pair is present"))
+        Ok(unsafe { ComArc::from_raw_owned(owner.cast()) }.expect("validated factory pair is present"))
     }
 
     /// Acquires one root and projects it to canonical, thread-local [`IUnknown`].
@@ -126,7 +126,7 @@ impl RegisteredPlugin {
     /// canonical query. The issuing handle supplies the exact signed root.
     /// This query follows the signed pair transfer modeled by
     /// `Wire.accepted_factory_forward_preserves_pair`.
-    pub fn acquire_root_erased(&self) -> Result<ComPtr<IUnknown>, NcStatus> {
+    pub fn acquire_root_erased(&self) -> Result<ComArc<IUnknown>, NcStatus> {
         let owner = self.acquire(self.root_factory)?;
         // SAFETY: Completion transferred one live owner. The common query
         // checks exact identity and preserves allocation identity.
@@ -134,7 +134,7 @@ impl RegisteredPlugin {
         // SAFETY: The original owner remains with this call on either outcome.
         unsafe { raw::release(owner) };
         // SAFETY: A successful common query transfers a validated IUnknown owner.
-        Ok(unsafe { ComPtr::from_raw_owned(identity?) }.expect("validated IUnknown pair is present"))
+        Ok(unsafe { ComArc::from_raw_owned(identity?) }.expect("validated IUnknown pair is present"))
     }
 
     /// Calls the issuing table and consumes the native result once.

@@ -24,14 +24,14 @@
 //! The following runnable example uses the ordinary object-children contract:
 //!
 //! ```
-//! use neocogi_com_sdk::{com_object, ComBox, ComPtr, IUnknown, NcStatus, NC_E_OUT_OF_RANGE};
+//! use neocogi_com_sdk::{com_object, ComBox, ComArc, IUnknown, NcStatus, NC_E_OUT_OF_RANGE};
 //! use neocogi_com_sdk::persistence::{IObjectChildren, IObjectChildrenAbi};
 //!
 //! #[com_object(neocogi_com_sdk::persistence::IObjectChildren, ownership = exclusive)]
 //! struct EmptyChildren;
 //! impl IObjectChildren for EmptyChildren {
 //!     fn count(&self) -> Result<u32, NcStatus> { Ok(0) }
-//!     fn get(&self, _: u32) -> Result<ComPtr<IUnknown>, NcStatus> { Err(NC_E_OUT_OF_RANGE) }
+//!     fn get(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> { Err(NC_E_OUT_OF_RANGE) }
 //! }
 //!
 //! let owner: ComBox<IObjectChildrenAbi> = ComBox::new(EmptyChildren);
@@ -40,13 +40,13 @@
 //! drop(owner);
 //! ```
 //!
-//! `ComPtr::new` and `ComBox::new` construct the selected signed interface
+//! `ComArc::new` and `ComBox::new` construct the selected signed interface
 //! from an initialized Rust value.
 //! Interface projections share the allocation's object address and use static tables.
 //!
-//! [`ComPtr`] owns a shared reference; [`ComBox`] owns the sole exclusive token.
+//! [`ComArc`] owns a shared reference; [`ComBox`] owns the sole exclusive token.
 //! [`ComRef`] lends shared target access. [`ComMut`] lends exclusive target access
-//! for mutable receiver methods. A [`WeakComPtr`] promotes to shared ownership
+//! for mutable receiver methods. A [`ComWeak`] promotes to shared ownership
 //! while the value remains alive. A boxed target is accessed through the sole
 //! owner or its live loans.
 //!
@@ -120,7 +120,7 @@ mod tests;
 
 pub use neocogi_com::lifetime;
 pub use neocogi_com::ComBox;
-pub use neocogi_com::{NcCopyFromBufferOffset, WeakComPtr, NcSharedWeakRaw};
+pub use neocogi_com::{NcCopyFromBufferOffset, ComWeak, NcSharedWeakRaw};
 pub use neocogi_com::{NcHostApi, validate_host_api};
 #[cfg(feature = "alloc")]
 pub use data::{ComBytesExt, ComStringExt, NC_COM_DEFAULT_OWNED_COPY_MAX_BYTES, NcBytes, NcString};
@@ -129,12 +129,12 @@ pub use neocogi_com_macros::{ComDeserialize, ComSerialize, com_object, com_main,
 #[cfg(feature = "alloc")]
 pub use neocogi_com::{format_abi_signature, format_method_signature};
 pub use neocogi_com::{
-    __nc_abi_plain_type, __nc_abi_type, AbiPlainValue, AbiType, ComRustInterface, ComDeserialize, ComSerialize, ComInterface, ComMut, ComPtr, ComRaw, ComRef,
+    __nc_abi_plain_type, __nc_abi_type, AbiPlainValue, AbiType, ComRustInterface, ComDeserialize, ComSerialize, ComInterface, ComMut, ComArc, ComRaw, ComRef,
     ComInterfacePointer, IID_INC_BYTES, IID_INC_STRING, IID_IUNKNOWN, INcBytesAbi, INcBytesVTable, INcStringAbi, INcStringVTable, IUNKNOWN_INTERFACE_ID,
     IUNKNOWN_QUALIFIED_NAME, IUnknown, IUnknownVTable, NC_ABI_PASSING_COM_REF_OUT, NC_ABI_PASSING_OPTIONAL_COM_REF_OUT, NC_ABI_PASSING_COM_MUT_OUT,
-    NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT, NC_ABI_PASSING_OPTIONAL_COM_MUT, NC_ABI_PASSING_SCOPED_COM_MUT_OUT, NC_ABI_PASSING_COM_PTR_OUT,
-    NC_ABI_PASSING_COM_BOX_IN, NC_ABI_PASSING_COM_BOX_OUT, NC_ABI_PASSING_COM_MUT, NC_ABI_PASSING_OPTIONAL_COM_PTR_OUT, NC_ABI_PASSING_OPTIONAL_COM_REF,
-    NC_ABI_PASSING_SCOPED_COM_REF_OUT, NC_ABI_PASSING_WEAK_COM_PTR_OUT, NC_ABI_PASSING_COM_REF, NC_ABI_PASSING_COPY_FROM_BUFFER_OFFSET,
+    NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT, NC_ABI_PASSING_OPTIONAL_COM_MUT, NC_ABI_PASSING_SCOPED_COM_MUT_OUT, NC_ABI_PASSING_COM_ARC_OUT,
+    NC_ABI_PASSING_COM_BOX_IN, NC_ABI_PASSING_COM_BOX_OUT, NC_ABI_PASSING_COM_MUT, NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT, NC_ABI_PASSING_OPTIONAL_COM_REF,
+    NC_ABI_PASSING_SCOPED_COM_REF_OUT, NC_ABI_PASSING_COM_WEAK_OUT, NC_ABI_PASSING_COM_REF, NC_ABI_PASSING_COPY_FROM_BUFFER_OFFSET,
     NC_ABI_PASSING_COPY_TO_BUFFER_OFFSET, NC_ABI_PASSING_OUTPUT_BUFFER, NC_ABI_PASSING_OUT, NC_ABI_PASSING_BORROWED_VALUE, NC_ABI_PASSING_VALUE,
     NC_ABI_PASSING_VOID, NC_ABI_RECEIVER_MUTABLE, NC_ABI_RECEIVER_SHARED, NC_ABI_THREADING_THREAD_LOCAL, NC_ABI_THREADING_THREAD_SAFE,
     NC_ABI_THREADING_THREAD_SEND, NC_ABI_THREADING_THREAD_SYNC, NC_ABI_TYPE_AGGREGATE, NC_ABI_TYPE_BOOL, NC_ABI_TYPE_F32, NC_ABI_TYPE_F64, NC_ABI_TYPE_I8,

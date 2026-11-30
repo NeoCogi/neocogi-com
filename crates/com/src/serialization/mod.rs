@@ -18,14 +18,14 @@ pub use error::Error;
 #[cfg(feature = "alloc")]
 pub struct Format {
     /// Factory implementation may live in another linked artifact or plugin.
-    object: crate::ComPtr<ISerializationFormatAbi>,
+    object: crate::ComArc<ISerializationFormatAbi>,
     /// Per-document resource policy copied into each exclusive session.
     limits: Limits,
 }
 #[cfg(feature = "alloc")]
 impl Format {
     /// Selects an arbitrary COM format provider without linking a host implementation.
-    pub fn new(object: crate::ComPtr<ISerializationFormatAbi>, limits: Limits) -> Self {
+    pub fn new(object: crate::ComArc<ISerializationFormatAbi>, limits: Limits) -> Self {
         Self { object, limits }
     }
     /// Creates one independently mutable writer with provider-owned output.

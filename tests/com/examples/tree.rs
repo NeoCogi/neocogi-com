@@ -1,4 +1,4 @@
-use neocogi_com_sdk::{ComValue, ComPtr, ComRef, IUnknown, NC_E_INVALID_TAG, NcStatus, com_object};
+use neocogi_com_sdk::{ComValue, ComArc, ComRef, IUnknown, NC_E_INVALID_TAG, NcStatus, com_object};
 
 // Contract identity and wire codecs are compiled from examples/schemas/nc/examples/tree.ncidl.
 #[allow(dead_code, unused_imports)]
@@ -10,12 +10,12 @@ use bindings::*;
 #[com_object(interfaces(IElement))]
 pub struct Element {
     kind: NodeKind,
-    children: Vec<ComPtr<IElementAbi>>,
+    children: Vec<ComArc<IElementAbi>>,
 }
 
 impl Element {
-    fn create_element(kind: NodeKind, children: Vec<ComPtr<IElementAbi>>) -> ComPtr<IElementAbi> {
-        let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(Self { kind, children });
+    fn create_element(kind: NodeKind, children: Vec<ComArc<IElementAbi>>) -> ComArc<IElementAbi> {
+        let unknown: ComArc<IUnknown> = ComArc::<IUnknown>::new(Self { kind, children });
         unknown.query::<IElementAbi>().expect("Element exposes IElement")
     }
 }
@@ -30,18 +30,18 @@ impl IElement for Element {
     }
 
     fn first_child(&self) -> Option<ComRef<'_, IElementAbi>> {
-        self.children.first().map(ComPtr::as_com_ref)
+        self.children.first().map(ComArc::as_com_ref)
     }
 }
 
 #[com_object(interfaces(IDocument))]
 pub struct Document {
-    root: ComPtr<IElementAbi>,
+    root: ComArc<IElementAbi>,
 }
 
 impl Document {
-    fn create_document(root: ComPtr<IElementAbi>) -> ComPtr<IDocumentAbi> {
-        let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(Self { root });
+    fn create_document(root: ComArc<IElementAbi>) -> ComArc<IDocumentAbi> {
+        let unknown: ComArc<IUnknown> = ComArc::<IUnknown>::new(Self { root });
         unknown.query::<IDocumentAbi>().expect("Document exposes IDocument")
     }
 }

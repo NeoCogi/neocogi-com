@@ -4,7 +4,7 @@ use core::{ffi::c_void, mem::MaybeUninit, ptr::NonNull};
 
 use crate::__alloc::boxed::Box;
 use crate::lifetime::{NcBoxedLifetimeState, NcObjectTypeInfo, NcSharedLifetimeState};
-use crate::{ComBox, ComExclusiveObject, ComInterface, ComObject, ComPtr, ComRaw, NcStatus, NC_E_POINTER, __NcSupportedBy};
+use crate::{ComBox, ComExclusiveObject, ComInterface, ComObject, ComArc, ComRaw, NcStatus, NC_E_POINTER, __NcSupportedBy};
 
 /// Live value stored immediately after its matching policy header, with T's
 /// alignment. The value is initialized before publication and dropped before
@@ -86,14 +86,14 @@ impl<T: ComObject> __ComSharedInner<T> {
     /// # Safety
     /// T's tables and borrow adapters must match this exact shared storage and
     /// honor the selected interface's call and lifecycle permissions.
-    pub unsafe fn into_shared<I>(value: T) -> ComPtr<I>
+    pub unsafe fn into_shared<I>(value: T) -> ComArc<I>
     where
         I: ComInterface + __NcSupportedBy<T>,
     {
         let (class, table) = const { Self::select_table::<I>() };
         let object = Self::allocate(value, NcSharedLifetimeState::new(class));
         // SAFETY: freshly constructed storage owns one reference and exact table.
-        unsafe { ComPtr::from_raw_owned(ComRaw { object, vtable: table.cast() }) }.expect("new shared object is present")
+        unsafe { ComArc::from_raw_owned(ComRaw { object, vtable: table.cast() }) }.expect("new shared object is present")
     }
 }
 

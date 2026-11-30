@@ -2,7 +2,7 @@ pub mod facade {
     pub use renamed_nc::*;
 }
 
-use renamed_nc::{ComPtr, NC_E_INVALID_TAG, NcStatus};
+use renamed_nc::{ComArc, NC_E_INVALID_TAG, NcStatus};
 
 extern crate renamed_nc as neocogi_com_sdk;
 #[allow(dead_code, unused_imports)]
@@ -23,8 +23,8 @@ impl IOverrideResolved for OverrideResolved {
 pub fn exercise_explicit_override_path() -> Result<u16, NcStatus> {
     // The provider was generated against the aliased SDK. Move its result
     // through a base handle before making the SDK's generated method call.
-    let base: neocogi_com::ComPtr<IOverrideResolvedAbi> = ComPtr::new(OverrideResolved);
-    let resolved: ComPtr<IOverrideResolvedAbi> = base;
+    let base: neocogi_com::ComArc<IOverrideResolvedAbi> = ComArc::new(OverrideResolved);
+    let resolved: ComArc<IOverrideResolvedAbi> = base;
     resolved.value()
 }
 

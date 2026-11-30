@@ -17,7 +17,7 @@ namespace ComProof.Shared
 /-- The last strong release starts destruction. Returning from the destructor
 leaves the implicit storage reference in place until its weak decrement.
 `destroying true` records that destruction was entered by a failed promotion's
-rollback while `WeakComPtr::upgrade(&self)` still borrows its weak anchor;
+rollback while `ComWeak::upgrade(&self)` still borrows its weak anchor;
 `destroying false` records destruction entered by an ordinary strong release.
 `.destroyed` starts at the implicit weak decrement. Explicit weak tokens may
 remain. -/
@@ -149,7 +149,7 @@ inductive Step (limit : Nat) : State → Action → State → Prop where
   | retainWeak {s : State} (anchor : 0 < s.owners ∨ 0 < s.weakOwners) (room : s.weak < limit) :
       Step limit s .retainWeak { s with weakOwners := s.weakOwners + 1 }
   -- Aggregate accounting tracks the existence of an anchor. Lawful Rust use
-  -- keeps the particular borrowed token alive through `WeakComPtr::upgrade(&self)`,
+  -- keeps the particular borrowed token alive through `ComWeak::upgrade(&self)`,
   -- including rollback destruction and its implicit weak decrement. Multiple
   -- concurrent calls can borrow one token, so pending promotions can outnumber
   -- explicit weak owners.
@@ -337,7 +337,7 @@ theorem pending_keeps_value_live {limit : Nat} {s : State} (valid : Valid limit 
   simp [State.strong]
   omega
 
-/-- `WeakComPtr::upgrade` adopts the successful pair as a `ComPtr` with
+/-- `ComWeak::upgrade` adopts the successful pair as a `ComArc` with
 `from_raw_owned`, transferring the same acquired count to the caller. -/
 theorem successful_lookup_transfers_acquired_owner {limit : Nat} {s t : State}
     (transition : Step limit s .lookupSucceeded t) :
@@ -365,7 +365,7 @@ theorem failed_lookup_releases_acquired_owner {limit : Nat} {s t : State}
 
 /-- During rollback destruction, the last explicit weak token cannot be
 released before `finishDestruction`, the implicit weak decrement. Rust keeps
-the actual token borrowed through the return from `WeakComPtr::upgrade`. -/
+the actual token borrowed through the return from `ComWeak::upgrade`. -/
 theorem rollback_destruction_retains_weak_anchor {limit : Nat} {s t : State}
     (destroying : s.phase = .destroying true) (sole : s.weakOwners = 1) :
     ¬ Step limit s .releaseWeak t := by
@@ -460,10 +460,10 @@ example (limit : Nat) (room : 1 < limit) :
 /-!
 ## Observing expiration after promotion
 
-`ComPtr` holds an object and a table. Downgrade retains a weak owner of the
+`ComArc` holds an object and a table. Downgrade retains a weak owner of the
 shared control header. Upgrade borrows that weak owner, checks for zero before
 lookup, and acquires a strong count by compare-exchange when live and below
-capacity. Publishing the returned pair moves the acquired count to `ComPtr`.
+capacity. Publishing the returned pair moves the acquired count to `ComArc`.
 Lookup failure releases that count.
 
 ```rust
@@ -475,7 +475,7 @@ assert!(weak.upgrade()?.is_none());
 ```
 
 [`nc_shared_downgrade`](../../crates/core/src/lifetime.rs#L227),
-[`WeakComPtr::upgrade`](../../crates/core/src/weak.rs#L114),
+[`ComWeak::upgrade`](../../crates/core/src/weak.rs#L114),
 [`NcSharedLifetimeState::upgrade`](../../crates/core/src/lifetime.rs#L359).
 
 This schedule assumes no other strong owner appears. Step 2 consists of
@@ -537,7 +537,7 @@ example : Trace 3 State.initial
   exact .cons (.releaseWeak (by decide) (Or.inl (by simp [State.hasWeakAnchor, State.closeIfLast, State.initial, State.strong]))) (.nil _)
 
 /-- With only one explicit weak token, that token is the caller's borrowed
-`WeakComPtr::upgrade(&self)` anchor and cannot be released between `lookupFailed`
+`ComWeak::upgrade(&self)` anchor and cannot be released between `lookupFailed`
 and `finishDestruction`. -/
 example {t : State} : ¬ Step 2 ⟨0, 0, 1, .destroying true⟩ .releaseWeak t :=
   rollback_destruction_retains_weak_anchor rfl rfl
@@ -599,7 +599,7 @@ example : Trace 2 State.initial [.retainWeak, .releaseStrong, .releaseWeak]
     (.cons (.releaseStrong (by decide))
       (.cons (.releaseWeak (by decide) (Or.inl (by simp [State.hasWeakAnchor, State.closeIfLast, State.initial, State.strong]))) (.nil _)))
 
-/-- `ComPtr<T>` and `WeakComPtr<T>` require both `Send` and `Sync` on `T` for
+/-- `ComArc<T>` and `ComWeak<T>` require both `Send` and `Sync` on `T` for
 either `Send` or `Sync`, collapsing `SendOnly` and `SyncOnly` to thread-local
 owning handles while preserving `Borrow.canSend` for borrowed views. -/
 def canTransferShared (mode : Borrow.Threading) : Bool :=
@@ -632,21 +632,21 @@ private def localMode : Borrow.Threading := ⟨false, false⟩
 The selected interface must require a subset of the source interface's signed
 permissions. The original reference remains Shared. The selected reference
 owns the same allocation and has the Local interface's Rust thread bounds.
-Shared owning handles (`ComPtr` and `WeakComPtr`) require both `Send` and `Sync`
+Shared owning handles (`ComArc` and `ComWeak`) require both `Send` and `Sync`
 to move or share across threads (`canTransferShared`), whereas a borrowed view
-(`ComPtr::as_com_ref`) uses `Borrow.canSend` and therefore still allows a
+(`ComArc::as_com_ref`) uses `Borrow.canSend` and therefore still allows a
 `SyncOnly` shared reference on a worker.
 
 ```rust
-let owner = ComPtr::<ISharedAbi>::new(SharedProvider::new());
-let local: ComPtr<IUnknown> = owner.query()?;
+let owner = ComArc::<ISharedAbi>::new(SharedProvider::new());
+let local: ComArc<IUnknown> = owner.query()?;
 assert!(local.as_com_ref().same_object(owner.as_com_ref()));
 drop(local);
 let worker = std::thread::spawn(move || owner.value());
 assert_eq!(worker.join().unwrap()?, 42);
 ```
 
-[`ComPtr::query`](../../crates/core/src/ptr.rs#L321) requires this signed bound at compile time. The Rust test
+[`ComArc::query`](../../crates/core/src/ptr.rs#L321) requires this signed bound at compile time. The Rust test
 `signed_shared_query_releases_headerless_local_facet_on_worker` checks the
 same allocation and final release through the provider's selected table.
 The count example assumes a conforming successful query on shared-header
@@ -676,7 +676,7 @@ example : Trace 2 State.initial [.retainStrong, .releaseStrong] State.initial :=
 /-!
 ## Selecting an interface on an expired weak token
 
-`WeakComPtr::query` checks the requested identity through metadata retained
+`ComWeak::query` checks the requested identity through metadata retained
 by the source weak. Its successful `weak_retain` maps to `Step.retainWeak`
 even at strong zero. The returned token holds the same control address and
 one separate count. The source and selected types can both observe expiration.
@@ -687,13 +687,13 @@ used for strong selection applies.
 ```rust
 let source = owner.downgrade()?;
 drop(owner); // Assume this was the last strong owner.
-let selected: WeakComPtr<IUnknown> = source.query()?;
+let selected: ComWeak<IUnknown> = source.query()?;
 assert!(source.same_object(&selected));
 assert!(selected.upgrade()?.is_none());
 drop((source, selected));
 ```
 
-[`WeakComPtr::query`](../../crates/core/src/weak.rs#L146),
+[`ComWeak::query`](../../crates/core/src/weak.rs#L146),
 [`expired_query_retains_a_second_weak_owner`](../../crates/core/src/lifetime/tests.rs#L294)
 and [the signed worker promotion test](../../tests/com/integration-tests/provider_state.rs#L109)
 check the actual token and returned interface. Consuming `into_unknown`

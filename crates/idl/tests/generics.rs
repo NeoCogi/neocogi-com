@@ -35,7 +35,7 @@ fn consumer(name: &str, extra: &str) -> Module {
         use test.messages::Event;
         interface IObject {{ fn value(&self) -> Result<u32>; }}
         interface Object: IObject + IStream<Event> {{}}
-        interface Factory {{ fn create(&self) -> Result<ComPtr<Object>>; }}
+        interface Factory {{ fn create(&self) -> Result<ComArc<Object>>; }}
         {extra}
     "#
         ),
@@ -166,8 +166,8 @@ fn closed_generic_calls_cross_generated_module_boundaries() {
         }}
         #[neocogi_com_sdk::plugin(name = "proof.closed.generic")]
         /// Closed generic projections are ordinary plugin roots.
-        fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<producer::{contract}Abi>, neocogi_com_sdk::NcStatus> {{
-            Ok(::neocogi_com_sdk::ComPtr::new(Counter {{ value: 7.into() }}))
+        fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<producer::{contract}Abi>, neocogi_com_sdk::NcStatus> {{
+            Ok(::neocogi_com_sdk::ComArc::new(Counter {{ value: 7.into() }}))
         }}
         #[test]
         fn calls_peer_specialization() {{
@@ -178,7 +178,7 @@ fn closed_generic_calls_cross_generated_module_boundaries() {
                 (descriptor.acquire.unwrap())(neocogi_com_host::initialize_process()).__nc_complete(descriptor.root_factory)
             }}.unwrap();
             // SAFETY: the adapter transferred the exact generated specialization.
-            let owner = unsafe {{ neocogi_com_sdk::ComPtr::<producer::{contract}Abi>::__nc_from_raw_owned_checked(raw.cast()) }}.unwrap();
+            let owner = unsafe {{ neocogi_com_sdk::ComArc::<producer::{contract}Abi>::__nc_from_raw_owned_checked(raw.cast()) }}.unwrap();
             let peer = owner.query::<consumer::{contract}Abi>().unwrap();
             assert_eq!(peer.get(), Ok(7));
             peer.set(41).unwrap();
@@ -211,12 +211,12 @@ fn closed_generic_calls_cross_generated_module_boundaries() {
 fn generic_values_reject_invalid_closed_layout_and_ownership() {
     for body in [
         "struct Boxed<T> { value: T } struct Bad { value: Boxed<IToken> }",
-        "struct Handle<I> { value: ComPtr<I> } struct Bad { value: Handle<u32> }",
+        "struct Handle<I> { value: ComArc<I> } struct Bad { value: Handle<u32> }",
         "struct Loop<T> { child: Option<Loop<T>> } struct Bad { value: Loop<u32> }",
         "struct Boxed<T> { value: T } struct Bad { value: Boxed }",
         "enum Choice<T> { Value(T) } struct Bad { value: Choice<u32, bool> }",
         "struct Grow<T> { children: Vec<Grow<Option<T>>> } struct Bad { value: Grow<u32> }",
-        "struct Marker<T> { value: u32 } struct Bad { value: Marker<ComPtr<u32>> }",
+        "struct Marker<T> { value: u32 } struct Bad { value: Marker<ComArc<u32>> }",
         "struct Boxed<T> { value: T } interface IBad { fn get(&self) -> Result<Boxed<String>>; }",
     ] {
         let source = module("proof/bad.ncidl", &format!("interface IToken {{}} {body}"));
@@ -237,7 +237,7 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
         struct Pair<T, U> { first: T, second: U }
         struct Node<T> { value: T, children: Vec<Node<T>> }
         enum Change<T>: u8 { Set(T), Clear }
-        struct Handle<I> { object: ComPtr<I> }
+        struct Handle<I> { object: ComArc<I> }
         interface IValueReceiver<T> { fn accept(&mut self, value: &T) -> Result<()>; }
         interface IExchange<T> { fn roundtrip(&self, value: T) -> Result<T>; }
     "#;
@@ -247,7 +247,7 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
         struct Pair<Left, Right> { first: Left, second: Right }
         struct Node<Item> { value: Item, children: Vec<Node<Item>> }
         enum Change<Payload>: u8 { Set(Payload), Clear }
-        struct Handle<Object> { object: ComPtr<Object> }
+        struct Handle<Object> { object: ComArc<Object> }
         interface IValueReceiver<Item> { fn accept(&mut self, value: &Item) -> Result<()>; }
         interface IExchange<Value> { fn roundtrip(&self, value: Value) -> Result<Value>; }
     "#;
@@ -255,7 +255,7 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
         extern proof.templates;
         use proof.templates::{Pair, Node, Change, Handle, IExchange, IValueReceiver};
 
-        interface ExchangeFactory { fn create(&self, events: &Option<u32>) -> Result<ComPtr<Exchange>>; }
+        interface ExchangeFactory { fn create(&self, events: &Option<u32>) -> Result<ComArc<Exchange>>; }
         interface Exchange: IExchange<Pair<bool, bool>> {}
         interface Receiver: IValueReceiver<Change<Node<String>>> {}
         interface IData { fn inspect(&self, owner: &Handle<IUnknown>) -> Result<()>; }
@@ -333,7 +333,7 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
         /// Renamed template binders negotiate and round-trip copied boolean fields.
         #[test]
         fn independently_generated_values_share_wire_contract() {{
-            let object = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Exchange);
+            let object = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Exchange);
             let peer = object.query::<consumer::{exchange}Abi>().unwrap();
             let result = peer.roundtrip(consumer::{pair} {{ first: true, second: false }}).unwrap();
             assert!(result.first);
@@ -342,7 +342,7 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
         /// Equal closed layouts do not erase a changed template binding contract.
         #[test]
         fn changed_parameter_positions_fail_interface_negotiation() {{
-            let object = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Exchange);
+            let object = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Exchange);
             assert_eq!(object.query::<rebound::{exchange}Abi>().err(), Some(neocogi_com_sdk::NC_E_ABI_VERSION));
         }}
         /// A renamed peer receives an owned recursive enum through a real COM queue.

@@ -1,4 +1,4 @@
-use neocogi_com_sdk::{ComPtr, IUnknown, NcStatus, com_object};
+use neocogi_com_sdk::{ComArc, IUnknown, NcStatus, com_object};
 
 // Contract identity and wire codecs are compiled from examples/schemas/nc/examples/calculator.ncidl.
 #[allow(dead_code, unused_imports)]
@@ -29,7 +29,7 @@ impl IFormatter for Calculator {
 }
 
 fn main() -> Result<(), NcStatus> {
-    let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(Calculator);
+    let unknown: ComArc<IUnknown> = ComArc::<IUnknown>::new(Calculator);
     println!("created Calculator as IUnknown: {unknown:?}");
 
     let calculator = unknown.query::<ICalculatorAbi>()?;

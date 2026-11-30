@@ -15,7 +15,7 @@ struct OptionalValues {
     /// Owned text; transport borrows the whole tagged enum during a call.
     text: Option<String>,
     /// Explicitly owned live object, independently retained when decoded.
-    capability: Option<ComPtr<IToken>>,
+    capability: Option<ComArc<IToken>>,
     /// Boolean payload remains checked even inside the generic enum.
     flag: Option<bool>,
 }
@@ -27,7 +27,7 @@ interface IValues {
     /// Borrows the active text; the receiver acquires data before retaining it.
     fn text(&self, value: &Option<String>) -> Result<()>;
     /// Borrows a tagged capability; absence has its own enum tag.
-    fn capability(&self, value: &Option<ComPtr<IToken>>) -> Result<u32>;
+    fn capability(&self, value: &Option<ComArc<IToken>>) -> Result<u32>;
     /// Borrows an array of independently checked optional boolean elements.
     fn flags(&self, values: &Slice<Option<bool>>) -> Result<u32>;
 }

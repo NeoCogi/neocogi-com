@@ -4,7 +4,7 @@ pub mod contract;
 mod tests {
     use std::cell::RefCell;
     use super::contract::*;
-    use neocogi_com_sdk::{com_object, ComPtr, ComValue, NcValueRef, NcStatus, NcCopyFromBufferOffset, NC_E_INVALID_TAG, NC_E_INVALID_ARG};
+    use neocogi_com_sdk::{com_object, ComArc, ComValue, NcValueRef, NcStatus, NcCopyFromBufferOffset, NC_E_INVALID_TAG, NC_E_INVALID_ARG};
 
     /// An independently owned live capability used to check receiver retention.
     #[com_object(IToken)]
@@ -17,7 +17,7 @@ mod tests {
     #[com_object(IValues)]
     struct Values {
         /// Independently retained optional capabilities, surviving the producer call.
-        tokens: std::rc::Rc<RefCell<Vec<ComPtr<ITokenAbi>>>>,
+        tokens: std::rc::Rc<RefCell<Vec<ComArc<ITokenAbi>>>>,
         /// Complete text snapshots decoded from ordinary active variants.
         text: std::rc::Rc<RefCell<Vec<String>>>,
     }
@@ -45,14 +45,14 @@ mod tests {
     fn ordinary_option_calls_preserve_values_and_receiver_ownership() {
         let tokens = std::rc::Rc::default();
         let text = std::rc::Rc::default();
-        let interface = ::neocogi_com_sdk::ComPtr::<IValuesAbi>::new(Values { tokens: std::rc::Rc::clone(&tokens), text: std::rc::Rc::clone(&text) });
+        let interface = ::neocogi_com_sdk::ComArc::<IValuesAbi>::new(Values { tokens: std::rc::Rc::clone(&tokens), text: std::rc::Rc::clone(&text) });
         for input in [MaybeCount::None, MaybeCount::Some(7)] {
             assert_eq!(interface.number(input).unwrap(), input);
         }
         let supplied_text = MaybeText::Some("retained".into());
         interface.text(NcValueRef::new(&supplied_text).unwrap()).unwrap();
         drop(supplied_text);
-        let token = MaybeToken::Some(::neocogi_com_sdk::ComPtr::new(Token));
+        let token = MaybeToken::Some(::neocogi_com_sdk::ComArc::new(Token));
         assert_eq!(interface.capability(NcValueRef::new(&token).unwrap()).unwrap(), 42);
         drop(token);
         assert_eq!(interface.capability(NcValueRef::new(&MaybeToken::None).unwrap()).unwrap(), 0);
@@ -67,7 +67,7 @@ mod tests {
     fn invalid_optional_tags_are_rejected_by_generated_thunks() {
         let tokens = std::rc::Rc::default();
         let text = std::rc::Rc::default();
-        let interface = ::neocogi_com_sdk::ComPtr::<IValuesAbi>::new(Values { tokens: std::rc::Rc::clone(&tokens), text: std::rc::Rc::clone(&text) });
+        let interface = ::neocogi_com_sdk::ComArc::<IValuesAbi>::new(Values { tokens: std::rc::Rc::clone(&tokens), text: std::rc::Rc::clone(&text) });
         let mut raw = MaybeCount::None.encode_value(&mut Default::default()).unwrap().0;
         raw.tag = 9;
         let view = interface.as_raw();

@@ -105,7 +105,7 @@ fn descriptions_are_literals_across_all_method_shapes_and_printed_consumers() {
             /// Authored method documentation stays before generated descriptions.
             fn echo(&self, raw_0: [u8; 2]) -> Result<[u8; 2]>;
             fn borrow(&self, value: &Payload, object: &Owned) -> Result<()>;
-            fn buffers(&self, input: &[u32], output: &mut [u32]) -> Result<ComPtr<Owned>>;
+            fn buffers(&self, input: &[u32], output: &mut [u32]) -> Result<ComArc<Owned>>;
             fn consume(&mut self, owner: ComBox<Owned>) -> Result<u32>;
         }
     "#;
@@ -162,7 +162,7 @@ fn descriptions_are_literals_across_all_method_shapes_and_printed_consumers() {
                     #[neocogi_com_sdk::com_object(interfaces(Call))] struct Provider;
                     impl Call for Provider {{ fn echo(&self, raw_0: [u8;2]) -> Result<[u8;2], neocogi_com_sdk::NcStatus> {{ Ok(raw_0) }} }}
                     #[test] fn real_call() {{
-                        let owner = ::neocogi_com_sdk::ComPtr::<CallAbi>::new(Provider);
+                        let owner = ::neocogi_com_sdk::ComArc::<CallAbi>::new(Provider);
                         ::core::assert_eq!(owner.echo([17,73]), Ok([17,73]));
                     }}
                 }}
@@ -242,9 +242,9 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             fn borrow(&self, value: &Payload, object: &Owned) -> Result<()>;
             fn consume(&self, owner: ComBox<Owned>) -> Result<()>;
             fn number(&self, value: u32) -> Result<u32>;
-            fn shared(&self) -> Result<ComPtr<Owned>>;
+            fn shared(&self) -> Result<ComArc<Owned>>;
             fn exclusive(&self) -> Result<ComBox<Owned>>;
-            fn weak_shared(&self) -> Result<WeakComPtr<Owned>>;
+            fn weak_shared(&self) -> Result<ComWeak<Owned>>;
             fn borrowed(&self) -> Result<&Owned>;
         }
         interface ExclusiveLoans {
@@ -366,7 +366,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         impl Owned for SharedValue {}
         #[com_object(interfaces(Owned), ownership = exclusive)] struct UniqueValue;
         impl Owned for UniqueValue {}
-        #[com_object(Shapes)] struct Provider { shared: ComPtr<OwnedAbi> }
+        #[com_object(Shapes)] struct Provider { shared: ComArc<OwnedAbi> }
         impl Shapes for Provider {
             fn actions(&self, input: NcCopyFromBufferOffset<'_, Action>, mut output: NcOutputWriter<'_, Action>) -> Result<(), NcStatus> {
                 output.extend_from_slice(input.as_slice())
@@ -377,16 +377,16 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             }
             fn consume(&self, owner: ComBox<OwnedAbi>) -> Result<(), NcStatus> { drop(owner); Ok(()) }
             fn number(&self, value: u32) -> Result<u32, NcStatus> { Ok(value) }
-            fn shared(&self) -> Result<ComPtr<OwnedAbi>, NcStatus> { Ok(self.shared.clone()) }
+            fn shared(&self) -> Result<ComArc<OwnedAbi>, NcStatus> { Ok(self.shared.clone()) }
             fn exclusive(&self) -> Result<ComBox<OwnedAbi>, NcStatus> {
                 Ok(ComBox::new(UniqueValue))
             }
-            fn weak_shared(&self) -> Result<WeakComPtr<OwnedAbi>, NcStatus> { self.shared.downgrade() }
+            fn weak_shared(&self) -> Result<ComWeak<OwnedAbi>, NcStatus> { self.shared.downgrade() }
             fn borrowed(&self) -> Result<ComRef<'_, OwnedAbi>, NcStatus> { Ok(self.shared.as_com_ref()) }
         }
         #[test] fn actual_documented_shapes_cross_com() {
-            let shared = ::neocogi_com_sdk::ComPtr::<OwnedAbi>::new(SharedValue);
-            let calls = ::neocogi_com_sdk::ComPtr::<ShapesAbi>::new(Provider { shared });
+            let shared = ::neocogi_com_sdk::ComArc::<OwnedAbi>::new(SharedValue);
+            let calls = ::neocogi_com_sdk::ComArc::<ShapesAbi>::new(Provider { shared });
             let input = [Action::Set(73), Action::Idle];
             let mut output = NcOutputBuffer::new();
             calls.actions(NcCopyFromBufferOffset::new(0, &input), output.output(0, 2)).unwrap();

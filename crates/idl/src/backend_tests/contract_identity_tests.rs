@@ -82,7 +82,7 @@ fn versionless_peers_negotiate_exact_transitive_contracts() {
         }
         #[test]
         fn exact_identity_calls() {
-            let root = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Clock);
+            let root = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Clock);
             assert_eq!(root.query::<plain::clock::ClockAbi>().unwrap().read().unwrap().ticks, 41);
             assert_eq!(root.query::<legacy::clock::ClockAbi>().unwrap().read().unwrap().ticks, 41);
             assert_eq!(root.query::<explicit::clock::ClockAbi>().unwrap().read().unwrap().ticks, 41);
@@ -90,10 +90,10 @@ fn versionless_peers_negotiate_exact_transitive_contracts() {
             assert_ne!(plain::clock::ClockAbi::ABI_SIGNATURE, changed::clock::ClockAbi::ABI_SIGNATURE);
             assert!(matches!(root.query::<changed::clock::ClockAbi>(), Err(NC_E_ABI_VERSION)));
             assert!(matches!(root.query::<renamed::clock::ClockMillisecondsAbi>(), Err(NC_E_NOINTERFACE)));
-            let changed = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(ChangedClock);
+            let changed = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(ChangedClock);
             assert_eq!(changed.query::<changed::clock::ClockAbi>().unwrap().read().unwrap().milliseconds, 42);
             assert!(matches!(changed.query::<plain::clock::ClockAbi>(), Err(NC_E_ABI_VERSION)));
-            let renamed = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(MillisecondClock);
+            let renamed = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(MillisecondClock);
             assert_eq!(renamed.query::<renamed::clock::ClockMillisecondsAbi>().unwrap().read().unwrap().ticks, 43);
             assert!(matches!(renamed.query::<plain::clock::ClockAbi>(), Err(NC_E_NOINTERFACE)));
         }
@@ -148,7 +148,7 @@ fn cargo_build_apis_report_deprecated_versions_without_rejecting_calls() {
             }
         }
         #[test] fn warning_contract_call() {
-            let reader = ::neocogi_com_sdk::ComPtr::<contract::ReaderAbi>::new(Reader);
+            let reader = ::neocogi_com_sdk::ComArc::<contract::ReaderAbi>::new(Reader);
             assert_eq!(reader.read().unwrap().count, 17);
         }
     "#,

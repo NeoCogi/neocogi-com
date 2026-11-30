@@ -27,7 +27,7 @@ pub trait IObjectChildren {
     fn get(
         &self,
         index: ::core::primitive::u32,
-    ) -> ::core::result::Result<crate::ComPtr<crate::IUnknown>, crate::NcStatus>;
+    ) -> ::core::result::Result<crate::ComArc<crate::IUnknown>, crate::NcStatus>;
 }
 ///Interface marker for [`IObjectChildren`]; handles carry its object/table pair.
 pub struct IObjectChildrenAbi {
@@ -77,7 +77,7 @@ pub struct IObjectChildrenVTable {
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
-    ///On success, `out` receives `crate :: ComRaw < crate :: IUnknown >` for `crate :: ComPtr < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
+    ///On success, `out` receives `crate :: ComRaw < crate :: IUnknown >` for `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
@@ -179,11 +179,11 @@ const _: () = {
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `index` is passed by value as `:: core :: primitive :: u32`.
         ///
-        ///On success, returns `crate :: ComPtr < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
+        ///On success, returns `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
         pub fn get(
             &self,
             __nc_arg_0: ::core::primitive::u32,
-        ) -> ::core::result::Result<crate::ComPtr<crate::IUnknown>, crate::NcStatus> {
+        ) -> ::core::result::Result<crate::ComArc<crate::IUnknown>, crate::NcStatus> {
             let __nc_arg_0 = crate::encode_inline(&__nc_arg_0)?;
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
                 crate::ComRaw<crate::IUnknown>,
@@ -197,7 +197,7 @@ const _: () = {
                 return ::core::result::Result::Err(__nc_status_1);
             }
             let __nc_result_1 = (unsafe {
-                <crate::ComPtr<
+                <crate::ComArc<
                     crate::IUnknown,
                 >>::__nc_from_raw_owned_checked(__nc_out_1.assume_init())
             })?;
@@ -243,7 +243,7 @@ impl IObjectChildrenAbi {
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComPtrOut {
+                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComArcOut {
                     mode: <crate::IUnknown as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
@@ -292,7 +292,7 @@ pub trait IPersistable {
     /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
     fn save_state(
         &self,
-    ) -> ::core::result::Result<crate::ComPtr<crate::INcBytesAbi>, crate::NcStatus>;
+    ) -> ::core::result::Result<crate::ComArc<crate::INcBytesAbi>, crate::NcStatus>;
     /// Returns the number of owned persistent children; parent links are excluded.
     /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
     fn child_count(
@@ -303,7 +303,7 @@ pub trait IPersistable {
     fn child(
         &self,
         index: ::core::primitive::u32,
-    ) -> ::core::result::Result<crate::ComPtr<crate::IUnknown>, crate::NcStatus>;
+    ) -> ::core::result::Result<crate::ComArc<crate::IUnknown>, crate::NcStatus>;
 }
 ///Interface marker for [`IPersistable`]; handles carry its object/table pair.
 pub struct IPersistableAbi {
@@ -373,7 +373,7 @@ pub struct IPersistableVTable {
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
-    ///On success, `out` receives `crate :: ComRaw < crate :: INcBytesAbi >` for `crate :: ComPtr < crate :: INcBytesAbi >`. The caller receives one shared owner and releases it when finished.
+    ///On success, `out` receives `crate :: ComRaw < crate :: INcBytesAbi >` for `crate :: ComArc < crate :: INcBytesAbi >`. The caller receives one shared owner and releases it when finished.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
@@ -418,7 +418,7 @@ pub struct IPersistableVTable {
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
-    ///On success, `out` receives `crate :: ComRaw < crate :: IUnknown >` for `crate :: ComPtr < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
+    ///On success, `out` receives `crate :: ComRaw < crate :: IUnknown >` for `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
@@ -549,10 +549,10 @@ const _: () = {
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
-        ///On success, returns `crate :: ComPtr < crate :: INcBytesAbi >`. The caller receives one shared owner and releases it when finished.
+        ///On success, returns `crate :: ComArc < crate :: INcBytesAbi >`. The caller receives one shared owner and releases it when finished.
         pub fn save_state(
             &self,
-        ) -> ::core::result::Result<crate::ComPtr<crate::INcBytesAbi>, crate::NcStatus> {
+        ) -> ::core::result::Result<crate::ComArc<crate::INcBytesAbi>, crate::NcStatus> {
             let mut __nc_out_2 = ::core::mem::MaybeUninit::<
                 crate::ComRaw<crate::INcBytesAbi>,
             >::uninit();
@@ -565,7 +565,7 @@ const _: () = {
                 return ::core::result::Result::Err(__nc_status_2);
             }
             let __nc_result_2 = (unsafe {
-                <crate::ComPtr<
+                <crate::ComArc<
                     crate::INcBytesAbi,
                 >>::__nc_from_raw_owned_checked(__nc_out_2.assume_init())
             })?;
@@ -610,11 +610,11 @@ const _: () = {
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `index` is passed by value as `:: core :: primitive :: u32`.
         ///
-        ///On success, returns `crate :: ComPtr < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
+        ///On success, returns `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
         pub fn child(
             &self,
             __nc_arg_0: ::core::primitive::u32,
-        ) -> ::core::result::Result<crate::ComPtr<crate::IUnknown>, crate::NcStatus> {
+        ) -> ::core::result::Result<crate::ComArc<crate::IUnknown>, crate::NcStatus> {
             let __nc_arg_0 = crate::encode_inline(&__nc_arg_0)?;
             let mut __nc_out_4 = ::core::mem::MaybeUninit::<
                 crate::ComRaw<crate::IUnknown>,
@@ -628,7 +628,7 @@ const _: () = {
                 return ::core::result::Result::Err(__nc_status_4);
             }
             let __nc_result_4 = (unsafe {
-                <crate::ComPtr<
+                <crate::ComArc<
                     crate::IUnknown,
                 >>::__nc_from_raw_owned_checked(__nc_out_4.assume_init())
             })?;
@@ -677,7 +677,7 @@ impl IPersistableAbi {
             param_count: 0u32,
             params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComPtrOut {
+                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComArcOut {
                     mode: <crate::INcBytesAbi as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
@@ -716,7 +716,7 @@ impl IPersistableAbi {
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComPtrOut {
+                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComArcOut {
                     mode: <crate::IUnknown as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
@@ -770,7 +770,7 @@ pub trait IPersistenceFactory {
         version: ::core::primitive::u32,
         state: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
         children: ::core::option::Option<crate::ComRef<'_, self::IObjectChildrenAbi>>,
-    ) -> ::core::result::Result<crate::ComPtr<crate::IUnknown>, crate::NcStatus>;
+    ) -> ::core::result::Result<crate::ComArc<crate::IUnknown>, crate::NcStatus>;
 }
 ///Interface marker for [`IPersistenceFactory`]; handles carry its object/table pair.
 pub struct IPersistenceFactoryAbi {
@@ -830,7 +830,7 @@ pub struct IPersistenceFactoryVTable {
     ///- `state` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
     ///- `children` uses ABI storage `crate :: ComRaw < self :: IObjectChildrenAbi >` for `:: core :: option :: Option < crate :: ComRef < '_ , self :: IObjectChildrenAbi > >`. Both-null denotes absence. A present pair lends live shared access through the call.
     ///
-    ///On success, `out` receives `crate :: ComRaw < crate :: IUnknown >` for `crate :: ComPtr < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
+    ///On success, `out` receives `crate :: ComRaw < crate :: IUnknown >` for `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
@@ -968,7 +968,7 @@ const _: () = {
         ///- `state` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///- `children` is an optional shared loan of the `self :: IObjectChildrenAbi` interface for the call.
         ///
-        ///On success, returns `crate :: ComPtr < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
+        ///On success, returns `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
         pub fn restore(
             &self,
             __nc_arg_0_0: ::core::primitive::u32,
@@ -976,7 +976,7 @@ const _: () = {
             __nc_arg_2_0: ::core::option::Option<
                 crate::ComRef<'_, self::IObjectChildrenAbi>,
             >,
-        ) -> ::core::result::Result<crate::ComPtr<crate::IUnknown>, crate::NcStatus> {
+        ) -> ::core::result::Result<crate::ComArc<crate::IUnknown>, crate::NcStatus> {
             let __nc_arg_0_0 = crate::encode_inline(&__nc_arg_0_0)?;
             let __nc_arg_1_0 = crate::EncodedInput::new(__nc_arg_1_0)?;
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
@@ -1002,7 +1002,7 @@ const _: () = {
                 return ::core::result::Result::Err(__nc_status_1);
             }
             let __nc_result_1 = (unsafe {
-                <crate::ComPtr<
+                <crate::ComArc<
                     crate::IUnknown,
                 >>::__nc_from_raw_owned_checked(__nc_out_1.assume_init())
             })?;
@@ -1093,7 +1093,7 @@ impl IPersistenceFactoryAbi {
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComPtrOut {
+                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComArcOut {
                     mode: <crate::IUnknown as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(

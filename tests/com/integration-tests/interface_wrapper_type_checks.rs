@@ -48,7 +48,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             format!(
                 r#"
             #![allow(dead_code)]
-            use neocogi_com_sdk::{{ComPtr, ComRef, ComMut, ComBox}};
+            use neocogi_com_sdk::{{ComArc, ComRef, ComMut, ComBox}};
             mod boxed {{ include!(concat!(env!("OUT_DIR"),"/boxed.rs")); }}
             mod abi {{ include!(concat!(env!("OUT_DIR"),"/bindings.rs")); {body} }}
         "#
@@ -92,7 +92,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
                 std::thread::scope(|inner| inner.spawn(move || loan.value()).join().unwrap())
             });
         }
-        fn valid_swap(a: &mut super::ComPtr<IDerivedAbi>, b: &mut super::ComPtr<IDerivedAbi>) { std::mem::swap(a,b); }
+        fn valid_swap(a: &mut super::ComArc<IDerivedAbi>, b: &mut super::ComArc<IDerivedAbi>) { std::mem::swap(a,b); }
         fn inherited_lender(mut loan: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
             let read = loan.child_read().unwrap();
             let _ = read.value();
@@ -156,7 +156,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         ),
         (
             "shared owner cannot lend exclusive state",
-            "fn lend(owner: &mut super::ComPtr<IDerivedAbi>) { let _ = owner.as_com_mut(); }",
+            "fn lend(owner: &mut super::ComArc<IDerivedAbi>) { let _ = owner.as_com_mut(); }",
             "E0599",
         ),
         (
@@ -318,7 +318,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     // joins a worker in a scope created inside this callback.
     let output = check(
         r#"
-        fn escape(provider: &super::ComPtr<super::boxed::IGuardedCellAbi>) {
+        fn escape(provider: &super::ComArc<super::boxed::IGuardedCellAbi>) {
             std::thread::scope(|scope| {
                 let _ = super::boxed::IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut loan| {
                     scope.spawn(move || loan.set(7)).join().unwrap()
@@ -334,7 +334,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     );
 
     let output = check(
-        "fn escape(provider: &super::ComPtr<super::boxed::IGuardedCellAbi>) {
+        "fn escape(provider: &super::ComArc<super::boxed::IGuardedCellAbi>) {
             let _ = super::boxed::IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |loan| loan);
          }",
     );
@@ -355,7 +355,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         ),
         (
             r#"
-            fn send_shared_loan(receiver: &neocogi_com_sdk::ComPtr<super::boxed::IChildFacetsAbi>) {
+            fn send_shared_loan(receiver: &neocogi_com_sdk::ComArc<super::boxed::IChildFacetsAbi>) {
                 let transfer = receiver.transfer_child();
                 std::thread::scope(|scope| scope.spawn(move || transfer.value()).join().unwrap());
             }
@@ -380,12 +380,12 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
 
     let generic = check(
         r#"
-        use neocogi_com_sdk::{ComInterface, ComPtr, WeakComPtr};
-        fn same<I: ComInterface>(strong: &ComPtr<I>, weak: &WeakComPtr<I>) {
+        use neocogi_com_sdk::{ComInterface, ComArc, ComWeak};
+        fn same<I: ComInterface>(strong: &ComArc<I>, weak: &ComWeak<I>) {
             let _ = strong.query::<I>();
             let _ = weak.query::<I>();
         }
-        fn equal<I: ComInterface, J: ComInterface + neocogi_com_sdk::__NcSupportedBy<I>>(strong: &ComPtr<I>, weak: &WeakComPtr<I>) {
+        fn equal<I: ComInterface, J: ComInterface + neocogi_com_sdk::__NcSupportedBy<I>>(strong: &ComArc<I>, weak: &ComWeak<I>) {
             let _ = strong.query::<J>();
             let _ = weak.query::<J>();
         }
@@ -393,7 +393,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     );
     assert!(generic.status.success(), "{}", String::from_utf8_lossy(&generic.stderr));
 
-    for handle in ["ComPtr", "WeakComPtr"] {
+    for handle in ["ComArc", "ComWeak"] {
         for (source, target) in [
             ("IDerivedAbi", "ISharedAbi"),
             ("super::boxed::ITransferCellAbi", "super::boxed::ILocalLockAbi"),
@@ -410,7 +410,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         }
     }
 
-    for handle in ["ComPtr", "WeakComPtr"] {
+    for handle in ["ComArc", "ComWeak"] {
         let output = check(&format!(
             r#"
             use neocogi_com_sdk::{{ComInterface, IUnknownVTable, NcInterfaceId, IUNKNOWN_INTERFACE_ID}};
@@ -447,7 +447,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     // Keep every assertion on its own source line to check positive and negative
     // entries independently in one Cargo invocation.
     let mut body = String::from(
-        "use neocogi_com_sdk::{ComBox, ComMut, ComPtr, ComRef, WeakComPtr};\n\
+        "use neocogi_com_sdk::{ComBox, ComMut, ComArc, ComRef, ComWeak};\n\
          fn send<T: ?Sized + Send>() {}\n\
          fn sync<T: ?Sized + Sync>() {}\n\
          fn check_threading() {\n",
@@ -465,8 +465,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             (format!("ComBox<{interface}>"), send, sync),
             (format!("ComMut<'static, {interface}>"), send, sync),
             (format!("ComRef<'static, {interface}>"), sync, sync),
-            (format!("ComPtr<{interface}>"), send && sync, send && sync),
-            (format!("WeakComPtr<{interface}>"), send && sync, send && sync),
+            (format!("ComArc<{interface}>"), send && sync, send && sync),
+            (format!("ComWeak<{interface}>"), send && sync, send && sync),
         ] {
             for (bound, allowed) in [("send", allow_send), ("sync", allow_sync)] {
                 let assertion = format!("{bound}::<{handle}>();");

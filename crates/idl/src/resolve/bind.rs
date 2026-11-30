@@ -34,8 +34,8 @@ fn bind_type(index: usize, parameters: &[String], ty: &mut IdlType, entries: &[M
                 bind_type(index, parameters, argument, entries, diagnostics);
             }
         }
-        IdlType::ComPtr(value)
-        | IdlType::WeakComPtr(value)
+        IdlType::ComArc(value)
+        | IdlType::ComWeak(value)
         | IdlType::ComBox(value)
         | IdlType::Borrowed(value)
         | IdlType::BorrowedMut(value)

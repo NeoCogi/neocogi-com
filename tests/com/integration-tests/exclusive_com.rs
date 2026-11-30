@@ -4,7 +4,7 @@ mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
 use neocogi_com_sdk::{
-    __ComBoxedInner, com_object, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComPtr, ComRef, IUnknown, IUnknownVTable, NcStatus, NC_E_BUSY,
+    __ComBoxedInner, com_object, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComArc, ComRef, IUnknown, IUnknownVTable, NcStatus, NC_E_BUSY,
     NC_E_INVALID_ARG,
 };
 use std::ffi::c_void;
@@ -773,7 +773,7 @@ impl IGuardedCell for GuardedCell {
 /// ends, and a reentrant replacement drops the incoming owner.
 #[test]
 fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
-    let provider = ::neocogi_com_sdk::ComPtr::<IGuardedCellAbi>::new(GuardedCell { child: RefCell::new(None) });
+    let provider = ::neocogi_com_sdk::ComArc::<IGuardedCellAbi>::new(GuardedCell { child: RefCell::new(None) });
     assert_eq!(IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |_| ()), Ok(None));
 
     let first = value();
@@ -814,7 +814,7 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
 
 #[com_object(interfaces(ISameAllocationLender, ISharedRead))]
 struct SameAllocation {
-    owner: Arc<Mutex<Option<ComPtr<ISharedReadAbi>>>>,
+    owner: Arc<Mutex<Option<ComArc<ISharedReadAbi>>>>,
     value: u32,
 }
 impl ISharedRead for SameAllocation {
@@ -825,14 +825,14 @@ impl ISharedRead for SameAllocation {
 impl ISameAllocationLender for SameAllocation {
     fn lend<R>(&self, visit: impl for<'loan> FnOnce(Option<ComRef<'loan, ISharedReadAbi>>) -> R) -> R {
         let owner = self.owner.lock().unwrap();
-        visit(owner.as_ref().map(ComPtr::as_com_ref))
+        visit(owner.as_ref().map(ComArc::as_com_ref))
     }
 }
 
 #[test]
 fn local_receiver_lends_an_independently_owned_facet_of_its_allocation() {
     let lender = Arc::new(Mutex::new(None));
-    let shared = ComPtr::<ISharedReadAbi>::new(SameAllocation { owner: lender.clone(), value: 42 });
+    let shared = ComArc::<ISharedReadAbi>::new(SameAllocation { owner: lender.clone(), value: 42 });
     let local = shared.query::<ISameAllocationLenderAbi>().unwrap();
     let weak = shared.downgrade().unwrap();
     let exact_shared = shared.as_raw();
@@ -883,7 +883,7 @@ impl IChildFacets for ChildFacets {
 fn local_shared_owner_lends_two_interfaces_from_one_boxed_child() {
     let child = ComBox::<IValueAbi>::new(value());
     let original = child.as_raw();
-    let receiver = ComPtr::<IChildFacetsAbi>::new(ChildFacets(child));
+    let receiver = ComArc::<IChildFacetsAbi>::new(ChildFacets(child));
     let shared = receiver.shared_child();
     let transfer = receiver.transfer_child();
 

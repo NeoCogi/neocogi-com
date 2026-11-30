@@ -22,7 +22,7 @@ impl ILeaf for Leaf {}
 
 /// Times rotating successful queries with exactly balanced ownership transfers.
 fn main() {
-    let object = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Leaf);
+    let object = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Leaf);
     let identities = [
         IUnknown::INTERFACE_ID,
         ILeafAbi::INTERFACE_ID,

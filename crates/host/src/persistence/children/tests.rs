@@ -37,7 +37,7 @@ fn final_list_release_drops_descendants_after_all_projections() {
     // alignment. It never casts a pointer or assumes field offsets.
     assert_eq!(
         std::alloc::Layout::new::<Children>(),
-        std::alloc::Layout::new::<(AtomicU32, Vec<ComPtr<IUnknown>>)>()
+        std::alloc::Layout::new::<(AtomicU32, Vec<ComArc<IUnknown>>)>()
     );
     let child = create(Vec::new()).unwrap();
     let parent = create(vec![child.query::<IUnknown>().unwrap()]).unwrap();

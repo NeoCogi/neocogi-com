@@ -1,6 +1,6 @@
 //! Explicit C representation of an object and one selected interface table.
 //!
-//! A raw pair carries no Rust ownership or lifetime. Safe ComPtr/ComRef wrappers
+//! A raw pair carries no Rust ownership or lifetime. Safe ComArc/ComRef wrappers
 //! establish those obligations before exposing generated methods. No interface
 //! headers are embedded in the object and no pointer arithmetic recovers its owner.
 //! `inspectPair` in `proof/ComProof/Wire.lean` models these null/present shapes

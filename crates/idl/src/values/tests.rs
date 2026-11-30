@@ -63,8 +63,8 @@ fn inline_references_stop_at_indirection_and_keep_field_order() {
 fn unsupported_leaf_reasons_remain_distinct() {
     let graph = ValueGraph::default();
     for (ty, prefix) in [
-        (ValueType::Object("I".into()), "ComPtr<I> transports an existing object"),
-        (ValueType::WeakObject("I".into()), "WeakComPtr<I> transports lifetime bookkeeping"),
+        (ValueType::Object("I".into()), "ComArc<I> transports an existing object"),
+        (ValueType::WeakObject("I".into()), "ComWeak<I> transports lifetime bookkeeping"),
         (
             ValueType::Scalar("unknown".into()),
             "unknown has no format-neutral ComDeserialize implementation",

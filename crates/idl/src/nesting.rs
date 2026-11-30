@@ -41,8 +41,8 @@ pub(crate) fn admit_tokens(tokens: &TokenStream) -> syn::Result<()> {
 pub(crate) fn type_height(ty: &IdlType) -> usize {
     match ty {
         IdlType::Named(name) => 1 + name.arguments.iter().map(type_height).max().unwrap_or(0),
-        IdlType::ComPtr(child)
-        | IdlType::WeakComPtr(child)
+        IdlType::ComArc(child)
+        | IdlType::ComWeak(child)
         | IdlType::ComBox(child)
         | IdlType::Borrowed(child)
         | IdlType::BorrowedMut(child)

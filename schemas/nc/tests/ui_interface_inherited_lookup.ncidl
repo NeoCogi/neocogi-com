@@ -11,5 +11,5 @@ interface IDerivedLookup: IBaseLookup {
     /// Writes one plain value through the mutable safe receiver.
     fn set_value(&mut self, value: u32) -> Result<()>;
     /// Returns an owned base interface after receiving a checked borrow.
-    fn echo(&self, source: &IBaseLookup) -> Result<ComPtr<IBaseLookup>>;
+    fn echo(&self, source: &IBaseLookup) -> Result<ComArc<IBaseLookup>>;
 }

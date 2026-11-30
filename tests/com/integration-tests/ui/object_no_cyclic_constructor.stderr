@@ -1,15 +1,15 @@
-error[E0599]: no associated function or constant named `new_cyclic` found for struct `ComPtr<T>` in the current scope
+error[E0599]: no associated function or constant named `new_cyclic` found for struct `ComArc<T>` in the current scope
   --> integration-tests/ui/object_no_cyclic_constructor.rs:12:33
    |
-12 |     let _ = ComPtr::<IUnknown>::new_cyclic(|_| Shared);
-   |                                 ^^^^^^^^^^ associated function or constant not found in `ComPtr<IUnknown>`
+12 |     let _ = ComArc::<IUnknown>::new_cyclic(|_| Shared);
+   |                                 ^^^^^^^^^^ associated function or constant not found in `ComArc<IUnknown>`
    |
-note: if you're trying to build a new `ComPtr<IUnknown>` consider using one of the following associated functions:
-      ComPtr::<I>::new
-      ComPtr::<T>::from_raw_owned
-      ComPtr::<T>::__nc_from_raw_owned_checked
-      ComPtr::<T>::clone_from_raw
-      ComPtr::<T>::__nc_clone_from_raw_checked
+note: if you're trying to build a new `ComArc<IUnknown>` consider using one of the following associated functions:
+      ComArc::<I>::new
+      ComArc::<T>::from_raw_owned
+      ComArc::<T>::__nc_from_raw_owned_checked
+      ComArc::<T>::clone_from_raw
+      ComArc::<T>::__nc_clone_from_raw_checked
   --> $WORKSPACE/crates/core/src/ptr.rs
    |
    | /     pub fn new<T: __NcSharedConstructor>(value: T) -> Self

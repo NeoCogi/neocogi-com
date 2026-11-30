@@ -19,7 +19,7 @@ fn unit_values_use_checked_storage_in_copied_calls() {
             fn arrays(&self, value: Arrays) -> Result<Arrays>;
             fn direct(&self, value: [(); 2]) -> Result<[(); 2]>;
             fn buffers(&self, input: &[()], output: &mut [()]) -> Result<()>;
-            fn finish(&self, output: &mut [Completion]) -> Result<ComPtr<IUnknown>>;
+            fn finish(&self, output: &mut [Completion]) -> Result<ComArc<IUnknown>>;
         }
     "#;
     let graph = neocogi_idl::resolve_modules(vec![neocogi_idl::parse_module(Path::new("proof/units.ncidl"), source).unwrap()]).unwrap();

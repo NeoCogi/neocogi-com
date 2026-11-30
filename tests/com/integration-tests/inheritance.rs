@@ -4,7 +4,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{com_object, ComInterface, ComPtr, ComRef, IUnknown, NcStatus, NC_E_NOINTERFACE};
+use neocogi_com_sdk::{com_object, ComInterface, ComArc, ComRef, IUnknown, NcStatus, NC_E_NOINTERFACE};
 use std::{cell::Cell, rc::Rc};
 
 /// Interface verbs belong to the contract, rather than boolean handle probes.
@@ -30,7 +30,7 @@ mod predicate {
     /// Compiles the contract and calls its real generated ABI in both views.
     #[test]
     fn interface_predicate_is_not_shadowed_by_a_handle_helper() {
-        let owner = ComPtr::<IPredicateAbi>::new(Predicate);
+        let owner = ComArc::<IPredicateAbi>::new(Predicate);
         assert_eq!(owner.is(), Ok(true));
         assert_eq!(owner.as_com_ref().is(), Ok(true));
     }
@@ -70,8 +70,8 @@ impl contract::IWidget for Toggle {
     fn value(&self) -> Result<u32, NcStatus> {
         Ok(self.value.get())
     }
-    fn button(&self) -> Result<ComPtr<IButtonAbi>, NcStatus> {
-        Ok(ComPtr::new(Toggle {
+    fn button(&self) -> Result<ComArc<IButtonAbi>, NcStatus> {
+        Ok(ComArc::new(Toggle {
             value: Cell::new(self.value.get()),
             drops: Rc::new(Cell::new(0)),
         }))
@@ -102,7 +102,7 @@ impl IToggle for Toggle {
 #[test]
 fn inherited_methods_and_queries_share_one_allocation() {
     let drops = Rc::new(Cell::new(0));
-    let unknown = ComPtr::<IUnknown>::new(Toggle {
+    let unknown = ComArc::<IUnknown>::new(Toggle {
         value: Cell::new(7),
         drops: drops.clone(),
     });
@@ -113,7 +113,7 @@ fn inherited_methods_and_queries_share_one_allocation() {
     toggle.set_value(19).unwrap();
     assert_eq!(widget.value(), Ok(19));
     assert_eq!(button.value(), Ok(19));
-    let source = ComPtr::<contract::IWidgetAbi>::new(Toggle {
+    let source = ComArc::<contract::IWidgetAbi>::new(Toggle {
         value: Cell::new(23),
         drops: Rc::new(Cell::new(0)),
     });
@@ -152,7 +152,7 @@ fn interface_table_entries_dispatch_to_their_concrete_implementation() {
     assert_eq!(tables.len(), IToggleAbi::INTERFACE_CHAIN.len());
 
     let drops = Rc::new(Cell::new(0));
-    let owner = ComPtr::<IUnknown>::new(Toggle {
+    let owner = ComArc::<IUnknown>::new(Toggle {
         value: Cell::new(0),
         drops: drops.clone(),
     });
@@ -166,7 +166,7 @@ fn interface_table_entries_dispatch_to_their_concrete_implementation() {
             assert_eq!(((*table).query_interface)(owner.as_raw().object, &IButtonAbi::INTERFACE_ID, &mut output), NC_OK);
         }
         // SAFETY: successful QueryInterface transferred one IButton reference.
-        let button = unsafe { ComPtr::<IButtonAbi>::from_raw_owned(output.cast()).unwrap() };
+        let button = unsafe { ComArc::<IButtonAbi>::from_raw_owned(output.cast()).unwrap() };
         button.set_value(index as u32 + 1).unwrap();
         assert_eq!(owner.query::<contract::IWidgetAbi>().unwrap().value(), Ok(index as u32 + 1));
         assert_eq!(button.as_raw().object, owner.as_raw().object);
@@ -193,12 +193,12 @@ mod diamond;
 fn interface_pairs_share_one_object_without_embedded_headers() {
     use neocogi_com_sdk::ComRaw;
     let word = core::mem::size_of::<usize>();
-    assert_eq!(core::mem::size_of::<ComPtr<IToggleAbi>>(), 2 * word);
-    assert_eq!(core::mem::size_of::<Option<ComPtr<IToggleAbi>>>(), 2 * word);
+    assert_eq!(core::mem::size_of::<ComArc<IToggleAbi>>(), 2 * word);
+    assert_eq!(core::mem::size_of::<Option<ComArc<IToggleAbi>>>(), 2 * word);
     assert_eq!(core::mem::size_of::<ComRef<'_, IToggleAbi>>(), 2 * word);
     assert_eq!(core::mem::size_of::<Option<ComRef<'_, IToggleAbi>>>(), 2 * word);
     assert_eq!(core::mem::size_of::<ComRaw<IToggleAbi>>(), 2 * word);
-    let owner = ComPtr::<IUnknown>::new(Toggle {
+    let owner = ComArc::<IUnknown>::new(Toggle {
         value: Cell::new(41),
         drops: Rc::new(Cell::new(0)),
     });
@@ -231,7 +231,7 @@ fn interface_pairs_share_one_object_without_embedded_headers() {
     assert_eq!(widget.value(), Ok(41));
     // Only the common lifetime header precedes Rust state;
     // adding interface projections contributes no per-object fields.
-    let root = ComPtr::<IUnknown>::new(Toggle::default());
+    let root = ComArc::<IUnknown>::new(Toggle::default());
     // SAFETY: this live test owner was just created from the exact Toggle provider.
     let state = unsafe { <Toggle as neocogi_com_sdk::ComObject>::borrow_abi_ref(root.as_raw().object) }.unwrap();
     let value_address = (state as *const Toggle) as usize;
@@ -243,7 +243,7 @@ fn interface_pairs_share_one_object_without_embedded_headers() {
 
 /// Required borrowed pairs reject every null shape before generated dispatch.
 mod pair_inputs {
-    use neocogi_com_sdk::{com_object, ComPtr, ComRaw, ComRef, IUnknown, NcStatus, NC_E_POINTER, NC_OK};
+    use neocogi_com_sdk::{com_object, ComArc, ComRaw, ComRef, IUnknown, NcStatus, NC_E_POINTER, NC_OK};
 
     #[allow(unused_imports)]
     pub use fixture_inheritance::{
@@ -270,8 +270,8 @@ mod pair_inputs {
     #[test]
     fn required_pairs_validate_both_words_before_entering_rust() {
         let calls = std::rc::Rc::new(std::cell::Cell::new(0));
-        let receiver = ComPtr::<IAcceptPairAbi>::new(Receiver { calls: calls.clone() });
-        let root: ComPtr<IUnknown> = receiver.query().unwrap();
+        let receiver = ComArc::<IAcceptPairAbi>::new(Receiver { calls: calls.clone() });
+        let root: ComArc<IUnknown> = receiver.query().unwrap();
         let source = receiver.as_raw();
         let present = root.as_raw();
         let mut output = 99u8;

@@ -1,4 +1,4 @@
-use neocogi_com_sdk::{com_object, ComBox, ComPtr, IUnknown};
+use neocogi_com_sdk::{com_object, ComBox, ComArc, IUnknown};
 
 /// Shared service constructors cannot publish exclusive instances.
 #[com_object(interfaces(), ownership = shared)]
@@ -10,5 +10,5 @@ struct Widget;
 
 fn main() {
     let _ = ComBox::<IUnknown>::new(Service);
-    let _ = ComPtr::<IUnknown>::new(Widget);
+    let _ = ComArc::<IUnknown>::new(Widget);
 }

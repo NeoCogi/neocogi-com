@@ -145,8 +145,8 @@ impl Expansion {
                     }
                     return Ok(());
                 }
-                IdlType::ComPtr(child)
-                | IdlType::WeakComPtr(child)
+                IdlType::ComArc(child)
+                | IdlType::ComWeak(child)
                 | IdlType::ComBox(child)
                 | IdlType::Borrowed(child)
                 | IdlType::BorrowedMut(child)
@@ -186,14 +186,14 @@ impl Expansion {
                 parameter.passing = self.parameter_passing(&parameter.ty, optional)?;
             }
             let optional = self.strip_standard_option(&mut method.output, |ty| {
-                matches!(ty, IdlType::Borrowed(_) | IdlType::BorrowedMut(_) | IdlType::ComPtr(_))
+                matches!(ty, IdlType::Borrowed(_) | IdlType::BorrowedMut(_) | IdlType::ComArc(_))
             });
             method.return_passing = match &method.output {
                 IdlType::Unit => Some(ReturnPassing::Unit),
                 IdlType::Scalar(_) | IdlType::Named(_) | IdlType::Array { .. } => Some(ReturnPassing::Copied),
-                IdlType::ComPtr(_) => Some(ReturnPassing::SharedOwner { optional }),
+                IdlType::ComArc(_) => Some(ReturnPassing::SharedOwner { optional }),
                 IdlType::ComBox(_) => Some(ReturnPassing::BoxOwner),
-                IdlType::WeakComPtr(_) => Some(ReturnPassing::SharedObserver),
+                IdlType::ComWeak(_) => Some(ReturnPassing::SharedObserver),
                 IdlType::Borrowed(_) | IdlType::BorrowedMut(_) => {
                     let mutable = matches!(method.output, IdlType::BorrowedMut(_));
                     Some(if method.is_scoped() && optional {
@@ -255,7 +255,7 @@ impl Expansion {
                 Diagnostic::new("EIDL102", "an optional interface loan cannot be used as a generic value argument")
                     .primary(&name.span, "optional loan wrapped here")
                     .note("put the bundled Option<T> at the method input or result root and specialize T with &I or &mut I")
-                    .note("use Option<ComPtr<I>> when the value needs to store an owned interface reference"),
+                    .note("use Option<ComArc<I>> when the value needs to store an owned interface reference"),
             ],
         })
     }
@@ -409,8 +409,8 @@ impl Expansion {
                     self.project_argument(target, argument, depth, at.child(), span)?;
                 }
             }
-            IdlType::ComPtr(value)
-            | IdlType::WeakComPtr(value)
+            IdlType::ComArc(value)
+            | IdlType::ComWeak(value)
             | IdlType::ComBox(value)
             | IdlType::Borrowed(value)
             | IdlType::BorrowedMut(value)
@@ -429,8 +429,8 @@ impl Expansion {
         let mut bytes = Vec::new();
         match ty {
             IdlType::Named(name) => return self.named_identity(name, &name.arguments),
-            IdlType::ComPtr(value)
-            | IdlType::WeakComPtr(value)
+            IdlType::ComArc(value)
+            | IdlType::ComWeak(value)
             | IdlType::ComBox(value)
             | IdlType::Borrowed(value)
             | IdlType::BorrowedMut(value)
@@ -440,8 +440,8 @@ impl Expansion {
             | IdlType::OutputSlice(value)
             | IdlType::Array { element: value, .. } => {
                 let tag: &[u8] = match ty {
-                    IdlType::ComPtr(_) => b"com_ptr",
-                    IdlType::WeakComPtr(_) => b"weak_com_ptr",
+                    IdlType::ComArc(_) => b"com_ptr",
+                    IdlType::ComWeak(_) => b"weak_com_ptr",
                     IdlType::ComBox(_) => b"com_box",
                     IdlType::Borrowed(_) => b"borrow",
                     IdlType::BorrowedMut(_) => b"borrow_mut",
@@ -527,8 +527,8 @@ fn substitute_type(
                 substitute_type(argument, substitutions, budget.as_deref_mut(), at.child(), span)?;
             }
         }
-        IdlType::ComPtr(child)
-        | IdlType::WeakComPtr(child)
+        IdlType::ComArc(child)
+        | IdlType::ComWeak(child)
         | IdlType::ComBox(child)
         | IdlType::Borrowed(child)
         | IdlType::BorrowedMut(child)
@@ -693,8 +693,8 @@ fn type_signature(graph: &crate::ResolvedModules, ty: &IdlType) -> Result<Contra
     let (mut native, mut rust) = specialization_preimages();
     match ty {
         IdlType::Named(name) => return named_signature(graph, name, &name.arguments),
-        IdlType::ComPtr(value)
-        | IdlType::WeakComPtr(value)
+        IdlType::ComArc(value)
+        | IdlType::ComWeak(value)
         | IdlType::ComBox(value)
         | IdlType::Borrowed(value)
         | IdlType::BorrowedMut(value)
@@ -704,8 +704,8 @@ fn type_signature(graph: &crate::ResolvedModules, ty: &IdlType) -> Result<Contra
         | IdlType::OutputSlice(value)
         | IdlType::Array { element: value, .. } => {
             let tag: &[u8] = match ty {
-                IdlType::ComPtr(_) => b"com_ptr",
-                IdlType::WeakComPtr(_) => b"weak_com_ptr",
+                IdlType::ComArc(_) => b"com_ptr",
+                IdlType::ComWeak(_) => b"weak_com_ptr",
                 IdlType::ComBox(_) => b"com_box",
                 IdlType::Borrowed(_) => b"borrow",
                 IdlType::BorrowedMut(_) => b"borrow_mut",

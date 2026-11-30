@@ -6,8 +6,8 @@ use crate::{ModuleGraphError, parse_module, resolve_modules};
 #[test]
 fn persistence_cycle_keeps_later_siblings_and_per_request_reasons() {
     let source = "interface IA {}\ninterface IB {}\n\
-        struct A { first: Vec<B>, leaf: ComPtr<IA> }\n\
-        struct B { first: Vec<A>, leaf: ComPtr<IB> }\n\
+        struct A { first: Vec<B>, leaf: ComArc<IA> }\n\
+        struct B { first: Vec<A>, leaf: ComArc<IB> }\n\
         #[persistence(default)] struct RootA { value: A }\n\
         #[persistence(default)] struct RootB { value: B }\n";
     let ModuleGraphError::Resolution(error) = resolve_modules(vec![parse_module(Path::new("proof/cycle.ncidl"), source).unwrap()]).unwrap_err() else {
@@ -17,7 +17,7 @@ fn persistence_cycle_keeps_later_siblings_and_per_request_reasons() {
     for (diagnostic, root, leaf, line) in [(&error.diagnostics[0], "RootA", "IB", 5), (&error.diagnostics[1], "RootB", "IA", 6)] {
         assert_eq!(diagnostic.code, "EIDL064");
         assert!(diagnostic.message.contains(root));
-        assert!(diagnostic.notes[0].starts_with(&format!("ComPtr<proof.cycle.{leaf}>")));
+        assert!(diagnostic.notes[0].starts_with(&format!("ComArc<proof.cycle.{leaf}>")));
         assert_eq!(diagnostic.labels[0].span.path(), "proof/cycle.ncidl");
         assert_eq!(diagnostic.labels[0].span.start().line, line);
     }
@@ -29,7 +29,7 @@ fn imported_persistence_request_keeps_specialization_sources() {
     use crate::{ModuleSource, parse_module_parts};
     let path = Path::new("proof/tree/internal/part.ncidl");
     let definition_text = "#[persistence(default)] struct Required<T> { value: T }";
-    let request_text = "extern proof.tree; use proof.tree::Required; struct Root { value: Required<ComPtr<IUnknown>> }";
+    let request_text = "extern proof.tree; use proof.tree::Required; struct Root { value: Required<ComArc<IUnknown>> }";
     let definitions = parse_module_parts(Path::new("proof/tree"), &[ModuleSource { path, text: definition_text }]).unwrap();
     let request = parse_module_parts(Path::new("proof/tree/internal"), &[ModuleSource { path, text: request_text }]).unwrap();
     let ModuleGraphError::Resolution(error) = resolve_modules(vec![request, definitions]).unwrap_err() else {
@@ -69,7 +69,7 @@ fn persistence_graph_diagnostics_fit_a_small_caller_stack() {
                 let mut source = String::from("#[persistence(default)] struct Root { value: S0 }\n");
                 for i in 0..records {
                     if i + 1 == records {
-                        writeln!(source, "struct S{i} {{ value: {} }}", if supported { "bool" } else { "ComPtr<IUnknown>" }).unwrap();
+                        writeln!(source, "struct S{i} {{ value: {} }}", if supported { "bool" } else { "ComArc<IUnknown>" }).unwrap();
                     } else {
                         writeln!(source, "struct S{i} {{ value: {}S{}{} }}", "Vec<".repeat(wrappers), i + 1, ">".repeat(wrappers)).unwrap();
                     }
@@ -99,7 +99,7 @@ fn persistence_graph_diagnostics_fit_a_small_caller_stack() {
                     assert_eq!(error.diagnostics.len(), 1);
                     let diagnostic = &error.diagnostics[0];
                     assert_eq!(diagnostic.code, "EIDL064");
-                    assert!(diagnostic.notes[0].starts_with("ComPtr<IUnknown>"));
+                    assert!(diagnostic.notes[0].starts_with("ComArc<IUnknown>"));
                     assert_eq!(diagnostic.labels[0].span.path(), "proof/persistence.ncidl");
                     assert_eq!(diagnostic.labels[0].span.start().line, 1);
                     drop(error.clone());

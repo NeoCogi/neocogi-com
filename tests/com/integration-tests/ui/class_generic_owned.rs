@@ -1,7 +1,7 @@
 //! Concrete interfaces over generic owned state, without generic contracts or registered constructors.
 #[allow(unused_imports, unused_macros)]
 mod test_contracts { include!(env!("NC_COM_TEST_CONTRACTS")); }
-use neocogi_com_sdk::{com_object, ComPtr, NcStatus};
+use neocogi_com_sdk::{com_object, ComArc, NcStatus};
 use std::{cell::Cell, rc::Rc};
 
 extern crate self as fixture_ui_class_generic_owned;
@@ -70,7 +70,7 @@ impl<T: Send + Sync + 'static> IShared for Shared<T> {}
 fn main() {
     let value = Rc::new(Cell::new(0));
     let drops = Rc::new(Cell::new(0));
-    let pointer: ComPtr<ISinkAbi> = ComPtr::new(Sink::<_, 3> {
+    let pointer: ComArc<ISinkAbi> = ComArc::new(Sink::<_, 3> {
         handler: Counter {
             value: value.clone(),
             drops: drops.clone(),
@@ -85,7 +85,7 @@ fn main() {
     assert_eq!(drops.get(), 0);
     drop(base);
     assert_eq!(drops.get(), 1);
-    let shared = ComPtr::<ISharedAbi>::new(Shared { _state: std::sync::Arc::new(9u32) });
+    let shared = ComArc::<ISharedAbi>::new(Shared { _state: std::sync::Arc::new(9u32) });
     std::thread::spawn(move || {
         assert_eq!(shared.query::<IBaseAbi>().unwrap().value().unwrap(), 42);
     })

@@ -1,4 +1,4 @@
-use neocogi_com_sdk::{com_object, ComBox, ComPtr, IUnknown};
+use neocogi_com_sdk::{com_object, ComBox, ComArc, IUnknown};
 
 /// Shared objects accept initialized values, with no initializer closure API.
 #[com_object(interfaces())]
@@ -9,6 +9,6 @@ struct Shared;
 struct Exclusive;
 
 fn main() {
-    let _ = ComPtr::<IUnknown>::new_cyclic(|_| Shared);
+    let _ = ComArc::<IUnknown>::new_cyclic(|_| Shared);
     let _ = ComBox::<IUnknown>::new_cyclic(|_| Exclusive);
 }

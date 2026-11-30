@@ -140,7 +140,7 @@ fn idl_methods_accept_builtin_serializers_from_the_shared_source_contract() {
         #[test] fn real_format_call(){{
             use neocogi_com_serialization::ncb::NcbSerializer;
             use neocogi_com_sdk::serialization::{{ISerializationOutputAbi,Limits}};
-            let object=::neocogi_com_sdk::ComPtr::<EmitterAbi>::new(Object);
+            let object=::neocogi_com_sdk::ComArc::<EmitterAbi>::new(Object);
             let mut writer=NcbSerializer::create(Limits::default()).unwrap();
             object.emit(writer.as_com_mut()).unwrap();
             let output=writer.query_ref::<ISerializationOutputAbi>().unwrap();

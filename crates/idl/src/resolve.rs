@@ -424,7 +424,7 @@ fn resolve_ordered_modules(modules: Vec<Module>, limits: crate::specialize::budg
 /// an object-reference wrapper must always target a closed contract.
 fn validate_closed_argument(graph: &ResolvedModules, ty: &IdlType, span: &SourceSpan) -> Result<(), ResolutionError> {
     match ty {
-        IdlType::ComPtr(value) | IdlType::WeakComPtr(value) | IdlType::ComBox(value) => {
+        IdlType::ComArc(value) | IdlType::ComWeak(value) | IdlType::ComBox(value) => {
             let valid = match value.as_ref() {
                 IdlType::Named(name) => {
                     builtin_object(name).is_some()
@@ -1005,8 +1005,8 @@ fn collect_type_references<'a>(ty: &'a IdlType, output: &mut Vec<&'a NamedType>)
     match ty {
         IdlType::Named(name) => output.push(name),
         IdlType::Array { element, .. } => collect_type_references(element, output),
-        IdlType::ComPtr(_)
-        | IdlType::WeakComPtr(_)
+        IdlType::ComArc(_)
+        | IdlType::ComWeak(_)
         | IdlType::ComBox(_)
         | IdlType::Borrowed(_)
         | IdlType::BorrowedMut(_)
@@ -1396,13 +1396,13 @@ fn validate_field_type(ty: &IdlType, entries: &[ModuleEntry], context: &str, spa
     validate_field_form(ty, context, span)?;
     match ty {
         IdlType::Unit | IdlType::Scalar(_) | IdlType::String => Ok(()),
-        IdlType::ComPtr(value) | IdlType::WeakComPtr(value) | IdlType::ComBox(value) => validate_object_target(value, entries, context, span),
+        IdlType::ComArc(value) | IdlType::ComWeak(value) | IdlType::ComBox(value) => validate_object_target(value, entries, context, span),
         IdlType::Named(name) => {
             if builtin_object(name).is_some() {
                 return Err(source_error(
                     "EIDL060",
                     span,
-                    format!("{context} must spell owned references as ComPtr<{}>", name.rust_path()),
+                    format!("{context} must spell owned references as ComArc<{}>", name.rust_path()),
                     "an object contract is not inline value storage",
                 ));
             }
@@ -1412,7 +1412,7 @@ fn validate_field_type(ty: &IdlType, entries: &[ModuleEntry], context: &str, spa
                 SymbolKind::Interface => Err(source_error(
                     "EIDL060",
                     span,
-                    format!("{context} must spell owned references as ComPtr<{}>", name.rust_path()),
+                    format!("{context} must spell owned references as ComArc<{}>", name.rust_path()),
                     "an object contract is not inline value storage",
                 )),
             }
@@ -1528,11 +1528,11 @@ fn resolve_value_graph(entries: &[ModuleEntry], admitted: &HashMap<String, Canon
     fn field(ty: &IdlType, entries: &[ModuleEntry]) -> Result<crate::ValueType, ResolutionError> {
         use crate::ValueType as V;
         Ok(match ty {
-            IdlType::WeakComPtr(value) => match field(value, entries)? {
+            IdlType::ComWeak(value) => match field(value, entries)? {
                 V::Object(name) => V::WeakObject(name),
                 other => other,
             },
-            IdlType::ComPtr(value) | IdlType::ComBox(value) => match field(value, entries)? {
+            IdlType::ComArc(value) | IdlType::ComBox(value) => match field(value, entries)? {
                 V::Object(name) => V::Object(name),
                 other => other,
             },
@@ -1762,7 +1762,7 @@ fn validate_result(
         return Err(source_error(
             "EIDL062",
             span,
-            format!("{context}: a direct return must be unit, a copied value, an interface loan, or Option<ComPtr<I>>"),
+            format!("{context}: a direct return must be unit, a copied value, an interface loan, or Option<ComArc<I>>"),
             "wrap other supported results in Result",
         ));
     }
@@ -1779,7 +1779,7 @@ fn validate_result(
         None => {
             let (message, label) = match ty {
                 IdlType::String => (
-                    format!("{context}: return ComPtr<INcString> for an owned COM string"),
+                    format!("{context}: return ComArc<INcString> for an owned COM string"),
                     "owned String values cannot escape a call-scoped wire guard",
                 ),
                 IdlType::Vector(_) => (
@@ -2168,7 +2168,7 @@ enum TypeTag {
     /// Fixed-length recursively encoded array.
     Array = 6,
     /// Shared strong object capability.
-    ComPtr = 9,
+    ComArc = 9,
     /// Owned dynamic sequence.
     Vector = 10,
     /// Unsized sequence referent.
@@ -2178,7 +2178,7 @@ enum TypeTag {
     /// Fresh copied output buffer, including initialized-prefix completion.
     OutputSlice = 14,
     /// Shared weak control token.
-    WeakComPtr = 15,
+    ComWeak = 15,
     /// Bound template parameter followed by its u32 ordinal.
     Parameter = 16,
     /// An unresolved mutable borrow in an open type expression.
@@ -2258,13 +2258,13 @@ fn encode_type(scope: EncodingScope<'_>, ty: &IdlType, entries: &[ModuleEntry], 
             encoder.type_tag(TypeTag::ComBox);
             encode_type(scope, target, entries, encoder)?;
         }
-        IdlType::ComPtr(target) => {
-            encoder.type_tag(TypeTag::ComPtr);
+        IdlType::ComArc(target) => {
+            encoder.type_tag(TypeTag::ComArc);
             encode_type(scope, target, entries, encoder)?;
         }
-        IdlType::WeakComPtr(target) => {
+        IdlType::ComWeak(target) => {
             // Shared weak transport has its own encoding and control record.
-            encoder.type_tag(TypeTag::WeakComPtr);
+            encoder.type_tag(TypeTag::ComWeak);
             encode_type(scope, target, entries, encoder)?;
         }
         IdlType::Vector(element) => {
@@ -2467,8 +2467,8 @@ pub(crate) fn is_reserved_name(name: &str) -> bool {
             | "IUnknown"
             | "INcBytes"
             | "INcString"
-            | "ComPtr"
-            | "WeakComPtr"
+            | "ComArc"
+            | "ComWeak"
             | "ComBox"
             | "Vec"
             | "Slice"
@@ -2488,8 +2488,8 @@ fn u32_len(value: usize, module: &str, field: &str) -> Result<u32, ResolutionErr
 fn type_span(ty: &IdlType) -> Option<&SourceSpan> {
     match ty {
         IdlType::Named(name) => Some(&name.span),
-        IdlType::ComPtr(value)
-        | IdlType::WeakComPtr(value)
+        IdlType::ComArc(value)
+        | IdlType::ComWeak(value)
         | IdlType::ComBox(value)
         | IdlType::Borrowed(value)
         | IdlType::BorrowedMut(value)
@@ -2639,12 +2639,12 @@ mod reference_encoding_tests {
             (IdlType::Borrowed(unit()), 4),
             (IdlType::Slice(unit()), 5),
             (IdlType::Array { element: unit(), len: 0 }, 6),
-            (IdlType::ComPtr(unit()), 9),
+            (IdlType::ComArc(unit()), 9),
             (IdlType::Vector(unit()), 10),
             (IdlType::UnsizedSlice(unit()), 11),
             (IdlType::ComBox(unit()), 12),
             (IdlType::OutputSlice(unit()), 14),
-            (IdlType::WeakComPtr(unit()), 15),
+            (IdlType::ComWeak(unit()), 15),
             (named(Binding::Parameter { position: 0 }), 16),
             (IdlType::BorrowedMut(unit()), 17),
         ];

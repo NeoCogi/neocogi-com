@@ -1,13 +1,13 @@
 //! Owning and borrowed smart pointers for reference-counted COM interfaces.
 //!
-//! [`ComPtr`] models one owned reference and performs `AddRef`/`Release` on
+//! [`ComArc`] models one owned reference and performs `AddRef`/`Release` on
 //! clone/drop. [`ComRef`] lends shared method access and [`ComMut`] lends mutable method access.
 //! The signed interface determines thread permissions. A borrow also stays tied to its lender.
 //! All of these views use the same C object/table pair.
 //!
 //! | Rust handle | Required for Send | Required for Sync |
 //! |---|---|---|
-//! | `ComPtr`, `WeakComPtr` | Send and Sync | Send and Sync |
+//! | `ComArc`, `ComWeak` | Send and Sync | Send and Sync |
 //! | `ComBox`, `ComMut` | Send | Sync |
 //! | `ComRef` | Sync | Sync |
 //!
@@ -15,7 +15,7 @@
 //! `read_worker_requires_sync` and `writing_worker_checks_returned_permission`
 //! describe the evidence behind the loan thread bounds.
 //!
-//! [`ComPtr::query`] acquires another reference of the exact selected interface.
+//! [`ComArc::query`] acquires another reference of the exact selected interface.
 //! The new handle may have weaker permissions and the original retains its type.
 //! The caller checks the signed target bound before querying native metadata.
 //! A lifetime counter protects ownership. The provider also owes its signed
@@ -26,7 +26,7 @@ use core::marker::PhantomData;
 use crate::{ComInterface, ComRaw, NC_E_POINTER, NcStatus, __NcSupportedBy};
 
 /// Private non-null object/table pair shared by Rust owners and borrowed wrappers.
-/// NonNull preserves the two-word niche for Option<ComPtr>, unlike storing the
+/// NonNull preserves the two-word niche for Option<ComArc>, unlike storing the
 /// nullable C record directly. Its repr(C) fields match ComRaw for borrowed wrappers.
 #[repr(C)]
 pub(crate) struct NonNullComRaw<T: ComInterface + ?Sized> {
@@ -101,7 +101,7 @@ impl<T: ComInterface + ?Sized> NonNullComRaw<T> {
 /// copy of the same checks for every typed handle. Generated object queries use
 /// the same separation: small typed adapters supply their counter and tables to
 /// one common implementation without exposing application state or field offsets.
-pub struct ComPtr<T: ComInterface + ?Sized> {
+pub struct ComArc<T: ComInterface + ?Sized> {
     /// Present raw pair owning exactly one allocation-wide reference.
     raw: NonNullComRaw<T>,
 }
@@ -110,12 +110,12 @@ pub struct ComPtr<T: ComInterface + ?Sized> {
 #[doc(hidden)]
 pub trait __NcSharedConstructor: Sized + 'static {
     /// Publishes the exact selected interface directly from the concrete value.
-    fn __nc_construct_shared<I>(self) -> ComPtr<I>
+    fn __nc_construct_shared<I>(self) -> ComArc<I>
     where
         I: ComInterface + __NcSupportedBy<Self>;
 }
 
-impl<I: ComInterface> ComPtr<I> {
+impl<I: ComInterface> ComArc<I> {
     /// Allocates one shared provider and selects its exact signed interface.
     ///
     /// The concrete value must satisfy the selected interface's Rust bounds.
@@ -129,9 +129,9 @@ impl<I: ComInterface> ComPtr<I> {
 }
 
 // SAFETY: signed Shared construction grants concurrent calls and arbitrary-thread cleanup.
-unsafe impl<T: ComInterface + ?Sized> Send for ComPtr<T> where T: Send + Sync {}
+unsafe impl<T: ComInterface + ?Sized> Send for ComArc<T> where T: Send + Sync {}
 // SAFETY: the same signed guarantee permits simultaneous calls through aliases.
-unsafe impl<T: ComInterface + ?Sized> Sync for ComPtr<T> where T: Send + Sync {}
+unsafe impl<T: ComInterface + ?Sized> Sync for ComArc<T> where T: Send + Sync {}
 
 /// Shared method access to a live COM interface for the lender's lifetime.
 ///
@@ -142,8 +142,8 @@ unsafe impl<T: ComInterface + ?Sized> Sync for ComPtr<T> where T: Send + Sync {}
 /// with shared source permission. A provider may still synchronize its own fields.
 ///
 /// ```compile_fail
-/// use neocogi_com::{ComPtr, ComRef, IUnknown};
-/// fn escape(owner: ComPtr<IUnknown>) -> ComRef<'static, IUnknown> {
+/// use neocogi_com::{ComArc, ComRef, IUnknown};
+/// fn escape(owner: ComArc<IUnknown>) -> ComRef<'static, IUnknown> {
 ///     owner.as_com_ref()
 /// }
 /// ```
@@ -183,7 +183,7 @@ pub struct ComMut<'a, T: ComInterface + ?Sized> {
 unsafe impl<T: ComInterface + ?Sized + Send> Send for ComMut<'_, T> {}
 unsafe impl<T: ComInterface + ?Sized + Sync> Sync for ComMut<'_, T> {}
 
-impl<T: crate::ComRustInterface> core::ops::Deref for ComPtr<T> {
+impl<T: crate::ComRustInterface> core::ops::Deref for ComArc<T> {
     type Target = T::Wrapper;
     /// Lends a transparent method view over this pair without allocating or retaining.
     fn deref(&self) -> &Self::Target {
@@ -214,7 +214,7 @@ impl<T: crate::ComRustInterface> core::ops::DerefMut for ComMut<'_, T> {
         T::__nc_wrapper_mut(unsafe { crate::ComInterfacePointer::borrow_pair_mut(&mut self.raw) })
     }
 }
-impl<T: ComInterface + ?Sized> ComPtr<T> {
+impl<T: ComInterface + ?Sized> ComArc<T> {
     /// Adopts one raw owned reference without incrementing its count.
     ///
     /// # Safety
@@ -299,11 +299,11 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
     }
     /// Creates a weak lifetime reference without retaining the object's value.
     /// Providers without the optional lifetime capability return NC_E_NOINTERFACE.
-    pub fn downgrade(&self) -> Result<crate::WeakComPtr<T>, NcStatus> {
+    pub fn downgrade(&self) -> Result<crate::ComWeak<T>, NcStatus> {
         // SAFETY: self retains/borrows the live source and preserves its capability.
         let raw = unsafe { crate::weak::downgrade(self.as_raw().cast()) }?;
         // SAFETY: successful downgrade transfers a token for this exact source.
-        Ok(unsafe { crate::WeakComPtr::from_raw_owned(raw) }.expect("validated weak token is present"))
+        Ok(unsafe { crate::ComWeak::from_raw_owned(raw) }.expect("validated weak token is present"))
     }
 
     /// Borrows a typed view without changing the count.
@@ -318,7 +318,7 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
     /// Selects another contract on the same allocation and acquires one reference.
     /// The object address stays unchanged. The target may retain or weaken the
     /// source's signed permissions, and the original owner keeps its type.
-    pub fn query<U>(&self) -> Result<ComPtr<U>, NcStatus>
+    pub fn query<U>(&self) -> Result<ComArc<U>, NcStatus>
     where
         U: ComInterface + __NcSupportedBy<T>,
     {
@@ -328,7 +328,7 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
             // Retaining another reference to the same interface table requires only
             // AddRef without dynamic C ABI interface discovery.
             unsafe { raw::add_ref(self.as_raw()) };
-            Ok(ComPtr {
+            Ok(ComArc {
                 raw: NonNullComRaw::new(ComRaw {
                     object: self.as_raw().object,
                     vtable: self.as_raw().vtable.cast(),
@@ -339,7 +339,7 @@ impl<T: ComInterface + ?Sized> ComPtr<T> {
             // SAFETY: this owner keeps the matching allocation/table pair alive.
             let out = unsafe { raw::__nc_query_interface(self.as_raw().cast::<crate::IUnknown>(), &U::INTERFACE_ID) }?;
             // SAFETY: the shared query body validates exact identity and transfers one owner.
-            Ok(unsafe { ComPtr::<U>::from_raw_owned(out.cast()) }.expect("validated queried pair is present"))
+            Ok(unsafe { ComArc::<U>::from_raw_owned(out.cast()) }.expect("validated queried pair is present"))
         }
     }
 
@@ -409,9 +409,9 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
         self.raw.object == other.raw.object
     }
 }
-impl<'a, T: ComInterface + ?Sized> From<&'a ComPtr<T>> for ComRef<'a, T> {
+impl<'a, T: ComInterface + ?Sized> From<&'a ComArc<T>> for ComRef<'a, T> {
     /// Borrows the owner for exactly the supplied lifetime.
-    fn from(value: &'a ComPtr<T>) -> Self {
+    fn from(value: &'a ComArc<T>) -> Self {
         value.as_com_ref()
     }
 }
@@ -473,7 +473,7 @@ impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
     }
 }
 
-impl<T: ComInterface + ?Sized> Clone for ComPtr<T> {
+impl<T: ComInterface + ?Sized> Clone for ComArc<T> {
     /// Acquires one additional allocation-wide reference.
     fn clone(&self) -> Self {
         // SAFETY: this owner keeps its common lifecycle prefix live.
@@ -481,17 +481,17 @@ impl<T: ComInterface + ?Sized> Clone for ComPtr<T> {
         Self { raw: self.raw }
     }
 }
-impl<T: ComInterface + ?Sized> Drop for ComPtr<T> {
+impl<T: ComInterface + ?Sized> Drop for ComArc<T> {
     /// Consumes exactly this reference; final release destroys the shared allocation.
     fn drop(&mut self) {
         // SAFETY: construction/clone established exactly one owned reference.
         unsafe { raw::release(self.as_raw()) };
     }
 }
-impl<T: ComInterface + ?Sized> core::fmt::Debug for ComPtr<T> {
+impl<T: ComInterface + ?Sized> core::fmt::Debug for ComArc<T> {
     /// Formats both addresses without dereferencing foreign storage.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_tuple("ComPtr").field(&self.as_raw()).finish()
+        f.debug_tuple("ComArc").field(&self.as_raw()).finish()
     }
 }
 impl<T: ComInterface + ?Sized> core::fmt::Debug for ComRef<'_, T> {
@@ -751,7 +751,7 @@ mod tests {
         };
         // SAFETY: the live fixture has one retained reference, static matching
         // tables and atomic lifecycle operations on the calling thread.
-        let owner = unsafe { ComPtr::<SharedProbe>::from_raw_owned(raw) }.unwrap();
+        let owner = unsafe { ComArc::<SharedProbe>::from_raw_owned(raw) }.unwrap();
         std::thread::scope(|scope| {
             scope
                 .spawn(move || {
@@ -781,7 +781,7 @@ mod tests {
         };
         // SAFETY: The fixture lives through the only owner. Its lifecycle count
         // is atomic, its destination field stays null, and all tables are static.
-        let owner = unsafe { ComPtr::<IUnknown>::from_raw_owned(raw) }.unwrap();
+        let owner = unsafe { ComArc::<IUnknown>::from_raw_owned(raw) }.unwrap();
         assert_eq!(owner.as_raw(), raw);
         assert_eq!(owner.as_com_ref().as_raw(), raw);
         assert_eq!(source.references.load(Ordering::Relaxed), 1);
@@ -805,7 +805,7 @@ mod tests {
             vtable: &TABLE,
         };
         // SAFETY: source lives through Drop and its table supplies balanced lifecycle calls.
-        let owner = unsafe { ComPtr::<IUnknown>::from_raw_owned(raw) }.unwrap();
+        let owner = unsafe { ComArc::<IUnknown>::from_raw_owned(raw) }.unwrap();
         // Querying an identical interface takes the compile-time fast-path and succeeds directly.
         let same = owner.query::<IUnknown>().expect("identical interface fast-path succeeds");
         assert_eq!(source.references.load(Ordering::Relaxed), 2);
@@ -839,7 +839,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        assert!(unsafe { ComPtr::<IUnknown>::__nc_from_raw_optional_owned_checked(absent) }.unwrap().is_none());
+        assert!(unsafe { ComArc::<IUnknown>::__nc_from_raw_optional_owned_checked(absent) }.unwrap().is_none());
 
         for half_null in [
             ComRaw {
@@ -857,7 +857,7 @@ mod tests {
                 NC_E_POINTER
             );
             assert_eq!(
-                unsafe { ComPtr::<IUnknown>::__nc_from_raw_optional_owned_checked(half_null) }.unwrap_err(),
+                unsafe { ComArc::<IUnknown>::__nc_from_raw_optional_owned_checked(half_null) }.unwrap_err(),
                 NC_E_POINTER
             );
         }
@@ -868,7 +868,7 @@ mod tests {
         assert_eq!(borrowed.as_raw(), present);
         assert_eq!(source.references.load(Ordering::Relaxed), 1);
         // SAFETY: The present pair transfers the fixture's one shared owner.
-        let owned = unsafe { ComPtr::<IUnknown>::__nc_from_raw_optional_owned_checked(present) }.unwrap().unwrap();
+        let owned = unsafe { ComArc::<IUnknown>::__nc_from_raw_optional_owned_checked(present) }.unwrap().unwrap();
         assert_eq!(owned.as_raw(), present);
         drop(owned);
         assert_eq!(source.references.load(Ordering::Relaxed), 0);
@@ -895,7 +895,7 @@ mod tests {
         // SAFETY: This output transfers the fixture's sole owner. The common release
         // entry remains valid independently of the missing interface metadata.
         assert_eq!(
-            unsafe { ComPtr::<IUnknown>::__nc_from_raw_optional_owned_checked(raw) }.unwrap_err(),
+            unsafe { ComArc::<IUnknown>::__nc_from_raw_optional_owned_checked(raw) }.unwrap_err(),
             NC_E_POINTER
         );
         assert_eq!(source.references.load(Ordering::Relaxed), 0);
@@ -917,7 +917,7 @@ mod tests {
             vtable: &wrong_table,
         };
         // SAFETY: the wrong identity still supplies a live common lifecycle prefix.
-        assert!(unsafe { ComPtr::<IUnknown>::__nc_from_raw_owned_checked(raw) }.is_err());
+        assert!(unsafe { ComArc::<IUnknown>::__nc_from_raw_owned_checked(raw) }.is_err());
         assert_eq!(source.references.load(Ordering::Relaxed), 0);
         for malformed in [
             ComRaw::null(),
@@ -931,7 +931,7 @@ mod tests {
             },
         ] {
             // SAFETY: shape validation rejects these records without reading their pointers.
-            assert_eq!(unsafe { ComPtr::<IUnknown>::__nc_from_raw_owned_checked(malformed) }.unwrap_err(), NC_E_POINTER);
+            assert_eq!(unsafe { ComArc::<IUnknown>::__nc_from_raw_owned_checked(malformed) }.unwrap_err(), NC_E_POINTER);
         }
         assert_eq!(source.references.load(Ordering::Relaxed), 0);
     }

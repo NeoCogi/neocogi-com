@@ -228,8 +228,8 @@ impl Budget {
                 }
             }
             IdlType::Named(_) => unreachable!("named policy handled above"),
-            IdlType::ComPtr(child)
-            | IdlType::WeakComPtr(child)
+            IdlType::ComArc(child)
+            | IdlType::ComWeak(child)
             | IdlType::ComBox(child)
             | IdlType::Borrowed(child)
             | IdlType::BorrowedMut(child)

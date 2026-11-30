@@ -1,5 +1,5 @@
 #[id("48ae159c-8c8a-5f41-9441-3461bfcc947d")]
-/// A predicate whose method used to collide with `ComPtr::is`.
+/// A predicate whose method used to collide with `ComArc::is`.
 interface PredicateIPredicate {
     /// Exercises ordinary generated dispatch for the verb `is`.
     fn is(&self) -> Result<bool>;
@@ -11,7 +11,7 @@ interface ContractIWidget {
     /// Observes the shared concrete state.
     fn value(&self) -> Result<u32>;
     /// Returns another button without making ABI signatures recursively expand.
-    fn button(&self) -> Result<ComPtr<IButton>>;
+    fn button(&self) -> Result<ComArc<IButton>>;
 }
 
 #[id("ad99d1d8-360d-5cda-aa4f-59453f44a31b")]

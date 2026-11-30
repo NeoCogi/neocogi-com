@@ -8,7 +8,7 @@ for event delivery is private factory wiring, not a reason for cyclic allocation
 
 | Ownership | Interface owner constructor |
 | --- | --- |
-| Shared | `ComPtr::<I>::new(value)` → `ComPtr<I>` |
+| Shared | `ComArc::<I>::new(value)` → `ComArc<I>` |
 | Exclusive | `ComBox::<I>::new(value)` → `ComBox<I>` |
 
 Each constructor allocates once, selects the exact table from the provider's

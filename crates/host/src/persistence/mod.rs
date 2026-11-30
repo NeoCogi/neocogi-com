@@ -11,7 +11,7 @@ mod save_object_tree;
 pub(crate) use factory_registry::FactoryRegistry;
 pub(crate) use save_object_tree::save_object_tree_with_limits;
 
-use neocogi_com_sdk::{ComPtr, NcCopyFromBufferOffset, NcStatus, guid_from_qualified_name};
+use neocogi_com_sdk::{ComArc, NcCopyFromBufferOffset, NcStatus, guid_from_qualified_name};
 use neocogi_com_sdk::serialization::{Format, ISerializationPluginAbi, Limits};
 
 /// Strong capabilities selected once for one synchronous persistence operation.
@@ -21,7 +21,7 @@ struct NcbFormat {
     /// Retained format factory. Each serialization or deserialization uses its own session.
     format: Format,
     /// Keep the acquiring provider alive until after the format is released.
-    _provider: ComPtr<ISerializationPluginAbi>,
+    _provider: ComArc<ISerializationPluginAbi>,
 }
 
 /// Selects named NCB through this implementation's own admitted service tables.

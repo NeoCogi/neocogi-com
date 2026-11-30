@@ -37,7 +37,7 @@ impl<Weak> Drop for Value<Weak> {
 }
 /// Header-first storage remains valid after value destruction until final weak release.
 #[repr(C)]
-struct Allocation<Lifetime = NcSharedLifetimeState, Weak = crate::WeakComPtr<IUnknown>> {
+struct Allocation<Lifetime = NcSharedLifetimeState, Weak = crate::ComWeak<IUnknown>> {
     /// Common prefix used without knowing this concrete storage type.
     control: Lifetime,
     /// Destroyed once on final strong release; never dropped by Box<Allocation>.
@@ -81,8 +81,8 @@ static ALTERNATE_ROOT: IUnknownVTable = IUnknownVTable {
 };
 /// Class data points to one valid root projection without retaining inspection graphs.
 static CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
-    destroy_value: destroy::<NcSharedLifetimeState, crate::WeakComPtr<IUnknown>>,
-    deallocate: free::<NcSharedLifetimeState, crate::WeakComPtr<IUnknown>>,
+    destroy_value: destroy::<NcSharedLifetimeState, crate::ComWeak<IUnknown>>,
+    deallocate: free::<NcSharedLifetimeState, crate::ComWeak<IUnknown>>,
     interfaces: [&ROOT as *const IUnknownVTable, &ALTERNATE_ROOT as *const IUnknownVTable].as_ptr(),
     interface_count: 2,
 };
@@ -130,13 +130,13 @@ fn downgrade_rejects_and_releases_an_unrelated_weak_token() {
     OTHER_WEAK_SOURCE.with(|slot| slot.set(other));
     // SAFETY: each allocation supplies one strong reference and matching root storage.
     let source_owner = unsafe {
-        crate::ComPtr::<IUnknown>::from_raw_owned(crate::ComRaw {
+        crate::ComArc::<IUnknown>::from_raw_owned(crate::ComRaw {
             object: source.cast(),
             vtable: &WRONG_DOWNGRADE,
         })
     }
     .unwrap();
-    let other_owner = unsafe { crate::ComPtr::<IUnknown>::from_raw_owned(crate::ComRaw { object: other.cast(), vtable: &ROOT }) }.unwrap();
+    let other_owner = unsafe { crate::ComArc::<IUnknown>::from_raw_owned(crate::ComRaw { object: other.cast(), vtable: &ROOT }) }.unwrap();
     assert_eq!(source_owner.downgrade().unwrap_err(), crate::NC_E_INVALID_ARG);
     OTHER_WEAK_SOURCE.with(|slot| slot.set(core::ptr::null_mut()));
     // SAFETY: the ordinary owner keeps the second header live. Only its implicit weak remains.
@@ -186,7 +186,7 @@ fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
     // SAFETY: the selected table, counter and allocator match this exact
     // initialized storage. The payload contains only worker-safe state.
     let owner = unsafe {
-        crate::ComPtr::<WorkerShared>::from_raw_owned(crate::ComRaw {
+        crate::ComArc::<WorkerShared>::from_raw_owned(crate::ComRaw {
             object: object.cast(),
             vtable: &WORKER_TABLE,
         })
@@ -257,7 +257,7 @@ fn final_strong_drops_value_before_final_weak_frees_storage() {
     let (control, observations) = allocation();
     unsafe {
         (*control).weak_retain();
-        (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::WeakComPtr::from_raw_owned(crate::NcSharedWeakRaw { control });
+        (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::ComWeak::from_raw_owned(crate::NcSharedWeakRaw { control });
         (*control).weak_retain(); // External weak reference survives destruction.
         assert_eq!(nc_shared_retain(control.cast()), 2);
         assert_eq!(nc_shared_release(control.cast()), 1);
@@ -281,7 +281,7 @@ fn final_strong_frees_after_destructor_releases_its_sole_weak() {
     // exactly one newly retained weak into it before consuming the strong owner.
     unsafe {
         (*control).weak_retain();
-        (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::WeakComPtr::from_raw_owned(crate::NcSharedWeakRaw { control });
+        (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::ComWeak::from_raw_owned(crate::NcSharedWeakRaw { control });
         assert_eq!((*control).weak_count.load(Ordering::Relaxed), 2);
         assert_eq!(nc_shared_release(control.cast()), 0);
     }
@@ -299,7 +299,7 @@ fn expired_query_retains_a_second_weak_owner() {
     // adopt one explicit weak before consuming that strong owner.
     let source = unsafe {
         (*control).weak_retain();
-        let source = crate::WeakComPtr::<IUnknown>::from_raw_owned(crate::NcSharedWeakRaw { control }).unwrap();
+        let source = crate::ComWeak::<IUnknown>::from_raw_owned(crate::NcSharedWeakRaw { control }).unwrap();
         nc_shared_release(control.cast());
         source
     };
@@ -351,7 +351,7 @@ fn checked_projection_balances_all_ownership_paths() {
 /// Output rejection and borrowed acquisition balance weak counts without promotion.
 #[test]
 fn checked_weak_transport_balances_tokens_before_and_after_destruction() {
-    use crate::{ComValue, NcSharedWeakRaw, ValueBudget, WeakComPtr};
+    use crate::{ComValue, NcSharedWeakRaw, ValueBudget, ComWeak};
     let (control, observed) = allocation();
     // SAFETY: this fixture owns the initial strong reference and retains one
     // explicit weak owner across both iterations and final value destruction.
@@ -366,19 +366,19 @@ fn checked_weak_transport_balances_tokens_before_and_after_destruction() {
         }
         // SAFETY: transfer the additional weak token with intentionally wrong T.
         assert_eq!(
-            unsafe { WeakComPtr::<crate::INcBytesAbi>::__nc_from_raw_owned_checked(NcSharedWeakRaw { control: control.cast() }) }.unwrap_err(),
+            unsafe { ComWeak::<crate::INcBytesAbi>::__nc_from_raw_owned_checked(NcSharedWeakRaw { control: control.cast() }) }.unwrap_err(),
             crate::NC_E_NOINTERFACE
         );
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before);
         // SAFETY: the source lends a live header; acquisition adds only one weak owner.
-        let acquired = unsafe { WeakComPtr::<IUnknown>::decode_value(&NcSharedWeakRaw { control: control.cast() }, &mut ValueBudget::default()) }.unwrap();
+        let acquired = unsafe { ComWeak::<IUnknown>::decode_value(&NcSharedWeakRaw { control: control.cast() }, &mut ValueBudget::default()) }.unwrap();
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before + 1);
         assert_eq!(unsafe { (*control).strong_count.load(Ordering::Relaxed) }, if expired { 0 } else { 1 });
         drop(acquired);
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before);
         // A rejected conversion neither acquires nor releases the caller's token.
         assert_eq!(
-            unsafe { WeakComPtr::<IUnknown>::decode_value(&NcSharedWeakRaw { control: control.cast() }, &mut ValueBudget::new(0, 0, 0)) }.unwrap_err(),
+            unsafe { ComWeak::<IUnknown>::decode_value(&NcSharedWeakRaw { control: control.cast() }, &mut ValueBudget::new(0, 0, 0)) }.unwrap_err(),
             crate::NC_E_OUT_OF_RANGE
         );
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before);
@@ -552,8 +552,8 @@ fn shared_diagnostics_cap_without_losing_owners() {
     let (first, second, full, remaining) = unsafe {
         let header = &*control;
         header.strong_count.store(cap, Ordering::Relaxed);
-        let first = crate::ComPtr::<IUnknown>::clone_from_raw(raw).map(crate::ComPtr::into_raw);
-        let second = crate::ComPtr::<IUnknown>::clone_from_raw(raw).map(crate::ComPtr::into_raw);
+        let first = crate::ComArc::<IUnknown>::clone_from_raw(raw).map(crate::ComArc::into_raw);
+        let second = crate::ComArc::<IUnknown>::clone_from_raw(raw).map(crate::ComArc::into_raw);
         let full = header.strong_count.load(Ordering::Relaxed);
         let remaining = if first.is_some() && second.is_some() && full == cap + 2 {
             Some((ROOT.release)(control.cast()))
@@ -626,7 +626,7 @@ fn shared_counter_exhaustion_cannot_unwind_to_its_caller() {
             header.weak_retain();
             let count = if promotion { &header.strong_count } else { &header.weak_count };
             count.store(isize::MAX as usize, Ordering::Relaxed);
-            crate::WeakComPtr::<IUnknown>::from_raw_owned(crate::NcSharedWeakRaw { control }).unwrap()
+            crate::ComWeak::<IUnknown>::from_raw_owned(crate::NcSharedWeakRaw { control }).unwrap()
         };
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if promotion {
@@ -697,7 +697,7 @@ fn failed_promotion_rollback_destroys_the_final_owner() {
         let (control, observed) = allocation();
         unsafe {
             (*control).weak_retain();
-            (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::WeakComPtr::from_raw_owned(crate::NcSharedWeakRaw { control });
+            (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::ComWeak::from_raw_owned(crate::NcSharedWeakRaw { control });
             (*control).weak_retain();
             RELEASE_OWNER_AFTER_PROMOTION.with(|release| release.set(true));
             let expected = if requested.iid == crate::IID_IUNKNOWN {

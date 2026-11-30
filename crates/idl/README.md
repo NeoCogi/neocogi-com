@@ -150,7 +150,7 @@ compiled owner.
 An authored IDL import of a closed interface reexports its complete existing Rust
 family: trait, `Abi`, `VTable`, `VtblFor` and `Wrapper`. The consuming module can
 therefore be used directly in `#[com_object(consumer::IBase)]` and
-`ComPtr<consumer::IBaseAbi>`/`ComRef<'_, consumer::IBaseAbi>`. No new interface
+`ComArc<consumer::IBaseAbi>`/`ComRef<'_, consumer::IBaseAbi>`. No new interface
 types, signatures or tables are created. Import generation, source-aware name
 admission and Cargo's explicit include exports share one public-name projection.
 Value imports remain single-name; open-template imports expose no callable family.
@@ -243,15 +243,15 @@ identity directly in the generated ABI. The declaration signature includes
 the module fingerprint and declaration UUID; runtime calls compare those exact
 identity/signature bytes.
 
-`ComPtr<I>` is a compiler-known ownership constructor whose argument must be a
+`ComArc<I>` is a compiler-known ownership constructor whose argument must be a
 closed interface contract. Fields and owned method results spell ownership
 explicitly; a bare object contract is not a stored value. Inputs
-borrow an object as `&I`; direct `ComPtr<I>` inputs are rejected because the IDL
+borrow an object as `&I`; direct `ComArc<I>` inputs are rejected because the IDL
 does not define ownership transfer for that position. Records containing object
 references may be borrowed as `&Record` and recursively acquired by the receiver.
 
-`WeakComPtr<I>` names shared weak ownership in fields and method results. Its
-target follows the same closed-contract and threading rules as `ComPtr<I>`.
+`ComWeak<I>` names shared weak ownership in fields and method results. Its
+target follows the same closed-contract and threading rules as `ComArc<I>`.
 Fields may nest through arrays, sequences, options and generic values; pass such
 records by reference. Direct weak inputs and copied weak values are rejected.
 Acquisition validates the exact interface and retains only weak bookkeeping,
@@ -259,11 +259,11 @@ including when the implementation has already expired. Weak fields have no
 implicit persistence codec and retain their ownership in design metadata.
 
 Core capabilities `IUnknown`, `INcBytes`, and `INcString` need no imported module.
-For example, `Result<ComPtr<INcString>>` returns an owned COM string object;
+For example, `Result<ComArc<INcString>>` returns an owned COM string object;
 `String` in a record is owned text data. `Result<String>` is rejected rather than
 silently changing its meaning to an object. Exact core interface signatures are
 included in contract signatures. `Guid` is the copied `NcGuid` type. These names
-and `ComPtr` are reserved and cannot be shadowed.
+and `ComArc` are reserved and cannot be shadowed.
 
 Methods may borrow any named value as `value: &Record`. Generated Rust accepts
 `NcValueRef<'_, Record>`; `NcValueRef::new(&value)?` retains the value and typed

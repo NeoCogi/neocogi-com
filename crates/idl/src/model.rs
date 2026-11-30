@@ -442,16 +442,16 @@ pub enum IdlType {
         /// Exact built-in scalar spelling.
         String,
     ),
-    /// Owned UTF-8 text data; an owned COM string is explicitly `ComPtr<INcStringAbi>`.
+    /// Owned UTF-8 text data; an owned COM string is explicitly `ComArc<INcStringAbi>`.
     String,
     /// A declaration referenced by a local, imported, or qualified path.
     Named(NamedType),
     /// An owned COM reference to a closed interface contract.
     /// Ownership is explicit; the referenced implementation is never stored inline.
-    ComPtr(Box<IdlType>),
+    ComArc(Box<IdlType>),
     /// A shared weak reference, stored in a value or transferred as a method result.
     /// It retains control metadata only and must be promoted before interface calls.
-    WeakComPtr(Box<IdlType>),
+    ComWeak(Box<IdlType>),
     /// One exclusive owner transferred by a factory or into a container.
     /// It cannot be copied into an ordinary struct or enum field.
     ComBox(Box<IdlType>),
@@ -507,8 +507,8 @@ impl IdlType {
     /// Peels the unary constructors that carry an operand in callable positions.
     fn call_payload(&self) -> &Self {
         match self {
-            Self::ComPtr(child)
-            | Self::WeakComPtr(child)
+            Self::ComArc(child)
+            | Self::ComWeak(child)
             | Self::ComBox(child)
             | Self::Borrowed(child)
             | Self::BorrowedMut(child)

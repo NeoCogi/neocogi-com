@@ -69,7 +69,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
     let shared = matches!(args.ownership, ObjectOwnership::Shared).then(|| {
         quote! {
             impl #impl_generics #nc::__NcSharedConstructor for #object_type #where_clause {
-                fn __nc_construct_shared<#target_interface: #nc::ComInterface>(self) -> #nc::ComPtr<#target_interface>
+                fn __nc_construct_shared<#target_interface: #nc::ComInterface>(self) -> #nc::ComArc<#target_interface>
                 where
                     #target_interface: #nc::__NcSupportedBy<Self>,
                 {

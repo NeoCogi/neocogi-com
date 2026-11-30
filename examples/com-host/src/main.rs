@@ -4,7 +4,7 @@ use neocogi_com_serialization::ncb as binary;
 #[path = "../support/notification_channel.rs"]
 mod notification_channel;
 use neocogi_com_sdk::{
-    RuntimeHandle, RegisteredPlugin, ComPtr, ComRef, ComStringExt, NcString, IUnknown, NcCopyFromBufferOffset, NcStatus, NC_E_ABI_VERSION, NC_E_BUSY,
+    RuntimeHandle, RegisteredPlugin, ComArc, ComRef, ComStringExt, NcString, IUnknown, NcCopyFromBufferOffset, NcStatus, NC_E_ABI_VERSION, NC_E_BUSY,
     NC_E_INVALID_ARG, guid_from_qualified_name,
 };
 use neocogi_com_sdk::persistence::{FactoryRegistry, save_object_tree};
@@ -92,7 +92,7 @@ fn main(runtime: RuntimeHandle) {
     drop(promoted);
     let saved = save_object_tree(&runtime, &object.query::<IUnknown>().unwrap()).unwrap();
     let mut registry = FactoryRegistry::new(&runtime).unwrap();
-    registry.register(PERSISTENT_KIND, ComPtr::new(PersistenceAdapter { factory, queue })).unwrap();
+    registry.register(PERSISTENT_KIND, ComArc::new(PersistenceAdapter { factory, queue })).unwrap();
     let restored = registry.restore_object_tree(&saved).unwrap();
     assert_eq!(save_object_tree(&runtime, &restored).unwrap(), saved);
     restored.query::<ExampleObjectAbi>().unwrap().resize(Extent { width: 45, height: 32 }).unwrap();
@@ -167,7 +167,7 @@ mod conflict {
     #[neocogi_com_sdk::plugin(name = "nc.examples.factory_plugin_component")]
     fn acquire(
         _runtime: neocogi_com_sdk::RuntimeHandle,
-    ) -> Result<neocogi_com_sdk::ComPtr<neocogi_example_com_host::contracts::ExampleFactoryAbi>, neocogi_com_sdk::NcStatus> {
+    ) -> Result<neocogi_com_sdk::ComArc<neocogi_example_com_host::contracts::ExampleFactoryAbi>, neocogi_com_sdk::NcStatus> {
         panic!("conflicting metadata must never be acquired")
     }
 }
@@ -176,10 +176,10 @@ mod conflict {
 #[neocogi_com_sdk::com_object(interfaces(neocogi_com_sdk::persistence::IPersistenceFactory))]
 struct PersistenceAdapter {
     /// In shared mode this is a checked factory in the separately loaded plugin.
-    factory: ComPtr<ExampleFactoryAbi>,
+    factory: ComArc<ExampleFactoryAbi>,
     /// Same application queue is shared by ordinary and restored objects.
     /// Live routing state is supplied separately from persisted dimensions.
-    queue: ComPtr<neocogi_example_com_host::contracts::IExtentObserverAbi>,
+    queue: ComArc<neocogi_example_com_host::contracts::IExtentObserverAbi>,
 }
 /// Validates the explicitly supported schema before invoking plugin construction.
 fn decode(version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: u32) -> Result<ExtentState, NcStatus> {
@@ -202,7 +202,7 @@ impl neocogi_com_sdk::persistence::IPersistenceFactory for PersistenceAdapter {
         version: u32,
         state: NcCopyFromBufferOffset<'_, u8>,
         children: Option<ComRef<'_, neocogi_com_sdk::persistence::IObjectChildrenAbi>>,
-    ) -> Result<ComPtr<IUnknown>, NcStatus> {
+    ) -> Result<ComArc<IUnknown>, NcStatus> {
         if children.is_some() {
             return Err(NC_E_INVALID_ARG);
         }

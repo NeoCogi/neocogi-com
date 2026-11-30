@@ -296,7 +296,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         let abi_args = method.args.iter().flat_map(raw_vtable_arg_params);
         let out_param = match &method.ok.kind {
             AbiReturnKind::Void => quote! {},
-            AbiReturnKind::Plain | AbiReturnKind::ComPtr { .. } | AbiReturnKind::BorrowedLoan { .. } => {
+            AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => {
                 let ret = &method.ok.abi_ty;
                 quote! { #output_local: *mut #ret, }
             }
@@ -451,7 +451,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         let arg_names = method.args.iter().map(|arg| &arg.binding);
         let out_param = match &method.ok.kind {
             AbiReturnKind::Void => quote! {},
-            AbiReturnKind::Plain | AbiReturnKind::ComPtr { .. } | AbiReturnKind::BorrowedLoan { .. } => {
+            AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => {
                 let ret = &method.ok.abi_ty;
                 quote! { #output_local: *mut #ret, }
             }
@@ -466,7 +466,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                     return #nc::NC_E_POINTER;
                 }
             },
-            AbiReturnKind::Plain | AbiReturnKind::ComPtr { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
+            AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
                 if #this_local.is_null() || #output_local.is_null() {
                     return #nc::NC_E_POINTER;
                 }
@@ -507,7 +507,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                     }
                 }
             },
-            AbiReturnKind::ComPtr { optional, .. } => {
+            AbiReturnKind::ComArc { optional, .. } => {
                 let transfer = if *optional {
                     quote! { #value_local.map(|#value_local| #value_local.into_raw()).unwrap_or_default() }
                 } else {
@@ -614,7 +614,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         quote! { #method_ident: Self::#thunk_ident }
     });
 
-    // Generate one safe lowering for each source method. Both owning `ComPtr`
+    // Generate one safe lowering for each source method. Both owning `ComArc`
     // and borrowed `ComRef` handles lend this wrapper, and a derived view
     // dereferences through its generated base views for inherited calls.
     let mut wrapper_methods = Vec::new();
@@ -669,7 +669,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     let abi = quote! {
         #input
 
-        // The marker gives ComRaw/ComPtr their static interface contract.
+        // The marker gives ComRaw/ComArc their static interface contract.
         // No IFooAbi instance is stored in the object allocation.
         #marker_doc
         #vis struct #abi_ident {
@@ -851,7 +851,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
 
 /// Emits the sole safe Rust-to-ABI body for one generated interface method.
 ///
-/// `ComPtr` and `ComRef` both dereference to the wrapper containing this
+/// `ComArc` and `ComRef` both dereference to the wrapper containing this
 /// body. Derived wrappers also dereference to their base wrapper, so one
 /// emitted implementation serves owned, borrowed, and inherited calls.
 /// Emits an ordinary Rust wrapper. Ownership moves when the native call begins.
@@ -908,12 +908,12 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                 AbiReturnKind::Plain => quote! {
                     (unsafe { #nc::decode_inline::<#rust_ret>(#output_local.assume_init_ref()) })?
                 },
-                AbiReturnKind::ComPtr { optional: true, interface_ty, .. } => {
+                AbiReturnKind::ComArc { optional: true, interface_ty, .. } => {
                     quote! {
-                        (unsafe { #nc::ComPtr::<#interface_ty>::__nc_from_raw_optional_owned_checked(#output_local.assume_init()) })?
+                        (unsafe { #nc::ComArc::<#interface_ty>::__nc_from_raw_optional_owned_checked(#output_local.assume_init()) })?
                     }
                 }
-                AbiReturnKind::ComPtr { optional: false, .. } => quote! {
+                AbiReturnKind::ComArc { optional: false, .. } => quote! {
                     (unsafe { <#rust_ret>::__nc_from_raw_owned_checked(#output_local.assume_init()) })?
                 },
                 AbiReturnKind::BorrowedLoan { interface_ty, mutable, optional } => {
@@ -973,7 +973,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
             let return_clause = (!matches!(method.ok.kind, AbiReturnKind::Void)).then(|| quote! { -> #rust_ret });
             let project = match method.ok.kind {
                 AbiReturnKind::Void => quote! { let _ = #result_local; },
-                AbiReturnKind::ComPtr { optional: true, .. } => quote! { #result_local.ok().flatten() },
+                AbiReturnKind::ComArc { optional: true, .. } => quote! { #result_local.ok().flatten() },
                 AbiReturnKind::Plain | AbiReturnKind::BorrowedLoan { .. } => quote! {
                     #result_local.unwrap_or_else(|status| {
                         ::core::panic!(::core::concat!("COM method ", ::core::stringify!(#method_ident), " failed during preparation, dispatch or completion: {:?}"), status)
@@ -1126,13 +1126,13 @@ fn return_passing_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2:
         AbiReturnKind::Plain => quote! {
             #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::Out)
         },
-        AbiReturnKind::ComPtr { interface_ty, ownership, optional, .. } => {
+        AbiReturnKind::ComArc { interface_ty, ownership, optional, .. } => {
             let mode = threading_mode_expr(nc, interface_ty);
             let passing = match ownership {
-                crate::codegen::model::InterfaceOwnership::Shared if *optional => quote! { OptionalComPtrOut },
-                crate::codegen::model::InterfaceOwnership::Shared => quote! { ComPtrOut },
+                crate::codegen::model::InterfaceOwnership::Shared if *optional => quote! { OptionalComArcOut },
+                crate::codegen::model::InterfaceOwnership::Shared => quote! { ComArcOut },
                 crate::codegen::model::InterfaceOwnership::Exclusive => quote! { ComBoxOut },
-                crate::codegen::model::InterfaceOwnership::WeakShared => quote! { WeakComPtrOut },
+                crate::codegen::model::InterfaceOwnership::WeakShared => quote! { ComWeakOut },
             };
             quote! {
                 #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing {
@@ -1155,7 +1155,7 @@ fn return_type_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::To
                 #nc::NcAbiTypeDescriptor::from_abi_type(#nc::__nc_abi_type::<#ty>())
             }
         }
-        AbiReturnKind::ComPtr { interface_ty, .. } | AbiReturnKind::ScopedLoan { interface_ty, .. } | AbiReturnKind::BorrowedLoan { interface_ty, .. } => {
+        AbiReturnKind::ComArc { interface_ty, .. } | AbiReturnKind::ScopedLoan { interface_ty, .. } | AbiReturnKind::BorrowedLoan { interface_ty, .. } => {
             let interface_ty = interface_ty.as_ref();
             quote! {
                 #nc::NcAbiTypeDescriptor::from_interface(

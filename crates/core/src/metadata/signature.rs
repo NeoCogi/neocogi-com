@@ -12,7 +12,7 @@
 use core::fmt::Write;
 
 use crate::{
-    NC_ABI_PASSING_COM_PTR_OUT, NC_ABI_PASSING_COM_REF, NC_ABI_PASSING_COPY_FROM_BUFFER_OFFSET, NC_ABI_PASSING_COPY_TO_BUFFER_OFFSET, NC_ABI_PASSING_OUT,
+    NC_ABI_PASSING_COM_ARC_OUT, NC_ABI_PASSING_COM_REF, NC_ABI_PASSING_COPY_FROM_BUFFER_OFFSET, NC_ABI_PASSING_COPY_TO_BUFFER_OFFSET, NC_ABI_PASSING_OUT,
     NC_ABI_PASSING_BORROWED_VALUE, NC_ABI_PASSING_VALUE, NC_ABI_PASSING_VOID, NC_ABI_RECEIVER_MUTABLE, NC_ABI_RECEIVER_SHARED, NC_ABI_THREADING_THREAD_LOCAL,
     NC_ABI_THREADING_THREAD_SAFE, NC_ABI_TYPE_AGGREGATE, NC_ABI_TYPE_BOOL, NC_ABI_TYPE_F32, NC_ABI_TYPE_F64, NC_ABI_TYPE_I8, NC_ABI_TYPE_I16, NC_ABI_TYPE_I32,
     NC_ABI_TYPE_I64, NC_ABI_TYPE_INTERFACE, NC_ABI_TYPE_ISIZE, NC_ABI_TYPE_NC_GUID, NC_ABI_TYPE_NC_STATUS, NC_ABI_TYPE_U8, NC_ABI_TYPE_U16, NC_ABI_TYPE_U32,
@@ -116,10 +116,10 @@ fn write_return(out: &mut String, returns: &NcMethodReturnDescriptor) -> Result<
             write_type(out, &returns.ty)?;
             out.push('>');
         }
-        NC_ABI_PASSING_COM_PTR_OUT
+        NC_ABI_PASSING_COM_ARC_OUT
         | crate::NC_ABI_PASSING_COM_BOX_OUT
-        | crate::NC_ABI_PASSING_WEAK_COM_PTR_OUT
-        | crate::NC_ABI_PASSING_OPTIONAL_COM_PTR_OUT
+        | crate::NC_ABI_PASSING_COM_WEAK_OUT
+        | crate::NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT
         | crate::NC_ABI_PASSING_COM_REF_OUT
         | crate::NC_ABI_PASSING_OPTIONAL_COM_REF_OUT
         | crate::NC_ABI_PASSING_COM_MUT_OUT
@@ -129,15 +129,15 @@ fn write_return(out: &mut String, returns: &NcMethodReturnDescriptor) -> Result<
             validate_interface_type(&returns.ty)?;
             out.push_str(match returns.passing.tag {
                 crate::NC_ABI_PASSING_COM_BOX_OUT => "com_box_out<",
-                crate::NC_ABI_PASSING_WEAK_COM_PTR_OUT => "weak_com_ptr_out<",
-                crate::NC_ABI_PASSING_OPTIONAL_COM_PTR_OUT => "optional_com_ptr_out<",
+                crate::NC_ABI_PASSING_COM_WEAK_OUT => "com_weak_out<",
+                crate::NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT => "optional_com_arc_out<",
                 crate::NC_ABI_PASSING_SCOPED_COM_REF_OUT => "scoped_com_ref_out<",
                 crate::NC_ABI_PASSING_COM_REF_OUT => "com_ref_out<",
                 crate::NC_ABI_PASSING_OPTIONAL_COM_REF_OUT => "optional_com_ref_out<",
                 crate::NC_ABI_PASSING_COM_MUT_OUT => "com_mut_out<",
                 crate::NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT => "optional_com_mut_out<",
                 crate::NC_ABI_PASSING_SCOPED_COM_MUT_OUT => "scoped_com_mut_out<",
-                _ => "com_ptr_out<",
+                _ => "com_arc_out<",
             });
             write_threading(out, returns.passing.threading)?;
             out.push_str(", ");

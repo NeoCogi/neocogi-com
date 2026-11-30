@@ -1,7 +1,7 @@
 //! Identical providers use freshly generated or checked-in contracts without sharing declarations.
 #[allow(dead_code)]
 mod peer;
-use neocogi_com_sdk::{com_object, ComPtr, ComRef, IUnknown, INcBytesAbi, NcBytes, NcCopyFromBufferOffset, NcGuid, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
+use neocogi_com_sdk::{com_object, ComArc, ComRef, IUnknown, INcBytesAbi, NcBytes, NcCopyFromBufferOffset, NcGuid, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
 use neocogi_com_sdk::persistence as builtin;
 
 /// One exact initialization value passed through both interface representations.
@@ -20,8 +20,8 @@ macro_rules! provider {
                 Ok(self.0)
             }
             /// Out-of-range errors remain ordinary errors after exact negotiation.
-            fn get(&self, index: u32) -> Result<ComPtr<IUnknown>, NcStatus> {
-                if index < self.0 { Ok(ComPtr::new(Self(0))) } else { Err(NC_E_OUT_OF_RANGE) }
+            fn get(&self, index: u32) -> Result<ComArc<IUnknown>, NcStatus> {
+                if index < self.0 { Ok(ComArc::new(Self(0))) } else { Err(NC_E_OUT_OF_RANGE) }
             }
         }
         impl $api::IPersistable for $name {
@@ -34,7 +34,7 @@ macro_rules! provider {
                 Ok(7)
             }
             /// Returned state owns bytes through the ordinary core buffer capability.
-            fn save_state(&self) -> Result<ComPtr<INcBytesAbi>, NcStatus> {
+            fn save_state(&self) -> Result<ComArc<INcBytesAbi>, NcStatus> {
                 Ok(NcBytes::from_slice(STATE))
             }
             /// This fixture has no owned descendants.
@@ -42,7 +42,7 @@ macro_rules! provider {
                 Ok(0)
             }
             /// No index can select a descendant in an empty tree.
-            fn child(&self, _: u32) -> Result<ComPtr<IUnknown>, NcStatus> {
+            fn child(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> {
                 Err(NC_E_OUT_OF_RANGE)
             }
         }
@@ -60,7 +60,7 @@ macro_rules! provider {
                 version: u32,
                 state: NcCopyFromBufferOffset<'_, u8>,
                 children: Option<ComRef<'_, $api::IObjectChildrenAbi>>,
-            ) -> Result<ComPtr<IUnknown>, NcStatus> {
+            ) -> Result<ComArc<IUnknown>, NcStatus> {
                 let count = children.as_ref().map_or(Ok(0), |list| list.count())?;
                 self.validate(version, state, count)?;
                 if let Some(list) = children {
@@ -69,7 +69,7 @@ macro_rules! provider {
                     }
                     drop(list.get(0)?);
                 }
-                Ok(ComPtr::new(Self(0)))
+                Ok(ComArc::new(Self(0)))
             }
         }
     };
@@ -80,7 +80,7 @@ provider!(Fresh, peer);
 /// Tests both identity negotiation and real getter/buffer/borrowed-result ABI operations.
 macro_rules! exercise {
     ($provider:ident, $api:ident) => {{
-        let root = ComPtr::<IUnknown>::new($provider(0));
+        let root = ComArc::<IUnknown>::new($provider(0));
         let children = root.query::<$api::IObjectChildrenAbi>().unwrap();
         assert_eq!(children.count().unwrap(), 0);
         assert_eq!(children.get(0).err(), Some(NC_E_OUT_OF_RANGE));
@@ -97,7 +97,7 @@ macro_rules! exercise {
         let input = NcCopyFromBufferOffset::new(0, STATE);
         assert_eq!(factory.restore(7, input, Some(children.as_com_ref())).unwrap_err(), NC_E_INVALID_ARG);
         assert_eq!(children.count(), Ok(0), "rejected optional loan leaves the owner live");
-        let one = ComPtr::<IUnknown>::new($provider(1)).query::<$api::IObjectChildrenAbi>().unwrap();
+        let one = ComArc::<IUnknown>::new($provider(1)).query::<$api::IObjectChildrenAbi>().unwrap();
         for list in [None, Some(one.as_com_ref())] {
             let restored = factory.restore(7, input, list).unwrap();
             assert_eq!(restored.query::<$api::IPersistableAbi>().unwrap().schema_version().unwrap(), 7);

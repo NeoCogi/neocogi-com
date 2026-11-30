@@ -117,8 +117,8 @@ fn parameter_and_output_expressions_cannot_merge_with_following_siblings() {
             assert_ne!(small::ExchangeAbi::INTERFACE_ID,large::ExchangeAbi::INTERFACE_ID);
             assert_eq!(core::mem::size_of::<<small::Shell as ComValue>::AbiRepr>(),1);
             assert_eq!(core::mem::size_of::<<large::Shell as ComValue>::AbiRepr>(),4);
-            let small=::neocogi_com_sdk::ComPtr::<small::ExchangeAbi>::new(Small);
-            let large=::neocogi_com_sdk::ComPtr::<large::ExchangeAbi>::new(Large);
+            let small=::neocogi_com_sdk::ComArc::<small::ExchangeAbi>::new(Small);
+            let large=::neocogi_com_sdk::ComArc::<large::ExchangeAbi>::new(Large);
             assert_eq!(small.accept(NcValueRef::new(&small::Shell {inner:small::Phantom{data:()}}).unwrap()),Ok(17));
             assert_eq!(large.accept(NcValueRef::new(&large::Shell {inner:large::Phantom{data:0x0012_3400}}).unwrap()),Ok(0x0012_3400));
             assert!(matches!(small.query::<large::ExchangeAbi>(),Err(NC_E_ABI_VERSION)));

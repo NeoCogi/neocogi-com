@@ -63,7 +63,7 @@ fn scoped_templates_defer_bound_parameters_and_interface_targets() {
     ] {
         let source = format!(
             "interface IItem {{}} interface IVisitor<T> {{ #[scoped] fn get(&self) -> {result}; }}
-             struct Use {{ visitor: ComPtr<IVisitor<{argument}>> }}"
+             struct Use {{ visitor: ComArc<IVisitor<{argument}>> }}"
         );
         let graph = resolve(&source).unwrap();
         let declaration = graph
@@ -79,11 +79,11 @@ fn scoped_templates_defer_bound_parameters_and_interface_targets() {
             Some(ReturnPassing::ScopedLoan { mutable })
         );
     }
-    let scalar = "interface IVisitor<T> { #[scoped] fn get(&self) -> Option<T>; } struct Use { visitor: ComPtr<IVisitor<u32>> }";
+    let scalar = "interface IVisitor<T> { #[scoped] fn get(&self) -> Option<T>; } struct Use { visitor: ComArc<IVisitor<u32>> }";
     assert!(resolve(scalar).unwrap_err().to_string().contains("EIDL062"));
     let shape = "struct Value { data: u32 } interface IVisitor<T> { #[scoped] fn get(&self) -> Option<&Value>; }";
     resolve(shape).unwrap();
-    let closed = format!("{shape} struct Use {{ visitor: ComPtr<IVisitor<u32>> }}");
+    let closed = format!("{shape} struct Use {{ visitor: ComArc<IVisitor<u32>> }}");
     assert!(resolve(&closed).unwrap_err().to_string().contains("EIDL060"));
 }
 
@@ -95,7 +95,7 @@ fn standard_optional_root_uses_directional_passing() {
             fn receive(&self, read: &INcString, write: &mut ISource, optional: Option<&INcString>,
                        edit: Option<&mut ISource>, text: &str);
             fn echo(&self, value: Option<u32>) -> Result<Option<u32>>;
-            fn child(&self) -> Option<ComPtr<INcString>>;
+            fn child(&self) -> Option<ComArc<INcString>>;
             fn loan(&self) -> Result<neocogi::lang::Option<&INcString>>;
             fn required(&self) -> &INcString;
             fn required_edit(&mut self) -> &mut ISource;
@@ -104,7 +104,7 @@ fn standard_optional_root_uses_directional_passing() {
             #[scoped] fn visit_edit(&self) -> Result<Option<&mut ISource>>;
             fn cursor(&mut self) -> Option<()>;
         }
-        struct Stored { owner: Option<ComPtr<INcString>> }",
+        struct Stored { owner: Option<ComArc<INcString>> }",
     )
     .unwrap();
     let [receive, echo, child, loan, required, required_edit, optional_edit, visit, visit_edit, cursor] = methods(&graph, "ISource") else {
@@ -177,11 +177,11 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
         interface IBuffer<T> { fn fill(&self, output: &mut T) -> Result<()>; }
         interface ILocal { fn get(&self) -> Result<Option<u32>>; }
         struct Paths {
-            child: ComPtr<ILookup<ComPtr<INcString>>>,
-            loan: ComPtr<ILookup<&INcString>>,
-            scalar: ComPtr<ILookup<u32>>,
-            whole: ComPtr<IGeneric<neocogi::lang::Option<ComPtr<INcString>>>>,
-            buffers: ComPtr<IBuffer<Slice<u8>>>,
+            child: ComArc<ILookup<ComArc<INcString>>>,
+            loan: ComArc<ILookup<&INcString>>,
+            scalar: ComArc<ILookup<u32>>,
+            whole: ComArc<IGeneric<neocogi::lang::Option<ComArc<INcString>>>>,
+            buffers: ComArc<IBuffer<Slice<u8>>>,
         }",
     )
     .unwrap();
@@ -228,7 +228,7 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
 /// Writable outputs need a status channel on both sides after slice substitution.
 #[test]
 fn writable_output_methods_require_explicit_result() {
-    for returns in ["", " -> ()", " -> u32", " -> Option<ComPtr<INcString>>"] {
+    for returns in ["", " -> ()", " -> u32", " -> Option<ComArc<INcString>>"] {
         for source in [
             format!("interface IBuffer {{\n    fn fill(&self, output: &mut [bool]){returns};\n}}"),
             format!("interface IBuffer<T> {{\n    fn fill(&self, output: &mut T){returns};\n}}\ninterface IUse: IBuffer<Slice<bool>> {{}}"),
@@ -292,7 +292,7 @@ fn imported_writable_buffer_admission_identifies_the_template_and_request() {
 #[test]
 fn wrapped_generic_loans_report_the_argument_using_bound_option_identity() {
     for (import, argument) in [
-        ("", "ComPtr<ILookup<Option<&INcString>>>"),
+        ("", "ComArc<ILookup<Option<&INcString>>>"),
         ("use neocogi.lang::Option;", "Phantom<Option<&ILoan>>"),
         ("use neocogi.lang::Option;", "Phantom<Option<&mut ILoan>>"),
         ("", "Phantom<Vec<neocogi::lang::Option<&ILoan>>>"),
@@ -340,7 +340,7 @@ fn transitive_specialization_keeps_optional_loan_slots() {
     .unwrap();
     let consumer = parse_module(
         Path::new("proof/loans.ncidl"),
-        "extern proof.bridge; use proof.bridge::IWrapped; struct Root { lookup: ComPtr<IWrapped<&mut INcString>> }",
+        "extern proof.bridge; use proof.bridge::IWrapped; struct Root { lookup: ComArc<IWrapped<&mut INcString>> }",
     )
     .unwrap();
     let graph = resolve_modules(vec![leaf, bridge, consumer]).unwrap();
@@ -385,9 +385,9 @@ fn threading_modes_form_a_two_guarantee_lattice() {
 #[test]
 fn invalid_direct_and_scoped_forms_reject_before_generation() {
     for source in [
-        "interface IService { fn get(&self) -> ComPtr<INcString>; }",
+        "interface IService { fn get(&self) -> ComArc<INcString>; }",
         "interface IService { fn get(&self) -> Result<Option<ComBox<INcString>>>; }",
-        "interface IService { fn get(&self) -> Result<Option<WeakComPtr<INcString>>>; }",
+        "interface IService { fn get(&self) -> Result<Option<ComWeak<INcString>>>; }",
         "interface IService { fn get(&self) -> &mut INcString; }",
         "interface IService { fn get(&self) -> Option<&mut INcString>; }",
         "interface IService { #[scoped] fn get(&self) -> &INcString; }",
@@ -399,7 +399,7 @@ fn invalid_direct_and_scoped_forms_reject_before_generation() {
         "interface IService { fn accept(&self, child: &mut str); }",
         "interface IService { fn get(&self) -> Option<&str>; }",
         "struct Data { n: u32 } interface IService { fn accept(&self, child: Option<&Data>); }",
-        "interface IService { fn accept(&self, child: ComPtr<INcString>); }",
+        "interface IService { fn accept(&self, child: ComArc<INcString>); }",
         "enum Option<T> { Empty, Some(T) } interface IService { fn get(&self) -> Result<Option<&INcString>>; }",
         "struct Store { value: Option<&INcString> }",
     ] {
@@ -440,8 +440,8 @@ fn native_identity_distinguishes_slots_but_ignores_rust_status_projection() {
             "fn get(&self, value: ComBox<INcString>) -> Result<()>;",
         ),
         (
-            "fn get(&self) -> Option<ComPtr<INcString>>;",
-            "fn get(&self) -> Result<neocogi::lang::Option<ComPtr<INcString>>>;",
+            "fn get(&self) -> Option<ComArc<INcString>>;",
+            "fn get(&self) -> Result<neocogi::lang::Option<ComArc<INcString>>>;",
         ),
         ("fn get(&self) -> Option<&INcString>;", "fn get(&self) -> Result<Option<&INcString>>;"),
         ("fn get(&self) -> u32;", "fn get(&self) -> Result<u32>;"),
@@ -462,8 +462,8 @@ fn native_identity_distinguishes_slots_but_ignores_rust_status_projection() {
         identities("fn get(&self, value: &mut INcString) -> Result<()>;"),
         identities("fn get(&self, value: Option<&INcString>) -> Result<()>;"),
         identities("fn get(&self, value: Option<&mut INcString>) -> Result<()>;"),
-        identities("fn get(&self) -> Result<ComPtr<INcString>>;"),
-        identities("fn get(&self) -> Result<Option<ComPtr<INcString>>>;"),
+        identities("fn get(&self) -> Result<ComArc<INcString>>;"),
+        identities("fn get(&self) -> Result<Option<ComArc<INcString>>>;"),
         identities("fn get(&self) -> Result<Option<&INcString>>;"),
         identities("fn get(&self) -> Result<&INcString>;"),
         identities("fn get(&mut self) -> Result<&mut INcString>;"),
@@ -476,8 +476,8 @@ fn native_identity_distinguishes_slots_but_ignores_rust_status_projection() {
             assert_ne!(differing[first].1, differing[second].1);
         }
     }
-    let direct = resolve("interface ILookup<T> { fn get(&self) -> Option<T>; } struct Use { item: ComPtr<ILookup<ComPtr<INcString>>> }").unwrap();
-    let checked = resolve("interface ILookup<T> { fn get(&self) -> Result<Option<T>>; } struct Use { item: ComPtr<ILookup<ComPtr<INcString>>> }").unwrap();
+    let direct = resolve("interface ILookup<T> { fn get(&self) -> Option<T>; } struct Use { item: ComArc<ILookup<ComArc<INcString>>> }").unwrap();
+    let checked = resolve("interface ILookup<T> { fn get(&self) -> Result<Option<T>>; } struct Use { item: ComArc<ILookup<ComArc<INcString>>> }").unwrap();
     let closed = |graph: &ResolvedModules| {
         let module = graph.module("proof.loans").unwrap();
         let instance = module

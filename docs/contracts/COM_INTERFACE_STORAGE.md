@@ -10,7 +10,7 @@ Interfaces add no fields to each allocation. A handle selects a static table and
 passes its object address directly to method, query, retain, and release slots.
 There are no embedded interface headers and no owner offsets to recover.
 
-The same decision and its rationale live beside `ComPtr` in
+The same decision and its rationale live beside `ComArc` in
 [ptr.rs](../../crates/core/src/ptr.rs). This guide expands the contract and records
 the tradeoffs so a later review can evaluate them against evidence.
 
@@ -64,7 +64,7 @@ pub struct ComRaw<T: ComInterface> {
 let status = ((*handle.vtable).set_text)(handle.object, text_wire);
 ```
 
-`ComPtr<T>` owns one reference; cloning acquires one and dropping releases one.
+`ComArc<T>` owns one reference; cloning acquires one and dropping releases one.
 `ComRef<'a, T>` lends shared methods and `ComMut<'a, T>` lends mutable
 methods from a live lender. Both use the same pair without retain or release. The
 reference count stays once in the allocation, never inside either handle.
@@ -308,7 +308,7 @@ The 1,504,520-byte result above was a real regression. It was premature to treat
 all of it as a cost of larger handles. A follow-up traced generated machine code
 and tested changes independently, retaining the object/table ABI and its checks.
 
-**Typed query duplication.** `ComPtr<T>::query<U>` combined interface-specific
+**Typed query duplication.** `ComArc<T>::query<U>` combined interface-specific
 constants with query execution, exact identity validation, same-object validation,
 and release on rejected ownership transfers. That made the common algorithm part
 of generic callers. The implementation now supplies the source pair and requested
@@ -389,7 +389,7 @@ replace the staged deployment.
 
 The current binaries contain 81,360 bytes in `.rela.dyn`. Many entries tell the
 loader how to adjust addresses in static tables. This is on-disk loader metadata,
-separate from the two words stored in a live `ComPtr`.
+separate from the two words stored in a live `ComArc`.
 
 Appending `-Wl,-z,pack-relative-relocs` at link time reduces the total to
 **1,415,448 bytes**, another **74,320-byte reduction** from the fixed query build.

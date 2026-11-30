@@ -56,7 +56,7 @@ pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
 /// ```
 ///
 /// The generated allocation owns the Rust value and its lifetime header.
-/// Queryable interfaces use static tables. Shared providers use `ComPtr::new`.
+/// Queryable interfaces use static tables. Shared providers use `ComArc::new`.
 /// Providers declared with `ownership = exclusive` use `ComBox::new`.
 /// The storage policy controls ownership and method admission. Each interface
 /// defines its own ABI signature and thread permissions.
@@ -69,7 +69,7 @@ pub fn com_object(attr: TokenStream, item: TokenStream) -> TokenStream {
 
 /// Describes one plugin using a safe typed acquisition function.
 /// The function takes one supplied `RuntimeHandle` argument and explicitly returns
-/// `Result<ComPtr<RootAbi>, NcStatus>`.
+/// `Result<ComArc<RootAbi>, NcStatus>`.
 /// The signed interface supplies the root identity,
 /// ABI signature and threading. `name` derives the plugin ID;
 /// optional `version` defaults to the Cargo package version. Explicit

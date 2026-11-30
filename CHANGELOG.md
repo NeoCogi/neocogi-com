@@ -6,6 +6,9 @@ Historical draft numbers do not define additional supported COM baselines.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Name the shared owner `ComArc` and its weak observer `ComWeak` in Rust
+  and NCIDL. Preserve the selected interface, ownership modes and wire identities.
+
 - Return `RegisteredPlugin` from load and static registration. Discovery by GUID
   returns an optional registration. Root acquisition checks the signed interface
   and returns a required owner or error by value. The `NCAF` marker and inspector

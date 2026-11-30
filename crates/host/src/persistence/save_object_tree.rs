@@ -3,7 +3,7 @@
 use neocogi_com::raw;
 use neocogi_com_sdk::persistence::{IPersistableAbi, Limits, SavedObject};
 use neocogi_com_sdk::serialization::Serializer;
-use neocogi_com_sdk::{ComBytesExt, ComPtr, ComRaw, ComSerialize, INcBytesAbi, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcStatus};
+use neocogi_com_sdk::{ComBytesExt, ComArc, ComRaw, ComSerialize, INcBytesAbi, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcStatus};
 
 /// Writes one complete document using the host's selected NCB writer.
 ///
@@ -18,7 +18,7 @@ pub(crate) unsafe fn save_object_tree_with_limits(object: ComRaw<IUnknown>, limi
         return Err(NC_E_OUT_OF_RANGE);
     }
     // SAFETY: The exact root was validated and its shared lender remains live.
-    let root = unsafe { ComPtr::clone_from_raw(object) }.ok_or(NC_E_INVALID_ARG)?;
+    let root = unsafe { ComArc::clone_from_raw(object) }.ok_or(NC_E_INVALID_ARG)?;
     let codec = super::ncb_format(limits.binary)?;
     codec.format.serialize_status(&ObjectTree {
         root: &root,
@@ -30,7 +30,7 @@ pub(crate) unsafe fn save_object_tree_with_limits(object: ComRaw<IUnknown>, limi
 /// A stable live view borrowed until the selected writer commits or fails.
 struct ObjectTree<'a> {
     /// Exact shared root retained for the full write.
-    root: &'a ComPtr<IUnknown>,
+    root: &'a ComArc<IUnknown>,
     /// Slots available for children after charging the root.
     remaining_after_root: usize,
     /// Maximum number of objects along an ownership path.
@@ -40,7 +40,7 @@ struct ObjectTree<'a> {
 /// An open record whose child sequence is being written.
 struct SaveFrame {
     /// Exact persistence projection retains the same allocation as the child owner.
-    node: ComPtr<IPersistableAbi>,
+    node: ComArc<IPersistableAbi>,
     /// Declared children already charged to the object budget.
     child_count: u32,
     /// Next child to acquire in provider order.
@@ -90,7 +90,7 @@ impl ObjectTree<'_> {
         &self,
         writer: &mut Serializer<'_>,
         scratch: &mut [u8; 4096],
-        object: &ComPtr<IUnknown>,
+        object: &ComArc<IUnknown>,
         depth: usize,
         remaining: &mut usize,
     ) -> Result<SaveFrame, NcStatus> {
@@ -115,7 +115,7 @@ impl ObjectTree<'_> {
 }
 
 /// Writes one stable byte buffer in bounded chunks through the ordinary sequence API.
-fn write_state(writer: &mut Serializer<'_>, bytes: &ComPtr<INcBytesAbi>, scratch: &mut [u8; 4096]) -> Result<(), NcStatus> {
+fn write_state(writer: &mut Serializer<'_>, bytes: &ComArc<INcBytesAbi>, scratch: &mut [u8; 4096]) -> Result<(), NcStatus> {
     // Reject unrepresentable lengths without the serializer's diagnostic path.
     let len = u32::try_from(bytes.len()?).map_err(|_| NC_E_OUT_OF_RANGE)?;
     let len = usize::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)?;

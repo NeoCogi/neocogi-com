@@ -5,7 +5,7 @@ use std::{
     rc::Rc,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
-use neocogi_com_sdk::{ComBox, ComBytesExt, ComPtr, ComRef, INcBytesAbi, IUnknown, NcBytes, NcCopyFromBufferOffset, NcGuid, NcStatus};
+use neocogi_com_sdk::{ComBox, ComBytesExt, ComArc, ComRef, INcBytesAbi, IUnknown, NcBytes, NcCopyFromBufferOffset, NcGuid, NcStatus};
 use neocogi_com_sdk::persistence::*;
 use neocogi_com_sdk::persistence::Limits;
 use neocogi_com_sdk::serialization::*;
@@ -62,7 +62,7 @@ mod marker {
     use super::*;
     /// Its factory is never invoked; only registration exercises the catalog lock.
     #[neocogi_com_sdk::plugin(name = "nc.tests.host.reentrant-serialization")]
-    fn acquire(_: neocogi_com_sdk::RuntimeHandle) -> Result<ComPtr<ISerializationPluginAbi>, NcStatus> {
+    fn acquire(_: neocogi_com_sdk::RuntimeHandle) -> Result<ComArc<ISerializationPluginAbi>, NcStatus> {
         Err(neocogi_com_sdk::NC_E_BUSY)
     }
 }
@@ -76,18 +76,18 @@ impl Drop for Selection {
     }
 }
 impl ISerializationPlugin for Selection {
-    fn default_format(&self) -> Result<ComPtr<ISerializationFormatAbi>, NcStatus> {
+    fn default_format(&self) -> Result<ComArc<ISerializationFormatAbi>, NcStatus> {
         DEFAULTS.fetch_add(1, Ordering::Relaxed);
         Ok(neocogi_com_serialization::json::factory())
     }
-    fn format(&self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<ComPtr<ISerializationFormatAbi>, NcStatus> {
+    fn format(&self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<ComArc<ISerializationFormatAbi>, NcStatus> {
         assert_eq!((name.offset(), name.as_slice()), (0, b"ncb".as_slice()));
         SELECTIONS.fetch_add(1, Ordering::Relaxed);
         reenter_catalog(crate::initialize_runtime());
         match FAILURE.load(Ordering::Relaxed) {
             0 => {
                 FORMATS.fetch_add(1, Ordering::Relaxed);
-                Ok(ComPtr::new(Selected))
+                Ok(ComArc::new(Selected))
             }
             1 => Err(neocogi_com_sdk::NC_E_NOINTERFACE),
             2 => Err(neocogi_com_sdk::NC_E_BUSY),
@@ -98,10 +98,10 @@ impl ISerializationPlugin for Selection {
 
 /// Selects no other runtime: bootstrap uses the host access supplied to the plugin.
 #[neocogi_com_sdk::plugin(name = "nc.serialization")]
-fn acquire(runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComPtr<ISerializationPluginAbi>, NcStatus> {
+fn acquire(runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComArc<ISerializationPluginAbi>, NcStatus> {
     reenter_catalog(runtime);
     ROOTS.fetch_add(1, Ordering::Relaxed);
-    Ok(ComPtr::new(Selection))
+    Ok(ComArc::new(Selection))
 }
 
 /// Forwards sessions to the existing implementation without duplicating a codec.
@@ -181,7 +181,7 @@ impl IPersistable for Value {
     fn schema_version(&self) -> Result<u32, NcStatus> {
         Ok(self.revision)
     }
-    fn save_state(&self) -> Result<ComPtr<INcBytesAbi>, NcStatus> {
+    fn save_state(&self) -> Result<ComArc<INcBytesAbi>, NcStatus> {
         if let Some(live) = &self.live_revision {
             live.set(2);
         }
@@ -190,7 +190,7 @@ impl IPersistable for Value {
     fn child_count(&self) -> Result<u32, NcStatus> {
         Ok(0)
     }
-    fn child(&self, _: u32) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn child(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> {
         Err(neocogi_com_sdk::NC_E_OUT_OF_RANGE)
     }
 }
@@ -213,10 +213,10 @@ impl IPersistenceFactory for Factory {
         version: u32,
         state: NcCopyFromBufferOffset<'_, u8>,
         children: Option<ComRef<'_, IObjectChildrenAbi>>,
-    ) -> Result<ComPtr<IUnknown>, NcStatus> {
+    ) -> Result<ComArc<IUnknown>, NcStatus> {
         assert!(children.is_none());
         self.validate(version, state, 0)?;
-        Ok(ComPtr::new(Value::new(version)))
+        Ok(ComArc::new(Value::new(version)))
     }
 }
 
@@ -234,7 +234,7 @@ fn bytes() -> Vec<u8> {
 /// Creates the caller-owned recipe context without selecting a serialization provider.
 fn registry(runtime: &neocogi_com_sdk::RuntimeHandle) -> FactoryRegistry {
     let mut registry = FactoryRegistry::new(runtime).unwrap();
-    registry.register(KIND, ComPtr::new(Factory)).unwrap();
+    registry.register(KIND, ComArc::new(Factory)).unwrap();
     registry
 }
 
@@ -245,7 +245,7 @@ fn missing_provider_preserves_error_precedence() {
         return;
     }
     let runtime = crate::initialize_runtime();
-    let value = ComPtr::<IUnknown>::new(Value::new(1));
+    let value = ComArc::<IUnknown>::new(Value::new(1));
     let registry = registry(&runtime);
     assert_eq!(save_object_tree(&runtime, &value), Err(neocogi_com_sdk::NC_E_NOT_FOUND));
     assert_eq!(registry.restore_object_tree(&bytes()).unwrap_err(), neocogi_com_sdk::NC_E_NOT_FOUND);
@@ -280,7 +280,7 @@ fn missing_provider_preserves_error_precedence() {
         neocogi_com_sdk::NC_E_INVALID_ARG
     );
     assert_eq!(
-        save_object_tree(&runtime, &ComPtr::<IUnknown>::new(Factory)),
+        save_object_tree(&runtime, &ComArc::<IUnknown>::new(Factory)),
         Err(neocogi_com_sdk::NC_E_NOT_FOUND)
     );
     assert_eq!(VALIDATIONS.load(Ordering::Relaxed), 0);
@@ -348,8 +348,8 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     // SAFETY: The admitted persistence table remains mapped for the entire test.
     let api = unsafe { &*host.persistence };
     let runtime = crate::initialize_runtime();
-    let value: ComPtr<IUnknown> = ComPtr::new(Value::new(1));
-    let factory: ComPtr<IPersistenceFactoryAbi> = ComPtr::new(Factory);
+    let value: ComArc<IUnknown> = ComArc::new(Value::new(1));
+    let factory: ComArc<IPersistenceFactoryAbi> = ComArc::new(Factory);
     let expected = bytes();
     let limits = Limits::default().into();
     let mut context = core::ptr::null_mut();
@@ -422,7 +422,7 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     assert_eq!(receipt.calls, 1);
     assert_eq!(receipt.bytes, expected, "named NCB retains the complete v1 document");
     // SAFETY: Successful restore transferred exactly one owned common COM pair.
-    let restored = unsafe { ComPtr::<IUnknown>::__nc_from_raw_owned_checked(root) }.unwrap();
+    let restored = unsafe { ComArc::<IUnknown>::__nc_from_raw_owned_checked(root) }.unwrap();
     assert_eq!(restored.query::<IPersistableAbi>().unwrap().schema_version().unwrap(), 1);
     assert_eq!(SELECTIONS.load(Ordering::Relaxed), 3);
     assert_eq!(DEFAULTS.load(Ordering::Relaxed), 0);
@@ -439,7 +439,7 @@ fn named_ncb_retains_capabilities_and_ignores_json_default() {
     let runtime = crate::initialize_runtime();
     // SAFETY: All descriptor metadata and callback code are linked process statics.
     unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
-    let value = ComPtr::<IUnknown>::new(Value::new(1));
+    let value = ComArc::<IUnknown>::new(Value::new(1));
     let registry = registry(&runtime);
     let saved = save_object_tree(&runtime, &value).unwrap();
     assert_eq!(saved, bytes(), "preserve the complete NCB-v1 envelope");
@@ -489,7 +489,7 @@ fn format_selection_errors_have_no_fallback() {
     // SAFETY: All descriptor metadata and callback code are linked process statics.
     unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
     let registry = registry(&runtime);
-    let value = ComPtr::<IUnknown>::new(Value::new(1));
+    let value = ComArc::<IUnknown>::new(Value::new(1));
     for (mode, status) in [
         (1, neocogi_com_sdk::NC_E_NOINTERFACE),
         (2, neocogi_com_sdk::NC_E_BUSY),
@@ -524,13 +524,13 @@ fn frozen_view_restores_as_live_model_advances() {
     unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
     let registry = registry(&runtime);
     let live_revision = Rc::new(Cell::new(1));
-    let first = ComPtr::<IUnknown>::new(Value {
+    let first = ComArc::<IUnknown>::new(Value {
         revision: live_revision.get(),
         live_revision: Some(live_revision.clone()),
     });
     let first = save_object_tree(&runtime, &first).unwrap();
     assert_eq!(live_revision.get(), 2);
-    let second = ComPtr::<IUnknown>::new(Value::new(live_revision.get()));
+    let second = ComArc::<IUnknown>::new(Value::new(live_revision.get()));
     let second = save_object_tree(&runtime, &second).unwrap();
 
     for (expected, document) in [(1, first), (2, second)] {

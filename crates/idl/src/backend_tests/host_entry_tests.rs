@@ -154,8 +154,8 @@ fn plugin_bootstrap_requires_the_actual_supplied_runtime_type() {
         #[neocogi_com_sdk::com_object(interfaces())]
         struct Root;
         #[neocogi_com_sdk::plugin(name = "nc.tests.wrong-runtime-argument")]
-        fn acquire(_application_value: u32) -> Result<neocogi_com_sdk::ComPtr<neocogi_com_sdk::IUnknown>, neocogi_com_sdk::NcStatus> {
-            Ok(::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Root))
+        fn acquire(_application_value: u32) -> Result<neocogi_com_sdk::ComArc<neocogi_com_sdk::IUnknown>, neocogi_com_sdk::NcStatus> {
+            Ok(::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Root))
         }
     "#,
     )

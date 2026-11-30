@@ -7,7 +7,7 @@
 
 /// Names occupied by supported method-bearing COM handles and their helper traits.
 ///
-/// This is the union for `ComPtr`, `ComRef`, `ComMut`, `ComBox`, plus native
+/// This is the union for `ComArc`, `ComRef`, `ComMut`, `ComBox`, plus native
 /// lifecycle slots. It includes default `Clone::clone_from`; associated functions
 /// without a receiver do not shadow wrapper method lookup. New public receiver
 /// helpers must extend this inventory. Standard-prelude blanket methods are part
@@ -74,7 +74,7 @@ mod tests {
                 let syn::Item::Impl(item) = item else { continue };
                 let syn::Type::Path(ty) = &*item.self_ty else { continue };
                 let name = ty.path.segments.last().unwrap().ident.to_string();
-                if !matches!(name.as_str(), "ComPtr" | "ComRef" | "ComMut" | "ComBox") {
+                if !matches!(name.as_str(), "ComArc" | "ComRef" | "ComMut" | "ComBox") {
                     continue;
                 }
                 for member in item.items {

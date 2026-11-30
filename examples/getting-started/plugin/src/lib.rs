@@ -2,7 +2,7 @@
 
 extern crate self as getting_started_plugin;
 
-use neocogi_com_sdk::{ComPtr, INcStringAbi, NcStatus, NcString, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
+use neocogi_com_sdk::{ComArc, INcStringAbi, NcStatus, NcString, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
 use std::cell::Cell;
 
 /// Provider-local bindings generated independently from the common source.
@@ -22,11 +22,11 @@ impl contracts::Calculator for Calculator {
         left.checked_add(right).ok_or(NC_E_OUT_OF_RANGE)
     }
 
-    fn find_label(&self, found: bool) -> Option<ComPtr<INcStringAbi>> {
+    fn find_label(&self, found: bool) -> Option<ComArc<INcStringAbi>> {
         (found && self.labeled.get()).then(|| NcString::from_utf8_str("calculator"))
     }
 
-    fn load_label(&self, key: i32) -> Result<Option<ComPtr<INcStringAbi>>, NcStatus> {
+    fn load_label(&self, key: i32) -> Result<Option<ComArc<INcStringAbi>>, NcStatus> {
         if key < 0 {
             return Err(NC_E_INVALID_ARG);
         }
@@ -40,6 +40,6 @@ impl contracts::Calculator for Calculator {
 
 /// Supplies one owned calculator through the fixed plugin bootstrap contract.
 #[neocogi_com_sdk::plugin(name = "nc.tutorial.calculator")]
-fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<contracts::CalculatorAbi>, neocogi_com_sdk::NcStatus> {
-    Ok(ComPtr::new(Calculator { labeled: Cell::new(true) }))
+fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<contracts::CalculatorAbi>, neocogi_com_sdk::NcStatus> {
+    Ok(ComArc::new(Calculator { labeled: Cell::new(true) }))
 }

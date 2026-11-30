@@ -22,7 +22,7 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
         AbiReturnKind::Void => quote! {
             #[doc = "Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer."]
         },
-        AbiReturnKind::Plain | AbiReturnKind::ComPtr { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
             #[doc = "Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful."]
         },
     };
@@ -35,7 +35,7 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
             #[doc = "The callback must be non-null and accept the caller's context. Delivery is synchronous on the calling thread. The callback must finish all uses of the loan before returning and must never unwind."]
         },
         AbiReturnKind::Void => quote! {},
-        AbiReturnKind::Plain | AbiReturnKind::ComPtr { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
             #[doc = "`out` must be valid writable storage that satisfies the call's aliasing rules."]
         },
     };
@@ -136,7 +136,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
                 ok.rust_ty.span(),
             )]
         }
-        AbiReturnKind::ComPtr { ownership, optional, .. } => {
+        AbiReturnKind::ComArc { ownership, optional, .. } => {
             let physical = ok.abi_ty.to_token_stream();
             let native = ok.rust_ty.to_token_stream();
             let contract = if *optional {
@@ -166,7 +166,7 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
         AbiReturnKind::Void => quote! {
             #[doc = "This safe wrapper invokes the status-only raw vtable function."]
         },
-        AbiReturnKind::Plain | AbiReturnKind::ComPtr { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
             #[doc = "This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful."]
         },
     };
@@ -178,7 +178,7 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
         crate::ReturnProjection::Direct if matches!(method.ok.kind, AbiReturnKind::Void) => quote! {
             #[doc = "This method returns unit and discards errors from call preparation, dispatch or output completion."]
         },
-        crate::ReturnProjection::Direct if matches!(method.ok.kind, AbiReturnKind::ComPtr { optional: true, .. }) => quote! {
+        crate::ReturnProjection::Direct if matches!(method.ok.kind, AbiReturnKind::ComArc { optional: true, .. }) => quote! {
             #[doc = "Successful absence or an error in call preparation, dispatch or output completion produces `None`."]
         },
         crate::ReturnProjection::Direct => quote! {
@@ -287,7 +287,7 @@ fn safe_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
                 ok.rust_ty.span(),
             )]
         }
-        AbiReturnKind::ComPtr { ownership, optional, .. } => {
+        AbiReturnKind::ComArc { ownership, optional, .. } => {
             let rust_ty = &ok.rust_ty;
             let contract = if *optional {
                 "A present result carries one shared owner."

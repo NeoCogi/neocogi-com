@@ -42,7 +42,7 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
     let cases = [
         (
             "object_ownership_constructors",
-            [("E0277", "ComBox::<IUnknown>::new(Service)"), ("E0277", "ComPtr::<IUnknown>::new(Widget)")].as_slice(),
+            [("E0277", "ComBox::<IUnknown>::new(Service)"), ("E0277", "ComArc::<IUnknown>::new(Widget)")].as_slice(),
         ),
         (
             "interface_value_ref_escape",
@@ -103,7 +103,7 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
                 || (matches!(name, "comptr_thread_local_send" | "query_ref_thread_affinity")
                     && error["children"].as_array().unwrap().iter().any(|note| {
                         let message = note["message"].as_str().unwrap_or_default();
-                        (message.contains("ComPtr<") || message.contains("ComRef<")) && message.contains("to implement `Send`")
+                        (message.contains("ComArc<") || message.contains("ComRef<")) && message.contains("to implement `Send`")
                     }))
                 || ["cannot be sent between threads safely", "cannot be shared between threads safely"]
                     .iter()

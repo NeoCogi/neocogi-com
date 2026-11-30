@@ -100,14 +100,14 @@ fn retain_exhaustion_aborts_in_real_data_entrypoints() {
         // SAFETY: exclusively initialized real bytes storage; its authentic typed
         // owner keeps the selected primary table. The child must never return.
         unsafe { (*raw.object.cast::<BytesObject>()).ref_count.store(u32::MAX, Ordering::Relaxed) };
-        let owner = unsafe { ComPtr::<INcBytesAbi>::from_raw_owned(raw) }.unwrap();
+        let owner = unsafe { ComArc::<INcBytesAbi>::from_raw_owned(raw) }.unwrap();
         drop(owner.clone());
     });
     retain_abort::assert_aborts(TEST, "string-clone", || {
         let raw = StringObject::allocate(String::from("text"));
         // SAFETY: same setup using the real string allocation and primary table.
         unsafe { (*raw.object.cast::<StringObject>()).ref_count.store(u32::MAX, Ordering::Relaxed) };
-        let owner = unsafe { ComPtr::<INcStringAbi>::from_raw_owned(raw) }.unwrap();
+        let owner = unsafe { ComArc::<INcStringAbi>::from_raw_owned(raw) }.unwrap();
         drop(owner.clone());
     });
     for case in QueryCase::ALL {
@@ -115,7 +115,7 @@ fn retain_exhaustion_aborts_in_real_data_entrypoints() {
             let (raw, count) = case.allocate();
             // SAFETY: fresh initialized provider storage and readable exact
             // contract; the initialized output is writable for one raw pair.
-            // Calling the C slot explicitly cannot take ComPtr's AddRef shortcut.
+            // Calling the C slot explicitly cannot take ComArc's AddRef shortcut.
             unsafe {
                 (*count).store(u32::MAX, Ordering::Relaxed);
                 let mut projection = ComRaw::null();

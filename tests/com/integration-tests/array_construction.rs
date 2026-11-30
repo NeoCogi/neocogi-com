@@ -44,7 +44,7 @@ impl Drop for Probe {
     }
 }
 /// Samples the generated lifecycle count without retaining another owner.
-fn strong_count(owner: &ComPtr<IProbeAbi>) -> u32 {
+fn strong_count(owner: &ComArc<IProbeAbi>) -> u32 {
     let raw = owner.as_raw();
     // SAFETY: generated projection tables share the live IUnknown prefix.
     unsafe {
@@ -58,7 +58,7 @@ fn strong_count(owner: &ComPtr<IProbeAbi>) -> u32 {
 #[test]
 fn borrowed_array_acquisition_releases_every_failed_owner_and_retains_success() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = ::neocogi_com_sdk::ComPtr::<IProbeAbi>::new(Probe { drops: drops.clone() });
+    let owner = ::neocogi_com_sdk::ComArc::<IProbeAbi>::new(Probe { drops: drops.clone() });
     let source: [Owned; 3] = core::array::from_fn(|_| Owned { owner: owner.clone(), flag: true });
     let acquired = {
         let guard = NcValueRef::new(&source).unwrap();
@@ -150,14 +150,14 @@ unsafe impl ComValue for StorageUnit {
 #[cfg(not(miri))]
 /// Keep raw-test temporaries out of the caller while measuring the safe caller.
 #[inline(never)]
-fn generated_safe_call(object: &ComPtr<IArraysAbi>) {
+fn generated_safe_call(object: &ComArc<IArraysAbi>) {
     assert_eq!(object.accept([(); 65536]).unwrap(), 65536);
 }
 
 #[cfg(not(miri))]
 /// Raw calls reuse main-owned input; invalid content must never reach dispatch.
 #[inline(never)]
-fn generated_raw_calls(object: &ComPtr<IArraysAbi>, wire: &ValueArray<u8, 65536>) {
+fn generated_raw_calls(object: &ComArc<IArraysAbi>, wire: &ValueArray<u8, 65536>) {
     let raw = object.as_raw();
     let mut output = core::mem::MaybeUninit::uninit();
     // SAFETY: exact initialized raw array and matching output slot.
@@ -181,7 +181,7 @@ fn fixed_array_codecs_and_com_calls_fit_a_one_mib_caller() {
         return;
     };
     let calls = Arc::new(AtomicUsize::new(0));
-    let object = ::neocogi_com_sdk::ComPtr::<IArraysAbi>::new(Arrays { calls: calls.clone() });
+    let object = ::neocogi_com_sdk::ComArc::<IArraysAbi>::new(Arrays { calls: calls.clone() });
     let source = [AlignedUnit; 65536];
     let guard = NcValueRef::new(&source).unwrap();
     let wire = Box::new(ValueArray { elements: [0u8; 65536] });

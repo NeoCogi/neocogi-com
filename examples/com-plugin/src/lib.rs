@@ -9,7 +9,7 @@ extern crate self as neocogi_example_com_plugin;
 /// Independently generated bindings from the common example IDL.
 pub mod contracts;
 use neocogi_com_sdk::{
-    ComBox, ComMut, ComPtr, ComRef, ComStringExt, INcStringAbi, NcString, NcValueRef, IUnknown, NcBytes, INcBytesAbi, NcGuid, NcStatus, NC_E_BUSY,
+    ComBox, ComMut, ComArc, ComRef, ComStringExt, INcStringAbi, NcString, NcValueRef, IUnknown, NcBytes, INcBytesAbi, NcGuid, NcStatus, NC_E_BUSY,
     NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, com_object,
 };
 #[path = "../../com-host/support/extent_state.rs"]
@@ -29,7 +29,7 @@ struct DynamicExampleObject {
     /// Optional concrete destination, excluded from the persistent state.
     changed: crate::contracts::notifications::ExtentDelivery,
     /// Caption owned by the provider, excluded from persistent dimensions.
-    caption: RefCell<Option<ComPtr<INcStringAbi>>>,
+    caption: RefCell<Option<ComArc<INcStringAbi>>>,
 }
 
 impl IMeasured for DynamicExampleObject {
@@ -50,7 +50,7 @@ impl ExampleObject for DynamicExampleObject {
     /// Keeps the caption field borrowed while the caller uses its lender.
     fn caption<R>(&self, lend: impl for<'loan> FnOnce(Result<Option<ComRef<'loan, INcStringAbi>>, NcStatus>) -> R) -> R {
         match self.caption.try_borrow() {
-            Ok(field) => lend(Ok(field.as_ref().map(ComPtr::as_com_ref))),
+            Ok(field) => lend(Ok(field.as_ref().map(ComArc::as_com_ref))),
             Err(_) => lend(Err(NC_E_BUSY)),
         }
     }
@@ -79,9 +79,9 @@ struct DynamicExampleFactory {
 
 impl ExampleFactory for DynamicExampleFactory {
     /// Constructs one typed object without consulting a runtime class table.
-    fn create(&self, extent: Extent, events: NcValueRef<'_, crate::contracts::ExtentBinding>) -> Result<ComPtr<ExampleObjectAbi>, NcStatus> {
+    fn create(&self, extent: Extent, events: NcValueRef<'_, crate::contracts::ExtentBinding>) -> Result<ComArc<ExampleObjectAbi>, NcStatus> {
         crate::contracts::notifications::ExtentDelivery::build(events.to_owned()?, |changed| {
-            ComPtr::new(DynamicExampleObject {
+            ComArc::new(DynamicExampleObject {
                 extent: Cell::new(extent),
                 changed,
                 caption: RefCell::new(None),
@@ -149,8 +149,8 @@ impl Drop for EditableWidget {
 
 /// Acquires one owned root; object construction remains on its typed methods.
 #[neocogi_com_sdk::plugin(name = "nc.examples.factory_plugin_component")]
-fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<crate::contracts::ExampleFactoryAbi>, neocogi_com_sdk::NcStatus> {
-    Ok(ComPtr::new(DynamicExampleFactory { destroyed_widgets: Rc::new(Cell::new(0)) }))
+fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<crate::contracts::ExampleFactoryAbi>, neocogi_com_sdk::NcStatus> {
+    Ok(ComArc::new(DynamicExampleFactory { destroyed_widgets: Rc::new(Cell::new(0)) }))
 }
 
 // Only the final DSO exports this symbol; monoliths call the Rust getter.
@@ -165,7 +165,7 @@ impl neocogi_com_sdk::persistence::IPersistable for DynamicExampleObject {
         Ok(1)
     }
     /// Snapshot captures current dimensions through the shared typed codec.
-    fn save_state(&self) -> Result<ComPtr<INcBytesAbi>, NcStatus> {
+    fn save_state(&self) -> Result<ComArc<INcBytesAbi>, NcStatus> {
         let extent = self.extent.get();
         let state = ExtentState {
             width: extent.width,
@@ -178,7 +178,7 @@ impl neocogi_com_sdk::persistence::IPersistable for DynamicExampleObject {
         Ok(0)
     }
     /// A leaf has no valid child indices.
-    fn child(&self, _: u32) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn child(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> {
         Err(NC_E_OUT_OF_RANGE)
     }
 }

@@ -9,7 +9,7 @@ The `0.5.0-wip-alpha.1` SDK uses **provisional ABI v4**.
 Published 0.3.0 uses ABI v2/core generation 19.
 
 Core defines statuses, GUIDs, exact signatures, typed metadata, raw object/table pairs
-and vtables, `IUnknown`, `ComPtr`, `ComRef` and `ComMut`. `ComInterface` owns identity and
+and vtables, `IUnknown`, `ComArc`, `ComRef` and `ComMut`. `ComInterface` owns identity and
 the minimum threading promise. Any closed interface can be a plugin root. The
 provider's typed Rust acquisition function supplies its exact contract and
 initializes private object state without separate bootstrap or role traits.
@@ -60,7 +60,7 @@ This does not restrict private field/parameter names or alter the wire ABI. See
 
 Use `query::<T>()` when selecting a typed interface, or
 `supports_interface_id(&id)` when inspecting an exact contract without a Rust
-marker. Both preserve the failure status. There is no boolean `ComPtr::is`
+marker. Both preserve the failure status. There is no boolean `ComArc::is`
 shortcut: it discarded ABI errors and prevented interfaces from naming a method
 `is`. `ComRaw::cast::<T>()` is the single raw reinterpretation operation; it
 does not query, validate, retain, or change either address. Casting to `IUnknown`
@@ -68,7 +68,7 @@ selects the common table prefix without acquiring that interface's own table.
 
 | Handle | Ownership | Send requires | Sync requires |
 | --- | --- | --- | --- |
-| `ComPtr<I>`, `WeakComPtr<I>` | Shared strong or weak | Both | Both |
+| `ComArc<I>`, `ComWeak<I>` | Shared strong or weak | Both | Both |
 | `ComBox<I>` | Sole owner | Send | Sync |
 | `ComRef<'a, I>` | Shared loan | Sync | Sync |
 | `ComMut<'a, I>` | Exclusive loan | Send | Sync |
@@ -298,7 +298,7 @@ does not promise that every smaller document fits the other limits.
 Concrete providers select one ownership policy. Shared ownership is the default;
 `#[com_object(..., ownership = exclusive)]` and
 `#[com_object(Contract, ownership = exclusive)]` select exclusive ownership.
-Shared classes use `ComPtr::new`. Exclusive classes use
+Shared classes use `ComArc::new`. Exclusive classes use
 `ComBox::new` with the destination interface inferred from the expected type.
 Every constructor takes a fully initialized Rust value. Factories obtain weak
 identities afterward and finish private event wiring before exposing an object;

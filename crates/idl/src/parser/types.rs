@@ -142,7 +142,7 @@ fn value(input: ParseStream<'_>, descent: usize) -> syn::Result<Value> {
             input.parse::<Token![>]>()?;
             return child.wrap(path.span, |element| IdlType::Array { element, len });
         }
-        if matches!(name, "ComPtr" | "WeakComPtr" | "ComBox" | "Vec" | "Slice") {
+        if matches!(name, "ComArc" | "ComWeak" | "ComBox" | "Vec" | "Slice") {
             input.parse::<Token![<]>()?;
             let child = value(input, descent + 1)?;
             if input.peek(Token![,]) {
@@ -150,8 +150,8 @@ fn value(input: ParseStream<'_>, descent: usize) -> syn::Result<Value> {
             }
             input.parse::<Token![>]>()?;
             return child.wrap(path.span, |child| match name {
-                "ComPtr" => IdlType::ComPtr(child),
-                "WeakComPtr" => IdlType::WeakComPtr(child),
+                "ComArc" => IdlType::ComArc(child),
+                "ComWeak" => IdlType::ComWeak(child),
                 "ComBox" => IdlType::ComBox(child),
                 "Vec" => IdlType::Vector(child),
                 "Slice" => IdlType::UnsizedSlice(child),

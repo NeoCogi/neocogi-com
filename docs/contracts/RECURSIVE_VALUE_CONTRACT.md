@@ -5,11 +5,11 @@
 IDL records and enums describe application data. There is no separate message
 category. A message is an ordinary value used by an application's delivery
 interface. Whether a field owns data follows its type, not an annotation on its
-containing declaration. `ComPtr<I>` explicitly stores an owned COM capability;
+containing declaration. `ComArc<I>` explicitly stores an owned COM capability;
 `I` alone is an object contract, not a field representation. The same constructor
 spells owned method results, while `&I` remains a call-scoped borrowed input.
-`String` means text data; use `ComPtr<INcString>` for an owned COM string object.
-`WeakComPtr<I>` retains shared lifetime bookkeeping without keeping the value
+`String` means text data; use `ComArc<INcString>` for an owned COM string object.
+`ComWeak<I>` retains shared lifetime bookkeeping without keeping the value
 alive. It can be stored recursively in borrowed aggregates or returned directly;
 its wire is `NcSharedWeakRaw`. The producer supplies genuine shared backing.
 The borrowed-value decoder checks presence and the exact interface, then retains
@@ -255,11 +255,11 @@ Structs, enums, and interfaces share one closed specialization pass. Parameters
 are substituted before checking field ownership, layout cycles, copied method
 positions, or persistence availability. Classes and factories stay concrete. An
 interface can be a type argument, but it still cannot become stored data without
-an explicit `ComPtr<I>` constructor. There are no implicit boxes, erased generic
+an explicit `ComArc<I>` constructor. There are no implicit boxes, erased generic
 values, or runtime generic vtables.
 
 ```rust
-struct Handle<I> { value: ComPtr<I> }
+struct Handle<I> { value: ComArc<I> }
 
 struct Node<T> { value: T, children: Vec<Node<T>> }
 
@@ -284,11 +284,11 @@ is involved in these static Rust trait implementations.
 | Payload enum | Recursively supported | Ordinal tag plus the active typed payload |
 | Fieldless enum, bit set | Validates declared tags/bits | Declared raw integer, preserving unknown values for later validation |
 | `Guid`, `Status` | Supported | Canonical 16-byte UUID sequence / raw signed 32-bit status |
-| `ComPtr<I>` | Validate and retain the supplied live reference | Neither trait: no automatic object reconstruction contract |
+| `ComArc<I>` | Validate and retain the supplied live reference | Neither trait: no automatic object reconstruction contract |
 
 These capabilities are separate from copied-position eligibility. `Node<String>`
 is valid through `&Node<String>` and has both persistence traits, but cannot be
-returned as a copied method result. `Node<ComPtr<IUnknown>>` remains transportable;
+returned as a copied method result. `Node<ComArc<IUnknown>>` remains transportable;
 Rust rejects calls requiring either persistence trait. The compiler does not skip
 or fabricate fields. The old `#[deserialize]` and `if_supported` IDL modes are
 removed.

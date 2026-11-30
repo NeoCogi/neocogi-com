@@ -6,7 +6,7 @@ use std::{
     rc::Rc,
 };
 use neocogi_com_sdk::{
-    com_object, ComInterface, ComPtr, IUnknown, IUnknownVTable, INcBytesAbi, NcBytes, NcGuid, NcStatus, WeakComPtr, NC_E_BUSY, NC_E_INVALID_ARG,
+    com_object, ComInterface, ComArc, IUnknown, IUnknownVTable, INcBytesAbi, NcBytes, NcGuid, NcStatus, ComWeak, NC_E_BUSY, NC_E_INVALID_ARG,
     NC_E_NOT_FOUND, NC_E_OUT_OF_RANGE,
 };
 use neocogi_com_sdk::persistence::{IPersistable, IPersistableAbi, IPersistableVtblFor, Limits, SavedObject};
@@ -37,13 +37,13 @@ unsafe extern "C" fn count_root_retain(object: *mut core::ffi::c_void) -> u32 {
 }
 
 /// Legal alternate exact IUnknown view transfers the same retained allocation.
-fn alternate(owner: ComPtr<IUnknown>) -> ComPtr<IUnknown> {
+fn alternate(owner: ComArc<IUnknown>) -> ComArc<IUnknown> {
     let mut raw = owner.into_raw();
     assert_ne!(raw.vtable, &ALTERNATE as *const _);
     raw.vtable = &ALTERNATE;
     // SAFETY: This exact duplicate table supports the same generated allocation.
     // No ownership changed: the input's one strong reference is transferred.
-    unsafe { ComPtr::from_raw_owned(raw) }.unwrap()
+    unsafe { ComArc::from_raw_owned(raw) }.unwrap()
 }
 
 /// Exhaustive injected getter boundary; all other operations retain real behavior.
@@ -98,7 +98,7 @@ impl Metrics {
 /// Weak graph edge avoids fixture-owned cycles except in explicit strong-cycle cases.
 struct Edge {
     /// Header-retaining weak reference to the target allocation.
-    target: WeakComPtr<IUnknown>,
+    target: ComWeak<IUnknown>,
     /// Return the exact alternate IUnknown dispatch table for the same allocation.
     alternate: bool,
 }
@@ -116,7 +116,7 @@ struct Node {
     /// Distinct state/type identity for decoded-tree controls.
     tag: u8,
     /// Explicit provider-owned strong cycles, broken only by fixture teardown.
-    _keepalive: Rc<RefCell<Vec<ComPtr<IUnknown>>>>,
+    _keepalive: Rc<RefCell<Vec<ComArc<IUnknown>>>>,
 }
 impl Node {
     /// Record the actual provider entry before selecting its injected error.
@@ -139,7 +139,7 @@ impl IPersistable for Node {
         self.enter(Stage::Schema, &self.metrics.schema)?;
         Ok(1)
     }
-    fn save_state(&self) -> Result<ComPtr<INcBytesAbi>, NcStatus> {
+    fn save_state(&self) -> Result<ComArc<INcBytesAbi>, NcStatus> {
         self.enter(Stage::State, &self.metrics.state)?;
         let bytes = NcBytes::from_vec(vec![self.tag; self.state_len]);
         Ok(match self.fail {
@@ -155,7 +155,7 @@ impl IPersistable for Node {
         self.enter(Stage::Count, &self.metrics.count)?;
         Ok(self.edges.try_borrow().map_err(|_| NC_E_BUSY)?.len() as u32)
     }
-    fn child(&self, index: u32) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn child(&self, index: u32) -> Result<ComArc<IUnknown>, NcStatus> {
         self.enter(Stage::Child(index as usize), &self.metrics.child)?;
         let (target, alternate_table) = {
             let edges = self.edges.try_borrow().map_err(|_| NC_E_BUSY)?;
@@ -264,7 +264,7 @@ unsafe extern "C" fn oversized_length(_: *mut core::ffi::c_void, out: *mut u64) 
 }
 
 /// Transfers one actual NcBytes owner through a table with one selected probe.
-fn failing_bytes(owner: ComPtr<INcBytesAbi>, stage: usize) -> ComPtr<INcBytesAbi> {
+fn failing_bytes(owner: ComArc<INcBytesAbi>, stage: usize) -> ComArc<INcBytesAbi> {
     let mut raw = owner.into_raw();
     raw.vtable = BYTE_TABLES.with(|cell| {
         let tables = cell.get_or_init(|| {
@@ -295,7 +295,7 @@ fn failing_bytes(owner: ComPtr<INcBytesAbi>, stage: usize) -> ComPtr<INcBytesAbi
     });
     // SAFETY: same allocation/identity/lifecycle and one transferred strong owner;
     // only the selected byte operation fails or returns malformed length content.
-    unsafe { ComPtr::from_raw_owned(raw) }.unwrap()
+    unsafe { ComArc::from_raw_owned(raw) }.unwrap()
 }
 
 /// Both real runtime entrypoints use the SDK byte-copy policy. Empty state still
@@ -322,7 +322,7 @@ fn snapshot_state_uses_the_sdk_bounded_copy_contract() {
             (Some(Stage::BytesOversize), 0, permissive, Some(NC_E_OUT_OF_RANGE), [1, 0]),
         ] {
             let metrics = Rc::new(Metrics::default());
-            let root = ComPtr::<IUnknown>::new(Node {
+            let root = ComArc::<IUnknown>::new(Node {
                 edges: Rc::default(),
                 fail,
                 state_len,
@@ -352,7 +352,7 @@ fn snapshot_state_uses_the_sdk_bounded_copy_contract() {
 fn save_checks_chunk_offsets_and_discards_partial_writes() {
     for entry in [Entry::Safe, Entry::Raw] {
         for stage in [Stage::ObserveChunks, Stage::RefuseSecondChunk] {
-            let root: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(Node {
+            let root: ComArc<IUnknown> = ComArc::<IUnknown>::new(Node {
                 edges: Rc::default(),
                 fail: Some(stage),
                 state_len: 8195,
@@ -385,7 +385,7 @@ enum Entry {
 }
 impl Entry {
     /// Raw delivery stays untouched on capture failure and matches safe bytes on success.
-    fn capture(self, root: &ComPtr<IUnknown>, limits: Limits) -> Result<Vec<u8>, NcStatus> {
+    fn capture(self, root: &ComArc<IUnknown>, limits: Limits) -> Result<Vec<u8>, NcStatus> {
         match self {
             Self::Safe => neocogi_com_sdk::persistence::save_object_tree_with_limits(&crate::host_runtime(), root, limits),
             Self::Raw => {
@@ -414,7 +414,7 @@ impl Entry {
 /// Zero depth or object budget wins before the runtime attempts root acquisition.
 #[test]
 fn snapshot_checks_root_budget_before_retaining() {
-    let root = ComPtr::<IUnknown>::new(Node {
+    let root = ComArc::<IUnknown>::new(Node {
         edges: Rc::default(),
         fail: None,
         state_len: 0,
@@ -426,7 +426,7 @@ fn snapshot_checks_root_budget_before_retaining() {
     raw.vtable = &COUNTED_ROOT;
     // SAFETY: The shared allocation transfers one live owner and the alternate
     // table preserves identity and forwards the original lifecycle operations.
-    let root = unsafe { ComPtr::from_raw_owned(raw) }.unwrap();
+    let root = unsafe { ComArc::from_raw_owned(raw) }.unwrap();
     let limits = Limits::default();
     for entry in [Entry::Safe, Entry::Raw] {
         ROOT_RETAINS.with(|count| count.set(0));
@@ -474,7 +474,7 @@ fn run_graph(
             .zip(&fields)
             .enumerate()
             .map(|(index, (metrics, (edges, keepalive)))| {
-                ComPtr::<IUnknown>::new(Node {
+                ComArc::<IUnknown>::new(Node {
                     edges: Rc::clone(edges),
                     fail: fail.filter(|(target, _)| *target == index).map(|(_, stage)| stage),
                     state_len,
@@ -777,7 +777,7 @@ fn retained_allocation_identity_through_actual_safe_and_raw_runtime() {
     );
     for which in [Entry::Safe, Entry::Raw] {
         let edges = Rc::new(RefCell::new(Vec::new()));
-        let root = ComPtr::<IUnknown>::new(Node {
+        let root = ComArc::<IUnknown>::new(Node {
             edges: edges.clone(),
             fail: None,
             state_len: 2,

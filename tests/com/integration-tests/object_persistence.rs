@@ -11,7 +11,7 @@ mod allocation_probe;
 type RestoreNode = neocogi_com_sdk::persistence::RestoreNode;
 type RestoreRecord = (usize, RestoreNode);
 type DecodeParent = (RestoreNode, Option<usize>, u32);
-type BuildParent = (&'static RestoreNode, u32, Vec<ComPtr<IUnknown>>);
+type BuildParent = (&'static RestoreNode, u32, Vec<ComArc<IUnknown>>);
 
 fn initial_vec_layout<T>() -> std::alloc::Layout {
     let mut values = Vec::<std::mem::MaybeUninit<T>>::new();
@@ -30,7 +30,7 @@ fn save_reservations_fail_cleanly_and_allow_retry() {
     let (registry, _) = registry();
     // Match a single-frame Vec growth layout without assuming std's capacities.
     // A frame has one typed owner followed by two u32 counters.
-    type Frame = (ComPtr<IPersistableAbi>, u32, u32);
+    type Frame = (ComArc<IPersistableAbi>, u32, u32);
     let mut probe_stack = Vec::<MaybeUninit<Frame>>::new();
     probe_stack.try_reserve(1).unwrap();
     let initial = probe_stack.capacity();
@@ -143,7 +143,7 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
 
     let runtime = crate::host_runtime();
     // Measure the actual Vec growth request used for collected child owners.
-    let mut capacity = Vec::<std::mem::MaybeUninit<ComPtr<IUnknown>>>::new();
+    let mut capacity = Vec::<std::mem::MaybeUninit<ComArc<IUnknown>>>::new();
     capacity.try_reserve(1).unwrap();
     let first_capacity = capacity.capacity();
     capacity.resize_with(first_capacity, std::mem::MaybeUninit::uninit);
@@ -156,7 +156,7 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
     let large = record(&"l".repeat(6001), vec![]);
     let parent = record("parent", (0..siblings).map(|_| record("leaf", vec![])).collect());
     // The private owner-local list test verifies this mirror's allocation shape.
-    let list_layout = Layout::new::<(AtomicU32, Vec<ComPtr<IUnknown>>)>();
+    let list_layout = Layout::new::<(AtomicU32, Vec<ComArc<IUnknown>>)>();
     let list_ordinal = {
         // Codec controls may share the header layout. On this healthy path the
         // parent's list is the last matching request; counts below verify it.
@@ -179,7 +179,7 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
         (&parent, initial_vec_layout::<BuildParent>(), 1, 0, NC_E_OUT_OF_MEMORY),
         (
             &parent,
-            Layout::array::<ComPtr<IUnknown>>(next_capacity).unwrap(),
+            Layout::array::<ComArc<IUnknown>>(next_capacity).unwrap(),
             1,
             siblings,
             NC_E_OUT_OF_MEMORY,
@@ -196,7 +196,7 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
     ] {
         let bytes = binary::to_vec(record).unwrap();
         let counts = Arc::new(Counts::default());
-        let factory = ::neocogi_com_sdk::ComPtr::<IPersistenceFactoryAbi>::new(Factory { counts: counts.clone() });
+        let factory = ::neocogi_com_sdk::ComArc::<IPersistenceFactoryAbi>::new(Factory { counts: counts.clone() });
         // SAFETY: The linked host owns a process-lived table.
         let api = unsafe { &*neocogi_com_host::initialize_process().persistence };
         let mut context = core::ptr::null_mut();
@@ -228,7 +228,7 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
             NC_OK
         );
         // SAFETY: Successful restoration transfers exactly this root owner.
-        let root = unsafe { ComPtr::from_raw_owned(out) }.unwrap();
+        let root = unsafe { ComArc::from_raw_owned(out) }.unwrap();
         assert_eq!(save_object_tree(&runtime, &root).unwrap(), bytes);
         drop(root);
         assert_eq!(counts.live.load(Ordering::Relaxed), 0);

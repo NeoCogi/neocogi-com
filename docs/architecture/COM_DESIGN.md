@@ -55,7 +55,7 @@ selects another table for the same allocation after exact identity checks. The
 recursive headers and records the measured tradeoffs of earlier attempts.
 
 `#[com_object(Interface)]` associates private Rust state with any closed contract.
-A shared provider uses `ComPtr::new`. An exclusive provider uses
+A shared provider uses `ComArc::new`. An exclusive provider uses
 `ComBox::new` to select the owning interface directly. Both accept fully
 initialized Rust values. `#[plugin]` wraps one typed Rust acquisition function in the fixed
 root ABI; it needs no bootstrap role or implementation trait. Subsequent object

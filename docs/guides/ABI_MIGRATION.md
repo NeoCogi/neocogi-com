@@ -37,8 +37,8 @@ provider receives the two-word `NcRawInterface` by value. Update manual vtables
 to the [current boxed argument contract](../abi.md#by-value-boxed-arguments).
 
 The persistence service borrows shared-owned factory and root pairs.
-Pass a `ComPtr<IPersistenceFactoryAbi>` to registry registration and a
-`&ComPtr<IUnknown>` to `save_object_tree`. Use
+Pass a `ComArc<IPersistenceFactoryAbi>` to registry registration and a
+`&ComArc<IUnknown>` to `save_object_tree`. Use
 `FactoryRegistry::restore_object_tree` to rebuild the objects from the document.
 The portable record type is `SavedObject`. Handwritten native providers
 must lend the corresponding live shared interface for the full raw call.

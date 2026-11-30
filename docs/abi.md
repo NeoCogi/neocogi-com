@@ -92,7 +92,7 @@ contain no owner offsets, and objects contain no embedded interface headers.
 A present pair has two non-null pointers. Absence has **both** pointers null.
 A half-null pair is malformed and checked adoption returns `NC_E_POINTER`
 before reading either pointer. Nullable raw records are distinct from safe
-`Option<ComPtr<T>>`; the latter's Rust niche is not the foreign representation.
+`Option<ComArc<T>>`; the latter's Rust niche is not the foreign representation.
 Safe owners, borrows, and their optional forms occupy two pointer words.
 `ComRaw` copying never acquires ownership by itself.
 The implementation's private `NonNullComRaw<T>` checks only presence of the pair;
@@ -209,7 +209,7 @@ describes their scope.
 
 `QueryInterface` matches both GUID and ABI signature. A GUID collision or a
 stale binding therefore cannot silently produce a typed pointer. A successful
-query returns one owned reference. `ComPtr` calls `AddRef` on clone and
+query returns one owned reference. `ComArc` calls `AddRef` on clone and
 `Release` on drop. A live lender supplies `ComRef` for shared methods or
 `ComMut` from a mutable lender borrow. Both loans leave reference counts
 unchanged. A mutable loan can be moved and may lend a shared reborrow.
@@ -287,11 +287,11 @@ let _ = NcAbiDigest::from_static(&WRONG_WIDTH);
 ## Weak lifetime references
 
 The callback in `IUnknownVTable.downgrade` is optional. When it is absent,
-`ComPtr::downgrade` reports `NC_E_NOINTERFACE`. A successful callback transfers
+`ComArc::downgrade` reports `NC_E_NOINTERFACE`. A successful callback transfers
 one retained shared weak token at the source allocation address. Its immutable
 interface catalog includes the source interface's exact IID and full ABI
-signature through final weak release. `ComPtr<T>::downgrade` checks the
-allocation address before adopting `WeakComPtr<T>` and releases a rejected
+signature through final weak release. `ComArc<T>::downgrade` checks the
+allocation address before adopting `ComWeak<T>` and releases a rejected
 genuine token once. A failed callback clears its output. Handwritten providers
 opting in implement the common header and lifetime protocol.
 
@@ -314,7 +314,7 @@ tokens retain their own shared storage and code until their final release. The
 preconditions for each boundary are in the
 [lifetime contract](contracts/COM_LIFETIME_ADMISSION.md).
 
-A shared `WeakComPtr<T>` owns one weak reference and occupies one pointer word.
+A shared `ComWeak<T>` owns one weak reference and occupies one pointer word.
 Cloning changes only weak ownership. Promotion acquires a strong owner before
 selecting the exact requested interface, and never resurrects a destroyed value.
 Rust `upgrade()` returns `Ok(None)` when the strong count is zero, before exact
@@ -447,7 +447,7 @@ the physical method prefix of the original table.
 
 ## Construction access
 
-`ComPtr::new(value)` and `ComBox::new(value)` take a fully initialized Rust
+`ComArc::new(value)` and `ComBox::new(value)` take a fully initialized Rust
 value and construct the exact signed interface selected by the expected owner
 type. The build checks the generated provider's static catalog for that
 interface. Callers access owned objects through signed interfaces, and
@@ -463,7 +463,7 @@ destruction on the destination thread. Sync grants cross-thread shared access.
 | --- | --- | --- |
 | `ComBox` and `ComMut` | Send evidence | Sync evidence |
 | `ComRef` | Sync evidence | Sync evidence |
-| `ComPtr` and `WeakComPtr` | Both | Both |
+| `ComArc` and `ComWeak` | Both | Both |
 
 The signed interface determines the Rust handle's thread permissions.
 Generated markers implement the declared Rust `Send` and `Sync` traits.
@@ -647,9 +647,9 @@ its encoded/decoded output guards have been removed.
 
 ## Shared weak result and value transport
 
-`WeakComPtr<I>` results transfer one `NcSharedWeakRaw` through a writable output slot.
+`ComWeak<I>` results transfer one `NcSharedWeakRaw` through a writable output slot.
 The raw record is the existing single common-header pointer, without a cached
-interface table. `NC_ABI_PASSING_WEAK_COM_PTR_OUT` (`0x0d`) identifies this passing
+interface table. `NC_ABI_PASSING_COM_WEAK_OUT` (`0x0d`) identifies this passing
 mode; the return type descriptor supplies the exact interface identity and the
 passing descriptor preserves the threading capability. ABI v4 reserves
 the retired boxed observer code `0x0b`.
@@ -962,7 +962,7 @@ The generated factory example in the COM/IDL documentation tests exercises actua
 typed acquisition; catalog tests exercise these direct methods against C tables.
 
 A generic host can call `registered.acquire_root_erased()` to obtain a
-thread-local `ComPtr<IUnknown>`. See [acquisition and ownership](#acquisition-and-ownership)
+thread-local `ComArc<IUnknown>`. See [acquisition and ownership](#acquisition-and-ownership)
 for the root transfer and canonical query.
 
 ## Acquisition and ownership
@@ -974,7 +974,7 @@ The raw bootstrap is `unsafe extern "C" fn(*const NcHostApi) -> NcFactoryResult`
 The host acquisition slot takes the issued `NcPluginRegistration` and the
 expected `NcInterfaceId` and returns the same record by value.
 The authored `#[plugin]` function accepts one `RuntimeHandle` and returns
-`Result<ComPtr<RootAbi>, NcStatus>`. The generated adapter validates the supplied
+`Result<ComArc<RootAbi>, NcStatus>`. The generated adapter validates the supplied
 host before calling the provider.
 
 ```c
@@ -1001,7 +1001,7 @@ promises no singleton and no identity reuse between successful calls.
 The caller uses a registration issued by this plugin table. The host checks
 the catalog index bounds and compares the requested IID and full signed digest
 before invoking bootstrap. The digest carries the threading minimum. The typed
-facade adopts `ComPtr<T>` for that exact interface. A registration
+facade adopts `ComArc<T>` for that exact interface. A registration
 is stable through catalog growth and scoped to its issuing table. Distinct
 hosts may issue the same numeric index. The runtime copies the validated
 bootstrap callback and releases the catalog guard before running provider code.
@@ -1433,7 +1433,7 @@ through authentic typed byte/string `Clone`, the actual provider C
 `QueryInterface` slots, and the child-list entrypoints. Byte queries cover IUnknown
 and INcBytes; string queries cover IUnknown, INcString and INcBytes. Each success
 branch must independently retain before publishing its projection. Same-contract
-`ComPtr::query` legitimately uses AddRef and is not evidence that a provider query
+`ComArc::query` legitimately uses AddRef and is not evidence that a provider query
 slot was exercised. Portable ordinary and last-available-count controls check the
 returned contract/object, exactly one retain, balanced query release, a usable
 original and final release after restoring synthetic counts. Miri skips the

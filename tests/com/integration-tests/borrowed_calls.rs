@@ -5,7 +5,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{ComInterface, ComPtr, IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, NC_E_NOINTERFACE, NC_OK};
+use neocogi_com_sdk::{ComInterface, ComArc, IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, NC_E_NOINTERFACE, NC_OK};
 use std::{cell::Cell, ffi::c_void, rc::Rc};
 
 extern crate self as fixture_borrowed_calls;
@@ -118,7 +118,7 @@ fn borrowed_generated_calls_perform_no_lifecycle_operations() {
     }));
     // SAFETY: The allocation is private until its matching object/table pair is published.
     let owner = unsafe {
-        ComPtr::<IDerivedCounterAbi>::from_raw_owned(neocogi_com_sdk::ComRaw {
+        ComArc::<IDerivedCounterAbi>::from_raw_owned(neocogi_com_sdk::ComRaw {
             object: allocation.cast(),
             vtable: &VTABLE,
         })

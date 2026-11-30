@@ -22,7 +22,7 @@ interface IArguments {
 }
 /// Distinct public names reach the provider even beside handle helpers.
 interface ICapability {
-    fn weak_capability(&self) -> Result<WeakComPtr<ICapability>>;
+    fn weak_capability(&self) -> Result<ComWeak<ICapability>>;
     fn clone_value(&self) -> Result<u32>;
     fn raw_value(&self) -> Result<u32>;
     fn helper_names(&self, clone: u32, downgrade: u32, query: u32) -> Result<u32>;

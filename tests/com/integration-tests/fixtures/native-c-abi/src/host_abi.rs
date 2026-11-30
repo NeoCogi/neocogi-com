@@ -99,8 +99,8 @@ unsafe extern "C" fn infos(out: *mut NcPluginInfo, capacity: usize, len: *mut us
 }
 
 /// A live local owner used by the mock runtime and the generated bootstrap.
-fn new_factory() -> ComPtr<IUnknown> {
-    ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(super::NativeValue { value: 17 })
+fn new_factory() -> ComArc<IUnknown> {
+    ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(super::NativeValue { value: 17 })
 }
 
 /// Checks the one registered slot and its signed factory identity.
@@ -192,7 +192,7 @@ static ACQUISITIONS: AtomicUsize = AtomicUsize::new(0);
 
 /// Returns an error then a live owner so the C consumer checks both result arms.
 #[neocogi_com_sdk::plugin(name = "nc.tests.native_c_abi_host")]
-fn acquire_root(runtime: RuntimeHandle) -> Result<ComPtr<IUnknown>, NcStatus> {
+fn acquire_root(runtime: RuntimeHandle) -> Result<ComArc<IUnknown>, NcStatus> {
     assert_eq!(runtime.abi_version(), NC_COM_ABI_VERSION);
     if ACQUISITIONS.fetch_add(1, Ordering::Relaxed) == 0 {
         return Err(NC_E_CLOSED);
@@ -252,10 +252,10 @@ fn rust_completes_native_c_factory_results() {
         assert_eq!(bootstrap(ptr::null()).__nc_complete(*expected).unwrap_err(), NC_E_CLOSED);
         let bootstrap_owner = bootstrap(&HOST).__nc_complete(*expected).unwrap();
         assert_eq!(bootstrap_owner, nc_c_factory_pair());
-        drop(ComPtr::<IUnknown>::from_raw_owned(bootstrap_owner).unwrap());
+        drop(ComArc::<IUnknown>::from_raw_owned(bootstrap_owner).unwrap());
         let acquired = nc_c_native_acquire(NcPluginRegistration::new(0), *expected).__nc_complete(*expected).unwrap();
         assert_eq!(acquired, nc_c_factory_pair());
-        drop(ComPtr::<IUnknown>::from_raw_owned(acquired).unwrap());
+        drop(ComArc::<IUnknown>::from_raw_owned(acquired).unwrap());
         let result = nc_c_native_acquire(NcPluginRegistration::new(0), *expected);
         let wrong = <super::INativeValueAbi as ComInterface>::INTERFACE_ID;
         assert_eq!(result.__nc_complete(wrong).unwrap_err(), NC_E_NOINTERFACE);

@@ -107,15 +107,15 @@ fn accepted_names_execute_through_shared_borrowed_exclusive_and_weak_handles() {
         }
         implement!(Shared); implement!(Exclusive);
         #[test] fn calls_and_metadata_keep_their_owners() {
-            use neocogi_com_sdk::ComPtr;
+            use neocogi_com_sdk::ComArc;
 
-            let owner = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Shared);
+            let owner = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Shared);
             let root = owner.query::<RootAbi>().unwrap();
             assert_eq!(root.base(1, 2, 3, 67), Ok(73));
             assert_eq!(root.as_com_ref().base(1, 2, 3, 67), Ok(73));
             assert_eq!(owner.query::<ChildAbi>().unwrap().unknown(), Err(NC_E_CLOSED));
-            let _: ComPtr<RootAbi> = root.clone().into();
-            let _: Result<ComPtr<RootAbi>, std::convert::Infallible> = root.clone().try_into();
+            let _: ComArc<RootAbi> = root.clone().into();
+            let _: Result<ComArc<RootAbi>, std::convert::Infallible> = root.clone().try_into();
             let mut copy = root.to_owned(); root.clone_into(&mut copy);
             assert_eq!(ENTRIES.load(Ordering::SeqCst), 3, "blanket operations are handle operations");
             let weak = root.downgrade().unwrap();
@@ -147,7 +147,7 @@ fn accepted_names_execute_through_shared_borrowed_exclusive_and_weak_handles() {
 #[test]
 fn plugin_accessor_checks_rust_identity_at_input() {
     for name in ["plugin_descriptor", "r#plugin_descriptor"] {
-        let function = syn::parse_str(&format!("fn {name}() -> Result<ComPtr<RootAbi>, NcStatus> {{ todo!() }}")).unwrap();
+        let function = syn::parse_str(&format!("fn {name}() -> Result<ComArc<RootAbi>, NcStatus> {{ todo!() }}")).unwrap();
         let error = crate::codegen::expand_plugin(syn::parse_str("name = \"proof.names\"").unwrap(), function).unwrap_err();
         assert!(error.to_string().contains("generated plugin_descriptor accessor"));
     }
@@ -164,8 +164,8 @@ fn plugin_export_spelling_is_legal_with_dynamic_feature_off_and_on() {
     let bindings = super::name_ownership_tests::contract("interface Root { fn value(&self) -> Result<u32>; }");
     for printed in [false, true] {
         let function: syn::ItemFn = syn::parse_quote! {
-            fn nc_get_plugin_descriptor(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<RootAbi>, neocogi_com_sdk::NcStatus> {
-                Ok(::neocogi_com_sdk::ComPtr::new(Provider))
+            fn nc_get_plugin_descriptor(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<RootAbi>, neocogi_com_sdk::NcStatus> {
+                Ok(::neocogi_com_sdk::ComArc::new(Provider))
             }
         };
         let args = quote::quote! { name = "proof.public_names" };
@@ -194,7 +194,7 @@ fn plugin_export_spelling_is_legal_with_dynamic_feature_off_and_on() {
                 assert_eq!(unsafe {{ neocogi_com_sdk::raw::validate_interface(raw) }}, Err(neocogi_com_sdk::NC_E_NOINTERFACE));
                 // SAFETY: the checked adopter verifies Root before constructing
                 // its typed owner and releases a rejected transfer.
-                let owner = unsafe {{ neocogi_com_sdk::ComPtr::<RootAbi>::__nc_from_raw_owned_checked(raw.cast()) }}.unwrap();
+                let owner = unsafe {{ neocogi_com_sdk::ComArc::<RootAbi>::__nc_from_raw_owned_checked(raw.cast()) }}.unwrap();
                 assert_eq!(owner.value(), Ok(73));
             }}
         "#
@@ -255,8 +255,8 @@ fn accepted_wrapper_and_prelude_controls_compile_without_std_or_alloc() {
         pub fn call(value: neocogi_com_sdk::ComRef<'_, RootAbi>) -> Result<u32, neocogi_com_sdk::NcStatus> {{
             value.base(1, 2, 3, 67)
         }}
-        pub fn convert(value: neocogi_com_sdk::ComPtr<RootAbi>) -> neocogi_com_sdk::ComPtr<RootAbi> {{ value.into() }}
-        pub fn try_convert(value: neocogi_com_sdk::ComPtr<RootAbi>) -> Result<neocogi_com_sdk::ComPtr<RootAbi>, core::convert::Infallible> {{ value.try_into() }}
+        pub fn convert(value: neocogi_com_sdk::ComArc<RootAbi>) -> neocogi_com_sdk::ComArc<RootAbi> {{ value.into() }}
+        pub fn try_convert(value: neocogi_com_sdk::ComArc<RootAbi>) -> Result<neocogi_com_sdk::ComArc<RootAbi>, core::convert::Infallible> {{ value.try_into() }}
     "#
         ),
     )

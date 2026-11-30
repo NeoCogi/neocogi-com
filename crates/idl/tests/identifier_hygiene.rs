@@ -28,7 +28,7 @@ fn public_handle_names_reject_before_rust_generation() {
         let raw = format!("interface ICollision {{ fn r#{name}(&self) -> Result<u32>; }}");
         assert!(neocogi_idl::parse_module(Path::new("proof/raw_collision.ncidl"), &raw).is_err());
     }
-    let source = "interface ICapability { fn downgrade(&self) -> Result<WeakComPtr<ICapability>>; }";
+    let source = "interface ICapability { fn downgrade(&self) -> Result<ComWeak<ICapability>>; }";
     let module = neocogi_idl::parse_module(Path::new("proof/exact_return.ncidl"), source).unwrap();
     let neocogi_idl::ModuleGraphError::Resolution(error) = neocogi_idl::resolve_modules(vec![module]).unwrap_err() else {
         panic!("expected semantic diagnostics")

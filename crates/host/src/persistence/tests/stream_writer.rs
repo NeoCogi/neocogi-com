@@ -221,7 +221,7 @@ impl IPersistable for LazyNode {
         Ok(1)
     }
 
-    fn save_state(&self) -> Result<ComPtr<INcBytesAbi>, NcStatus> {
+    fn save_state(&self) -> Result<ComArc<INcBytesAbi>, NcStatus> {
         if self.fail_at_leaf && self.depth == self.end_depth {
             return Err(NC_E_NOT_FOUND);
         }
@@ -232,13 +232,13 @@ impl IPersistable for LazyNode {
         Ok(u32::from(self.depth < self.end_depth))
     }
 
-    fn child(&self, index: u32) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn child(&self, index: u32) -> Result<ComArc<IUnknown>, NcStatus> {
         assert_eq!(index, 0);
         assert!(self.depth < self.end_depth);
         assert_eq!(self.active.get(), self.depth);
         let depth = self.depth + 1;
         self.active.set(depth);
-        Ok(::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Self {
+        Ok(::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Self {
             depth,
             end_depth: self.end_depth,
             active: self.active.clone(),
@@ -262,7 +262,7 @@ fn deep_writer_releases_ephemeral_children_and_skips_failure_reporting() {
     limits.binary.depth = 2 * depth + 1;
     for fail_at_leaf in [false, true] {
         let active = Rc::new(Cell::new(1));
-        let root = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(LazyNode {
+        let root = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(LazyNode {
             depth: 1,
             end_depth: depth,
             active: active.clone(),
@@ -299,7 +299,7 @@ fn writer_faults_do_not_deliver_partial_documents() {
     let runtime = crate::initialize_runtime();
     // SAFETY: This isolated process links the complete provider graph.
     unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
-    let owner = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Value::new(1));
+    let owner = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Value::new(1));
     // SAFETY: The runtime owns an immutable process-lived persistence table.
     let api = unsafe { &*crate::initialize_process().persistence };
     for (mode, status) in [

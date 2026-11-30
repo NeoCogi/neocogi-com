@@ -580,8 +580,8 @@ fn parses_a_complete_contract_module() {
 
             #[threading(shared)]
             interface UiFactory {
-                fn create_button(&self, label: &str, options: WidgetOptions) -> Result<ComPtr<Button>>;
-                fn upload(&self, bytes: &[u8]) -> Result<ComPtr<ITexture>>;
+                fn create_button(&self, label: &str, options: WidgetOptions) -> Result<ComArc<Button>>;
+                fn upload(&self, bytes: &[u8]) -> Result<ComArc<ITexture>>;
                 fn read(&self, output: &mut [u8]) -> Result<u32>;
             }
         "#,
@@ -820,7 +820,7 @@ fn rejects_constructor_attributes() {
         r#"
             interface Button {
                 #[constructor]
-                fn new(&self) -> Result<ComPtr<Button>>;
+                fn new(&self) -> Result<ComArc<Button>>;
             }
         "#,
     )

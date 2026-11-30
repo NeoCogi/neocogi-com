@@ -3878,7 +3878,7 @@ pub trait ISerializationPlugin {
     fn default_format(
         &self,
     ) -> ::core::result::Result<
-        crate::ComPtr<self::ISerializationFormatAbi>,
+        crate::ComArc<self::ISerializationFormatAbi>,
         crate::NcStatus,
     >;
     /// Selects ncb or json; disabled and unknown names return NC_E_NOINTERFACE.
@@ -3887,7 +3887,7 @@ pub trait ISerializationPlugin {
         &self,
         name: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
     ) -> ::core::result::Result<
-        crate::ComPtr<self::ISerializationFormatAbi>,
+        crate::ComArc<self::ISerializationFormatAbi>,
         crate::NcStatus,
     >;
 }
@@ -3916,7 +3916,7 @@ pub struct ISerializationPluginVTable {
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
-    ///On success, `out` receives `crate :: ComRaw < self :: ISerializationFormatAbi >` for `crate :: ComPtr < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
+    ///On success, `out` receives `crate :: ComRaw < self :: ISerializationFormatAbi >` for `crate :: ComArc < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
@@ -3939,7 +3939,7 @@ pub struct ISerializationPluginVTable {
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
     ///
-    ///On success, `out` receives `crate :: ComRaw < self :: ISerializationFormatAbi >` for `crate :: ComPtr < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
+    ///On success, `out` receives `crate :: ComRaw < self :: ISerializationFormatAbi >` for `crate :: ComArc < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
@@ -4016,11 +4016,11 @@ const _: () = {
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
-        ///On success, returns `crate :: ComPtr < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
+        ///On success, returns `crate :: ComArc < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
         pub fn default_format(
             &self,
         ) -> ::core::result::Result<
-            crate::ComPtr<self::ISerializationFormatAbi>,
+            crate::ComArc<self::ISerializationFormatAbi>,
             crate::NcStatus,
         > {
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
@@ -4035,7 +4035,7 @@ const _: () = {
                 return ::core::result::Result::Err(__nc_status_0);
             }
             let __nc_result_0 = (unsafe {
-                <crate::ComPtr<
+                <crate::ComArc<
                     self::ISerializationFormatAbi,
                 >>::__nc_from_raw_owned_checked(__nc_out_0.assume_init())
             })?;
@@ -4050,12 +4050,12 @@ const _: () = {
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
         ///
-        ///On success, returns `crate :: ComPtr < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
+        ///On success, returns `crate :: ComArc < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
         pub fn format(
             &self,
             __nc_arg_0: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
         ) -> ::core::result::Result<
-            crate::ComPtr<self::ISerializationFormatAbi>,
+            crate::ComArc<self::ISerializationFormatAbi>,
             crate::NcStatus,
         > {
             let __nc_arg_0 = crate::EncodedInput::new(__nc_arg_0)?;
@@ -4077,7 +4077,7 @@ const _: () = {
                 return ::core::result::Result::Err(__nc_status_1);
             }
             let __nc_result_1 = (unsafe {
-                <crate::ComPtr<
+                <crate::ComArc<
                     self::ISerializationFormatAbi,
                 >>::__nc_from_raw_owned_checked(__nc_out_1.assume_init())
             })?;
@@ -4098,7 +4098,7 @@ impl ISerializationPluginAbi {
             param_count: 0u32,
             params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComPtrOut {
+                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComArcOut {
                     mode: <self::ISerializationFormatAbi as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(
@@ -4123,7 +4123,7 @@ impl ISerializationPluginAbi {
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComPtrOut {
+                passing: crate::NcAbiPassingDescriptor::from_abi_passing(crate::NcAbiPassing::ComArcOut {
                     mode: <self::ISerializationFormatAbi as crate::ComInterface>::THREADING,
                 }),
                 ty: crate::NcAbiTypeDescriptor::from_interface(

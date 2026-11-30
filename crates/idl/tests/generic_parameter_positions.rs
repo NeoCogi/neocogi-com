@@ -35,18 +35,18 @@ fn assert_same_contract(before: &ResolvedModules, after: &ResolvedModules) {
 fn parameter_renames_preserve_nested_records_and_enum_payloads() {
     let before = r#"
         struct Node<T, I> {
-            value: T, children: Vec<Node<T, I>>, slots: [Option<T>; 2], object: ComPtr<I>
+            value: T, children: Vec<Node<T, I>>, slots: [Option<T>; 2], object: ComArc<I>
         }
         enum Change<T, I>: u8 {
-            Empty, Tuple(T, Node<T, I>), Named { value: Option<T>, object: ComPtr<I> }
+            Empty, Tuple(T, Node<T, I>), Named { value: Option<T>, object: ComArc<I> }
         }
     "#;
     let after = r#"
         struct Node<Item, Capability> {
-            value: Item, children: Vec<Node<Item, Capability>>, slots: [Option<Item>; 2], object: ComPtr<Capability>
+            value: Item, children: Vec<Node<Item, Capability>>, slots: [Option<Item>; 2], object: ComArc<Capability>
         }
         enum Change<Value, Object>: u8 {
-            Empty, Tuple(Value, Node<Value, Object>), Named { value: Option<Value>, object: ComPtr<Object> }
+            Empty, Tuple(Value, Node<Value, Object>), Named { value: Option<Value>, object: ComArc<Object> }
         }
     "#;
     let consumer = "use positions.library::Change; struct Payload { event: Change<bool, IUnknown> }";

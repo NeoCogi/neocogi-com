@@ -7,7 +7,7 @@ use std::{
     alloc::{GlobalAlloc, Layout, System},
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
-use neocogi_com_sdk::{ComPtr, RuntimeHandle};
+use neocogi_com_sdk::{ComArc, RuntimeHandle};
 use neocogi_com_sdk::NcValueRef;
 use neocogi_example_com_host::contracts::{ExampleFactoryAbi, ExampleObjectAbi, Extent};
 
@@ -68,7 +68,7 @@ fn count<T>(operation: impl FnOnce() -> T) -> (T, usize) {
 }
 
 /// Emits and drains scalar events; assertion formatting only runs on a failure.
-fn deliver(object: &ComPtr<ExampleObjectAbi>, messages: &std::sync::mpsc::Receiver<neocogi_example_com_host::contracts::ExtentNotification>) {
+fn deliver(object: &ComArc<ExampleObjectAbi>, messages: &std::sync::mpsc::Receiver<neocogi_example_com_host::contracts::ExtentNotification>) {
     for width in 0..10_000 {
         object.resize(Extent { width, height: 1 }).unwrap();
         let message = messages.try_recv().unwrap();

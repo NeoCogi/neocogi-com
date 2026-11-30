@@ -2,7 +2,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{ComPtr, IUnknown, NC_E_INVALID_ARG, NC_OK, NcStatus, com_object};
+use neocogi_com_sdk::{ComArc, IUnknown, NC_E_INVALID_ARG, NC_OK, NcStatus, com_object};
 
 extern crate self as fixture_status_contract;
 test_contracts::status_contract!();
@@ -15,7 +15,7 @@ impl IInvalidStatus for InvalidStatusObject {
         Err(status)
     }
 
-    fn object(&self, status: NcStatus) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn object(&self, status: NcStatus) -> Result<ComArc<IUnknown>, NcStatus> {
         Err(status)
     }
 
@@ -37,7 +37,7 @@ fn error_status_cases() -> [(NcStatus, NcStatus); 5] {
 
 #[test]
 fn generated_thunks_normalize_only_non_negative_errors_for_every_return_shape() {
-    let invalid = ComPtr::<IInvalidStatusAbi>::new(InvalidStatusObject);
+    let invalid = ComArc::<IInvalidStatusAbi>::new(InvalidStatusObject);
     let raw = invalid.as_raw();
 
     for (invalid_error, expected) in error_status_cases() {
@@ -97,7 +97,7 @@ fn generated_thunks_normalize_early_receiver_admission_errors() {
             panic!("receiver admission must fail before entering plain");
         }
 
-        fn object(&self, _status: NcStatus) -> Result<ComPtr<IUnknown>, NcStatus> {
+        fn object(&self, _status: NcStatus) -> Result<ComArc<IUnknown>, NcStatus> {
             panic!("receiver admission must fail before entering object");
         }
 

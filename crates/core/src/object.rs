@@ -103,7 +103,7 @@ pub struct IUnknownVTable {
 
     /// The optional callback acquires shared weak ownership.
     ///
-    /// When the callback is absent, [`crate::ComPtr::downgrade`] reports
+    /// When the callback is absent, [`crate::ComArc::downgrade`] reports
     /// `NC_E_NOINTERFACE`. Boxed prefixes supply a callback that rejects
     /// shared downgrade with `NC_E_INVALID_ARG` on valid arguments.
     /// Success transfers one shared [`crate::NcSharedWeakRaw`]
@@ -163,7 +163,7 @@ unsafe impl Sync for IUnknownVTable {}
 ///   call access, with no ownership transfer through its prefix.
 ///
 /// Violating these invariants can make safe operations such as
-/// [`crate::ComPtr::query`], `Clone`, or `Drop` cause undefined behavior.
+/// [`crate::ComArc::query`], `Clone`, or `Drop` cause undefined behavior.
 pub unsafe trait ComInterface: __NcSupportedBy<Self> {
     /// Stable interface identity used by `QueryInterface`.
     const INTERFACE_ID: NcInterfaceId;

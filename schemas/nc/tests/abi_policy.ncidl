@@ -22,7 +22,7 @@ interface IPolicyValue {
 interface IPolicyService {
     fn add(&self, a: i32, b: i32) -> Result<i32>;
     fn flush(&self) -> Result<()>;
-    fn retain(&self, value: &IPolicyValue) -> Result<ComPtr<IPolicyValue>>;
+    fn retain(&self, value: &IPolicyValue) -> Result<ComArc<IPolicyValue>>;
 }
 
 #[id("9be73186-f123-47bc-8140-4a57825eeb21")]
@@ -36,5 +36,5 @@ interface DescribedValue: IPolicyValue {
 /// Typed provider that owns construction policy for `DescribedValue`.
 interface ValueFactory {
     /// Creates one initialized class instance without a runtime class registry.
-    fn create(&self, value: i32) -> Result<ComPtr<DescribedValue>>;
+    fn create(&self, value: i32) -> Result<ComArc<DescribedValue>>;
 }

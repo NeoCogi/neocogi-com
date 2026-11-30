@@ -92,8 +92,8 @@ pub(crate) fn attach(mut modules: Vec<Module>) -> Result<Vec<Module>, ModuleGrap
 fn references(ty: &IdlType, name: &str, shadowed: bool, prelude: &mut Option<SourceSpan>, dependency: &mut Option<SourceSpan>) {
     match ty {
         IdlType::Named(value) => named_references(value, name, shadowed, prelude, dependency),
-        IdlType::ComPtr(value)
-        | IdlType::WeakComPtr(value)
+        IdlType::ComArc(value)
+        | IdlType::ComWeak(value)
         | IdlType::ComBox(value)
         | IdlType::Borrowed(value)
         | IdlType::BorrowedMut(value)

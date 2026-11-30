@@ -133,9 +133,9 @@ interface ISerializationFormat {
 /// One serialization plugin bundles its enabled codecs, with NCB always available.
 interface ISerializationPlugin {
     /// Returns the unconditional default NCB format factory.
-    fn default_format(&self) -> Result<ComPtr<ISerializationFormat>>;
+    fn default_format(&self) -> Result<ComArc<ISerializationFormat>>;
     /// Selects ncb or json; disabled and unknown names return NC_E_NOINTERFACE.
-    fn format(&self, name: &str) -> Result<ComPtr<ISerializationFormat>>;
+    fn format(&self, name: &str) -> Result<ComArc<ISerializationFormat>>;
 }
 
 /// Copied status, source coordinates and UTF-8 lengths for one failed operation.

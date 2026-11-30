@@ -34,14 +34,14 @@ mod tests {
         /// The entire recursive value remains weak after acquisition.
         values: References,
         /// Shared producer's thread permission must survive lowering and transport.
-        shared: WeakComPtr<SharedAbi>,
+        shared: ComWeak<SharedAbi>,
         /// A separate token transferred once by the output completion fixture.
-        pending: Option<WeakComPtr<CounterAbi>>,
+        pending: Option<ComWeak<CounterAbi>>,
     }
     impl Store for StoreObject {
-        fn get(&self) -> Result<WeakComPtr<CounterAbi>, NcStatus> { Ok(self.values.one.clone()) }
+        fn get(&self) -> Result<ComWeak<CounterAbi>, NcStatus> { Ok(self.values.one.clone()) }
         /// Returns the pending owner after emitting one boolean.
-        fn take_with_flags(&mut self, mut flags: NcOutputWriter<'_, bool>) -> Result<WeakComPtr<CounterAbi>, NcStatus> {
+        fn take_with_flags(&mut self, mut flags: NcOutputWriter<'_, bool>) -> Result<ComWeak<CounterAbi>, NcStatus> {
             flags.push(true)?;
             self.pending.take().ok_or(NC_E_INVALID_ARG)
         }
@@ -49,8 +49,8 @@ mod tests {
             self.values = values.to_owned()?;
             Ok(())
         }
-        fn shared(&self) -> Result<WeakComPtr<SharedAbi>, NcStatus> { Ok(self.shared.clone()) }
-        fn optional_shared(&self) -> Option<ComPtr<SharedAbi>> { self.shared.upgrade().unwrap() }
+        fn shared(&self) -> Result<ComWeak<SharedAbi>, NcStatus> { Ok(self.shared.clone()) }
+        fn optional_shared(&self) -> Option<ComArc<SharedAbi>> { self.shared.upgrade().unwrap() }
         fn check_shared(&self, values: NcValueRef<'_, SharedReferences>) -> Result<u32, NcStatus> {
             let values = values.to_owned()?;
             assert!(values.observer.upgrade()?.is_none());
@@ -66,28 +66,28 @@ mod tests {
         }
     }
     /// All nested handles name the same allocation with no strong reference.
-    fn references(one: &WeakComPtr<CounterAbi>) -> References {
+    fn references(one: &ComWeak<CounterAbi>) -> References {
         References { one: one.clone(), many: vec![one.clone()], fixed: [one.clone(), one.clone()] ,
         }
     }
     /// Creates an IDL implementation whose interface can be observed across strong owners.
-    fn counter() -> (ComPtr<CounterAbi>, WeakComPtr<CounterAbi>, Arc<AtomicUsize>) {
+    fn counter() -> (ComArc<CounterAbi>, ComWeak<CounterAbi>, Arc<AtomicUsize>) {
         let drops = Arc::new(AtomicUsize::new(0));
-        let local = ::neocogi_com_sdk::ComPtr::<CounterAbi>::new(CounterObject { value: Cell::new(42), drops: drops.clone() });
+        let local = ::neocogi_com_sdk::ComArc::<CounterAbi>::new(CounterObject { value: Cell::new(42), drops: drops.clone() });
         let weak = local.downgrade().unwrap();
         (local, weak, drops)
     }
     /// Owns only the store; both referenced producers may expire independently.
-    fn store(weak: &WeakComPtr<CounterAbi>) -> ComBox<StoreAbi> {
+    fn store(weak: &ComWeak<CounterAbi>) -> ComBox<StoreAbi> {
         store_with_pending(weak, None)
     }
 
     /// Installs the separate result token without cloning it.
     fn store_with_pending(
-        weak: &WeakComPtr<CounterAbi>,
-        pending: Option<WeakComPtr<CounterAbi>>,
+        weak: &ComWeak<CounterAbi>,
+        pending: Option<ComWeak<CounterAbi>>,
     ) -> ComBox<StoreAbi> {
-        let shared = ::neocogi_com_sdk::ComPtr::<SharedAbi>::new(SharedObject);
+        let shared = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
         ComBox::new(StoreObject {
             values: references(weak),
             shared: shared.downgrade().unwrap(),
@@ -123,14 +123,14 @@ mod tests {
         assert_eq!(fields[0].ty, neocogi_com_sdk::idl_metadata::ValueType::WeakObject("proof.weak.Counter"));
         // SAFETY: these are immutable generated descriptor graphs.
         let signature = unsafe { format_method_signature(&StoreAbi::METHOD_DESCRIPTORS[0]) }.unwrap();
-        assert!(signature.contains("weak_com_ptr_out<"), "{signature}");
+        assert!(signature.contains("com_weak_out<"), "{signature}");
     }
 
     /// A generated result preserves a shared interface's cross-thread permission.
     #[test]
     fn shared_threading_survives_idl_lowering() {
         let (local, weak, _) = counter();
-        let shared = ::neocogi_com_sdk::ComPtr::<SharedAbi>::new(SharedObject);
+        let shared = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
         let store = ComBox::<StoreAbi>::new(StoreObject {
             values: references(&weak),
             shared: shared.downgrade().unwrap(),
@@ -149,7 +149,7 @@ mod tests {
         drop(shared);
         assert!(store.optional_shared().is_none());
         assert!(store.shared().unwrap().upgrade().unwrap().is_none());
-        let payload = SharedReferences { owner: ::neocogi_com_sdk::ComPtr::new(SharedObject), observer: store.shared().unwrap() };
+        let payload = SharedReferences { owner: ::neocogi_com_sdk::ComArc::new(SharedObject), observer: store.shared().unwrap() };
         assert_eq!(store.check_shared(NcValueRef::new(&payload).unwrap()), Ok(73));
         drop(local);
     }
@@ -166,7 +166,7 @@ mod tests {
         raw.one = NcSharedWeakRaw::null();
         // SAFETY: the record and every other field retain valid backing storage.
         assert_eq!(store.capture(unsafe { NcValueRef::from_raw(&raw) }.unwrap()), Err(NC_E_POINTER));
-        let unrelated = ::neocogi_com_sdk::ComPtr::<SharedAbi>::new(SharedObject);
+        let unrelated = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
         let wrong = unrelated.downgrade().unwrap();
         raw.one = wrong.as_raw();
         assert_eq!(store.capture(unsafe { NcValueRef::from_raw(&raw) }.unwrap()), Err(NC_E_NOINTERFACE));
@@ -212,7 +212,7 @@ mod tests {
         let encoded = NcValueRef::new(&facts).unwrap();
         // SAFETY: the encoded record and its referenced storage remain live.
         let mut raw = unsafe { encoded.as_ptr().read() };
-        let unrelated = ::neocogi_com_sdk::ComPtr::<SharedAbi>::new(SharedObject);
+        let unrelated = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
         let wrong = unrelated.downgrade().unwrap();
         raw.fixed.elements[1] = wrong.as_raw();
         // SAFETY: each present field borrows a genuine shared weak token.
@@ -241,7 +241,7 @@ mod tests {
 
         let (_local, weak, _) = counter();
         let owner = store(&weak);
-        let wrong = ::neocogi_com_sdk::ComPtr::<SharedAbi>::new(SharedObject);
+        let wrong = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
         let weak = wrong.downgrade().unwrap();
         drop(wrong);
         assert!(weak.upgrade().unwrap().is_none());

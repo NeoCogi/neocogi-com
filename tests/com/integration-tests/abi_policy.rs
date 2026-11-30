@@ -3,12 +3,12 @@ mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
 use neocogi_com_sdk::{
-    ComInterface, ComPtr, NC_OK, NcAbiDigest, NcPluginDescriptor, NcStatus, com_object, format_abi_signature, format_method_signature,
+    ComInterface, ComArc, NC_OK, NcAbiDigest, NcPluginDescriptor, NcStatus, com_object, format_abi_signature, format_method_signature,
     guid_from_qualified_name, validate_plugin_descriptor,
 };
 
 mod external_fields {
-    use neocogi_com_sdk::{ComPtr, NcCopyFromBufferOffset, NcStatus, com_object};
+    use neocogi_com_sdk::{ComArc, NcCopyFromBufferOffset, NcStatus, com_object};
 
     // Models a C-layout dependency type with no neocogi-com-sdk traits.
     #[repr(C)]
@@ -63,7 +63,7 @@ mod external_fields {
 
     #[test]
     fn external_c_fields_require_an_explicit_checked_codec() {
-        let interface: ComPtr<IExternalFieldsAbi> = ComPtr::new(ExternalFields);
+        let interface: ComArc<IExternalFieldsAbi> = ComArc::new(ExternalFields);
         let value = Sample {
             pairs: [ContractPair { x: 1.25, y: -2.5 }, ContractPair { x: 4.0, y: 0.125 }],
         };
@@ -74,7 +74,7 @@ mod external_fields {
     #[test]
     fn native_adapter_uses_the_generated_contract_wire() {
         use neocogi_com_sdk::ComValue;
-        let interface: ComPtr<IExternalFieldsAbi> = ComPtr::new(ExternalFields);
+        let interface: ComArc<IExternalFieldsAbi> = ComArc::new(ExternalFields);
         let native = Pair { x: 1.25, y: -2.5 };
         let (pair_wire, _storage) = native.encode_value(&mut Default::default()).unwrap();
         let contract_pair = unsafe { ContractPair::decode_value(&pair_wire, &mut Default::default()) }.unwrap();
@@ -121,21 +121,21 @@ struct ValueFactoryObject;
 
 impl ValueFactory for ValueFactoryObject {
     /// Allocates the concrete value directly and returns its typed projection.
-    fn create(&self, value: i32) -> Result<ComPtr<DescribedValueAbi>, NcStatus> {
-        Ok(ComPtr::new(DescribedValueObject { value: std::cell::Cell::new(value) }))
+    fn create(&self, value: i32) -> Result<ComArc<DescribedValueAbi>, NcStatus> {
+        Ok(ComArc::new(DescribedValueObject { value: std::cell::Cell::new(value) }))
     }
 }
 
 /// Acquires one owned root; object construction remains on its typed methods.
 #[neocogi_com_sdk::plugin(name = "nc.tests.factory_plugin", version = "1.0.0")]
-fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<ValueFactoryAbi>, neocogi_com_sdk::NcStatus> {
-    Ok(ComPtr::new(ValueFactoryObject))
+fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<ValueFactoryAbi>, neocogi_com_sdk::NcStatus> {
+    Ok(ComArc::new(ValueFactoryObject))
 }
 
 /// Confirms factories create described objects without runtime construction.
 #[test]
 fn idl_descriptions_separate_shape_from_construction() {
-    let factory: ComPtr<ValueFactoryAbi> = ComPtr::new(ValueFactoryObject);
+    let factory: ComArc<ValueFactoryAbi> = ComArc::new(ValueFactoryObject);
     let value = factory.create(11).unwrap();
     assert_eq!(value.value().unwrap(), 11);
     value.replace(29).unwrap();
@@ -156,7 +156,7 @@ fn factory_bootstrap_transfers_the_exact_typed_root() {
     let unknown = unsafe { bootstrap(neocogi_com_host::initialize_process()).__nc_complete(ValueFactoryAbi::INTERFACE_ID) }.unwrap();
     // SAFETY: Successful acquisition transferred exactly one live reference.
     let factory =
-        unsafe { ComPtr::<ValueFactoryAbi>::__nc_from_raw_owned_checked(unknown.cast()) }.expect("acquisition did not return the exact declared factory table");
+        unsafe { ComArc::<ValueFactoryAbi>::__nc_from_raw_owned_checked(unknown.cast()) }.expect("acquisition did not return the exact declared factory table");
     let value = factory.create(41).expect("interface method failed");
     assert_eq!(value.value().expect("value method failed"), 41);
 }
@@ -232,7 +232,7 @@ fn generated_method_order_and_signatures_are_stable() {
         // metadata are immutable static values.
         unsafe { format_method_signature(&service_methods[2]) }.unwrap(),
         format!(
-            "retain(value: com_ref<thread_local, interface<{}, {}>>) -> com_ptr_out<thread_local, interface<{}, {}>> status",
+            "retain(value: com_ref<thread_local, interface<{}, {}>>) -> com_arc_out<thread_local, interface<{}, {}>> status",
             IPolicyValueAbi::IID,
             signature_text(IPolicyValueAbi::ABI_SIGNATURE),
             IPolicyValueAbi::IID,

@@ -161,7 +161,7 @@ impl IObjectChildren for Owner {
     fn count(&self) -> Result<u32, NcStatus> {
         Ok(self.0)
     }
-    fn get(&self, _: u32) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn get(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> {
         Err(NC_E_OUT_OF_RANGE)
     }
 }
@@ -182,7 +182,7 @@ impl IPersistenceFactory for Recipe {
         if version == u32::MAX { Err(NC_E_INVALID_ARG) } else { Ok(()) }
     }
 
-    fn restore(&self, version: u32, _: NcCopyFromBufferOffset<'_, u8>, children: Option<ComRef<'_, IObjectChildrenAbi>>) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn restore(&self, version: u32, _: NcCopyFromBufferOffset<'_, u8>, children: Option<ComRef<'_, IObjectChildrenAbi>>) -> Result<ComArc<IUnknown>, NcStatus> {
         event('b', version);
         if version == u32::MAX - 1 {
             return Err(NC_E_BUSY);
@@ -196,7 +196,7 @@ impl IPersistenceFactory for Recipe {
                 }
             }
         }
-        Ok(ComPtr::new(Owner(version)))
+        Ok(ComArc::new(Owner(version)))
     }
 }
 
@@ -216,10 +216,10 @@ pub(super) fn exercise() {
     // SAFETY: The descriptor is linked into the host test binary.
     unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
     let mut registry = FactoryRegistry::new(&runtime).unwrap();
-    registry.register(KIND, ComPtr::new(Recipe)).unwrap();
+    registry.register(KIND, ComArc::new(Recipe)).unwrap();
     let api = unsafe { &*crate::initialize_process().persistence };
     let mut context = core::ptr::null_mut();
-    let factory = ComPtr::<IPersistenceFactoryAbi>::new(Recipe);
+    let factory = ComArc::<IPersistenceFactoryAbi>::new(Recipe);
     // SAFETY: This thread creates the context and registers a live shared factory.
     unsafe {
         assert_eq!((api.create_context)(&mut context), NC_OK);
@@ -251,7 +251,7 @@ pub(super) fn exercise() {
         );
         if expected == NC_OK {
             // SAFETY: A successful call transferred exactly one live root.
-            drop(unsafe { ComPtr::<IUnknown>::from_raw_owned(out) }.unwrap());
+            drop(unsafe { ComArc::<IUnknown>::from_raw_owned(out) }.unwrap());
         } else {
             assert!(out.object.is_null() && out.vtable.is_null());
         }

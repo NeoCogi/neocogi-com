@@ -13,14 +13,14 @@ mod previous_v4;
 /// A real generated adapter makes entry into authored acquisition observable.
 mod host_admission {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use neocogi_com_sdk::{ComPtr, IUnknown, NcStatus, RuntimeHandle, NC_E_CLOSED};
+    use neocogi_com_sdk::{ComArc, IUnknown, NcStatus, RuntimeHandle, NC_E_CLOSED};
 
     /// Counts only calls that pass generated host admission.
     pub static CALLS: AtomicUsize = AtomicUsize::new(0);
 
     /// Fails normally after admission; no synthetic object or retained runtime is needed.
     #[neocogi_com_sdk::plugin(name = "nc.tests.v2_host_admission")]
-    fn acquire(_runtime: RuntimeHandle) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn acquire(_runtime: RuntimeHandle) -> Result<ComArc<IUnknown>, NcStatus> {
         CALLS.fetch_add(1, Ordering::SeqCst);
         Err(NC_E_CLOSED)
     }

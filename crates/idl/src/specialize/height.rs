@@ -101,8 +101,8 @@ impl Budget {
         match ty {
             IdlType::Unit | IdlType::Scalar(_) | IdlType::String => Shape::new(1, Form::Other, span),
             IdlType::Named(_) => unreachable!("named shape handled above"),
-            IdlType::ComPtr(child)
-            | IdlType::WeakComPtr(child)
+            IdlType::ComArc(child)
+            | IdlType::ComWeak(child)
             | IdlType::ComBox(child)
             | IdlType::Vector(child)
             | IdlType::Slice(child)

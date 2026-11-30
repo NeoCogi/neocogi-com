@@ -14,7 +14,7 @@ interface IProbe {
 /// The owner is acquired before validating the later restricted boolean.
 struct Owned {
     /// Real shared capability with normal generated lifecycle functions.
-    owner: ComPtr<IProbe>,
+    owner: ComArc<IProbe>,
     /// Invalid bytes must clean both the complete prefix and current child owner.
     flag: bool,
 }

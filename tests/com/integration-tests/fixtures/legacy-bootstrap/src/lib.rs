@@ -4,7 +4,7 @@
 
 use neocogi_com_sdk::{persistence::IObjectChildrenAbi, NcStatus};
 #[cfg(feature = "current")]
-use neocogi_com_sdk::{persistence::IObjectChildren, ComPtr, IUnknown, NC_E_OUT_OF_RANGE};
+use neocogi_com_sdk::{persistence::IObjectChildren, ComArc, IUnknown, NC_E_OUT_OF_RANGE};
 
 /// Makes successful current bootstrap observable independently of a returned root.
 fn record_marker(value: &[u8]) {
@@ -22,7 +22,7 @@ impl IObjectChildren for EmptyChildren {
     fn count(&self) -> Result<u32, NcStatus> {
         Ok(0)
     }
-    fn get(&self, _index: u32) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn get(&self, _index: u32) -> Result<ComArc<IUnknown>, NcStatus> {
         Err(NC_E_OUT_OF_RANGE)
     }
 }
@@ -30,9 +30,9 @@ impl IObjectChildren for EmptyChildren {
 /// The normal generated adapter validates the supplied current host before here.
 #[cfg(feature = "current")]
 #[neocogi_com_sdk::plugin(name = "nc.tests.legacy_bootstrap")]
-fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComPtr<IObjectChildrenAbi>, NcStatus> {
+fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComArc<IObjectChildrenAbi>, NcStatus> {
     record_marker(b"current");
-    Ok(ComPtr::new(EmptyChildren))
+    Ok(ComArc::new(EmptyChildren))
 }
 
 #[cfg(all(not(feature = "current"), feature = "previous-v4"))]

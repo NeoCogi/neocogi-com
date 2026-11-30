@@ -17,5 +17,5 @@ interface ProducerIExchange {
     /// Rejects a borrowed value with the wrong full identity before dispatch.
     fn accept(&self, value: &ProducerIValue) -> Result<()>;
     /// Transfers a reference which the consumer must reject and release.
-    fn produce(&self) -> Result<ComPtr<ProducerIValue>>;
+    fn produce(&self) -> Result<ComArc<ProducerIValue>>;
 }

@@ -8,7 +8,7 @@ fn main() {
 }
 
 /// Public marker association and named wrapper resolve to the same borrowed method type.
-fn wrapper(owner: &neocogi_com_sdk::ComPtr<INoncollidingGeneratedNamesAbi>) -> &INoncollidingGeneratedNamesWrapper {
+fn wrapper(owner: &neocogi_com_sdk::ComArc<INoncollidingGeneratedNamesAbi>) -> &INoncollidingGeneratedNamesWrapper {
     let associated: &<INoncollidingGeneratedNamesAbi as neocogi_com_sdk::ComRustInterface>::Wrapper = owner;
     associated
 }

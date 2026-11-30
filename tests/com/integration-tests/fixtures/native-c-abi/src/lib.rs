@@ -1,4 +1,4 @@
-use neocogi_com_sdk::{ComPtr, ComRef, NcCopyFromBufferOffset, NcOutputWriter, NcStatus, NC_E_OUT_OF_RANGE, com_object};
+use neocogi_com_sdk::{ComArc, ComRef, NcCopyFromBufferOffset, NcOutputWriter, NcStatus, NC_E_OUT_OF_RANGE, com_object};
 
 #[allow(dead_code, unused_imports)]
 mod bindings {
@@ -36,8 +36,8 @@ impl INativeCalculator for NativeCalculator {
         Ok(())
     }
 
-    fn make_value(&self, value: i32) -> Result<ComPtr<INativeValueAbi>, NcStatus> {
-        let unknown = ComPtr::<neocogi_com_sdk::IUnknown>::new(NativeValue { value });
+    fn make_value(&self, value: i32) -> Result<ComArc<INativeValueAbi>, NcStatus> {
+        let unknown = ComArc::<neocogi_com_sdk::IUnknown>::new(NativeValue { value });
         unknown.query()
     }
 
@@ -147,7 +147,7 @@ mod fixed_arrays {
     /// Strict C calls by-value slots and walks a two-element buffer by C stride.
     #[test]
     fn native_c_calls_portable_fixed_array_wires() {
-        let owner = ComPtr::<INativeArraysAbi>::new(Arrays);
+        let owner = ComArc::<INativeArraysAbi>::new(Arrays);
         let raw = owner.as_raw();
         // SAFETY: The owner supplies its live object and exact generated slots.
         // The C fixture supplies complete, properly aligned input and output wires.
@@ -271,9 +271,9 @@ mod tests {
     /// Borrows a shared fixture token; its typed ABI argument proves backing.
     unsafe fn clone_fixture_shared(control: *mut neocogi_com_sdk::lifetime::NcSharedLifetimeState) -> neocogi_com_sdk::NcSharedWeakRaw {
         let borrowed = core::mem::ManuallyDrop::new(
-            unsafe { neocogi_com_sdk::WeakComPtr::<IUnknown>::from_raw_owned(neocogi_com_sdk::NcSharedWeakRaw { control }) }.unwrap(),
+            unsafe { neocogi_com_sdk::ComWeak::<IUnknown>::from_raw_owned(neocogi_com_sdk::NcSharedWeakRaw { control }) }.unwrap(),
         );
-        neocogi_com_sdk::WeakComPtr::clone(&borrowed).into_raw()
+        neocogi_com_sdk::ComWeak::clone(&borrowed).into_raw()
     }
     /// Binding-owned shared retain callback; no lifetime kind is discovered.
     unsafe extern "C" fn fixture_weak_retain(control: *mut neocogi_com_sdk::lifetime::NcSharedLifetimeState) {
@@ -281,7 +281,7 @@ mod tests {
     }
     /// Consumes one shared token using its declared state.
     unsafe extern "C" fn fixture_weak_release(control: *mut neocogi_com_sdk::lifetime::NcSharedLifetimeState) {
-        drop(unsafe { neocogi_com_sdk::WeakComPtr::<IUnknown>::from_raw_owned(neocogi_com_sdk::NcSharedWeakRaw { control }) });
+        drop(unsafe { neocogi_com_sdk::ComWeak::<IUnknown>::from_raw_owned(neocogi_com_sdk::NcSharedWeakRaw { control }) });
     }
     /// Test-only foreign adapter uses checked token adoption, typed promotion,
     /// then dynamic exact selection. Every temporary owner is balanced on error.
@@ -290,7 +290,7 @@ mod tests {
         requested: *const NcInterfaceId,
         output: *mut neocogi_com_sdk::ComRaw<IUnknown>,
     ) -> NcStatus {
-        use neocogi_com_sdk::{ComRaw, WeakComPtr, NC_E_DROPPED, NC_E_POINTER, NC_OK};
+        use neocogi_com_sdk::{ComRaw, ComWeak, NC_E_DROPPED, NC_E_POINTER, NC_OK};
         if output.is_null() {
             return NC_E_POINTER;
         }
@@ -299,7 +299,7 @@ mod tests {
             return NC_E_POINTER;
         }
         let raw = unsafe { clone_fixture_shared(object) };
-        let weak = match unsafe { WeakComPtr::<IUnknown>::__nc_from_raw_owned_checked(raw) } {
+        let weak = match unsafe { ComWeak::<IUnknown>::__nc_from_raw_owned_checked(raw) } {
             Ok(weak) => weak,
             Err(status) => return status,
         };
@@ -342,7 +342,7 @@ mod tests {
     /// An independent C caller can negotiate using its own fixed-width digest.
     #[test]
     fn native_c_checks_signature_contents_and_absence() {
-        let owner = ComPtr::<IUnknown>::new(NativeCalculator);
+        let owner = ComArc::<IUnknown>::new(NativeCalculator);
         // SAFETY: The sole owner and static identity remain live; C balances
         // its successful query and never retains the borrowed stack digest.
         assert_eq!(
@@ -368,7 +368,7 @@ mod tests {
     /// C sees a fixed wire record even though the Rust provider uses a native enum.
     #[test]
     fn native_c_validates_copied_enum_tags_and_boolean_payloads() {
-        let choice = ComPtr::<INativeChoiceAbi>::new(Choice);
+        let choice = ComArc::<INativeChoiceAbi>::new(Choice);
         let raw = choice.as_raw();
         // SAFETY: the owned object/table outlive the C call; C provides initialized
         // wire inputs and writable outputs and never retains either pointer.
@@ -388,7 +388,7 @@ mod tests {
     /// Plain C retains/releases the weak token and promotes the exact generated contract.
     #[test]
     fn native_c_can_consume_weak_lifetimes() {
-        let owner = ComPtr::<IUnknown>::new(NativeCalculator);
+        let owner = ComArc::<IUnknown>::new(NativeCalculator);
         // SAFETY: C consumes this sole owner and balances every acquired strong/weak reference.
         assert_eq!(
             unsafe {
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn native_c_can_consume_generated_com_abi() {
-        let unknown: ComPtr<IUnknown> = ComPtr::<IUnknown>::new(NativeCalculator);
+        let unknown: ComArc<IUnknown> = ComArc::<IUnknown>::new(NativeCalculator);
         let mut results = NativeCResults::default();
 
         let status = unsafe { nc_c_exercise_calculator(unknown.as_raw(), &INativeCalculatorAbi::INTERFACE_ID, &mut results, NC_E_POINTER) };
@@ -492,7 +492,7 @@ unsafe extern "C" {
 #[cfg(test)]
 #[test]
 fn c_output_getter_uses_fresh_wire_storage_and_separate_prefix_count() {
-    let source = ComPtr::<INativeChoiceAbi>::new(Choice);
+    let source = ComArc::<INativeChoiceAbi>::new(Choice);
     let raw = source.as_raw();
     // SAFETY: C invokes the exact raw signature using live, aligned foreign slots.
     assert_eq!(
@@ -518,17 +518,17 @@ mod callable_slots {
     #[com_object(INativeCapability)]
     struct Capability {
         /// The field is borrowed until the visitor returns.
-        value: RefCell<Option<ComPtr<INativeValueAbi>>>,
+        value: RefCell<Option<ComArc<INativeValueAbi>>>,
         /// Direct loans from this owner survive the call while the receiver lives.
-        stable: ComPtr<INativeValueAbi>,
+        stable: ComArc<INativeValueAbi>,
     }
 
     impl INativeCapability for Capability {
-        fn find(&self, mode: u32) -> Option<ComPtr<INativeValueAbi>> {
+        fn find(&self, mode: u32) -> Option<ComArc<INativeValueAbi>> {
             (mode == 0).then(|| self.value.try_borrow().ok()?.clone()).flatten()
         }
 
-        fn load(&self, mode: u32) -> Result<Option<ComPtr<INativeValueAbi>>, NcStatus> {
+        fn load(&self, mode: u32) -> Result<Option<ComArc<INativeValueAbi>>, NcStatus> {
             match mode {
                 0 => self.value.try_borrow().map(|field| field.clone()).map_err(|_| NC_E_BUSY),
                 2 => Err(NC_E_DROPPED),
@@ -539,7 +539,7 @@ mod callable_slots {
         fn observed<R>(&self, mode: u32, lend: impl for<'loan> FnOnce(Result<Option<ComRef<'loan, INativeValueAbi>>, NcStatus>) -> R) -> R {
             match mode {
                 0 => match self.value.try_borrow() {
-                    Ok(field) => lend(Ok(field.as_ref().map(ComPtr::as_com_ref))),
+                    Ok(field) => lend(Ok(field.as_ref().map(ComArc::as_com_ref))),
                     Err(_) => lend(Err(NC_E_BUSY)),
                 },
                 2 => lend(Err(NC_E_DROPPED)),
@@ -578,13 +578,13 @@ mod callable_slots {
     #[com_object(interfaces(INativeBoxedActions), ownership = exclusive)]
     struct BoxedActions {
         /// The advertised optional value.
-        value: Option<ComPtr<INativeValueAbi>>,
+        value: Option<ComArc<INativeValueAbi>>,
         /// The exposed child loan depends on this owner.
         child: Option<ComBox<INativeBoxedActionsAbi>>,
     }
 
     impl INativeBoxedActions for BoxedActions {
-        fn find(&self) -> Option<ComPtr<INativeValueAbi>> {
+        fn find(&self) -> Option<ComArc<INativeValueAbi>> {
             self.value.clone()
         }
 
@@ -728,7 +728,7 @@ mod callable_slots {
     /// Provides one owned pair with the expected IID and a different digest.
     #[unsafe(no_mangle)]
     extern "C" fn nc_rust_stale_optional_value() -> ComRaw<INativeValueAbi> {
-        let mut value = ComPtr::<INativeValueAbi>::new(StaleValue).into_raw();
+        let mut value = ComArc::<INativeValueAbi>::new(StaleValue).into_raw();
         value.vtable = &STALE_VALUE_TABLE;
         value
     }
@@ -759,16 +759,16 @@ mod callable_slots {
     };
 
     /// Constructs an exact live Rust-backed receiver independently of the C table.
-    fn capability() -> ComPtr<INativeCapabilityAbi> {
-        let value = ComPtr::<INativeValueAbi>::new(NativeValue { value: 42 });
-        ComPtr::new(Capability {
+    fn capability() -> ComArc<INativeCapabilityAbi> {
+        let value = ComArc::<INativeValueAbi>::new(NativeValue { value: 42 });
+        ComArc::new(Capability {
             value: RefCell::new(Some(value.clone())),
             stable: value,
         })
     }
 
     /// Gives the native caller one child whose value can be invalidated through a returned loan.
-    fn boxed_actions(value: ComPtr<INativeValueAbi>) -> ComBox<INativeBoxedActionsAbi> {
+    fn boxed_actions(value: ComArc<INativeValueAbi>) -> ComBox<INativeBoxedActionsAbi> {
         let child = ComBox::new(BoxedActions { value: Some(value), child: None });
         ComBox::new(BoxedActions { value: None, child: Some(child) })
     }
@@ -791,7 +791,7 @@ mod callable_slots {
         );
         assert!(receiver.find(0).is_none());
 
-        let value = ComPtr::new(NativeValue { value: 73 });
+        let value = ComArc::new(NativeValue { value: 73 });
         let child = ComBox::<INativeBoxedActionsAbi>::new(BoxedActions { value: Some(value), child: None });
         let identity = child.as_raw();
         // SAFETY: C receives a live exclusive reborrow of the root and an
@@ -818,7 +818,7 @@ mod callable_slots {
         raw.vtable = &FOREIGN;
         // SAFETY: The shared allocation transfers one reference. This exact
         // table uses the same lifecycle functions and provider storage.
-        let receiver = unsafe { ComPtr::<INativeCapabilityAbi>::from_raw_owned(raw) }.unwrap();
+        let receiver = unsafe { ComArc::<INativeCapabilityAbi>::from_raw_owned(raw) }.unwrap();
         assert!(receiver.find(0).is_none());
         assert!(receiver.load(0).unwrap().is_none());
         assert!(receiver.stable(0).unwrap().is_none());
@@ -837,11 +837,11 @@ mod callable_slots {
         assert!(receiver.find(3).is_none());
         assert_eq!(OWNED_REJECTIONS.with(Cell::get), 2);
 
-        let mut choice = ComPtr::<INativeChoiceAbi>::new(Choice).into_raw();
+        let mut choice = ComArc::<INativeChoiceAbi>::new(Choice).into_raw();
         choice.vtable = &FOREIGN_CHOICE;
         // SAFETY: The table uses the same shared receiver lifecycle and exact
         // interface identity. Each C getter writes only to its wire output.
-        let choice = unsafe { ComPtr::<INativeChoiceAbi>::from_raw_owned(choice) }.unwrap();
+        let choice = unsafe { ComArc::<INativeChoiceAbi>::from_raw_owned(choice) }.unwrap();
         assert!(matches!(choice.copied(0), NativeChoice::Flag(true)));
         assert!(matches!(choice.checked_copied(0), Ok(NativeChoice::Flag(true))));
         for (mode, expected) in [(1, NC_E_INVALID_TAG), (2, NC_E_DROPPED)] {

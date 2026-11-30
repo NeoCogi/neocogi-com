@@ -4,7 +4,7 @@ extern crate self as linked_host_a;
 pub mod contracts {
     include!(env!("LINKED_HOST_BINDINGS"));
 }
-use neocogi_com_sdk::{ComPtr, NC_E_NOT_FOUND, NcPluginDescriptor, NcStaticUtf8, NcStatus, RegisteredPlugin, RuntimeHandle, com_object, guid_from_qualified_name};
+use neocogi_com_sdk::{ComArc, NC_E_NOT_FOUND, NcPluginDescriptor, NcStaticUtf8, NcStatus, RegisteredPlugin, RuntimeHandle, com_object, guid_from_qualified_name};
 /// Hard provider identity; B must already be registered before A is loaded.
 const B_ID: neocogi_com_sdk::NcGuid = guid_from_qualified_name("nc.tests.linked_host.b");
 #[com_object(contracts::ICounter)]
@@ -22,14 +22,14 @@ impl contracts::ICounter for Nested {
 }
 /// Acquiring A re-enters the selected host for both publication and acquisition.
 #[neocogi_com_sdk::plugin(name = "nc.tests.linked_host.a", version = "1.0.0", dependencies = [B_ID])]
-fn acquire(runtime: RuntimeHandle) -> Result<ComPtr<contracts::ICounterAbi>, NcStatus> {
+fn acquire(runtime: RuntimeHandle) -> Result<ComArc<contracts::ICounterAbi>, NcStatus> {
     // SAFETY: The host pins A and its immutable marker descriptor before
     // entering bootstrap. Publication requires the host's catalog write lock.
     unsafe { runtime.register_plugin_descriptor(&MARKER) }?;
     let dependency = runtime.find_plugin(B_ID).ok_or(NC_E_NOT_FOUND)?;
     let leaf = dependency.acquire_root::<contracts::ICounterAbi>()?;
     assert_eq!(leaf.value()?, 41);
-    Ok(ComPtr::new(Nested { dependency }))
+    Ok(ComArc::new(Nested { dependency }))
 }
 
 /// Distinct descriptor published only when A's bootstrap runs.

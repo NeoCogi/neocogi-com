@@ -217,7 +217,7 @@ fn old_boxed_call_slots_fail_exact_interface_admission() {
             r#"
             interface ISink<T> { fn take(&self, value: T) -> Result<()>; }
             interface IBoxSink { fn take(&self, value: ComBox<INcString>) -> Result<()>; }
-            struct Use { sink: ComPtr<ISink<ComBox<INcString>>> }
+            struct Use { sink: ComArc<ISink<ComBox<INcString>>> }
         "#,
         )
         .unwrap(),

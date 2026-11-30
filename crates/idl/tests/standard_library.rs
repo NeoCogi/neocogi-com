@@ -33,7 +33,7 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         interface ILookup<T> {
             fn lookup(&mut self, item: OPTIONAL<T>) -> Result<OPTIONAL<T>>;
         }
-        struct Use { lookup: ComPtr<ILookup<&mut IItem>> }
+        struct Use { lookup: ComArc<ILookup<&mut IItem>> }
     "#;
     let expected = [
         ReturnPassing::BorrowedLoan { mutable: false, optional: false },

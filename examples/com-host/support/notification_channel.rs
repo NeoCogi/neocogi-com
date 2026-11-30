@@ -1,5 +1,5 @@
 //! Host-owned domain notification queue; plugin contracts have no channel dependency.
-use neocogi_com_sdk::{ComPtr, NcStatus, NcValueRef, NC_E_CLOSED};
+use neocogi_com_sdk::{ComArc, NcStatus, NcValueRef, NC_E_CLOSED};
 use neocogi_example_com_host::contracts::{ExtentNotification, IExtentObserver, IExtentObserverAbi};
 
 #[neocogi_com_sdk::com_object(neocogi_example_com_host::contracts::IExtentObserver)]
@@ -14,7 +14,7 @@ impl IExtentObserver for Observer {
     }
 }
 /// Creates an ordinary host queue behind the domain's typed observer ABI.
-pub fn channel() -> (ComPtr<IExtentObserverAbi>, std::sync::mpsc::Receiver<ExtentNotification>) {
+pub fn channel() -> (ComArc<IExtentObserverAbi>, std::sync::mpsc::Receiver<ExtentNotification>) {
     let (sender, receiver) = std::sync::mpsc::channel();
-    (ComPtr::new(Observer { sender }), receiver)
+    (ComArc::new(Observer { sender }), receiver)
 }

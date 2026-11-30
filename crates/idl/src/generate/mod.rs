@@ -478,7 +478,7 @@ fn value_type_metadata(graph: &Generation<'_>, module: &ResolvedModule, ty: &Idl
                 _ => quote! { #nc::idl_metadata::ValueType::Named(#qualified) },
             })
         }
-        IdlType::WeakComPtr(value) => {
+        IdlType::ComWeak(value) => {
             let IdlType::Named(name) = value.as_ref() else {
                 return Err(GenerateError::new("weak target is not a contract"));
             };
@@ -488,7 +488,7 @@ fn value_type_metadata(graph: &Generation<'_>, module: &ResolvedModule, ty: &Idl
             };
             Ok(quote! { #nc::idl_metadata::ValueType::WeakObject(#qualified) })
         }
-        IdlType::ComPtr(value) | IdlType::ComBox(value) => value_type_metadata(graph, module, value),
+        IdlType::ComArc(value) | IdlType::ComBox(value) => value_type_metadata(graph, module, value),
         IdlType::Vector(value) => {
             let value = value_type_metadata(graph, module, value)?;
             Ok(quote! { #nc::idl_metadata::ValueType::Sequence(&#value) })
@@ -822,8 +822,8 @@ fn origin_docs(lines: &[String], span: &crate::SourceSpan) -> TokenStream {
 /// Emits explicit object ownership using the bound target's exact threading proof.
 fn owned_object_type(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType) -> Result<TokenStream, GenerateError> {
     let (target, wrapper) = match ty {
-        IdlType::ComPtr(target) => (target, "ComPtr"),
-        IdlType::WeakComPtr(target) => (target, "WeakComPtr"),
+        IdlType::ComArc(target) => (target, "ComArc"),
+        IdlType::ComWeak(target) => (target, "ComWeak"),
         _ => return Err(GenerateError::new("resolved type is not an object ownership wrapper")),
     };
     let interface = lower::object(graph, module, target)?;

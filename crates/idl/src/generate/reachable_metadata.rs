@@ -79,8 +79,8 @@ pub(super) fn definitions<'a>(graph: &Generation<'a>, requested: ResolvedDeclara
                         }
                         break;
                     }
-                    IdlType::ComPtr(value)
-                    | IdlType::WeakComPtr(value)
+                    IdlType::ComArc(value)
+                    | IdlType::ComWeak(value)
                     | IdlType::ComBox(value)
                     | IdlType::Borrowed(value)
                     | IdlType::BorrowedMut(value)

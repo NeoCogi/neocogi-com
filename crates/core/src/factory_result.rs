@@ -1,6 +1,6 @@
 //! Status-discriminated transfer of one required shared factory owner.
 
-use crate::{ComInterface, ComPtr, ComRaw, IUnknown, NC_OK, NcInterfaceId, NcStatus, raw};
+use crate::{ComInterface, ComArc, ComRaw, IUnknown, NC_OK, NcInterfaceId, NcStatus, raw};
 
 /// Storage for the active arm selected by the enclosing status.
 #[repr(C)]
@@ -30,7 +30,7 @@ impl NcFactoryResult {
     /// Adapts a typed factory result to the C return record.
     /// The signed root interface determines the shared owner's permissions.
     #[doc(hidden)]
-    pub fn __nc_from_result<T: ComInterface>(result: Result<ComPtr<T>, NcStatus>) -> Self {
+    pub fn __nc_from_result<T: ComInterface>(result: Result<ComArc<T>, NcStatus>) -> Self {
         match result {
             Ok(owner) => {
                 // SAFETY: Consuming the typed owner transfers its existing

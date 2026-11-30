@@ -44,7 +44,7 @@ including diamonds, without retaining full inspection metadata in dispatch.
 See the [storage decision](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_INTERFACE_STORAGE.md) for the
 history of the reverted metadata-heavy version and the deliberate handle-size
 tradeoff in the current representation.
-Shared implementations use `ComPtr::new(initialized_value)` and exclusive
+Shared implementations use `ComArc::new(initialized_value)` and exclusive
 implementations use `ComBox::new(initialized_value)`. The expected owner type
 selects a signed interface. `downgrade()` on a shared interface owner creates
 a weak observer of that interface. Rust implementations and plugin acquisition
@@ -68,14 +68,14 @@ implementation's storage and lifetime; the acquisition function owns initializat
 struct UiFactoryObject;
 
 #[neocogi_com_sdk::plugin(name = "example.ui")]
-fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<my_contracts::UiFactoryAbi>, neocogi_com_sdk::NcStatus> {
-    Ok(ComPtr::new(UiFactoryObject))
+fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<my_contracts::UiFactoryAbi>, neocogi_com_sdk::NcStatus> {
+    Ok(ComArc::new(UiFactoryObject))
 }
 ```
 
 `#[plugin]` requires a safe Rust function taking one host-supplied `RuntimeHandle`
 argument, with an explicit
-`Result<ComPtr<RootAbi>, NcStatus>` return.
+`Result<ComArc<RootAbi>, NcStatus>` return.
 A local root can omit the mode.
 Its generated C adapter accepts the host API pointer and returns a
 `NcFactoryResult` by value. The provider uses the supplied host's registry.

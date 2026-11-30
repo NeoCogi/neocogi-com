@@ -127,7 +127,7 @@ pub enum AbiReturnKind {
         mutable: bool,
     },
     /// Owned interface reference transferred through an output pointer.
-    ComPtr {
+    ComArc {
         /// A both-null pair represents successful absence for an optional shared owner.
         optional: bool,
         /// Distinguishes shared owners, unique owners, and weak control tokens.

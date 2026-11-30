@@ -126,7 +126,7 @@ pub enum NcAbiType {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NcAbiPassing {
     /// Shared weak header returned through an out slot; promotion is separate.
-    WeakComPtrOut {
+    ComWeakOut {
         /// Threading capability retained after the referenced value expires.
         mode: NcAbiThreadingMode,
     },
@@ -151,7 +151,7 @@ pub enum NcAbiPassing {
         mode: NcAbiThreadingMode,
     },
     /// Shared ownership transfer or canonical absence in the same out pair.
-    OptionalComPtrOut {
+    OptionalComArcOut {
         /// Threading capability of a transferred owner.
         mode: NcAbiThreadingMode,
     },
@@ -210,7 +210,7 @@ pub enum NcAbiPassing {
         mode: NcAbiThreadingMode,
     },
     /// Owned COM interface pointer returned through an out slot.
-    ComPtrOut {
+    ComArcOut {
         /// Threading capability carried by the owned pointer.
         mode: NcAbiThreadingMode,
     },
@@ -347,7 +347,7 @@ pub const NC_ABI_PASSING_COPY_TO_BUFFER_OFFSET: u32 = 0x04;
 /// C-stable passing tag for a call-scoped borrowed COM pointer.
 pub const NC_ABI_PASSING_COM_REF: u32 = 0x05;
 /// C-stable passing tag for an owned COM pointer success out slot.
-pub const NC_ABI_PASSING_COM_PTR_OUT: u32 = 0x06;
+pub const NC_ABI_PASSING_COM_ARC_OUT: u32 = 0x06;
 /// Call-scoped pointer to a recursively lowered raw value representation.
 pub const NC_ABI_PASSING_BORROWED_VALUE: u32 = 0x07;
 /// Nullable borrowed interface input; distinct from a required capability.
@@ -357,13 +357,13 @@ pub const NC_ABI_PASSING_OPTIONAL_COM_REF: u32 = 0x08;
 pub const NC_ABI_PASSING_COM_BOX_OUT: u32 = 0x0a;
 // Passing tag 0x0b is reserved for the retired boxed weak result.
 /// One shared weak header token returned through an NcSharedWeakRaw output slot.
-pub const NC_ABI_PASSING_WEAK_COM_PTR_OUT: u32 = 0x0d;
+pub const NC_ABI_PASSING_COM_WEAK_OUT: u32 = 0x0d;
 /// One-way copied result capacity with a separate initialized-prefix count.
 pub const NC_ABI_PASSING_OUTPUT_BUFFER: u32 = 0x0c;
 /// Required mutable live interface loan for the duration of the call.
 pub const NC_ABI_PASSING_COM_MUT: u32 = 0x0e;
 /// Nullable transfer of one shared owner through an out slot.
-pub const NC_ABI_PASSING_OPTIONAL_COM_PTR_OUT: u32 = 0x0f;
+pub const NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT: u32 = 0x0f;
 /// Nullable shared loan delivered once, synchronously, through a continuation.
 pub const NC_ABI_PASSING_SCOPED_COM_REF_OUT: u32 = 0x10;
 
@@ -491,8 +491,8 @@ impl NcAbiPassingDescriptor {
     /// Builds a C-stable descriptor from a canonical ABI passing mode.
     pub const fn from_abi_passing(passing: NcAbiPassing) -> Self {
         match passing {
-            NcAbiPassing::WeakComPtrOut { mode } => Self {
-                tag: NC_ABI_PASSING_WEAK_COM_PTR_OUT,
+            NcAbiPassing::ComWeakOut { mode } => Self {
+                tag: NC_ABI_PASSING_COM_WEAK_OUT,
                 threading: threading_descriptor(mode),
             },
             NcAbiPassing::ComBoxIn { mode } => Self {
@@ -511,8 +511,8 @@ impl NcAbiPassingDescriptor {
                 tag: NC_ABI_PASSING_COM_MUT,
                 threading: threading_descriptor(mode),
             },
-            NcAbiPassing::OptionalComPtrOut { mode } => Self {
-                tag: NC_ABI_PASSING_OPTIONAL_COM_PTR_OUT,
+            NcAbiPassing::OptionalComArcOut { mode } => Self {
+                tag: NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT,
                 threading: threading_descriptor(mode),
             },
             NcAbiPassing::ScopedComRefOut { mode } => Self {
@@ -575,8 +575,8 @@ impl NcAbiPassingDescriptor {
                 tag: NC_ABI_PASSING_COM_REF,
                 threading: threading_descriptor(mode),
             },
-            NcAbiPassing::ComPtrOut { mode } => Self {
-                tag: NC_ABI_PASSING_COM_PTR_OUT,
+            NcAbiPassing::ComArcOut { mode } => Self {
+                tag: NC_ABI_PASSING_COM_ARC_OUT,
                 threading: threading_descriptor(mode),
             },
         }

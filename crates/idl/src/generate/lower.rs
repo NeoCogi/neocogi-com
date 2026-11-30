@@ -169,9 +169,9 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
                 kind: AbiReturnKind::Plain,
             });
         }
-        ReturnPassing::SharedOwner { optional } => (InterfaceOwnership::Shared, quote! { ComPtr }, optional),
+        ReturnPassing::SharedOwner { optional } => (InterfaceOwnership::Shared, quote! { ComArc }, optional),
         ReturnPassing::BoxOwner => (InterfaceOwnership::Exclusive, quote! { ComBox }, false),
-        ReturnPassing::SharedObserver => (InterfaceOwnership::WeakShared, quote! { WeakComPtr }, false),
+        ReturnPassing::SharedObserver => (InterfaceOwnership::WeakShared, quote! { ComWeak }, false),
         ReturnPassing::BorrowedLoan { mutable, .. } | ReturnPassing::ScopedLoan { mutable } => {
             let interface_ty = object(graph, module, ty)?;
             let nc = &graph.support;
@@ -217,7 +217,7 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
     Ok(AbiReturn {
         rust_ty: rust_type(rust_ty)?,
         abi_ty,
-        kind: AbiReturnKind::ComPtr {
+        kind: AbiReturnKind::ComArc {
             optional,
             ownership,
             interface_ty: Box::new(interface),

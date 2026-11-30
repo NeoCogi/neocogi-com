@@ -290,7 +290,7 @@ value IDs follow a separate policy and may still explicitly use nil.
 
 ```rust,ignore
 interface Catalog {
-    fn find(&self, id: u64) -> Option<ComPtr<IItem>>;
+    fn find(&self, id: u64) -> Option<ComArc<IItem>>;
     fn item(&self) -> Option<&IItem>;
     fn item_mut(&mut self) -> Option<&mut IItem>;
     fn use_item(&self, item: Option<&mut IItem>) -> Result<()>;
@@ -323,7 +323,7 @@ lifetime. It can be a field of the receiver or other storage that lives long
 enough. A scoped visitor can borrow from a provider-local box during synchronous
 delivery. A borrowed result requires a method without writable output buffers.
 
-A required `ComPtr<I>` result transfers one strong owner. An optional
+A required `ComArc<I>` result transfers one strong owner. An optional
 transfer uses both-null for successful absence. A boxed result transfers
 the sole owner. A borrowed result transfers no ownership. Native success
 initializes the output slot. Shape and exact identity are checked before
@@ -390,7 +390,7 @@ struct Node<T> { value: T, children: Vec<Node<T>> }
 
 enum Change<T>: u8 { Set(T), Clear }
 
-struct Handle<I> { object: ComPtr<I> }
+struct Handle<I> { object: ComArc<I> }
 
 interface ITreeInput {
     fn accept(&mut self, change: &Change<Node<String>>) -> Result<()>;
@@ -399,7 +399,7 @@ interface ITreeInput {
 ```
 
 `Handle<IUnknown>` is valid: the interface argument becomes the referent of an
-explicit owner. Replacing `ComPtr<I>` with `I` in that template makes this use
+explicit owner. Replacing `ComArc<I>` with `I` in that template makes this use
 invalid. Likewise, `Node<bool>` is finite because its children are a sequence;
 `struct Loop<T> { child: Option<Loop<T>> }` fails when instantiated. Generic values can appear in ordinary interface methods and aggregate fields.
 
@@ -493,7 +493,7 @@ interface IWidget {
 }
 
 interface Button: IWidget {
-    fn label(&self) -> Result<ComPtr<INcString>>;
+    fn label(&self) -> Result<ComArc<INcString>>;
     fn set_label(&mut self, label: &[u8]) -> Result<()>;
     fn set_image(&mut self, image: &ITexture) -> Result<()>;
 }
@@ -507,11 +507,11 @@ interface UiFactory {
 }
 
 interface UiRuntime {
-    fn widgets(&self) -> Result<ComPtr<UiFactory>>;
+    fn widgets(&self) -> Result<ComArc<UiFactory>>;
 }
 
 interface UiPluginFactory {
-    fn create_runtime(&self) -> Result<ComPtr<UiRuntime>>;
+    fn create_runtime(&self) -> Result<ComArc<UiRuntime>>;
 }
 ```
 
@@ -671,7 +671,7 @@ interface Editor {
 
 Records and enums use one recursive value model. Fields can contain scalars,
 other records/enums, `String`, fixed arrays, `Option<T>`, owned sequence fields `Vec<T>`
-(owned as `Vec<T>`), and explicit object capabilities (`ComPtr` or `WeakComPtr`).
+(owned as `Vec<T>`), and explicit object capabilities (`ComArc` or `ComWeak`).
 There is no `#[message]` annotation or implicit per-record receiver interface.
 
 Every field uses its checked wire representation. A nested `bool` is a `u8`
@@ -706,7 +706,7 @@ In ordinary tagged value positions, the bundled `Option<T>` follows enum rules.
 Copied payloads allow copied arguments/results, and owned payloads require
 borrowing the complete enum. Root interface results follow their declared owner
 or scoped loan transfer contract.
-A method can borrow an entire tagged value with `&Option<ComPtr<I>>`.
+A method can borrow an entire tagged value with `&Option<ComArc<I>>`.
 Decoding it into an owned value retains a present capability. At a method root,
 the bundled `Option<&I>` instead describes an optional interface input or a
 borrowed result. An explicit scoped method delivers within its callback. To specialize such a slot, declare `Option<T>` at its root and
@@ -859,7 +859,7 @@ Rust family: `ITexture`, `ITextureAbi`, `ITextureVTable`, `ITextureVtblFor` and
 selected supplying Rust route; it creates no replacement interface identity or
 table. For coherent generated bindings, both owner and imported paths name the
 same Rust types. Providers can use `#[com_object(consumer::ITexture)]`, implement
-`consumer::ITexture`, and query/call through `ComPtr<consumer::ITextureAbi>` or
+`consumer::ITexture`, and query/call through `ComArc<consumer::ITextureAbi>` or
 `ComRef<'_, consumer::ITextureAbi>`. Cargo include entries explicitly forward the
 whole family so consumer globs cannot make its named companions ambiguous.
 Admission reserves all those public names at the authored import identifier;
@@ -906,10 +906,10 @@ Changing an ABI-significant member sequence still changes the fingerprint.
 - `&Interface` and `&mut Interface` lend shared or mutable call access,
   respectively. `Option<&Interface>` permits absence.
 - Owned object results require an explicit ownership wrapper such as
-  `ComPtr<Interface>` or `ComBox<Interface>`; a bare interface is not a value.
+  `ComArc<Interface>` or `ComBox<Interface>`; a bare interface is not a value.
 - `&str` lowers to a readable byte view for text. Providers validate UTF-8 when
   acquiring text. Stored `String` is owned UTF-8 data; an owned COM string object
-  uses the explicit `ComPtr<INcString>` capability.
+  uses the explicit `ComArc<INcString>` capability.
 - `&[T]` is a borrowed contiguous input slice whose element type is ABI-safe.
 - `&mut [T]` is fresh caller-owned output storage filled synchronously by the callee;
   old contents are never input. Providers receive `NcOutputWriter`, callers pass
@@ -924,7 +924,7 @@ Changing an ABI-significant member sequence still changes the fingerprint.
   positions. At method roots it can declare optional COM slots, as described
   in [interface loans and return projections](#interface-loans-and-return-projections).
 - `usize`, `isize`, arbitrary Rust references and layouts are not IDL wire types.
-  `Vec`, `Slice`, `Array`, and `ComPtr` are explicit IDL constructors with checked
+  `Vec`, `Slice`, `Array`, and `ComArc` are explicit IDL constructors with checked
   lowering; Rust container layouts never become their foreign representation.
 
 Generated data values automatically implement both `ComSerialize` and
@@ -1208,18 +1208,18 @@ signature. Factory acquisition compares both before calling bootstrap;
 Different disconnected revisions can coexist. The runtime does not register a
 module graph or impose a process-wide single revision for each module.
 
-`WeakComPtr<I>` uses ownership tag 15. Shared strong references use 9 and
+`ComWeak<I>` uses ownership tag 15. Shared strong references use 9 and
 exclusive owners use 12. Tag 13 is reserved. Closed generic identities encode
 the declared ownership category.
 
 ## Implementation and plugin publication
 
-A shared implementation constructs `ComPtr<I>` from an initialized value.
-`ComPtr<I>::downgrade()` creates a `WeakComPtr<I>`, and promotion acquires a
+A shared implementation constructs `ComArc<I>` from an initialized value.
+`ComArc<I>::downgrade()` creates a `ComWeak<I>`, and promotion acquires a
 new strong interface owner while the allocation is live.
 
-For example, a contract can return `Result<WeakComPtr<Service>>`, or borrow a
-record containing `observer: WeakComPtr<Service>`. Nested records, arrays,
+For example, a contract can return `Result<ComWeak<Service>>`, or borrow a
+record containing `observer: ComWeak<Service>`. Nested records, arrays,
 sequences, options and closed generic fields preserve weak ownership. Acquisition
 checks presence and exact interface on producer-guaranteed shared backing without
 promotion, so expired
@@ -1230,7 +1230,7 @@ record to transfer weak facts. Structural metadata distinguishes `WeakObject`
 from the strong `Object` case.
 
 `#[com_object(Interface)]` implements any closed interface contract using private
-Rust fields. Shared providers use `ComPtr::new(initialized_value)`. Providers marked
+Rust fields. Shared providers use `ComArc::new(initialized_value)`. Providers marked
 `ownership = exclusive` use `ComBox::new(initialized_value)` with the selected
 interface inferred from `ComBox<I>`. Shared weak identities can be connected
 privately after allocation and before the factory returns. Unit objects also require
@@ -1242,13 +1242,13 @@ in its implementation crate:
 
 ```rust,ignore
 #[neocogi_com_sdk::plugin(name = "example.plugin")]
-fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<api::IRootAbi>, neocogi_com_sdk::NcStatus> {
-    Ok(neocogi_com_sdk::ComPtr::new(Root::new()))
+fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<api::IRootAbi>, neocogi_com_sdk::NcStatus> {
+    Ok(neocogi_com_sdk::ComArc::new(Root::new()))
 }
 ```
 
 The return must explicitly spell
-`Result<ComPtr<RootAbi>, NcStatus>`. Qualified paths are accepted. The signed
+`Result<ComArc<RootAbi>, NcStatus>`. Qualified paths are accepted. The signed
 interface determines the threading permissions and Rust checks the error type. Generated roots use shared storage
 and shared receivers for their own and inherited methods. A shared root can
 return boxed products with exclusive access. The macro reads the generated
@@ -1387,7 +1387,7 @@ require a finite allocation-free element maximum and checked capacity. Copied
 returns use actual-value accounting. See [prepared output completion](COM_OUTPUT_COMPLETION.md).
 
 The signed interface marker `I` supplies the threading requirements for
-`ComBox<I>`, `ComPtr<I>`, `WeakComPtr<I>`, `ComRef<'a, I>` and `ComMut<'a, I>`.
+`ComBox<I>`, `ComArc<I>`, `ComWeak<I>`, `ComRef<'a, I>` and `ComMut<'a, I>`.
 See the [ABI threading table](../abi.md#threading-capabilities) for the `Send`
 and `Sync` bounds that each handle applies to `I`.
 

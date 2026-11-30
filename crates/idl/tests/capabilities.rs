@@ -8,23 +8,23 @@ fn unsupported_deserialization_reports_the_missing_field_operation() {
     let prefix = "interface IToken {} ";
     for (source, reason) in [
         (
-            "#[persistence(default)] struct Snapshot { token: ComPtr<IToken> }",
+            "#[persistence(default)] struct Snapshot { token: ComArc<IToken> }",
             "object reconstruction contract",
         ),
         (
-            "#[persistence(default)] struct Snapshot { tokens: Vec<Option<ComPtr<IToken>>> }",
+            "#[persistence(default)] struct Snapshot { tokens: Vec<Option<ComArc<IToken>>> }",
             "object reconstruction contract",
         ),
         (
-            "#[persistence(default)] struct Snapshot { tokens: [ComPtr<IToken>; 2] }",
+            "#[persistence(default)] struct Snapshot { tokens: [ComArc<IToken>; 2] }",
             "object reconstruction contract",
         ),
         (
-            "#[persistence(default)] struct Data<T> { value: T } struct Snapshot { data: Data<ComPtr<IToken>> }",
+            "#[persistence(default)] struct Data<T> { value: T } struct Snapshot { data: Data<ComArc<IToken>> }",
             "object reconstruction contract",
         ),
         (
-            "#[persistence(default)] struct Node<T> { children: Vec<Node<T>>, value: T } struct Snapshot { data: Node<ComPtr<IToken>> }",
+            "#[persistence(default)] struct Node<T> { children: Vec<Node<T>>, value: T } struct Snapshot { data: Node<ComArc<IToken>> }",
             "object reconstruction contract",
         ),
     ] {
@@ -42,7 +42,7 @@ fn unsupported_deserialization_reports_the_missing_field_operation() {
 fn transport_and_local_deserialization_are_separate_capabilities() {
     let source = r#"
         interface IToken {}
-        struct Snapshot { token: ComPtr<IToken> }
+        struct Snapshot { token: ComArc<IToken> }
         interface IInput { fn accept(&mut self, value: &Snapshot) -> Result<()>; }
         struct Unused<T> { value: T }
     "#;
@@ -171,13 +171,13 @@ fn imported_decoder_failure_preserves_both_source_locations() {
     let template = parse_module(Path::new("proof/template.ncidl"), "#[persistence(default)] struct Data<T> { value: T }").unwrap();
     let consumer = parse_module(
         Path::new("proof/consumer.ncidl"),
-        "extern proof.template; use proof.template::Data; struct Snapshot { data: Data<ComPtr<IUnknown>> }",
+        "extern proof.template; use proof.template::Data; struct Snapshot { data: Data<ComArc<IUnknown>> }",
     )
     .unwrap();
     let diagnostic = resolve_modules(vec![consumer, template]).unwrap_err().to_string();
     assert!(diagnostic.contains("template.ncidl"), "{diagnostic}");
     assert!(diagnostic.contains("consumer.ncidl"), "{diagnostic}");
-    assert!(diagnostic.contains("Data<ComPtr<IUnknown>>"), "{diagnostic}");
+    assert!(diagnostic.contains("Data<ComArc<IUnknown>>"), "{diagnostic}");
     assert!(diagnostic.contains("decoder required for this closed specialization"), "{diagnostic}");
 }
 

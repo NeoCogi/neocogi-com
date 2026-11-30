@@ -3,7 +3,7 @@ error[E0597]: `value` does not live long enough
    |
 19 |     let value = String::from("stack-owned text");
    |         ----- binding `value` declared here
-20 |     let _retained = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Reader { value: value.as_str() });
+20 |     let _retained = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Reader { value: value.as_str() });
    |                     ------------------------------------------------------------------------------^^^^^------------
    |                     |                                                                             |
    |                     |                                                                             borrowed value does not live long enough

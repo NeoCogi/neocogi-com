@@ -17,5 +17,5 @@ impl<T: AsRef<str>> IRead for Reader<T> {
 
 fn main() {
     let value = String::from("stack-owned text");
-    let _retained = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Reader { value: value.as_str() });
+    let _retained = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Reader { value: value.as_str() });
 }

@@ -59,7 +59,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             format!(
                 r#"
             #![allow(dead_code, unused_imports)]
-            use neocogi_com_sdk::{{com_object, ComBox, ComInterface, ComPtr, ComRef, NcStatus}};
+            use neocogi_com_sdk::{{com_object, ComBox, ComInterface, ComArc, ComRef, NcStatus}};
             use std::{{cell::Cell, marker::PhantomData, rc::Rc, sync::{{Arc, MutexGuard}}}};
             mod bindings {{ include!(concat!(env!("OUT_DIR"), "/bindings.rs")); }}
             use bindings::*;
@@ -90,9 +90,9 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             struct Provider {{ state: Arc<u32> }}
             impl Shared for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(*self.state) }} }}
             fn main() {{
-                let pointer = ComPtr::<SharedAbi>::new(Provider {{ state: Arc::new(42) }});
-                send::<ComPtr<SharedAbi>>();
-                sync::<ComPtr<SharedAbi>>();
+                let pointer = ComArc::<SharedAbi>::new(Provider {{ state: Arc::new(42) }});
+                send::<ComArc<SharedAbi>>();
+                sync::<ComArc<SharedAbi>>();
                 let raw = pointer.as_raw();
                 // SAFETY: the owner retains the table and shared backing
                 // while the checked ABI query acquires its own reference.
@@ -123,7 +123,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             // Establish each independent marker fixture before using it negatively.
             send::<Cell<u32>>();
             sync::<MutexGuard<'static, u32>>();
-            let pointer: ComPtr<LocalAbi> = ComPtr::new(Provider { state: Rc::new(42) });
+            let pointer: ComArc<LocalAbi> = ComArc::new(Provider { state: Rc::new(42) });
             assert_eq!(pointer.value().unwrap(), 42);
             println!("local provider and marker premises passed");
         }
@@ -185,7 +185,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
                 drop(local);
             }).join().unwrap();
             assert_eq!(drops.load(Ordering::SeqCst), 2);
-            let pointer: ComPtr<SharedAbi> = ComPtr::new(Phantom::<Rc<u32>> { marker: PhantomData });
+            let pointer: ComArc<SharedAbi> = ComArc::new(Phantom::<Rc<u32>> { marker: PhantomData });
             assert_eq!(pointer.value().unwrap(), 7);
             println!("generic exclusive projections and phantom called");
         }
@@ -235,7 +235,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
                 #[com_object(Derived)] struct Provider;
                 impl Shared for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
                 impl Derived for Provider {{}}
-                fn main() {{ drop(ComPtr::<{target}>::new(Provider)); }}
+                fn main() {{ drop(ComArc::<{target}>::new(Provider)); }}
             "#
             ),
         );
@@ -290,9 +290,9 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             assert_eq!(<SharedAbi as ComInterface>::THREADING.as_raw(), 1);
             assert_eq!(<TransferAbi as ComInterface>::THREADING.as_raw(), 2);
             assert_eq!(<ShareAbi as ComInterface>::THREADING.as_raw(), 3);
-            let local: ComPtr<LocalAbi> = ComPtr::new(LocalProvider);
-            let shared: ComPtr<SharedAbi> = ComPtr::new(SharedProvider);
-            let transfer: ComPtr<TransferAbi> = ComPtr::new(TransferProvider);
+            let local: ComArc<LocalAbi> = ComArc::new(LocalProvider);
+            let shared: ComArc<SharedAbi> = ComArc::new(SharedProvider);
+            let transfer: ComArc<TransferAbi> = ComArc::new(TransferProvider);
             use neocogi_com_sdk::{
                 NcAbiPassingDescriptor, NcAbiTypeDescriptor, NC_ABI_PASSING_COM_REF,
                 NC_ABI_THREADING_THREAD_LOCAL, NC_ABI_THREADING_THREAD_SAFE,
@@ -316,8 +316,8 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             }
 
             static VALUE: std::sync::Mutex<u32> = std::sync::Mutex::new(67);
-            let share: ComPtr<ShareAbi> = ComPtr::new(ShareProvider(VALUE.lock().unwrap()));
-            let slots = ComPtr::<LoanSlotsAbi>::new(Slots);
+            let share: ComArc<ShareAbi> = ComArc::new(ShareProvider(VALUE.lock().unwrap()));
+            let slots = ComArc::<LoanSlotsAbi>::new(Slots);
             assert_eq!(slots.check(local.as_com_ref(), shared.as_com_ref(), transfer.as_com_ref(), share.as_com_ref()), 109);
             assert!(VALUE.try_lock().is_err());
             drop(share);
@@ -373,9 +373,9 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         impl Shared for Provider { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
         impl Derived for Provider {}
         #[neocogi_com_sdk::plugin(name = "nc.tests.threading-admission")]
-        fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComPtr<SharedAbi>, NcStatus> {
+        fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComArc<SharedAbi>, NcStatus> {
             ACQUIRED.fetch_add(1, Ordering::SeqCst);
-            Ok(ComPtr::new(Provider))
+            Ok(ComArc::new(Provider))
         }
         fn main() {
             let runtime = neocogi_com_host::initialize_runtime();

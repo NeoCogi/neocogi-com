@@ -17,12 +17,12 @@ enum ExtentReport {
 
 /// Immutable domain fact with a source which cannot retain the producer.
 struct ExtentNotification {
-    source: WeakComPtr<ExampleObject>,
+    source: ComWeak<ExampleObject>,
     extent: Extent,
 }
 
 /// Construction selects one domain observer for the lifetime of this object.
 enum ExtentBinding {
     Unobserved,
-    Observed(ComPtr<IExtentObserver>),
+    Observed(ComArc<IExtentObserver>),
 }

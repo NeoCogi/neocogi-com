@@ -40,7 +40,7 @@ impl IOrdinaryOutputs for OrdinaryOutputs {
 
 #[test]
 fn provider_validates_all_converted_outputs_before_publishing_any() {
-    let provider = ::neocogi_com_sdk::ComPtr::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
+    let provider = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
     let raw = provider.as_raw();
     let mut flags = [0_u8];
     let mut flags_written = 0;
@@ -99,7 +99,7 @@ unsafe extern "C" fn invalid_later_buffer(
 
 #[test]
 fn caller_validates_later_output_before_publishing_earlier_buffer() {
-    let provider = ::neocogi_com_sdk::ComPtr::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
+    let provider = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
     let mut raw = provider.as_raw();
     // SAFETY: the generated vtable contains only function pointers/static metadata;
     // duplicating it locally does not transfer ownership or change provider storage.
@@ -121,7 +121,7 @@ fn caller_validates_later_output_before_publishing_earlier_buffer() {
 #[test]
 fn ordinary_admission_rejection_discards_seeded_outputs_in_either_order() {
     for reject_first in [true, false] {
-        let provider = ::neocogi_com_sdk::ComPtr::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
+        let provider = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
         let mut flags = generated_calls::seeded_output(true);
         let mut choices = generated_calls::seeded_output(Choice::Idle);
         let result = provider.buffers(
@@ -136,7 +136,7 @@ fn ordinary_admission_rejection_discards_seeded_outputs_in_either_order() {
 /// A successful empty replacement publishes an empty group without retaining old values.
 #[test]
 fn ordinary_empty_success_replaces_seeded_outputs() {
-    let provider = ::neocogi_com_sdk::ComPtr::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
+    let provider = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
     let mut flags = generated_calls::seeded_output(true);
     let mut choices = generated_calls::seeded_output(Choice::Idle);
     assert_eq!(provider.buffers(flags.output(0, 0), choices.output(0, 0)), Ok(()));
@@ -218,7 +218,7 @@ impl IOneWay for OneWay {
 /// Real COM delegation lends the same raw wire slots and requires no scratch storage.
 struct Forwarded {
     /// Owning shared handle keeps only the provider alive, not caller storage.
-    source: ComPtr<IOneWayAbi>,
+    source: ComArc<IOneWayAbi>,
     /// The recovery test exposes the status observed by the outer provider.
     recover_errors: bool,
 }
@@ -308,7 +308,7 @@ fn generated_group_checks_outputs_in_parameter_and_element_order() {
         siblings: competing_sibling_errors,
         ..IOneWayVtblFor::<OneWay>::VTABLE
     };
-    let source = ComPtr::<IOneWayAbi>::new(OneWay);
+    let source = ComArc::<IOneWayAbi>::new(OneWay);
     let raw = ComRaw {
         object: source.as_raw().object,
         vtable: &table,
@@ -329,10 +329,10 @@ fn delegated_sibling_failure_rolls_back_before_outer_success() {
         siblings: competing_sibling_errors,
         ..IOneWayVtblFor::<OneWay>::VTABLE
     };
-    let raw = ComPtr::<IOneWayAbi>::new(OneWay).into_raw();
+    let raw = ComArc::<IOneWayAbi>::new(OneWay).into_raw();
     // SAFETY: the static shim preserves the original transfer and lifecycle.
-    let source = unsafe { ComPtr::from_raw_owned(ComRaw { vtable: &TABLE, ..raw }) }.unwrap();
-    let outer = ComPtr::<IOneWayAbi>::new(Forwarded { source, recover_errors: true });
+    let source = unsafe { ComArc::from_raw_owned(ComRaw { vtable: &TABLE, ..raw }) }.unwrap();
+    let outer = ComArc::<IOneWayAbi>::new(Forwarded { source, recover_errors: true });
     let mut left = generated_calls::seeded_output(Choice::Idle);
     let mut right = generated_calls::seeded_output(Choice::Idle);
     assert_eq!(outer.siblings(left.output(4, 2), right.output(0, 2)), Ok(101));
@@ -343,8 +343,8 @@ fn delegated_sibling_failure_rolls_back_before_outer_success() {
 #[test]
 fn generated_forwarding_preserves_short_prefix_and_discards_failed_output() {
     use allocation_probe::Probe;
-    let source = ::neocogi_com_sdk::ComPtr::<IOneWayAbi>::new(OneWay);
-    let forwarded = ::neocogi_com_sdk::ComPtr::<IOneWayAbi>::new(Forwarded { source, recover_errors: false });
+    let source = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(OneWay);
+    let forwarded = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(Forwarded { source, recover_errors: false });
     let mut output = NcOutputBuffer::new();
     assert_eq!(forwarded.get(false, output.output(0, 4)), Ok(37));
     assert_eq!(output.as_slice(), [Choice::Filled(Details { flags: [true, false] })]);
@@ -392,11 +392,11 @@ fn generated_forwarding_validates_before_outer_recovery() {
         get: invalid_forwarded_output,
         ..IOneWayVtblFor::<OneWay>::VTABLE
     };
-    let raw = ::neocogi_com_sdk::ComPtr::<IOneWayAbi>::new(OneWay).into_raw();
+    let raw = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(OneWay).into_raw();
     // SAFETY: the real OneWay owner is transferred unchanged. The static table
     // preserves identity and lifecycle operations and forwards its sole getter.
-    let source = unsafe { ComPtr::from_raw_owned(ComRaw { vtable: &INVALID, ..raw }) }.unwrap();
-    let forwarded = ::neocogi_com_sdk::ComPtr::<IOneWayAbi>::new(Forwarded { source, recover_errors: true });
+    let source = unsafe { ComArc::from_raw_owned(ComRaw { vtable: &INVALID, ..raw }) }.unwrap();
+    let forwarded = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(Forwarded { source, recover_errors: true });
     let mut output = NcOutputBuffer::new();
     for (bad_count, recovered) in [(false, 101), (true, 102)] {
         assert_eq!(forwarded.get(bad_count, output.output(0, 1)), Ok(recovered));

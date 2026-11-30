@@ -4,7 +4,7 @@ interface ICounter {
     /// Returns the number of AddRef calls observed so far.
     fn additions(&self) -> Result<u32>;
     /// Returns an owned reference alongside deliberately malformed foreign output.
-    fn malformed_output(&self, output: &mut [bool]) -> Result<ComPtr<IDerivedCounter>>;
+    fn malformed_output(&self, output: &mut [bool]) -> Result<ComArc<IDerivedCounter>>;
 }
 
 #[id("f3727294-c877-5182-8b97-57135e01736c")]

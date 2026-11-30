@@ -25,7 +25,7 @@ interface Textbox: IStream<Changed> {
     fn resize(&mut self, size: Size) -> Result<()>;
 }
 interface Widgets {
-    fn textbox(&self) -> Result<ComPtr<Textbox>>;
+    fn textbox(&self) -> Result<ComArc<Textbox>>;
 }
 "#;
 
@@ -344,7 +344,7 @@ mod metadata_calls {
         assert_eq!(method.name, "read");
         assert!(method.parameters.is_empty());
         assert_eq!(method.returns, neocogi_com_sdk::idl_metadata::MethodType::Value(neocogi_com_sdk::idl_metadata::ValueType::Scalar("u32")));
-        let owner = ::neocogi_com_sdk::ComPtr::<::neocogi_com_sdk::IUnknown>::new(Provider);
+        let owner = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Provider);
         let projection = owner.query::<PlainAbi>().unwrap();
         assert_eq!(projection.read(), Ok(37));
     }

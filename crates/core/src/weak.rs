@@ -5,7 +5,7 @@
 //! value. Logical domain closure is deliberately independent of this protocol.
 use core::{marker::PhantomData, ptr::NonNull};
 use crate::lifetime::NcSharedLifetimeState;
-use crate::{__NcSupportedBy, ComInterface, ComPtr, ComRaw, IUnknown, NcStatus, NC_E_NOINTERFACE, NC_E_POINTER};
+use crate::{__NcSupportedBy, ComInterface, ComArc, ComRaw, IUnknown, NcStatus, NC_E_NOINTERFACE, NC_E_POINTER};
 
 /// An ABI token for one nullable shared lifetime header.
 ///
@@ -38,23 +38,23 @@ impl NcSharedWeakRaw {
 ///
 /// Thread-local weak references cannot be sent or shared with another thread:
 /// ```compile_fail
-/// use neocogi_com::{WeakComPtr, IUnknown};
+/// use neocogi_com::{ComWeak, IUnknown};
 /// fn require_send<T: Send>() {}
-/// require_send::<WeakComPtr<IUnknown>>();
+/// require_send::<ComWeak<IUnknown>>();
 /// ```
 /// ```compile_fail
-/// use neocogi_com::{WeakComPtr, IUnknown};
+/// use neocogi_com::{ComWeak, IUnknown};
 /// fn require_sync<T: Sync>() {}
-/// require_sync::<WeakComPtr<IUnknown>>();
+/// require_sync::<ComWeak<IUnknown>>();
 /// ```
 #[repr(transparent)]
-pub struct WeakComPtr<T: ComInterface + ?Sized> {
+pub struct ComWeak<T: ComInterface + ?Sized> {
     /// Exactly one provider-owned weak reference; safe construction requires presence.
     control: NonNull<NcSharedLifetimeState>,
     /// Keeps the requested interface and threading permissions in the static type.
     marker: PhantomData<fn(*const T) -> *const T>,
 }
-impl<T: ComInterface + ?Sized> WeakComPtr<T> {
+impl<T: ComInterface + ?Sized> ComWeak<T> {
     /// Adopts an owned weak token for this exact interface and threading capability.
     ///
     /// # Safety
@@ -110,8 +110,8 @@ impl<T: ComInterface + ?Sized> WeakComPtr<T> {
     /// Acquires the original object if it still exists, validating its exact contract.
     /// Destruction returns None; interface/signature/provider errors remain errors.
     /// `successful_lookup_transfers_acquired_owner` in `proof/ComProof/Shared.lean`
-    /// describes moving the acquired strong count into the returned `ComPtr`.
-    pub fn upgrade(&self) -> Result<Option<ComPtr<T>>, NcStatus> {
+    /// describes moving the acquired strong count into the returned `ComArc`.
+    pub fn upgrade(&self) -> Result<Option<ComArc<T>>, NcStatus> {
         // SAFETY: self retains the provider token and its original threading mode.
         let raw = unsafe { NcSharedLifetimeState::upgrade(self.control.as_ptr(), &T::INTERFACE_ID) }?;
         match raw {
@@ -121,7 +121,7 @@ impl<T: ComInterface + ?Sized> WeakComPtr<T> {
                     vtable: raw.vtable.cast(),
                 };
                 // SAFETY: the shared helper validated T and transfers one strong owner.
-                let owner = unsafe { ComPtr::from_raw_owned(raw) }.expect("validated upgraded pair is present");
+                let owner = unsafe { ComArc::from_raw_owned(raw) }.expect("validated upgraded pair is present");
                 Ok(Some(owner))
             }
             None => Ok(None),
@@ -133,17 +133,17 @@ impl<T: ComInterface + ?Sized> WeakComPtr<T> {
     /// This consumes the existing weak owner without cloning it, querying the
     /// value, or extending its strong lifetime. It is useful for diagnostics and
     /// heterogeneous identity collections.
-    pub fn into_unknown(self) -> WeakComPtr<IUnknown> {
+    pub fn into_unknown(self) -> ComWeak<IUnknown> {
         let control = self.control;
         core::mem::forget(self);
-        WeakComPtr { control, marker: PhantomData }
+        ComWeak { control, marker: PhantomData }
     }
 
     /// Selects another exact interface without promoting or borrowing the value.
     /// Expired sources retain their immutable class metadata through this observer.
     /// `Step.retainWeak` in `proof/ComProof/Shared.lean` accounts for the new
     /// weak reference while the source keeps the header alive.
-    pub fn query<U>(&self) -> Result<WeakComPtr<U>, NcStatus>
+    pub fn query<U>(&self) -> Result<ComWeak<U>, NcStatus>
     where
         U: ComInterface + __NcSupportedBy<T>,
     {
@@ -151,7 +151,7 @@ impl<T: ComInterface + ?Sized> WeakComPtr<T> {
         unsafe { self.control.as_ref().try_cast(&U::INTERFACE_ID) }?;
         // SAFETY: validation precedes acquisition and this token remains alive.
         unsafe { self.control.as_ref().weak_retain() };
-        Ok(WeakComPtr {
+        Ok(ComWeak {
             control: self.control,
             marker: PhantomData,
         })
@@ -159,11 +159,11 @@ impl<T: ComInterface + ?Sized> WeakComPtr<T> {
 
     /// Compares canonical lifetime identities without promoting either object.
     /// Retaining the control blocks prevents address reuse while comparison is possible.
-    pub fn same_object<U: ComInterface + ?Sized>(&self, other: &WeakComPtr<U>) -> bool {
+    pub fn same_object<U: ComInterface + ?Sized>(&self, other: &ComWeak<U>) -> bool {
         self.control == other.control
     }
 }
-impl<T: ComInterface + ?Sized> Clone for WeakComPtr<T> {
+impl<T: ComInterface + ?Sized> Clone for ComWeak<T> {
     /// Retains the same weak control identity, without affecting the strong lifetime.
     fn clone(&self) -> Self {
         // SAFETY: this handle owns a live token while its provider retains another.
@@ -174,24 +174,24 @@ impl<T: ComInterface + ?Sized> Clone for WeakComPtr<T> {
         }
     }
 }
-impl<T: ComInterface + ?Sized> Drop for WeakComPtr<T> {
+impl<T: ComInterface + ?Sized> Drop for ComWeak<T> {
     /// Releases exactly this weak reference through the allocating provider.
     fn drop(&mut self) {
         // SAFETY: the owned token is consumed once and never accessed afterwards.
         unsafe { NcSharedLifetimeState::weak_release(self.control.as_ptr()) };
     }
 }
-impl<T: ComInterface + ?Sized> core::fmt::Debug for WeakComPtr<T> {
+impl<T: ComInterface + ?Sized> core::fmt::Debug for ComWeak<T> {
     /// Reports identity only; formatting does not promote or access the object value.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_tuple("WeakComPtr").field(&self.control).finish()
+        f.debug_tuple("ComWeak").field(&self.control).finish()
     }
 }
 // SAFETY: the original Shared capability requires concurrent lifetime operations
 // and permits final destruction on any thread. Local weak handles gain neither trait.
-unsafe impl<T: ComInterface + ?Sized> Send for WeakComPtr<T> where T: Send + Sync {}
+unsafe impl<T: ComInterface + ?Sized> Send for ComWeak<T> where T: Send + Sync {}
 // SAFETY: as above; immutable sharing only invokes the provider's atomic weak protocol.
-unsafe impl<T: ComInterface + ?Sized> Sync for WeakComPtr<T> where T: Send + Sync {}
+unsafe impl<T: ComInterface + ?Sized> Sync for ComWeak<T> where T: Send + Sync {}
 
 /// Obtains a provider weak token while a strong reference keeps its source alive.
 ///

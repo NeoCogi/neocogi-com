@@ -784,8 +784,8 @@ fn attach_named_source(name: &mut NamedType, source: &SourceFile) {
 fn attach_type_source(ty: &mut IdlType, source: &SourceFile) {
     match ty {
         IdlType::Named(name) => attach_named_source(name, source),
-        IdlType::ComPtr(value)
-        | IdlType::WeakComPtr(value)
+        IdlType::ComArc(value)
+        | IdlType::ComWeak(value)
         | IdlType::ComBox(value)
         | IdlType::Borrowed(value)
         | IdlType::BorrowedMut(value)

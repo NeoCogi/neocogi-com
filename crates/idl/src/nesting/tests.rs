@@ -40,8 +40,8 @@ fn normalized_type_height_preserves_boundaries_and_sugar() {
 fn all_recursive_type_spellings_share_the_inline_height_boundary() {
     for (prefix, suffix) in [
         ("Vec<", ">"),
-        ("ComPtr<", ">"),
-        ("WeakComPtr<", ">"),
+        ("ComArc<", ">"),
+        ("ComWeak<", ">"),
         ("ComBox<", ">"),
         ("Slice<", ">"),
         ("Array<", ", 1>"),

@@ -72,14 +72,14 @@ Concrete Rust state implements generated traits and uses `com_object`. This
 runnable example uses the ordinary object-children contract:
 
 ```rust
-use neocogi_com_sdk::{com_object, ComBox, ComPtr, IUnknown, NcStatus, NC_E_OUT_OF_RANGE};
+use neocogi_com_sdk::{com_object, ComBox, ComArc, IUnknown, NcStatus, NC_E_OUT_OF_RANGE};
 use neocogi_com_sdk::persistence::{IObjectChildren, IObjectChildrenAbi};
 
 #[com_object(neocogi_com_sdk::persistence::IObjectChildren, ownership = exclusive)]
 struct EmptyChildren;
 impl IObjectChildren for EmptyChildren {
     fn count(&self) -> Result<u32, NcStatus> { Ok(0) }
-    fn get(&self, _: u32) -> Result<ComPtr<IUnknown>, NcStatus> { Err(NC_E_OUT_OF_RANGE) }
+    fn get(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> { Err(NC_E_OUT_OF_RANGE) }
 }
 
 let owner: ComBox<IObjectChildrenAbi> = ComBox::new(EmptyChildren);
@@ -115,12 +115,12 @@ Shared ancestors occur once in the compiler's contract set; conflicting
 signatures fail compilation. Runtime queries scan static vtable pointers whose
 compact identities are separate from full inspection schemas. Inherited table
 prefixes remain; this change does not deduplicate their function entries.
-See [interface storage](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_INTERFACE_STORAGE.md) and `ComPtr`
+See [interface storage](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_INTERFACE_STORAGE.md) and `ComArc`
 rustdoc for the architectural rationale, ownership rules, and cost tradeoff.
 
-Construct the interface you intend to use with `ComPtr::<I>::new(value)`.
+Construct the interface you intend to use with `ComArc::<I>::new(value)`.
 A shared provider's weak observer is obtained with `owner.downgrade()?`.
-`weak.upgrade()?` acquires a new `ComPtr<I>` while the allocation is live and
+`weak.upgrade()?` acquires a new `ComArc<I>` while the allocation is live and
 returns `None` after its final strong release. Providers prepare concrete
 state as ordinary Rust values before construction and can share specific
 fields with application code using Rust ownership.
@@ -144,7 +144,7 @@ assert_eq!(&prefix, b"he");
 # Ok::<(), NcStatus>(())
 ```
 
-`ComStringExt` works on both `ComPtr<INcStringAbi>` and
+`ComStringExt` works on both `ComArc<INcStringAbi>` and
 `ComRef<'_, INcStringAbi>`. Its `to_string(&self) -> Result<String, NcStatus>`
 copies through the ABI and validates UTF-8; `to_bytes` returns owned bytes.
 `ComBytesExt::to_vec` and `to_i8_vec` copy byte objects. These helpers
@@ -166,7 +166,7 @@ These values remain usable independently of subsequent catalog lookups.
 - Whole-value mutation requires an exclusive receiver. Shared receivers can use Rust interior mutability.
 - Use fixed-width ABI values and generated records/enums.
 - Use `ComRef<'_, IFooAbi>` for shared loans, `ComMut<'_, IFooAbi>` for mutable
-  loans, and `ComPtr<IFooAbi>` for shared-owner returns.
+  loans, and `ComArc<IFooAbi>` for shared-owner returns.
 - Use bounded copy views for call-scoped buffers and COM objects such as
   `INcStringAbi` or `INcBytesAbi` for owned variable-size data.
 - Never expose Rust trait objects, `String`, `Vec<T>`, slices, arbitrary
@@ -207,8 +207,8 @@ impl UiFactory for UiFactoryObject {
 }
 
 #[neocogi_com_sdk::plugin(name = "my.ui")]
-fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComPtr<my_contracts::UiFactoryAbi>, neocogi_com_sdk::NcStatus> {
-    Ok(ComPtr::new(UiFactoryObject))
+fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<my_contracts::UiFactoryAbi>, neocogi_com_sdk::NcStatus> {
+    Ok(ComArc::new(UiFactoryObject))
 }
 ```
 
@@ -224,7 +224,7 @@ is enabled. A root can be any closed interface; no IDL construction role is requ
 | `NcPluginDescriptor` | Provider input to validation, registration or unregistered inspection. Includes the bootstrap function. | Borrows immutable assembly metadata and code; copying it does not retain the library. |
 | `NcPluginInfo` / `PluginInfo` | Runtime output from registered lookup/enumeration. Includes first registration origin. | Raw views live for the process; the facade owns text, paths and GUID copies while retaining the process-lived signature view. |
 | `RegisteredPlugin` | Result of loading, static registration, or a successful `find_plugin` lookup. | Copyable access to a registration in the issuing runtime. |
-| `ComPtr<FactoryAbi>` | Result of typed `RegisteredPlugin::acquire_root`. Used to call product construction methods. | Owns one COM reference, released when dropped. |
+| `ComArc<FactoryAbi>` | Result of typed `RegisteredPlugin::acquire_root`. Used to call product construction methods. | Owns one COM reference, released when dropped. |
 
 Reading either metadata record does not acquire a factory. Registration retains
 the provider descriptor; it does not convert an inspection copy into a provider.
@@ -354,7 +354,7 @@ service tables. Applications can define domain observer interfaces directly; the
 Concrete providers select one ownership policy. Shared ownership is the default;
 `#[com_object(..., ownership = exclusive)]` and
 `#[com_object(Contract, ownership = exclusive)]` select exclusive ownership.
-Shared classes use `ComPtr::new`. Exclusive classes use `ComBox::new`. Both
+Shared classes use `ComArc::new`. Exclusive classes use `ComBox::new`. Both
 construct the interface selected by the expected type.
 Every constructor takes a fully initialized Rust value. Factories obtain weak
 identities afterward and finish private event wiring before exposing an object;

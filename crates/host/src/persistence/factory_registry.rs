@@ -1,14 +1,14 @@
 //! Caller-owned recipe registration and two-pass object reconstruction.
 
 use std::collections::BTreeMap;
-use neocogi_com_sdk::{ComPtr, IUnknown, NcCopyFromBufferOffset, NcGuid, NcStatus, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY};
+use neocogi_com_sdk::{ComArc, IUnknown, NcCopyFromBufferOffset, NcGuid, NcStatus, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY};
 use neocogi_com_sdk::persistence::{IPersistenceFactoryAbi, Limits, RestoreDocument, RestoreNode};
 
 /// An explicit set of context-bound factories selected by the application.
 #[derive(Default)]
 pub(crate) struct FactoryRegistry {
     /// Recipe identity maps to one provider; replacement is never implicit.
-    factories: BTreeMap<[u8; 16], ComPtr<IPersistenceFactoryAbi>>,
+    factories: BTreeMap<[u8; 16], ComArc<IPersistenceFactoryAbi>>,
 }
 impl FactoryRegistry {
     /// Creates an empty loader with no dynamically discovered providers.
@@ -16,7 +16,7 @@ impl FactoryRegistry {
         Self::default()
     }
     /// Registers one recipe exactly once; duplicate IDs preserve the prior entry.
-    pub(crate) fn register(&mut self, id: NcGuid, factory: ComPtr<IPersistenceFactoryAbi>) -> Result<(), NcStatus> {
+    pub(crate) fn register(&mut self, id: NcGuid, factory: ComArc<IPersistenceFactoryAbi>) -> Result<(), NcStatus> {
         // Entry matching prevents replacement and releases rejected factory owners.
         match self.factories.entry(id.to_uuid_bytes()) {
             std::collections::btree_map::Entry::Vacant(entry) => {
@@ -27,7 +27,7 @@ impl FactoryRegistry {
         }
     }
     /// Uses bounded decoding and preflight before invoking any constructors.
-    pub(crate) fn restore_object_tree_with_limits(&self, bytes: &[u8], limits: Limits) -> Result<ComPtr<IUnknown>, NcStatus> {
+    pub(crate) fn restore_object_tree_with_limits(&self, bytes: &[u8], limits: Limits) -> Result<ComArc<IUnknown>, NcStatus> {
         let codec = super::ncb_format(limits.binary)?;
         let source = codec.format.deserializer(bytes).map_err(|_| NC_E_INVALID_ARG)?;
         let document = RestoreDocument::decode(source, limits)?;
@@ -47,7 +47,7 @@ impl FactoryRegistry {
         factory.validate(record.schema_version, NcCopyFromBufferOffset::new(0, &record.state), record.child_count)
     }
     /// Children are ordinary owning COM references until the parent adopts them.
-    fn construct(&self, document: &RestoreDocument) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn construct(&self, document: &RestoreDocument) -> Result<ComArc<IUnknown>, NcStatus> {
         let mut records = document.records();
         let mut parents = Vec::new();
         let mut current = BuildFrame::new(records.next().expect("a restore document has a root"));
@@ -78,7 +78,7 @@ impl FactoryRegistry {
 struct BuildFrame<'a> {
     node: &'a RestoreNode,
     remaining_children: u32,
-    children: Vec<ComPtr<IUnknown>>,
+    children: Vec<ComArc<IUnknown>>,
 }
 
 impl<'a> BuildFrame<'a> {
@@ -90,7 +90,7 @@ impl<'a> BuildFrame<'a> {
         }
     }
 
-    fn complete(self, registry: &FactoryRegistry) -> Result<ComPtr<IUnknown>, NcStatus> {
+    fn complete(self, registry: &FactoryRegistry) -> Result<ComArc<IUnknown>, NcStatus> {
         let children = if self.children.is_empty() {
             None
         } else {
@@ -99,7 +99,7 @@ impl<'a> BuildFrame<'a> {
         registry.factories.get(&self.node.type_id).ok_or(NC_E_NOT_FOUND)?.restore(
             self.node.schema_version,
             NcCopyFromBufferOffset::new(0, &self.node.state),
-            children.as_ref().map(ComPtr::as_com_ref),
+            children.as_ref().map(ComArc::as_com_ref),
         )
     }
 }
@@ -109,5 +109,5 @@ impl<'a> BuildFrame<'a> {
 fn build_allocation_layout_matches_integration_probe() {
     use core::alloc::Layout;
 
-    assert_eq!(Layout::new::<BuildFrame<'_>>(), Layout::new::<(&RestoreNode, u32, Vec<ComPtr<IUnknown>>)>());
+    assert_eq!(Layout::new::<BuildFrame<'_>>(), Layout::new::<(&RestoreNode, u32, Vec<ComArc<IUnknown>>)>());
 }

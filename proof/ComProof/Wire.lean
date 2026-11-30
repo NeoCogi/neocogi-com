@@ -26,7 +26,7 @@ The model's `.wrongIdentity` groups the distinct IID and signature errors.
 `completeResult` models checked completion before the SDK applies a direct
 Rust return projection. `safe_wrapper_method_body` in
 `crates/idl/src/codegen/interface.rs` checks the native status before reading
-the output. The checked constructors on `ComRef`, `ComMut`, and `ComPtr` in
+the output. The checked constructors on `ComRef`, `ComMut`, and `ComArc` in
 `crates/core/src/ptr.rs` perform the shape and identity checks for the declared
 contract. `ComBox::__nc_from_raw_owned_checked` in `crates/core/src/boxed.rs`
 selects canonical dispatch for both incoming owners and required boxed results.
@@ -206,7 +206,7 @@ theorem failed_result_ignores_output (tables : TableLookup) (expected : Identity
       .rejected (.native code) none := rfl
 
 /-- The `__nc_from_raw_optional_borrowed_checked` and
-`ComPtr::__nc_from_raw_optional_owned_checked` Rust constructors recognize
+`ComArc::__nc_from_raw_optional_owned_checked` Rust constructors recognize
 both-null as `Ok(None)` after a successful call. -/
 theorem optional_absence_is_success (tables : TableLookup) (expected : Identity)
     (kind : ResultKind true) :
@@ -220,7 +220,7 @@ theorem required_absence_is_rejected (tables : TableLookup) (expected : Identity
     completeResult tables expected kind .success RawPair.null =
       .rejected .requiredPairAbsent none := rfl
 
-/-- Checked absence requires all three conditions. A direct optional `ComPtr`
+/-- Checked absence requires all three conditions. A direct optional `ComArc`
 projection can also expose a checked error as `None` in the Rust wrapper. -/
 theorem checked_absence_iff_successful_optional_null (tables : TableLookup)
     (expected : Identity) {optional : Bool} (kind : ResultKind optional) (status : NativeStatus)
@@ -382,7 +382,7 @@ theorem canonical_rejection_keeps_boxed_cleanup
 Null transfers nothing (modeled with `.requiredPairAbsent`, matching Rust's
 `NC_E_POINTER`); a present token rejected by `try_cast` owes one
 `NcSharedLifetimeState::weak_release`. See
-[`WeakComPtr::__nc_from_raw_owned_checked`](../../crates/core/src/weak.rs#L89). -/
+[`ComWeak::__nc_from_raw_owned_checked`](../../crates/core/src/weak.rs#L89). -/
 def completeWeakResult (checkWeak : Nat → Identity → Except Error Unit) (expected : Identity)
     (status : NativeStatus) (control : Option Nat) : ResultCompletion :=
   match status with
@@ -617,7 +617,7 @@ let checked = unsafe { crate::raw::validate_interface(raw) }
     .and_then(|()| unsafe { try_box_cast(raw.object.cast(), &T::INTERFACE_ID) });
 ```
 
-[`ComPtr::__nc_from_raw_owned_checked`](../../crates/core/src/ptr.rs#L243),
+[`ComArc::__nc_from_raw_owned_checked`](../../crates/core/src/ptr.rs#L243),
 [`ComBox::__nc_from_raw_owned_checked`](../../crates/core/src/boxed.rs#L87).
 -/
 
@@ -639,7 +639,7 @@ borrow it still has one. After the rejected shared transfer it has zero.
 
 ```rust
 assert_eq!(source.references.load(Ordering::Relaxed), 1);
-// The fixture then passes its sole owner to the checked ComPtr constructor.
+// The fixture then passes its sole owner to the checked ComArc constructor.
 assert_eq!(source.references.load(Ordering::Relaxed), 0);
 ```
 
@@ -671,7 +671,7 @@ example : completeResult tables expected (.borrowed (optional := false) .shared)
 /-!
 ### Adopting a 1-word shared weak return
 
-[`WeakComPtr::__nc_from_raw_owned_checked`](../../crates/core/src/weak.rs#L89)
+[`ComWeak::__nc_from_raw_owned_checked`](../../crates/core/src/weak.rs#L89)
 rejects null without releasing and releases a present token once when `try_cast`
 rejects its identity, including after expiration
 ([`shared_identity_rejection_frees_the_final_expired_weak`](../../crates/core/src/lifetime/tests/admission.rs#L93)).

@@ -7,7 +7,7 @@ mod test_contracts {
 extern crate self as fixture_weak_com;
 test_contracts::weak_com!();
 
-use neocogi_com_sdk::{com_object, ComBox, ComPtr, NcStatus, NC_E_CLOSED};
+use neocogi_com_sdk::{com_object, ComBox, ComArc, NcStatus, NC_E_CLOSED};
 use std::cell::Cell;
 use std::sync::{
     Arc,
@@ -141,7 +141,7 @@ unsafe impl neocogi_com_sdk::ComInterface for OtherDerivedRevision {
 #[test]
 fn shared_identity_queries_retain_once_and_reject_the_last_digest_byte() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let root = ComPtr::<::neocogi_com_sdk::IUnknown>::new(SharedValue {
+    let root = ComArc::<::neocogi_com_sdk::IUnknown>::new(SharedValue {
         state: State {
             closed: Cell::new(false),
             drops: drops.clone(),
@@ -150,7 +150,7 @@ fn shared_identity_queries_retain_once_and_reject_the_last_digest_byte() {
     // SAFETY: COUNTED_TABLE has the exact generated IDerived identity and method
     // thunks for this concrete allocation. Move, rather than duplicate, the root owner.
     let owner = unsafe {
-        ComPtr::<IDerivedAbi>::from_raw_owned(neocogi_com_sdk::ComRaw {
+        ComArc::<IDerivedAbi>::from_raw_owned(neocogi_com_sdk::ComRaw {
             object: root.into_raw().object,
             vtable: &COUNTED_TABLE,
         })
@@ -211,7 +211,7 @@ fn boxed_identity_queries_transfer_once_and_reject_the_last_digest_byte() {
 #[test]
 fn method_view_reborrows_have_no_lifecycle_traffic() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = ComPtr::<IDerivedAbi>::new(SharedValue {
+    let owner = ComArc::<IDerivedAbi>::new(SharedValue {
         state: State {
             closed: Cell::new(false),
             drops: drops.clone(),
@@ -221,7 +221,7 @@ fn method_view_reborrows_have_no_lifecycle_traffic() {
     // SAFETY: this table has the exact generated identity, method thunks and
     // allocation type. It consumes the original owner token without retaining.
     let owner = unsafe {
-        ComPtr::<IDerivedAbi>::from_raw_owned(neocogi_com_sdk::ComRaw {
+        ComArc::<IDerivedAbi>::from_raw_owned(neocogi_com_sdk::ComRaw {
             object: raw.object,
             vtable: &COUNTED_TABLE,
         })
@@ -270,7 +270,7 @@ impl IShared for SharedCapability {
 #[test]
 fn shared_inherited_views_preserve_identity_and_lifecycle() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = ComPtr::<IDerivedAbi>::new(SharedValue {
+    let owner = ComArc::<IDerivedAbi>::new(SharedValue {
         state: State {
             closed: Cell::new(false),
             drops: drops.clone(),
@@ -285,7 +285,7 @@ fn shared_inherited_views_preserve_identity_and_lifecycle() {
     assert_eq!(std::mem::size_of_val(&borrowed), 2 * std::mem::size_of::<usize>());
     assert_eq!(std::mem::size_of_val(&*owner), 2 * std::mem::size_of::<usize>());
     assert_eq!(std::mem::align_of_val(&*owner), std::mem::align_of::<usize>());
-    assert_eq!(std::mem::size_of::<Option<ComPtr<IDerivedAbi>>>(), std::mem::size_of_val(&owner));
+    assert_eq!(std::mem::size_of::<Option<ComArc<IDerivedAbi>>>(), std::mem::size_of_val(&owner));
     drop(owner);
     assert_eq!(drops.load(Ordering::SeqCst), 0);
     drop(alias);
@@ -313,12 +313,12 @@ fn shared_inherited_views_preserve_identity_and_lifecycle() {
 fn whole_owner_swaps_and_thread_safe_wrapper_references_remain_valid() {
     fn shared<T: ?Sized + Send + Sync>() {}
     shared::<ISharedWrapper>();
-    let shared_owner = ComPtr::<ISharedAbi>::new(SharedCapability);
+    let shared_owner = ComArc::<ISharedAbi>::new(SharedCapability);
     assert_eq!(shared_owner.value(), Ok(7));
 
     let drops = Arc::new(AtomicUsize::new(0));
     let new = || {
-        ComPtr::<IDerivedAbi>::new(SharedValue {
+        ComArc::<IDerivedAbi>::new(SharedValue {
             state: State {
                 closed: Cell::new(false),
                 drops: drops.clone(),

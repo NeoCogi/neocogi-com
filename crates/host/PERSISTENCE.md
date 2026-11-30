@@ -91,7 +91,7 @@ handle destroys its context and releases retained factories in the allocating
 runtime. Independently owned restored objects remain valid afterward.
 
 Saving traverses shared ownership trees and retains canonical identities along
-the active traversal path. The Rust SDK takes `&ComPtr<IUnknown>`. The raw
+the active traversal path. The Rust SDK takes `&ComArc<IUnknown>`. The raw
 root supplied for saving and the raw registration factory must each be a live shared pair
 borrowed for the entire call. The raw entry points validate pair shape and exact
 interface identity. The producer's declared shared backing supplies the ownership
@@ -139,7 +139,7 @@ The format COM ABI represents container and value-depth ceilings as `u32`.
 Persistence saturates larger `usize` ceilings to `u32::MAX` at that boundary,
 so permissive caller policy still accepts small NCB-v1 documents.
 
-The Rust registration method takes a `ComPtr` by value and lends its pair to
+The Rust registration method takes a `ComArc` by value and lends its pair to
 the runtime. The runtime retains its own reference on success. Duplicate IDs
 return `NC_E_INVALID_ARG` and preserve the existing provider. Restoration reports
 `NC_E_NOT_FOUND` for an unregistered recipe. Providers decide which schema
@@ -186,7 +186,7 @@ as nested values and supplies a recipe GUID for construction.
 ## Rust access
 
 Callers enable `neocogi-com-sdk/runtime` to save and restore trees. Construct an owned
-context with `FactoryRegistry::new(&runtime)?`; capture a shared `ComPtr<IUnknown>` with
+context with `FactoryRegistry::new(&runtime)?`; capture a shared `ComArc<IUnknown>` with
 `save_object_tree(&runtime, &object)` or `save_object_tree_with_limits(&runtime, &object, limits)`.
 The supplied handle already admits the native ABI version. Contexts
 retain their exact creation table for operations and Drop. Provider interface

@@ -6,7 +6,7 @@
 
 use core::{ffi::c_void, mem, ptr, slice};
 use neocogi_com::{
-    ComPtr, IUnknown, NcGuid, NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NcStatus, NC_E_INVALID_ARG, NC_E_POINTER,
+    ComArc, IUnknown, NcGuid, NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NcStatus, NC_E_INVALID_ARG, NC_E_POINTER,
     NC_OK, persistence::IPersistenceFactoryAbi,
 };
 use crate::persistence::{FactoryRegistry, save_object_tree_with_limits};
@@ -59,7 +59,7 @@ unsafe extern "C" fn register_factory(context: *mut NcPersistenceContext, id: Nc
         return NC_E_POINTER;
     }
     // SAFETY: Validate the exact ABI before calling any factory-specific methods.
-    let factory = match unsafe { ComPtr::<IPersistenceFactoryAbi>::__nc_clone_from_raw_checked(factory) } {
+    let factory = match unsafe { ComArc::<IPersistenceFactoryAbi>::__nc_clone_from_raw_checked(factory) } {
         Ok(factory) => factory,
         Err(status) => return status,
     };

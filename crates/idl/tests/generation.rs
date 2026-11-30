@@ -68,7 +68,7 @@ fn imported_getters_use_the_declaring_module() {
         extern example.messages;
         use example.messages::IChanged;
 
-        interface ISourceFactory { fn create(&self, events: &Option<u32>) -> Result<ComPtr<ISource>>; }
+        interface ISourceFactory { fn create(&self, events: &Option<u32>) -> Result<ComArc<ISource>>; }
         interface ISource: IChanged {}
     "#,
     );
@@ -126,7 +126,7 @@ fn generates_rust_bindings_for_a_module_graph() {
 
         #[threading(shared)]
         interface UiFactory {
-            fn create(&self, size: Size, texture: &ITexture) -> Result<ComPtr<Button>>;
+            fn create(&self, size: Size, texture: &ITexture) -> Result<ComArc<Button>>;
             fn read(&self, output: &mut [u8]) -> Result<u32>;
         }
     "#;
@@ -288,7 +288,7 @@ fn generated_interface_exposes_its_idl_event_and_nested_message_shape() {
             Submitted,
         }
 
-        interface WidgetFactory { fn create(&self, events: &Option<u32>) -> Result<ComPtr<Widget>>; }
+        interface WidgetFactory { fn create(&self, events: &Option<u32>) -> Result<ComArc<Widget>>; }
         interface Widget {}
     "#,
     );
@@ -317,7 +317,7 @@ fn direct_design_shape_resolution_preserves_variant_grouping_and_tags() {
             Pause,
         }
 
-        interface ShapeFactory { fn create(&self, events: &Option<u32>) -> Result<ComPtr<Actor>>; }
+        interface ShapeFactory { fn create(&self, events: &Option<u32>) -> Result<ComArc<Actor>>; }
         interface Actor {}
     "#,
     );

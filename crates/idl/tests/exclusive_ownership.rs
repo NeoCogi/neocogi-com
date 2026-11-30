@@ -16,7 +16,7 @@ fn ownership_modes_have_distinct_revision_signatures() {
         ))
         .unwrap()
     };
-    let shared = make("ComPtr");
+    let shared = make("ComArc");
     let exclusive = make("ComBox");
     let borrowed = graph("interface IValue {} interface Factory { fn create(&self) -> Result<&IValue>; }").unwrap();
     let signature = |g: &neocogi_idl::ResolvedModules| g.module("proof.ownership").unwrap().abi_fingerprint;

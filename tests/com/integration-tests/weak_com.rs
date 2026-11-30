@@ -3,7 +3,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{com_object, ComPtr, IUnknown, NcStatus, WeakComPtr, NC_E_CLOSED};
+use neocogi_com_sdk::{com_object, ComArc, IUnknown, NcStatus, ComWeak, NC_E_CLOSED};
 use std::{
     cell::{Cell, OnceCell},
     rc::Rc,
@@ -24,7 +24,7 @@ struct Value {
     /// A closed object can still be successfully promoted while strongly retained.
     closed: Cell<bool>,
     /// Optional self origin connected after allocation, before the factory returns.
-    _origin: Rc<OnceCell<WeakComPtr<IDerivedAbi>>>,
+    _origin: Rc<OnceCell<ComWeak<IDerivedAbi>>>,
 }
 impl IValue for Value {
     fn value(&self) -> Result<u32, NcStatus> {
@@ -47,7 +47,7 @@ impl Drop for Value {
 #[test]
 fn weak_tokens_do_not_retain_values_and_all_projections_share_identity() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = ComPtr::<IUnknown>::new(Value {
+    let owner = ComArc::<IUnknown>::new(Value {
         drops: drops.clone(),
         closed: Cell::new(false),
         _origin: Rc::default(),
@@ -55,7 +55,7 @@ fn weak_tokens_do_not_retain_values_and_all_projections_share_identity() {
     let derived = owner.query::<IDerivedAbi>().unwrap();
     let base = owner.query::<IValueAbi>().unwrap();
     assert!(derived.as_com_ref().same_object(base.as_com_ref()));
-    let unrelated = ComPtr::<IUnknown>::new(Value {
+    let unrelated = ComArc::<IUnknown>::new(Value {
         drops: Arc::new(AtomicUsize::new(0)),
         closed: Cell::new(false),
         _origin: Rc::default(),
@@ -74,7 +74,7 @@ fn weak_tokens_do_not_retain_values_and_all_projections_share_identity() {
     assert!(weak_derived.clone().upgrade().unwrap().is_none());
     assert!(weak_base.upgrade().unwrap().is_none());
     // A new object never resolves an old token, even if its allocator would reuse addresses.
-    let replacement = ComPtr::<IUnknown>::new(Value {
+    let replacement = ComArc::<IUnknown>::new(Value {
         drops: drops.clone(),
         closed: Cell::new(false),
         _origin: Rc::default(),
@@ -89,7 +89,7 @@ fn weak_tokens_do_not_retain_values_and_all_projections_share_identity() {
 #[test]
 fn logical_close_does_not_expire_a_retained_object() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner: ComPtr<IValueAbi> = ComPtr::new(Value {
+    let owner: ComArc<IValueAbi> = ComArc::new(Value {
         drops: drops.clone(),
         closed: Cell::new(false),
         _origin: Rc::default(),
@@ -111,7 +111,7 @@ fn logical_close_does_not_expire_a_retained_object() {
 fn weak_self_connection_after_allocation_drops_without_a_cycle() {
     let drops = Arc::new(AtomicUsize::new(0));
     let origin = Rc::new(OnceCell::new());
-    let owner = ComPtr::<IDerivedAbi>::new(Value {
+    let owner = ComArc::<IDerivedAbi>::new(Value {
         drops: drops.clone(),
         closed: Cell::new(false),
         _origin: origin.clone(),
@@ -149,7 +149,7 @@ impl Drop for SharedValue {
 fn shared_promotion_races_final_release_without_resurrection() {
     for _ in 0..64 {
         let drops = Arc::new(AtomicUsize::new(0));
-        let owner = ComPtr::<ISharedAbi>::new(SharedValue {
+        let owner = ComArc::<ISharedAbi>::new(SharedValue {
             published: AtomicU32::new(7),
             drops: drops.clone(),
         });
@@ -177,9 +177,9 @@ fn shared_promotion_races_final_release_without_resurrection() {
 /// Core smart pointers do not grow when weak lifetime support is added to allocations.
 #[test]
 fn strong_handles_keep_two_words_and_weak_handles_use_one() {
-    assert_eq!(std::mem::size_of::<ComPtr<IUnknown>>(), 2 * std::mem::size_of::<usize>());
-    assert_eq!(std::mem::size_of::<WeakComPtr<IUnknown>>(), std::mem::size_of::<usize>());
-    assert_eq!(std::mem::size_of::<Option<WeakComPtr<IUnknown>>>(), std::mem::size_of::<usize>());
+    assert_eq!(std::mem::size_of::<ComArc<IUnknown>>(), 2 * std::mem::size_of::<usize>());
+    assert_eq!(std::mem::size_of::<ComWeak<IUnknown>>(), std::mem::size_of::<usize>());
+    assert_eq!(std::mem::size_of::<Option<ComWeak<IUnknown>>>(), std::mem::size_of::<usize>());
     assert_eq!(std::mem::size_of::<neocogi_com_sdk::NcSharedWeakRaw>(), std::mem::size_of::<usize>());
     assert_eq!(std::mem::offset_of!(neocogi_com_sdk::NcSharedWeakRaw, control), 0);
     assert_eq!(
@@ -207,14 +207,14 @@ fn handwritten_provider_without_weak_support_returns_an_explicit_error() {
 #[test]
 fn absent_weak_tokens_are_rejected_without_accessing_their_pointers() {
     // SAFETY: absent records transfer no reference and require no readable allocation.
-    assert!(unsafe { WeakComPtr::<IUnknown>::from_raw_owned(neocogi_com_sdk::NcSharedWeakRaw::null()) }.is_none());
+    assert!(unsafe { ComWeak::<IUnknown>::from_raw_owned(neocogi_com_sdk::NcSharedWeakRaw::null()) }.is_none());
 }
 
 /// Generated weak selection preserves exact revision errors without acquiring owners.
 #[test]
 fn weak_queries_check_exact_interface_revision() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = ComPtr::<IUnknown>::new(Value {
+    let owner = ComArc::<IUnknown>::new(Value {
         drops: drops.clone(),
         closed: Cell::new(false),
         _origin: Rc::default(),
@@ -232,9 +232,9 @@ fn weak_queries_check_exact_interface_revision() {
 fn failed_factory_after_connection_drops_the_value_and_expires_its_weak_identity() {
     let drops = Arc::new(AtomicUsize::new(0));
     let mut escaped = None;
-    let result = (|| -> Result<ComPtr<IValueAbi>, NcStatus> {
+    let result = (|| -> Result<ComArc<IValueAbi>, NcStatus> {
         let origin = Rc::new(OnceCell::new());
-        let owner = ComPtr::<IDerivedAbi>::new(Value {
+        let owner = ComArc::<IDerivedAbi>::new(Value {
             drops: drops.clone(),
             closed: Cell::new(false),
             _origin: origin.clone(),
@@ -269,7 +269,7 @@ unsafe impl neocogi_com_sdk::ComInterface for AbsentLocal {
 fn typed_promotion_balances_owners_and_expiration() {
     use neocogi_com_sdk::{NC_E_NOINTERFACE, raw};
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = ComPtr::<IUnknown>::new(Value {
+    let owner = ComArc::<IUnknown>::new(Value {
         drops: drops.clone(),
         closed: Cell::new(false),
         _origin: Rc::default(),
@@ -314,7 +314,7 @@ impl IValue for AlignedValue {
 #[test]
 fn aligned_objects_keep_typed_weak_lifetimes() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = ComPtr::<IUnknown>::new(AlignedValue {
+    let owner = ComArc::<IUnknown>::new(AlignedValue {
         value: Value {
             drops: drops.clone(),
             closed: Cell::new(false),
@@ -336,7 +336,7 @@ fn aligned_objects_keep_typed_weak_lifetimes() {
 #[test]
 fn weak_unknown_conversion_preserves_identity_without_retaining_the_value() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = ComPtr::<IUnknown>::new(Value {
+    let owner = ComArc::<IUnknown>::new(Value {
         drops: drops.clone(),
         closed: Cell::new(false),
         _origin: Rc::default(),
@@ -364,8 +364,8 @@ fn unrelated_classes_publish_the_same_lifetime_functions() {
         closed: Cell::new(false),
         _origin: Rc::default(),
     };
-    let first = ComPtr::<IUnknown>::new(make());
-    let second = ComPtr::<IUnknown>::new(AlignedValue { value: make() });
+    let first = ComArc::<IUnknown>::new(make());
+    let second = ComArc::<IUnknown>::new(AlignedValue { value: make() });
     for raw in [first.as_raw(), second.as_raw(), first.query::<IValueAbi>().unwrap().as_raw().cast()] {
         // SAFETY: both retained owners keep these immutable projection tables live.
         let table = unsafe { &*raw.vtable };
@@ -383,7 +383,7 @@ fn unrelated_classes_publish_the_same_lifetime_functions() {
 #[test]
 fn weak_identity_sent_after_configuration_observes_the_complete_value() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = ComPtr::<ISharedAbi>::new(SharedValue {
+    let owner = ComArc::<ISharedAbi>::new(SharedValue {
         published: AtomicU32::new(0x12345678),
         drops: drops.clone(),
     });
@@ -413,7 +413,7 @@ unsafe impl neocogi_com_sdk::ComInterface for WrongRevision {
 fn checked_weak_wire_preserves_expiration_and_rejects_wrong_contracts() {
     use neocogi_com_sdk::{ComValue, NcSharedWeakRaw, ValueBudget, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_POINTER};
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = ComPtr::<IUnknown>::new(Value {
+    let owner = ComArc::<IUnknown>::new(Value {
         drops: drops.clone(),
         closed: Cell::new(false),
         _origin: Rc::default(),
@@ -422,29 +422,29 @@ fn checked_weak_wire_preserves_expiration_and_rejects_wrong_contracts() {
     let mut owner = Some(owner);
     for expired in [false, true] {
         // SAFETY: each clone transfers one weak owner with valid common metadata.
-        let checked = unsafe { WeakComPtr::<IValueAbi>::__nc_from_raw_owned_checked(weak.clone().into_raw()) }.unwrap();
+        let checked = unsafe { ComWeak::<IValueAbi>::__nc_from_raw_owned_checked(weak.clone().into_raw()) }.unwrap();
         assert!(weak.same_object(&checked));
         assert_eq!(checked.upgrade().unwrap().is_none(), expired);
         let (wire, _) = weak.encode_value(&mut ValueBudget::default()).unwrap();
         // SAFETY: weak retains the borrowed wire's header through decoding.
-        let acquired = unsafe { WeakComPtr::<IValueAbi>::decode_value(&wire, &mut ValueBudget::default()) }.unwrap();
+        let acquired = unsafe { ComWeak::<IValueAbi>::decode_value(&wire, &mut ValueBudget::default()) }.unwrap();
         assert!(weak.same_object(&acquired));
         // SAFETY: wrong interface/revision tokens still transfer valid weak storage.
         assert_eq!(
-            unsafe { WeakComPtr::<ISharedAbi>::__nc_from_raw_owned_checked(weak.clone().into_raw()) }.unwrap_err(),
+            unsafe { ComWeak::<ISharedAbi>::__nc_from_raw_owned_checked(weak.clone().into_raw()) }.unwrap_err(),
             NC_E_NOINTERFACE
         );
         assert_eq!(
-            unsafe { WeakComPtr::<WrongRevision>::__nc_from_raw_owned_checked(weak.clone().into_raw()) }.unwrap_err(),
+            unsafe { ComWeak::<WrongRevision>::__nc_from_raw_owned_checked(weak.clone().into_raw()) }.unwrap_err(),
             NC_E_ABI_VERSION
         );
         // SAFETY: null is valid malformed wire storage, never a valid pointer.
         assert_eq!(
-            unsafe { WeakComPtr::<IValueAbi>::__nc_from_raw_owned_checked(NcSharedWeakRaw::null()) }.unwrap_err(),
+            unsafe { ComWeak::<IValueAbi>::__nc_from_raw_owned_checked(NcSharedWeakRaw::null()) }.unwrap_err(),
             NC_E_POINTER
         );
         assert_eq!(
-            unsafe { WeakComPtr::<IValueAbi>::decode_value(&NcSharedWeakRaw::null(), &mut ValueBudget::default()) }.unwrap_err(),
+            unsafe { ComWeak::<IValueAbi>::decode_value(&NcSharedWeakRaw::null(), &mut ValueBudget::default()) }.unwrap_err(),
             NC_E_POINTER
         );
         drop((checked, acquired));

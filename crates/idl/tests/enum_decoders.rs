@@ -18,7 +18,7 @@ fn ordinary_enum_decoders_compile_and_reconstruct_every_payload_shape() {
         struct PacketPayload { value: u32 }
         struct PacketFlagPayload { value: u32 }
         interface IToken {}
-        struct Live { value: Maybe<ComPtr<IToken>> }
+        struct Live { value: Maybe<ComArc<IToken>> }
         bitenum Flags: u16 { ONE = 1, TWO = 2 }
         struct Scalars { id: Guid, status: Status, flags: Flags, mode: Mode }
         struct Position { x: i32, y: i32 }

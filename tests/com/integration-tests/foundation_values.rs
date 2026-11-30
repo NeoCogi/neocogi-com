@@ -78,7 +78,7 @@ fn mixed_record_and_sequence_permutations_retain_exact_boundaries() {
 #[test]
 fn generated_calls_accept_fitting_values_in_both_sibling_orders() {
     let entries = Arc::new(AtomicUsize::new(0));
-    let receiver = ::neocogi_com_sdk::ComPtr::<IReceiverAbi>::new(Receiver { entries: entries.clone() });
+    let receiver = ::neocogi_com_sdk::ComArc::<IReceiverAbi>::new(Receiver { entries: entries.clone() });
     for reverse in [false, true] {
         let mut value = Payload {
             batches: vec![vec![MaybeBytes::None; 100_000], vec![MaybeBytes::Some([7; 6]); 100_000]],
@@ -184,7 +184,7 @@ impl IOutput for Output {
 fn admitted_identity_push_and_bulk_complete_through_generated_calls() {
     const { assert!(Deep::BORROW_ABI_REPR) };
     assert_eq!(check_buffer_output::<Deep>(1), Ok(()));
-    let provider = ::neocogi_com_sdk::ComPtr::<IOutputAbi>::new(Output);
+    let provider = ::neocogi_com_sdk::ComArc::<IOutputAbi>::new(Output);
     for bulk in [false, true] {
         let mut slots = [core::mem::MaybeUninit::<Deep>::uninit(); 1];
         let mut count = 0;
@@ -237,7 +237,7 @@ unsafe extern "C" fn absent_moved_result(
 
 #[test]
 fn absent_required_result_returns_status_after_input_move() {
-    let provider = ::neocogi_com_sdk::ComPtr::<IOutputAbi>::new(Output);
+    let provider = ::neocogi_com_sdk::ComArc::<IOutputAbi>::new(Output);
     let mut raw = provider.as_raw();
     // SAFETY: the live provider supplies initialized, read-only vtable fields.
     let mut table = unsafe { core::ptr::read(raw.vtable) };
@@ -256,7 +256,7 @@ fn absent_required_result_returns_status_after_input_move() {
 #[com_object(IOutput)]
 /// Forwards the owner and pre-admitted buffer storage to another provider.
 struct ForwardOutput {
-    target: ComPtr<IOutputAbi>,
+    target: ComArc<IOutputAbi>,
 }
 
 impl IOutput for ForwardOutput {
@@ -272,8 +272,8 @@ impl IOutput for ForwardOutput {
 /// Reuses pre-admitted buffer storage and returns the explicitly declared owned result.
 #[test]
 fn moving_input_completes_the_forwarded_writer() {
-    let target = ::neocogi_com_sdk::ComPtr::<IOutputAbi>::new(Output);
-    let outer = ::neocogi_com_sdk::ComPtr::<IOutputAbi>::new(ForwardOutput { target });
+    let target = ::neocogi_com_sdk::ComArc::<IOutputAbi>::new(Output);
+    let outer = ::neocogi_com_sdk::ComArc::<IOutputAbi>::new(ForwardOutput { target });
     let owner = ComBox::<IItemAbi>::new(Item { drops: Arc::default() });
     let original = owner.as_raw().object;
     let mut output = NcOutputBuffer::new();

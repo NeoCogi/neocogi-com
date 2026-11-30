@@ -17,5 +17,5 @@ interface ConsumerIExchange {
     /// Calls must validate the value against the producer's full contract.
     fn accept(&self, value: &ConsumerIValue) -> Result<()>;
     /// Returned values must be checked against the consumer's full contract.
-    fn produce(&self) -> Result<ComPtr<ConsumerIValue>>;
+    fn produce(&self) -> Result<ComArc<ConsumerIValue>>;
 }

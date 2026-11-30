@@ -20,7 +20,7 @@ interface ExampleObject: IMeasured {
 /// Typed construction surface for the example object.
 interface ExampleFactory {
     /// Creates one initialized example object.
-    fn create(&self, extent: Extent, events: &ExtentBinding) -> Result<ComPtr<ExampleObject>>;
+    fn create(&self, extent: Extent, events: &ExtentBinding) -> Result<ComArc<ExampleObject>>;
 }
 
 /// Constructs a composition and observes its widget's provider-side lifetime.

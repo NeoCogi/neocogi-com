@@ -22,7 +22,7 @@ use crate::__alloc::boxed::Box;
 use crate::__alloc::string::String;
 use crate::__alloc::vec::Vec;
 use crate::object::{__com_add_ref_count, __com_release_ref_count};
-use crate::{ComRaw, ComPtr, ComRef};
+use crate::{ComRaw, ComArc, ComRef};
 
 #[cfg(all(test, feature = "std"))]
 mod tests;
@@ -87,33 +87,33 @@ struct StringObject {
 
 impl NcBytes {
     /// Wraps a `Vec<u8>` as a thread-local COM byte sequence.
-    pub fn from_vec(value: Vec<u8>) -> ComPtr<INcBytesAbi> {
+    pub fn from_vec(value: Vec<u8>) -> ComArc<INcBytesAbi> {
         // SAFETY: `BytesObject::allocate` returns a non-null owned bytes interface
         // pointer with initial refcount 1.
-        unsafe { ComPtr::from_raw_owned(BytesObject::allocate(value)) }.expect("new COM bytes object produced a null pointer")
+        unsafe { ComArc::from_raw_owned(BytesObject::allocate(value)) }.expect("new COM bytes object produced a null pointer")
     }
 
     /// Copies a byte slice into a thread-local COM byte sequence.
-    pub fn from_slice(value: &[u8]) -> ComPtr<INcBytesAbi> {
+    pub fn from_slice(value: &[u8]) -> ComArc<INcBytesAbi> {
         Self::from_vec(value.to_vec())
     }
 
     /// Wraps a `Vec<i8>` as a bit-preserving COM byte sequence.
-    pub fn from_i8_vec(value: Vec<i8>) -> ComPtr<INcBytesAbi> {
+    pub fn from_i8_vec(value: Vec<i8>) -> ComArc<INcBytesAbi> {
         Self::from_vec(i8_vec_into_bytes(value))
     }
 }
 
 impl NcString {
     /// Wraps a `String` as a thread-local COM UTF-8 string.
-    pub fn from_string(value: String) -> ComPtr<INcStringAbi> {
+    pub fn from_string(value: String) -> ComArc<INcStringAbi> {
         // SAFETY: `StringObject::allocate` returns a non-null owned string interface
         // pointer with initial refcount 1.
-        unsafe { ComPtr::from_raw_owned(StringObject::allocate(value)) }.expect("new COM string object produced a null pointer")
+        unsafe { ComArc::from_raw_owned(StringObject::allocate(value)) }.expect("new COM string object produced a null pointer")
     }
 
     /// Copies a string slice into a thread-local COM UTF-8 string.
-    pub fn from_utf8_str(value: &str) -> ComPtr<INcStringAbi> {
+    pub fn from_utf8_str(value: &str) -> ComArc<INcStringAbi> {
         Self::from_string(String::from(value))
     }
 }
@@ -229,7 +229,7 @@ macro_rules! impl_bytes_methods {
     };
 }
 
-impl_bytes_methods!(ComPtr<INcBytesAbi>);
+impl_bytes_methods!(ComArc<INcBytesAbi>);
 impl_bytes_methods!(ComRef<'_, INcBytesAbi>);
 
 /// Safe call helpers for owned and borrowed `INcStringAbi` pointers.
@@ -338,7 +338,7 @@ macro_rules! impl_string_methods {
     };
 }
 
-impl_string_methods!(ComPtr<INcStringAbi>);
+impl_string_methods!(ComArc<INcStringAbi>);
 impl_string_methods!(ComRef<'_, INcStringAbi>);
 
 /// Allocates an exactly sized byte vector and lets one ABI operation fill it.

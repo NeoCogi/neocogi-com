@@ -6,7 +6,7 @@
 
 use core::{ffi::c_void, sync::atomic::AtomicU32};
 use neocogi_com_sdk::{
-    ComInterface, ComPtr, ComRaw, IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, __com_add_ref_count, __com_release_ref_count, NC_E_ABI_VERSION,
+    ComInterface, ComArc, ComRaw, IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, __com_add_ref_count, __com_release_ref_count, NC_E_ABI_VERSION,
     NC_E_NOINTERFACE, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK,
     persistence::{IObjectChildrenAbi, IObjectChildrenVTable},
 };
@@ -19,11 +19,11 @@ struct Children {
     /// Shared strong count for the canonical identity and list projection.
     references: AtomicU32,
     /// Fully constructed descendants, released when the final list owner leaves.
-    values: Vec<ComPtr<IUnknown>>,
+    values: Vec<ComArc<IUnknown>>,
 }
 
 /// Publishes a complete immutable list with one owned interface reference.
-pub(super) fn create(values: Vec<ComPtr<IUnknown>>) -> Result<ComPtr<IObjectChildrenAbi>, NcStatus> {
+pub(super) fn create(values: Vec<ComArc<IUnknown>>) -> Result<ComArc<IObjectChildrenAbi>, NcStatus> {
     // Reject a count that the u32 list contract cannot represent before publish.
     u32::try_from(values.len()).map_err(|_| NC_E_OUT_OF_RANGE)?;
     // SAFETY: The nonzero concrete layout is allocated with the global allocator,
@@ -37,7 +37,7 @@ pub(super) fn create(values: Vec<ComPtr<IUnknown>>) -> Result<ComPtr<IObjectChil
     // SAFETY: This allocation is exclusively owned and not yet published.
     // Static vtables share this allocation; no interface fields need installation.
     Ok(unsafe {
-        ComPtr::from_raw_owned(ComRaw {
+        ComArc::from_raw_owned(ComRaw {
             object: object.cast(),
             vtable: &CHILDREN_VTABLE,
         })

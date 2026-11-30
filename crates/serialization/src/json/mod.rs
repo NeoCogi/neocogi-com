@@ -10,7 +10,7 @@ use alloc::{
     vec::Vec,
     format, vec,
 };
-use neocogi_com_sdk::{ComPtr, ComBox, NcStatus, NcCopyFromBufferOffset, NcOutputWriter, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
+use neocogi_com_sdk::{ComArc, ComBox, NcStatus, NcCopyFromBufferOffset, NcOutputWriter, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
 use neocogi_com_sdk::serialization::*;
 use grammar::{Node, Number, SyntaxBudget};
 use neocogi_com_sdk::serialization::Error as Failure;
@@ -432,8 +432,8 @@ struct JsonDeserializer {
 struct JsonFormat;
 
 /// Creates a normal shared COM factory without a host or global format registry.
-pub fn factory() -> ComPtr<ISerializationFormatAbi> {
-    ComPtr::new(JsonFormat)
+pub fn factory() -> ComArc<ISerializationFormatAbi> {
+    ComArc::new(JsonFormat)
 }
 /// Converts the fixed-width ABI policy before constructing local state.
 fn limits(bytes: u64, elements: u32, depth: u32, values: u64) -> Result<Limits, NcStatus> {

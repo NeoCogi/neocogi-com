@@ -42,7 +42,7 @@ impl IScalars for Scalars {
 #[test]
 fn every_byte_checks_the_enum_domain_and_known_flag_bits_before_dispatch() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let provider = ::neocogi_com_sdk::ComPtr::<IScalarsAbi>::new(Scalars { calls: calls.clone() });
+    let provider = ::neocogi_com_sdk::ComArc::<IScalarsAbi>::new(Scalars { calls: calls.clone() });
     let raw = provider.as_raw();
     let mut expected_calls = 0;
     for value in 0..=u8::MAX {
@@ -158,7 +158,7 @@ fn fixed_width_storage_and_raw_persistence_cover_every_supported_representation(
 #[test]
 fn aggregate_conversion_and_combined_flags_cannot_bypass_validation() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let provider = ::neocogi_com_sdk::ComPtr::<IScalarsAbi>::new(Scalars { calls: calls.clone() });
+    let provider = ::neocogi_com_sdk::ComArc::<IScalarsAbi>::new(Scalars { calls: calls.clone() });
     for value in 0..8 {
         assert_eq!(
             provider.flags(TestOptions::from_raw(value)),

@@ -75,7 +75,7 @@ fn switching_base_or_method_parameter_changes_revision_without_changing_nominal_
     for event in [false, true] {
         let resolve = |selected: &str| {
             let declaration = if event {
-                format!("interface Select<A, B> {{ fn selected(&self) -> Result<ComPtr<{selected}>>; }}")
+                format!("interface Select<A, B> {{ fn selected(&self) -> Result<ComArc<{selected}>>; }}")
             } else {
                 format!("interface Select<A, B>: {selected} {{}}")
             };
@@ -187,7 +187,7 @@ fn generated_bound_reference_peers_execute_real_com_and_method_metadata() {
         impl templates::IChanged for Fact {{ fn number(&self) -> Result<u32,neocogi_com_sdk::NcStatus> {{ Ok(91) }} }}
         #[test]
         fn independently_generated_peers_negotiate() {{
-            let object=::neocogi_com_sdk::ComPtr::<first::CounterAbi>::new(Counter);
+            let object=::neocogi_com_sdk::ComArc::<first::CounterAbi>::new(Counter);
             let peer=object.query::<second::CounterAbi>().unwrap();
             assert_eq!(peer.value().unwrap(),73);
             let declared=second::{events}Abi::IDL_INTERFACE.methods;

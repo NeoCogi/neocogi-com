@@ -1,6 +1,6 @@
 //! Domain-specific construction-bound observation, without a generic event system.
 use super::{ExampleObjectAbi, Extent, ExtentBinding, ExtentNotification, IExtentObserverAbi};
-use neocogi_com_sdk::{ComPtr, NcStatus, NcValueRef, WeakComPtr};
+use neocogi_com_sdk::{ComArc, NcStatus, NcValueRef, ComWeak};
 use std::{cell::OnceCell, rc::Rc};
 
 /// One factory-selected observer and its matching weak producer identity.
@@ -10,14 +10,14 @@ pub enum ExtentDelivery {
     /// The observer may outlive the producer; its identity owns no producer value.
     Observed {
         /// Shared destination retained at construction.
-        observer: ComPtr<IExtentObserverAbi>,
+        observer: ComArc<IExtentObserverAbi>,
         /// Exact concrete source capability; not a generic root projection.
-        source: Rc<OnceCell<WeakComPtr<ExampleObjectAbi>>>,
+        source: Rc<OnceCell<ComWeak<ExampleObjectAbi>>>,
     },
 }
 impl ExtentDelivery {
     /// Builds the exact producer and completes its private origin before publication.
-    pub fn build(binding: ExtentBinding, make: impl FnOnce(Self) -> ComPtr<ExampleObjectAbi>) -> Result<ComPtr<ExampleObjectAbi>, NcStatus> {
+    pub fn build(binding: ExtentBinding, make: impl FnOnce(Self) -> ComArc<ExampleObjectAbi>) -> Result<ComArc<ExampleObjectAbi>, NcStatus> {
         match binding {
             ExtentBinding::Unobserved => Ok(make(Self::Unobserved)),
             ExtentBinding::Observed(observer) => {

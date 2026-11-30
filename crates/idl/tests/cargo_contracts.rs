@@ -88,7 +88,7 @@ fn selected_contracts_execute() {
         left: Left { value: 1 }, right: Right { value: 2 },
         upper: Upper { value: 4 }, lower: Lower { value: 8 },
     };
-    let owner = ::neocogi_com_sdk::ComPtr::<HostAbi>::new(Probe);
+    let owner = ::neocogi_com_sdk::ComArc::<HostAbi>::new(Probe);
     assert_eq!(owner.sum(value), Ok(15));
     assert_eq!(owner.read_remote(remote::open().as_com_ref()), Ok(73));
     let entry = include_str!(concat!(env!("OUT_DIR"), "/ncidl.include.rs"));
@@ -109,11 +109,11 @@ fn selected_contracts_execute() {
         } else if package == "remote" {
             library.push_str(
                 r#"
-use neocogi_com_sdk::{com_object, ComPtr, NcStatus};
+use neocogi_com_sdk::{com_object, ComArc, NcStatus};
 #[com_object(IRemote)]
 struct Remote;
 impl IRemote for Remote { fn read(&self) -> Result<u32, NcStatus> { Ok(73) } }
-pub fn open() -> ComPtr<IRemoteAbi> { ComPtr::new(Remote) }
+pub fn open() -> ComArc<IRemoteAbi> { ComArc::new(Remote) }
 "#,
             );
             "interface IRemote { fn read(&self) -> Result<u32>; }".into()
@@ -309,7 +309,7 @@ use bridge::{{Branch, BranchAbi, Common, CommonAbi, Fixed, Service, ServiceAbi, 
 use neocogi_com_sdk::{{com_object, ComRef, NcStatus}};
 #[com_object(Service)] struct Source;
 impl Service for Source {{ fn read(&self) -> Result<Fixed, NcStatus> {{ Ok(Fixed {{ count: 40 }}) }} }}
-#[com_object(Client)] struct Controller {{ source: neocogi_com_sdk::ComPtr<ServiceAbi> }}
+#[com_object(Client)] struct Controller {{ source: neocogi_com_sdk::ComArc<ServiceAbi> }}
 impl Common for Controller {{
     fn common(&self) -> Result<u32, NcStatus> {{ Ok(11) }}
     fn observe<R>(&self, lend: impl for<'a> FnOnce(Option<ComRef<'a, ServiceAbi>>) -> R) -> R {{
@@ -330,8 +330,8 @@ impl Client for Controller {{
     }}
 }}
 #[test] fn transitive_values_and_interfaces_call() {{
-    let source = ::neocogi_com_sdk::ComPtr::<ServiceAbi>::new(Source);
-    let controller = ::neocogi_com_sdk::ComPtr::<ClientAbi>::new(Controller {{ source: source.clone() }});
+    let source = ::neocogi_com_sdk::ComArc::<ServiceAbi>::new(Source);
+    let controller = ::neocogi_com_sdk::ComArc::<ClientAbi>::new(Controller {{ source: source.clone() }});
     assert_eq!(controller.read(source.as_com_ref(), 2).unwrap(), Fixed {{ count: 42 }});
     assert_eq!(controller.common(), Ok(11));
     assert_eq!(CommonAbi::with_observe(controller.as_com_ref(), |source| source.read().unwrap().count), Some(40));

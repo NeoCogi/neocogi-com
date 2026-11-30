@@ -9,8 +9,8 @@ all consumers.
 
 | Spelling | Meaning | Storage and use |
 | --- | --- | --- |
-| `ComPtr<I>` | Owned reference to a closed interface/class/factory | Stores a retained capability; does not store the implementation inline |
-| `WeakComPtr<I>` | Shared weak reference to a closed interface/class/factory | Record/enum fields and method results; retains bookkeeping without retaining the value |
+| `ComArc<I>` | Owned reference to a closed interface/class/factory | Stores a retained capability; does not store the implementation inline |
+| `ComWeak<I>` | Shared weak reference to a closed interface/class/factory | Record/enum fields and method results; retains bookkeeping without retaining the value |
 | `ComBox<I>` | Exclusive object owner | By-value method input or explicit owned result |
 | `Vec<T>` | Owned collection of values | Record/enum fields; explicitly indirect, including recursive trees |
 | `Slice<T>` or `[T]` | Unsized sequence referent | Cannot be stored in a record; must be borrowed for a call |
@@ -31,7 +31,7 @@ element transferable as a copied result. For example, `Array<String, 2>` may
 be stored in a named value borrowed during a call, but cannot be returned through
 a copied output slot whose temporary text storage dies when the call returns.
 
-`WeakComPtr<I>` can be nested in `Option`, vectors, arrays and generic values.
+`ComWeak<I>` can be nested in `Option`, vectors, arrays and generic values.
 Such aggregates are borrowed during calls; they are neither copied buffer
 values nor implicitly persistent. Direct weak method inputs are unsupported:
 borrow a named record containing the weak handle. An expired shared weak token
@@ -87,7 +87,7 @@ flowchart TD
 interface IExample {
     fn exchange(&mut self, value: Option<u32>) -> Result<Option<u32>>;
     fn inspect_text(&self, value: &Option<String>) -> Result<()>;
-    fn inspect_object(&self, value: &Option<ComPtr<IUnknown>>) -> Result<()>;
+    fn inspect_object(&self, value: &Option<ComArc<IUnknown>>) -> Result<()>;
 }
 ```
 
@@ -96,8 +96,8 @@ other methods borrow the complete enum through `NcValueRef` for the synchronous
 call. `to_owned()` validates the selected payload and acquires its independent
 storage/reference before the producer's guard expires.
 
-A stored option holds an owned value such as `Option<ComPtr<I>>`. In
-`&Option<ComPtr<I>>`, the outer borrow lends the complete tagged enum for the
+A stored option holds an owned value such as `Option<ComArc<I>>`. In
+`&Option<ComArc<I>>`, the outer borrow lends the complete tagged enum for the
 call. `None` is the enum's absence tag. A malformed tag is rejected before
 reading a payload, and `Some` requires a valid present capability.
 
@@ -225,7 +225,7 @@ IDL attributes are rejected rather than retained as compatibility aliases.
   extension codes. These recipes are symmetric and available without allocation.
 
 Thus `Option<u32>` gains both persistence traits automatically, while
-`Option<ComPtr<I>>` remains transportable but has neither persistence trait.
+`Option<ComArc<I>>` remains transportable but has neither persistence trait.
 Recreating an implementation object requires an application reconstruction
 contract. Rust rejects an attempted persistence call on such a specialization;
 no field is skipped, fabricated or encoded as a process address.
