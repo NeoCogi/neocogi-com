@@ -338,8 +338,8 @@ theorem pending_keeps_value_live {limit : Nat} {s : State} (valid : Valid limit 
   simp [State.strong]
   omega
 
-/-- `ComWeak::upgrade` adopts the successful pair as a `ComArc` with
-`from_raw_owned`, transferring the same acquired count to the caller. -/
+/-- `ComWeak::upgrade` uses the selected present pair to construct its
+`ComArc`, transferring the same acquired count to the caller. -/
 theorem successful_lookup_transfers_acquired_owner {limit : Nat} {s t : State}
     (transition : Step limit s .lookupSucceeded t) :
     t.owners = s.owners + 1 ∧ t.strong = s.strong := by
@@ -435,14 +435,15 @@ theorem reclaimed_has_no_successful_step {limit : Nat} {s t : State} {action : A
 /-!
 ## Selection before retaining
 
-`raw::__nc_select_shared` selects the exact table from the original shared
-header before `ComArc::query` retains on that same allocation. Selection itself has no counter transition.
-Identical-interface query can retain directly using the already validated
-source. `ComArc::supports_interface_id` stops after selection, and a consuming
-factory projection moves an existing credit.
+`ComArc::query` passes its present view to the exact catalog selector before
+retaining on the same allocation. The raw selector admits its own input
+first. Selection itself has no counter transition.
+Identical-interface query retains directly using its existing pair.
+`ComArc::supports_interface_id` stops after selection. Consuming factory
+projection moves an existing credit.
 
-[`ComArc::query` and `raw::__nc_select_shared`](../../crates/core/src/ptr.rs)
-describe the SDK sequence. A live source with genuine shared backing and a
+[`ComArc::query`](../../crates/core/src/ptr.rs) and the common header catalog lookup
+describe the typed SDK sequence. A live source with genuine shared backing and a
 coherent catalog remains a premise. The effect model records successful strong operations and
 leaves fail-stop exhaustion outside continuing traces.
 -/
@@ -450,18 +451,17 @@ leaves fail-stop exhaustion outside continuing traces.
 /-- A checked shared acquisition makes one retain transition only after its
 validation succeeds. A rejection leaves both the original lender and state
 alone. This applies to a selected view and a decoded retainable lender. -/
-inductive CheckedAcquisition (limit : Nat) (source : State) :
-    Except Wire.Error Wire.PresentPair →
-    Except Wire.Error Wire.PresentPair → State → Prop where
+inductive CheckedAcquisition (limit : Nat) (source : State) {α : Type} :
+    Except Wire.Error α → Except Wire.Error α → State → Prop where
   | reject (error : Wire.Error) : CheckedAcquisition limit source (.error error) (.error error) source
-  | retain (record : Wire.PresentPair) (step : Step limit source .retainStrong target) :
+  | retain (record : α) (step : Step limit source .retainStrong target) :
       CheckedAcquisition limit source (.ok record) (.ok record) target
 
 /-- A selector failure or rejected table produces no independent owner. -/
 theorem rejected_selection_leaves_counts_unchanged {source : Wire.PresentPair}
-    (selected : Wire.selectSharedView identityAt catalog expected source.toRaw = .error error)
+    (selected : Wire.selectSharedView identityAt catalog expected source = .error error)
     (query : CheckedAcquisition limit before
-      (Wire.selectSharedView identityAt catalog expected source.toRaw) result after) :
+      (Wire.selectSharedView identityAt catalog expected source) result after) :
     result = .error error ∧ after = before := by
   rw [selected] at query
   cases query
@@ -471,11 +471,11 @@ theorem rejected_selection_leaves_counts_unchanged {source : Wire.PresentPair}
 original allocation and increments the strong count once. -/
 theorem successful_query_retains_original {source : Wire.PresentPair}
     (query : CheckedAcquisition limit before
-      (Wire.selectSharedView identityAt catalog expected source.toRaw) (.ok result) after) :
+      (Wire.selectSharedView identityAt catalog expected source) (.ok result) after) :
     result.objectWord = source.objectWord ∧
       identityAt result.tableWord = some expected ∧
       after.strong = before.strong + 1 ∧ after.weak = before.weak := by
-  cases chosen : Wire.selectSharedView identityAt catalog expected source.toRaw with
+  cases chosen : Wire.selectSharedView identityAt catalog expected source with
   | error =>
       rw [chosen] at query
       cases query
@@ -487,33 +487,128 @@ theorem successful_query_retains_original {source : Wire.PresentPair}
           cases step
           exact ⟨origin, exactId, by simp [State.strong, Nat.add_right_comm], rfl⟩
 
-/-- A complete but rejected retainable record gains no credit and owes no
-cleanup. The original lender remains held by its caller. -/
+/-- A checked lender reaches the retain boundary only after exact validation
+and a successful pre-retain step. The caller's borrowed credit supplies the
+live shared backing. The closure's return value travels with the admitted pair. -/
+def prepareLender (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity)
+    (raw : Wire.RawPair) (beforeRetain : Unit → Except Wire.Error α) :
+    Except Wire.Error (Wire.PresentPair × α) :=
+  match Wire.checkRequiredPair identityAt expected raw with
+  | .error error => .error error
+  | .ok lender => (beforeRetain ()).map (fun value => (lender, value))
+
+/-- Pair rejection determines the error without calling the pre-retain step.
+This covers both half-null shapes, required absence and stale identity. -/
+theorem lender_validation_precedes_pre_retain
+    (checked : Wire.checkRequiredPair identityAt expected raw = .error error)
+    (beforeRetain : Unit → Except Wire.Error α) :
+    prepareLender identityAt expected raw beforeRetain = .error error := by
+  simp [prepareLender, checked]
+
+/-- The checked pair and successful pre-retain step are both prerequisites
+for entering the retain boundary, whose counter check may fail-stop. -/
+theorem prepared_lender_iff (beforeRetain : Unit → Except Wire.Error α) :
+    prepareLender identityAt expected raw beforeRetain = .ok (pair, value) ↔
+      Wire.checkRequiredPair identityAt expected raw = .ok pair ∧ beforeRetain () = .ok value := by
+  cases validation : Wire.checkRequiredPair identityAt expected raw with
+  | error => simp [prepareLender, validation]
+  | ok lender =>
+      cases checked : beforeRetain () <;>
+        simp [prepareLender, validation, checked, Except.map]
+
+/-- Neither rejection path takes or settles a credit of the original lender. -/
 theorem rejected_lender_leaves_counts_unchanged
-    (checked : Wire.checkSharedLender identityAt expected raw = .error error)
-    (acquired : CheckedAcquisition limit before (Wire.checkSharedLender identityAt expected raw) result after) :
+    (beforeRetain : Unit → Except Wire.Error α)
+    (checked : prepareLender identityAt expected raw beforeRetain = .error error)
+    (acquired : CheckedAcquisition limit before
+      (prepareLender identityAt expected raw beforeRetain) result after) :
     result = .error error ∧ after = before := by
   rw [checked] at acquired
   cases acquired
   exact ⟨rfl, rfl⟩
 
-/-- The successful lender decoder retains on the original allocation only after
-shape and exact identity validation. -/
+/-- Acquiring a lender retains on the original pair once and carries the
+pre-retain result. Ordinary lending uses an immediate successful step. -/
 theorem successful_lender_retains_original
-    (acquired : CheckedAcquisition limit before (Wire.checkSharedLender identityAt expected raw) (.ok result) after) :
-    raw = result.toRaw ∧ identityAt result.tableWord = some expected ∧
-      after.strong = before.strong + 1 ∧ after.weak = before.weak := by
-  cases checked : Wire.checkSharedLender identityAt expected raw with
+    (beforeRetain : Unit → Except Wire.Error α)
+    (acquired : CheckedAcquisition limit before
+      (prepareLender identityAt expected raw beforeRetain) (.ok (pair, value)) after) :
+    raw = pair.toRaw ∧ identityAt pair.tableWord = some expected ∧
+      beforeRetain () = .ok value ∧ after.strong = before.strong + 1 ∧ after.weak = before.weak := by
+  cases prepared : prepareLender identityAt expected raw beforeRetain with
   | error =>
-      rw [checked] at acquired
+      rw [prepared] at acquired
       cases acquired
-  | ok lender =>
-      rw [checked] at acquired
-      obtain ⟨words, exactId⟩ := Wire.checked_lender_authorizes_original checked
+  | ok result =>
+      rw [prepared] at acquired
       cases acquired with
       | retain _ step =>
+          obtain ⟨checked, beforeRetainPassed⟩ := (prepared_lender_iff beforeRetain).mp prepared
+          obtain ⟨words, exactId⟩ := Wire.exact_pair_preserves_words_and_identity checked
           cases step
-          exact ⟨words, exactId, by simp [State.strong, Nat.add_right_comm], rfl⟩
+          exact ⟨words, exactId, beforeRetainPassed, by simp [State.strong, Nat.add_right_comm], rfl⟩
+
+/-- Persistence charges the root object and its first depth before retaining
+the live root, and hands the remaining count to traversal. -/
+def checkRootBudget (objects depth : Nat) : Except Wire.Error Nat :=
+  match objects, depth with
+  | 0, _ | _, 0 => .error .budgetOutOfRange
+  | remaining + 1, _ + 1 => .ok remaining
+
+/-- An exhausted object or depth budget refuses a validated root. Since the
+retain branch requires successful preparation, refusal never enters it, even
+for a root at strong capacity. The ordinary rejection records no count effect. -/
+theorem persistence_budget_refusal_skips_retain
+    (checked : Wire.checkRequiredPair identityAt expected raw = .ok pair)
+    (exhausted : objects = 0 ∨ depth = 0) :
+    prepareLender identityAt expected raw (fun () => checkRootBudget objects depth) =
+        .error .budgetOutOfRange ∧
+      CheckedAcquisition limit before
+        (prepareLender identityAt expected raw (fun () => checkRootBudget objects depth))
+        (.error .budgetOutOfRange) before ∧
+      ∀ record after, ¬ CheckedAcquisition limit before
+        (prepareLender identityAt expected raw (fun () => checkRootBudget objects depth))
+        (.ok record) after := by
+  have budget : checkRootBudget objects depth = .error .budgetOutOfRange := by
+    rcases exhausted with rfl | rfl
+    · cases depth <;> rfl
+    · cases objects <;> rfl
+  have refused : prepareLender identityAt expected raw (fun () => checkRootBudget objects depth) =
+      .error .budgetOutOfRange := by
+    simp [prepareLender, checked, budget, Except.map]
+  refine ⟨refused, ?_, ?_⟩
+  · rw [refused]
+    exact .reject .budgetOutOfRange
+  · intro _ _ acquired
+    rw [refused] at acquired
+    cases acquired
+
+/-- At capacity the rejected root still returns its budget error. The check
+would have exhausted the count if it had entered independent acquisition. -/
+theorem persistence_budget_refusal_at_capacity
+    (checked : Wire.checkRequiredPair identityAt expected raw = .ok pair)
+    (exhausted : objects = 0 ∨ depth = 0) (full : before.strong = limit) :
+    CheckedAcquisition limit before
+        (prepareLender identityAt expected raw (fun () => checkRootBudget objects depth))
+        (.error .budgetOutOfRange) before ∧
+      ∀ after, ¬ Step limit before .retainStrong after := by
+  refine ⟨(persistence_budget_refusal_skips_retain checked exhausted).2.1, ?_⟩
+  intro _ retain
+  cases retain with
+  | retainStrong _ room => exact (Nat.lt_irrefl limit) (full ▸ room)
+
+/-- Shape and stale signed identity take precedence over an exhausted budget. -/
+theorem persistence_invalid_root_precedes_exhausted_budget (word : Nat)
+    (admitted : raw.admitRequired = .ok pair)
+    (stale : Wire.checkPresent identityAt expected pair = .error .wrongIdentity) :
+    prepareLender identityAt expected ⟨none, some word⟩ (fun () => checkRootBudget 0 depth) =
+        .error .malformedPair ∧
+      prepareLender identityAt expected ⟨some word, none⟩ (fun () => checkRootBudget objects 0) =
+        .error .malformedPair ∧
+      prepareLender identityAt expected raw (fun () => checkRootBudget 0 0) =
+        .error .wrongIdentity := by
+  refine ⟨rfl, rfl, lender_validation_precedes_pre_retain ?_ _⟩
+  simp [Wire.checkRequiredPair, admitted, stale, Except.map]
 
 /-- Cloning takes one counted retain and returns the original pair. Exact query
 uses the same operation when the caller already has the requested identity. -/

@@ -1,4 +1,4 @@
-import ComProof.Borrow
+import ComProof.Wire
 
 /-!
 # Unique boxed ownership
@@ -28,7 +28,8 @@ The signed interface determines the `Send` and `Sync` implementations of
 will run there. The model records the change of holder in `.transfer`.
 Consuming interface selection also moves the same token and may narrow its mode.
 The idle-owner and narrowing checks are modeled separately. `Wire.lean` models
-checked adoption after an ABI transfer.
+checked adoption after an ABI transfer. Each by-value input in a generated thunk
+has its own admission and settlement obligation.
 -/
 
 namespace ComProof.Boxed
@@ -116,6 +117,52 @@ theorem reachable_writer_is_alone
     (writer : (.exclusive, target) ∈ claims .exclusive root loans) :
     claims .exclusive root loans = [(.exclusive, target)] :=
   writer_is_only_claim (reachable_loans_valid reach) writer
+
+/-- During a thunk's rejected entry, an admitted box or an original boxed
+rejection token still owes one drop. The producer supplies genuine transfer
+and idle-owner authority for each complete input. -/
+private def rejectedEntryOwner : Wire.ResultCompletion → Option Wire.PresentPair
+  | .accepted (some (.owned (.boxed owner))) => some owner
+  | .rejected _ (some (.boxed owner)) => some owner
+  | _ => none
+
+/-- All by-value inputs are admitted independently before early return from
+the generated thunk. An error in one slot cannot skip custody in another. -/
+def rejectedEntryCleanup (tables : Wire.TableLookup) (inputs : List (Wire.Identity × Wire.RawPair)) :
+    List Wire.PresentPair :=
+  inputs.filterMap fun (expected, raw) => rejectedEntryOwner (Wire.adoptBoxedInput tables expected raw)
+
+/-- Neither half-null input owes a box. With another complete box, either
+parameter order leaves one drop at the genuine original allocation. This
+covers both failed boxed identity and failed canonical table selection. -/
+theorem malformed_moved_input_preserves_other_cleanup
+    {bad good : Wire.RawPair}
+    (malformed : bad.admitRequired = .error .malformedPair)
+    (admitted : good.admitRequired = .ok original) :
+    ∃ owner : Wire.PresentPair, owner.objectWord = original.objectWord ∧
+      rejectedEntryCleanup tables [(badIdentity, bad), (goodIdentity, good)] = [owner] ∧
+      rejectedEntryCleanup tables [(goodIdentity, good), (badIdentity, bad)] = [owner] := by
+  have badCleanup : rejectedEntryOwner (Wire.adoptBoxedInput tables badIdentity bad) = none := by
+    simp [Wire.adoptBoxedInput, malformed, rejectedEntryOwner]
+  suffices goodCleanup : ∃ owner : Wire.PresentPair, owner.objectWord = original.objectWord ∧
+      rejectedEntryOwner (Wire.adoptBoxedInput tables goodIdentity good) = some owner by
+    obtain ⟨owner, origin, cleanup⟩ := goodCleanup
+    exact ⟨owner, origin, by simp [rejectedEntryCleanup, badCleanup, cleanup],
+      by simp [rejectedEntryCleanup, badCleanup, cleanup]⟩
+  cases supplied : Wire.checkPresent tables.suppliedIdentity goodIdentity original with
+  | error =>
+      exact ⟨original, rfl, by simp [Wire.adoptBoxedInput, admitted, Wire.adoptBoxedPair, supplied,
+        rejectedEntryOwner]⟩
+  | ok checked =>
+      cases checked
+      cases canonical : tables.boxedCanonical original.objectWord goodIdentity with
+      | error =>
+          exact ⟨original, rfl, by simp [Wire.adoptBoxedInput, admitted, Wire.adoptBoxedPair, supplied,
+            canonical, rejectedEntryOwner]⟩
+      | ok table =>
+          exact ⟨{ original with tableWord := table }, rfl, by
+            simp [Wire.adoptBoxedInput, admitted, Wire.adoptBoxedPair, supplied, canonical,
+              rejectedEntryOwner]⟩
 
 /-!
 ## Dropping a box after its loan ends

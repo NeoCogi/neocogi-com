@@ -91,8 +91,8 @@ structure TransferReady (call : SharedCall) (commonBacking : Nat → Prop)
     (original : Wire.PresentPair) (before : World) : Prop where
   /-- The status authorizes inspection of the result. -/
   success : call.status = .success
-  /-- Shape ties this credit to the reported original record. -/
-  shape : call.raw.shape = .present original
+  /-- Admission binds the original pair to the invocation's reported words. -/
+  admitted : call.raw.admitRequired = .ok original
   /-- This invocation transfers its already-counted credit. -/
   credit : call.transfers original (before original.objectWord)
   /-- The selected snapshot includes an ordinary owner for the incoming credit. -/
@@ -107,30 +107,41 @@ inductive Settlement where
   | released
   deriving DecidableEq, Repr
 
-/-- Erased completion starts with an admitted factory owner. Selection may
-change its table, while the credit's allocation and count remain fixed.
-Failure consumes that original credit. -/
+/-- Factory admission carries the original typed view and that invocation's
+genuine transfer into erased completion. -/
+structure FactoryOwnerReady (call : SharedCall) (commonBacking : Nat → Prop)
+    (original : Wire.PresentPair) (before : World) : Prop where
+  /-- The producer supplies a declared and counted transfer at this pair. -/
+  transfer : TransferReady call commonBacking original before
+  /-- Factory completion has checked the exact incoming signed view. -/
+  exactIdentity : call.identityAt original.tableWord = some call.expected
+
+/-- Carry exact factory completion and the original transfer into selection. -/
+theorem FactoryOwnerReady.ofCompletion
+    (ready : TransferReady call commonBacking original before)
+    (accepted : Wire.completeFactory call.identityAt call.expected (.ok call.raw) =
+      .accepted (some (.owned (.shared original)))) :
+    FactoryOwnerReady call commonBacking original before :=
+  ⟨ready, (Wire.accepted_factory_forward_preserves_record accepted).2.1⟩
+
+/-- Erased completion selects directly from the admitted pair. It may change
+the table while keeping the credit and allocation fixed. Failure consumes
+that same credit through the common header. -/
 inductive FactoryProjectionStep (call : SharedCall) (commonBacking : Nat → Prop)
     (catalog : Wire.SharedCatalog call.identityAt) (expected : Wire.Identity) (limit : Nat)
     (original : Wire.PresentPair) (before : World) : Settlement → Settlement → World → Prop where
-  | publish (ready : TransferReady call commonBacking original before)
-      (accepted : Wire.completeFactory call.identityAt call.expected (.ok call.raw) =
-        .accepted (some (.owned (.shared original))))
-      (chosen : Wire.selectSharedView call.identityAt catalog expected original.toRaw = .ok selected) :
+  | publish (ready : FactoryOwnerReady call commonBacking original before)
+      (chosen : Wire.selectSharedView call.identityAt catalog expected original = .ok selected) :
       FactoryProjectionStep call commonBacking catalog expected limit original before .inFlight .published before
-  | reject (ready : TransferReady call commonBacking original before)
-      (accepted : Wire.completeFactory call.identityAt call.expected (.ok call.raw) =
-        .accepted (some (.owned (.shared original))))
-      (failed : Wire.selectSharedView call.identityAt catalog expected original.toRaw = .error error)
+  | reject (ready : FactoryOwnerReady call commonBacking original before)
+      (failed : Wire.selectSharedView call.identityAt catalog expected original = .error error)
       (release : StepAt limit original.objectWord .releaseStrong before after) :
       FactoryProjectionStep call commonBacking catalog expected limit original before .inFlight .released after
 
 /-- The erased projection settles the admitted credit at its original
 allocation. The atomic release frame ends before destructor effects. -/
 theorem settle_erased_factory_projection
-    (ready : TransferReady call commonBacking original before)
-    (accepted : Wire.completeFactory call.identityAt call.expected (.ok call.raw) =
-      .accepted (some (.owned (.shared original))))
+    (ready : FactoryOwnerReady call commonBacking original before)
     (catalog : Wire.SharedCatalog call.identityAt) (expected : Wire.Identity) :
     ∃ endPhase after, FactoryProjectionStep call commonBacking catalog expected limit original before
         .inFlight endPhase after ∧
@@ -139,11 +150,11 @@ theorem settle_erased_factory_projection
       | .published => after = before
       | .released => (after original.objectWord).strong + 1 = (before original.objectWord).strong ∧
           ∀ other, other ≠ original.objectWord → after other = before other := by
-  cases choice : Wire.selectSharedView call.identityAt catalog expected original.toRaw with
-  | ok => exact ⟨.published, before, .publish ready accepted choice, rfl⟩
+  cases choice : Wire.selectSharedView call.identityAt catalog expected original with
+  | ok => exact ⟨.published, before, .publish ready choice, rfl⟩
   | error =>
-    let release := StepAt.ofLocal (Shared.Step.releaseStrong (limit := limit) ready.counted)
-    exact ⟨.released, _, .reject ready accepted choice release, release.release_decrements, release.frame⟩
+    let release := StepAt.ofLocal (Shared.Step.releaseStrong (limit := limit) ready.transfer.counted)
+    exact ⟨.released, _, .reject ready choice release, release.release_decrements, release.frame⟩
 
 /-- The erased projection's final stages cannot consume its credit again. -/
 theorem no_repeat_factory_projection (ended : start ≠ .inFlight) :
@@ -173,15 +184,14 @@ theorem settle_rejected_transfer (ready : TransferReady call commonBacking origi
 /-- A late buffer error leaves only the original record's cleanup obligation.
 This connects the existing output theorem to an allocation-specific release. -/
 theorem settle_late_output (ready : TransferReady call commonBacking original before)
-    (exactId : Wire.checkTable call.identityAt call.expected original.tableWord = .ok ())
+    (exactId : Wire.checkPresent call.identityAt call.expected original = .ok ())
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
     (badCheck : Output.acquirePrefix bad = .error error)
     (prefixes : call.prefixes = earlier ++ bad :: later) :
     ∃ after, TransferStep call commonBacking limit original .inFlight before .released after := by
-  have shape := Wire.shape_preserves_words.mp ready.shape
   have failed : call.completion = .failure error (some (.shared original)) := by
-    simpa [SharedCall.completion, ready.success, shape, prefixes] using
-      Output.late_output_owes_original_shared_release call.optional original exactId validEarlier badCheck later
+    rw [SharedCall.completion, ready.success, Wire.complete_admitted_shared_result _ ready.admitted, prefixes]
+    exact Output.late_output_owes_original_shared_release original exactId validEarlier badCheck later
   exact settle_rejected_transfer ready failed
 
 /-- Releasing this result decrements one credit on its own key and frames
@@ -592,7 +602,7 @@ private def successfulCall : SharedCall := { call with prefixes := [shortPrefix]
 
 example : TransferStep successfulCall sharedBacking 4 original .inFlight (world 1) .published (world 1) := by
   have admitted := ready (owners := 1) (by decide)
-  exact .publish ⟨admitted.success, admitted.shape, admitted.credit, admitted.counted, admitted.backing⟩ rfl
+  exact .publish ⟨admitted.success, admitted.admitted, admitted.credit, admitted.counted, admitted.backing⟩ rfl
 
 /-- Even an exact successful result and a producer declaration cannot
 publish a strong owner in a snapshot with no ordinary credit. -/
@@ -611,7 +621,7 @@ private def wrongIdentityCall : SharedCall := { call with expected := ⟨3, 2⟩
 example : wrongIdentityCall.completion = .failure (.result .wrongIdentity) (some (.shared original)) ∧
     TransferStep wrongIdentityCall sharedBacking 4 original .inFlight (world 1) .released lastRelease := by
   have admitted := ready (owners := 1) (by decide)
-  exact ⟨rfl, .reject ⟨admitted.success, admitted.shape, admitted.credit, admitted.counted, admitted.backing⟩ rfl
+  exact ⟨rfl, .reject ⟨admitted.success, admitted.admitted, admitted.credit, admitted.counted, admitted.backing⟩ rfl
     (StepAt.ofLocal (.releaseStrong admitted.counted))⟩
 
 private def failedCall : SharedCall := { call with status := .failure 5 }
@@ -623,8 +633,8 @@ example : failedCall.completion = .failure (.result (.native 5)) none ∧
   ⟨rfl, rfl, rfl⟩
 
 example : ¬ TransferReady failedCall sharedBacking original before := fun admitted => by cases admitted.success
-example : ¬ TransferReady incompleteCall sharedBacking original before := fun admitted => by cases admitted.shape
-example : ¬ TransferReady absentCall sharedBacking original before := fun admitted => by cases admitted.shape
+example : ¬ TransferReady incompleteCall sharedBacking original before := fun ready => by cases ready.admitted
+example : ¬ TransferReady absentCall sharedBacking original before := fun ready => by cases ready.admitted
 
 /-!
 ## Interleaved promotions borrowing one weak token
@@ -798,7 +808,7 @@ private def facetB : Wire.PresentPair := ⟨7, 12⟩
 
 /-- Failure for an absent exact contract leaves the sole Face owner live. -/
 example : Shared.CheckedAcquisition 3 Shared.State.initial
-    (Wire.selectSharedView faceIdentityAt faceCatalog ⟨20, 99⟩ faceRoot.toRaw)
+    (Wire.selectSharedView faceIdentityAt faceCatalog ⟨20, 99⟩ faceRoot)
     (.error .wrongIdentity) Shared.State.initial :=
   .reject .wrongIdentity
 
@@ -826,10 +836,10 @@ theorem face_views_share_one_owner_domain :
       droppedB 8 = before 8 := by
   intro before one two droppedA droppedB
   have acquiredA : Shared.CheckedAcquisition 4 (before 7)
-      (Wire.selectSharedView faceIdentityAt faceCatalog faceAIdentity faceRoot.toRaw) (.ok facetA) (one 7) :=
+      (Wire.selectSharedView faceIdentityAt faceCatalog faceAIdentity faceRoot) (.ok facetA) (one 7) :=
     .retain facetA (.retainStrong (by decide) (by decide))
   have acquiredB : Shared.CheckedAcquisition 4 (one 7)
-      (Wire.selectSharedView faceIdentityAt faceCatalog faceBIdentity faceRoot.toRaw) (.ok facetB) (two 7) :=
+      (Wire.selectSharedView faceIdentityAt faceCatalog faceBIdentity faceRoot) (.ok facetB) (two 7) :=
     .retain facetB (.retainStrong (by decide) (by decide))
   have selectedA := Shared.successful_query_retains_original (source := faceRoot) acquiredA
   have selectedB := Shared.successful_query_retains_original (source := faceRoot) acquiredB

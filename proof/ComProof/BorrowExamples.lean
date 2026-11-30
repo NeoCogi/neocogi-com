@@ -383,7 +383,7 @@ private def sameAllocationGrant : ResultGrant :=
 private def sharedIdentity : Wire.Identity := ⟨7, 9⟩
 private def sharedTableIdentity (table : Nat) : Option Wire.Identity :=
   if table = 41 then some sharedIdentity else none
-private def deliveredPair : Wire.RawPair := ⟨some sameAllocationGrant.lenderObject, some 41⟩
+private def deliveredPair : Wire.PresentPair := ⟨sameAllocationGrant.lenderObject, 41⟩
 
 /-- The checked present callback and this particular live provider grant
 supply admission. Receipt of the pair alone does not prove a live guard. -/
@@ -391,7 +391,7 @@ private def sameAllocationContext : CheckedResults where
   slots slot := if slot = sameAllocationSlot then some ⟨.shared, .shared, safeMode, .visitor⟩ else none
   granted grant delivery :=
     grant = sameAllocationGrant ∧ delivery = .visitor ∧
-    Wire.advanceVisitor sharedTableIdentity sharedIdentity .unvisited (.attempt deliveredPair) = some .visiting
+    Wire.checkBorrowedPair sharedTableIdentity sharedIdentity true deliveredPair.toRaw = .ok (some deliveredPair)
 
 private def guardedSharedLoan : Loan := ⟨.visitor, safeMode, .result sameAllocationGrant⟩
 private def guardedSharedVisit : Tree := .reading guardedSharedRoot guardedSharedLoan .idle .idle
@@ -462,7 +462,7 @@ example : ¬ LoanOrigin sameAllocationContext guardedSharedRoot safeMode .shared
   cases scope
 
 example : (Wire.replayVisitor sharedTableIdentity sharedIdentity .unvisited
-    [.attempt deliveredPair, .finish, .attempt deliveredPair]).map (Wire.completeVisitor .success) =
+    [.attempt deliveredPair.toRaw, .finish, .attempt deliveredPair.toRaw]).map (Wire.completeVisitor .success) =
       some (.error .visitorCardinality) := rfl
 
 /-!

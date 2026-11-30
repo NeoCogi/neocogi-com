@@ -203,14 +203,13 @@ theorem complete_native_shared_failure (identityAt : Nat → Option Wire.Identit
 
 /-- A late buffer failure publishes no prefix and preserves the original
 pair as the obligation to release one credit on its original allocation. -/
-theorem late_output_owes_original_shared_release (optional : Bool) (owner : Wire.PresentPair)
-    (checked : Wire.checkTable identityAt expected owner.tableWord = .ok ())
+theorem late_output_owes_original_shared_release (owner : Wire.PresentPair)
+    (checked : Wire.checkPresent identityAt expected owner = .ok ())
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
     (badCheck : acquirePrefix bad = .error error) (later : List Prefix) :
-    complete (Wire.completeSharedResult identityAt expected optional .success owner.toRaw)
+    complete (Wire.adoptSharedPair identityAt expected owner)
       (earlier ++ bad :: later) = .failure error (some (.shared owner)) := by
-  have shape : owner.toRaw.shape = .present owner := Wire.shape_preserves_words.mpr rfl
-  simpa [Wire.completeSharedResult, shape, checked, ownerOf] using
+  simpa [Wire.adoptSharedPair, checked, ownerOf] using
     complete_first_buffer_error (result := some (.owned (.shared owner))) validEarlier badCheck later
 
 /-- The acquired owner becomes the caller's result on success or the exact

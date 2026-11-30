@@ -172,8 +172,9 @@ def ResultGrant.declaration (grant : ResultGrant) (delivery : ResultDelivery) : 
   ⟨grant.receiverAccess, grant.access, grant.mode, delivery⟩
 
 /-- Binding declarations and provider admission evidence. The latter attests
-that this checked call has a real lender through the required lifetime. For
-scoped delivery it starts at the first admitted present callback pair. -/
+that this checked call has a real lender through the required lifetime.
+Ordinary and scoped delivery use the same present pair checked in `Wire.lean`.
+Scoped authority starts at the first exact present callback pair. -/
 structure CheckedResults where
   /-- Exact declaration lookup by the invoked slot. -/
   slots : SlotId → Option ResultSlot

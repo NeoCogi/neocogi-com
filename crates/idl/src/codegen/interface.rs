@@ -317,8 +317,8 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         let params = method.args.iter().flat_map(raw_vtable_arg_params);
         // Establish cleanup for every transferred owner before any early return.
         // Report adoption errors later, in the ordinary argument order.
-        // Wire.completeResult's successful required boxed case models each
-        // adoption decision. The thunk establishes cleanup independently of status.
+        // Wire.adoptBoxedInput models each by-value argument's adoption.
+        // Boxed.rejectedEntryCleanup models cleanup across the arguments.
         let owner_adoptions = method.args.iter().filter_map(|arg| {
             if !matches!(arg.kind, AbiArgKind::ComBox { .. }) {
                 return None;
