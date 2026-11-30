@@ -1,4 +1,4 @@
-import ComProof.Borrow
+import ComProof.Access
 
 /-!
 # Completion of COM calls
@@ -29,7 +29,7 @@ Rust return projection. `safe_wrapper_method_body` in
 the output. The checked constructors on `ComRef` and `ComMut` in
 `crates/core/src/ptr.rs` inspect method pairs. `completeSharedResult` models
 `ComArc::try_from_raw` at explicit raw imports. Generated owning methods use
-`completeTypedOwner` to move an existing owner or report absence through status.
+`completeNativeOwner` to classify the ABI status and move an existing owner.
 `ComBox::try_from_raw`
 in `crates/core/src/boxed.rs` selects canonical dispatch at a raw boxed import.
 A moved raw input has no incoming status. It uses `adoptBoxedInput` to check
@@ -98,8 +98,15 @@ theorem shape_preserves_words {raw : RawPair} {pair : PresentPair} :
 
 inductive NativeStatus where
   | success
+  /-- Magnitude of the negative native status. -/
   | failure (code : Nat)
   deriving DecidableEq, Repr
+
+/-- Required ABI slots select their active arm by the sign of `NcStatus`. -/
+def classifyNativeStatus (status : Int32) : NativeStatus :=
+  match status.toInt with
+  | .ofNat _ => .success
+  | .negSucc magnitude => .failure (magnitude + 1)
 
 /-- Internal error causes. Rust can use one status code for distinct causes. -/
 inductive Error where
@@ -298,39 +305,94 @@ inductive ResultCompletion where
   | rejected (cause : Error) (cleanup : Option OwnerToken)
   deriving DecidableEq, Repr
 
-/-- Generated owning results select the live output with status. Only an
-optional shared slot has an absence outcome. -/
-inductive OwnedResultStatus : Bool → Type where
-  | failure {optional : Bool} (code : Nat) : OwnedResultStatus optional
-  | present {optional : Bool} : OwnedResultStatus optional
-  | absent : OwnedResultStatus true
+/-- The ownership declared by a generated result slot. Only shared strong
+results can use optional presence. -/
+inductive OwnerSlot where
+  | shared (optional : Bool)
+  | boxed
+  | weakShared
+  deriving DecidableEq, Repr
+
+/-- The words of a typed owner have already been established by the producer. -/
+def OwnerSlot.Payload : OwnerSlot → Type
+  | .shared _ | .boxed => PresentPair
+  | .weakShared => Nat
+
+/-- Record the cleanup owed by the exact declared payload. -/
+def OwnerSlot.token : (slot : OwnerSlot) → slot.Payload → OwnerToken
+  | .shared _, pair => .shared pair
+  | .boxed, pair => .boxed pair
+  | .weakShared, control => .weakShared control
+
+/-- Status selects which output storage is active for the declared slot. -/
+inductive OwnedResultStatus : OwnerSlot → Type where
+  | failure {slot : OwnerSlot} (code : Nat) : OwnedResultStatus slot
+  | present {slot : OwnerSlot} : OwnedResultStatus slot
+  | absent : OwnedResultStatus (.shared true)
+
+/-- `NC_S_ABSENT` has meaning only for an optional shared return. Every
+other nonnegative status selects a present owner for a generated owning slot. -/
+def classifyOwnerStatus (slot : OwnerSlot) (status : Int32) : OwnedResultStatus slot :=
+  match classifyNativeStatus status with
+  | .failure code => .failure code
+  | .success =>
+      match slot with
+      | .shared true => if status.toInt = 1 then .absent else .present
+      | .shared false | .boxed | .weakShared => .present
 
 /-- The writer establishes the admitted owner before reporting present success.
 The generated caller reads it directly, once, into pending output custody. -/
-def completeTypedOwner {optional : Bool} (status : OwnedResultStatus optional) (read : Unit → OwnerToken) :
+def completeTypedOwner {slot : OwnerSlot} (status : OwnedResultStatus slot) (read : Unit → slot.Payload) :
     ResultCompletion :=
   match status with
   | .failure code => .rejected (.native code) none
   | .absent => .accepted none
-  | .present => .accepted (some (.owned (read ())))
+  | .present => .accepted (some (.owned (slot.token (read ()))))
 
-theorem typed_owner_error_ignores_output {optional : Bool} (code : Nat) (read : Unit → OwnerToken) :
-    completeTypedOwner (.failure (optional := optional) code) read = .rejected (.native code) none := rfl
+/-- Complete a generated owner from its numeric native status and declared slot. -/
+def completeNativeOwner (slot : OwnerSlot) (status : Int32) (read : Unit → slot.Payload) :
+    ResultCompletion :=
+  completeTypedOwner (classifyOwnerStatus slot status) read
 
-theorem optional_owner_absence_ignores_output (read : Unit → OwnerToken) :
-    completeTypedOwner .absent read = .accepted none := rfl
+theorem typed_owner_error_ignores_output (slot : OwnerSlot) (status : Int32)
+    (negative : status.toInt = .negSucc code) (read : Unit → slot.Payload) :
+    completeNativeOwner slot status read = .rejected (.native (code + 1)) none := by
+  simp [completeNativeOwner, classifyOwnerStatus, classifyNativeStatus, negative, completeTypedOwner]
 
-theorem optional_owner_absence_iff (status : OwnedResultStatus true) (read : Unit → OwnerToken) :
-    completeTypedOwner status read = .accepted none ↔ status = .absent := by
-  cases status <;> simp [completeTypedOwner]
+theorem optional_owner_absence_ignores_output (read : Unit → PresentPair) :
+    completeNativeOwner (.shared true) 1 read = .accepted none := rfl
 
-theorem required_owner_never_absent (status : OwnedResultStatus false) (read : Unit → OwnerToken) :
-    completeTypedOwner status read ≠ .accepted none := by
-  cases status <;> simp [completeTypedOwner]
+theorem optional_owner_absence_iff (status : Int32) (read : Unit → PresentPair) :
+    completeNativeOwner (.shared true) status read = .accepted none ↔ status.toInt = 1 := by
+  cases signed : status.toInt with
+  | ofNat code =>
+      simp only [completeNativeOwner, classifyOwnerStatus, classifyNativeStatus, signed]
+      split <;> simp_all [completeTypedOwner]
+  | negSucc code =>
+      simp [completeNativeOwner, classifyOwnerStatus, classifyNativeStatus, signed, completeTypedOwner]
 
-theorem typed_owner_success_preserves_transfer {optional : Bool} (owner : OwnerToken) :
-    completeTypedOwner (.present (optional := optional)) (fun () => owner) =
-      .accepted (some (.owned owner)) := rfl
+theorem required_owner_never_absent {slot : OwnerSlot} (required : slot ≠ .shared true)
+    (status : Int32) (read : Unit → slot.Payload) :
+    completeNativeOwner slot status read ≠ .accepted none := by
+  unfold completeNativeOwner
+  cases classifyOwnerStatus slot status <;> simp_all [completeTypedOwner]
+
+theorem typed_owner_success_preserves_transfer {slot : OwnerSlot} {status : Int32}
+    (present : classifyOwnerStatus slot status = .present) (owner : slot.Payload) :
+    completeNativeOwner slot status (fun () => owner) = .accepted (some (.owned (slot.token owner))) := by
+  simp [completeNativeOwner, present, completeTypedOwner]
+
+example (pair : PresentPair) :
+    completeNativeOwner (.shared false) 1 (fun () => pair) = .accepted (some (.owned (.shared pair))) := rfl
+
+example (pair : PresentPair) :
+    completeNativeOwner (.shared true) 2 (fun () => pair) = .accepted (some (.owned (.shared pair))) := rfl
+
+example (pair : PresentPair) :
+    completeNativeOwner .boxed 1 (fun () => pair) = .accepted (some (.owned (.boxed pair))) := rfl
+
+example (control : Nat) :
+    completeNativeOwner .weakShared 1 (fun () => control) = .accepted (some (.owned (.weakShared control))) := rfl
 
 /-- Raw receiver ingress passes a present address to storage recovery. The
 recovery operation can separately reject a busy or otherwise unavailable borrow. -/
@@ -618,6 +680,27 @@ def completeFactory (identityAt : Nat → Option Identity) (expected : Identity)
     FactoryWire → ResultCompletion
   | .error code => .rejected (.native code) none
   | .ok raw => decodeSharedResult identityAt expected raw
+
+/-- `NcFactoryResult` uses the sign of the returned status to select its union
+arm. A failure has no active owner storage to read. -/
+def completeNativeFactory (identityAt : Nat → Option Identity) (expected : Identity)
+    (status : Int32) (read : Unit → RawPair) : ResultCompletion :=
+  match classifyNativeStatus status with
+  | .failure code => completeFactory identityAt expected (.error code)
+  | .success => completeFactory identityAt expected (.ok (read ()))
+
+theorem negative_factory_skips_output (status : Int32) (negative : status.toInt = .negSucc code)
+    (read : Unit → RawPair) :
+    completeNativeFactory identityAt expected status read = .rejected (.native (code + 1)) none := by
+  simp [completeNativeFactory, classifyNativeStatus, negative, completeFactory]
+
+theorem nonnegative_factory_reads_owner (status : Int32) (nonnegative : status.toInt = .ofNat code)
+    (read : Unit → RawPair) :
+    completeNativeFactory identityAt expected status read = completeFactory identityAt expected (.ok (read ())) := by
+  simp [completeNativeFactory, classifyNativeStatus, nonnegative]
+
+theorem factory_code_one_reads_owner (read : Unit → RawPair) :
+    completeNativeFactory identityAt expected 1 read = completeFactory identityAt expected (.ok (read ())) := rfl
 
 theorem factory_failure_has_no_owner (identityAt : Nat → Option Identity)
     (expected : Identity) (code : Nat) :

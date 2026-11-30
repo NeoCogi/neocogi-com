@@ -273,7 +273,7 @@ already supplied an exact boxed owner with table 20.
 -/
 
 private def exchangeResult : Wire.ResultCompletion :=
-  Wire.completeTypedOwner (.present (optional := false)) (fun () => .boxed ⟨11, 20⟩)
+  Wire.completeNativeOwner .boxed 0 (fun () => ⟨11, 20⟩)
 
 private def shortPrefix : Prefix := ⟨2, 1, fun _ => .ok ()⟩
 private def invalidFlag : Prefix := { shortPrefix with check := fun _ => .error 1 }
@@ -292,7 +292,7 @@ Late conversion settles that original credit and publishes no prefix.
 -/
 
 private def sharedReturn : Wire.ResultCompletion :=
-  Wire.completeTypedOwner (.present (optional := false)) (fun () => .shared ⟨11, 20⟩)
+  Wire.completeNativeOwner (.shared false) 0 (fun () => ⟨11, 20⟩)
 
 example : complete sharedReturn [shortPrefix, shortPrefix] =
     .success (some (.owned (.shared ⟨11, 20⟩))) [1, 1] := rfl
@@ -302,8 +302,8 @@ example : complete sharedReturn [shortPrefix, invalidFlag] =
 
 /-- Optional absence leaves the owner unread and still checks companion
 outputs. A bad prefix therefore rejects the call with zero owner cleanup. -/
-theorem absent_owner_still_checks_outputs (read : Unit → Wire.OwnerToken) :
-    complete (Wire.completeTypedOwner .absent read) [shortPrefix, invalidFlag] =
+theorem absent_owner_still_checks_outputs (read : Unit → Wire.PresentPair) :
+    complete (Wire.completeNativeOwner (.shared true) 1 read) [shortPrefix, invalidFlag] =
       .failure (.element 1) none := rfl
 
 /-!
@@ -317,7 +317,7 @@ even when the underlying allocation has already expired.
 -/
 
 private def weakReturn : Wire.ResultCompletion :=
-  Wire.completeTypedOwner (.present (optional := false)) (fun () => .weakShared 41)
+  Wire.completeNativeOwner .weakShared 0 (fun () => (41 : Nat))
 
 example : complete weakReturn [shortPrefix] =
     .success (some (.owned (.weakShared 41))) [1] := rfl

@@ -82,7 +82,7 @@ def SharedCall.completion (call : SharedCall) : Output.Completion :=
   Output.complete (Wire.completeSharedResult call.identityAt call.expected
     call.status call.raw) call.prefixes
 
-/-- Custody is established by a positive status, complete record and the
+/-- Custody is established by a successful status, complete record and the
 producer's transferred-credit and common-backing premises. An arithmetic
 owner count alone cannot construct this witness. -/
 structure TransferReady (call : SharedCall) (commonBacking : Nat → Prop)
@@ -96,6 +96,41 @@ structure TransferReady (call : SharedCall) (commonBacking : Nat → Prop)
   /-- The selected snapshot includes an ordinary owner for the incoming credit. -/
   counted : 0 < (before original.objectWord).owners
   /-- The producer supplies a genuine shared header at the original address. -/
+  backing : commonBacking original.objectWord
+
+/-- A generated method returns a typed strong owner or leaves the slot inactive.
+The result reader supplies the exact pair selected by the provider. -/
+structure TypedSharedCall where
+  /-- Whether the declared shared slot permits absence. -/
+  optional : Bool
+  /-- Native status returned by dispatch. -/
+  status : Int32
+  /-- The exact admitted pair in the output, available on present success. -/
+  read : Unit → Wire.PresentPair
+  /-- Companion outputs in caller acquisition order. -/
+  prefixes : List Output.Prefix
+  /-- The producer declares the credit moved by this call's active slot. -/
+  transfers : Wire.PresentPair → Shared.State → Prop
+
+/-- Status selects the typed owner before the caller checks companion buffers. -/
+def TypedSharedCall.readResult (call : TypedSharedCall) : Wire.ResultCompletion :=
+  Wire.completeNativeOwner (.shared call.optional) call.status call.read
+
+/-- The generated caller keeps the typed result local until the whole group is ready. -/
+def TypedSharedCall.completion (call : TypedSharedCall) : Output.Completion :=
+  Output.complete call.readResult call.prefixes
+
+/-- A present, already admitted slot transfers its existing credit. The
+producer supplies the signed view and shared backing at the original object. -/
+structure TypedTransferReady (call : TypedSharedCall) (commonBacking : Nat → Prop)
+    (original : Wire.PresentPair) (before : World) : Prop where
+  /-- Status makes the slot active and the typed read supplies this exact pair. -/
+  admitted : call.readResult = .accepted (some (.owned (.shared original)))
+  /-- The producer moves this invocation's credit on the original allocation. -/
+  credit : call.transfers original (before original.objectWord)
+  /-- The transferred credit is included in that allocation's ordinary owners. -/
+  counted : 0 < (before original.objectWord).owners
+  /-- The original allocation carries a genuine shared header. -/
   backing : commonBacking original.objectWord
 
 /-- Stages of a single result transfer in the caller. -/
@@ -160,23 +195,33 @@ theorem no_repeat_factory_projection (ended : start ≠ .inFlight) :
   intro step
   cases step <;> exact ended rfl
 
-/-- The caller settles one incoming credit. Both outcomes are terminal for
-this invocation and derive the outcome from the actual completion rule. -/
-inductive TransferStep (call : SharedCall) (commonBacking : Nat → Prop)
+/-- Settle one incoming credit using the boundary's custody witness and grouped
+completion. Publication and release both end the invocation's custody. -/
+inductive TransferStep (completion : Output.Completion) (custody : World → Prop)
     (limit : Nat) (original : Wire.PresentPair) : Settlement → World → Settlement → World → Prop where
-  | publish (ready : TransferReady call commonBacking original before)
-      (completed : call.completion = .success (some (.owned (.shared original))) counts) :
-      TransferStep call commonBacking limit original .inFlight before .published before
-  | reject (ready : TransferReady call commonBacking original before)
-      (completed : call.completion = .failure error (some (.shared original)))
+  | publish (ready : custody before)
+      (completed : completion = .success (some (.owned (.shared original))) counts) :
+      TransferStep completion custody limit original .inFlight before .published before
+  | reject (ready : custody before)
+      (completed : completion = .failure error (some (.shared original)))
       (step : StepAt limit original.objectWord .releaseStrong before after) :
-      TransferStep call commonBacking limit original .inFlight before .released after
+      TransferStep completion custody limit original .inFlight before .released after
+
+/-- A checked raw transfer obtains its custody from raw admission. -/
+abbrev RawTransferStep (call : SharedCall) (commonBacking : Nat → Prop) (limit : Nat)
+    (original : Wire.PresentPair) :=
+  TransferStep call.completion (TransferReady call commonBacking original) limit original
+
+/-- A generated typed transfer obtains its custody from the active typed slot. -/
+abbrev TypedTransferStep (call : TypedSharedCall) (commonBacking : Nat → Prop) (limit : Nat)
+    (original : Wire.PresentPair) :=
+  TransferStep call.completion (TypedTransferReady call commonBacking original) limit original
 
 /-- A failure with the original cleanup token discharges the declared credit
 already counted in the selected allocation. -/
 theorem settle_rejected_transfer (ready : TransferReady call commonBacking original before)
     (failed : call.completion = .failure error (some (.shared original))) :
-    ∃ after, TransferStep call commonBacking limit original .inFlight before .released after :=
+    ∃ after, RawTransferStep call commonBacking limit original .inFlight before .released after :=
   ⟨_, .reject ready failed (StepAt.ofLocal (.releaseStrong ready.counted))⟩
 
 /-- A late buffer error leaves only the original record's cleanup obligation.
@@ -186,15 +231,37 @@ theorem settle_late_output (ready : TransferReady call commonBacking original be
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
     (badCheck : Output.acquirePrefix bad = .error error)
     (prefixes : call.prefixes = earlier ++ bad :: later) :
-    ∃ after, TransferStep call commonBacking limit original .inFlight before .released after := by
+    ∃ after, RawTransferStep call commonBacking limit original .inFlight before .released after := by
   have failed : call.completion = .failure error (some (.shared original)) := by
     rw [SharedCall.completion, ready.success, Wire.complete_admitted_shared_result ready.admitted, prefixes]
     exact Output.late_output_owes_original_shared_release original exactId validEarlier badCheck later
   exact settle_rejected_transfer ready failed
 
+/-- A first bad buffer leaves the complete group unpublished. Release the
+typed owner using the credit and object address from the active slot. -/
+theorem settle_typed_late_output (ready : TypedTransferReady call commonBacking original before)
+    (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
+    (badCheck : Output.acquirePrefix bad = .error error)
+    (prefixes : call.prefixes = earlier ++ bad :: later) :
+    ∃ after, call.completion = .failure error (some (.shared original)) ∧
+      TypedTransferStep call commonBacking limit original .inFlight before .released after := by
+  have failed : call.completion = .failure error (some (.shared original)) := by
+    rw [TypedSharedCall.completion, ready.admitted, prefixes]
+    exact Output.complete_first_buffer_error validEarlier badCheck later
+  exact ⟨_, failed, .reject ready failed (StepAt.ofLocal (.releaseStrong ready.counted))⟩
+
+/-- Valid companion buffers publish their checked counts and the transferred
+pair, leaving the credit on the original allocation. -/
+theorem publish_typed_output (ready : TypedTransferReady call commonBacking original before)
+    (valid : ∀ buffer ∈ call.prefixes, buffer.Valid) :
+    call.completion = .success (some (.owned (.shared original))) (call.prefixes.map Output.Prefix.written) ∧
+      TypedTransferStep call commonBacking limit original .inFlight before .published before := by
+  have completed := Output.complete_success_iff.mpr ⟨ready.admitted, valid, rfl⟩
+  exact ⟨completed, .publish ready completed⟩
+
 /-- Releasing this result decrements one credit on its own key and frames
 all other allocation states for this count transition. -/
-theorem TransferStep.released_effect (settled : TransferStep call commonBacking limit original start before .released after) :
+theorem TransferStep.released_effect (settled : TransferStep completion custody limit original start before .released after) :
     (after original.objectWord).strong + 1 = (before original.objectWord).strong ∧
       ∀ other, other ≠ original.objectWord → after other = before other := by
   cases settled with
@@ -202,19 +269,19 @@ theorem TransferStep.released_effect (settled : TransferStep call commonBacking 
 
 /-- No later settlement can consume the same transfer after either outcome. -/
 theorem no_repeat_settlement (ended : start ≠ .inFlight) :
-    ¬ TransferStep call commonBacking limit original start before next after := by
+    ¬ TransferStep completion custody limit original start before next after := by
   intro step
   cases step <;> exact ended rfl
 
 /-- Publication moves the original credit without adding a count. -/
 theorem TransferStep.published_keeps_counts
-    (settled : TransferStep call commonBacking limit original start before .published after) : after = before := by
+    (settled : TransferStep completion custody limit original start before .published after) : after = before := by
   cases settled
   rfl
 
 /-- Calls without successful complete transfers cannot settle a strong credit. -/
-theorem no_untransferred_settlement (noCredit : ¬ TransferReady call commonBacking original before) :
-    ¬ TransferStep call commonBacking limit original start before next after := by
+theorem no_untransferred_settlement (noCredit : ¬ custody before) :
+    ¬ TransferStep completion custody limit original start before next after := by
   intro step
   cases step with
   | publish ready _ => exact noCredit ready
@@ -312,11 +379,29 @@ inductive FinishPromotion (context : WeakContext) (limit : Nat)
       (recorded : after.ledger = recordSlot before.ledger attempt.key .settled) :
       FinishPromotion context limit attempt before (.rejected error) after
 
-/-- An ordinary owner release changes only its count. No pending entry is
-owned by that ordinary owner, including when it releases on the same control. -/
-structure ReleaseDuringPromotion (limit control : Nat) (before after : PromotionState) : Prop where
-  step : StepAt limit control .releaseStrong before.counts after.counts
+/-- Count and destructor events that do not create or consume a pending credit. -/
+def ledgerNeutral : Shared.Action → Prop
+  | .retainStrong | .releaseStrong | .retainWeak | .releaseWeak | .finishDestruction => True
+  | .acquireForUpgrade | .lookupSucceeded | .lookupFailed => False
+
+/-- An ordinary event uses the existing local count and anchor rules at its
+allocation, with no change to the invocation ledger. -/
+structure CountDuringPromotion (limit control : Nat) (action : Shared.Action)
+    (before after : PromotionState) : Prop where
+  /-- Only acquisition or completion may operate on pending credits. -/
+  neutral : ledgerNeutral action
+  /-- Other allocations keep their count snapshots. -/
+  step : StepAt limit control action before.counts after.counts
+  /-- Ordinary events leave every invocation's ledger entry unchanged. -/
   ledgerUnchanged : after.ledger = before.ledger
+
+/-- The ordinary event route cannot bypass the invocation ledger for a CAS
+or either lookup outcome. -/
+theorem promotion_actions_require_ledger {limit control : Nat} {before after : PromotionState} :
+    (¬ CountDuringPromotion limit control .acquireForUpgrade before after) ∧
+    (¬ CountDuringPromotion limit control .lookupSucceeded before after) ∧
+    (¬ CountDuringPromotion limit control .lookupFailed before after) :=
+  ⟨fun event => event.neutral, fun event => event.neutral, fun event => event.neutral⟩
 
 theorem expired_cannot_acquire (zero : (before.counts attempt.control).strong = 0) :
     ¬ PromotionAcquired context limit attempt before after :=
@@ -435,12 +520,13 @@ existing count model and states its entire ledger effect. -/
 inductive PromotionStep (context : WeakContext) (limit : Nat) : PromotionState → PromotionState → Prop where
   | acquire (acquired : PromotionAcquired context limit attempt before after) :
       PromotionStep context limit before after
-  | release {control : Nat} (released : ReleaseDuringPromotion limit control before after) :
+  | count {control : Nat} {action : Shared.Action}
+      (counted : CountDuringPromotion limit control action before after) :
       PromotionStep context limit before after
   | finish (finished : FinishPromotion context limit attempt before result after) :
       PromotionStep context limit before after
 
-/-- Finite interleaving of promotion and ordinary release events. -/
+/-- Finite interleaving of promotion and ledger-neutral count events. -/
 inductive PromotionTrace (context : WeakContext) (limit : Nat) : PromotionState → PromotionState → Prop where
   | nil : PromotionTrace context limit state state
   | append (trace : PromotionTrace context limit start before) (step : PromotionStep context limit before after) :
@@ -464,7 +550,7 @@ theorem PromotionStep.keeps_settled (step : PromotionStep context limit before a
     intro same
     rw [same, acquired.fresh] at settled
     cases settled
-  | release released => rw [released.ledgerUnchanged, settled]
+  | count counted => rw [counted.ledgerUnchanged, settled]
   | finish finished => rw [finished.consumes_entry]; exact settled_update settled
 
 theorem PromotionTrace.keeps_settled (trace : PromotionTrace context limit start after)
@@ -500,8 +586,8 @@ private theorem PromotionStep.pending_origin
         simp_all [WeakAttempt.key]
       exact Or.inr (equal ▸ acquired)
     · exact Or.inl (by simpa [acquired.recorded, recordSlot_other _ _ same] using entry)
-  | release released =>
-    rw [released.ledgerUnchanged] at entry
+  | count counted =>
+    rw [counted.ledgerUnchanged] at entry
     exact Or.inl entry
   | finish finished =>
     rw [finished.consumes_entry] at entry
@@ -558,6 +644,12 @@ private def original : Wire.PresentPair := ⟨7, 10⟩
 private def sharedBacking (key : Nat) : Prop := key = 7 ∨ key = 8
 private def shortPrefix : Output.Prefix := ⟨2, 1, fun _ => .ok ()⟩
 private def badPrefix : Output.Prefix := ⟨2, 1, fun _ => .error 7⟩
+
+private theorem shortPrefix_valid : ∀ buffer ∈ [shortPrefix], buffer.Valid := by
+  intro buffer member
+  rcases List.mem_singleton.mp member with rfl
+  exact ⟨by decide, fun _ _ => rfl⟩
+
 private def call : SharedCall :=
   ⟨tableIdentity, identity, .success, original.toRaw, [shortPrefix, badPrefix],
     fun record _ => record = original⟩
@@ -573,13 +665,13 @@ private theorem ready (nonzero : 0 < owners) : TransferReady call sharedBacking 
 private def expiredWorld : World := update (world 1) 7 ⟨0, 0, 1, .destroyed⟩
 private def lastRelease : World := update (world 1) 7 ⟨0, 0, 1, .destroying false⟩
 
-example : TransferStep call sharedBacking 4 original .inFlight (world 1) .released lastRelease ∧
+example : RawTransferStep call sharedBacking 4 original .inFlight (world 1) .released lastRelease ∧
     (lastRelease 7).phase = .destroying false ∧ lastRelease 8 = world 1 8 := by
   have admitted := ready (owners := 1) (by decide)
   exact ⟨.reject admitted rfl (StepAt.ofLocal (.releaseStrong admitted.counted)), rfl, rfl⟩
 
 /-- Genuine backing and a positive count on key 8 do not license releasing it. -/
-example (settled : TransferStep call sharedBacking 4 original .inFlight (world 1) .released after) :
+example (settled : RawTransferStep call sharedBacking 4 original .inFlight (world 1) .released after) :
     ¬ StepAt 4 8 .releaseStrong (world 1) after := by
   intro wrongKey
   have framed := settled.released_effect.2 8 (by decide)
@@ -589,22 +681,22 @@ example (settled : TransferStep call sharedBacking 4 original .inFlight (world 1
 
 private def stillOwned : World := update (world 2) 7 ⟨1, 0, 1, .live⟩
 
-example : TransferStep call sharedBacking 4 original .inFlight (world 2) .released stillOwned ∧
+example : RawTransferStep call sharedBacking 4 original .inFlight (world 2) .released stillOwned ∧
     (stillOwned 7).owners = 1 ∧
-    ∀ after, ¬ TransferStep call sharedBacking 4 original .released stillOwned .released after := by
+    ∀ after, ¬ RawTransferStep call sharedBacking 4 original .released stillOwned .released after := by
   have admitted := ready (owners := 2) (by decide)
   exact ⟨.reject admitted rfl (StepAt.ofLocal (.releaseStrong admitted.counted)), rfl,
     fun _ => no_repeat_settlement (by decide)⟩
 
 private def successfulCall : SharedCall := { call with prefixes := [shortPrefix] }
 
-example : TransferStep successfulCall sharedBacking 4 original .inFlight (world 1) .published (world 1) := by
+example : RawTransferStep successfulCall sharedBacking 4 original .inFlight (world 1) .published (world 1) := by
   have admitted := ready (owners := 1) (by decide)
   exact .publish ⟨admitted.success, admitted.admitted, admitted.credit, admitted.counted, admitted.backing⟩ rfl
 
 /-- Even an exact successful result and a producer declaration cannot
 publish a strong owner in a snapshot with no ordinary credit. -/
-example : ¬ TransferStep successfulCall sharedBacking 4 original .inFlight expiredWorld .published expiredWorld := by
+example : ¬ RawTransferStep successfulCall sharedBacking 4 original .inFlight expiredWorld .published expiredWorld := by
   apply no_untransferred_settlement
   intro admitted
   have owner := admitted.counted
@@ -617,7 +709,7 @@ example : ¬ TransferReady { successfulCall with transfers := fun _ _ => False }
 private def wrongIdentityCall : SharedCall := { call with expected := ⟨3, 2⟩ }
 
 example : wrongIdentityCall.completion = .failure (.result .wrongIdentity) (some (.shared original)) ∧
-    TransferStep wrongIdentityCall sharedBacking 4 original .inFlight (world 1) .released lastRelease := by
+    RawTransferStep wrongIdentityCall sharedBacking 4 original .inFlight (world 1) .released lastRelease := by
   have admitted := ready (owners := 1) (by decide)
   exact ⟨rfl, .reject ⟨admitted.success, admitted.admitted, admitted.credit, admitted.counted, admitted.backing⟩ rfl
     (StepAt.ofLocal (.releaseStrong admitted.counted))⟩
@@ -633,6 +725,53 @@ example : failedCall.completion = .failure (.result (.native 5)) none ∧
 example : ¬ TransferReady failedCall sharedBacking original before := fun admitted => by cases admitted.success
 example : ¬ TransferReady incompleteCall sharedBacking original before := fun ready => by cases ready.admitted
 example : ¬ TransferReady nullCall sharedBacking original before := fun ready => by cases ready.admitted
+
+/-!
+The generated fixture dispatches through a separate receiver. The typed
+return carries the provider's selected table on key 7. Key 8 has a live
+owner and an unrelated pending promotion, so count arithmetic alone cannot
+identify the returned credit.
+-/
+
+private def typedOriginal : Wire.PresentPair := ⟨7, 11⟩
+
+private def typedCall : TypedSharedCall :=
+  ⟨true, 0, fun () => typedOriginal, [shortPrefix, badPrefix], fun pair _ => pair = typedOriginal⟩
+
+private theorem typed_ready : TypedTransferReady typedCall sharedBacking typedOriginal (world 1) :=
+  ⟨rfl, rfl, by decide, Or.inl rfl⟩
+
+/-- The bad conversion releases the returned owner while the earlier prefix
+stays unpublished. The count event frames the other live allocation. -/
+example : ∃ after,
+    typedCall.completion = .failure (.element 7) (some (.shared typedOriginal)) ∧
+    (after 7).strong + 1 = (world 1 7).strong ∧ after 8 = world 1 8 ∧
+    (∀ next, ¬ TypedTransferStep typedCall sharedBacking 4 typedOriginal .released after .released next) := by
+  obtain ⟨after, failed, settled⟩ :=
+    settle_typed_late_output (limit := 4) typed_ready shortPrefix_valid (bad := badPrefix) rfl (later := []) rfl
+  exact ⟨after, failed, settled.released_effect.1, settled.released_effect.2 8 (by decide),
+    fun _ => no_repeat_settlement (by decide)⟩
+
+private def typedSuccess : TypedSharedCall := { typedCall with prefixes := [shortPrefix] }
+
+/-- Success preserves both words of the selected pair and the incoming count. -/
+example : typedSuccess.completion = .success (some (.owned (.shared typedOriginal))) [1] ∧
+    TypedTransferStep typedSuccess sharedBacking 4 typedOriginal .inFlight (world 1) .published (world 1) :=
+  publish_typed_output ⟨rfl, rfl, typed_ready.counted, typed_ready.backing⟩ shortPrefix_valid
+
+/-- The same bad buffer on absence and a negative status from provider-side
+raw rejection both leave the typed caller without an owner to settle. -/
+example :
+    let absent := { typedCall with status := 1 }
+    let failed := { typedCall with status := -5 }
+    absent.completion = .failure (.element 7) none ∧ failed.completion = .failure (.result (.native 5)) none ∧
+      (∀ next, ¬ TypedTransferStep absent sharedBacking 4 typedOriginal .inFlight (world 1) .released next) ∧
+      (∀ next, ¬ TypedTransferStep failed sharedBacking 4 typedOriginal .inFlight (world 1) .released next) := by
+  refine ⟨rfl, rfl, ?_, ?_⟩
+  · intro next
+    exact no_untransferred_settlement (fun ready => by cases ready.admitted)
+  · intro next
+    exact no_untransferred_settlement (fun ready => by cases ready.admitted)
 
 /-!
 ## Interleaved promotions borrowing one weak token
@@ -691,8 +830,8 @@ private theorem first_acquired : PromotionAcquired weakContext 4 attempt start o
 private theorem second_acquired : PromotionAcquired weakContext 4 rejectedAttempt onePending twoPending :=
   ⟨rfl, Or.inl rfl, rfl, StepAt.ofLocal (.acquireForUpgrade (by decide) (by decide) (by decide)), rfl⟩
 
-private theorem ordinary_released : ReleaseDuringPromotion 4 7 twoPending released :=
-  ⟨StepAt.ofLocal (.releaseStrong (by decide)), rfl⟩
+private theorem ordinary_released : CountDuringPromotion 4 7 .releaseStrong twoPending released :=
+  ⟨trivial, StepAt.ofLocal (.releaseStrong (by decide)), rfl⟩
 
 private theorem first_published :
     FinishPromotion weakContext 4 attempt released (.published original) firstFinished :=
@@ -710,7 +849,7 @@ theorem interleaved_promotions_cannot_replay :
     bothFinished.counts 8 = start.counts 8 := by
   have beforeHandoff : PromotionTrace weakContext 4 start released :=
     .append (.append (.append .nil (.acquire first_acquired)) (.acquire second_acquired))
-      (.release ordinary_released)
+      (.count ordinary_released)
   exact ⟨.append (.append beforeHandoff (.finish first_published)) (.finish second_rejected),
     rfl, second_rejected.pending_entry,
     fun _ _ => (first_published.no_replay (acquired := start) .nil).2, rfl⟩
@@ -726,6 +865,48 @@ example : ¬ FinishPromotion weakContext 4 { attempt with expected := rejectedAt
 settled entry to an invocation on new storage. The epoch is proof-only. -/
 example : firstFinished.ledger (⟨7, 1⟩, attempt.invocation) = .unused := rfl
 
+private def clonedOwner : PromotionState :=
+  { onePending with counts := update onePending.counts 7 ⟨2, 1, 1, .live⟩ }
+
+private def clonedWeak : PromotionState :=
+  { clonedOwner with counts := update clonedOwner.counts 7 ⟨2, 1, 2, .live⟩ }
+
+private def droppedWeak : PromotionState :=
+  { clonedWeak with counts := update clonedWeak.counts 7 ⟨2, 1, 1, .live⟩ }
+
+private def finishedAfterClones : PromotionState :=
+  recordAt droppedWeak attempt ⟨3, 0, 1, .live⟩ .settled
+
+private def droppedClone : PromotionState :=
+  { finishedAfterClones with counts := update finishedAfterClones.counts 7 ⟨2, 0, 1, .live⟩ }
+
+/-- A strong clone, a weak clone and the release of that extra weak can
+interleave with a successful promotion. The original lender remains held.
+Another ordinary release after handoff leaves the settled entry terminal. -/
+example :
+    PromotionTrace weakContext 4 start droppedClone ∧
+    (∃ before acquired, PromotionTrace weakContext 4 start before ∧
+      PromotionAcquired weakContext 4 attempt before acquired ∧
+      PromotionTrace weakContext 4 acquired droppedWeak) ∧
+    (∀ result next, ¬ FinishPromotion weakContext 4 attempt droppedClone result next) ∧
+    droppedClone.counts 8 = start.counts 8 := by
+  have strongClone : CountDuringPromotion 4 7 .retainStrong onePending clonedOwner :=
+    ⟨trivial, StepAt.ofLocal (.retainStrong (by decide) (by decide)), rfl⟩
+  have weakClone : CountDuringPromotion 4 7 .retainWeak clonedOwner clonedWeak :=
+    ⟨trivial, StepAt.ofLocal (.retainWeak (Or.inr (by decide)) (by decide)), rfl⟩
+  have weakDrop : CountDuringPromotion 4 7 .releaseWeak clonedWeak droppedWeak :=
+    ⟨trivial, StepAt.ofLocal (.releaseWeak (by decide) (Or.inr (by decide))), rfl⟩
+  have finished : FinishPromotion weakContext 4 attempt droppedWeak (.published original) finishedAfterClones :=
+    .handoff rfl rfl rfl (StepAt.ofLocal (.lookupSucceeded (by decide))) rfl
+  have strongDrop : CountDuringPromotion 4 7 .releaseStrong finishedAfterClones droppedClone :=
+    ⟨trivial, StepAt.ofLocal (.releaseStrong (by decide)), rfl⟩
+  have beforeFinish : PromotionTrace weakContext 4 start droppedWeak :=
+    .append (.append (.append (.append .nil (.acquire first_acquired)) (.count strongClone)) (.count weakClone))
+      (.count weakDrop)
+  exact ⟨.append (.append beforeFinish (.finish finished)) (.count strongDrop),
+    finished.from_acquisition beforeFinish rfl,
+    fun _ _ => (finished.no_replay (acquired := start) (.append .nil (.count strongDrop))).2, rfl⟩
+
 private def rejectedPending : PromotionState :=
   recordAt start rejectedAttempt ⟨1, 1, 1, .live⟩ (.pending rejectedAttempt.expected)
 
@@ -735,24 +916,25 @@ private def pendingAlone : PromotionState :=
 private def finalRollback : PromotionState :=
   recordAt pendingAlone rejectedAttempt ⟨0, 0, 1, .destroying true⟩ .settled
 
-private def destroyedAfterRollback : World := update finalRollback.counts 7 ⟨0, 0, 1, .destroyed⟩
+private def destroyedAfterRollback : PromotionState :=
+  { finalRollback with counts := update finalRollback.counts 7 ⟨0, 0, 1, .destroyed⟩ }
 
 /-- Releasing the last ordinary owner leaves a pending credit. Its failed
 lookup starts destruction while the sole borrowed weak token remains held. -/
 example :
-    PromotionTrace weakContext 4 start finalRollback ∧
+    PromotionTrace weakContext 4 start destroyedAfterRollback ∧
     (∀ next, ¬ StepAt 4 7 .releaseWeak finalRollback.counts next) ∧
-    StepAt 4 7 .finishDestruction finalRollback.counts destroyedAfterRollback ∧
-    destroyedAfterRollback 8 = start.counts 8 := by
+    destroyedAfterRollback.counts 8 = start.counts 8 := by
   have acquired : PromotionAcquired weakContext 4 rejectedAttempt start rejectedPending :=
     ⟨rfl, Or.inl rfl, rfl, StepAt.ofLocal (.acquireForUpgrade (by decide) (by decide) (by decide)), rfl⟩
-  have lastOwner : ReleaseDuringPromotion 4 7 rejectedPending pendingAlone :=
-    ⟨StepAt.ofLocal (.releaseStrong (by decide)), rfl⟩
+  have lastOwner : CountDuringPromotion 4 7 .releaseStrong rejectedPending pendingAlone :=
+    ⟨trivial, StepAt.ofLocal (.releaseStrong (by decide)), rfl⟩
   have finished : FinishPromotion weakContext 4 rejectedAttempt pendingAlone (.rejected .wrongIdentity) finalRollback :=
     .rollback rfl rfl rfl (StepAt.ofLocal (.lookupFailed (by decide))) rfl
-  exact ⟨.append (.append (.append .nil (.acquire acquired)) (.release lastOwner)) (.finish finished),
-    fun _ => finished.rollback_retains_weak_anchor rfl rfl,
-    StepAt.ofLocal (.finishDestruction rfl), rfl⟩
+  have destroyed : CountDuringPromotion 4 7 .finishDestruction finalRollback destroyedAfterRollback :=
+    ⟨trivial, StepAt.ofLocal (.finishDestruction rfl), rfl⟩
+  exact ⟨.append (.append (.append (.append .nil (.acquire acquired)) (.count lastOwner)) (.finish finished)) (.count destroyed),
+    fun _ => finished.rollback_retains_weak_anchor rfl rfl, rfl⟩
 
 example : ¬ PromotionAcquired weakContext 4 attempt { start with counts := expiredWorld } pending :=
   expired_cannot_acquire rfl

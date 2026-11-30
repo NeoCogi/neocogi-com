@@ -1,4 +1,4 @@
-import Std
+import ComProof.Wire
 
 /-!
 # A scoped Rust borrow calculus
@@ -35,13 +35,6 @@ native adapter selected a real child and supplied readable live storage.
 -/
 
 namespace ComProof.Borrow
-
-/-- Shared authority permits shared receiver methods, including interior mutation.
-Exclusive authority also permits whole-value mutable receiver methods. -/
-inductive Access where
-  | shared
-  | exclusive
-  deriving DecidableEq, Repr
 
 /-- A path through one authority tree. Its root identifies the lending handle;
 separate handles can name the same allocation. -/
@@ -138,6 +131,8 @@ structure ResultSlot where
   resultMode : Threading
   /-- How long the delivered result can be used. -/
   delivery : ResultDelivery
+  /-- IID and signature of the declared returned interface. -/
+  identity : Wire.Identity
   deriving DecidableEq, Repr
 
 /-- One checked result and the provider's actual, already selected lender.
@@ -165,11 +160,17 @@ structure ResultGrant where
   access : Access
   /-- Signed mode of the selected result facet. -/
   mode : Threading
+  /-- IID and signature of the selected result facet. -/
+  identity : Wire.Identity
+  /-- Both words received for this grant. -/
+  pair : Wire.PresentPair
+  /-- Signed mode at the independent guard, before any facet selection. -/
+  lenderMode : Threading
   deriving DecidableEq, Repr
 
 /-- The declaration the grant must satisfy exactly. -/
 def ResultGrant.declaration (grant : ResultGrant) (delivery : ResultDelivery) : ResultSlot :=
-  ⟨grant.receiverAccess, grant.access, grant.mode, delivery⟩
+  ⟨grant.receiverAccess, grant.access, grant.mode, delivery, grant.identity⟩
 
 /-- Binding declarations and provider admission evidence. The latter attests
 that this checked call has a real lender through the required lifetime.
@@ -180,14 +181,24 @@ structure CheckedResults where
   slots : SlotId → Option ResultSlot
   /-- Checked invocation and lawful live-lender premise for a concrete result. -/
   granted : ResultGrant → ResultDelivery → Prop
+  /-- Identity read from each readable native table. -/
+  identityAt : Nat → Option Wire.Identity
+  /-- Actual declaring slot of each distinct native invocation. -/
+  invokedSlot : Nat → Option SlotId
 
 /-- Context for references that use only direct reborrows or selection. -/
-def CheckedResults.empty : CheckedResults := ⟨fun _ => none, fun _ _ => False⟩
+def CheckedResults.empty : CheckedResults :=
+  ⟨fun _ => none, fun _ _ => False, fun _ => none, fun _ => none⟩
 
 /-- Both the declared contract and the actual admitted grant justify a result. -/
 def CheckedResults.Admits (context : CheckedResults) (grant : ResultGrant)
     (delivery : ResultDelivery) : Prop :=
-  context.slots grant.slot = some (grant.declaration delivery) ∧ context.granted grant delivery
+  context.slots grant.slot = some (grant.declaration delivery) ∧
+    context.granted grant delivery ∧
+    grant.pair.objectWord = grant.lenderObject ∧
+    (Wire.checkBorrowedPair context.identityAt grant.identity true grant.pair.toRaw =
+      .ok (some grant.pair)) ∧
+    context.invokedSlot grant.invocation = some grant.slot
 
 /-- Source recorded on the issue event and on the installed edge. -/
 inductive LoanSource where
@@ -252,18 +263,6 @@ def Loan.permits (loan : Loan) (access : Access) : Prop :=
   match loan.scope with
   | .ordinary | .visitor => True
   | .worker => canSend loan.mode access = true
-
-/-- An independent visitor issues from the admitted root access. A shared
-result can borrow either a shared guard or a local exclusive owner, and
-only the latter may resume exclusive use after the result ends. -/
-def Loan.fitsRoot (loan : Loan) (ambient : Access) : Prop :=
-  match loan.source with
-  | .result grant => grant.receiver.rootId ≠ grant.lender.rootId → grant.lenderAccess = ambient
-  | .reborrow | .facetSelection => True
-
-/-- Check the issued loan's worker permission and available lender access. -/
-def Loan.permitsIssue (loan : Loan) (ambient returned : Access) : Prop :=
-  loan.permits returned ∧ loan.fitsRoot ambient
 
 /-- Outstanding descendants of one lender.
 
@@ -332,40 +331,78 @@ and lexical worker scope are premises supplied by the implementation. -/
 inductive Event where
   | issue (scope : Scope) (source : LoanSource)
   | finish (scope : Scope)
+  /-- A callback attempt that supplies no new loan. -/
+  | noLoan (invocation : Nat) (slot : SlotId) (raw : Wire.RawPair)
+  /-- Return from precisely the installed scoped result. -/
+  | finishResult (grant : ResultGrant)
   deriving DecidableEq, Repr
 
-/-- An independently admitted visitor opens at its own root. Nested edges
-can reborrow that visitor, or use a result bound to the nested receiver. -/
-def Event.canNest : Event → Prop
-  | .issue _ (.result grant) => grant.receiver.rootId = grant.lender.rootId
+/-- A result visitor can finish only against its own invocation and grant. -/
+def Loan.finishEvent (loan : Loan) : Event :=
+  match loan.scope, loan.source with
+  | .visitor, .result grant => .finishResult grant
+  | scope, _ => .finish scope
+
+/-- An independent visitor can nest through an actual same-place selection.
+The origin checks the selected lender's place and mode at the new edge. -/
+def Event.canNest (parent : Loan) : Event → Prop
+  | .issue .visitor (.result grant) =>
+      grant.receiver.rootId ≠ grant.lender.rootId →
+        parent.source = .facetSelection
   | _ => True
 
-/-- Check loan provenance and worker permission when installing an edge.
-A nested transition gets its lender's mode from that edge. Ending a scope
-requires all descendants to have ended. -/
-inductive Step (context : CheckedResults) : Access → Place → Threading → Tree → Event → Tree → Prop where
+/-- The admission required by a result issue, independent of edge placement. -/
+def Event.resultAdmission (context : CheckedResults) : Event → Prop
+  | .issue scope (.result grant) =>
+      ∃ delivery, scope = delivery.scope ∧ context.Admits grant delivery
+  | _ => True
+
+private theorem LoanOrigin.event_admission
+    (origin : LoanOrigin context place mode taken target access ⟨scope, loanMode, source⟩) :
+    (Event.issue scope source).resultAdmission context := by
+  cases origin with
+  | reborrow | select => exact trivial
+  | receiverResult admitted _ _ => exact ⟨_, rfl, admitted⟩
+  | lenderVisitor admitted _ => exact ⟨.visitor, rfl, admitted⟩
+
+private theorem Loan.finish_admission (loan : Loan) :
+    loan.finishEvent.resultAdmission context := by
+  cases loan with
+  | mk scope mode source => cases scope <;> cases source <;> exact trivial
+
+/-- Check the placement and worker permission of one loan change. The
+shape judgement alone confers no callback entry authority. -/
+inductive LoanStep (context : CheckedResults) : Access → Place → Threading → Tree → Event → Tree → Prop where
   | readIdle : LoanOrigin context place mode .shared target .shared ⟨scope, loanMode, source⟩ →
-      (Loan.mk scope loanMode source).permitsIssue access .shared →
-      Step context access place mode .idle (.issue scope source) (.reading target ⟨scope, loanMode, source⟩ .idle .idle)
+      (Loan.mk scope loanMode source).permits .shared →
+      LoanStep context access place mode .idle (.issue scope source) (.reading target ⟨scope, loanMode, source⟩ .idle .idle)
   | readMore : LoanOrigin context place mode .shared target .shared ⟨scope, loanMode, source⟩ →
-      (Loan.mk scope loanMode source).permitsIssue access .shared →
-      Step context access place mode (.reading old olderLoan child older) (.issue scope source)
+      (Loan.mk scope loanMode source).permits .shared →
+      LoanStep context access place mode (.reading old olderLoan child older) (.issue scope source)
         (.reading target ⟨scope, loanMode, source⟩ .idle (.reading old olderLoan child older))
   | writeIdle : LoanOrigin context place mode .exclusive target returned ⟨scope, loanMode, source⟩ →
-      (Loan.mk scope loanMode source).permitsIssue .exclusive returned →
-      Step context .exclusive place mode .idle (.issue scope source) (.writing target returned ⟨scope, loanMode, source⟩ .idle)
-  | endRead : Step context access place mode (.reading target loan .idle older) (.finish loan.scope) older
-  | endWrite : Step context .exclusive place mode (.writing target returned loan .idle)
-      (.finish loan.scope) .idle
-  | inReader : Step context .shared target loan.mode before event after → event.canNest →
-      Step context access place mode (.reading target loan before older) event
+      (Loan.mk scope loanMode source).permits returned →
+      LoanStep context .exclusive place mode .idle (.issue scope source) (.writing target returned ⟨scope, loanMode, source⟩ .idle)
+  | endRead : LoanStep context access place mode (.reading target loan .idle older) loan.finishEvent older
+  | endWrite : LoanStep context .exclusive place mode (.writing target returned loan .idle)
+      loan.finishEvent .idle
+  | inReader : LoanStep context .shared target loan.mode before event after → event.canNest loan →
+      LoanStep context access place mode (.reading target loan before older) event
         (.reading target loan after older)
-  | inOlder : Step context .shared place mode before event after → event.canNest →
-      Step context access place mode (.reading target loan child before) event
+  | inOlder : LoanStep context .shared place mode before event after →
+      LoanStep context access place mode (.reading target loan child before) event
         (.reading target loan child after)
-  | inWriter : Step context returned target loan.mode before event after → event.canNest →
-      Step context .exclusive place mode (.writing target returned loan before) event
+  | inWriter : LoanStep context returned target loan.mode before event after → event.canNest loan →
+      LoanStep context .exclusive place mode (.writing target returned loan before) event
         (.writing target returned loan after)
+
+/-- Nesting and sibling navigation keep the issued grant's admission evidence. -/
+theorem LoanStep.result_admission (step : LoanStep context access place mode before event after) :
+    event.resultAdmission context := by
+  induction step with
+  | readIdle origin _ | readMore origin _ | writeIdle origin _ => exact origin.event_admission
+  | endRead | endWrite => exact Loan.finish_admission _
+  | inReader _ _ ih | inOlder _ ih | inWriter _ _ ih => exact ih
 
 /-- Using a tree with shared authority cannot yield a whole-value exclusive claim. -/
 theorem shared_no_writer (valid : Valid context .shared place mode tree)
@@ -425,15 +462,15 @@ theorem claim_within (valid : Valid context access place mode tree)
 
 /-- Issuance supplies mode evidence for the new edge. A nested change keeps
 the evidence for every enclosing and independent loan. -/
-theorem Step.preserves (step : Step context access place mode before event after)
+theorem LoanStep.preserves (step : LoanStep context access place mode before event after)
     (valid : Valid context access place mode before) : Valid context access place mode after := by
   induction step with
-  | readIdle origin permits => exact .reading origin permits.1 .idle .idle
+  | readIdle origin permits => exact .reading origin permits .idle .idle
   | readMore origin permits =>
       cases valid with
       | reading current allowed child older =>
-          exact .reading origin permits.1 .idle (.reading current allowed child older)
-  | writeIdle origin permits => exact .writing origin permits.1 .idle
+          exact .reading origin permits .idle (.reading current allowed child older)
+  | writeIdle origin permits => exact .writing origin permits .idle
   | endRead =>
       cases valid with
       | reading _ _ _ older => exact shared_valid_under older
@@ -441,44 +478,178 @@ theorem Step.preserves (step : Step context access place mode before event after
   | inReader _ _ ih =>
       cases valid with
       | reading origin permits child older => exact .reading origin permits (ih child) older
-  | inOlder _ _ ih =>
+  | inOlder _ ih =>
       cases valid with
       | reading origin permits child older => exact .reading origin permits child (ih older)
   | inWriter _ _ ih =>
       cases valid with
       | writing origin permits child => exact .writing origin permits (ih child)
 
-/-- An independent grant always checks against the actual root access. In
-particular an older shared edge cannot lend beneath a different root's access. -/
-theorem Step.independent_issue_root_access
-    (step : Step context access place mode before (.issue scope (.result grant)) after)
-    (independent : grant.receiver.rootId ≠ grant.lender.rootId) : grant.lenderAccess = access := by
+/-- Callback progress survives the end of its loan, keyed by native call. -/
+abbrev InvocationProgress := Nat → Wire.VisitorProgress
+
+/-- Record one callback observation without changing any other invocation. -/
+def InvocationProgress.record (progress : InvocationProgress)
+    (invocation : Nat) (next : Wire.VisitorProgress) : InvocationProgress :=
+  fun current => if current = invocation then next else progress current
+
+private theorem InvocationProgress.record_stays_started {progress : InvocationProgress}
+    (started : progress invocation ≠ .unvisited) (settled : next ≠ .unvisited) :
+    progress.record other next invocation ≠ .unvisited := by
+  unfold InvocationProgress.record
+  split
+  · exact settled
+  · exact started
+
+/-- The live loan geometry and the history of native callback entries. -/
+structure State where
+  /-- Currently live loans for the authority root under study. -/
+  loans : Tree
+  /-- The same invocation record must be carried throughout the authority-root
+  trace, including after its matching loan edge is removed. -/
+  progress : InvocationProgress
+
+/-- Begin with an idle tree and no observed native callback entries. -/
+def State.start : State := ⟨.idle, fun _ => .unvisited⟩
+
+/-- The root check is applied before descending to the selected lender. -/
+def ResultGrant.fitsRoot (grant : ResultGrant) (access : Access) (place : Place)
+    (mode : Threading) : Prop :=
+  grant.receiver.rootId ≠ grant.lender.rootId →
+    grant.lenderAccess = access ∧ grant.lender = place ∧ grant.lenderMode = mode
+
+/-- A plain loan step leaves callback progress alone. Lexical visitor reborrows
+can use this form; declared ABI result visitors use the callback rules. -/
+def Event.isPlain : Event → Prop
+  | .issue .visitor (.result _) | .finishResult _ | .noLoan .. => False
+  | _ => True
+
+/-- Only the real Wire first-entry transition can install an ABI result visitor.
+Absence, rejection and duplicates update the invocation without opening loans.
+Finishing removes the matched edge and keeps that invocation's history. -/
+inductive Step (context : CheckedResults) (access : Access) (place : Place) (mode : Threading) :
+    State → Event → State → Prop where
+  | plain : LoanStep context access place mode before event after → event.isPlain →
+      Step context access place mode ⟨before, progress⟩ event ⟨after, progress⟩
+  | enter : LoanStep context access place mode before (.issue .visitor (.result grant)) after →
+      grant.fitsRoot access place mode →
+      Wire.advanceVisitor context.identityAt grant.identity (progress grant.invocation)
+        (.attempt grant.pair.toRaw) = some .visiting →
+      Step context access place mode ⟨before, progress⟩ (.issue .visitor (.result grant))
+        ⟨after, progress.record grant.invocation .visiting⟩
+  | noLoan : context.invokedSlot invocation = some slot →
+      context.slots slot = some declaration → declaration.delivery = .visitor →
+      Wire.advanceVisitor context.identityAt declaration.identity (progress invocation) (.attempt raw) =
+        some next → next ≠ .visiting →
+      Step context access place mode ⟨loans, progress⟩ (.noLoan invocation slot raw)
+        ⟨loans, progress.record invocation next⟩
+  | finish : LoanStep context access place mode before (.finishResult grant) after →
+      Wire.advanceVisitor context.identityAt grant.identity (progress grant.invocation) .finish =
+        some next →
+      Step context access place mode ⟨before, progress⟩ (.finishResult grant)
+        ⟨after, progress.record grant.invocation next⟩
+
+/-- Installing a declared visitor consumes the previously unused invocation. -/
+theorem Step.enter_fresh
+    (step : Step context access place mode before (.issue .visitor (.result grant)) after) :
+    before.progress grant.invocation = .unvisited := by
   cases step with
-  | readIdle _ allowed | readMore _ allowed | writeIdle _ allowed => exact allowed.2 independent
-  | inReader _ nested | inOlder _ nested | inWriter _ nested => exact False.elim (independent nested)
+  | plain _ impossible => exact False.elim impossible
+  | enter placement root first =>
+      rename_i before after progress
+      by_cases unused : progress grant.invocation = .unvisited
+      · exact unused
+      · rw [Wire.later_delivery_does_not_validate _ unused] at first
+        cases first
+
+/-- The installed visitor's invocation starts tracking the running visit. -/
+theorem Step.enter_records
+    (step : Step context access place mode before (.issue .visitor (.result grant)) after) :
+    after.progress grant.invocation = .visiting := by
+  cases step with
+  | plain _ impossible => exact False.elim impossible
+  | enter => simp [InvocationProgress.record]
+
+/-- An admitted visitor uses the returned pair of its actual declared slot.
+The provider's grant continues to supply the live lender and its permissions. -/
+theorem Step.enter_admitted
+    (step : Step context access place mode before (.issue .visitor (.result grant)) after) :
+    context.Admits grant .visitor := by
+  cases step with
+  | plain _ impossible => exact False.elim impossible
+  | enter placement _ _ =>
+      obtain ⟨delivery, scope, admitted⟩ := placement.result_admission
+      cases delivery with
+      | ordinary => cases scope
+      | visitor => exact admitted
+
+private theorem advance_stays_started (advanced :
+    Wire.advanceVisitor identityAt expected progress event = some next) : next ≠ .unvisited := by
+  intro unused
+  subst next
+  cases progress <;> cases event <;> simp [Wire.advanceVisitor] at advanced
+  split at advanced <;> simp_all
+
+/-- Every step retains the fact that a given invocation already started. -/
+theorem Step.started_stays_started (step : Step context access place mode before event after)
+    (started : before.progress invocation ≠ .unvisited) : after.progress invocation ≠ .unvisited := by
+  cases step with
+  | plain => exact started
+  | enter => exact InvocationProgress.record_stays_started started (by intro same; cases same)
+  | noLoan _ _ _ advanced _ | finish _ advanced =>
+      exact InvocationProgress.record_stays_started started (advance_stays_started advanced)
+
+/-- The actual independent guard supplies the root's access, place and mode. -/
+theorem Step.independent_issue_root
+    (step : Step context access place mode before (.issue .visitor (.result grant)) after) :
+    grant.fitsRoot access place mode := by
+  cases step with
+  | plain _ impossible => exact False.elim impossible
+  | enter _ root _ => exact root
+
+/-- Every protocol change preserves the loan invariants. -/
+theorem Step.preserves (step : Step context access place mode before event after)
+    (valid : Valid context access place mode before.loans) : Valid context access place mode after.loans := by
+  cases step with
+  | plain placement _ | enter placement _ _ | finish placement _ => exact placement.preserves valid
+  | noLoan => exact valid
 
 /-- Finite traces retain the order of loan issuance, nested activity and release. -/
 inductive Trace (context : CheckedResults) (access : Access) (place : Place) (mode : Threading) :
-    Tree → List Event → Tree → Prop where
-  | refl : Trace context access place mode tree [] tree
+    State → List Event → State → Prop where
+  | refl : Trace context access place mode state [] state
   | next : Trace context access place mode first events before →
       Step context access place mode before event after →
       Trace context access place mode first (events ++ [event]) after
 
 /-- Reachable trees retain authority, lender provenance, and worker permission. -/
 theorem Trace.preserves (trace : Trace context access place mode first events last)
-    (valid : Valid context access place mode first) : Valid context access place mode last := by
+    (valid : Valid context access place mode first.loans) : Valid context access place mode last.loans := by
   induction trace with
   | refl => exact valid
   | next _ step ih => exact step.preserves ih
+
+/-- Returning from a visit, processing a duplicate or touching another
+invocation never restores this invocation's first-entry authority. -/
+theorem Trace.started_stays_started (trace : Trace context access place mode first events last)
+    (started : first.progress invocation ≠ .unvisited) : last.progress invocation ≠ .unvisited := by
+  induction trace with
+  | refl => exact started
+  | next _ step ih => exact step.started_stays_started ih
+
+/-- Arbitrary intervening events cannot make a started invocation issuable. -/
+theorem Trace.no_reentry (trace : Trace context access place mode first events last)
+    (started : first.progress grant.invocation ≠ .unvisited) :
+    ¬ Step context access place mode last (.issue .visitor (.result grant)) after :=
+  fun again => trace.started_stays_started started again.enter_fresh
 
 /-- A trace rooted in shared access has no whole-value writer in that tree.
 `ComArc::as_com_ref` uses this shared path. A shared method can still use
 interior mutability. A field guard can grant a separate exclusive root, as
 `GuardedCell::child_mut` does in `BorrowExamples.lean`. -/
 theorem Trace.shared_never_writes
-    (trace : Trace context .shared place mode .idle events last) (target : Place) :
-    (.exclusive, target) ∉ claims .shared place last :=
+    (trace : Trace context .shared place mode State.start events last) (target : Place) :
+    (.exclusive, target) ∉ claims .shared place last.loans :=
   shared_no_writer (trace.preserves .idle) target
 
 /-- Releasing an exclusive edge requires its matching finish event and an idle
@@ -487,17 +658,19 @@ The `scoped_mutable_result_holds_field_guard_through_joined_worker` Rust test
 shows the `RefCell` guard, synchronous callback, and `std::thread::scope` that
 provide those boundaries in one COM provider. Worker completion is a premise. -/
 theorem ending_exclusive
-    (step : Step context .exclusive place mode (.writing target returned loan child) event .idle) :
-    child = .idle ∧ event = .finish loan.scope := by
+    (step : LoanStep context .exclusive place mode (.writing target returned loan child) event .idle) :
+    child = .idle ∧ event = loan.finishEvent := by
   cases step
   exact ⟨rfl, rfl⟩
 
 /-- A finish event cannot remove this shared edge while it has a live child.
 It can still finish a loan inside the child tree or an independent sibling. -/
 theorem finishing_with_live_read_child
-    (step : Step context access place mode (.reading target loan child older) (.finish scope) after)
+    (step : LoanStep context access place mode (.reading target loan child older) event after)
+    (finishing : ∀ scope source, event ≠ .issue scope source)
     (live : child ≠ .idle) : ∃ child' older', after = .reading target loan child' older' := by
   cases step with
+  | readMore => exact False.elim (finishing _ _ rfl)
   | endRead => exact False.elim (live rfl)
   | inReader _ | inOlder _ => exact ⟨_, _, rfl⟩
 
@@ -563,18 +736,19 @@ private def writerWithWriter : Tree := .writing (Place.root 0) .exclusive ordina
 
 example : claims .exclusive (Place.root 0) writerWithReader = [(.shared, Place.root 0), (.shared, Place.root 0)] := rfl
 
-example : Trace CheckedResults.empty .exclusive (Place.root 0) localMode .idle
+example : Trace CheckedResults.empty .exclusive (Place.root 0) localMode State.start
     [.issue .ordinary .reborrow, .issue .ordinary .reborrow, .finish .ordinary, .issue .ordinary .reborrow]
-    writerWithWriter := by
-  have issueWriter : Step CheckedResults.empty .exclusive (Place.root 0) localMode .idle (.issue .ordinary .reborrow) outerWriter :=
-    .writeIdle .reborrow ⟨trivial, trivial⟩
-  have issueReader : Step CheckedResults.empty .exclusive (Place.root 0) localMode outerWriter (.issue .ordinary .reborrow) writerWithReader :=
-    .inWriter (.readIdle .reborrow ⟨trivial, trivial⟩) trivial
-  have endReader : Step CheckedResults.empty .exclusive (Place.root 0) localMode writerWithReader (.finish .ordinary) outerWriter :=
+    { State.start with loans := writerWithWriter } := by
+  have issueWriter : LoanStep CheckedResults.empty .exclusive (Place.root 0) localMode .idle (.issue .ordinary .reborrow) outerWriter :=
+    .writeIdle .reborrow trivial
+  have issueReader : LoanStep CheckedResults.empty .exclusive (Place.root 0) localMode outerWriter (.issue .ordinary .reborrow) writerWithReader :=
+    .inWriter (.readIdle .reborrow trivial) trivial
+  have endReader : LoanStep CheckedResults.empty .exclusive (Place.root 0) localMode writerWithReader (.finish .ordinary) outerWriter :=
     .inWriter .endRead trivial
-  have issueAgain : Step CheckedResults.empty .exclusive (Place.root 0) localMode outerWriter (.issue .ordinary .reborrow) writerWithWriter :=
-    .inWriter (.writeIdle .reborrow ⟨trivial, trivial⟩) trivial
-  exact .next (.next (.next (.next .refl issueWriter) issueReader) endReader) issueAgain
+  have issueAgain : LoanStep CheckedResults.empty .exclusive (Place.root 0) localMode outerWriter (.issue .ordinary .reborrow) writerWithWriter :=
+    .inWriter (.writeIdle .reborrow trivial) trivial
+  exact .next (.next (.next (.next .refl (.plain issueWriter trivial)) (.plain issueReader trivial))
+    (.plain endReader trivial)) (.plain issueAgain trivial)
 
 example : claims .exclusive (Place.root 0) writerWithWriter = [(.exclusive, Place.root 0)] := rfl
 

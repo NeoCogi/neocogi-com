@@ -1,4 +1,4 @@
-import ComProof.Wire
+import ComProof.Borrow
 
 /-!
 # Unique boxed ownership
@@ -38,9 +38,12 @@ open Borrow
 
 /-- One live owner with its loans, or a terminal allocation identity. -/
 inductive State where
-  | owned (holder : Nat) (loans : Tree)
+  | owned (holder : Nat) (borrows : Borrow.State)
   | destroyed
-  deriving DecidableEq, Repr
+
+/-- Idle owner with no observed callback entries. -/
+def State.ownedStart (holder : Nat) : State :=
+  .owned holder Borrow.State.start
 
 /-- Transfer moves the unique owner without changing the allocation identity. -/
 inductive Action where
@@ -63,15 +66,16 @@ inductive Step (context : CheckedResults) (ownerMode : Threading) (root : Place)
   | borrow : Borrow.Step context .exclusive root ownerMode before event after →
       Step context ownerMode root (.owned holder before) (.borrow event) (.owned holder after)
   | transfer : (holder = destination ∨ ownerMode.send = true) →
-      Step context ownerMode root (.owned holder .idle) (.transfer destination) (.owned destination .idle)
-  | destroy : Step context ownerMode root (.owned holder .idle) .destroy .destroyed
+      Step context ownerMode root (.owned holder ⟨.idle, progress⟩) (.transfer destination)
+        (.owned destination ⟨.idle, progress⟩)
+  | destroy : Step context ownerMode root (.owned holder ⟨.idle, progress⟩) .destroy .destroyed
 
 /-- Moves and drops require that all owner-dependent loans end, including
 read-only loans of separately allocated child fields. The `.idle` check is a
 premise of the model's move and destroy rules. The Rust implementation uses
 consuming ownership and borrowed types, with no per-owner borrow counter. -/
-theorem owner_action_requires_idle (step : Step context ownerMode root (.owned holder loans) action next)
-    (ownerAction : action.changesOwner = true) : loans = .idle := by
+theorem owner_action_requires_idle (step : Step context ownerMode root (.owned holder borrows) action next)
+    (ownerAction : action.changesOwner = true) : borrows.loans = .idle := by
   cases step with
   | borrow => cases ownerAction
   | transfer => rfl
@@ -91,7 +95,7 @@ trace observes one static mode. A successful `ComBox::query` or
 `ComBox::upcast` supplies the target's mode for subsequent operations. -/
 inductive Reachable (context : CheckedResults) (ownerMode : Threading) (root : Place) (creator : Nat) :
     State → Prop where
-  | publish : Reachable context ownerMode root creator (.owned creator .idle)
+  | publish : Reachable context ownerMode root creator (.ownedStart creator)
   | next : Reachable context ownerMode root creator before → Step context ownerMode root before action after →
       Reachable context ownerMode root creator after
 
@@ -102,7 +106,7 @@ theorem reachable_loans_valid
     (reach : Reachable context ownerMode root creator state) :
     match state with
     | .destroyed => True
-    | .owned _ loans => Valid context .exclusive root ownerMode loans := by
+    | .owned _ borrows => Valid context .exclusive root ownerMode borrows.loans := by
   induction reach with
   | publish => exact .idle
   | next _ step ih =>
@@ -113,9 +117,9 @@ theorem reachable_loans_valid
 
 /-- Every reachable whole-value writer excludes all other usable claims. -/
 theorem reachable_writer_is_alone
-    (reach : Reachable context ownerMode root creator (.owned holder loans))
-    (writer : (.exclusive, target) ∈ claims .exclusive root loans) :
-    claims .exclusive root loans = [(.exclusive, target)] :=
+    (reach : Reachable context ownerMode root creator (.owned holder borrows))
+    (writer : (.exclusive, target) ∈ claims .exclusive root borrows.loans) :
+    claims .exclusive root borrows.loans = [(.exclusive, target)] :=
   writer_is_only_claim (reachable_loans_valid reach) writer
 
 /-- During a thunk's rejected entry, an admitted box or an original boxed
@@ -217,21 +221,23 @@ private def root : Place := Place.root 0
 private def localThread : Threading := ⟨false, false⟩
 private def liveReader : Tree := .reading root ⟨.ordinary, localThread, .reborrow⟩ .idle .idle
 
-example : ¬ Step CheckedResults.empty localThread root (.owned 0 liveReader) .destroy .destroyed := by
+example : ¬ Step CheckedResults.empty localThread root (.owned 0 { Borrow.State.start with loans := liveReader }) .destroy .destroyed := by
   intro destroy
   have idle := owner_action_requires_idle destroy (by decide)
   contradiction
 
-example : ¬ Step CheckedResults.empty localThread root (.owned 0 liveReader) (.transfer 0) (.owned 0 .idle) := by
+example : ¬ Step CheckedResults.empty localThread root (.owned 0 { Borrow.State.start with loans := liveReader }) (.transfer 0) (.ownedStart 0) := by
   intro transfer
   have idle := owner_action_requires_idle transfer (by decide)
   contradiction
 
 example : Reachable CheckedResults.empty localThread root 0 .destroyed := by
-  have issue : Step CheckedResults.empty localThread root (.owned 0 .idle) (.borrow (.issue .ordinary .reborrow)) (.owned 0 liveReader) :=
-    .borrow (.readIdle .reborrow ⟨trivial, trivial⟩)
-  have finish : Step CheckedResults.empty localThread root (.owned 0 liveReader) (.borrow (.finish .ordinary)) (.owned 0 .idle) :=
-    .borrow .endRead
+  have issue : Step CheckedResults.empty localThread root (.ownedStart 0)
+      (.borrow (.issue .ordinary .reborrow)) (.owned 0 { Borrow.State.start with loans := liveReader }) :=
+    .borrow (.plain (.readIdle .reborrow trivial) trivial)
+  have finish : Step CheckedResults.empty localThread root (.owned 0 { Borrow.State.start with loans := liveReader })
+      (.borrow (.finish .ordinary)) (.ownedStart 0) :=
+    .borrow (.plain .endRead trivial)
   exact .next (.next (.next .publish issue) finish) .destroy
 
 /-!
@@ -305,8 +311,8 @@ example : ¬ LoanOrigin CheckedResults.empty root localThread .exclusive root .e
 
 /-- Every proposed worker mode is rejected for a local owner's direct mutable loan. -/
 example (context : CheckedResults) (workerMode : Threading) :
-    ¬ Step context localThread root (.owned 0 .idle) (.borrow (.issue .worker .reborrow))
-      (.owned 0 (.writing root .exclusive ⟨.worker, workerMode, .reborrow⟩ .idle)) := by
+    ¬ Step context localThread root (.ownedStart 0) (.borrow (.issue .worker .reborrow))
+      (.owned 0 { Borrow.State.start with loans := .writing root .exclusive ⟨.worker, workerMode, .reborrow⟩ .idle }) := by
   intro step
   cases step with
   | borrow borrowStep =>
@@ -315,8 +321,8 @@ example (context : CheckedResults) (workerMode : Threading) :
 
 /-- Send by itself does not authorize a shared loan on a worker. -/
 example (context : CheckedResults) (workerMode : Threading) :
-    ¬ Step context ⟨true, false⟩ root (.owned 0 .idle) (.borrow (.issue .worker .reborrow))
-      (.owned 0 (.reading root ⟨.worker, workerMode, .reborrow⟩ .idle .idle)) := by
+    ¬ Step context ⟨true, false⟩ root (.ownedStart 0) (.borrow (.issue .worker .reborrow))
+      (.owned 0 { Borrow.State.start with loans := .reading root ⟨.worker, workerMode, .reborrow⟩ .idle .idle }) := by
   intro step
   cases step with
   | borrow borrowStep =>
@@ -325,9 +331,9 @@ example (context : CheckedResults) (workerMode : Threading) :
 
 /-- Sync alone authorizes the direct read loan while the owner stays in place. -/
 example (context : CheckedResults) :
-    Step context ⟨false, true⟩ root (.owned 0 .idle) (.borrow (.issue .worker .reborrow))
-      (.owned 0 (.reading root ⟨.worker, ⟨false, true⟩, .reborrow⟩ .idle .idle)) :=
-  .borrow (.readIdle .reborrow ⟨rfl, trivial⟩)
+    Step context ⟨false, true⟩ root (.ownedStart 0) (.borrow (.issue .worker .reborrow))
+      (.owned 0 { Borrow.State.start with loans := .reading root ⟨.worker, ⟨false, true⟩, .reborrow⟩ .idle .idle }) :=
+  .borrow (.plain (.readIdle .reborrow rfl) trivial)
 
 /-!
 ## Forwarding a moved owner

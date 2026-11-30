@@ -151,11 +151,14 @@ for a single forwarded output. It records the cleanup obligation for admitted bo
 weak shared returns. Negative status and explicit optional absence leave
 the owner slot unread. The raw import proofs additionally cover rejection
 before an admitted owner can be supplied.
-[SharedCustody.lean](../../proof/ComProof/SharedCustody.lean) composes the
-strong shared cleanup obligation with a single count decrement at the original
-object key. The producer's transferred credit and matching operations supply
-custody. Other allocations keep their states during this count step. Callback
-execution and effects from provider destructors remain native behavior.
+[SharedCustody.lean](../../proof/ComProof/SharedCustody.lean) composes the typed
+shared result with grouped completion and one count decrement at the original
+object on late failure. Present success supplies a typed pair and a transferred
+credit. Optional absence leaves no owner to release even if a companion buffer
+fails. A provider that rejects a raw proposal settles that proposal before
+returning failure to the generated caller. Other allocations keep their states
+during the count step. Callback execution and provider destructor effects remain
+native behavior.
 Weak value transport follows the
 [weak result contract](../abi.md#shared-weak-result-and-value-transport).
 The model assumes valid raw storage and takes codec outcomes as inputs.
