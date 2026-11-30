@@ -71,9 +71,11 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// covers inherited and queried access and permits destruction on another
     /// thread if the interface allows transfer. The provider's catalog contains
     /// the exact tables for every declared base and canonical `IUnknown`.
-    /// An incomplete pair yields no owner. Both-null is the canonical absent shape.
-    pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
-        NonNullComRaw::new(raw).map(|raw| Self { raw })
+    /// Both addresses must be non-null.
+    pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Self {
+        Self {
+            raw: unsafe { NonNullComRaw::from_present(raw) },
+        }
     }
 
     /// Publishes the sole boxed owner from already present parts.

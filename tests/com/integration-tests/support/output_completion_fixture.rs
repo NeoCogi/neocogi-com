@@ -403,8 +403,8 @@ unsafe extern "C" fn invalid_moved_output(
     // SAFETY: the fixture transfers independent boxed owners. Output buffers
     // have distinct initialized writable capacity for one element each.
     unsafe {
-        drop(ComBox::<IItemAbi>::from_raw_owned(first).unwrap());
-        drop(ComBox::<IItemAbi>::from_raw_owned(second).unwrap());
+        drop(ComBox::<IItemAbi>::from_raw_owned(first));
+        drop(ComBox::<IItemAbi>::from_raw_owned(second));
         *choices = encode_inline(&Choice::Filled(Details { flags: [true; 2] })).unwrap();
         *flags = 7;
         *choices_written = 1;

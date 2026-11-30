@@ -195,4 +195,4 @@ pub use neocogi_com::{NcScopedResultCallback, __nc_with_scoped_mut_result, __nc_
 #[doc(hidden)]
 pub use neocogi_com::__NcScopedPrefix;
 
-pub use neocogi_com::{NcRawSharedLender, NcRawSharedOwner};
+pub use neocogi_com::{NcRawSharedLender, NcRawSharedOwner, NcSharedLender};

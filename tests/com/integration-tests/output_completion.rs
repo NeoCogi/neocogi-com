@@ -332,7 +332,7 @@ fn delegated_sibling_failure_rolls_back_before_outer_success() {
     let mut raw = ComArc::<IOneWayAbi>::new(OneWay).into_raw();
     raw.view.vtable = &TABLE;
     // SAFETY: the static shim preserves the original transfer and lifecycle.
-    let source = unsafe { ComArc::from_raw_owned(raw) }.unwrap();
+    let source = unsafe { ComArc::from_raw_owned(raw) };
     let outer = ComArc::<IOneWayAbi>::new(Forwarded { source, recover_errors: true });
     let mut left = generated_calls::seeded_output(Choice::Idle);
     let mut right = generated_calls::seeded_output(Choice::Idle);
@@ -397,7 +397,7 @@ fn generated_forwarding_validates_before_outer_recovery() {
     raw.view.vtable = &INVALID;
     // SAFETY: the real OneWay owner is transferred unchanged. The static table
     // preserves identity and lifecycle operations and forwards its sole getter.
-    let source = unsafe { ComArc::from_raw_owned(raw) }.unwrap();
+    let source = unsafe { ComArc::from_raw_owned(raw) };
     let forwarded = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(Forwarded { source, recover_errors: true });
     let mut output = NcOutputBuffer::new();
     for (bad_count, recovered) in [(false, 101), (true, 102)] {

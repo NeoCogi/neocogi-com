@@ -358,7 +358,7 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     unsafe {
         assert_eq!((api.create_context)(&mut context), neocogi_com_sdk::NC_OK);
         assert!(!context.is_null());
-        assert_eq!((api.register_factory)(context, KIND, factory.as_raw_lender()), neocogi_com_sdk::NC_OK);
+        assert_eq!((api.register_factory)(context, KIND, &factory), neocogi_com_sdk::NC_OK);
     }
     drop(factory); // Only the context's retained factory can service the later retry.
     let mut receipt = SaveReceipt::default();
@@ -369,12 +369,7 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     // each synchronous call; inputs do not overlap either writable output.
     unsafe {
         assert_eq!(
-            (api.save_object_tree)(
-                value.as_raw_lender(),
-                limits,
-                Some(receive_saved_document),
-                core::ptr::from_mut(&mut receipt).cast()
-            ),
+            (api.save_object_tree)(&value, limits, Some(receive_saved_document), core::ptr::from_mut(&mut receipt).cast()),
             neocogi_com_sdk::NC_E_NOT_FOUND
         );
         assert_eq!(
@@ -395,14 +390,7 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     // SAFETY: Both owners are live and the callback borrows the receipt only
     // for this synchronous call, with no overlapping writable storage.
     assert_eq!(
-        unsafe {
-            (api.save_object_tree)(
-                value.as_raw_lender(),
-                short.into(),
-                Some(receive_saved_document),
-                core::ptr::from_mut(&mut receipt).cast(),
-            )
-        },
+        unsafe { (api.save_object_tree)(&value, short.into(), Some(receive_saved_document), core::ptr::from_mut(&mut receipt).cast(),) },
         neocogi_com_sdk::NC_E_OUT_OF_RANGE
     );
     assert_eq!(SELECTIONS.load(Ordering::Relaxed), 1);
@@ -414,12 +402,7 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     // output storage satisfy the unchanged synchronous C calling contract.
     unsafe {
         assert_eq!(
-            (api.save_object_tree)(
-                value.as_raw_lender(),
-                limits,
-                Some(receive_saved_document),
-                core::ptr::from_mut(&mut receipt).cast()
-            ),
+            (api.save_object_tree)(&value, limits, Some(receive_saved_document), core::ptr::from_mut(&mut receipt).cast()),
             neocogi_com_sdk::NC_OK
         );
         assert_eq!(

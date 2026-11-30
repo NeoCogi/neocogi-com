@@ -109,9 +109,11 @@ impl Default for ValueBudget {
 /// Recursively checked conversion between a Rust value and its COM ABI representation.
 ///
 /// # Safety
-/// `AbiRepr` has a concrete C field layout with no references or drop glue. Active
-/// scalar fields must be readable without already assuming restricted Rust
-/// values are valid. The source borrow and the returned `KeepAlive` together
+/// `AbiRepr` has a concrete C field layout with no references or drop glue.
+/// Raw scalars and discriminants use types that permit invalid proposed values.
+/// Active admitted capabilities, including shared lenders, already satisfy
+/// their representation and interface invariants before any typed wire read.
+/// The source borrow and the returned `KeepAlive` together
 /// keep every pointer in `AbiRepr` live through the call. Decoding validates raw
 /// tags and fields before constructing Rust values and acquires all retained data.
 /// Moving `AbiRepr`, `KeepAlive` or their call guard must preserve those pointees.
@@ -175,8 +177,10 @@ pub unsafe trait ComValue: Sized + 'static {
     /// # Safety
     /// Active raw storage and pointees must be initialized, aligned, readable,
     /// and live for this call. Shared raw regions cannot be mutated during the
-    /// conversion. Interface fields pair live COM objects with matching tables;
-    /// their access and lifecycle operations obey the declared field's mode.
+    /// conversion. Every active admitted shared field supplies its complete
+    /// exact live pair before conversion. Its selected table, catalog and code
+    /// remain valid for every owner acquired by the decoder. Interface access
+    /// and lifecycle operations obey the declared field's signed mode.
     /// These memory obligations do not require raw boolean/tag values to be valid.
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus>;
 }
@@ -260,12 +264,13 @@ impl<'a, T: ComValue> NcValueRef<'a, T> {
     /// Reconstructs a borrowed call guard at a generated COM entry point.
     ///
     /// # Safety
-    /// The pointer must be initialized, aligned, and readable for this operation.
+    /// A non-null pointer must refer to initialized, aligned, readable wire storage.
     /// Active pointees must satisfy [`ComValue::decode_value`] for all of `'a`,
     /// including every nested allocation retained by the producer's wire storage.
     /// The returned guard does not own that storage; `'a` must not outlive it.
     /// Generated entry points bound this borrow to the synchronous call.
-    /// Raw scalar/tag contents may be invalid and will be checked by `to_owned`.
+    /// The producer admits active `NcSharedLender` fields before the typed read.
+    /// `to_owned` checks proposed raw scalar and tag values.
     pub unsafe fn from_raw(pointer: *const T::AbiRepr) -> Result<Self, NcStatus> {
         if pointer.is_null() {
             return Err(NC_E_POINTER);
@@ -666,19 +671,18 @@ unsafe impl ComValue for String {
     }
 }
 
-// SAFETY: wire object fields borrow a valid COM projection. Acquisition checks
-// its complete interface identity and obtains a reference before returning.
+// SAFETY: the wire lends a valid, already admitted shared projection through
+// decoding. An independent owner acquires one credit on the original header.
 unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComArc<T> {
-    type AbiRepr = crate::NcRawSharedLender<T>;
+    type AbiRepr = crate::NcSharedLender<T>;
     type KeepAlive = ();
     fn encode_value(&self, budget: &mut ValueBudget) -> Result<(Self::AbiRepr, ()), NcStatus> {
-        budget.value(|_| Ok((self.as_raw_lender(), ())))
+        budget.value(|_| Ok((self.as_lender(), ())))
     }
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
         budget.value(|_| {
-            // SAFETY: the wire lends a common shared header under a live
-            // source. Exact identity validation precedes independent retention.
-            unsafe { Self::__nc_clone_from_raw_checked(*wire) }
+            // SAFETY: the admitted wire lends its original live shared header.
+            Ok(unsafe { wire.retain() })
         })
     }
 }

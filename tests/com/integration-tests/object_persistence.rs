@@ -216,7 +216,7 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
         // SAFETY: The local context slot accepts the new exclusive context owner.
         assert_eq!(unsafe { (api.create_context)(&mut context) }, NC_OK);
         // SAFETY: This exact factory is shared-borrowed for registration.
-        assert_eq!(unsafe { (api.register_factory)(context, KIND, factory.as_raw_lender()) }, NC_OK);
+        assert_eq!(unsafe { (api.register_factory)(context, KIND, &factory) }, NC_OK);
         let mut out = neocogi_com_sdk::NcRawSharedOwner {
             view: ComRaw {
                 object: core::ptr::dangling_mut(),
@@ -243,7 +243,7 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
             NC_OK
         );
         // SAFETY: Successful restoration transfers exactly this root owner.
-        let root = unsafe { ComArc::from_raw_owned(out) }.unwrap();
+        let root = unsafe { ComArc::from_raw_owned(out) };
         assert_eq!(save_object_tree(&runtime, &root).unwrap(), bytes);
         drop(root);
         assert_eq!(counts.live.load(Ordering::Relaxed), 0);

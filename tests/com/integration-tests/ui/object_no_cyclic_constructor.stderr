@@ -7,9 +7,9 @@ error[E0599]: no associated function or constant named `new_cyclic` found for st
 note: if you're trying to build a new `ComArc<IUnknown>` consider using one of the following associated functions:
       ComArc::<I>::new
       ComArc::<T>::from_raw_owned
+      ComArc::<T>::__nc_from_non_null_parts
       ComArc::<T>::__nc_from_raw_owned_checked
       ComArc::<T>::clone_from_raw
-      ComArc::<T>::__nc_clone_from_raw_checked
   --> $WORKSPACE/crates/core/src/ptr.rs
    |
    | /     pub fn new<T: __NcSharedConstructor>(value: T) -> Self
@@ -17,17 +17,17 @@ note: if you're trying to build a new `ComArc<IUnknown>` consider using one of t
    | |         I: __NcSupportedBy<T>,
    | |______________________________^
 ...
-   |       pub unsafe fn from_raw_owned(raw: NcRawSharedOwner<T>) -> Option<Self> {
-   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |       pub unsafe fn from_raw_owned(raw: NcRawSharedOwner<T>) -> Self {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   |       pub unsafe fn __nc_from_non_null_parts(object: NonNull<c_void>, vtable: NonNull<T::VTable>) -> Self {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
    |       pub unsafe fn __nc_from_raw_owned_checked(raw: NcRawSharedOwner<T>) -> Result<Self, NcStatus> {
    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
-   |       pub unsafe fn clone_from_raw(raw: NcRawSharedLender<T>) -> Option<Self> {
-   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-...
-   |       pub unsafe fn __nc_clone_from_raw_checked(raw: NcRawSharedLender<T>) -> Result<Self, NcStatus> {
-   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |       pub unsafe fn clone_from_raw(raw: NcRawSharedLender<T>) -> Self {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0599]: no associated function or constant named `new_cyclic` found for struct `ComBox<T>` in the current scope
   --> integration-tests/ui/object_no_cyclic_constructor.rs:13:33
@@ -38,6 +38,7 @@ error[E0599]: no associated function or constant named `new_cyclic` found for st
 note: if you're trying to build a new `ComBox<IUnknown>` consider using one of the following associated functions:
       ComBox::<I>::new
       ComBox::<T>::from_raw_owned
+      ComBox::<T>::__nc_from_non_null_parts
       ComBox::<T>::__nc_from_raw_owned_checked
   --> $WORKSPACE/crates/core/src/boxed.rs
    |
@@ -46,8 +47,11 @@ note: if you're trying to build a new `ComBox<IUnknown>` consider using one of t
    | |         I: __NcSupportedBy<T>,
    | |______________________________^
 ...
-   |       pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
-   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |       pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Self {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   |       pub unsafe fn __nc_from_non_null_parts(object: NonNull<c_void>, vtable: NonNull<T::VTable>) -> Self {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
    |       pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

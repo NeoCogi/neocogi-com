@@ -38,8 +38,8 @@ Every boundary conversion follows the same rules:
   before reading the selected payload. Inactive payloads are never read.
 * Records, arrays, options, and sequence elements recursively use these rules.
 * Strings validate UTF-8 before acquiring owned text.
-* COM references validate the complete interface identity and acquire a reference
-  before the producer's borrowed reference expires.
+* Shared COM fields carry an admitted complete pair with the exact signed
+  interface. Decoding acquires one reference before the producer's loan expires.
 
 Root `Result<()>` remains a status-only method result with no output slot. A
 named unit-containing result has real checked output storage. Bare unit method
@@ -177,6 +177,10 @@ encoding and decoding have their separately defined symmetric structural limits.
 
 Raw callers must supply initialized, aligned, readable, live active storage and
 valid COM headers. A checked decoder cannot prove arbitrary address readability.
+Every active shared field has already passed shape and identity admission
+before a typed read of its enclosing record or element. Its source loan covers
+acquisition, and the selected table, catalog and provider code remain live for
+every acquired owner.
 These obligations do not require a boolean byte or enum tag already to be valid;
 the decoder checks those contents before constructing restricted Rust values.
 The decoder must not inspect an optional or enum payload before validating that
@@ -284,7 +288,7 @@ is involved in these static Rust trait implementations.
 | Payload enum | Recursively supported | Ordinal tag plus the active typed payload |
 | Fieldless enum, bit set | Validates declared tags/bits | Declared raw integer, preserving unknown values for later validation |
 | `Guid`, `Status` | Supported | Canonical 16-byte UUID sequence / raw signed 32-bit status |
-| `ComArc<I>` | Validate and retain the supplied live reference | Neither trait: no automatic object reconstruction contract |
+| `ComArc<I>` | Retain one credit from the admitted `NcSharedLender` | Neither trait: no automatic object reconstruction contract |
 
 These capabilities are separate from copied-position eligibility. `Node<String>`
 is valid through `&Node<String>` and has both persistence traits, but cannot be

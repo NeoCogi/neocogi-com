@@ -72,20 +72,28 @@ pub struct NcPersistenceApi {
     /// Releases every retained factory and frees the context in its own runtime.
     /// Null is accepted; non-null must be exclusively owned with no active calls.
     pub destroy_context: unsafe extern "C" fn(context: *mut NcPersistenceContext),
-    /// Borrows a live shared factory and retains one reference on success.
-    /// Requires exclusive context access; duplicate IDs leave the map unchanged.
+    /// Borrows an admitted shared factory and retains one reference on success.
+    /// The native argument points to an unchanged, live two-word owner record
+    /// of the exact factory interface. Requires exclusive context access.
+    /// The selected factory table, catalog, and code stay live for the
+    /// lifetime of the registry's retained owner.
+    /// Duplicate IDs leave the map unchanged.
     /// Does not require or register a serialization provider.
-    pub register_factory:
-        unsafe extern "C" fn(context: *mut NcPersistenceContext, id: NcGuid, factory: crate::NcRawSharedLender<IPersistenceFactoryAbi>) -> NcStatus,
-    /// Borrows a live shared root and emits one complete document.
+    pub register_factory: unsafe extern "C" fn(context: *mut NcPersistenceContext, id: NcGuid, factory: &crate::ComArc<IPersistenceFactoryAbi>) -> NcStatus,
+    /// Borrows an admitted `IUnknown` shared owner and emits one complete document.
+    /// The native argument points to a readable, aligned two-word owner record
+    /// with both pointers present and the exact `IUnknown` identity. The record
+    /// stays unchanged through callbacks and reentry. Its owner remains live
+    /// through the call and transfers no credit to the entry point.
     /// The callback and its data must remain valid until this synchronous call ends.
     /// The caller supplies a stable view of the complete tree throughout the call,
     /// including through reentry and chunked state-buffer copies.
-    /// Root shape, exact identity and budget precede retention and codec
-    /// selection. The writer opens before any object-data getters. Failures
-    /// before delivery leave the byte callback untouched.
+    /// The caller establishes shape and exact identity before invoking this slot.
+    /// The host checks the root budget before selecting the codec. The writer
+    /// opens before the host queries the persistence facet and reads object data.
+    /// Failures before delivery leave the byte callback untouched.
     pub save_object_tree: unsafe extern "C" fn(
-        object: crate::NcRawSharedLender<IUnknown>,
+        object: &crate::ComArc<IUnknown>,
         limits: NcPersistenceLimits,
         write: Option<NcPersistenceWriteBytes>,
         user_data: *mut c_void,

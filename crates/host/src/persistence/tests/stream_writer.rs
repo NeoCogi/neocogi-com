@@ -316,7 +316,7 @@ fn writer_faults_do_not_deliver_partial_documents() {
         // SAFETY: The call borrows the stable root and the exclusive local receipt.
         let outcome = unsafe {
             (api.save_object_tree)(
-                owner.as_raw_lender(),
+                &owner,
                 Limits::default().into(),
                 Some(receive_saved_document),
                 core::ptr::from_mut(&mut receipt).cast(),
@@ -332,7 +332,7 @@ fn writer_faults_do_not_deliver_partial_documents() {
     // SAFETY: The final normal writer lends a complete document to this live receipt.
     let rejected = unsafe {
         (api.save_object_tree)(
-            owner.as_raw_lender(),
+            &owner,
             Limits::default().into(),
             Some(decline_saved_document),
             core::ptr::from_mut(&mut receipt).cast(),

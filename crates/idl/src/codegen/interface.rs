@@ -344,8 +344,8 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             AbiArgKind::BorrowedValue { value_ty } => {
                 let ident = &arg.binding;
                 quote! {
-                    // SAFETY: the caller supplies this concrete value's raw C record
-                    // and keeps its selected borrowed fields live for the call.
+                    // SAFETY: the caller supplies the concrete wire record with
+                    // active shared lenders admitted under NcValueRef::from_raw.
                     let #ident = match unsafe { #nc::NcValueRef::<#value_ty>::from_raw(#ident) } {
                         ::core::result::Result::Ok(#value_local) => #value_local,
                         ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),

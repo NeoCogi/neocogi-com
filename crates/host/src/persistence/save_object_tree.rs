@@ -2,31 +2,17 @@
 
 use neocogi_com_sdk::persistence::{IPersistableAbi, Limits, SavedObject};
 use neocogi_com_sdk::serialization::Serializer;
-use neocogi_com_sdk::{
-    ComBytesExt, ComArc, NcRawSharedLender, ComSerialize, INcBytesAbi, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcStatus,
-};
+use neocogi_com_sdk::{ComBytesExt, ComArc, ComSerialize, INcBytesAbi, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcStatus};
 
-/// Writes one complete document using the host's selected NCB writer.
-///
-/// # Safety
-/// A complete pair lends a live allocation with its shared backing and a
-/// readable table prefix and identity when present. An exact `IUnknown`
-/// pair also supplies the stable view required by `NcPersistenceApi::save_object_tree`.
-pub(crate) unsafe fn save_object_tree_with_limits(object: NcRawSharedLender<IUnknown>, limits: Limits) -> Result<Vec<u8>, NcStatus> {
-    // SAFETY: The caller lends the live root throughout admission. The closure
-    // checks the limits after exact validation and before acquiring a credit.
-    let (root, remaining_after_root) = unsafe {
-        ComArc::__nc_clone_from_raw_before_retain(object, || {
-            let remaining_after_root = limits.objects.checked_sub(1).ok_or(NC_E_OUT_OF_RANGE)?;
-            if limits.depth == 0 {
-                return Err(NC_E_OUT_OF_RANGE);
-            }
-            Ok(remaining_after_root)
-        })
-    }?;
+/// Writes one complete document from a borrowed root using the selected NCB writer.
+pub(crate) fn save_object_tree_with_limits(root: &ComArc<IUnknown>, limits: Limits) -> Result<Vec<u8>, NcStatus> {
+    let remaining_after_root = limits.objects.checked_sub(1).ok_or(NC_E_OUT_OF_RANGE)?;
+    if limits.depth == 0 {
+        return Err(NC_E_OUT_OF_RANGE);
+    }
     let codec = super::ncb_format(limits.binary)?;
     codec.format.serialize_status(&ObjectTree {
-        root: &root,
+        root,
         remaining_after_root,
         max_object_depth: limits.depth,
     })
@@ -34,7 +20,7 @@ pub(crate) unsafe fn save_object_tree_with_limits(object: NcRawSharedLender<IUnk
 
 /// A stable live view borrowed until the selected writer commits or fails.
 struct ObjectTree<'a> {
-    /// Exact shared root retained for the full write.
+    /// The caller's admitted root borrowed for the full write.
     root: &'a ComArc<IUnknown>,
     /// Slots available for children after charging the root.
     remaining_after_root: usize,

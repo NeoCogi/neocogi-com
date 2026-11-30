@@ -129,7 +129,7 @@ unsafe extern "C" fn nc_test_shared_downgrade(lender: NcRawSharedLender<IUnknown
     };
     // The C side keeps its original credit. The exact root pair lends a
     // temporary typed owner for downgrade.
-    let owner = unsafe { ComArc::<IUnknown>::clone_from_raw(NcRawSharedLender { view }) }.expect("selected root pair");
+    let owner = unsafe { ComArc::<IUnknown>::clone_from_raw(NcRawSharedLender { view }) };
     unsafe { out.write(owner.downgrade().into_raw()) };
     NC_OK
 }

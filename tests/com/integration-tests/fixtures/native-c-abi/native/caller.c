@@ -86,8 +86,8 @@ struct NcPersistenceApi {
     size_t size;
     NcStatus (*create_context)(NcPersistenceContext **);
     void (*destroy_context)(NcPersistenceContext *);
-    NcStatus (*register_factory)(NcPersistenceContext *, NcGuid, NcRawSharedLender);
-    NcStatus (*save_object_tree)(NcRawSharedLender, NcPersistenceLimits, NcPersistenceWriteBytes, void *);
+    NcStatus (*register_factory)(NcPersistenceContext *, NcGuid, const NcRawSharedOwner *);
+    NcStatus (*save_object_tree)(const NcRawSharedOwner *, NcPersistenceLimits, NcPersistenceWriteBytes, void *);
     NcStatus (*restore_object_tree)(const NcPersistenceContext *, const uint8_t *, size_t, NcPersistenceLimits, NcRawSharedOwner *);
 };
 typedef struct NcHostApi {
@@ -720,21 +720,19 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, NcGuid kind,
     if (api->size != sizeof(*api) || api->create_context(&context) != NC_OK || !context)
         goto done;
 
-    const NcRawSharedLender partial = { { factory.view.object, NULL } };
-    if (api->register_factory(context, kind, partial) != NC_E_POINTER) goto done;
-    if (api->register_factory(context, kind, (NcRawSharedLender){ factory.view }) != NC_OK) goto done;
+    if (api->register_factory(context, kind, &factory) != NC_OK) goto done;
     uint32_t count = nc_test_shared_release(factory);
     factory = (NcRawSharedOwner){0};
     if (count != 1) goto done;
 
     const NcPersistenceLimits limits = { 1024, 32, 16, 128, 8, 8 };
     NcSavedDocument document = { .status = NC_E_CLOSED };
-    const NcRawSharedLender root_loan = { root.view };
-    if (api->save_object_tree(root_loan, limits, receive_saved_document, &document) != NC_E_CLOSED ||
+    const IUnknownVTable *root_table = root.view.vtable;
+    if (api->save_object_tree(&root, limits, receive_saved_document, &document) != NC_E_CLOSED ||
         document.calls != 1) goto done;
     document.calls = 0;
     document.status = NC_OK;
-    if (api->save_object_tree(root_loan, limits, receive_saved_document, &document) != NC_OK ||
+    if (api->save_object_tree(&root, limits, receive_saved_document, &document) != NC_OK ||
         document.calls != 1 || document.len != expected_len ||
         memcmp(document.bytes, expected, document.len)) goto done;
     count = nc_test_shared_release(root);
@@ -742,7 +740,7 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, NcGuid kind,
     if (count != 0) goto done;
 
     /* A malformed document clears the output before the successful retry. */
-    NcRawSharedOwner rejected = { { document.bytes, root_loan.view.vtable } };
+    NcRawSharedOwner rejected = { { document.bytes, root_table } };
     if (api->restore_object_tree(context, document.bytes, 1, limits, &rejected) != NC_E_INVALID_ARG ||
         rejected.view.object || rejected.view.vtable) goto done;
     if (api->restore_object_tree(context, document.bytes, document.len, limits, &restored) != NC_OK ||

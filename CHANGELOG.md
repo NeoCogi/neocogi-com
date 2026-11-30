@@ -6,10 +6,14 @@ Historical draft numbers do not define additional supported COM baselines.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Borrow admitted shared owners for persistence registration and save. Save
+  acquires only the active frame's persistence projection. Shared value fields
+  carry an admitted lender. The `NCAV` marker identifies the new ABI v4 draft.
+
 - Give every shared allocation one common strong/weak header. Shared handles,
   transfers and retainable lenders carry two words. Bytes, strings and
   persistence child lists support weak observers. The `NCAU` marker identifies
-  this ABI v4 draft, with IDL encoding v19 and inspector schema 14.
+  the preceding ABI v4 draft, with IDL encoding v19 and inspector schema 14.
 
 - Name the shared owner `ComArc` and its weak observer `ComWeak` in Rust
   and NCIDL. Preserve the selected interface, ownership modes and wire identities.

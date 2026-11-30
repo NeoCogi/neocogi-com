@@ -12,8 +12,8 @@ version.
 Published SDK 0.4.0 uses [ABI v3/core 21](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md).
 Published SDK 0.3.0 uses [ABI v2/core 19](https://github.com/NeoCogi/neocogi-com/blob/v0.3.0/docs/abi-v2.md).
 The [ABI v1 specification](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md)
-is available at its release tag. The `NCAU` marker identifies this ABI v4
-cutover and rejects earlier layouts, including `NCAO`, `NCAF` and `NCAB`, before their
+is available at its release tag. The `NCAV` marker identifies this ABI v4
+cutover and rejects earlier layouts, including `NCAU`, `NCAO`, `NCAF` and `NCAB`, before their
 descriptor or host table tails are read.
 
 The persistence service borrows shared-owned roots and factories. Construction
@@ -121,6 +121,19 @@ null identity pointer returns `NC_E_POINTER`, a wrong IID returns
 Trusted first-base dispatch can use a physical prefix of a table that
 advertises the derived interface's identity.
 
+An admitted required slot can only carry both non-null words of its exact
+interface. An existing typed owner already supplies this pair. A raw import
+must complete admission before invoking such a slot. Either missing word
+returns `NC_E_POINTER` at that import. The admitted call uses the existing
+owner or lender directly. Persistence inputs and shared value fields use
+this contract.
+
+Unsafe Rust adoption of an already verified pair follows the caller's proof.
+`ComArc::from_raw_owned`, `ComBox::from_raw_owned`, and
+`ComRef::from_raw_borrowed` use both words directly. `ComArc::clone_from_raw`
+retains the established lender once and returns the exact owner. Such entry
+points require a complete exact pair before the call.
+
 ### Directional interface slots
 
 A successful required shared result transfers one `NcRawSharedOwner`. An
@@ -133,10 +146,11 @@ transfer preserves the incoming exact pair. A compatible alternate callable tabl
 may have a different address from the canonical table. Its exact identity must
 appear in the original allocation's catalog.
 
-A retainable shared lender uses `NcRawSharedLender`. The producer keeps its
-owner and common shared backing live through the call. The receiver checks shape
-and exact interface before acquiring an independent owner. Shared fields in a
-checked borrowed aggregate and the shared persistence inputs use this record.
+A raw retainable shared lender uses `NcRawSharedLender`. Admitting an exact
+required lender produces `NcSharedLender`, a two-word C record with both
+fields present. A typed shared owner can lend that admitted view directly.
+The producer keeps its shared backing live through the call. Decoding an
+admitted shared field acquires one independent owner of the original pair.
 
 A shared or mutable input lends a live object/table pair for the call. A
 mutable pair grants exclusive access to the target across all its projections.
@@ -711,9 +725,9 @@ interface metadata under weak ownership and never promotes or reads the value.
 Raw callers must supply a retained valid header, readable class metadata and
 provider code lifetime; checks cannot make an arbitrary pointer safe.
 
-An owned `ComArc<I>` returned directly uses `NcRawSharedOwner`, while the same
-application type encoded in a checked borrowed aggregate uses
-`NcRawSharedLender`. A weak field in a checked borrowed value uses the same
+An owned `ComArc<I>` returned directly uses `NcRawSharedOwner`. That
+application type encoded in a checked borrowed aggregate uses the admitted
+`NcSharedLender`. A weak field in a checked borrowed value uses
 `NcSharedWeakRaw` as a borrowed token.
 The source handle keeps its header alive throughout encoding and acquisition.
 Decoding validates before retaining an independent weak reference. Partial
@@ -839,10 +853,10 @@ The accessor and native export return metadata without registration or acquisiti
 The stable getter takes a pointer to one descriptor-pointer output slot and
 returns `NcStatus`. The descriptor starts with C fields `uint32_t abi_magic`
 and `uint32_t abi_version` at byte offsets 0 and 4. The consumer reads the
-version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e434155`).
+version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e434156`).
 The version must equal `NC_COM_ABI_VERSION` before the consumer reads the
 complete immutable descriptor. Static registration checks the same header.
-The `NCAU` marker admits this ABI v4 draft. Earlier `NCAO`, `NCAF`, `NCAB`, `NCOM` and
+The `NCAV` marker admits this ABI v4 draft. Earlier `NCAU`, `NCAO`, `NCAF`, `NCAB`, `NCOM` and
 unmarked layouts are rejected before reading the complete descriptor or host
 table. The getter name and both descriptor field offsets remain fixed.
 
@@ -1171,8 +1185,14 @@ into a caller-owned error before releasing the session.
 `NcPersistenceApi` creates/destroys caller-owned, thread-local contexts, registers
 borrowed shared-owned `IPersistenceFactory` objects with one retained owner,
 saves shared-owned `IPersistable` trees with `save_object_tree`, and returns an
-owned canonical `IUnknown` from `restore_object_tree`. Registration and save
-use `NcRawSharedLender`, and restore writes a `NcRawSharedOwner`. Contexts do not
+owned exact `IUnknown` from `restore_object_tree`. Registration and save
+receive a pointer to an admitted `NcRawSharedOwner` record, expressed as
+`&ComArc<IPersistenceFactoryAbi>` and `&ComArc<IUnknown>` in Rust. The record
+must be readable, aligned, unchanged and backed by the caller's live credit
+through the synchronous call and its callbacks. The caller establishes
+both pointer words and the exact declared identity before calling either
+slot. The factory table, catalog and provider code stay live for the
+registry's retained factory. Restore writes a `NcRawSharedOwner`. Contexts do not
 populate or replace the global plugin catalog. Mutation/destruction requires
 exclusive access; restore takes a shared borrow. `NcPersistenceLimits` carries
 binary and object-tree budgets explicitly.
@@ -1195,11 +1215,11 @@ record storage. Child-record storage grows as children complete. Saving produces
 an independent host-owned byte vector; its later delivery callback does not
 retain the codec objects. Provider and delivery callbacks run outside catalog locks.
 
-A missing provider returns `NC_E_NOT_FOUND`. Root acquisition and named-format
-selection errors propagate. `save_object_tree` first checks the sink, then the
-shared root's shape and exact `IUnknown` identity. It charges one object slot
-and checks the root's depth before retaining one root reference. It selects the
-codec and opens the writer before querying the root's persistence interface.
+A missing provider returns `NC_E_NOT_FOUND`. Root projection and named-format
+selection errors propagate. `save_object_tree` checks the sink, charges one
+object slot and checks the depth while borrowing the caller's admitted root.
+It selects the codec and opens the writer before querying the root's persistence
+interface. The active frame retains that exact projection once.
 The application supplies a stable view of the complete tree through the
 synchronous call, including reentrant calls. The state buffer keeps the same
 length and contents through all chunk copies.

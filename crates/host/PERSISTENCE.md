@@ -91,11 +91,11 @@ handle destroys its context and releases retained factories in the allocating
 runtime. Independently owned restored objects remain valid afterward.
 
 Saving traverses shared ownership trees and retains canonical identities along
-the active traversal path. The Rust SDK takes `&ComArc<IUnknown>`. The raw
-root supplied for saving and the raw registration factory must each be a live shared pair
-borrowed for the entire call. The raw entry points validate pair shape and exact
-interface identity. The producer's declared shared backing supplies the ownership
-proof. A persistence factory receives `None` for a leaf. A parent borrows the
+the active traversal path. The Rust SDK takes `&ComArc<IUnknown>`. The
+save root and the registration factory each point to an admitted exact shared
+owner borrowed for the entire call. The caller establishes shape, identity
+and live shared backing before calling the slot. A persistence factory
+receives `None` for a leaf. A parent borrows the
 nonempty `IObjectChildren` list during `restore` and can keep independently
 owned references returned by `get`.
 
@@ -147,8 +147,9 @@ versions they support and return their own validation errors. No factory
 constructor runs until the full preflight succeeds, although provider `validate`
 calls have already run.
 
-Cycles return `NC_E_INVALID_ARG`. Saving checks the root and its object
-budget, retains it, and opens named NCB before reading object data. The first
+Cycles return `NC_E_INVALID_ARG`. Saving charges the object budget while
+borrowing the root. It opens named NCB before acquiring the active persistence
+projection and reading object data. The first
 failed operation determines the save status, including codec range and allocation
 errors. A pre-delivery failure leaves the sink untouched. A sink that declines a
 complete document returns its own status after that one call.

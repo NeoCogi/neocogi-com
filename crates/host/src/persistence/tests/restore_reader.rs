@@ -223,7 +223,7 @@ pub(super) fn exercise() {
     // SAFETY: This thread creates the context and registers a live shared factory.
     unsafe {
         assert_eq!((api.create_context)(&mut context), NC_OK);
-        assert_eq!((api.register_factory)(context, KIND, factory.as_raw_lender()), NC_OK);
+        assert_eq!((api.register_factory)(context, KIND, &factory), NC_OK);
     }
 
     let mut chain = b"NCB\x01".to_vec();
@@ -253,7 +253,7 @@ pub(super) fn exercise() {
         );
         if expected == NC_OK {
             // SAFETY: A successful call transferred exactly one live root.
-            drop(unsafe { ComArc::<IUnknown>::from_raw_owned(out) }.unwrap());
+            drop(unsafe { ComArc::<IUnknown>::from_raw_owned(out) });
         } else {
             assert!(out.is_null());
         }

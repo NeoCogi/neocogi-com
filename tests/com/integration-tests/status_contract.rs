@@ -115,7 +115,7 @@ fn generated_thunks_normalize_early_receiver_admission_errors() {
             vtable: &IInvalidStatusVtblFor::<FailingAdmissionObject>::VTABLE,
         };
         // SAFETY: target and static VTABLE stay live across the synchronous calls.
-        let view = unsafe { ComRef::<IInvalidStatusAbi>::from_raw_borrowed(raw) }.unwrap();
+        let view = unsafe { ComRef::<IInvalidStatusAbi>::from_raw_borrowed(raw) };
 
         let mut plain_out = 0xfeed_beef;
         // SAFETY: raw points to live FailingAdmissionObject and plain_out is writable.

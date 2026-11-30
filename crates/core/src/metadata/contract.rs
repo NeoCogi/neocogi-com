@@ -29,9 +29,9 @@ pub const NC_COM_ABI_VERSION: u32 = 4;
 /// Fixed marker before the version in native plugin descriptors and host APIs.
 ///
 /// This identifies the header family before the reader consults the version.
-/// NCAU admits two-word shared records over the common lifetime header.
+/// NCAV admits persistence slots that borrow already admitted shared owners.
 /// It rejects previous layouts before reading their descriptor or host tails.
-pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_4155;
+pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_4156;
 
 /// Stable identity for one COM interface ABI contract.
 ///

@@ -277,8 +277,7 @@ fn foreign_string_to_bytes_uses_one_bulk_copy_without_inc_bytes() {
             object: core::ptr::from_ref(&probe).cast_mut().cast(),
             vtable: &PROBE_STRING_VTABLE,
         })
-    }
-    .unwrap();
+    };
 
     assert_eq!(string.to_bytes().unwrap(), VALUE);
     assert_eq!(probe.copy_to_calls.load(Ordering::Relaxed), 1);
@@ -300,8 +299,7 @@ fn foreign_string_rejects_unrepresentable_reported_lengths_before_copying() {
             object: core::ptr::from_ref(&probe).cast_mut().cast(),
             vtable: &PROBE_STRING_VTABLE,
         })
-    }
-    .unwrap();
+    };
 
     assert_eq!(string.to_bytes().unwrap_err(), NC_E_OUT_OF_RANGE);
     assert_eq!(string.to_bytes_bounded(usize::MAX).unwrap_err(), NC_E_OUT_OF_RANGE);

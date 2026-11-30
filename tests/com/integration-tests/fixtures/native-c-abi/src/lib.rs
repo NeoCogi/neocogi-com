@@ -754,7 +754,7 @@ mod callable_slots {
         required_boxed.vtable = &FOREIGN_REQUIRED_BOXED;
         // SAFETY: the original boxed allocation transfers its sole owner. The
         // C slots use the exact native signature and write a valid pair shape.
-        let mut required_boxed = unsafe { ComBox::<INativeBoxedActionsAbi>::from_raw_owned(required_boxed) }.unwrap();
+        let mut required_boxed = unsafe { ComBox::<INativeBoxedActionsAbi>::from_raw_owned(required_boxed) };
         assert!(matches!(required_boxed.child(), Err(NC_E_POINTER)));
         assert!(matches!(required_boxed.child_mut(), Err(NC_E_POINTER)));
 
@@ -762,7 +762,7 @@ mod callable_slots {
         raw.view.vtable = &FOREIGN;
         // SAFETY: The shared allocation transfers one reference. This exact
         // table uses the same lifecycle functions and provider storage.
-        let receiver = unsafe { ComArc::<INativeCapabilityAbi>::from_raw_owned(raw) }.unwrap();
+        let receiver = unsafe { ComArc::<INativeCapabilityAbi>::from_raw_owned(raw) };
         assert!(receiver.find(0).is_none());
         assert!(receiver.load(0).unwrap().is_none());
         assert!(receiver.stable(0).unwrap().is_none());
@@ -787,7 +787,7 @@ mod callable_slots {
         choice.view.vtable = &FOREIGN_CHOICE;
         // SAFETY: The table uses the same shared receiver lifecycle and exact
         // interface identity. Each C getter writes only to its wire output.
-        let choice = unsafe { ComArc::<INativeChoiceAbi>::from_raw_owned(choice) }.unwrap();
+        let choice = unsafe { ComArc::<INativeChoiceAbi>::from_raw_owned(choice) };
         assert!(matches!(choice.copied(0), NativeChoice::Flag(true)));
         assert!(matches!(choice.checked_copied(0), Ok(NativeChoice::Flag(true))));
         for (mode, expected) in [(1, NC_E_INVALID_TAG), (2, NC_E_DROPPED)] {

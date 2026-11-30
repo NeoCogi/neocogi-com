@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 /* Independent C wire declarations for the native ABI regression fixture. */
-#define NC_COM_ABI_MAGIC UINT32_C(0x4e434155)
+#define NC_COM_ABI_MAGIC UINT32_C(0x4e434156)
 #define NC_COM_ABI_VERSION UINT32_C(4)
 
 typedef int32_t NcStatus;

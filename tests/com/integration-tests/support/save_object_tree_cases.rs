@@ -6,8 +6,8 @@ use std::{
     rc::Rc,
 };
 use neocogi_com_sdk::{
-    com_object, ComInterface, ComArc, ComRaw, ComWeak, IUnknown, IUnknownVTable, INcBytesAbi, NcAbiDigest, NcBytes, NcGuid, NcInterfaceId,
-    NcRawSharedLender, NcStatus, NC_E_ABI_VERSION, NC_E_BUSY, NC_E_INVALID_ARG, NC_E_NOINTERFACE, NC_E_NOT_FOUND, NC_E_OUT_OF_RANGE, NC_E_POINTER,
+    com_object, ComInterface, ComArc, ComWeak, IUnknown, IUnknownVTable, INcBytesAbi, NcBytes, NcGuid, NcStatus,
+    NC_E_BUSY, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_RANGE, NC_E_POINTER,
 };
 use neocogi_com_sdk::persistence::{IPersistable, IPersistableAbi, IPersistableVtblFor, Limits, SavedObject};
 
@@ -44,7 +44,7 @@ fn alternate(owner: ComArc<IUnknown>) -> ComArc<IUnknown> {
     raw.view.vtable = &ALTERNATE;
     // SAFETY: This exact duplicate table supports the same generated allocation.
     // No ownership changed: the input's one strong reference is transferred.
-    unsafe { ComArc::from_raw_owned(raw) }.unwrap()
+    unsafe { ComArc::from_raw_owned(raw) }
 }
 
 /// Exhaustive injected getter boundary; all other operations retain real behavior.
@@ -305,7 +305,7 @@ fn failing_bytes(owner: ComArc<INcBytesAbi>, stage: usize) -> ComArc<INcBytesAbi
     });
     // SAFETY: same allocation/identity/lifecycle and one transferred strong owner;
     // only the selected byte operation fails or returns malformed length content.
-    unsafe { ComArc::from_raw_owned(raw) }.unwrap()
+    unsafe { ComArc::from_raw_owned(raw) }
 }
 
 /// Both real runtime entrypoints use the SDK byte-copy policy. Empty state still
@@ -403,7 +403,7 @@ impl Entry {
                 // SAFETY: linked table is static; root and exclusive sink outlive the call.
                 let status = unsafe {
                     ((*neocogi_com_host::initialize_process().persistence).save_object_tree)(
-                        root.as_raw_lender(),
+                        root,
                         limits.into(),
                         Some(deliver),
                         core::ptr::from_mut(&mut sink).cast(),
@@ -421,9 +421,9 @@ impl Entry {
     }
 }
 
-/// Raw save reports sink and root admission errors before checking object limits.
+/// The typed save entry checks sink and budget before any provider work.
 #[test]
-fn raw_save_checks_sink_and_root_before_budget() {
+fn admitted_save_checks_sink_before_budget() {
     let metrics = Rc::new(Metrics::default());
     let root = ComArc::<IUnknown>::new(Node {
         edges: Rc::default(),
@@ -433,50 +433,17 @@ fn raw_save_checks_sink_and_root_before_budget() {
         tag: 0,
         _keepalive: Rc::default(),
     });
-    let persistence = root.query::<IPersistableAbi>().unwrap();
-    let wrong_interface = persistence.as_raw_lender().cast();
-    let stale_identity = NcInterfaceId::new(IUnknown::IID, NcAbiDigest::from_static(&[0; NcAbiDigest::SHA256_LEN]));
-    let stale_table = IUnknownVTable { interface_id: &stale_identity };
-    let stale_view = NcRawSharedLender {
-        view: ComRaw { vtable: &stale_table, ..root.as_raw() },
-    };
     // SAFETY: The linked host exposes a process-lived persistence table.
     let save = unsafe { (*neocogi_com_host::initialize_process().persistence).save_object_tree };
     let mut sink = Sink { bytes: Vec::new(), calls: 0 };
     let context = core::ptr::from_mut(&mut sink).cast();
     let limits = Limits { objects: 0, ..Limits::default() }.into();
 
-    // SAFETY: The live persistence loan supplies a readable table prefix.
-    // Missing-sink validation precedes the IID check.
-    assert_eq!(unsafe { save(wrong_interface, limits, None, context) }, NC_E_POINTER);
-
-    let missing_table = NcRawSharedLender {
-        view: ComRaw {
-            object: core::ptr::dangling_mut(),
-            vtable: core::ptr::null(),
-        },
-    };
-    let missing_object = NcRawSharedLender {
-        view: ComRaw {
-            object: core::ptr::null_mut(),
-            vtable: core::ptr::dangling(),
-        },
-    };
-    for (candidate, expected) in [
-        (NcRawSharedLender::null(), NC_E_POINTER),
-        (missing_table, NC_E_POINTER),
-        (missing_object, NC_E_POINTER),
-        (wrong_interface, NC_E_NOINTERFACE),
-        (stale_view, NC_E_ABI_VERSION),
-        (root.as_raw_lender(), NC_E_OUT_OF_RANGE),
-    ] {
-        // SAFETY: Complete pairs lend the live root and a readable table. The
-        // incomplete pairs require no pointee access. The sink is live and exclusive.
-        assert_eq!(unsafe { save(candidate, limits, Some(deliver), context) }, expected);
-    }
+    // SAFETY: The admitted root and exclusive sink stay live during each call.
+    assert_eq!(unsafe { save(&root, limits, None, context) }, NC_E_POINTER);
+    assert_eq!(unsafe { save(&root, limits, Some(deliver), context) }, NC_E_OUT_OF_RANGE);
     assert_eq!(sink.calls, 0);
     assert_eq!(metrics.entries(), [0; 5]);
-    drop(persistence);
     drop(root);
     assert_eq!(metrics.drops.get(), 1);
 }
@@ -523,8 +490,8 @@ fn snapshot_checks_root_budget_before_retaining() {
         let result = entry.capture(&root, limits);
         metrics.root_counter.set(None);
         assert!(result.is_ok());
-        // Caller, independent retained root, then exact persistence projection.
-        assert_eq!(metrics.root_count_on_entry.take(), Some(3));
+        // Caller and the exact persistence projection held by the active frame.
+        assert_eq!(metrics.root_count_on_entry.take(), Some(2));
         assert_eq!(count.load(Relaxed), 1);
     }
 }

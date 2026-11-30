@@ -14,7 +14,7 @@ use neocogi_com_sdk::persistence::*;
 /// A shared but mismatched factory projection fails before retention. The same
 /// context can then retain the intended shared factory until its own release.
 #[test]
-fn raw_factory_registration_validates_interface_before_retaining() {
+fn factory_registration_borrows_an_admitted_owner() {
     // SAFETY: The linked runtime lends an immutable table for the process lifetime.
     let api = unsafe { neocogi_com_host::initialize_process().persistence.as_ref() }.unwrap();
     let mut context = core::ptr::null_mut();
@@ -23,15 +23,13 @@ fn raw_factory_registration_validates_interface_before_retaining() {
     let counts = Arc::new(Counts::default());
     let identity = ComArc::<IUnknown>::new(Factory { counts: counts.clone() });
     let factory = identity.query::<IPersistenceFactoryAbi>().unwrap();
-    // SAFETY: The mismatched pair still lends live shared storage with a
-    // readable common table. The host checks exact identity before retention.
-    let rejected = unsafe { (api.register_factory)(context, KIND, identity.as_raw_lender().cast()) };
-    assert_eq!(rejected, neocogi_com_sdk::NC_E_NOINTERFACE);
-    // SAFETY: This pair lends the exact live shared factory to the exclusive context.
-    assert_eq!(
-        unsafe { (api.register_factory)(context, KIND, factory.as_raw_lender()) },
-        neocogi_com_sdk::NC_OK
-    );
+    // SAFETY: Raw admission borrows the live shared backing and readable table.
+    assert!(matches!(
+        unsafe { neocogi_com_sdk::NcSharedLender::<IPersistenceFactoryAbi>::admit(identity.as_raw_lender().cast()) },
+        Err(neocogi_com_sdk::NC_E_NOINTERFACE)
+    ));
+    // SAFETY: The exact owner and the exclusive context outlive the call.
+    assert_eq!(unsafe { (api.register_factory)(context, KIND, &factory) }, neocogi_com_sdk::NC_OK);
     drop(identity);
     drop(factory);
     assert_eq!(counts.factories_dropped.load(Ordering::Relaxed), 0);

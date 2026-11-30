@@ -38,7 +38,7 @@ mod exclusive_tests {
             let raw = ComBox::<IValueAbi>::new(Value(42)).into_raw();
             // SAFETY: copied metadata has the exact generated identity/thunks for
             // this concrete Value. Transfer the sole owner, without retaining it.
-            Ok(unsafe { ComBox::from_raw_owned(neocogi_com_sdk::ComRaw { object: raw.object, vtable: &COPIED_VALUE_TABLE }) }.unwrap())
+            Ok(unsafe { ComBox::from_raw_owned(neocogi_com_sdk::ComRaw { object: raw.object, vtable: &COPIED_VALUE_TABLE }) })
         }
     }
     #[com_object(IContainer, ownership = exclusive)]

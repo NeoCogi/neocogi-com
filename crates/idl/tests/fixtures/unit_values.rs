@@ -116,7 +116,7 @@ mod unit_tests {
         transfer.view.vtable=&MALFORMED;
         // SAFETY: exact same object/identity/thunks, with one checked output
         // corrupted after successful provider dispatch; consumes the owner token.
-        let malformed=unsafe { ComArc::<IUnitsAbi>::from_raw_owned(transfer) }.unwrap();
+        let malformed=unsafe { ComArc::<IUnitsAbi>::from_raw_owned(transfer) };
         let mut destination=NcOutputBuffer::new();
         let returned=malformed.finish(destination.output(0,1));
         assert_eq!(returned.err(),Some(NC_E_INVALID_ARG));

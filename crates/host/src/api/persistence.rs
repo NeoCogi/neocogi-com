@@ -52,23 +52,14 @@ unsafe extern "C" fn destroy_context(context: *mut NcPersistenceContext) {
 /// Takes an explicit exclusive registry borrow and retains a shared factory.
 ///
 /// # Safety
-/// Context is exclusively borrowed on its creating thread. A present factory
-/// borrows a shared owner for the call. Reentry must preserve both lenders.
-unsafe extern "C" fn register_factory(
-    context: *mut NcPersistenceContext,
-    id: NcGuid,
-    factory: neocogi_com::NcRawSharedLender<IPersistenceFactoryAbi>,
-) -> NcStatus {
+/// Context is exclusively borrowed on its creating thread. The caller lends
+/// the admitted factory owner for the call. Reentry preserves both loans.
+unsafe extern "C" fn register_factory(context: *mut NcPersistenceContext, id: NcGuid, factory: &ComArc<IPersistenceFactoryAbi>) -> NcStatus {
     if context.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: Validate the exact ABI before calling any factory-specific methods.
-    let factory = match unsafe { ComArc::<IPersistenceFactoryAbi>::__nc_clone_from_raw_checked(factory) } {
-        Ok(factory) => factory,
-        Err(status) => return status,
-    };
     // SAFETY: The ABI requires exclusive context access for this operation.
-    match unsafe { &mut *context.cast::<FactoryRegistry>() }.register(id, factory) {
+    match unsafe { &mut *context.cast::<FactoryRegistry>() }.register(id, factory.clone()) {
         Ok(()) => NC_OK,
         Err(status) => status.normalize_error(),
     }
@@ -80,7 +71,7 @@ unsafe extern "C" fn register_factory(
 /// The root and byte sink satisfy the stable-view and lifetime requirements of
 /// [`NcPersistenceApi::save_object_tree`]. The sink must not unwind across the ABI.
 unsafe extern "C" fn save_object_tree(
-    object: neocogi_com::NcRawSharedLender<IUnknown>,
+    object: &ComArc<IUnknown>,
     limits: NcPersistenceLimits,
     write: Option<NcPersistenceWriteBytes>,
     user_data: *mut c_void,
@@ -89,8 +80,7 @@ unsafe extern "C" fn save_object_tree(
         Some(write) => write,
         None => return NC_E_POINTER,
     };
-    // SAFETY: The provider contract lends the root until the save operation returns.
-    match unsafe { save_object_tree_with_limits(object, limits.into()) } {
+    match save_object_tree_with_limits(object, limits.into()) {
         Ok(bytes) => {
             // SAFETY: The vector remains live for this single synchronous copy;
             // ownership stays in the runtime even if the receiver reports failure.
@@ -166,10 +156,6 @@ mod tests {
             assert_eq!(create_context(ptr::null_mut()), NC_E_POINTER);
             assert_eq!(create_context(&mut context), NC_OK);
             assert!(!context.is_null());
-            assert_eq!(
-                register_factory(context, NcGuid::from_uuid_bytes([0; 16]), neocogi_com::NcRawSharedLender::null()),
-                NC_E_POINTER
-            );
             assert_eq!(restore_object_tree(context, ptr::null(), 1, limits, &mut root), NC_E_POINTER);
             assert!(root.is_null());
             root = neocogi_com::NcRawSharedOwner {
@@ -182,10 +168,6 @@ mod tests {
             assert!(root.is_null());
             assert_eq!(restore_object_tree(context, ptr::dangling(), usize::MAX, limits, &mut root), NC_E_INVALID_ARG);
             assert!(root.is_null());
-            assert_eq!(
-                save_object_tree(neocogi_com::NcRawSharedLender::null(), limits, None, ptr::null_mut()),
-                NC_E_POINTER
-            );
             destroy_context(context);
             destroy_context(ptr::null_mut());
         }

@@ -72,8 +72,10 @@ its sole owner. Each signed projection supplies its own thread permissions.
 
 Optional method, boxed and shared pairs use `{null, null}`. Partial records return `NC_E_POINTER` before any
 pointer dereference and transfer no custody. Use `ComRaw`, `NcRawSharedOwner`
-or `NcRawSharedLender` as the declared ABI slot requires. Rust optional handle
-layout stays local. Raw copies do not acquire owners or extend borrows.
+or `NcRawSharedLender` for raw slots. Admitted aggregate fields carry
+`NcSharedLender`, and persistence borrows an admitted owner record.
+Rust optional handle layout stays local. Raw copies acquire no owners and
+extend no borrows.
 
 Erasing a raw table type to `ComRaw<IUnknown>` preserves the selected table's
 identity. It allows identity inspection through the prefix. An actual

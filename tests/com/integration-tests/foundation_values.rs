@@ -228,7 +228,7 @@ unsafe extern "C" fn absent_moved_result(
     // SAFETY: the generated caller supplies distinct writable addresses and
     // one genuine boxed token. This fixture publishes an empty output buffer.
     unsafe {
-        drop(ComBox::<IItemAbi>::from_raw_owned(input).unwrap());
+        drop(ComBox::<IItemAbi>::from_raw_owned(input));
         written.write(0);
         result.write(ComRaw::null());
     }

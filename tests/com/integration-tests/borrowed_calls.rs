@@ -108,8 +108,7 @@ unsafe extern "C" fn call_receiver(
                 vtable: &RESULT_TABLE,
             },
         })
-    }
-    .unwrap();
+    };
     *receiver.returned.borrow_mut() = Some(result.downgrade());
     let mut transfer = result.into_raw();
     if scenario == 1 {
@@ -183,8 +182,7 @@ fn header_free_receiver_survives_rejected_result_and_late_output_failure() {
                 object: core::ptr::from_ref(&receiver).cast_mut().cast(),
                 vtable: &RECEIVER_TABLE,
             })
-        }
-        .unwrap();
+        };
         assert_eq!(borrowed.value(), Ok(23));
         let mut good = NcOutputBuffer::new();
         let mut bad = NcOutputBuffer::new();

@@ -111,7 +111,7 @@ pub use object::{__nc_find_interface, __NcSupportedBy, ComInterface, IID_IUNKNOW
 pub use raw_handle::{ComRaw, NcRawSharedLender, NcRawSharedOwner};
 #[doc(hidden)]
 pub use ptr::__NcSharedConstructor;
-pub use ptr::{ComMut, ComArc, ComRef, raw};
+pub use ptr::{ComMut, ComArc, ComRef, NcSharedLender, raw};
 pub use runtime_abi::{
     NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS,
     NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS, NC_DEBUG_SEVERITY_ALL, NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_SEVERITY_INFO, NC_DEBUG_SEVERITY_WARNING, NC_DEBUG_TYPE_ALL,

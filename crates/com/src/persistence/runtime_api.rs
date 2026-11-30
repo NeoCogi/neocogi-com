@@ -43,7 +43,7 @@ impl FactoryRegistry {
     pub fn register(&mut self, id: NcGuid, factory: ComArc<IPersistenceFactoryAbi>) -> Result<(), NcStatus> {
         // SAFETY: &mut self excludes competing operations, and factory lends a
         // live interface until the runtime has retained its own reference.
-        let status = unsafe { (self.api.register_factory)(self.context.as_ptr(), id, factory.as_raw_lender()) };
+        let status = unsafe { (self.api.register_factory)(self.context.as_ptr(), id, &factory) };
         if status.is_ok() { Ok(()) } else { Err(status) }
     }
 
@@ -103,9 +103,9 @@ pub fn save_object_tree(runtime: &RuntimeHandle, object: &ComArc<IUnknown>) -> R
 }
 
 /// Saves a shared object tree to caller-owned NCB bytes under the supplied limits.
-/// The stable-view requirements of [`save_object_tree`] apply. The root
-/// shape and object limits are checked before selecting NCB. The writer then
-/// opens before any object getters, and the first failure determines the status.
+/// The stable-view requirements of [`save_object_tree`] apply. The admitted
+/// root is borrowed and object limits are checked before selecting NCB. The
+/// writer opens before any object getters, and the first failure determines the status.
 pub fn save_object_tree_with_limits(runtime: &RuntimeHandle, object: &ComArc<IUnknown>, limits: Limits) -> Result<Vec<u8>, NcStatus> {
     let api = runtime.persistence;
     let mut destination = SaveOutput {
@@ -114,14 +114,7 @@ pub fn save_object_tree_with_limits(runtime: &RuntimeHandle, object: &ComArc<IUn
     };
     // SAFETY: The shared owner retains the root and the destination stays at this
     // address for the entire synchronous operation.
-    let status = unsafe {
-        (api.save_object_tree)(
-            object.as_raw_lender(),
-            limits.into(),
-            Some(receive_saved_document),
-            ptr::from_mut(&mut destination).cast(),
-        )
-    };
+    let status = unsafe { (api.save_object_tree)(object, limits.into(), Some(receive_saved_document), ptr::from_mut(&mut destination).cast()) };
     if status.is_err() {
         return Err(status);
     }

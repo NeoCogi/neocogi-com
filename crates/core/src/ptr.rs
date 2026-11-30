@@ -51,12 +51,64 @@ impl<T: ComInterface + ?Sized> NonNullComRaw<T> {
         })
     }
 
+    /// Imports a pair whose two addresses the caller already established.
+    ///
+    /// # Safety
+    /// Both raw words are non-null.
+    pub(crate) unsafe fn from_present(raw: ComRaw<T>) -> Self {
+        Self {
+            object: unsafe { NonNull::new_unchecked(raw.object) },
+            vtable: unsafe { NonNull::new_unchecked(raw.vtable.cast_mut()) },
+        }
+    }
+
     /// Borrows a C record without transferring a reference.
     pub(crate) fn as_raw(self) -> ComRaw<T> {
         ComRaw {
             object: self.object.as_ptr(),
             vtable: self.vtable.as_ptr(),
         }
+    }
+}
+
+/// Call-scoped shared backing with an admitted exact method view.
+/// A copy borrows the original owner and acquires no ownership credit.
+#[repr(transparent)]
+pub struct NcSharedLender<T: ComInterface + ?Sized> {
+    /// Both addresses are non-null and stay live under the caller's loan.
+    raw: NonNullComRaw<T>,
+}
+
+impl<T: ComInterface + ?Sized> Copy for NcSharedLender<T> {}
+impl<T: ComInterface + ?Sized> Clone for NcSharedLender<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: ComInterface + ?Sized> NcSharedLender<T> {
+    /// Admits a required raw lender before publishing it as an ABI value.
+    ///
+    /// # Safety
+    /// A complete record lends genuine shared backing and readable identity
+    /// metadata. On an exact match the signed view is callable and its exact
+    /// identity appears in the original allocation's catalog. The source owner
+    /// keeps the allocation live through acquisition. Its selected table,
+    /// metadata and provider code stay live for every independently retained
+    /// owner, including when the selected table is an exact alternate.
+    pub unsafe fn admit(raw: NcRawSharedLender<T>) -> Result<Self, NcStatus> {
+        let raw = NonNullComRaw::new(raw.view).ok_or(NC_E_POINTER)?;
+        unsafe { raw::validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }?;
+        Ok(Self { raw })
+    }
+
+    /// Acquires one independent owner of this admitted view.
+    ///
+    /// # Safety
+    /// The source still lends its common shared header and exact table.
+    pub(crate) unsafe fn retain(self) -> ComArc<T> {
+        unsafe { self.raw.object.cast::<NcSharedLifetimeState>().as_ref().retain() };
+        ComArc { raw: self.raw }
     }
 }
 
@@ -188,9 +240,11 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// The header's immutable catalog includes this view's exact signed identity,
     /// even if the incoming callable table is an alternate for that identity.
     /// The selected interface authorizes the provider lifecycle on this thread
-    /// and any worker it permits. Incomplete records transfer no ownership.
-    pub unsafe fn from_raw_owned(raw: NcRawSharedOwner<T>) -> Option<Self> {
-        NonNullComRaw::new(raw.view).map(|raw| Self { raw })
+    /// and any worker it permits. Both addresses must be non-null.
+    pub unsafe fn from_raw_owned(raw: NcRawSharedOwner<T>) -> Self {
+        Self {
+            raw: unsafe { NonNullComRaw::from_present(raw.view) },
+        }
     }
 
     /// Publishes one transferred strong owner from already present parts.
@@ -235,42 +289,12 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// Acquires a reference from an explicitly retainable native lender.
     ///
     /// # Safety
-    /// A complete record lends live shared backing of the exact interface T
-    /// and a coherent immutable catalog for the duration of the acquisition.
-    pub unsafe fn clone_from_raw(raw: NcRawSharedLender<T>) -> Option<Self> {
-        let raw = NonNullComRaw::new(raw.view)?;
-        // SAFETY: the original lender keeps the shared allocation live.
-        unsafe { raw.object.cast::<NcSharedLifetimeState>().as_ref().retain() };
-        Some(Self { raw })
-    }
-
-    /// Validates the requested interface before acquiring from a shared lender.
-    ///
-    /// # Safety
-    /// A complete record supplies a live shared lender with a readable table
-    /// prefix even on rejection. An accepted lender meets `clone_from_raw`'s contract.
-    #[doc(hidden)]
-    pub unsafe fn __nc_clone_from_raw_checked(raw: NcRawSharedLender<T>) -> Result<Self, NcStatus> {
-        unsafe { Self::__nc_clone_from_raw_before_retain(raw, || Ok(())) }.map(|(owner, ())| owner)
-    }
-
-    /// Validates a shared lender, runs Rust preflight, and acquires one strong credit.
-    /// Persistence uses this order to check its budget between admission and retention.
-    ///
-    /// # Safety
-    /// The lender meets `__nc_clone_from_raw_checked`'s contract and remains live
-    /// through preflight. Preflight preserves its backing and permissions.
-    #[doc(hidden)]
-    pub unsafe fn __nc_clone_from_raw_before_retain<R>(
-        raw: NcRawSharedLender<T>,
-        before_retain: impl FnOnce() -> Result<R, NcStatus>,
-    ) -> Result<(Self, R), NcStatus> {
-        let raw = NonNullComRaw::new(raw.view).ok_or(NC_E_POINTER)?;
-        unsafe { raw::validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }?;
-        let prepared = before_retain()?;
-        // SAFETY: the validated source lends its common backing through preflight.
-        unsafe { raw.object.cast::<NcSharedLifetimeState>().as_ref().retain() };
-        Ok((Self { raw }, prepared))
+    /// Both words are non-null and lend live shared backing of the exact
+    /// interface T. The selected table, catalog, and provider code satisfy
+    /// the lifetime and permissions of the resulting owner.
+    pub unsafe fn clone_from_raw(raw: NcRawSharedLender<T>) -> Self {
+        let raw = unsafe { NonNullComRaw::from_present(raw.view) };
+        unsafe { NcSharedLender { raw }.retain() }
     }
 
     /// Lends the object and selected method table for dispatch.
@@ -281,6 +305,11 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// Lends a retainable wire valid while this shared owner is borrowed.
     pub fn as_raw_lender(&self) -> NcRawSharedLender<T> {
         NcRawSharedLender { view: self.as_raw() }
+    }
+
+    /// Encodes an admitted wire loan of this owner without acquiring a credit.
+    pub(crate) fn as_lender(&self) -> NcSharedLender<T> {
+        NcSharedLender { raw: self.raw }
     }
 
     /// Creates one weak observer of the same allocation.
@@ -377,13 +406,13 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
     /// Wraps a borrowed pair without retaining it.
     ///
     /// # Safety
-    /// A present pair implements T and grants shared target access. Its lender
+    /// Both words are non-null. The pair implements T and grants shared target access. Its lender
     /// keeps the value, allocation, table and provider code live for 'a and
     /// satisfies T's signed shared access and worker permissions.
-    pub unsafe fn from_raw_borrowed(raw: ComRaw<T>) -> Option<Self> {
-        let raw = NonNullComRaw::new(raw)?;
+    pub unsafe fn from_raw_borrowed(raw: ComRaw<T>) -> Self {
+        let raw = unsafe { NonNullComRaw::from_present(raw) };
         // SAFETY: the raw caller establishes the exact shared loan.
-        Some(unsafe { Self::from_present_borrowed(raw) })
+        unsafe { Self::from_present_borrowed(raw) }
     }
 
     /// Wraps an established loan whose pair is already present.

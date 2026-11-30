@@ -15,7 +15,7 @@ revision. The plugin descriptor and host bundle both carry `abi_magic` followed
 by `abi_version`. Initialize them with `NC_COM_ABI_MAGIC` and
 `NC_COM_ABI_VERSION`. The runtime checks the marker and version before using
 provider metadata. The generated adapter checks the same fields before using
-host tables or acquiring factories. Use the `NCAU` marker, IDL fingerprint
+host tables or acquiring factories. Use the `NCAV` marker, IDL fingerprint
 encoding v19 and inspection schema 14 for this cutover. The numeric native ABI
 remains 4. Exact IID and signature checks still apply.
 
@@ -38,8 +38,8 @@ declaration order and can forward it through an ordinary call. A native
 provider receives the two-word `NcRawInterface` by value. Update manual vtables
 to the [current boxed argument contract](../abi.md#by-value-boxed-arguments).
 
-The persistence service uses `NcRawSharedLender` for factory and root inputs
-and `NcRawSharedOwner` for restoration output.
+The persistence service takes a pointer to an admitted `NcRawSharedOwner`
+for factory and root inputs. Restoration writes a `NcRawSharedOwner`.
 Pass a `ComArc<IPersistenceFactoryAbi>` to registry registration and a
 `&ComArc<IUnknown>` to `save_object_tree`. Use
 `FactoryRegistry::restore_object_tree` to rebuild the objects from the document.
@@ -72,8 +72,9 @@ Pair the complete table with its matching allocation. For a Rust owner,
 `ComArc::as_raw()` borrows the two-word method view, `as_raw_lender()` lends
 retention authority and `into_raw()` transfers one two-word owner record.
 Use `NcRawSharedOwner` for raw shared method, factory and restore results.
-Use `NcRawSharedLender` for retained inputs and shared owner fields in checked
-borrowed aggregate wires. A complete shared record refers to a common
+Use `NcRawSharedLender` when importing a raw lender. Shared fields in
+borrowed aggregate wires use `NcSharedLender` from an exact owner or successful
+raw admission. A complete shared record refers to a common
 `NcSharedLifetimeState` at the original allocation address, including when the
 incoming table will fail identity validation.
 

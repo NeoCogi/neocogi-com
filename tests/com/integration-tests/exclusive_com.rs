@@ -102,8 +102,7 @@ fn copied_value_owner(state: Value) -> ComBox<IValueAbi> {
             object: raw.object,
             vtable: &COPIED_VALUE_TABLE,
         })
-    }
-    .unwrap();
+    };
     let calls = COPIED_VALUE_CALLS.get();
     assert_eq!(owner.value(), Ok(expected));
     assert_eq!(COPIED_VALUE_CALLS.get(), calls + 1);

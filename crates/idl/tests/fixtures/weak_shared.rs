@@ -250,7 +250,7 @@ mod tests {
         let raw = owner.into_raw();
         // SAFETY: genuine Store backing with a readable equivalent table.
         // The test callback transfers the wrong expired shared interface token.
-        let malformed = unsafe { ComBox::<StoreAbi>::from_raw_owned(ComRaw { object: raw.object, vtable: &table }) }.unwrap();
+        let malformed = unsafe { ComBox::<StoreAbi>::from_raw_owned(ComRaw { object: raw.object, vtable: &table }) };
         let token = weak.into_raw();
         WEAK_RESULT.set(token);
         WATCH_FREE.set(token.control.cast());
@@ -327,7 +327,7 @@ mod tests {
         let raw = owner.into_raw();
         // SAFETY: the table preserves Store's identity and lifecycle, changes only
         // the test output, and remains alive until the adopted sole owner drops.
-        let malformed = unsafe { ComBox::<StoreAbi>::from_raw_owned(ComRaw { object: raw.object, vtable: &table }) }.unwrap();
+        let malformed = unsafe { ComBox::<StoreAbi>::from_raw_owned(ComRaw { object: raw.object, vtable: &table }) };
         assert_eq!(malformed.get().unwrap_err(), NC_E_POINTER);
         drop(malformed);
     }

@@ -4,6 +4,65 @@ use crate::{ComRaw, ComInterface, NcRawSharedOwner};
 use core::mem::MaybeUninit;
 use std::{boxed::Box, sync::Arc};
 
+/// Raw lender admission rejects incomplete and wrong-identity records before
+/// any acquisition. Decoding a published lender preserves its exact pair.
+#[test]
+fn shared_value_decodes_an_admitted_lender() {
+    use crate::{ComArc, ComValue, NcAbiDigest, NcRawSharedLender, NcSharedLender, ValueBudget, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_POINTER};
+
+    let (control, observed) = allocation();
+    let original = ComRaw::<IUnknown> { object: control.cast(), vtable: &ROOT };
+    // SAFETY: The fixture transfers its initial credit and exact root table.
+    let owner = unsafe { ComArc::from_raw_owned(NcRawSharedOwner { view: original }) };
+    for view in [
+        ComRaw::null(),
+        ComRaw {
+            object: core::ptr::dangling_mut(),
+            vtable: core::ptr::null(),
+        },
+        ComRaw {
+            object: core::ptr::null_mut(),
+            vtable: core::ptr::dangling(),
+        },
+    ] {
+        // SAFETY: These incomplete records carry no lender and need no readable pointees.
+        assert!(matches!(
+            unsafe { NcSharedLender::<IUnknown>::admit(NcRawSharedLender { view }) },
+            Err(NC_E_POINTER)
+        ));
+    }
+    // SAFETY: The original owner lends genuine shared backing. The expected IID differs.
+    assert!(matches!(
+        unsafe { NcSharedLender::<AlternateInterface>::admit(owner.as_raw_lender().cast()) },
+        Err(NC_E_NOINTERFACE)
+    ));
+    let stale = NcInterfaceId::new(IUnknown::IID, NcAbiDigest::from_static(&[0; NcAbiDigest::SHA256_LEN]));
+    for (identity, expected) in [(core::ptr::null(), NC_E_POINTER), (core::ptr::from_ref(&stale), NC_E_ABI_VERSION)] {
+        let table = IUnknownVTable { interface_id: identity };
+        let wire = NcRawSharedLender {
+            view: ComRaw { vtable: &table, ..original },
+        };
+        // SAFETY: The rejection table is readable. The owner supplies live backing.
+        assert!(matches!(unsafe { NcSharedLender::admit(wire) }, Err(status) if status == expected));
+    }
+    // SAFETY: The original shared owner remains live throughout admission and decoding.
+    let admitted = unsafe { NcSharedLender::admit(owner.as_raw_lender()) }.unwrap();
+    let (encoded, ()) = owner.encode_value(&mut ValueBudget::default()).unwrap();
+    let header = unsafe { &*control };
+    assert_eq!(header.strong_count.load(Ordering::Relaxed), 1);
+    for lender in [admitted, encoded] {
+        // SAFETY: owner protects the original pair through this acquisition.
+        let decoded = unsafe { ComArc::decode_value(&lender, &mut ValueBudget::default()) }.unwrap();
+        assert_eq!(decoded.as_raw(), original);
+        assert_eq!(header.strong_count.load(Ordering::Relaxed), 2);
+        drop(decoded);
+        assert_eq!(header.strong_count.load(Ordering::Relaxed), 1);
+    }
+    drop(owner);
+    assert_eq!(observed.destroyed.load(Ordering::Relaxed), 1);
+    assert_eq!(observed.freed.load(Ordering::Relaxed), 1);
+}
+
 std::thread_local! {
     /// Deterministic test-only interleaving: consume the original owner after
     /// promotion acquires another, so failed negotiation rolls back the last one.
@@ -117,8 +176,8 @@ fn downgrade_uses_the_original_header_only() {
     let (source, source_counts) = allocation();
     let (other, other_counts) = allocation();
     // SAFETY: Both allocations supply one strong reference and matching root storage.
-    let source_owner = unsafe { crate::ComArc::<IUnknown>::from_raw_owned(shared_owner(ComRaw { object: source.cast(), vtable: &ROOT })) }.unwrap();
-    let other_owner = unsafe { crate::ComArc::<IUnknown>::from_raw_owned(shared_owner(ComRaw { object: other.cast(), vtable: &ROOT })) }.unwrap();
+    let source_owner = unsafe { crate::ComArc::<IUnknown>::from_raw_owned(shared_owner(ComRaw { object: source.cast(), vtable: &ROOT })) };
+    let other_owner = unsafe { crate::ComArc::<IUnknown>::from_raw_owned(shared_owner(ComRaw { object: other.cast(), vtable: &ROOT })) };
     let weak = source_owner.downgrade();
     assert_eq!(weak.as_raw().control, source);
     unsafe {
@@ -180,8 +239,7 @@ fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
             object: object.cast(),
             vtable: &WORKER_TABLE,
         }))
-    }
-    .unwrap();
+    };
     let weak = owner.downgrade();
     drop(owner);
     assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
@@ -438,8 +496,7 @@ fn borrowed_box_queries_share_identity_and_preserve_the_owner() {
             object: control.cast(),
             vtable: &BOX_ROOT,
         })
-    }
-    .unwrap();
+    };
     let raw = owner.as_raw();
     {
         let projection = owner.query_ref::<AlternateInterface>().unwrap();
@@ -501,8 +558,8 @@ fn root_identity_is_independent_of_ownership() {
     let (shared, shared_observed) = allocation();
     let (boxed, boxed_observed) = boxed_allocation();
     let pair = ComRaw { object: shared.cast(), vtable: &ROOT };
-    let owner = unsafe { crate::ComArc::<IUnknown>::from_raw_owned(shared_owner(pair)) }.unwrap();
-    let boxed = unsafe { crate::ComBox::<IUnknown>::from_raw_owned(ComRaw { object: boxed.cast(), vtable: &ROOT }) }.unwrap();
+    let owner = unsafe { crate::ComArc::<IUnknown>::from_raw_owned(shared_owner(pair)) };
+    let boxed = unsafe { crate::ComBox::<IUnknown>::from_raw_owned(ComRaw { object: boxed.cast(), vtable: &ROOT }) };
     assert_eq!(owner.as_raw().vtable, boxed.as_raw().vtable);
     drop((owner, boxed));
     for observed in [shared_observed, boxed_observed] {
@@ -587,24 +644,20 @@ fn shared_diagnostics_cap_without_losing_owners() {
     let (first, second, full, remaining) = unsafe {
         let header = &*control;
         header.strong_count.store(cap, Ordering::Relaxed);
-        let first = crate::ComArc::<IUnknown>::clone_from_raw(shared_owner(raw).as_lender()).map(|owner| owner.into_raw().view);
-        let second = crate::ComArc::<IUnknown>::clone_from_raw(shared_owner(raw).as_lender()).map(|owner| owner.into_raw().view);
+        let first = crate::ComArc::<IUnknown>::clone_from_raw(shared_owner(raw).as_lender()).into_raw().view;
+        let second = crate::ComArc::<IUnknown>::clone_from_raw(shared_owner(raw).as_lender()).into_raw().view;
         let full = header.strong_count.load(Ordering::Relaxed);
-        let remaining = if first.is_some() && second.is_some() && full == cap + 2 {
-            Some(NcSharedLifetimeState::release(present(control)))
-        } else {
-            None
-        };
+        let remaining = NcSharedLifetimeState::release(present(control));
         // All synthetic references are raw. Restore the sole real owner's
         // count, which also discards any acquisitions the test could not use.
         header.strong_count.store(1, Ordering::Relaxed);
         NcSharedLifetimeState::release(present(control));
         (first, second, full, remaining)
     };
-    assert_eq!(first, Some(raw));
-    assert_eq!(second, Some(raw));
+    assert_eq!(first, raw);
+    assert_eq!(second, raw);
     assert_eq!(full, cap + 2);
-    assert_eq!(remaining, Some(u32::MAX));
+    assert_eq!(remaining, u32::MAX);
     assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
