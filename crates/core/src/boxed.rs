@@ -6,11 +6,16 @@
 //! after provider-local destruction. `Borrow.lean` describes the loans made by
 //! `as_com_ref`, `as_com_mut`, `query_ref`, and `query_mut`.
 
-use core::ops::{Deref, DerefMut};
+use core::{
+    ffi::c_void,
+    mem::ManuallyDrop,
+    ops::{Deref, DerefMut},
+    ptr::NonNull,
+};
 
 use crate::lifetime::{try_box_cast, NcBoxedLifetimeState};
 use crate::ptr::NonNullComRaw;
-use crate::{__NcSupportedBy, ComInterface, ComMut, ComRaw, ComRef, ComRustInterface, IUNKNOWN_INTERFACE_ID, NcInterfaceId, NcStatus, NC_E_POINTER};
+use crate::{__NcSupportedBy, ComInterface, ComMut, ComRaw, ComRef, ComRustInterface, IUNKNOWN_INTERFACE_ID, NC_E_POINTER, NcInterfaceId, NcStatus, raw};
 
 /// Generated bridge from a concrete exclusive provider to its SDK allocator.
 #[doc(hidden)]
@@ -66,9 +71,19 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// covers inherited and queried access and permits destruction on another
     /// thread if the interface allows transfer. The provider's catalog contains
     /// the exact tables for every declared base and canonical `IUnknown`.
-    /// Either null word makes the pair absent.
+    /// An incomplete pair yields no owner. Both-null is the canonical absent shape.
     pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
-        Some(Self { raw: NonNullComRaw::new(raw)? })
+        NonNullComRaw::new(raw).map(|raw| Self { raw })
+    }
+
+    /// Publishes the sole boxed owner from already present parts.
+    ///
+    /// # Safety
+    /// The non-null pair transfers the sole owner and satisfies the backing,
+    /// exact callable table, and signed access obligations of `from_raw_owned`.
+    #[doc(hidden)]
+    pub unsafe fn __nc_from_non_null_parts(object: NonNull<c_void>, vtable: NonNull<T::VTable>) -> Self {
+        Self { raw: NonNullComRaw { object, vtable } }
     }
 
     /// Checks a transferred boxed argument or result and adopts its canonical interface table.
@@ -78,19 +93,19 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// in `proof/ComProof/Wire.lean` describe the success and cleanup decisions.
     ///
     /// # Safety
-    /// A present pair transfers the sole genuine boxed owner and its matching
-    /// readable lifecycle table. Rejection consumes that boxed owner. The ABI
-    /// producer guarantees boxed backing, that all dependent loans have ended,
-    /// and the same signed interface, threading and catalog obligations as
-    /// [`Self::from_raw_owned`].
+    /// A complete pair transfers the sole genuine boxed owner and supplies a
+    /// readable table prefix and any present identity and digest. The original
+    /// boxed header supplies the catalog and cleanup even if the incoming
+    /// interface is rejected. All dependent loans have ended. The producer
+    /// meets the catalog, accepted interface and signed permission obligations
+    /// of [`Self::from_raw_owned`].
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
-        if !raw.is_present() {
-            return Err(NC_E_POINTER);
-        }
-        // The producer guarantees boxed backing; identity rejection consumes
-        // that known boxed owner directly, without selecting a release policy.
-        let checked = unsafe { crate::raw::validate_interface(raw) }.and_then(|()| unsafe { try_box_cast(raw.object.cast(), &T::INTERFACE_ID) });
+        let raw = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
+        // The producer supplies boxed backing. Check the supplied table before
+        // catalog lookup so the canonical table cannot mask a bad incoming identity.
+        let checked = unsafe { raw::validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }
+            .and_then(|()| unsafe { try_box_cast(raw.object.cast(), &T::INTERFACE_ID) });
         let table = match checked {
             Ok(table) => table,
             Err(error) => {
@@ -100,12 +115,14 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
         };
         // SAFETY: both identity authorities agree. Move the sole owner into the
         // canonical view; do not cache the equivalent incoming table or retain.
-        Ok(unsafe { Self::from_raw_owned(ComRaw { object: raw.object, vtable: table.cast() }) }.expect("validated boxed pair is present"))
+        Ok(Self {
+            raw: NonNullComRaw { object: raw.object, vtable: table.cast() },
+        })
     }
 
     /// Transfers ownership without destruction; the recipient must adopt it once.
     pub fn into_raw(self) -> ComRaw<T> {
-        core::mem::ManuallyDrop::new(self).raw.as_raw()
+        ManuallyDrop::new(self).raw.as_raw()
     }
 
     /// Borrows the raw C record without transferring or duplicating ownership.
@@ -116,13 +133,13 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// Lends shared target access while this owner keeps the value live.
     pub fn as_com_ref(&self) -> ComRef<'_, T> {
         // SAFETY: this owner keeps the initialized value alive throughout the borrow.
-        unsafe { ComRef::from_raw_borrowed(self.as_raw()) }.expect("present exclusive owner")
+        unsafe { ComRef::from_present_borrowed(self.raw) }
     }
 
     /// Lends exclusive target access while this owner keeps the value live.
     pub fn as_com_mut(&mut self) -> ComMut<'_, T> {
         // SAFETY: The exclusive owner reborrow grants unique access to the live target.
-        unsafe { ComMut::from_raw_borrowed(self.as_raw()) }.expect("present exclusive owner")
+        unsafe { ComMut::from_present_borrowed(self.raw) }
     }
 
     /// Selects an interface by moving, rather than duplicating, the sole owner.
@@ -142,17 +159,19 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
         // same IID. Both identities come from static unsafe ComInterface proofs.
         let identical = const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) };
         let table = match identical {
-            true => self.as_raw().vtable.cast(),
-            false => match unsafe { try_box_cast(self.as_raw().object.cast(), &U::INTERFACE_ID) } {
+            true => self.raw.vtable.cast(),
+            false => match unsafe { try_box_cast(self.raw.object.cast(), &U::INTERFACE_ID) } {
                 Ok(table) => table,
                 Err(status) => return Err((status, self)),
             },
         };
-        let raw = self.into_raw();
+        let object = ManuallyDrop::new(self).raw.object;
         // SAFETY: exact identity or checked lookup establishes U. The unchanged
         // allocation transfers its sole owner. The source satisfies the target's
         // threading requirements, and no retention or borrowing is added.
-        Ok(unsafe { ComBox::from_raw_owned(ComRaw { object: raw.object, vtable: table.cast() }) }.expect("present owner"))
+        Ok(ComBox {
+            raw: NonNullComRaw { object, vtable: table.cast() },
+        })
     }
 
     /// Moves the sole owner to an exact declared base or canonical `IUnknown`.
@@ -192,13 +211,13 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     where
         U: ComInterface + __NcSupportedBy<T>,
     {
-        let object = self.as_raw().object;
+        let object = self.raw.object;
         // SAFETY: this owner retains common exclusive storage and immutable class
         // tables. Lookup checks U's exact identity without changing ownership.
         let vtable = unsafe { try_box_cast(object.cast(), &U::INTERFACE_ID) }?;
         // SAFETY: lookup certifies the table, and borrowing self retains the
         // matching storage and initialized value for the returned Rust lifetime.
-        unsafe { ComRef::from_raw_borrowed(ComRaw { object, vtable: vtable.cast() }) }.ok_or(NC_E_POINTER)
+        Ok(unsafe { ComRef::from_present_borrowed(NonNullComRaw { object, vtable: vtable.cast() }) })
     }
 
     /// Lends exclusive target access through another exact interface whose
@@ -207,18 +226,18 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     where
         U: ComInterface + __NcSupportedBy<T>,
     {
-        let object = self.as_raw().object;
+        let object = self.raw.object;
         // SAFETY: the exclusive owner borrow retains boxed storage and authorizes
         // mutable access. Lookup selects U's exact table without transferring it.
         let vtable = unsafe { try_box_cast(object.cast(), &U::INTERFACE_ID) }?;
-        unsafe { ComMut::from_raw_borrowed(ComRaw { object, vtable: vtable.cast() }) }.ok_or(NC_E_POINTER)
+        Ok(unsafe { ComMut::from_present_borrowed(NonNullComRaw { object, vtable: vtable.cast() }) })
     }
 }
 
 impl<T: ComInterface + ?Sized> Drop for ComBox<T> {
     fn drop(&mut self) {
         // SAFETY: Drop consumes the sole owner after its loans have ended.
-        unsafe { NcBoxedLifetimeState::release(self.raw.as_raw().object.cast()) };
+        unsafe { NcBoxedLifetimeState::release(self.raw.object.cast()) };
     }
 }
 

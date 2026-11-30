@@ -1,25 +1,25 @@
 //! Explicit C representation of an object and one selected interface table.
 //!
-//! A raw pair carries no Rust ownership or lifetime. Safe ComArc/ComRef wrappers
-//! establish those obligations before exposing generated methods. No interface
-//! headers are embedded in the object and no pointer arithmetic recovers its owner.
-//! `inspectPair` in `proof/ComProof/Wire.lean` models these null/present shapes
-//! and the separate check of a present table's interface identity.
+//! A raw pair carries no Rust ownership or lifetime. Admission checks its two
+//! pointer words before touching either target. The declaring slot supplies
+//! ownership or borrow authority. A checked typed slot also verifies the table's
+//! interface identity. Rust handles carry the admitted non-null pointers.
 
 use core::ffi::c_void;
 use crate::ComInterface;
 
-/// Two-word C ABI capability: one allocation and one interface's dispatch table.
+/// Two-word C ABI record for an object address and an interface dispatch table.
 ///
-/// The canonical absent value has both fields null. A present value has both
-/// fields non-null and a table generated for this exact allocation's concrete
-/// implementation. A half-null pair is malformed, not an optional absence.
-/// Copying this record does not AddRef; ownership is specified by the enclosing
-/// ABI operation. Public fields support foreign adapters without typeless Rust
-/// downcasts. Dereferencing either pointer remains an unsafe operation.
+/// The canonical absent value has both fields null. A half-null pair is
+/// malformed. A present value has both fields non-null. The producer of a
+/// present pair supplies the matching live object and readable table for the
+/// declaring slot. Presence alone establishes neither validity nor authority.
+/// Copying the record acquires no strong credit. Public fields support foreign
+/// adapters. Dereferencing either pointer requires the slot's safety contract.
 #[repr(C)]
 pub struct ComRaw<T: ComInterface + ?Sized> {
-    /// Shared implementation allocation, passed unchanged to every method.
+    /// Original object address, passed unchanged to every method. A borrowed
+    /// slot can carry caller-owned storage, including a stack address.
     pub object: *mut c_void,
     /// Immutable table for the selected contract and concrete implementation.
     pub vtable: *const T::VTable,
@@ -108,11 +108,6 @@ impl<T: ComInterface + ?Sized> NcRawSharedOwner<T> {
         self.view.is_null()
     }
 
-    /// Checks both pointer words without reading their targets.
-    pub const fn is_present(&self) -> bool {
-        self.view.is_present()
-    }
-
     /// Moves the transfer while reinterpreting its selected table type.
     pub const fn cast<U: ComInterface + ?Sized>(self) -> NcRawSharedOwner<U> {
         NcRawSharedOwner { view: self.view.cast() }
@@ -162,10 +157,5 @@ impl<T: ComInterface + ?Sized> NcRawSharedLender<T> {
     /// Reinterprets the lender's table type without changing its authority.
     pub const fn cast<U: ComInterface + ?Sized>(self) -> NcRawSharedLender<U> {
         NcRawSharedLender { view: self.view.cast() }
-    }
-
-    /// Checks both pointer words without reading their targets.
-    pub const fn is_present(self) -> bool {
-        self.view.is_present()
     }
 }

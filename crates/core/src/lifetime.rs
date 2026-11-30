@@ -13,10 +13,11 @@
 //! takes effect. The Rust code supplies the ordering and storage guarantees.
 use core::{
     ffi::c_void,
+    ptr::NonNull,
     sync::atomic::{AtomicUsize, Ordering, fence},
 };
 pub use crate::object::IUNKNOWN_VTABLE;
-use crate::{ComRaw, IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, NC_E_POINTER};
+use crate::{IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, ptr::NonNullComRaw};
 
 /// Immutable cleanup callbacks and interface tables for one implementation.
 ///
@@ -94,10 +95,8 @@ impl NcBoxedLifetimeState {
     /// A nonnull pointer transfers the sole owner of this exact boxed allocation.
     /// All loans have ended, and the allocating provider remains loaded through
     /// both callbacks. The raw pointer avoids protecting a reference across free.
-    pub(crate) unsafe fn release(control: *mut Self) {
-        if control.is_null() {
-            return;
-        }
+    pub(crate) unsafe fn release(control: NonNull<Self>) {
+        let control = control.as_ptr();
         // SAFETY: ownership proves initialized storage and matching static metadata.
         // Copy both callbacks before destruction and deallocation touch the allocation.
         let type_info = unsafe { &*(*control).type_info };
@@ -156,12 +155,9 @@ impl NcSharedLifetimeState {
     /// The caller must not use that owner after this call. The raw typed pointer
     /// avoids a protected &self argument across final deallocation.
     #[inline(never)]
-    pub(crate) unsafe fn release(control: *mut Self) -> u32 {
-        let object = control.cast::<c_void>();
-        if object.is_null() {
-            return 0;
-        }
-        let header = unsafe { &*control };
+    pub(crate) unsafe fn release(control: NonNull<Self>) -> u32 {
+        let object = control.as_ptr().cast::<c_void>();
+        let header = unsafe { control.as_ref() };
         let previous = header.strong_count.fetch_sub(1, Ordering::Release);
         assert!(previous > 0, "COM strong release without an owner");
         match previous {
@@ -194,9 +190,11 @@ fn release_weak_count(count: &AtomicUsize) -> bool {
 ///
 /// # Safety
 /// Metadata and every table remain valid through this lookup.
-unsafe fn try_cast(info: &NcObjectTypeInfo, requested: &NcInterfaceId) -> Result<*const IUnknownVTable, NcStatus> {
+unsafe fn try_cast(info: &NcObjectTypeInfo, requested: &NcInterfaceId) -> Result<NonNull<IUnknownVTable>, NcStatus> {
     let tables = unsafe { core::slice::from_raw_parts(info.interfaces, info.interface_count) };
-    unsafe { crate::__nc_find_interface(tables, requested) }
+    let table = unsafe { crate::__nc_find_interface(tables, requested) }?;
+    // SAFETY: the immutable catalog supplies permanent non-null table entries.
+    Ok(unsafe { NonNull::new_unchecked(table.cast_mut()) })
 }
 
 impl NcSharedLifetimeState {
@@ -206,7 +204,7 @@ impl NcSharedLifetimeState {
     /// # Safety
     /// The matching shared allocation retains valid metadata/tables through lookup.
     #[inline(never)]
-    pub(crate) unsafe fn try_cast(&self, requested: &NcInterfaceId) -> Result<*const IUnknownVTable, NcStatus> {
+    pub(crate) unsafe fn try_cast(&self, requested: &NcInterfaceId) -> Result<NonNull<IUnknownVTable>, NcStatus> {
         unsafe { try_cast(&*self.type_info, requested) }
     }
 }
@@ -223,8 +221,8 @@ impl NcSharedLifetimeState {
     /// The nonnull pointer is genuine shared storage retained by a weak token
     /// throughout this operation. Metadata/code and threading proofs remain valid.
     #[inline(never)]
-    pub(crate) unsafe fn upgrade(control: *mut Self, requested: &NcInterfaceId) -> Result<Option<ComRaw<IUnknown>>, NcStatus> {
-        let header = unsafe { &*control };
+    pub(crate) unsafe fn upgrade(control: NonNull<Self>, requested: &NcInterfaceId) -> Result<Option<NonNullComRaw<IUnknown>>, NcStatus> {
+        let header = unsafe { control.as_ref() };
         let mut count = header.strong_count.load(Ordering::Relaxed);
         loop {
             if count == 0 {
@@ -250,7 +248,7 @@ impl NcSharedLifetimeState {
             }
         });
         match unsafe { header.try_cast(requested) } {
-            Ok(vtable) => Ok(Some(ComRaw { object: control.cast(), vtable })),
+            Ok(vtable) => Ok(Some(NonNullComRaw { object: control.cast(), vtable })),
             Err(status) => {
                 // This acquired owner may now be final. Consume a raw pointer,
                 // preserving the implicit weak through the entire destructor.
@@ -266,11 +264,10 @@ impl NcSharedLifetimeState {
 /// # Safety
 /// A nonnull pointer identifies genuine, initialized boxed storage with matching
 /// metadata and tables retained by an owner or live loan through the call.
-/// Policy must be proven by construction or the ABI producer/unsafe caller;
-/// casting a pointer does not prove it. Null is rejected without reading storage.
-pub unsafe fn try_box_cast(control: *mut NcBoxedLifetimeState, requested: &NcInterfaceId) -> Result<*const IUnknownVTable, NcStatus> {
-    // SAFETY: the caller proves policy; null remains a documented error input.
-    let header = unsafe { control.as_ref() }.ok_or(NC_E_POINTER)?;
+/// Construction or the declared ABI slot supplies boxed backing.
+pub(crate) unsafe fn try_box_cast(control: NonNull<NcBoxedLifetimeState>, requested: &NcInterfaceId) -> Result<NonNull<IUnknownVTable>, NcStatus> {
+    // SAFETY: the caller supplies the live boxed prefix.
+    let header = unsafe { control.as_ref() };
     // SAFETY: retained boxed storage keeps its metadata and interface tables live.
     unsafe { try_cast(&*header.type_info, requested) }
 }
@@ -294,12 +291,10 @@ impl NcSharedLifetimeState {
     /// A nonnull pointer transfers one valid weak token of this policy. Final
     /// release requires that value destruction has returned. Metadata/code remain
     /// valid through provider-local deallocation; do not access storage afterwards.
-    /// The raw argument avoids protecting a reference across its deallocation.
+    /// The pointer argument avoids protecting a reference across its deallocation.
     #[inline(never)]
-    pub(crate) unsafe fn weak_release(control: *mut Self) {
-        if control.is_null() {
-            return;
-        }
+    pub(crate) unsafe fn weak_release(control: NonNull<Self>) {
+        let control = control.as_ptr();
         // The arithmetic borrow returns before a callback can free its backing.
         if release_weak_count(unsafe { &(*control).weak_count }) {
             let deallocate = unsafe { (*(*control).type_info).deallocate };

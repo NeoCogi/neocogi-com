@@ -775,6 +775,8 @@ mod callable_slots {
             // panics instead of exposing an invalid loan or hiding the status.
             assert!(catch_unwind(AssertUnwindSafe(|| receiver.direct_loan(mode))).is_err());
         }
+        assert!(receiver.find(4).is_none());
+        assert_eq!(receiver.load(4).unwrap_err(), NC_E_POINTER);
         OWNED_REJECTIONS.with(|count| count.set(0));
         assert_eq!(receiver.load(3).unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
         assert_eq!(OWNED_REJECTIONS.with(Cell::get), 1);

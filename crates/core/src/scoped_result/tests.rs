@@ -60,11 +60,22 @@ fn present_and_absent_deliveries_are_distinct() {
 #[test]
 fn malformed_deliveries_do_not_invoke_the_visitor() {
     let lender = scope::ScopedComProvider::new(31u8);
-    let raw = view(&lender, &SCOPED);
     let visits = Cell::new(0);
     for (pair, expected) in [
-        (ComRaw { object: ptr::null_mut(), ..raw }, NC_E_POINTER),
-        (ComRaw { vtable: ptr::null(), ..raw }, NC_E_POINTER),
+        (
+            ComRaw {
+                object: ptr::null_mut(),
+                vtable: ptr::dangling(),
+            },
+            NC_E_POINTER,
+        ),
+        (
+            ComRaw {
+                object: ptr::dangling_mut(),
+                vtable: ptr::null(),
+            },
+            NC_E_POINTER,
+        ),
         (view(&lender, &OTHER_INTERFACE), NC_E_NOINTERFACE),
         (view(&lender, &OTHER_REVISION), NC_E_ABI_VERSION),
         (view(&lender, &MISSING_IDENTITY), NC_E_POINTER),
@@ -121,6 +132,21 @@ impl Drop for DropProbe<'_> {
         assert!(!self.in_call.get());
         self.drops.set(self.drops.get() + 1);
     }
+}
+
+/// Later callback attempts must preserve the first result without validating a pair.
+#[test]
+fn duplicate_deliveries_skip_pair_validation() {
+    let state = VisitorState::new(());
+    state.deliver(|| Ok(Some(17u8)), |(), loan| loan);
+    for _ in 0..2 {
+        state.deliver(
+            || -> Result<Option<u8>, NcStatus> { panic!("duplicate delivery must skip validation") },
+            |(), _| panic!("duplicate delivery must skip the visitor"),
+        );
+    }
+    assert!(matches!(state.delivery.get(), Delivery::Duplicate));
+    assert_eq!(state.result.take(), Some(Ok(Some(17))));
 }
 
 /// Duplicate delivery under reentry must preserve R through native return.

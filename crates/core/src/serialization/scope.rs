@@ -7,8 +7,9 @@ use core::{
     cell::{Cell, UnsafeCell},
     ffi::c_void,
     ops::{Deref, DerefMut},
+    ptr::NonNull,
 };
-use crate::{ComInterface, ComRaw, ComMut, IUnknown, NcStatus, NC_E_BUSY, NC_E_POINTER, __NcSupportedBy};
+use crate::{ComInterface, ComMut, IUnknown, NcStatus, NC_E_BUSY, NC_E_POINTER, __NcSupportedBy, ptr::NonNullComRaw};
 
 /// Owns one scoped provider while lending nonretainable COM references.
 /// Provider storage stays local; every borrowed capability is bounded by this
@@ -42,11 +43,10 @@ impl<T> ScopedComProvider<T> {
     pub(crate) unsafe fn interface<I: ComInterface + __NcSupportedBy<IUnknown>>(&mut self, table: &'static I::VTable) -> ComMut<'_, I> {
         // SAFETY: the caller proves the typed table; this borrow retains storage.
         unsafe {
-            ComMut::from_raw_borrowed(ComRaw {
-                object: core::ptr::from_mut(self).cast(),
-                vtable: table,
+            ComMut::from_present_borrowed(NonNullComRaw {
+                object: NonNull::from(self).cast(),
+                vtable: NonNull::from(table),
             })
-            .unwrap()
         }
     }
     /// Acquires one typed write guard before touching foreign-addressed provider state.

@@ -1,6 +1,5 @@
 //! Writes a live object tree through the SDK serializer.
 
-use neocogi_com::raw;
 use neocogi_com_sdk::persistence::{IPersistableAbi, Limits, SavedObject};
 use neocogi_com_sdk::serialization::Serializer;
 use neocogi_com_sdk::{
@@ -10,20 +9,21 @@ use neocogi_com_sdk::{
 /// Writes one complete document using the host's selected NCB writer.
 ///
 /// # Safety
-/// The raw pair satisfies the shared-root and stable-view requirements of
-/// `NcPersistenceApi::save_object_tree`.
+/// A complete pair lends a live allocation with its shared backing and a
+/// readable table prefix and identity when present. An exact `IUnknown`
+/// pair also supplies the stable view required by `NcPersistenceApi::save_object_tree`.
 pub(crate) unsafe fn save_object_tree_with_limits(object: NcRawSharedLender<IUnknown>, limits: Limits) -> Result<Vec<u8>, NcStatus> {
-    // SAFETY: The caller lends the live pair under the raw save contract.
-    if !object.is_present() {
-        return Err(neocogi_com::NC_E_POINTER);
-    }
-    unsafe { raw::validate_interface(object.view) }?;
-    let remaining_after_root = limits.objects.checked_sub(1).ok_or(NC_E_OUT_OF_RANGE)?;
-    if limits.depth == 0 {
-        return Err(NC_E_OUT_OF_RANGE);
-    }
-    // SAFETY: The exact root was validated and its shared lender remains live.
-    let root = unsafe { ComArc::clone_from_raw(object) }.ok_or(NC_E_INVALID_ARG)?;
+    // SAFETY: The caller lends the live root throughout admission. The closure
+    // checks the limits after exact validation and before acquiring a credit.
+    let (root, remaining_after_root) = unsafe {
+        ComArc::__nc_clone_from_raw_before_retain(object, || {
+            let remaining_after_root = limits.objects.checked_sub(1).ok_or(NC_E_OUT_OF_RANGE)?;
+            if limits.depth == 0 {
+                return Err(NC_E_OUT_OF_RANGE);
+            }
+            Ok(remaining_after_root)
+        })
+    }?;
     let codec = super::ncb_format(limits.binary)?;
     codec.format.serialize_status(&ObjectTree {
         root: &root,

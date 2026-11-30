@@ -5,7 +5,7 @@
 //! value. Logical domain closure is deliberately independent of this protocol.
 use core::{marker::PhantomData, ptr::NonNull};
 use crate::lifetime::NcSharedLifetimeState;
-use crate::{__NcSupportedBy, ComInterface, ComArc, IUnknown, NcRawSharedOwner, NcStatus, NC_E_POINTER};
+use crate::{__NcSupportedBy, ComInterface, ComArc, IUnknown, NcStatus, NC_E_POINTER};
 
 /// An ABI token for one nullable shared lifetime header.
 ///
@@ -73,7 +73,18 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
     /// let _ = NcSharedWeakRaw { control: core::ptr::null_mut::<NcBoxedLifetimeState>() };
     /// ```
     pub unsafe fn from_raw_owned(raw: NcSharedWeakRaw) -> Option<Self> {
-        NonNull::new(raw.control).map(|control| Self { control, marker: PhantomData })
+        NonNull::new(raw.control).map(|control| {
+            // SAFETY: the raw caller transfers an exact weak token when present.
+            unsafe { Self::from_present_owned(control) }
+        })
+    }
+
+    /// Receives an already present retained weak reference.
+    ///
+    /// # Safety
+    /// The original header supplies the exact contract and one owned weak credit.
+    pub(crate) unsafe fn from_present_owned(control: NonNull<NcSharedLifetimeState>) -> Self {
+        Self { control, marker: PhantomData }
     }
 
     /// Adopts a shared weak output after validating its exact interface identity.
@@ -91,7 +102,7 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
         // SAFETY: the producer establishes shared backing before this call;
         // exact interface rejection still consumes its one shared weak reference.
         if let Err(status) = unsafe { control.as_ref().try_cast(&T::INTERFACE_ID) } {
-            unsafe { NcSharedLifetimeState::weak_release(raw.control) };
+            unsafe { NcSharedLifetimeState::weak_release(control) };
             return Err(status);
         }
         // Only validated tokens acquire the typed shared-weak invariant.
@@ -113,12 +124,10 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
     /// describes moving the acquired strong count into the returned `ComArc`.
     pub fn upgrade(&self) -> Result<Option<ComArc<T>>, NcStatus> {
         // SAFETY: self retains the provider token and its original threading mode.
-        let raw = unsafe { NcSharedLifetimeState::upgrade(self.control.as_ptr(), &T::INTERFACE_ID) }?;
+        let raw = unsafe { NcSharedLifetimeState::upgrade(self.control, &T::INTERFACE_ID) }?;
         Ok(raw.map(|view| {
-            let owner = NcRawSharedOwner { view: view.cast() };
-            // SAFETY: promotion validated the exact target and acquired one
-            // common-header owner.
-            unsafe { ComArc::from_raw_owned(owner) }.expect("validated upgraded owner is present")
+            // SAFETY: promotion validated T and acquired one credit on the original object.
+            unsafe { ComArc::__nc_from_non_null_parts(view.object, view.vtable.cast()) }
         }))
     }
     /// Transfers this token to the universal COM identity without promotion.
@@ -172,7 +181,7 @@ impl<T: ComInterface + ?Sized> Drop for ComWeak<T> {
     /// Releases exactly this weak reference through the allocating provider.
     fn drop(&mut self) {
         // SAFETY: the owned token is consumed once and never accessed afterwards.
-        unsafe { NcSharedLifetimeState::weak_release(self.control.as_ptr()) };
+        unsafe { NcSharedLifetimeState::weak_release(self.control) };
     }
 }
 impl<T: ComInterface + ?Sized> core::fmt::Debug for ComWeak<T> {

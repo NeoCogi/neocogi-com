@@ -86,21 +86,40 @@ typedef struct NcRawSharedLender {
 } NcRawSharedLender;
 ```
 
-Rust names the generic method view `ComRaw<T>`. Its `object` is the original
-allocation address and `vtable` selects one method implementation. Ordinary
-receivers take `void *object`. Method tables share the identity-only
+Rust names the generic method view `ComRaw<T>`. Its `object` is the receiver
+address and `vtable` selects one method implementation. An owned view uses the
+original allocation address. A method loan can also refer to a header-free
+stack adapter under its lender's access grant. Ordinary receivers take
+`void *object`. Method tables share the identity-only
 `IUnknownVTable` prefix. Tables contain no owner offsets and objects contain
 no embedded interface headers.
 
-A method view or owner/lender record is present when both pointers are nonnull. All-null is the absence shape for a slot that permits absence. A
-partial record transfers nothing and checked entry returns `NC_E_POINTER`
-before dereferencing any pointer. Each declared slot establishes custody.
-Copying a raw record does not create another owner or extend a loan.
+Every successfully constructed `ComArc<T>`, `ComBox<T>`, `ComRef<'_, T>` and
+`ComMut<'_, T>` holds a non-null object address and a non-null method table in
+`NonNullComRaw<T>`. Typed cloning, reborrowing and encoding a present handle
+preserve both non-null words. Generated optional slots encode `None` as two
+null words. Use the explicit C records for ABI slots. Rust's `Option` layout
+is internal to Rust. Raw callers and providers write the two fields
+independently and can supply either half-null shape.
 
-`ComArc<T>`, `ComBox<T>`, `ComRef<'_, T>` and `ComMut<'_, T>` each hold two pointer words. Use the explicit C records for ABI slots. Rust
-optional handle representations are Rust-only. `NonNullComRaw<T>` checks the
-pair shape. The producer and lender establish valid storage, callable
-projections, ownership and threading authority.
+Each checked receiving boundary classifies the initialized pair once before
+reading either pointee.
+
+| Input | Required slot | Optional slot | Pointer access and ownership |
+| --- | --- | --- | --- |
+| Both words null | `NC_E_POINTER` | Absence | Zero pointee reads or ownership effects. |
+| Exactly one word null | `NC_E_POINTER` | `NC_E_POINTER` | Zero pointee reads or ownership effects. |
+| Both words non-null | Present pair | Present pair | The receiver uses the admitted pair to check identity and apply the declared custody or loan rule. |
+| Negative method or factory status | Return the status | Return the status | Leave the inactive result unread. Any moved input already transferred at dispatch follows its own slot contract. |
+
+Presence establishes the shape of the two words. The declared slot and its
+producer or lender supply live storage, a readable table, signed permissions
+and any ownership credit. Copying the pair copies the addresses only. The
+exact identity check reads the common table prefix after shape admission. A
+null identity pointer returns `NC_E_POINTER`, a wrong IID returns
+`NC_E_NOINTERFACE`, and a different digest returns `NC_E_ABI_VERSION`.
+Trusted first-base dispatch can use a physical prefix of a table that
+advertises the derived interface's identity.
 
 ### Directional interface slots
 
@@ -1041,17 +1060,17 @@ bootstrap callback and releases the catalog guard before running provider code.
 Provider bootstrap can run concurrently. A provider returning the same factory
 from multiple acquisitions must support the overlapping access it grants.
 The successful bootstrap record itself must advertise the declared root IID and
-full signature. Acquisition validates it without selecting a new table or
-retaining and forwards the original complete record. A wrong IID returns
+full signature. The host validates the provider's transfer and forwards the
+original complete record with the same table and strong credit. A wrong IID returns
 `NC_E_NOINTERFACE`, a wrong signature returns `NC_E_ABI_VERSION`, and a null,
 partial record, or missing identity returns `NC_E_POINTER`. Rejection consumes
-one complete successful transfer through the original shared header. The SDK
-performs the same check on the supplied host's returned result before typed
-adoption. The raw record preserves the supplied signed root table, including
-an exact alternate `IUnknown` table. The SDK's `acquire_root_erased` selects
-canonical `IUnknown` from the original allocation's catalog. On success it
-moves the existing owner with the selected table. On failure it releases the
-original owner exactly once.
+one complete successful transfer through the original shared header. The
+host's result crosses a separate raw boundary, so the SDK checks it before
+adopting one strong credit with the supplied table. Typed acquisition preserves
+exact alternate tables, including an alternate `IUnknown` table. After checking
+the supplied root, the SDK's `acquire_root_erased` selects canonical `IUnknown`
+from the original allocation's catalog. On success it moves the existing
+credit with the selected table. On failure it releases that credit once.
 Product construction occurs through factory methods.
 
 Loading and metadata queries never acquire factories. Registration does not need
@@ -1177,12 +1196,13 @@ an independent host-owned byte vector; its later delivery callback does not
 retain the codec objects. Provider and delivery callbacks run outside catalog locks.
 
 A missing provider returns `NC_E_NOT_FOUND`. Root acquisition and named-format
-selection errors propagate. `save_object_tree` validates the sink and exact shared
-root, charges the root object budget, then retains it and opens the writer.
-All live-object getters run after writer creation. The application supplies a
-stable view of the complete tree through the synchronous call, including
-reentrant calls. The state buffer keeps the same length and contents through
-all chunk copies.
+selection errors propagate. `save_object_tree` first checks the sink, then the
+shared root's shape and exact `IUnknown` identity. It charges one object slot
+and checks the root's depth before retaining one root reference. It selects the
+codec and opens the writer before querying the root's persistence interface.
+The application supplies a stable view of the complete tree through the
+synchronous call, including reentrant calls. The state buffer keeps the same
+length and contents through all chunk copies.
 
 The saver writes each node via the ordinary serializer as four positional
 values in NCB-v1 order: recipe UUID bytes, schema version, initialization byte

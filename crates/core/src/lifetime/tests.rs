@@ -1,6 +1,6 @@
 //! Ownership regressions exercise the shared operations against real typed allocations.
 use super::*;
-use crate::{ComInterface, NcRawSharedOwner};
+use crate::{ComRaw, ComInterface, NcRawSharedOwner};
 use core::mem::MaybeUninit;
 use std::{boxed::Box, sync::Arc};
 
@@ -45,6 +45,19 @@ struct Allocation<Lifetime = NcSharedLifetimeState, Weak = crate::ComWeak<IUnkno
     /// Allocation-only observer remains available after value destruction.
     observations: Arc<Observations>,
 }
+/// Converts the fixture's original live allocation pointer to its present form.
+fn present<T>(pointer: *mut T) -> NonNull<T> {
+    NonNull::new(pointer).expect("fixture allocation is present")
+}
+
+/// Calls the private promotion engine and exposes its output in native words.
+///
+/// # Safety
+/// The fixture keeps a genuine weak token and the request live for the call.
+unsafe fn upgrade(control: *mut NcSharedLifetimeState, expected: &NcInterfaceId) -> Result<Option<ComRaw<IUnknown>>, NcStatus> {
+    unsafe { NcSharedLifetimeState::upgrade(present(control), expected) }.map(|pair| pair.map(NonNullComRaw::as_raw))
+}
+
 /// Provider-specific destruction knows the exact value layout.
 unsafe extern "C" fn destroy<Lifetime, Weak>(control: *mut c_void) {
     unsafe {
@@ -233,14 +246,14 @@ fn final_strong_drops_value_before_final_weak_frees_storage() {
         (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::ComWeak::from_raw_owned(crate::NcSharedWeakRaw { control });
         (*control).weak_retain(); // External weak reference survives destruction.
         assert_eq!((*control).retain(), 2);
-        assert_eq!(NcSharedLifetimeState::release(control), 1);
-        assert_eq!(NcSharedLifetimeState::release(control), 0);
+        assert_eq!(NcSharedLifetimeState::release(present(control)), 1);
+        assert_eq!(NcSharedLifetimeState::release(present(control)), 0);
         assert_eq!(observations.destroyed.load(Ordering::SeqCst), 1);
         assert_eq!(observations.freed.load(Ordering::SeqCst), 0);
-        assert_eq!(NcSharedLifetimeState::upgrade(control, &crate::IUNKNOWN_INTERFACE_ID).unwrap(), None);
+        assert_eq!(upgrade(control, &crate::IUNKNOWN_INTERFACE_ID).unwrap(), None);
         (*control).weak_retain(); // Expired weak references can still be cloned.
-        NcSharedLifetimeState::weak_release(control);
-        NcSharedLifetimeState::weak_release(control);
+        NcSharedLifetimeState::weak_release(present(control));
+        NcSharedLifetimeState::weak_release(present(control));
     }
     assert_eq!(observations.freed.load(Ordering::SeqCst), 1);
 }
@@ -256,7 +269,7 @@ fn final_strong_frees_after_destructor_releases_its_sole_weak() {
         (*control).weak_retain();
         (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::ComWeak::from_raw_owned(crate::NcSharedWeakRaw { control });
         assert_eq!((*control).weak_count.load(Ordering::Relaxed), 2);
-        assert_eq!(NcSharedLifetimeState::release(control), 0);
+        assert_eq!(NcSharedLifetimeState::release(present(control)), 0);
     }
     // The independent observers survive the allocation. Value::drop checked
     // that dropping the only explicit weak did not free the header early.
@@ -273,7 +286,7 @@ fn expired_query_retains_a_second_weak_owner() {
     let source = unsafe {
         (*control).weak_retain();
         let source = crate::ComWeak::<IUnknown>::from_raw_owned(crate::NcSharedWeakRaw { control }).unwrap();
-        NcSharedLifetimeState::release(control);
+        NcSharedLifetimeState::release(present(control));
         source
     };
     assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
@@ -305,16 +318,16 @@ fn checked_projection_balances_all_ownership_paths() {
     let wrong = NcInterfaceId::new(crate::IID_IUNKNOWN, crate::NcAbiDigest::from_static(&[0; 32]));
     unsafe {
         (*control).weak_retain();
-        assert_eq!(NcSharedLifetimeState::upgrade(control, &wrong).unwrap_err(), crate::NC_E_ABI_VERSION);
+        assert_eq!(upgrade(control, &wrong).unwrap_err(), crate::NC_E_ABI_VERSION);
         assert_eq!((*control).retain(), 2);
-        assert_eq!(NcSharedLifetimeState::release(control), 1);
-        let promoted = NcSharedLifetimeState::upgrade(control, &crate::IUNKNOWN_INTERFACE_ID).unwrap().unwrap();
-        assert_eq!(NcSharedLifetimeState::release(promoted.object.cast()), 1);
-        assert_eq!((*control).try_cast(&crate::IUNKNOWN_INTERFACE_ID).unwrap(), &ROOT as *const _);
+        assert_eq!(NcSharedLifetimeState::release(present(control)), 1);
+        let promoted = upgrade(control, &crate::IUNKNOWN_INTERFACE_ID).unwrap().unwrap();
+        assert_eq!(NcSharedLifetimeState::release(present(promoted.object.cast())), 1);
+        assert_eq!((*control).try_cast(&crate::IUNKNOWN_INTERFACE_ID).unwrap(), NonNull::from(&ROOT));
         assert_eq!((*control).strong_count.load(Ordering::Relaxed), 1);
-        assert_eq!(NcSharedLifetimeState::release(control), 0);
-        assert_eq!(NcSharedLifetimeState::upgrade(control, &wrong).unwrap(), None);
-        NcSharedLifetimeState::weak_release(control);
+        assert_eq!(NcSharedLifetimeState::release(present(control)), 0);
+        assert_eq!(upgrade(control, &wrong).unwrap(), None);
+        NcSharedLifetimeState::weak_release(present(control));
     }
     assert_eq!(observations.destroyed.load(Ordering::SeqCst), 1);
     assert_eq!(observations.freed.load(Ordering::SeqCst), 1);
@@ -330,21 +343,29 @@ fn consuming_selection_keeps_or_releases_the_existing_credit() {
         unsafe {
             let header = &*control;
             header.weak_retain();
-            let source = shared_owner(ComRaw::<IUnknown> { object: control.cast(), vtable: &ROOT });
-            let selected = crate::raw::__nc_select_shared_owned(source, &expected);
+            let source = NonNullComRaw::<IUnknown> {
+                object: present(control).cast(),
+                vtable: NonNull::from(&ROOT),
+            };
+            if expected == AlternateInterface::INTERFACE_ID {
+                // A transient retain would abort even if it were balanced before return.
+                header.strong_count.store(isize::MAX as usize, Ordering::Relaxed);
+            }
+            let selected = crate::raw::select_shared_owner(source, &expected).map(NonNullComRaw::as_raw);
             if expected == AlternateInterface::INTERFACE_ID {
                 let selected = selected.unwrap();
-                assert_eq!(selected.view.object, control.cast());
-                assert_eq!(selected.view.vtable, &ALTERNATE_ROOT as *const _);
-                assert_eq!(header.strong_count.load(Ordering::Relaxed), 1);
-                assert_eq!(crate::raw::release(selected), 0);
+                assert_eq!(selected.object, control.cast());
+                assert_eq!(selected.vtable, &ALTERNATE_ROOT as *const _);
+                assert_eq!(header.strong_count.load(Ordering::Relaxed), isize::MAX as usize);
+                header.strong_count.store(1, Ordering::Relaxed);
+                assert_eq!(crate::raw::release(shared_owner(selected)), 0);
             } else {
                 assert_eq!(selected.unwrap_err(), crate::NC_E_NOINTERFACE);
                 assert_eq!(header.strong_count.load(Ordering::Relaxed), 0);
             }
             assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
             assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
-            NcSharedLifetimeState::weak_release(control);
+            NcSharedLifetimeState::weak_release(present(control));
         }
         assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
     }
@@ -386,13 +407,13 @@ fn checked_weak_transport_balances_tokens_before_and_after_destruction() {
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before);
         if !expired {
             unsafe {
-                NcSharedLifetimeState::release(control);
+                NcSharedLifetimeState::release(present(control));
             }
         }
     }
     // SAFETY: release the final explicit weak owner; no header reads follow.
     unsafe {
-        NcSharedLifetimeState::weak_release(control);
+        NcSharedLifetimeState::weak_release(present(control));
     }
     assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
@@ -465,8 +486,8 @@ fn either_policy_frees_without_an_extra_weak_only_phase() {
     let (boxed, boxed_observed) = boxed_allocation();
     // SAFETY: each fixture transfers its one matching owner exactly once.
     unsafe {
-        assert_eq!(NcSharedLifetimeState::release(shared), 0);
-        NcBoxedLifetimeState::release(boxed);
+        assert_eq!(NcSharedLifetimeState::release(present(shared)), 0);
+        NcBoxedLifetimeState::release(present(boxed));
     }
     for observed in [shared_observed, boxed_observed] {
         assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
@@ -506,13 +527,13 @@ fn shared_retain_and_promotion_can_take_the_last_count() {
             let acquired = match operation {
                 "retain" => (*control).retain() != 0,
                 _ => matches!(
-                    NcSharedLifetimeState::upgrade(control, &IUnknown::INTERFACE_ID),
+                    upgrade(control, &IUnknown::INTERFACE_ID),
                     Ok(Some(pair)) if pair.is_present() && pair.object == control.cast()
                 ),
             };
             let full = header.strong_count.load(Ordering::Relaxed);
             let after_release = if acquired && full == limit {
-                NcSharedLifetimeState::release(control);
+                NcSharedLifetimeState::release(present(control));
                 Some(header.strong_count.load(Ordering::Relaxed))
             } else {
                 None
@@ -520,8 +541,8 @@ fn shared_retain_and_promotion_can_take_the_last_count() {
 
             // Restore the real strong count before teardown or any assertion.
             header.strong_count.store(1, Ordering::Relaxed);
-            NcSharedLifetimeState::release(control);
-            NcSharedLifetimeState::weak_release(control);
+            NcSharedLifetimeState::release(present(control));
+            NcSharedLifetimeState::weak_release(present(control));
             (acquired, full, after_release)
         };
         assert!(acquired, "{operation}");
@@ -570,14 +591,14 @@ fn shared_diagnostics_cap_without_losing_owners() {
         let second = crate::ComArc::<IUnknown>::clone_from_raw(shared_owner(raw).as_lender()).map(|owner| owner.into_raw().view);
         let full = header.strong_count.load(Ordering::Relaxed);
         let remaining = if first.is_some() && second.is_some() && full == cap + 2 {
-            Some(NcSharedLifetimeState::release(control))
+            Some(NcSharedLifetimeState::release(present(control)))
         } else {
             None
         };
         // All synthetic references are raw. Restore the sole real owner's
         // count, which also discards any acquisitions the test could not use.
         header.strong_count.store(1, Ordering::Relaxed);
-        NcSharedLifetimeState::release(control);
+        NcSharedLifetimeState::release(present(control));
         (first, second, full, remaining)
     };
     assert_eq!(first, Some(raw));
@@ -600,10 +621,10 @@ fn shared_prefix_retain_at_last_available_count() {
         header.strong_count.store(limit - 1, Ordering::Relaxed);
         let diagnostic = (*control).retain();
         let full = header.strong_count.load(Ordering::Relaxed);
-        let remaining = NcSharedLifetimeState::release(control);
+        let remaining = NcSharedLifetimeState::release(present(control));
         let balanced = header.strong_count.load(Ordering::Relaxed);
         header.strong_count.store(1, Ordering::Relaxed);
-        NcSharedLifetimeState::release(control);
+        NcSharedLifetimeState::release(present(control));
         (diagnostic, full, remaining, balanced)
     };
     assert_eq!(diagnostic, limit.min(u32::MAX as usize) as u32);
@@ -683,19 +704,19 @@ fn typed_promotion_balances_success_and_negotiation_errors() {
     let missing = crate::INcBytesAbi::INTERFACE_ID;
     unsafe {
         (*control).weak_retain();
-        assert_eq!(NcSharedLifetimeState::upgrade(control, &missing).unwrap_err(), NC_E_NOINTERFACE);
+        assert_eq!(upgrade(control, &missing).unwrap_err(), NC_E_NOINTERFACE);
         assert_eq!((*control).retain(), 2);
-        assert_eq!(NcSharedLifetimeState::release(control), 1);
-        let out = NcSharedLifetimeState::upgrade(control, &AlternateInterface::INTERFACE_ID).unwrap().unwrap();
+        assert_eq!(NcSharedLifetimeState::release(present(control)), 1);
+        let out = upgrade(control, &AlternateInterface::INTERFACE_ID).unwrap().unwrap();
         assert_eq!((*control).retain(), 3);
-        assert_eq!(NcSharedLifetimeState::release(control), 2);
+        assert_eq!(NcSharedLifetimeState::release(present(control)), 2);
         assert_eq!(raw::validate_interface(out), Err(NC_E_NOINTERFACE));
         assert_eq!(raw::validate_interface(out.cast::<AlternateInterface>()), Ok(()));
         assert_eq!(raw::release(shared_owner(out)), 1);
-        assert_eq!(NcSharedLifetimeState::release(control), 0);
+        assert_eq!(NcSharedLifetimeState::release(present(control)), 0);
         assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
-        assert_eq!(NcSharedLifetimeState::upgrade(control, &missing).unwrap(), None);
-        NcSharedLifetimeState::weak_release(control);
+        assert_eq!(upgrade(control, &missing).unwrap(), None);
+        NcSharedLifetimeState::weak_release(present(control));
     }
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
@@ -719,13 +740,13 @@ fn failed_promotion_rollback_destroys_the_final_owner() {
             } else {
                 crate::NC_E_NOINTERFACE
             };
-            assert_eq!(NcSharedLifetimeState::upgrade(control, &requested).unwrap_err(), expected);
+            assert_eq!(upgrade(control, &requested).unwrap_err(), expected);
             assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
             assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
             assert_eq!((*control).strong_count.load(Ordering::Relaxed), 0);
             assert_eq!((*control).weak_count.load(Ordering::Relaxed), 1);
-            assert_eq!(NcSharedLifetimeState::upgrade(control, &requested).unwrap(), None);
-            NcSharedLifetimeState::weak_release(control);
+            assert_eq!(upgrade(control, &requested).unwrap(), None);
+            NcSharedLifetimeState::weak_release(present(control));
         }
         assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
     }

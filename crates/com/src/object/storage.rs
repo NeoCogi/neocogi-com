@@ -4,7 +4,7 @@ use core::{alloc::Layout, ffi::c_void, mem::MaybeUninit, ptr::NonNull};
 
 use crate::__alloc::{alloc::alloc, boxed::Box};
 use crate::lifetime::{NcBoxedLifetimeState, NcObjectTypeInfo, NcSharedLifetimeState};
-use crate::{ComBox, ComExclusiveObject, ComInterface, ComObject, ComArc, ComRaw, NcStatus, NC_E_OUT_OF_MEMORY, NC_E_POINTER, __NcSupportedBy};
+use crate::{ComBox, ComExclusiveObject, ComInterface, ComObject, ComArc, NcStatus, NC_E_OUT_OF_MEMORY, NC_E_POINTER, __NcSupportedBy};
 
 /// Live value stored immediately after its matching policy header, with T's
 /// alignment. The value is initialized before publication and dropped before
@@ -35,21 +35,24 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
         interface_count: T::VTABLES.len(),
     };
 
-    /// Selects the exact interface from the catalog installed in the allocation.
+    /// Selects the exact non-null table from the catalog installed in the allocation.
     /// The caller instantiates this in a const block before publishing a value.
-    const fn select_table<I: ComInterface>() -> (&'static NcObjectTypeInfo, *const crate::IUnknownVTable) {
+    const fn select_table<I: ComInterface>() -> (&'static NcObjectTypeInfo, NonNull<I::VTable>) {
         let class = &Self::CLASS;
         // SAFETY: CLASS was assembled from the constructor's permanent catalog.
         let tables = unsafe { core::slice::from_raw_parts(class.interfaces, class.interface_count) };
         match unsafe { crate::__nc_find_interface(tables, &I::INTERFACE_ID) } {
-            Ok(table) => (class, table),
+            // SAFETY: The exact catalog match returns a permanent table for I.
+            Ok(table) => (class, unsafe { NonNull::new_unchecked(table.cast::<I::VTable>().cast_mut()) }),
             Err(_) => panic!("constructor target is absent from the exact provider catalog"),
         }
     }
 
     /// Allocates the initialized object before publishing an owner.
-    fn allocate(value: T, control: Lifetime) -> *mut c_void {
-        Box::into_raw(Box::new(Self { control, value: MaybeUninit::new(value) })).cast()
+    fn allocate(value: T, control: Lifetime) -> NonNull<c_void> {
+        let object = Box::into_raw(Box::new(Self { control, value: MaybeUninit::new(value) }));
+        // SAFETY: Box::into_raw returns a non-null pointer with Box's allocation provenance.
+        unsafe { NonNull::new_unchecked(object) }.cast()
     }
 
     /// Destroys T while the allocation remains available to provider cleanup.
@@ -92,8 +95,9 @@ impl<T: ComObject> __ComSharedInner<T> {
     {
         let (class, table) = const { Self::select_table::<I>() };
         let object = Self::allocate(value, NcSharedLifetimeState::new(class));
-        // SAFETY: the pointer is fully initialized and carries the first strong reference.
-        unsafe { Self::publish_shared::<I>(object, table) }
+        // SAFETY: The initialized allocation transfers its first strong credit
+        // with the exact table from the installed class catalog.
+        unsafe { ComArc::__nc_from_non_null_parts(object, table) }
     }
 
     /// Fallibly creates the first shared owner using this storage's exact layout.
@@ -119,22 +123,10 @@ impl<T: ComObject> __ComSharedInner<T> {
                 control: NcSharedLifetimeState::new(class),
                 value: MaybeUninit::new(value),
             });
-            Ok(Self::publish_shared::<I>(object.cast().as_ptr(), table))
+            // The allocation now transfers its first strong credit with the
+            // exact table from the installed class catalog.
+            Ok(ComArc::__nc_from_non_null_parts(object.cast(), table))
         }
-    }
-
-    /// Publishes one initialized matching allocation through its exact table.
-    ///
-    /// # Safety
-    /// The pointer transfers the initial strong credit of Self and table must
-    /// be the matching exact I projection in its installed class catalog.
-    unsafe fn publish_shared<I: ComInterface>(object: *mut c_void, table: *const crate::IUnknownVTable) -> ComArc<I> {
-        unsafe {
-            ComArc::from_raw_owned(crate::NcRawSharedOwner {
-                view: ComRaw { object, vtable: table.cast() },
-            })
-        }
-        .expect("new shared object is present")
     }
 }
 
@@ -151,8 +143,9 @@ impl<T: ComObject> __ComBoxedInner<T> {
     {
         let (class, table) = const { Self::select_table::<I>() };
         let object = Self::allocate(value, NcBoxedLifetimeState::new(class));
-        // SAFETY: freshly constructed storage owns the sole token and exact table.
-        unsafe { ComBox::from_raw_owned(ComRaw { object, vtable: table.cast() }) }.expect("new exclusive object is present")
+        // SAFETY: The initialized allocation transfers its sole owner with
+        // the exact table from the installed class catalog.
+        unsafe { ComBox::__nc_from_non_null_parts(object, table) }
     }
 
     /// Recovers the exclusive Rust value from an admitted receiver.

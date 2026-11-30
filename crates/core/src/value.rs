@@ -697,12 +697,13 @@ unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComWeak<T> {
         budget.value(|_| {
             // SAFETY: this ABI value borrows genuine shared backing. Validate
             // presence and the requested interface before retaining another weak.
-            let control = unsafe { wire.control.as_ref() }.ok_or(crate::NC_E_POINTER)?;
-            unsafe { control.try_cast(&T::INTERFACE_ID) }?;
-            // SAFETY: successful validation proves a present retained header.
-            unsafe { control.weak_retain() };
+            let control = core::ptr::NonNull::new(wire.control).ok_or(crate::NC_E_POINTER)?;
+            let header = unsafe { control.as_ref() };
+            unsafe { header.try_cast(&T::INTERFACE_ID) }?;
+            // SAFETY: checked identity and the live lender authorize one weak retain.
+            unsafe { header.weak_retain() };
             // SAFETY: this function just acquired the exact validated weak owner.
-            Ok(unsafe { Self::from_raw_owned(*wire) }.expect("validated weak token is present"))
+            Ok(unsafe { Self::from_present_owned(control) })
         })
     }
 }

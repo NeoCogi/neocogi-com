@@ -423,17 +423,19 @@ NcStatus nc_c_exercise_calculator(
         goto release_value;
     }
 
-    /* Both half-null shapes must fail before reading any typed method slot. */
-    INativeValueAbi malformed = {value.view.object, 0};
-    if (calculator.vtable->read_value(calculator.object, malformed, &results->borrowed_value) != pointer_status) {
-        status = -98;
-        goto release_value;
-    }
-    malformed.object = 0;
-    malformed.vtable = value.view.vtable;
-    if (calculator.vtable->read_value(calculator.object, malformed, &results->borrowed_value) != pointer_status) {
-        status = -98;
-        goto release_value;
+    /* A required loan rejects absence and both half-null shapes without reading the surviving pointer. */
+    const INativeValueAbi rejected_loans[] = {
+        {NULL, NULL},
+        {(void *)(uintptr_t)1, NULL},
+        {NULL, (const INativeValueVTable *)(uintptr_t)1},
+    };
+    for (size_t i = 0; i < sizeof(rejected_loans) / sizeof(rejected_loans[0]); ++i) {
+        int32_t unchanged = INT32_MIN;
+        if (calculator.vtable->read_value(calculator.object, rejected_loans[i], &unchanged) != pointer_status ||
+            unchanged != INT32_MIN) {
+            status = -98;
+            goto release_value;
+        }
     }
 
     const uint8_t input[] = {1, 2, 3, 4};
@@ -799,6 +801,13 @@ unsigned nc_c_factory_frees(void) { return factory_freed; }
 
 NcRawSharedLender nc_c_factory_lender(void) { return (NcRawSharedLender){ { factory_current, &FACTORY_TABLE } }; }
 
+/* A negative result must never inspect either word of the inactive owner. */
+static NcFactoryResult native_factory_failure(NcStatus status) {
+    NcFactoryResult result = { .status = status };
+    memset(result.payload.inactive, 0xff, sizeof(result.payload.inactive));
+    return result;
+}
+
 static NcFactoryResult native_factory_result(const IUnknownVTable *table, int present) {
     NcFactoryResult result = { .status = 1, .payload.owner = { { NULL, table } } };
     if (present) {
@@ -806,7 +815,7 @@ static NcFactoryResult native_factory_result(const IUnknownVTable *table, int pr
         NcSharedLayout layout;
         if (nc_test_shared_layout(0, 1, &layout) != NC_OK) abort();
         factory_current = malloc(layout.size);
-        if (!factory_current) return (NcFactoryResult){ .status = NC_E_OUT_OF_MEMORY };
+        if (!factory_current) return native_factory_failure(NC_E_OUT_OF_MEMORY);
         if (nc_test_shared_init(factory_current, &FACTORY_INFO) != NC_OK) abort();
         result.payload.owner.view.object = factory_current;
     }
@@ -814,15 +823,15 @@ static NcFactoryResult native_factory_result(const IUnknownVTable *table, int pr
 }
 
 NcFactoryResult nc_c_native_bootstrap(const NcHostApi *host) {
-    if (!host) return (NcFactoryResult){ .status = NC_E_CLOSED, .payload.inactive = {0xff} };
-    if (factory_status < 0) return (NcFactoryResult){ .status = factory_status, .payload.inactive = {0xff} };
+    if (!host) return native_factory_failure(NC_E_CLOSED);
+    if (factory_status < 0) return native_factory_failure(factory_status);
     return native_factory_result(&FACTORY_TABLE, 1);
 }
 
 NcFactoryResult nc_c_native_acquire(NcPluginRegistration registration, NcInterfaceId expected) {
-    if (registration > 2) return (NcFactoryResult){ .status = NC_E_OUT_OF_RANGE, .payload.inactive = {0xff} };
+    if (registration > 2) return native_factory_failure(NC_E_OUT_OF_RANGE);
     if (!matches_factory(&expected))
-        return (NcFactoryResult){ .status = NC_E_ABI_VERSION, .payload.inactive = {0xff} };
+        return native_factory_failure(NC_E_ABI_VERSION);
     return native_factory_result(registration == 2 ? &FACTORY_WITHOUT_ID : &FACTORY_TABLE, registration != 1);
 }
 
@@ -1048,12 +1057,16 @@ extern NativeValueOwner nc_rust_stale_optional_value(void);
 /* Replace only the owning result slot in a real shared receiver's exact vtable.
  * The modes distinguish absence, bad shape, call failure and stale metadata. */
 NcStatus nc_c_adverse_optional_result(void *object, uint32_t mode, NativeValueOwner *out) {
+    (void)object;
     if (mode == 2) return -14; /* NC_E_DROPPED, without touching output. */
     if (mode == 3) {
         *out = nc_rust_stale_optional_value();
         return 0;
     }
-    NativeValueOwner result = { {mode == 1 ? object : NULL, NULL} };
+    /* A malformed result transfers no owner, and its non-null word is unreadable. */
+    NativeValueOwner result = {0};
+    if (mode == 1) result.view.object = (void *)(uintptr_t)1;
+    if (mode == 4) result.view.vtable = (const INativeValueVTable *)(uintptr_t)1;
     *out = result;
     return 0;
 }

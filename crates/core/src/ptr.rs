@@ -21,7 +21,7 @@
 //! A lifetime counter protects ownership. The provider also owes its signed
 //! method, aliasing and lifecycle guarantees.
 
-use core::marker::PhantomData;
+use core::{ffi::c_void, marker::PhantomData, ptr::NonNull};
 
 use crate::{ComInterface, ComRaw, NC_E_POINTER, NcRawSharedLender, NcRawSharedOwner, NcStatus, __NcSupportedBy, lifetime::NcSharedLifetimeState};
 
@@ -30,10 +30,10 @@ use crate::{ComInterface, ComRaw, NC_E_POINTER, NcRawSharedLender, NcRawSharedOw
 /// These repr(C) fields match ComRaw for borrowed wrappers.
 #[repr(C)]
 pub(crate) struct NonNullComRaw<T: ComInterface + ?Sized> {
-    /// Allocation retained or borrowed by the enclosing safe handle.
-    object: core::ptr::NonNull<core::ffi::c_void>,
+    /// Object storage retained or borrowed by the enclosing safe handle.
+    pub(crate) object: NonNull<c_void>,
     /// Matching immutable selected method table.
-    vtable: core::ptr::NonNull<T::VTable>,
+    pub(crate) vtable: NonNull<T::VTable>,
 }
 impl<T: ComInterface + ?Sized> Copy for NonNullComRaw<T> {}
 impl<T: ComInterface + ?Sized> Clone for NonNullComRaw<T> {
@@ -43,16 +43,14 @@ impl<T: ComInterface + ?Sized> Clone for NonNullComRaw<T> {
     }
 }
 impl<T: ComInterface + ?Sized> NonNullComRaw<T> {
-    /// Checks both pointers without reading foreign storage or proving identity.
-    /// Presence alone establishes no value liveness, callable table, ownership or
-    /// threading capability; the enclosing handle's construction supplies those
-    /// obligations.
+    /// Imports the two addresses of a complete raw pair without reading them.
     pub(crate) fn new(raw: ComRaw<T>) -> Option<Self> {
         Some(Self {
-            object: core::ptr::NonNull::new(raw.object)?,
-            vtable: core::ptr::NonNull::new(raw.vtable.cast_mut())?,
+            object: NonNull::new(raw.object)?,
+            vtable: NonNull::new(raw.vtable.cast_mut())?,
         })
     }
+
     /// Borrows a C record without transferring a reference.
     pub(crate) fn as_raw(self) -> ComRaw<T> {
         ComRaw {
@@ -192,7 +190,17 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// The selected interface authorizes the provider lifecycle on this thread
     /// and any worker it permits. Incomplete records transfer no ownership.
     pub unsafe fn from_raw_owned(raw: NcRawSharedOwner<T>) -> Option<Self> {
-        Some(Self { raw: NonNullComRaw::new(raw.view)? })
+        NonNullComRaw::new(raw.view).map(|raw| Self { raw })
+    }
+
+    /// Publishes one transferred strong owner from already present parts.
+    ///
+    /// # Safety
+    /// The non-null pair transfers the credit and satisfies the same backing,
+    /// exact callable view and signed permissions as `from_raw_owned`.
+    #[doc(hidden)]
+    pub unsafe fn __nc_from_non_null_parts(object: NonNull<c_void>, vtable: NonNull<T::VTable>) -> Self {
+        Self { raw: NonNullComRaw { object, vtable } }
     }
 
     /// Checks the exact identity and consumes one genuinely transferred owner.
@@ -205,8 +213,9 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     pub unsafe fn __nc_from_raw_owned_checked(raw: NcRawSharedOwner<T>) -> Result<Self, NcStatus> {
         // SAFETY: the declared transfer supplies its own common header even
         // on rejection. Validation proves the exact T identity before adoption.
-        let checked = unsafe { raw::check_required_shared_transfer(raw.cast(), &T::INTERFACE_ID) }?;
-        Ok(unsafe { Self::from_raw_owned(checked.cast()) }.expect("complete shared owner"))
+        let raw = NonNullComRaw::new(raw.view).ok_or(NC_E_POINTER)?;
+        unsafe { raw::check_shared_transfer(raw.object, raw.vtable.cast(), &T::INTERFACE_ID) }?;
+        Ok(Self { raw })
     }
 
     /// Checks a nullable shared transfer from a successful native call.
@@ -215,10 +224,12 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// Complete records satisfy the checked adoption contract.
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_optional_owned_checked(raw: NcRawSharedOwner<T>) -> Result<Option<Self>, NcStatus> {
-        if raw.is_null() {
-            return Ok(None);
-        }
-        unsafe { Self::__nc_from_raw_owned_checked(raw) }.map(Some)
+        raw::decode_optional_view(raw.view)?
+            .map(|raw| {
+                unsafe { raw::check_shared_transfer(raw.object, raw.vtable.cast(), &T::INTERFACE_ID) }?;
+                Ok(Self { raw })
+            })
+            .transpose()
     }
 
     /// Acquires a reference from an explicitly retainable native lender.
@@ -227,11 +238,10 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// A complete record lends live shared backing of the exact interface T
     /// and a coherent immutable catalog for the duration of the acquisition.
     pub unsafe fn clone_from_raw(raw: NcRawSharedLender<T>) -> Option<Self> {
-        if !raw.is_present() {
-            return None;
-        }
-        unsafe { raw::add_ref(raw) };
-        unsafe { Self::from_raw_owned(NcRawSharedOwner { view: raw.view }) }
+        let raw = NonNullComRaw::new(raw.view)?;
+        // SAFETY: the original lender keeps the shared allocation live.
+        unsafe { raw.object.cast::<NcSharedLifetimeState>().as_ref().retain() };
+        Some(Self { raw })
     }
 
     /// Validates the requested interface before acquiring from a shared lender.
@@ -241,11 +251,26 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// prefix even on rejection. An accepted lender meets `clone_from_raw`'s contract.
     #[doc(hidden)]
     pub unsafe fn __nc_clone_from_raw_checked(raw: NcRawSharedLender<T>) -> Result<Self, NcStatus> {
-        if !raw.is_present() {
-            return Err(NC_E_POINTER);
-        }
-        unsafe { raw::validate_interface(raw.view) }?;
-        Ok(unsafe { Self::clone_from_raw(raw) }.expect("complete shared lender"))
+        unsafe { Self::__nc_clone_from_raw_before_retain(raw, || Ok(())) }.map(|(owner, ())| owner)
+    }
+
+    /// Validates a shared lender, runs Rust preflight, and acquires one strong credit.
+    /// Persistence uses this order to check its budget between admission and retention.
+    ///
+    /// # Safety
+    /// The lender meets `__nc_clone_from_raw_checked`'s contract and remains live
+    /// through preflight. Preflight preserves its backing and permissions.
+    #[doc(hidden)]
+    pub unsafe fn __nc_clone_from_raw_before_retain<R>(
+        raw: NcRawSharedLender<T>,
+        before_retain: impl FnOnce() -> Result<R, NcStatus>,
+    ) -> Result<(Self, R), NcStatus> {
+        let raw = NonNullComRaw::new(raw.view).ok_or(NC_E_POINTER)?;
+        unsafe { raw::validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }?;
+        let prepared = before_retain()?;
+        // SAFETY: the validated source lends its common backing through preflight.
+        unsafe { raw.object.cast::<NcSharedLifetimeState>().as_ref().retain() };
+        Ok((Self { raw }, prepared))
     }
 
     /// Lends the object and selected method table for dispatch.
@@ -265,7 +290,7 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
         // through weak acquisition. The new token inherits the signed permissions.
         unsafe {
             control.as_ref().weak_retain();
-            crate::ComWeak::from_raw_owned(crate::NcSharedWeakRaw { control: control.as_ptr() }).expect("shared owner has a nonnull header")
+            crate::ComWeak::from_present_owned(control)
         }
     }
 
@@ -289,16 +314,19 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
         U: ComInterface + __NcSupportedBy<T>,
     {
         let identical = const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) };
-        let view = if identical {
-            self.as_raw().cast()
+        let control = self.raw.object.cast::<NcSharedLifetimeState>();
+        let vtable = if identical {
+            self.raw.vtable.cast()
         } else {
-            unsafe { raw::__nc_select_shared(self.as_raw_lender().cast(), &U::INTERFACE_ID) }?.cast()
+            // SAFETY: the source keeps the shared catalog live and the signed
+            // bound admits the selected facet.
+            unsafe { control.as_ref().try_cast(&U::INTERFACE_ID) }?.cast()
         };
         // SAFETY: The live source lends the common header and selection proves
         // the compatible exact interface. The retain supplies its owned credit.
-        unsafe { self.raw.object.cast::<NcSharedLifetimeState>().as_ref().retain() };
+        unsafe { control.as_ref().retain() };
         Ok(ComArc {
-            raw: NonNullComRaw::new(view).expect("validated shared projection"),
+            raw: NonNullComRaw { object: self.raw.object, vtable },
         })
     }
 
@@ -309,7 +337,9 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
 
     /// Selects and checks an exact table without acquiring another owner.
     pub fn supports_interface_id(&self, expected: &crate::NcInterfaceId) -> Result<(), NcStatus> {
-        unsafe { raw::__nc_select_shared(self.as_raw_lender().cast(), expected) }.map(|_| ())
+        // SAFETY: the source keeps the common allocation and its catalog live.
+        let control = unsafe { self.raw.object.cast::<NcSharedLifetimeState>().as_ref() };
+        unsafe { control.try_cast(expected) }.map(|_| ())
     }
 }
 impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
@@ -323,10 +353,10 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
     /// obligations of [`Self::from_raw_borrowed`] on an exact match.
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_borrowed_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
-        // SAFETY: the caller supplies readable common storage for the borrow.
-        unsafe { raw::validate_interface(raw) }?;
-        // SAFETY: the validated pair has the exact contract and unchanged lifetime.
-        unsafe { Self::from_raw_borrowed(raw) }.ok_or(NC_E_POINTER)
+        let raw = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
+        unsafe { raw::validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }?;
+        // SAFETY: exact validation and the actual lender establish the loan.
+        Ok(unsafe { Self::from_present_borrowed(raw) })
     }
     /// Checks a nullable shared-method loan from a declared ABI argument.
     ///
@@ -335,11 +365,13 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
     /// borrow and threading requirements.
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_optional_borrowed_checked(raw: ComRaw<T>) -> Result<Option<Self>, NcStatus> {
-        if raw.is_null() {
-            return Ok(None);
-        }
-        // SAFETY: The caller retains the live lender and matching threading mode.
-        unsafe { Self::__nc_from_raw_borrowed_checked(raw) }.map(Some)
+        raw::decode_optional_view(raw)?
+            .map(|raw| {
+                unsafe { raw::validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }?;
+                // SAFETY: the declared lender supplies the exact validated loan.
+                Ok(unsafe { Self::from_present_borrowed(raw) })
+            })
+            .transpose()
     }
 
     /// Wraps a borrowed pair without retaining it.
@@ -349,10 +381,18 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
     /// keeps the value, allocation, table and provider code live for 'a and
     /// satisfies T's signed shared access and worker permissions.
     pub unsafe fn from_raw_borrowed(raw: ComRaw<T>) -> Option<Self> {
-        Some(Self {
-            raw: NonNullComRaw::new(raw)?,
-            _interface: PhantomData,
-        })
+        let raw = NonNullComRaw::new(raw)?;
+        // SAFETY: the raw caller establishes the exact shared loan.
+        Some(unsafe { Self::from_present_borrowed(raw) })
+    }
+
+    /// Wraps an established loan whose pair is already present.
+    ///
+    /// # Safety
+    /// The lender grants the exact shared access and signed permissions
+    /// and keeps the target and table live for 'a.
+    pub(crate) unsafe fn from_present_borrowed(raw: NonNullComRaw<T>) -> Self {
+        Self { raw, _interface: PhantomData }
     }
     /// Borrows the raw pair without reference-count changes.
     pub fn as_raw(&self) -> ComRaw<T> {
@@ -375,15 +415,14 @@ impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
     /// Validates a raw mutable loan before exposing typed methods.
     ///
     /// # Safety
-    /// A present pair has a readable common prefix. An exact match satisfies
-    /// the exclusive lender and threading obligations of the raw constructor.
+    /// A present pair has a readable common prefix. An exact match grants an
+    /// exclusive loan for 'a and satisfies T's signed permissions.
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_borrowed_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
-        // SAFETY: The raw caller supplies the readable live common prefix.
-        unsafe { raw::validate_interface(raw) }?;
-        // SAFETY: Validation established the exact interface. The caller
-        // supplies the lifetime and mutable dispatch permission.
-        unsafe { Self::from_raw_borrowed(raw) }.ok_or(NC_E_POINTER)
+        let raw = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
+        unsafe { raw::validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }?;
+        // SAFETY: exact validation and the actual lender establish the loan.
+        Ok(unsafe { Self::from_present_borrowed(raw) })
     }
 
     /// Checks an optional exclusive target loan. Both-null denotes absence.
@@ -393,24 +432,22 @@ impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
     /// target borrow and threading requirements.
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_optional_borrowed_checked(raw: ComRaw<T>) -> Result<Option<Self>, NcStatus> {
-        if raw.is_null() {
-            return Ok(None);
-        }
-        // SAFETY: the caller supplies the live exclusive lender for this pair.
-        unsafe { Self::__nc_from_raw_borrowed_checked(raw) }.map(Some)
+        raw::decode_optional_view(raw)?
+            .map(|raw| {
+                unsafe { raw::validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }?;
+                // SAFETY: the declared lender supplies the exact validated loan.
+                Ok(unsafe { Self::from_present_borrowed(raw) })
+            })
+            .transpose()
     }
 
-    /// Wraps one mutable loan from a live lender.
+    /// Wraps an established loan whose pair is already present.
     ///
     /// # Safety
-    /// A present pair implements T. Its lender keeps the implementation value,
-    /// allocation, table and code live and grants exclusive target access with
-    /// T's signed worker permissions for the full loan lifetime 'a.
-    pub(crate) unsafe fn from_raw_borrowed(raw: ComRaw<T>) -> Option<Self> {
-        Some(Self {
-            raw: NonNullComRaw::new(raw)?,
-            _interface: PhantomData,
-        })
+    /// The lender grants the exact exclusive access and signed permissions
+    /// and keeps the target and table live for 'a.
+    pub(crate) unsafe fn from_present_borrowed(raw: NonNullComRaw<T>) -> Self {
+        Self { raw, _interface: PhantomData }
     }
 
     /// Lends shared method access for the duration of this shared reborrow.
@@ -441,7 +478,7 @@ impl<T: ComInterface + ?Sized> Drop for ComArc<T> {
     /// Consumes exactly this reference; final release destroys the shared allocation.
     fn drop(&mut self) {
         // SAFETY: construction/clone established exactly one owned reference.
-        unsafe { NcSharedLifetimeState::release(self.raw.object.as_ptr().cast()) };
+        unsafe { NcSharedLifetimeState::release(self.raw.object.cast()) };
     }
 }
 impl<T: ComInterface + ?Sized> core::fmt::Debug for ComArc<T> {
@@ -459,73 +496,67 @@ impl<T: ComInterface + ?Sized> core::fmt::Debug for ComRef<'_, T> {
 
 /// Unsafe ABI operations on dispatch pairs and shared ownership records.
 pub mod raw {
-    use crate::{ComInterface, ComRaw, IUnknown, NcInterfaceId, NcRawSharedLender, NcRawSharedOwner};
+    use super::NonNullComRaw;
+    use core::{ffi::c_void, ptr::NonNull};
+    use crate::{
+        ComInterface, ComRaw, IUnknown, IUnknownVTable, NC_E_POINTER, NcInterfaceId, NcRawSharedLender, NcRawSharedOwner, NcStatus,
+        lifetime::NcSharedLifetimeState,
+    };
 
-    /// Settles one required shared transfer against the caller's exact identity.
-    /// An accepted transfer keeps its original pair and credit.
-    ///
-    /// # Safety
-    /// A complete record transfers one live reference with a readable common
-    /// table prefix and common shared backing valid on this thread even
-    /// on identity rejection. A nonnull table identity and any present actual
-    /// or requested digest must be readable and immutable. Incomplete records
-    /// transfer no reference and require no readable pointees.
-    pub(crate) unsafe fn check_required_shared_transfer(
-        owner: NcRawSharedOwner<IUnknown>,
-        expected: &NcInterfaceId,
-    ) -> Result<NcRawSharedOwner<IUnknown>, crate::NcStatus> {
-        if !owner.is_present() {
-            return Err(crate::NC_E_POINTER);
+    /// Decodes an optional wire slot. Only two null addresses encode absence.
+    pub(super) fn decode_optional_view<T: ComInterface + ?Sized>(raw: ComRaw<T>) -> Result<Option<NonNullComRaw<T>>, NcStatus> {
+        match (NonNull::new(raw.object), NonNull::new(raw.vtable.cast_mut())) {
+            (Some(object), Some(vtable)) => Ok(Some(NonNullComRaw { object, vtable })),
+            (None, None) => Ok(None),
+            _ => Err(NC_E_POINTER),
         }
-        if let Err(status) = unsafe { __nc_validate_iunknown_interface(owner.view, expected) } {
-            // SAFETY: the complete transfer still owns one credit on its original shared header.
-            unsafe { release(owner) };
-            return Err(status);
-        }
-        Ok(owner)
     }
 
-    /// Selects and verifies one method view without acquiring ownership.
+    /// Checks the table of a complete shared transfer, settling it on rejection.
+    ///
+    /// # Safety
+    /// The complete pair transfers one live credit on genuine shared backing.
+    /// Its table prefix and any present identity or digest are readable even
+    /// on rejection. The producer permits lifecycle operations on this thread.
+    #[inline(never)]
+    pub(crate) unsafe fn check_shared_transfer(object: NonNull<c_void>, table: NonNull<IUnknownVTable>, expected: &NcInterfaceId) -> Result<(), NcStatus> {
+        let checked = unsafe { validate_present_table(table, expected) };
+        if checked.is_err() {
+            // SAFETY: the entire transfer still owes its original allocation one release.
+            unsafe { NcSharedLifetimeState::release(object.cast()) };
+        }
+        checked
+    }
+
+    /// Selects an exact method view from a declared raw shared lender.
     ///
     /// # Safety
     /// A complete source lends live shared storage and its catalog through
     /// selection. The request's digest remains readable until return.
     #[doc(hidden)]
     #[inline(never)]
-    pub unsafe fn __nc_select_shared(source: NcRawSharedLender<IUnknown>, expected: &NcInterfaceId) -> Result<ComRaw<IUnknown>, crate::NcStatus> {
-        if !source.is_present() {
-            return Err(crate::NC_E_POINTER);
-        }
-        // SAFETY: The complete lender's declared authority keeps its common
-        // header and exact catalog live through the lookup.
-        let header = unsafe { &*source.view.object.cast::<crate::lifetime::NcSharedLifetimeState>() };
+    pub unsafe fn __nc_select_shared(source: NcRawSharedLender<IUnknown>, expected: &NcInterfaceId) -> Result<ComRaw<IUnknown>, NcStatus> {
+        let source = NonNullComRaw::new(source.view).ok_or(NC_E_POINTER)?;
+        let header = unsafe { source.object.cast::<NcSharedLifetimeState>().as_ref() };
         let vtable = unsafe { header.try_cast(expected) }?;
-        Ok(ComRaw { object: source.view.object, vtable })
+        Ok(ComRaw {
+            object: source.object.as_ptr(),
+            vtable: vtable.as_ptr(),
+        })
     }
 
-    /// Selects a new exact view for an existing shared transfer.
-    ///
-    /// Success moves the credit unchanged. Failure consumes a complete transfer
-    /// through its original header. An incomplete record owns no credit.
+    /// Moves an admitted shared credit to a new exact table or settles it.
     ///
     /// # Safety
-    /// A complete source transfers one genuine common-header owner. The caller
-    /// supplies readable exact identity metadata and ensures the source's
-    /// signed permissions cover lookup, cleanup and use of the selected facet.
-    #[doc(hidden)]
-    pub unsafe fn __nc_select_shared_owned(
-        mut owner: NcRawSharedOwner<IUnknown>,
-        expected: &NcInterfaceId,
-    ) -> Result<NcRawSharedOwner<IUnknown>, crate::NcStatus> {
-        // SAFETY: The complete transfer keeps its backing alive during lookup.
-        match unsafe { __nc_select_shared(owner.as_lender(), expected) } {
-            Ok(view) => {
-                owner.view = view;
-                Ok(owner)
-            }
+    /// Source transfers one genuine shared credit, and the caller supplies a
+    /// readable request and the permissions for lookup, cleanup and the new view.
+    pub(crate) unsafe fn select_shared_owner(source: NonNullComRaw<IUnknown>, expected: &NcInterfaceId) -> Result<NonNullComRaw<IUnknown>, NcStatus> {
+        let control = source.object.cast::<NcSharedLifetimeState>();
+        match unsafe { control.as_ref().try_cast(expected) } {
+            Ok(vtable) => Ok(NonNullComRaw { object: source.object, vtable }),
             Err(status) => {
-                // SAFETY: The still-unconsumed original pair settles its one credit.
-                unsafe { release(owner) };
+                // SAFETY: failed lookup leaves the original credit with this operation.
+                unsafe { NcSharedLifetimeState::release(control) };
                 Err(status)
             }
         }
@@ -541,11 +572,17 @@ pub mod raw {
     #[doc(hidden)]
     #[inline(never)]
     pub unsafe fn __nc_validate_iunknown_interface(raw: ComRaw<IUnknown>, expected: &NcInterfaceId) -> Result<(), crate::NcStatus> {
-        if !raw.is_present() {
-            return Err(crate::NC_E_POINTER);
-        }
-        // SAFETY: the caller grants access to the common prefix and static identity.
-        let identity = unsafe { (*raw.vtable).interface_id };
+        let pair = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
+        unsafe { validate_present_table(pair.vtable, expected) }
+    }
+
+    /// Checks a present common table's identity without accessing its object.
+    ///
+    /// # Safety
+    /// The table prefix, any present identity, and any present digests are readable.
+    #[inline(never)]
+    pub(crate) unsafe fn validate_present_table(table: NonNull<IUnknownVTable>, expected: &NcInterfaceId) -> Result<(), NcStatus> {
+        let identity = unsafe { (*table.as_ptr()).interface_id };
         if identity.is_null() {
             return Err(crate::NC_E_POINTER);
         }
@@ -566,7 +603,8 @@ pub mod raw {
     #[inline(always)]
     pub unsafe fn validate_interface<T: ComInterface + ?Sized>(raw: ComRaw<T>) -> Result<(), crate::NcStatus> {
         // SAFETY: the interface trait certifies the common table prefix.
-        unsafe { __nc_validate_iunknown_interface(raw.cast::<crate::IUnknown>(), &T::INTERFACE_ID) }
+        let pair = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
+        unsafe { validate_present_table(pair.vtable.cast(), &T::INTERFACE_ID) }
     }
     /// Retains a declared shared lender and reports the count.
     ///
@@ -588,11 +626,10 @@ pub mod raw {
     /// # Safety
     /// A complete record lends live backing with a common shared header.
     pub unsafe fn add_ref<T: ComInterface + ?Sized>(raw: NcRawSharedLender<T>) -> u32 {
-        if !raw.is_present() {
+        let Some(pair) = NonNullComRaw::new(raw.view) else {
             return 0;
-        }
-        let header = unsafe { &*raw.view.object.cast::<crate::lifetime::NcSharedLifetimeState>() };
-        unsafe { header.retain() }
+        };
+        unsafe { pair.object.cast::<NcSharedLifetimeState>().as_ref().retain() }
     }
 
     /// Releases the original ownership credit of a complete shared record.
@@ -615,10 +652,10 @@ pub mod raw {
     /// A complete record transfers exactly one shared reference with matched
     /// common shared backing, even if its method table's identity is rejected.
     pub unsafe fn release<T: ComInterface + ?Sized>(raw: NcRawSharedOwner<T>) -> u32 {
-        if !raw.is_present() {
+        let Some(pair) = NonNullComRaw::new(raw.view) else {
             return 0;
-        }
-        unsafe { crate::lifetime::NcSharedLifetimeState::release(raw.view.object.cast()) }
+        };
+        unsafe { NcSharedLifetimeState::release(pair.object.cast()) }
     }
 }
 

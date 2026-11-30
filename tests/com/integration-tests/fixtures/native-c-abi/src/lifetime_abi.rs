@@ -100,9 +100,6 @@ unsafe extern "C" fn nc_test_shared_select(lender: NcRawSharedLender<IUnknown>, 
         return NC_E_POINTER;
     }
     unsafe { out.write(ptr::null()) };
-    if !lender.is_present() {
-        return NC_E_POINTER;
-    }
     let Some(requested) = (unsafe { requested.as_ref() }) else {
         return NC_E_POINTER;
     };

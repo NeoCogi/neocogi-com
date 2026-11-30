@@ -11,8 +11,10 @@ for event delivery is private factory wiring, not a reason for cyclic allocation
 | Shared | `ComArc::<I>::new(value)` → `ComArc<I>` |
 | Exclusive | `ComBox::<I>::new(value)` → `ComBox<I>` |
 
-Each constructor allocates once, selects the exact table from the provider's
-static catalog during compilation, and owns the supplied value. The expected
+Each constructor allocates once and selects the exact non-null table from the
+provider's static catalog during compilation. After initializing the storage
+with the matching lifetime header and supplied value, it publishes the owner
+with that table and the original non-null allocation address. The expected
 owner type can select the interface.
 
 ```rust
@@ -56,12 +58,14 @@ uses ordinary COM interfaces for notifications and keeps its queue in the host.
 
 ## Value and allocation lifetime
 
-Both storage policies publish a complete initialized value. Shared ownership
-counts strong and weak references for the allocation. Every strong facet
-carries the same allocation operations, and final release destroys the complete
-value. The implicit weak reference retains storage through the destructor.
-A box has one owner, which can lend from its value. Its destructor runs after those loans end. Provider-local
-callbacks destroy the value once and deallocate the original storage.
+The common shared header counts strong and weak references for the allocation.
+Each strong facet holds the original allocation address and its selected method
+table. The allocation header supplies the provider metadata and cleanup
+callbacks. Final strong release destroys the complete value, and the implicit
+weak reference retains storage through the destructor. A box has one owner
+and can lend from its value. The boxed prefix supplies its provider metadata.
+After its loans end, provider-local callbacks destroy the value once and
+deallocate the original storage.
 
 ## Typed storage and implementation proof
 

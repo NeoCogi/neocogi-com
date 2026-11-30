@@ -495,27 +495,34 @@ fn boxed_inputs_drop_on_early_rejection() {
         assert_eq!(calls.get(), 0);
     }
 
-    let (mut pair, _) = Pair::owner(false);
+    let (mut pair, calls) = Pair::owner(false);
     let target = pair.as_com_mut();
     let raw = target.as_raw();
-    let left = ComBox::<IValueAbi>::new(value());
-    let half = neocogi_com_sdk::ComRaw {
-        vtable: std::ptr::null(),
-        ..left.as_raw()
-    };
-    let right = value();
-    let drops = right.drops.clone();
-    let right = ComBox::<IValueAbi>::new(right);
-    let mut output = 17;
-    // SAFETY: the half pair grants no ownership. The other argument is one
-    // independent boxed owner and the receiver/output are valid and exclusive.
-    assert_eq!(
-        unsafe { ((*raw.vtable).offer)(raw.object, half, 0, right.into_raw(), &mut output) },
-        NC_E_POINTER,
-    );
-    assert_eq!(left.value(), Ok(42));
-    assert_eq!(drops.load(Ordering::SeqCst), 1);
-    assert_eq!(output, 17);
+    for half in [
+        neocogi_com_sdk::ComRaw {
+            object: std::ptr::dangling_mut(),
+            vtable: std::ptr::null(),
+        },
+        neocogi_com_sdk::ComRaw {
+            object: std::ptr::null_mut(),
+            vtable: std::ptr::dangling(),
+        },
+    ] {
+        let right = value();
+        let drops = right.drops.clone();
+        let right = ComBox::<IValueAbi>::new(right);
+        let mut output = 17;
+        // SAFETY: the incomplete pair transfers nothing and its surviving word
+        // is unreadable. The other argument transfers a genuine boxed owner
+        // while the receiver and output have valid exclusive storage.
+        assert_eq!(
+            unsafe { ((*raw.vtable).offer)(raw.object, half, 0, right.into_raw(), &mut output) },
+            NC_E_POINTER,
+        );
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+        assert_eq!(output, 17);
+        assert_eq!(calls.get(), 0);
+    }
 }
 
 /// Failed consuming interface selection also returns the original allocation,

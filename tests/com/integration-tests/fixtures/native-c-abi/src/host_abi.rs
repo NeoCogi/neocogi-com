@@ -272,6 +272,8 @@ fn rust_completes_native_c_factory_results() {
         let result = nc_c_native_acquire(NcPluginRegistration::new(0), *expected);
         let wrong = <super::INativeValueAbi as ComInterface>::INTERFACE_ID;
         assert_eq!(result.__nc_complete(wrong).unwrap_err(), NC_E_NOINTERFACE);
+        assert_eq!(nc_c_factory_releases(), 3);
+        assert_eq!(nc_c_factory_frees(), 3);
         let mut wrong_digest = *expected.abi_signature.as_digest().unwrap();
         wrong_digest[31] ^= 1;
         let wrong = NcInterfaceId {
@@ -281,22 +283,29 @@ fn rust_completes_native_c_factory_results() {
         let result = nc_c_native_acquire(NcPluginRegistration::new(0), *expected);
         assert_eq!(result.__nc_complete(wrong).unwrap_err(), NC_E_ABI_VERSION);
         assert_eq!(nc_c_factory_releases(), 4);
+        assert_eq!(nc_c_factory_frees(), 4);
         let missing_id = nc_c_native_acquire(NcPluginRegistration::new(2), *expected);
         assert_eq!(missing_id.__nc_complete(*expected).unwrap_err(), NC_E_POINTER);
         assert_eq!(nc_c_factory_releases(), 5);
+        assert_eq!(nc_c_factory_frees(), 5);
         let malformed = nc_c_native_acquire(NcPluginRegistration::new(1), *expected);
         assert_eq!(malformed.__nc_complete(*expected).unwrap_err(), NC_E_POINTER);
+        assert_eq!(nc_c_factory_releases(), 5);
+        assert_eq!(nc_c_factory_frees(), 5);
         let failure = nc_c_native_acquire(NcPluginRegistration::new(3), *expected);
         assert_eq!(failure.__nc_complete(*expected).unwrap_err(), NC_E_OUT_OF_RANGE);
         assert_eq!(nc_c_factory_releases(), 5);
+        assert_eq!(nc_c_factory_frees(), 5);
 
         let runtime = RuntimeHandle::__from_host_api(&NATIVE_HOST).unwrap();
         let registration = runtime.register_plugin_descriptor(plugin_descriptor()).unwrap();
         nc_c_prepare_native_factory(&wrong, NC_OK);
         assert_eq!(registration.acquire_root::<IUnknown>().unwrap_err(), NC_E_ABI_VERSION);
         assert_eq!(nc_c_factory_releases(), 1);
+        assert_eq!(nc_c_factory_frees(), 1);
         assert_eq!(registration.acquire_root_erased().unwrap_err(), NC_E_ABI_VERSION);
         assert_eq!(nc_c_factory_releases(), 2);
+        assert_eq!(nc_c_factory_frees(), 2);
         nc_c_prepare_native_factory(expected, NC_OK);
         let erased = registration.acquire_root_erased().unwrap();
         let original = nc_c_factory_lender();
@@ -304,8 +313,10 @@ fn rust_completes_native_c_factory_results() {
         assert_ne!(erased.as_raw().vtable, original.view.vtable);
         assert_eq!(*(*erased.as_raw().vtable).interface_id, *expected);
         assert_eq!(nc_c_factory_releases(), 0);
+        assert_eq!(nc_c_factory_frees(), 0);
         drop(erased);
         assert_eq!(nc_c_factory_releases(), 1);
+        assert_eq!(nc_c_factory_frees(), 1);
         nc_c_prepare_native_factory(expected, NC_E_CLOSED);
         assert_eq!(registration.acquire_root_erased().unwrap_err(), NC_E_CLOSED);
         assert_eq!(nc_c_factory_releases(), 0);

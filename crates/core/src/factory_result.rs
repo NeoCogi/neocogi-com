@@ -1,7 +1,7 @@
 //! Status-discriminated transfer of one required shared factory owner.
 
 use core::mem::ManuallyDrop;
-use crate::{ComInterface, ComArc, NcRawSharedOwner, IUnknown, NC_OK, NcInterfaceId, NcStatus, raw};
+use crate::{ComInterface, ComArc, NcRawSharedOwner, IUnknown, NC_OK, NcInterfaceId, NcStatus, ptr::NonNullComRaw, raw};
 
 /// Storage for the active arm selected by the enclosing status.
 #[repr(C)]
@@ -83,13 +83,48 @@ impl NcFactoryResult {
     /// Incomplete records transfer no reference and need no readable pointees.
     #[doc(hidden)]
     pub unsafe fn __nc_complete(self, expected: NcInterfaceId) -> Result<NcRawSharedOwner<IUnknown>, NcStatus> {
+        let pair = unsafe { self.complete_present(&expected) }?;
+        Ok(NcRawSharedOwner { view: pair.as_raw() })
+    }
+
+    /// Completes the transfer as the requested exact factory without re-admission.
+    ///
+    /// # Safety
+    /// The producer satisfies `__nc_complete`'s contract for T's exact signed view.
+    #[doc(hidden)]
+    pub unsafe fn __nc_complete_typed<T: ComInterface>(self) -> Result<ComArc<T>, NcStatus> {
+        let pair = unsafe { self.complete_present(&T::INTERFACE_ID) }?;
+        // SAFETY: exact validation and the declared transfer establish one owned T.
+        Ok(unsafe { ComArc::__nc_from_non_null_parts(pair.object, pair.vtable.cast()) })
+    }
+
+    /// Completes an exact factory transfer and moves it to canonical IUnknown.
+    ///
+    /// # Safety
+    /// The producer satisfies `__nc_complete`'s contract for the supplied identity.
+    #[doc(hidden)]
+    pub unsafe fn __nc_complete_erased(self, expected: NcInterfaceId) -> Result<ComArc<IUnknown>, NcStatus> {
+        let pair = unsafe { self.complete_present(&expected) }?;
+        // SAFETY: admission validated the one incoming credit. Canonical IUnknown
+        // requires only Local permissions, which the original owner supplies.
+        let pair = unsafe { raw::select_shared_owner(pair, &IUnknown::INTERFACE_ID) }?;
+        Ok(unsafe { ComArc::__nc_from_non_null_parts(pair.object, pair.vtable) })
+    }
+
+    /// Admits the status-selected transfer once and returns its present pair.
+    ///
+    /// # Safety
+    /// The selected arm and expected identity meet `__nc_complete`'s raw contract.
+    unsafe fn complete_present(self, expected: &NcInterfaceId) -> Result<NonNullComRaw<IUnknown>, NcStatus> {
         if self.status.is_err() {
             return Err(self.status);
         }
         // SAFETY: A nonnegative status selects the initialized owner arm.
         let owner = ManuallyDrop::into_inner(unsafe { self.payload.owner });
         // SAFETY: the selected arm supplies the complete-transfer contract.
-        unsafe { raw::check_required_shared_transfer(owner, &expected) }
+        let pair = NonNullComRaw::new(owner.view).ok_or(crate::NC_E_POINTER)?;
+        unsafe { raw::check_shared_transfer(pair.object, pair.vtable, expected) }?;
+        Ok(pair)
     }
 }
 
@@ -222,8 +257,8 @@ mod tests {
                 let owner = NcRawSharedOwner { view };
                 // Hold storage independently of the transferred strong credit so
                 // rejection can be observed before the allocation is freed.
-                let header = unsafe { &*object.cast::<NcSharedLifetimeState>() };
-                unsafe { header.weak_retain() };
+                let header = core::ptr::NonNull::new(object.cast::<NcSharedLifetimeState>()).unwrap();
+                unsafe { header.as_ref().weak_retain() };
                 let result = unsafe {
                     if let Some(status) = factory_status {
                         NcFactoryResult {
@@ -246,7 +281,7 @@ mod tests {
                 }
                 assert_eq!(destroyed.load(Relaxed), 1);
                 assert_eq!(freed.load(Relaxed), 0);
-                unsafe { NcSharedLifetimeState::weak_release(object.cast()) };
+                unsafe { NcSharedLifetimeState::weak_release(header) };
                 assert_eq!(freed.load(Relaxed), 1);
             }
         }
