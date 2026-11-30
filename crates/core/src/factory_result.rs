@@ -85,24 +85,95 @@ impl NcFactoryResult {
         }
         // SAFETY: A nonnegative status selects the initialized owner arm.
         let owner = ManuallyDrop::into_inner(unsafe { self.payload.owner });
-        if !owner.is_present() {
-            return Err(crate::NC_E_POINTER);
-        }
-        // SAFETY: The caller supplies the required backing for complete records.
-        if let Err(status) = unsafe { raw::__nc_validate_iunknown_interface(owner.view, &expected) } {
-            // SAFETY: The complete record owns one reference under the supplied
-            // lifecycle. Release ignores absent and malformed null shapes.
-            unsafe { raw::release(owner) };
-            return Err(status);
-        }
-        Ok(owner)
+        // SAFETY: the selected arm supplies the complete-transfer contract.
+        unsafe { raw::check_required_shared_transfer(owner, &expected) }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ComRaw, NC_E_CLOSED, NC_E_INVALID_ARG, NC_E_POINTER};
+    use core::{
+        ffi::c_void,
+        sync::atomic::{AtomicU32, Ordering::Relaxed},
+    };
+    use crate::{ComRaw, IUnknownVTable, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_INVALID_ARG, NC_E_NOINTERFACE, NC_E_POINTER, NcAbiDigest, NcSharedOwnerOps};
+
+    /// Local test interface with the common prefix and a distinct signed identity.
+    struct IProbe(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
+
+    // SAFETY: the marker grants neither Send nor Sync, so every source meets its mode.
+    unsafe impl<S: ?Sized> crate::__NcSupportedBy<S> for IProbe {}
+
+    // SAFETY: the zero-method table has the common identity prefix and checked
+    // transfers use the exact identity below and the probe's matched operations.
+    unsafe impl ComInterface for IProbe {
+        const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(crate::guid_from_qualified_name("nc.tests.factory_owner"), NcAbiDigest::from_static(&[6; 32]));
+        const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
+        type VTable = IUnknownVTable;
+    }
+
+    const STALE_SIGNATURE: [u8; 32] = {
+        let mut bytes = [6; 32];
+        bytes[31] = 7;
+        bytes
+    };
+    static STALE_ID: NcInterfaceId = NcInterfaceId::new(IProbe::IID, NcAbiDigest::from_static(&STALE_SIGNATURE));
+    static STALE_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &STALE_ID };
+    static WRONG_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &IUnknown::INTERFACE_ID };
+    static MISSING_ID: IUnknownVTable = IUnknownVTable { interface_id: core::ptr::null() };
+    static PROBE_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &IProbe::INTERFACE_ID };
+
+    /// Stack-backed strong-only provider used for one fresh credit per call.
+    struct Probe {
+        /// Outstanding logical owners. The test itself keeps backing storage live.
+        refs: AtomicU32,
+        /// Additional credits acquired during the call.
+        retains: AtomicU32,
+        /// Interface negotiation attempted during admission.
+        selects: AtomicU32,
+        /// Calls through each distinguishable release callback on this object.
+        releases: [AtomicU32; 2],
+    }
+
+    /// Counts an unexpected retain without changing the fixture's backing storage.
+    unsafe extern "C" fn retain(object: *mut c_void) -> u32 {
+        // SAFETY: each matched operation receives its live probe allocation.
+        let probe = unsafe { &*object.cast::<Probe>() };
+        probe.retains.fetch_add(1, Relaxed);
+        probe.refs.fetch_add(1, Relaxed) + 1
+    }
+
+    /// Records selection and supports the exact static probe and root views.
+    unsafe extern "C" fn select(object: *mut c_void, expected: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
+        // SAFETY: the operations and live object are paired by the fixture.
+        unsafe { &*object.cast::<Probe>() }.selects.fetch_add(1, Relaxed);
+        // SAFETY: the caller lends the request and writable output to this selector.
+        unsafe { crate::__nc_select_table(object, expected, out, &[&PROBE_TABLE, &WRONG_TABLE]) }
+    }
+
+    /// Consumes one logical credit through the chosen allocation's callback.
+    unsafe extern "C" fn release<const INDEX: usize>(object: *mut c_void) -> u32 {
+        // SAFETY: the complete transfer supplies its matched live probe.
+        let probe = unsafe { &*object.cast::<Probe>() };
+        probe.releases[INDEX].fetch_add(1, Relaxed);
+        probe.refs.fetch_sub(1, Relaxed) - 1
+    }
+
+    static OPS: [NcSharedOwnerOps; 2] = [
+        NcSharedOwnerOps {
+            retain,
+            release: release::<0>,
+            select,
+            downgrade: None,
+        },
+        NcSharedOwnerOps {
+            retain,
+            release: release::<1>,
+            select,
+            downgrade: None,
+        },
+    ];
 
     #[test]
     fn factory_result_has_three_word_payload_at_one_word_offset() {
@@ -139,7 +210,71 @@ mod tests {
                         owner: ManuallyDrop::new(NcRawSharedOwner { view, ownership }),
                     },
                 };
-                assert_eq!(malformed.__nc_complete(IUnknown::INTERFACE_ID).unwrap_err(), NC_E_POINTER);
+                assert_eq!(malformed.__nc_complete(IProbe::INTERFACE_ID).unwrap_err(), NC_E_POINTER);
+                let typed = || NcRawSharedOwner { view: view.cast(), ownership };
+                assert_eq!(ComArc::<IProbe>::__nc_from_raw_owned_checked(typed()).unwrap_err(), NC_E_POINTER);
+                let optional = ComArc::<IProbe>::__nc_from_raw_optional_owned_checked(typed());
+                if mask == 0 {
+                    assert!(optional.unwrap().is_none());
+                } else {
+                    assert_eq!(optional.unwrap_err(), NC_E_POINTER);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn typed_and_factory_transfers_use_the_same_exact_identity_and_original_release() {
+        for factory_status in [None, Some(NC_OK), Some(NcStatus::from_code(1))] {
+            for (index, ownership) in OPS.iter().enumerate() {
+                for (table, expected) in [
+                    (&MISSING_ID, Some(NC_E_POINTER)),
+                    (&WRONG_TABLE, Some(NC_E_NOINTERFACE)),
+                    (&STALE_TABLE, Some(NC_E_ABI_VERSION)),
+                    (&PROBE_TABLE, None),
+                ] {
+                    let probe = Probe {
+                        refs: AtomicU32::new(1),
+                        retains: AtomicU32::new(0),
+                        selects: AtomicU32::new(0),
+                        releases: [AtomicU32::new(0), AtomicU32::new(0)],
+                    };
+                    let view = ComRaw::<IProbe> {
+                        object: core::ptr::from_ref(&probe).cast_mut().cast(),
+                        vtable: table,
+                    };
+                    let owner = NcRawSharedOwner { view, ownership };
+                    // SAFETY: every complete case transfers the probe's one logical
+                    // reference with its readable prefix and matching lifecycle.
+                    let result = unsafe {
+                        if let Some(status) = factory_status {
+                            NcFactoryResult {
+                                status,
+                                payload: NcFactoryPayload { owner: ManuallyDrop::new(owner.cast()) },
+                            }
+                            .__nc_complete(IProbe::INTERFACE_ID)
+                            .map(NcRawSharedOwner::cast::<IProbe>)
+                        } else {
+                            ComArc::<IProbe>::__nc_from_raw_owned_checked(owner).map(ComArc::into_raw)
+                        }
+                    };
+                    if let Some(error) = expected {
+                        assert_eq!(result.unwrap_err(), error);
+                    } else {
+                        let accepted = result.unwrap();
+                        assert_eq!(accepted.view, view);
+                        assert_eq!(accepted.ownership, ownership as *const _);
+                        assert_eq!(probe.refs.load(Relaxed), 1);
+                        assert_eq!(probe.releases[index].load(Relaxed), 0);
+                        // SAFETY: accepted carries the original matched transfer.
+                        unsafe { raw::release(accepted) };
+                    }
+                    assert_eq!(probe.refs.load(Relaxed), 0);
+                    assert_eq!(probe.retains.load(Relaxed), 0);
+                    assert_eq!(probe.selects.load(Relaxed), 0);
+                    assert_eq!(probe.releases[index].load(Relaxed), 1);
+                    assert_eq!(probe.releases[1 - index].load(Relaxed), 0);
+                }
             }
         }
     }

@@ -73,6 +73,19 @@ inductive PairCheck where
   | wrongIdentity (pair : PresentPair)
   deriving DecidableEq, Repr
 
+/-- Identity outcomes for the common prefix, after the caller checks shape. -/
+private inductive TableIdentity where
+  | exact
+  | missing
+  | wrong
+
+/-- Check the IID and digest together. Both mismatches have the same custody effect. -/
+private def classifyTable (identityAt : Nat → Option Identity) (expected : Identity)
+    (tableWord : Nat) : TableIdentity :=
+  match identityAt tableWord with
+  | none => .missing
+  | some actual => if actual = expected then .exact else .wrong
+
 /-- Check both words before looking up metadata in a readable common table.
     `none` identifies a null identity pointer. Keeping the complete pair makes
     its declared cleanup available to the owner decoder. -/
@@ -80,9 +93,10 @@ def inspectPair (identityAt : Nat → Option Identity) (expected : Identity) : R
   | ⟨none, none⟩ => .absent
   | ⟨some objectWord, some tableWord⟩ =>
       let pair : PresentPair := ⟨objectWord, tableWord⟩
-      match identityAt tableWord with
-      | none => .missingIdentity pair
-      | some actual => if actual = expected then .exact pair else .wrongIdentity pair
+      match classifyTable identityAt expected tableWord with
+      | .exact => .exact pair
+      | .missing => .missingIdentity pair
+      | .wrong => .wrongIdentity pair
   | _ => .malformed
 
 /-- The exact branch captures the contract checked by
@@ -101,13 +115,13 @@ theorem exact_pair_preserves_words_and_identity
       | none => simp [inspectPair] at checked
       | some tableWord =>
           cases identity : identityAt tableWord with
-          | none => simp [inspectPair, identity] at checked
+          | none => simp [inspectPair, classifyTable, identity] at checked
           | some actual =>
               by_cases exactIdentity : actual = expected
-              · simp [inspectPair, identity, exactIdentity] at checked
+              · simp [inspectPair, classifyTable, identity, exactIdentity] at checked
                 subst pair
                 exact ⟨rfl, identity.trans (congrArg some exactIdentity)⟩
-              · simp [inspectPair, identity, exactIdentity] at checked
+              · simp [inspectPair, classifyTable, identity, exactIdentity] at checked
 
 inductive NativeStatus where
   | success
@@ -271,16 +285,16 @@ theorem checked_absence_iff_successful_optional_null (tables : TableLookup)
           | none => simp [completeResult, inspectPair, RawPair.null]
           | some tableWord =>
               cases identity : tables.suppliedIdentity tableWord with
-              | none => cases kind <;> simp [completeResult, inspectPair, identity, RawPair.null, completeResult.reject]
+              | none => cases kind <;> simp [completeResult, inspectPair, classifyTable, identity, RawPair.null, completeResult.reject]
               | some actual =>
                   by_cases exactIdentity : actual = expected <;>
                     cases kind with
                     | borrowed _ =>
-                        simp [completeResult, inspectPair, identity, exactIdentity,
+                        simp [completeResult, inspectPair, classifyTable, identity, exactIdentity,
                           RawPair.null, completeResult.reject]
                     | boxedOwner =>
                         cases canonical : tables.boxedCanonical objectWord expected <;>
-                          simp [completeResult, inspectPair, identity, exactIdentity,
+                          simp [completeResult, inspectPair, classifyTable, identity, exactIdentity,
                             canonical, RawPair.null, completeResult.reject]
 
 /-- The borrowed constructors build `ComRef` or `ComMut` without retaining or
@@ -316,17 +330,18 @@ theorem boxed_missing_identity_keeps_cleanup
 established. The model groups separate IID and digest mismatches in one error. -/
 def checkTable (identityAt : Nat → Option Identity) (expected : Identity)
     (tableWord : Nat) : Except Error Unit :=
-  match identityAt tableWord with
-  | none => .error .missingIdentity
-  | some actual => if actual = expected then .ok () else .error .wrongIdentity
+  match classifyTable identityAt expected tableWord with
+  | .exact => .ok ()
+  | .missing => .error .missingIdentity
+  | .wrong => .error .wrongIdentity
 
 theorem checkTable_ok_iff (identityAt : Nat → Option Identity) (expected : Identity)
     (tableWord : Nat) :
     checkTable identityAt expected tableWord = .ok () ↔ identityAt tableWord = some expected := by
   cases id : identityAt tableWord with
-  | none => simp [checkTable, id]
+  | none => simp [checkTable, classifyTable, id]
   | some actual =>
-      by_cases exactIdentity : actual = expected <;> simp [checkTable, id, exactIdentity]
+      by_cases exactIdentity : actual = expected <;> simp [checkTable, classifyTable, id, exactIdentity]
 
 /-- Status precedes shape. Only a complete record supplies identity access
 and custody. Identity rejection retains the original object, table and ops

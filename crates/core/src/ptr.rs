@@ -204,15 +204,10 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// `from_raw_owned` even if the exact incoming table identity is rejected.
     #[doc(hidden)]
     pub unsafe fn __nc_from_raw_owned_checked(raw: NcRawSharedOwner<T>) -> Result<Self, NcStatus> {
-        if !raw.is_present() {
-            return Err(NC_E_POINTER);
-        }
-        if let Err(status) = unsafe { raw::validate_interface(raw.view) } {
-            // The transferred owner's operations stay valid on identity failure.
-            unsafe { raw::release(raw) };
-            return Err(status);
-        }
-        Ok(unsafe { Self::from_raw_owned(raw) }.expect("complete shared owner"))
+        // SAFETY: the declared transfer supplies its matching release even
+        // on rejection. Validation proves the exact T identity before adoption.
+        let checked = unsafe { raw::check_required_shared_transfer(raw.cast(), &T::INTERFACE_ID) }?;
+        Ok(unsafe { Self::from_raw_owned(checked.cast()) }.expect("complete shared owner"))
     }
 
     /// Checks a nullable shared transfer from a successful native call.
@@ -463,6 +458,30 @@ impl<T: ComInterface + ?Sized> core::fmt::Debug for ComRef<'_, T> {
 /// Unsafe ABI operations on dispatch pairs and shared ownership records.
 pub mod raw {
     use crate::{ComInterface, ComRaw, IUnknown, NcInterfaceId, NcRawSharedLender, NcRawSharedOwner};
+
+    /// Settles one required shared transfer against the caller's exact identity.
+    /// An accepted transfer keeps its original three words and credit.
+    ///
+    /// # Safety
+    /// A complete record transfers one live reference with a readable common
+    /// table prefix and matching release operations valid on this thread even
+    /// on identity rejection. A nonnull table identity and any present actual
+    /// or requested digest must be readable and immutable. Incomplete records
+    /// transfer no reference and require no readable pointees.
+    pub(crate) unsafe fn check_required_shared_transfer(
+        owner: NcRawSharedOwner<IUnknown>,
+        expected: &NcInterfaceId,
+    ) -> Result<NcRawSharedOwner<IUnknown>, crate::NcStatus> {
+        if !owner.is_present() {
+            return Err(crate::NC_E_POINTER);
+        }
+        if let Err(status) = unsafe { __nc_validate_iunknown_interface(owner.view, expected) } {
+            // SAFETY: the complete transfer still owns one credit governed by its supplied operations.
+            unsafe { release(owner) };
+            return Err(status);
+        }
+        Ok(owner)
+    }
 
     /// Selects and verifies one method view without acquiring ownership.
     ///
