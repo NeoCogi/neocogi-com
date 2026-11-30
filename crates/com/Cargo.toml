@@ -27,3 +27,5 @@ std = ["alloc", "neocogi-com/std"]
 alloc = ["neocogi-com/alloc"]
 # Supplied-host runtime API wrappers; this feature chooses no implementation.
 runtime = ["std"]
+# Enables the core fixture module in independently compiled SDK tests.
+test-support = ["neocogi-com/test-support"]

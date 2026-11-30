@@ -72,15 +72,17 @@ Pair the complete table with its matching allocation. For a Rust owner,
 `ComArc::as_raw()` borrows the two-word method view, `as_raw_lender()` lends
 retention authority and `into_raw()` transfers one two-word owner record.
 Use `from_raw` when the caller already establishes the owner's invariants.
-Use `try_from_raw` when a raw owner needs shape and exact-interface checks.
-`NcSharedLender::from_raw` and `NcSharedWeakLender::from_raw` validate raw
-loans without retaining them.
+Factory results and generated boxed inputs and borrowed slots check raw shape
+and exact identity at their respective adapters. Checkout fixtures use
+`neocogi_com_sdk::testing` for standalone raw checks and counter observations.
+The `test-support` Cargo feature makes those adapters available to integration
+tests that compile the SDK as a dependency.
 Generated methods and host restore move admitted owners directly. An optional
 shared result can return `NC_S_ABSENT` and leave its owner output slot untouched.
 Factory bootstrap uses `NcRawSharedOwner`.
-Use `NcRawSharedLender` when importing a raw lender. Shared fields in
-borrowed aggregate wires use `NcSharedLender` from an exact owner or successful
-raw admission. A complete shared record refers to a common
+Shared fields in borrowed aggregate wires use `NcSharedLender` from an exact
+owner. The fixtures can also check explicitly authored `NcRawSharedLender`
+records. A complete shared record refers to a common
 `NcSharedLifetimeState` at the original allocation address, including when the
 incoming table will fail identity validation.
 

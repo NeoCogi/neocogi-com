@@ -4,6 +4,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
+use neocogi_com_sdk::testing;
 use neocogi_com_sdk::{com_object, ComInterface, ComArc, ComRef, IUnknown, NcStatus, NC_E_NOINTERFACE};
 use std::{cell::Cell, rc::Rc};
 
@@ -129,10 +130,10 @@ fn inherited_methods_and_queries_share_one_allocation() {
     drop(audit);
     // Independent physical base projections advertise their own exact identity.
     unsafe {
-        neocogi_com_sdk::raw::validate_interface::<IToggleAbi>(toggle.as_raw()).unwrap();
-        neocogi_com_sdk::raw::validate_interface::<contract::IWidgetAbi>(widget.as_raw()).unwrap();
+        testing::validate_interface::<IToggleAbi>(toggle.as_raw()).unwrap();
+        testing::validate_interface::<contract::IWidgetAbi>(widget.as_raw()).unwrap();
         assert_eq!(
-            neocogi_com_sdk::raw::validate_interface::<contract::IWidgetAbi>(toggle.as_raw().cast()),
+            testing::validate_interface::<contract::IWidgetAbi>(toggle.as_raw().cast()),
             Err(NC_E_NOINTERFACE)
         );
     }
@@ -163,7 +164,7 @@ fn interface_table_entries_dispatch_to_their_concrete_implementation() {
             assert_eq!((*(*table).interface_id).iid, descriptor.interface_id);
             assert_eq!((*(*table).interface_id).abi_signature, descriptor.abi_signature);
             let lender = owner.as_raw_lender();
-            selected = neocogi_com_sdk::raw::__nc_select_shared(lender, &IButtonAbi::INTERFACE_ID).unwrap().vtable;
+            selected = testing::select_shared(lender, &IButtonAbi::INTERFACE_ID).unwrap().vtable;
         }
         let button = owner.query::<IButtonAbi>().unwrap();
         assert_eq!(selected, button.as_raw().vtable.cast());

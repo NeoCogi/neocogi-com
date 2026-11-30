@@ -191,7 +191,7 @@ unsafe extern "C" fn foreign_produce(object: *mut core::ffi::c_void, output: *mu
     // SAFETY: Ordinary success wrote one complete producer owner. The raw
     // import checks the consumer contract and settles that credit on rejection.
     let raw = unsafe { value.assume_init() }.into_raw().cast();
-    match unsafe { ComArc::try_from_raw(raw) } {
+    match unsafe { neocogi_com_sdk::testing::try_shared_from_raw(raw) } {
         Ok(owner) => {
             unsafe { output.write(owner) };
             status

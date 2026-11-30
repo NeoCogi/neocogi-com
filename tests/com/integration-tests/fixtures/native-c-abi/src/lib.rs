@@ -683,7 +683,7 @@ mod callable_slots {
         raw: neocogi_com_sdk::NcRawSharedOwner<INativeValueAbi>,
         out: *mut ComArc<INativeValueAbi>,
     ) -> NcStatus {
-        match unsafe { ComArc::try_from_raw(raw) } {
+        match unsafe { neocogi_com_sdk::testing::try_shared_from_raw(raw) } {
             Ok(owner) => {
                 // SAFETY: The C adapter forwards the generated caller's writable slot.
                 unsafe { out.write(owner) };

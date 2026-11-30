@@ -113,7 +113,7 @@ unsafe extern "C" fn call_receiver(
         let mut transfer = result.into_raw();
         transfer.view.vtable = &STALE_TABLE;
         // SAFETY: A raw provider proposal transfers its genuine owner even on rejection.
-        match unsafe { ComArc::try_from_raw(transfer) } {
+        match unsafe { neocogi_com_sdk::testing::try_shared_from_raw(transfer) } {
             Ok(owner) => owner,
             Err(status) => return status,
         }

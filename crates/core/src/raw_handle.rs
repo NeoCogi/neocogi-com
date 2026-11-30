@@ -91,6 +91,16 @@ impl<T: ComInterface + ?Sized> Eq for ComRaw<T> {}
 /// fn copyable<T: Copy>() {}
 /// copyable::<NcRawSharedOwner<IUnknown>>();
 /// ```
+///
+/// Dispatch loans do not carry a transferred owner:
+/// ```compile_fail
+/// use neocogi_com::{ComRef, IUnknown, NcRawSharedOwner};
+/// fn owner(loan: ComRef<'_, IUnknown>) -> NcRawSharedOwner<IUnknown> { loan.as_raw() }
+/// ```
+/// ```compile_fail
+/// use neocogi_com::{ComMut, IUnknown, NcRawSharedOwner};
+/// fn owner(loan: ComMut<'_, IUnknown>) -> NcRawSharedOwner<IUnknown> { loan.as_raw() }
+/// ```
 #[repr(C)]
 pub struct NcRawSharedOwner<T: ComInterface + ?Sized> {
     /// Selected interface at the canonical allocation address.
@@ -135,6 +145,16 @@ impl<T: ComInterface + ?Sized> core::fmt::Debug for NcRawSharedOwner<T> {
 ///
 /// Copying the record acquires nothing. The producer retains the original
 /// owner throughout the enclosing borrow and supplies its common shared backing.
+///
+/// Dispatch loans do not grant retention:
+/// ```compile_fail
+/// use neocogi_com::{ComRef, IUnknown, NcRawSharedLender};
+/// fn lender(loan: ComRef<'_, IUnknown>) -> NcRawSharedLender<IUnknown> { loan.as_raw() }
+/// ```
+/// ```compile_fail
+/// use neocogi_com::{ComMut, IUnknown, NcRawSharedLender};
+/// fn lender(loan: ComMut<'_, IUnknown>) -> NcRawSharedLender<IUnknown> { loan.as_raw() }
+/// ```
 #[repr(C)]
 pub struct NcRawSharedLender<T: ComInterface + ?Sized> {
     /// Selected method view of the live lender.

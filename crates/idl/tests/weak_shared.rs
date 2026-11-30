@@ -97,7 +97,7 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
     fs::write(
         project.path().join("Cargo.toml"),
         format!(
-            "[package]\nname='weak-shared-proof'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[dependencies]\nneocogi-com-sdk={{path={:?}}}\n",
+            "[package]\nname='weak-shared-proof'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[dependencies]\nneocogi-com-sdk={{path={:?},features=['test-support']}}\n",
             root.join("crates/com"),
         ),
     )

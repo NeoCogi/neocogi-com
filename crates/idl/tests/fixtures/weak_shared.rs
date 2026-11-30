@@ -160,13 +160,13 @@ mod tests {
         let (_local, weak, _) = counter();
         let mut store = store(&weak);
         assert_eq!(
-            unsafe { NcSharedWeakLender::<CounterAbi>::from_raw(NcSharedWeakRaw::null()) }.err().unwrap(),
+            unsafe { testing::weak_lender_from_raw::<CounterAbi>(NcSharedWeakRaw::null()) }.err().unwrap(),
             NC_E_POINTER,
         );
         let unrelated = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
         let wrong = unrelated.downgrade();
         assert_eq!(
-            unsafe { NcSharedWeakLender::<CounterAbi>::from_raw(wrong.as_raw()) }.err().unwrap(),
+            unsafe { testing::weak_lender_from_raw::<CounterAbi>(wrong.as_raw()) }.err().unwrap(),
             NC_E_NOINTERFACE,
         );
         assert!(store.get().unwrap().same_object(&weak));
@@ -231,7 +231,7 @@ mod tests {
     fn wrong_expired_weak_result_releases_its_final_count() {
         unsafe extern "C" fn wrong_result(_: *mut core::ffi::c_void, out: *mut ComWeak<CounterAbi>) -> NcStatus {
             let proposal = WEAK_RESULT.replace(NcSharedWeakRaw::null());
-            match unsafe { ComWeak::try_from_raw(proposal) } {
+            match unsafe { testing::try_weak_from_raw(proposal) } {
                 Ok(owner) => {
                     unsafe { out.write(owner) };
                     NC_OK
@@ -318,7 +318,7 @@ mod tests {
     fn raw_null_weak_result_is_rejected_before_publication() {
         // SAFETY: this fixture supplies the required writable output record.
         unsafe extern "C" fn null_result(_: *mut core::ffi::c_void, out: *mut ComWeak<CounterAbi>) -> NcStatus {
-            match unsafe { ComWeak::try_from_raw(NcSharedWeakRaw::null()) } {
+            match unsafe { testing::try_weak_from_raw(NcSharedWeakRaw::null()) } {
                 Ok(owner) => {
                     unsafe { out.write(owner) };
                     NC_OK

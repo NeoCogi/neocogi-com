@@ -139,7 +139,7 @@ mod tests {
         assert_eq!(out.view.vtable, &VTABLE as *const IUnknownVTable);
         assert_eq!(FACTORY_FREES.load(Ordering::SeqCst), 0);
         // SAFETY: Successful acquisition transferred the fixture's initial owner.
-        assert_eq!(unsafe { neocogi_com::raw::release(out) }, 0);
+        assert_eq!(unsafe { neocogi_com::testing::release_shared(out) }, 0);
         assert_eq!(FACTORY_FREES.load(Ordering::SeqCst), 1);
         assert_eq!(FACTORY_DROPS.load(Ordering::SeqCst), 1);
     }

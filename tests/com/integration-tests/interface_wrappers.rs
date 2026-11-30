@@ -113,7 +113,7 @@ static ALTERNATE_DERIVED: IDerivedVTable = IDerivedVTable {
 /// and weak promotion resolve the canonical provider table for the same object.
 #[test]
 fn shared_identity_queries_preserve_the_exact_adapter_view() {
-    use neocogi_com_sdk::{IUnknown, raw};
+    use neocogi_com_sdk::IUnknown;
     let drops = Arc::new(AtomicUsize::new(0));
     let canonical = ComArc::<IDerivedAbi>::new(SharedValue {
         state: State {
@@ -126,7 +126,7 @@ fn shared_identity_queries_preserve_the_exact_adapter_view() {
     transfer.view.vtable = &ALTERNATE_DERIVED;
     // SAFETY: The exact static adapter calls this live shared allocation and
     // carries its original strong credit. Its exact identity is in the catalog.
-    let owner = unsafe { ComArc::<IDerivedAbi>::try_from_raw(transfer) }.unwrap();
+    let owner = unsafe { neocogi_com_sdk::testing::try_shared_from_raw::<IDerivedAbi>(transfer) }.unwrap();
     let original = owner.as_raw();
     assert_ne!(original.vtable, canonical_view.vtable);
     assert_eq!(owner.value(), Ok(97));
@@ -154,7 +154,7 @@ fn shared_identity_queries_preserve_the_exact_adapter_view() {
     assert_eq!(promoted.value(), Ok(42));
     drop((cloned, equivalent, projected, root, discovered, promoted));
     // SAFETY: This exact transfer consumes the sole remaining strong credit.
-    assert_eq!(unsafe { raw::release(owner.into_raw()) }, 0);
+    assert_eq!(unsafe { neocogi_com_sdk::testing::release_shared(owner.into_raw()) }, 0);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
     assert!(weak.upgrade().unwrap().is_none());
 }
@@ -208,7 +208,7 @@ fn method_view_reborrows_have_no_lifecycle_traffic() {
     assert_eq!(owner.value(), Err(NC_E_CLOSED));
     assert_eq!(owner.as_raw(), pair);
     // SAFETY: The transferred credit is the only owner of this allocation.
-    assert_eq!(unsafe { neocogi_com_sdk::raw::release(owner.into_raw()) }, 0);
+    assert_eq!(unsafe { neocogi_com_sdk::testing::release_shared(owner.into_raw()) }, 0);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 

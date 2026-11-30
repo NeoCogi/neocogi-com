@@ -1,6 +1,6 @@
 //! Raw admission tests own real references and observe allocator-local cleanup.
 use super::*;
-use crate::{ComRaw, NcSharedWeakRaw, ComWeak, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_POINTER};
+use crate::{ComRaw, NcSharedWeakRaw, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_POINTER};
 
 /// This second zero-method table has valid boxed callbacks for the same concrete
 /// storage, but is intentionally omitted from that allocation's canonical list.
@@ -86,7 +86,7 @@ fn shared_identity_rejection_frees_the_final_expired_weak() {
         (*control).weak_retain();
         NcSharedLifetimeState::release(super::present(control));
         assert_eq!(
-            ComWeak::<crate::INcBytesAbi>::try_from_raw(NcSharedWeakRaw { control }).unwrap_err(),
+            crate::testing::try_weak_from_raw::<crate::INcBytesAbi>(NcSharedWeakRaw { control }).unwrap_err(),
             NC_E_NOINTERFACE
         );
     }

@@ -155,7 +155,8 @@ fn factory_bootstrap_transfers_the_exact_typed_root() {
     // identity applies to the one reference the generated bootstrap transfers.
     let unknown = unsafe { bootstrap(neocogi_com_host::initialize_process()).__nc_complete(ValueFactoryAbi::INTERFACE_ID) }.unwrap();
     // SAFETY: Successful acquisition transferred exactly one live reference.
-    let factory = unsafe { ComArc::<ValueFactoryAbi>::try_from_raw(unknown.cast()) }.expect("acquisition did not return the exact declared factory table");
+    let factory = unsafe { neocogi_com_sdk::testing::try_shared_from_raw::<ValueFactoryAbi>(unknown.cast()) }
+        .expect("acquisition did not return the exact declared factory table");
     let value = factory.create(41).expect("interface method failed");
     assert_eq!(value.value().expect("value method failed"), 41);
 }

@@ -191,10 +191,10 @@ fn plugin_export_spelling_is_legal_with_dynamic_feature_off_and_on() {
                 }}.unwrap();
                 // SAFETY: success supplies a live common prefix; erasure leaves
                 // the Root identity intact rather than converting to IUnknown.
-                assert_eq!(unsafe {{ neocogi_com_sdk::raw::validate_interface(raw.view) }}, Err(neocogi_com_sdk::NC_E_NOINTERFACE));
-                // SAFETY: the checked adopter verifies Root before constructing
-                // its typed owner and releases a rejected transfer.
-                let owner = unsafe {{ neocogi_com_sdk::ComArc::<RootAbi>::try_from_raw(raw.cast()) }}.unwrap();
+                assert_eq!(unsafe {{ *(*raw.view.vtable).interface_id }}, <RootAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID);
+                // SAFETY: factory completion checked the signed Root view and
+                // transferred one live owner.
+                let owner = unsafe {{ neocogi_com_sdk::ComArc::<RootAbi>::from_raw(raw.cast()) }};
                 assert_eq!(owner.value(), Ok(73));
             }}
         "#

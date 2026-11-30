@@ -25,7 +25,7 @@ fn factory_registration_borrows_an_admitted_owner() {
     let factory = identity.query::<IPersistenceFactoryAbi>().unwrap();
     // SAFETY: Raw admission borrows the live shared backing and readable table.
     assert!(matches!(
-        unsafe { neocogi_com_sdk::NcSharedLender::<IPersistenceFactoryAbi>::from_raw(identity.as_raw_lender().cast()) },
+        unsafe { neocogi_com_sdk::testing::shared_lender_from_raw::<IPersistenceFactoryAbi>(identity.as_raw_lender().cast()) },
         Err(neocogi_com_sdk::NC_E_NOINTERFACE)
     ));
     // SAFETY: The exact owner and the exclusive context outlive the call.

@@ -114,7 +114,7 @@ fn repeated_diamond_adds_no_per_object_interface_storage() {
 /// Calls the native selector independently of the Rust typed query path.
 unsafe fn select(source: neocogi_com_sdk::NcRawSharedLender<IUnknown>, identity: &NcInterfaceId) -> Result<neocogi_com_sdk::ComRaw<IUnknown>, NcStatus> {
     // SAFETY: The source lends the original shared allocation throughout lookup.
-    unsafe { neocogi_com_sdk::raw::__nc_select_shared(source, identity) }
+    unsafe { neocogi_com_sdk::testing::select_shared(source, identity) }
 }
 
 /// Every pair selects the same canonical addresses and one reference-count identity.

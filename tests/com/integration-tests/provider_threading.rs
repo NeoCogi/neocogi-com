@@ -94,12 +94,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
                 send::<ComArc<SharedAbi>>();
                 sync::<ComArc<SharedAbi>>();
                 let raw = pointer.as_raw();
-                // SAFETY: the owner retains the table and shared backing
-                // while the checked ABI query acquires its own reference.
-                unsafe {{
-                    let selected = neocogi_com_sdk::raw::__nc_select_shared(pointer.as_raw_lender().cast(), &SharedAbi::INTERFACE_ID).unwrap();
-                    assert_eq!(selected, raw.cast());
-                }}
+                assert_eq!(pointer.query::<SharedAbi>().unwrap().as_raw(), raw);
                 assert_eq!(pointer.clone().as_raw(), raw);
                 std::thread::spawn(move || assert_eq!(pointer.value(), Ok(42))).join().unwrap();
                 assert_eq!(<SharedAbi as ComInterface>::THREADING.as_raw(), 1);

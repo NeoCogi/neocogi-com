@@ -186,22 +186,25 @@ fn provider_lifetime_prefix_guide_executes_with_private_helpers() {
         impl Drop for Shared { fn drop(&mut self) { DROPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst); } }
         impl Drop for Exclusive { fn drop(&mut self) { DROPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst); } }
         #[test] fn dispatch_and_shared_authority_are_independent() {
-            use neocogi_com_sdk::{IUnknown, NcRawSharedOwner};
+            use neocogi_com_sdk::IUnknown;
             let shared = ::neocogi_com_sdk::ComArc::<IUnknown>::new(Shared);
             let exclusive = neocogi_com_sdk::ComBox::<IUnknown>::new(Exclusive);
-            assert_eq!(shared.query::<ProbeAbi>().unwrap().value(), Ok(1));
+            let selected = shared.query::<ProbeAbi>().unwrap();
+            assert_eq!(selected.value(), Ok(1));
             assert_eq!(exclusive.query_ref::<ProbeAbi>().unwrap().value(), Ok(2));
             let prefix = interface_prefix(&<ProbeAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID);
-            let lender = shared.as_raw_lender();
+            let view = selected.as_raw().cast::<IUnknown>();
+            let retained = selected.clone();
             unsafe {
-                let view = neocogi_com_sdk::raw::__nc_select_shared(lender, &*prefix.interface_id).unwrap();
-                assert_eq!(neocogi_com_sdk::raw::validate_interface(view.cast::<ProbeAbi>()), Ok(()));
-                assert_eq!(neocogi_com_sdk::raw::add_ref(lender), 2);
-                assert_eq!(neocogi_com_sdk::raw::release(NcRawSharedOwner { view }), 1);
+                assert_eq!(*(*view.vtable).interface_id, *prefix.interface_id);
                 let raw = exclusive.into_raw();
                 drop(neocogi_com_sdk::ComBox::<IUnknown>::from_raw(raw));
             }
+            drop(selected);
             drop(shared);
+            assert_eq!(retained.value(), Ok(1));
+            assert_eq!(DROPS.load(std::sync::atomic::Ordering::SeqCst), 1);
+            drop(retained);
             assert_eq!(DROPS.load(std::sync::atomic::Ordering::SeqCst), 2);
         }
     "#;
@@ -213,21 +216,19 @@ fn provider_lifetime_prefix_guide_executes_with_private_helpers() {
     // Each deliberately named import must fail for its own expected visibility
     // reason; an unrelated compile error cannot stand in for a missing rejection.
     let rejected = [
-        ("weak_retain", "E0432"),
-        ("weak_release", "E0432"),
-        ("weak_upgrade", "E0432"),
-        ("admit_interface", "E0432"),
-        ("release_rejected_weak", "E0432"),
-        ("nc_shared_release", "E0432"),
-        ("nc_exclusive_release", "E0432"),
-        ("nc_strong_release", "E0432"),
-        ("CANONICAL_UNKNOWN_VTABLE", "E0432"),
+        ("lifetime::weak_retain", "E0432"),
+        ("lifetime::weak_release", "E0432"),
+        ("lifetime::weak_upgrade", "E0432"),
+        ("lifetime::admit_interface", "E0432"),
+        ("lifetime::release_rejected_weak", "E0432"),
+        ("lifetime::nc_shared_release", "E0432"),
+        ("lifetime::nc_exclusive_release", "E0432"),
+        ("lifetime::nc_strong_release", "E0432"),
+        ("lifetime::CANONICAL_UNKNOWN_VTABLE", "E0432"),
+        ("raw", "E0432"),
+        ("testing", "E0432"),
     ];
-    let private = rejected
-        .iter()
-        .map(|(name, _)| format!("use neocogi_com_sdk::lifetime::{name};\n"))
-        .collect::<String>()
-        + "fn main() {}\n";
+    let private = rejected.iter().map(|(name, _)| format!("use neocogi_com_sdk::{name};\n")).collect::<String>() + "fn main() {}\n";
     fs::write(project.path().join("src/private.rs"), private).unwrap();
     let target = std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| root.join("target").into_os_string());
     let output = Command::new("cargo")

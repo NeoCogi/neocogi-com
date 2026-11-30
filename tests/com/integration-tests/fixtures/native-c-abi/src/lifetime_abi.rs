@@ -3,11 +3,11 @@
 
 use core::{alloc::Layout, ptr};
 
+use neocogi_com_sdk::testing;
 use neocogi_com_sdk::{
     ComArc, ComValue, ComWeak, IUnknown, IUnknownVTable, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NcInterfaceId,
     NcRawSharedLender, NcRawSharedOwner, NcSharedWeakLender, NcSharedWeakRaw, NcStatus, ValueBudget,
     lifetime::{NcObjectTypeInfo, NcSharedLifetimeState},
-    raw,
 };
 
 /// Layout of one complete C provider allocation.
@@ -76,7 +76,7 @@ unsafe extern "C" fn nc_test_shared_init(storage: *mut NcSharedLifetimeState, pe
 /// A complete pair lends genuine shared backing for this operation.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn nc_test_shared_retain(lender: NcRawSharedLender<IUnknown>) -> u32 {
-    unsafe { raw::add_ref(lender) }
+    unsafe { testing::retain_shared(lender) }
 }
 
 /// Consumes one strong credit and returns the remaining count capped to u32.
@@ -85,7 +85,7 @@ unsafe extern "C" fn nc_test_shared_retain(lender: NcRawSharedLender<IUnknown>) 
 /// A complete pair transfers exactly one strong credit of its shared backing.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn nc_test_shared_release(owner: NcRawSharedOwner<IUnknown>) -> u32 {
-    unsafe { raw::release(owner) }
+    unsafe { testing::release_shared(owner) }
 }
 
 /// Selects the exact canonical table on the same object without taking a credit.
@@ -103,7 +103,7 @@ unsafe extern "C" fn nc_test_shared_select(lender: NcRawSharedLender<IUnknown>, 
     let Some(requested) = (unsafe { requested.as_ref() }) else {
         return NC_E_POINTER;
     };
-    match unsafe { raw::__nc_select_shared(lender, requested) } {
+    match unsafe { testing::select_shared(lender, requested) } {
         Ok(view) => {
             unsafe { out.write(view.vtable) };
             NC_OK
@@ -123,13 +123,13 @@ unsafe extern "C" fn nc_test_shared_downgrade(lender: NcRawSharedLender<IUnknown
         return NC_E_POINTER;
     }
     unsafe { out.write(NcSharedWeakRaw::null()) };
-    let view = match unsafe { raw::__nc_select_shared(lender, &IUnknown::INTERFACE_ID) } {
+    let view = match unsafe { testing::select_shared(lender, &IUnknown::INTERFACE_ID) } {
         Ok(view) => view,
         Err(status) => return status,
     };
     // The C side keeps its original credit. The exact root pair lends a
     // temporary typed owner for downgrade.
-    let owner = unsafe { ComArc::<IUnknown>::clone_from_raw(NcRawSharedLender { view }) };
+    let owner = unsafe { testing::clone_shared_from_raw::<IUnknown>(NcRawSharedLender { view }) };
     unsafe { out.write(owner.downgrade().into_raw()) };
     NC_OK
 }
@@ -192,7 +192,7 @@ unsafe extern "C" fn nc_test_weak_upgrade(source: NcSharedWeakRaw, requested: *c
     };
     // A failed exact selection drops the temporary strong owner. Success
     // transfers the same credit with the requested canonical table.
-    let view = match unsafe { raw::__nc_select_shared(owner.as_raw_lender(), requested) } {
+    let view = match unsafe { testing::select_shared(owner.as_raw_lender(), requested) } {
         Ok(view) => view,
         Err(status) => return status,
     };
@@ -208,6 +208,6 @@ unsafe extern "C" fn nc_test_weak_upgrade(source: NcSharedWeakRaw, requested: *c
 /// A present token keeps genuine shared backing and the canonical root catalog
 /// live for this call.
 unsafe fn decode_weak(source: &NcSharedWeakRaw) -> Result<ComWeak<IUnknown>, NcStatus> {
-    let lender = unsafe { NcSharedWeakLender::from_raw(*source) }?;
+    let lender = unsafe { testing::weak_lender_from_raw(*source) }?;
     unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::default()) }
 }

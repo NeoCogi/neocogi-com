@@ -16,6 +16,8 @@ categories = ["api-bindings", "development-tools::ffi"]
 default = []
 alloc = []
 std = ["alloc"]
+# Enables raw fixture adapters for integration tests that build core as a dependency.
+test-support = []
 
 [dev-dependencies]
 syn.workspace = true

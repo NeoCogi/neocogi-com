@@ -119,6 +119,9 @@ mod runtime;
 mod tests;
 
 pub use neocogi_com::lifetime;
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use neocogi_com::testing;
 pub use neocogi_com::ComBox;
 pub use neocogi_com::{NcCopyFromBufferOffset, ComWeak, NcSharedWeakLender, NcSharedWeakRaw};
 pub use neocogi_com::{NcHostApi, validate_host_api};
@@ -149,7 +152,7 @@ pub use neocogi_com::{
     NcInspectPluginDescriptorCallback, NcInterfaceDescriptor, NcInterfaceId, NcMethodDescriptor, NcMethodParamDescriptor, NcPersistenceApi,
     NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NcMethodReturnDescriptor, NcPluginDependencyDescriptor, NcFactoryInfo, NcFactoryResult,
     NcPluginInfo, NcPluginRegistration, NcQualifiedNameError, NcPluginApi, NcStaticUtf8, NcStatus, NcUtf8View, NcVersionTextError, ParseGuidError,
-    QUALIFIED_NAME_INC_BYTES, QUALIFIED_NAME_INC_STRING, guid_from_qualified_name, raw, return_plugin_descriptor, validate_plugin_descriptor,
+    QUALIFIED_NAME_INC_BYTES, QUALIFIED_NAME_INC_STRING, guid_from_qualified_name, return_plugin_descriptor, validate_plugin_descriptor,
     validate_qualified_name, validate_version_text, validate_rust_path, NcRustPathError, NC_DESCRIPTOR_RUST_PATH_MAX_LEN,
 };
 pub use object::{ComExclusiveObject, ComObject};

@@ -1,0 +1,134 @@
+//! Raw fixture adapters for testing ownership and exact ABI identity.
+//!
+//! These helpers require the same genuine backing and live metadata as the
+//! native contracts they exercise. Production entry points accept their
+//! declared owners or loans directly.
+
+use core::{marker::PhantomData, ptr::NonNull};
+use crate::{
+    ComArc, ComInterface, ComRaw, ComWeak, IUnknown, NC_E_POINTER, NcInterfaceId, NcRawSharedLender, NcRawSharedOwner, NcSharedLender, NcSharedWeakLender,
+    NcSharedWeakRaw, NcStatus,
+    lifetime::NcSharedLifetimeState,
+    ptr::NonNullComRaw,
+    raw::{check_shared_transfer, validate_present_table},
+};
+
+/// Checks a proposed shared transfer before a fixture writes a typed result.
+/// Rejection consumes the original credit of a complete transfer.
+///
+/// # Safety
+/// A complete pair transfers one genuine strong credit. The table and its
+/// identity metadata are readable even on rejection. The producer supplies
+/// the backing, lifetime and signed permissions of an accepted view.
+pub unsafe fn try_shared_from_raw<T: ComInterface + ?Sized>(owner: NcRawSharedOwner<T>) -> Result<ComArc<T>, NcStatus> {
+    let pair = NonNullComRaw::new(owner.view).ok_or(NC_E_POINTER)?;
+    unsafe { check_shared_transfer(pair.object, pair.vtable.cast(), &T::INTERFACE_ID) }?;
+    Ok(unsafe { ComArc::__nc_from_non_null_parts(pair.object, pair.vtable) })
+}
+
+/// Checks a raw weak transfer, including an expired token. Rejection consumes
+/// a present token's weak credit through the original allocation.
+///
+/// # Safety
+/// A present token transfers genuine weak backing and the provider obligations
+/// of [`ComWeak::from_raw`], including readable metadata even on rejection.
+pub unsafe fn try_weak_from_raw<T: ComInterface + ?Sized>(owner: NcSharedWeakRaw) -> Result<ComWeak<T>, NcStatus> {
+    let control = NonNull::new(owner.control).ok_or(NC_E_POINTER)?;
+    if let Err(status) = unsafe { control.as_ref().try_cast(&T::INTERFACE_ID) } {
+        unsafe { NcSharedLifetimeState::weak_release(control) };
+        return Err(status);
+    }
+    Ok(unsafe { ComWeak::from_present_owned(control) })
+}
+
+/// Validates a two-word shared loan without acquiring a strong credit.
+///
+/// # Safety
+/// A complete record lends genuine shared backing and a readable table and
+/// identity. The producer supplies the exact signed view on success and keeps
+/// its backing and provider live through all owners acquired from the loan.
+pub unsafe fn shared_lender_from_raw<T: ComInterface + ?Sized>(lender: NcRawSharedLender<T>) -> Result<NcSharedLender<T>, NcStatus> {
+    let raw = NonNullComRaw::new(lender.view).ok_or(NC_E_POINTER)?;
+    unsafe { validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }?;
+    Ok(NcSharedLender { raw })
+}
+
+/// Validates a weak loan without retaining or promoting it.
+///
+/// # Safety
+/// A present pointer lends genuine shared weak backing through acquisition.
+/// Its catalog and provider remain live through any acquired tokens or strong
+/// owners. The exact interface supplies the required signed permissions.
+pub unsafe fn weak_lender_from_raw<T: ComInterface + ?Sized>(lender: NcSharedWeakRaw) -> Result<NcSharedWeakLender<T>, NcStatus> {
+    let control = NonNull::new(lender.control).ok_or(NC_E_POINTER)?;
+    unsafe { control.as_ref().try_cast(&T::INTERFACE_ID) }?;
+    Ok(NcSharedWeakLender { control, marker: PhantomData })
+}
+
+/// Acquires one independent owner through an already established raw loan.
+///
+/// # Safety
+/// Both words are present and lend the exact signed T interface and live
+/// shared backing through the operation. The resulting owner may retain the
+/// selected table and provider under that interface's signed permissions.
+pub unsafe fn clone_shared_from_raw<T: ComInterface + ?Sized>(lender: NcRawSharedLender<T>) -> ComArc<T> {
+    let raw = unsafe { NonNullComRaw::from_present(lender.view) };
+    unsafe { NcSharedLender { raw }.retain() }
+}
+
+/// Selects an exact table without acquiring a reference.
+///
+/// # Safety
+/// A complete record lends live shared backing and its immutable catalog.
+/// The request remains readable through selection.
+pub unsafe fn select_shared(source: NcRawSharedLender<IUnknown>, expected: &NcInterfaceId) -> Result<ComRaw<IUnknown>, NcStatus> {
+    let source = NonNullComRaw::new(source.view).ok_or(NC_E_POINTER)?;
+    let header = unsafe { source.object.cast::<NcSharedLifetimeState>().as_ref() };
+    let vtable = unsafe { header.try_cast(expected) }?;
+    Ok(ComRaw {
+        object: source.object.as_ptr(),
+        vtable: vtable.as_ptr(),
+    })
+}
+
+/// Checks a complete pair against a runtime identity without dispatching.
+///
+/// # Safety
+/// Present table metadata and the requested identity are readable.
+pub unsafe fn validate_iunknown(raw: ComRaw<IUnknown>, expected: &NcInterfaceId) -> Result<(), NcStatus> {
+    let pair = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
+    unsafe { validate_present_table(pair.vtable, expected) }
+}
+
+/// Checks a complete pair against the exact static interface without dispatching.
+///
+/// # Safety
+/// Present table metadata is readable under the current native ABI.
+pub unsafe fn validate_interface<T: ComInterface + ?Sized>(raw: ComRaw<T>) -> Result<(), NcStatus> {
+    unsafe { validate_iunknown(raw.cast(), &T::INTERFACE_ID) }
+}
+
+/// Retains one strong credit and reports the observed count. An incomplete
+/// record contributes zero credits.
+///
+/// # Safety
+/// A complete record lends live backing with a genuine shared header.
+pub unsafe fn retain_shared<T: ComInterface + ?Sized>(lender: NcRawSharedLender<T>) -> u32 {
+    let Some(pair) = NonNullComRaw::new(lender.view) else {
+        return 0;
+    };
+    unsafe { pair.object.cast::<NcSharedLifetimeState>().as_ref().retain() }
+}
+
+/// Releases the original credit and reports the observed count. An incomplete
+/// record transfers nothing.
+///
+/// # Safety
+/// A complete record transfers one live strong credit on genuine shared
+/// backing, even when its selected interface is rejected.
+pub unsafe fn release_shared<T: ComInterface + ?Sized>(owner: NcRawSharedOwner<T>) -> u32 {
+    let Some(pair) = NonNullComRaw::new(owner.view) else {
+        return 0;
+    };
+    unsafe { NcSharedLifetimeState::release(pair.object.cast()) }
+}

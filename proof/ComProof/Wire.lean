@@ -28,7 +28,8 @@ Rust return projection. `safe_wrapper_method_body` in
 `crates/idl/src/codegen/interface.rs` checks the native status before reading
 the output. The checked constructors on `ComRef` and `ComMut` in
 `crates/core/src/ptr.rs` inspect method pairs. `completeSharedResult` models
-`ComArc::try_from_raw` at explicit raw imports. Generated owning methods use
+the shared raw-pair check used for factory transfers and by
+`testing::try_shared_from_raw` in fixtures. Generated owning methods use
 `completeNativeOwner` to classify the ABI status and move an existing owner.
 `ComBox::try_from_raw`
 in `crates/core/src/boxed.rs` selects canonical dispatch at a raw boxed import.
@@ -822,7 +823,7 @@ A generated weak result uses `completeTypedOwner`. Null transfers nothing
 (modeled with `.requiredPairAbsent`, matching Rust's
 `NC_E_POINTER`); a present token rejected by `try_cast` owes one
 `NcSharedLifetimeState::weak_release`. See
-[`ComWeak::try_from_raw`](../../crates/core/src/weak.rs). -/
+[`testing::try_weak_from_raw`](../../crates/core/src/testing.rs). -/
 def completeWeakResult (checkWeak : Nat → Identity → Except Error Unit) (expected : Identity)
     (status : NativeStatus) (control : Option Nat) : ResultCompletion :=
   match status with
@@ -1032,7 +1033,7 @@ both-null. Rust reports `NC_E_POINTER` for each rejected shape.
 
 [`ComRaw`](../../crates/core/src/raw_handle.rs#L21),
 [`ComRef::try_from_optional_raw`](../../crates/core/src/ptr.rs),
-[`raw::__nc_validate_iunknown_interface`](../../crates/core/src/ptr.rs),
+[`testing::validate_iunknown`](../../crates/core/src/testing.rs),
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs).
 -/
 
@@ -1059,7 +1060,7 @@ checks the supplied identity before asking for the canonical table. Success
 keeps the same allocation and moves its owner to the selected table. The
 boxed error branch releases the transferred boxed owner.
 
-[`ComArc::try_from_raw`](../../crates/core/src/ptr.rs),
+[`testing::try_shared_from_raw`](../../crates/core/src/testing.rs),
 [`ComBox::try_from_raw`](../../crates/core/src/boxed.rs).
 -/
 
@@ -1117,7 +1118,7 @@ example : completeResult tables expected (.borrowed (optional := false) .shared)
 /-!
 ### Converting a 1-word raw weak owner
 
-[`ComWeak::try_from_raw`](../../crates/core/src/weak.rs)
+[`testing::try_weak_from_raw`](../../crates/core/src/testing.rs)
 rejects null without releasing and releases a present token once when `try_cast`
 rejects its identity, including after expiration
 ([`shared_identity_rejection_frees_the_final_expired_weak`](../../crates/core/src/lifetime/tests/admission.rs#L93)).

@@ -130,9 +130,8 @@ this contract.
 
 Unsafe Rust adoption of an already verified pair follows the caller's proof.
 `ComArc::from_raw`, `ComBox::from_raw`, and
-`ComRef::from_raw` use both words directly. `ComArc::clone_from_raw`
-retains the established lender once and returns the exact owner. Such entry
-points require a complete exact pair before the call.
+`ComRef::from_raw` use both words directly. These entry points require a
+complete exact pair before the call.
 
 ### Directional interface slots
 
@@ -150,15 +149,15 @@ transfer a present owner. Negative status leaves the owner slot unread and
 transfers no reference. On success with absence, companion buffer completion
 still applies.
 
-Raw result adapters can instead receive a proposed `NcRawSharedOwner`.
-Checked admission establishes both pointer words and exact identity before
-yielding the owner. Rejection of a complete transfer releases its original
-credit. A compatible alternate callable table may have a distinct address.
-Its exact identity belongs to the allocation's catalog.
+Factory bootstrap and forwarding can receive a proposed `NcRawSharedOwner`.
+Their adapter checks both pointer words and exact identity before yielding the
+owner. Rejection of a complete transfer releases its original credit. A
+compatible alternate callable table may have a distinct address. Its exact
+identity belongs to the allocation's catalog.
 
-A raw retainable shared lender uses `NcRawSharedLender`. Admitting an exact
-required lender produces `NcSharedLender`, a two-word C record with both
-fields present. A typed shared owner can lend that admitted view directly.
+A typed shared owner lends `NcSharedLender` directly as a two-word C record
+with both fields present. The fixture adapters can check an explicitly authored
+`NcRawSharedLender` before using it as a shared field.
 The producer keeps its shared backing live through the call. Decoding an
 admitted shared field acquires one independent owner of the original pair.
 
@@ -416,10 +415,11 @@ The provider supplies concrete value destruction and storage deallocation throug
 `NcObjectTypeInfo`. Each cleanup runs in the allocating provider.
 
 The Rust lifetime engine operates directly on the common header. Retain
-acquires one strong credit, and release consumes one. The native-shaped Rust
-raw operations report the count at the corresponding atomic step, capped at
-`UINT32_MAX`, and return zero for an incomplete record. Final strong release
+acquires one strong credit, and release consumes one. Final strong release
 destroys the concrete value. Final weak release frees the original storage.
+The SDK's opt-in `testing` module supplies fixture probes for raw transfers,
+selection and reference counts. Its count probes report the count at the
+atomic step, capped at `UINT32_MAX`, and return zero for an incomplete record.
 Selection requires a live lender and finds the exact canonical table without
 retaining. Plain borrowed and scoped method views carry access from their actual
 lenders.

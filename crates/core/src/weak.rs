@@ -5,7 +5,7 @@
 //! value. Logical domain closure is deliberately independent of this protocol.
 use core::{marker::PhantomData, ptr::NonNull};
 use crate::lifetime::NcSharedLifetimeState;
-use crate::{__NcSupportedBy, ComInterface, ComArc, IUnknown, NcStatus, NC_E_POINTER};
+use crate::{__NcSupportedBy, ComInterface, ComArc, IUnknown, NcStatus};
 
 /// An ABI token for one nullable shared lifetime header.
 ///
@@ -33,9 +33,9 @@ impl NcSharedWeakRaw {
 #[repr(transparent)]
 pub struct NcSharedWeakLender<T: ComInterface + ?Sized> {
     /// Present shared bookkeeping retained by the caller's weak loan.
-    control: NonNull<NcSharedLifetimeState>,
+    pub(crate) control: NonNull<NcSharedLifetimeState>,
     /// Exact interface and signed access capability established at admission.
-    marker: PhantomData<fn(*const T) -> *const T>,
+    pub(crate) marker: PhantomData<fn(*const T) -> *const T>,
 }
 impl<T: ComInterface + ?Sized> Copy for NcSharedWeakLender<T> {}
 impl<T: ComInterface + ?Sized> Clone for NcSharedWeakLender<T> {
@@ -44,20 +44,6 @@ impl<T: ComInterface + ?Sized> Clone for NcSharedWeakLender<T> {
     }
 }
 impl<T: ComInterface + ?Sized> NcSharedWeakLender<T> {
-    /// Checks the raw weak pointer and its exact signed interface without retaining.
-    ///
-    /// # Safety
-    /// A present raw pointer lends genuine shared weak backing. The caller
-    /// retains it through acquisition. The producer keeps the catalog and
-    /// provider code live through all acquired tokens and their promotions.
-    /// The exact match supplies T's signed permissions for retain, release,
-    /// deallocation and promotion of every acquired token.
-    pub unsafe fn from_raw(raw: NcSharedWeakRaw) -> Result<Self, NcStatus> {
-        let control = NonNull::new(raw.control).ok_or(NC_E_POINTER)?;
-        unsafe { control.as_ref().try_cast(&T::INTERFACE_ID) }?;
-        Ok(Self { control, marker: PhantomData })
-    }
-
     /// Acquires one weak credit from the already admitted loan.
     ///
     /// # Safety
@@ -122,27 +108,6 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
         Self { control, marker: PhantomData }
     }
 
-    /// Converts a raw weak owner after checking its pointer and exact identity.
-    /// Expired values remain transportable; this never promotes them.
-    /// Rejection releases the transferred weak reference exactly once.
-    ///
-    /// # Safety
-    /// A present token transfers one retained genuine shared state with matching
-    /// provider metadata/code and the producer threading obligations of
-    /// [`Self::from_raw`]. This validates presence and exact interface
-    /// identity; supplying boxed backing violates the ABI producer contract.
-    #[doc(hidden)]
-    pub unsafe fn try_from_raw(raw: NcSharedWeakRaw) -> Result<Self, NcStatus> {
-        let control = NonNull::new(raw.control).ok_or(NC_E_POINTER)?;
-        // SAFETY: the producer establishes shared backing before this call;
-        // exact interface rejection still consumes its one shared weak reference.
-        if let Err(status) = unsafe { control.as_ref().try_cast(&T::INTERFACE_ID) } {
-            unsafe { NcSharedLifetimeState::weak_release(control) };
-            return Err(status);
-        }
-        // Only validated tokens acquire the typed shared-weak invariant.
-        Ok(Self { control, marker: PhantomData })
-    }
     /// Borrows the control identity without extending or transferring its lifetime.
     pub fn as_raw(&self) -> NcSharedWeakRaw {
         NcSharedWeakRaw { control: self.control.as_ptr() }

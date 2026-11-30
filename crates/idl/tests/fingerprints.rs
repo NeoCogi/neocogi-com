@@ -208,7 +208,7 @@ fn canonical_interfaces_keep_exact_identities() {
 /// a typed call slot. A generic parameter may become boxed only when closed.
 #[test]
 fn old_boxed_call_slots_fail_exact_interface_admission() {
-    use neocogi_com::{ComRaw, IUnknownVTable, NC_E_ABI_VERSION, NcAbiDigest, NcInterfaceId, raw};
+    use neocogi_com::{ComRaw, IUnknownVTable, NC_E_ABI_VERSION, NcAbiDigest, NcInterfaceId};
 
     let graph = resolve_modules(vec![
         parse_module(
@@ -274,7 +274,7 @@ fn old_boxed_call_slots_fail_exact_interface_admission() {
             };
             // SAFETY: the identity check only reads the initialized common prefix
             // and identity. It never calls a slot or reads the object storage.
-            assert_eq!(unsafe { raw::__nc_validate_iunknown_interface(pair, &expected) }, Err(NC_E_ABI_VERSION));
+            assert_eq!(unsafe { neocogi_com::testing::validate_iunknown(pair, &expected) }, Err(NC_E_ABI_VERSION));
         }
     }
 }

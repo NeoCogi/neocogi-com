@@ -11,7 +11,7 @@ use std::{
 /// any acquisition. Decoding a published lender preserves its exact pair.
 #[test]
 fn shared_value_decodes_an_admitted_lender() {
-    use crate::{ComArc, ComValue, NcAbiDigest, NcRawSharedLender, NcSharedLender, ValueBudget, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_POINTER};
+    use crate::{ComArc, ComValue, NcAbiDigest, NcRawSharedLender, ValueBudget, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_POINTER};
 
     let (control, observed) = allocation();
     let original = ComRaw::<IUnknown> { object: control.cast(), vtable: &ROOT };
@@ -30,13 +30,13 @@ fn shared_value_decodes_an_admitted_lender() {
     ] {
         // SAFETY: These incomplete records carry no lender and need no readable pointees.
         assert!(matches!(
-            unsafe { NcSharedLender::<IUnknown>::from_raw(NcRawSharedLender { view }) },
+            unsafe { crate::testing::shared_lender_from_raw::<IUnknown>(NcRawSharedLender { view }) },
             Err(NC_E_POINTER)
         ));
     }
     // SAFETY: The original owner lends genuine shared backing. The expected IID differs.
     assert!(matches!(
-        unsafe { NcSharedLender::<AlternateInterface>::from_raw(owner.as_raw_lender().cast()) },
+        unsafe { crate::testing::shared_lender_from_raw::<AlternateInterface>(owner.as_raw_lender().cast()) },
         Err(NC_E_NOINTERFACE)
     ));
     let stale = NcInterfaceId::new(IUnknown::IID, NcAbiDigest::from_static(&[0; NcAbiDigest::SHA256_LEN]));
@@ -46,10 +46,10 @@ fn shared_value_decodes_an_admitted_lender() {
             view: ComRaw { vtable: &table, ..original },
         };
         // SAFETY: The rejection table is readable. The owner supplies live backing.
-        assert!(matches!(unsafe { NcSharedLender::from_raw(wire) }, Err(status) if status == expected));
+        assert!(matches!(unsafe { crate::testing::shared_lender_from_raw(wire) }, Err(status) if status == expected));
     }
     // SAFETY: The original shared owner remains live throughout admission and decoding.
-    let admitted = unsafe { NcSharedLender::from_raw(owner.as_raw_lender()) }.unwrap();
+    let admitted = unsafe { crate::testing::shared_lender_from_raw(owner.as_raw_lender()) }.unwrap();
     let (encoded, ()) = owner.encode_value(&mut ValueBudget::default()).unwrap();
     let header = unsafe { &*control };
     assert_eq!(header.strong_count.load(Ordering::Relaxed), 1);
@@ -500,7 +500,7 @@ fn consuming_selection_keeps_or_releases_the_existing_credit() {
                 assert_eq!(selected.vtable, &ALTERNATE_ROOT as *const _);
                 assert_eq!(header.strong_count.load(Ordering::Relaxed), isize::MAX as usize);
                 header.strong_count.store(1, Ordering::Relaxed);
-                assert_eq!(crate::raw::release(shared_owner(selected)), 0);
+                assert_eq!(crate::testing::release_shared(shared_owner(selected)), 0);
             } else {
                 assert_eq!(selected.unwrap_err(), crate::NC_E_NOINTERFACE);
                 assert_eq!(header.strong_count.load(Ordering::Relaxed), 0);
@@ -516,7 +516,7 @@ fn consuming_selection_keeps_or_releases_the_existing_credit() {
 /// Output rejection and borrowed acquisition balance weak counts without promotion.
 #[test]
 fn checked_weak_transport_balances_tokens_before_and_after_destruction() {
-    use crate::{ComValue, NcSharedWeakLender, NcSharedWeakRaw, ValueBudget, ComWeak};
+    use crate::{ComValue, NcSharedWeakRaw, ValueBudget, ComWeak};
     let (control, observed) = allocation();
     // SAFETY: this fixture owns the initial strong reference and retains one
     // explicit weak owner across both iterations and final value destruction.
@@ -531,12 +531,12 @@ fn checked_weak_transport_balances_tokens_before_and_after_destruction() {
         }
         // SAFETY: transfer the additional weak token with intentionally wrong T.
         assert_eq!(
-            unsafe { ComWeak::<crate::INcBytesAbi>::try_from_raw(NcSharedWeakRaw { control: control.cast() }) }.unwrap_err(),
+            unsafe { crate::testing::try_weak_from_raw::<crate::INcBytesAbi>(NcSharedWeakRaw { control: control.cast() }) }.unwrap_err(),
             crate::NC_E_NOINTERFACE
         );
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before);
         // SAFETY: the source lends a live header; acquisition adds only one weak owner.
-        let lender = unsafe { NcSharedWeakLender::<IUnknown>::from_raw(NcSharedWeakRaw { control }) }.unwrap();
+        let lender = unsafe { crate::testing::weak_lender_from_raw::<IUnknown>(NcSharedWeakRaw { control }) }.unwrap();
         let acquired = unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::default()) }.unwrap();
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before + 1);
         assert_eq!(unsafe { (*control).strong_count.load(Ordering::Relaxed) }, if expired { 0 } else { 1 });
@@ -729,8 +729,8 @@ fn shared_diagnostics_cap_without_losing_owners() {
     let (first, second, full, remaining) = unsafe {
         let header = &*control;
         header.strong_count.store(cap, Ordering::Relaxed);
-        let first = crate::ComArc::<IUnknown>::clone_from_raw(shared_owner(raw).as_lender()).into_raw().view;
-        let second = crate::ComArc::<IUnknown>::clone_from_raw(shared_owner(raw).as_lender()).into_raw().view;
+        let first = crate::testing::clone_shared_from_raw::<IUnknown>(shared_owner(raw).as_lender()).into_raw().view;
+        let second = crate::testing::clone_shared_from_raw::<IUnknown>(shared_owner(raw).as_lender()).into_raw().view;
         let full = header.strong_count.load(Ordering::Relaxed);
         let remaining = NcSharedLifetimeState::release(present(control));
         // All synthetic references are raw. Restore the sole real owner's
@@ -837,7 +837,7 @@ fn shared_counter_exhaustion_cannot_unwind_to_its_caller() {
 /// Typed local promotion negotiates exact tables and transfers only its acquired owner.
 #[test]
 fn typed_promotion_balances_success_and_negotiation_errors() {
-    use crate::{raw, NC_E_NOINTERFACE};
+    use crate::NC_E_NOINTERFACE;
     let (control, observed) = allocation();
     let missing = crate::INcBytesAbi::INTERFACE_ID;
     unsafe {
@@ -848,9 +848,9 @@ fn typed_promotion_balances_success_and_negotiation_errors() {
         let out = upgrade(control, &AlternateInterface::INTERFACE_ID).unwrap().unwrap();
         assert_eq!((*control).retain(), 3);
         assert_eq!(NcSharedLifetimeState::release(present(control)), 2);
-        assert_eq!(raw::validate_interface(out), Err(NC_E_NOINTERFACE));
-        assert_eq!(raw::validate_interface(out.cast::<AlternateInterface>()), Ok(()));
-        assert_eq!(raw::release(shared_owner(out)), 1);
+        assert_eq!(crate::testing::validate_interface(out), Err(NC_E_NOINTERFACE));
+        assert_eq!(crate::testing::validate_interface(out.cast::<AlternateInterface>()), Ok(()));
+        assert_eq!(crate::testing::release_shared(shared_owner(out)), 1);
         assert_eq!(NcSharedLifetimeState::release(present(control)), 0);
         assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
         assert_eq!(upgrade(control, &missing).unwrap(), None);

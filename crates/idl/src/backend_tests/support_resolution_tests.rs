@@ -114,10 +114,10 @@ fn plugin_source(shadow: &str, explicit_version: bool, expand: bool) -> String {
             }}.unwrap();
             // SAFETY: the successful transfer has a live common prefix, whose
             // identity remains IRoot even though its raw transport is erased.
-            assert_eq!(unsafe {{ neocogi_com_sdk::raw::validate_interface(raw.view) }}, Err(neocogi_com_sdk::NC_E_NOINTERFACE));
-            // SAFETY: checked adoption validates the exact factory and consumes
-            // its transferred reference, including on rejection.
-            let root = unsafe {{ neocogi_com_sdk::ComArc::<IRootAbi>::try_from_raw(raw.cast()) }}.unwrap();
+            assert_eq!(unsafe {{ *(*raw.view.vtable).interface_id }}, <IRootAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID);
+            // SAFETY: Factory completion established the exact signed IRoot view
+            // and transferred one live reference.
+            let root = unsafe {{ neocogi_com_sdk::ComArc::<IRootAbi>::from_raw(raw.cast()) }};
             assert_eq!(root.value().unwrap(), 73);
         }}
     "#

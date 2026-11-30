@@ -492,7 +492,7 @@ structure AdmittedLender (identityAt : Nat → Option Wire.Identity) (expected :
   pair : Wire.PresentPair
   exactIdentity : identityAt pair.tableWord = some expected
 
-/-- `NcSharedLender::from_raw` supplies the complete, exact pair or returns
+/-- The `testing::shared_lender_from_raw` fixture supplies the complete, exact pair or returns
 the conversion error. The lender borrows the original credit. -/
 def lenderFromRaw (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity)
     (raw : Wire.RawPair) : Except Wire.Error (AdmittedLender identityAt expected) :=
