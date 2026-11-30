@@ -13,7 +13,7 @@ table and passes the original allocation address to method calls. Shared
 ownership operations use the common header at that same address. Objects use no embedded interface headers or owner offsets.
 
 The same decision and its rationale live beside `ComArc` in
-[ptr.rs](../../crates/core/src/ptr.rs). This guide expands the contract and records
+[arc.rs](../../crates/core/src/arc.rs). This guide expands the contract and records
 the tradeoffs so a later review can evaluate them against evidence.
 
 ## Why this direction

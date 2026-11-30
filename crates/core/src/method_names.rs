@@ -70,7 +70,7 @@ mod tests {
     #[test]
     fn every_public_handle_receiver_is_reserved() {
         let mut audited = 0;
-        for source in [include_str!("ptr.rs"), include_str!("boxed.rs")] {
+        for source in [include_str!("arc.rs"), include_str!("boxed.rs")] {
             for item in syn::parse_file(source).unwrap().items {
                 let syn::Item::Impl(item) = item else { continue };
                 let syn::Type::Path(ty) = &*item.self_ty else { continue };

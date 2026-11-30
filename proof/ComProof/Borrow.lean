@@ -16,7 +16,7 @@ to a boxed value must belong to the same tree for the exclusion theorem to apply
 
 `ComBox::as_com_ref` and `ComBox::as_com_mut` in `crates/core/src/boxed.rs`
 lend from `&self` and `&mut self` respectively. `ComMut::as_com_ref` and
-`ComMut::as_com_mut` in `crates/core/src/ptr.rs` lend again from a live loan.
+`ComMut::as_com_mut` in `crates/core/src/arc.rs` lend again from a live loan.
 The `ComRef<'a, T>` and `ComMut<'a, T>` types carry a lifetime and a signed
 interface. Rust reads the marker's Send and Sync traits. Native providers owe
 the same guarantees for their signed interfaces. A reborrow keeps the same

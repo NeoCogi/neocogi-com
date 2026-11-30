@@ -17,7 +17,7 @@ use core::{
     sync::atomic::{AtomicUsize, Ordering, fence},
 };
 pub use crate::object::IUNKNOWN_VTABLE;
-use crate::{IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, ptr::NonNullComRaw};
+use crate::{IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, arc::NonNullComRaw};
 
 /// Immutable cleanup callbacks and interface tables for one implementation.
 ///

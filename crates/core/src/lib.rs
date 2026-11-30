@@ -48,11 +48,11 @@ mod serialize;
 mod value;
 mod value_cost;
 pub use value_cost::ValueCost;
+mod arc;
 mod boxed;
 mod metadata;
 mod object;
 pub mod persistence;
-mod ptr;
 pub use boxed::ComBox;
 #[doc(hidden)]
 pub use boxed::__NcBoxConstructor;
@@ -110,9 +110,9 @@ pub use metadata::{
 pub use object::{__nc_find_interface, __NcSupportedBy, ComInterface, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown, IUnknownVTable};
 pub use raw_handle::{ComRaw, NcRawSharedLender, NcRawSharedOwner};
 #[doc(hidden)]
-pub use ptr::__NcSharedConstructor;
-pub use ptr::{ComMut, ComArc, ComRef, NcSharedLender};
-pub(crate) use ptr::raw;
+pub use arc::__NcSharedConstructor;
+pub use arc::{ComMut, ComArc, ComRef, NcSharedLender};
+pub(crate) use arc::raw;
 
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]

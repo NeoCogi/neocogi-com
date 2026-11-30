@@ -1,7 +1,7 @@
 //! Status-discriminated transfer of one required shared factory owner.
 
 use core::mem::ManuallyDrop;
-use crate::{ComInterface, ComArc, NcRawSharedOwner, IUnknown, NC_OK, NcInterfaceId, NcStatus, ptr::NonNullComRaw, raw};
+use crate::{ComInterface, ComArc, NcRawSharedOwner, IUnknown, NC_OK, NcInterfaceId, NcStatus, arc::NonNullComRaw, raw};
 
 /// Storage for the active arm selected by the enclosing status.
 #[repr(C)]

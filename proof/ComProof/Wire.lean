@@ -13,7 +13,7 @@ provider implementation and actual deallocation are outside the model.
 
 ## Rust correspondence
 
-`NonNullComRaw` in `crates/core/src/ptr.rs` carries both non-null words after
+`NonNullComRaw` in `crates/core/src/arc.rs` carries both non-null words after
 construction or raw admission. The native pair admits both-null for optional
 slots and rejects either half-null without accessing a pointee. Only a
 present pair reaches exact identity validation. Backing and authority come
@@ -27,7 +27,7 @@ The model's `.wrongIdentity` groups the distinct IID and signature errors.
 Rust return projection. `safe_wrapper_method_body` in
 `crates/idl/src/codegen/interface.rs` checks the native status before reading
 the output. The checked constructors on `ComRef` and `ComMut` in
-`crates/core/src/ptr.rs` inspect method pairs. `completeSharedResult` models
+`crates/core/src/arc.rs` inspect method pairs. `completeSharedResult` models
 the shared raw-pair check used for factory transfers and by
 `testing::try_shared_from_raw` in fixtures. Generated owning methods use
 `completeNativeOwner` to classify the ABI status and move an existing owner.
@@ -1032,7 +1032,7 @@ half-null before reading table metadata. Required admission also rejects
 both-null. Rust reports `NC_E_POINTER` for each rejected shape.
 
 [`ComRaw`](../../crates/core/src/raw_handle.rs#L21),
-[`ComRef::try_from_optional_raw`](../../crates/core/src/ptr.rs),
+[`ComRef::try_from_optional_raw`](../../crates/core/src/arc.rs),
 [`testing::validate_iunknown`](../../crates/core/src/testing.rs),
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs).
 -/

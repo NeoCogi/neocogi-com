@@ -9,7 +9,7 @@ use core::{
     ops::{Deref, DerefMut},
     ptr::NonNull,
 };
-use crate::{ComInterface, ComMut, IUnknown, NcStatus, NC_E_BUSY, __NcSupportedBy, ptr::NonNullComRaw};
+use crate::{ComInterface, ComMut, IUnknown, NcStatus, NC_E_BUSY, __NcSupportedBy, arc::NonNullComRaw};
 
 /// Owns one scoped provider while lending nonretainable COM references.
 /// Provider storage stays local; every borrowed capability is bounded by this

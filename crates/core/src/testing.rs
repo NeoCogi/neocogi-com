@@ -9,7 +9,7 @@ use crate::{
     ComArc, ComInterface, ComRaw, ComWeak, IUnknown, NC_E_POINTER, NcInterfaceId, NcRawSharedLender, NcRawSharedOwner, NcSharedLender, NcSharedWeakLender,
     NcSharedWeakRaw, NcStatus,
     lifetime::NcSharedLifetimeState,
-    ptr::NonNullComRaw,
+    arc::NonNullComRaw,
     raw::{check_shared_transfer, validate_present_table},
 };
 

@@ -14,7 +14,7 @@ use core::{
 };
 
 use crate::lifetime::{try_box_cast, NcBoxedLifetimeState};
-use crate::ptr::NonNullComRaw;
+use crate::arc::NonNullComRaw;
 use crate::{__NcSupportedBy, ComInterface, ComMut, ComRaw, ComRef, ComRustInterface, IUNKNOWN_INTERFACE_ID, NC_E_POINTER, NcInterfaceId, NcStatus, raw};
 
 /// Generated bridge from a concrete exclusive provider to its SDK allocator.

@@ -442,7 +442,7 @@ Identical-interface query retains directly using its existing pair.
 `ComArc::supports_interface_id` stops after selection. Consuming factory
 projection moves an existing credit.
 
-[`ComArc::query`](../../crates/core/src/ptr.rs) and the common header catalog lookup
+[`ComArc::query`](../../crates/core/src/arc.rs) and the common header catalog lookup
 describe the typed SDK sequence. A live source with genuine shared backing and a
 coherent catalog remains a premise. The effect model records successful strong operations and
 leaves fail-stop exhaustion outside continuing traces.
@@ -719,7 +719,7 @@ drop(promoted);
 assert!(weak.upgrade()?.is_none());
 ```
 
-[`ComArc::downgrade`](../../crates/core/src/ptr.rs),
+[`ComArc::downgrade`](../../crates/core/src/arc.rs),
 [`ComWeak::upgrade`](../../crates/core/src/weak.rs),
 [`NcSharedLifetimeState::upgrade`](../../crates/core/src/lifetime.rs).
 
@@ -904,7 +904,7 @@ let worker = std::thread::spawn(move || owner.value());
 assert_eq!(worker.join().unwrap()?, 42);
 ```
 
-[`ComArc::query`](../../crates/core/src/ptr.rs) requires this signed bound at compile time. The [signed provider tests](../../tests/com/integration-tests/provider_threading.rs)
+[`ComArc::query`](../../crates/core/src/arc.rs) requires this signed bound at compile time. The [signed provider tests](../../tests/com/integration-tests/provider_threading.rs)
 check the permitted access modes, and [shared lifetime tests](../../crates/core/src/lifetime/tests.rs)
 check final cleanup on an allowed worker.
 The count example assumes a conforming successful query on shared-header

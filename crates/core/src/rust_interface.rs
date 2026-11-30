@@ -84,7 +84,7 @@ impl<T: ComInterface> ComInterfacePointer<T> {
     /// # Safety
     /// The pair's value, storage and table must remain valid for the borrow, and
     /// it must supply shared target access with T's signed worker permissions.
-    pub(crate) unsafe fn borrow_pair(pair: &crate::ptr::NonNullComRaw<T>) -> &Self {
+    pub(crate) unsafe fn borrow_pair(pair: &crate::arc::NonNullComRaw<T>) -> &Self {
         let pointer = core::ptr::slice_from_raw_parts(core::ptr::from_ref(pair).cast::<()>(), 0);
         // SAFETY: NonNullComRaw and ComRaw are repr(C) pairs of matching thin
         // pointer fields. NonNull has the pointer's layout/validity; both source
@@ -98,7 +98,7 @@ impl<T: ComInterface> ComInterfacePointer<T> {
     /// # Safety
     /// The same obligations as borrow_pair apply. The lender must also supply
     /// exclusive target access for the entire facade borrow.
-    pub(crate) unsafe fn borrow_pair_mut(pair: &mut crate::ptr::NonNullComRaw<T>) -> &mut Self {
+    pub(crate) unsafe fn borrow_pair_mut(pair: &mut crate::arc::NonNullComRaw<T>) -> &mut Self {
         let pointer = core::ptr::slice_from_raw_parts_mut(core::ptr::from_mut(pair).cast::<()>(), 0);
         // SAFETY: the same layout/extent proof as borrow_pair, with an exclusive
         // source reborrow. No safe method can move or mutate the private pair.
