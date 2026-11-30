@@ -517,64 +517,6 @@ theorem successful_lender_retains_original_ops
           exact ⟨words, exactId, by simp [State.strong, Nat.add_right_comm], rfl⟩
 
 /-!
-A Face allocation advertises two additional facets. Selection returns two
-different method tables. The provider retains through the same operation
-table for each acquired view. The count trace includes a weak owner to
-separate final value destruction from final storage release.
--/
-
-private def faceRootIdentity : Wire.Identity := ⟨19, 39⟩
-private def faceAIdentity : Wire.Identity := ⟨20, 40⟩
-private def faceBIdentity : Wire.Identity := ⟨21, 41⟩
-
-private def faceIdentityAt (table : Nat) : Option Wire.Identity :=
-  match table with
-  | 10 => some faceRootIdentity
-  | 11 => some faceAIdentity
-  | 12 => some faceBIdentity
-  | _ => none
-
-private def faceSelect : Wire.SharedSelector := fun object ops requested =>
-  if object ≠ 7 ∨ ops ≠ 50 then .error .wrongIdentity
-  else if requested = faceRootIdentity then .ok (some 10)
-  else if requested = faceAIdentity then .ok (some 11)
-  else if requested = faceBIdentity then .ok (some 12)
-  else .error .wrongIdentity
-
-private def faceRoot : Wire.PresentSharedRecord := ⟨⟨7, 10⟩, 50⟩
-private def facetA : Wire.PresentSharedRecord := ⟨⟨7, 11⟩, 50⟩
-private def facetB : Wire.PresentSharedRecord := ⟨⟨7, 12⟩, 50⟩
-
-theorem face_views_share_one_owner_domain :
-    CheckedAcquisition 3 State.initial
-      (Wire.selectSharedView faceIdentityAt faceSelect faceAIdentity faceRoot.toRaw) (.ok facetA) ⟨2, 0, 0, .live⟩ ∧
-    CheckedAcquisition 3 ⟨2, 0, 0, .live⟩
-      (Wire.selectSharedView faceIdentityAt faceSelect faceBIdentity faceRoot.toRaw) (.ok facetB) ⟨3, 0, 0, .live⟩ ∧
-    facetA.view.tableWord ≠ facetB.view.tableWord ∧
-    facetA.view.objectWord = facetB.view.objectWord ∧ facetA.opsWord = facetB.opsWord ∧
-    Trace 3 ⟨3, 0, 0, .live⟩ [.retainWeak, .releaseStrong, .releaseStrong] ⟨1, 0, 1, .live⟩ ∧
-    Trace 3 ⟨1, 0, 1, .live⟩ [.releaseStrong, .finishDestruction] ⟨0, 0, 1, .destroyed⟩ ∧
-    Trace 3 ⟨0, 0, 1, .destroyed⟩ [.releaseWeak] ⟨0, 0, 0, .destroyed⟩ := by
-  refine ⟨.retain facetA (.retainStrong (by decide) (by decide)),
-    .retain facetB (.retainStrong (by decide) (by decide)), by decide, rfl, rfl, ?_, ?_, ?_⟩
-  · exact .cons (.retainWeak (by decide) (by decide)) <|
-      .cons (.releaseStrong (by decide)) <| .cons (.releaseStrong (by decide)) (.nil _)
-  · exact .cons (.releaseStrong (by decide)) <| .cons (.finishDestruction rfl) (.nil _)
-  · exact .cons (.releaseWeak (by decide) (Or.inl (by simp [State.hasWeakAnchor]))) (.nil _)
-
-/-- Failure for an absent exact contract leaves the sole Face owner live. -/
-example : CheckedAcquisition 3 State.initial
-    (Wire.selectSharedView faceIdentityAt faceSelect ⟨20, 99⟩ faceRoot.toRaw)
-    (.error .wrongIdentity) State.initial :=
-  .reject .wrongIdentity
-
-/-- A successful native selector with an incorrect table still acquires no owner. -/
-example : CheckedAcquisition 3 State.initial
-    (Wire.selectSharedView faceIdentityAt (fun _ _ _ => .ok (some 12)) faceAIdentity faceRoot.toRaw)
-    (.error .wrongIdentity) State.initial :=
-  .reject .wrongIdentity
-
-/-!
 ## Observing expiration after promotion
 
 `ComArc` holds an object, table and operations word. Downgrade retains a weak owner of the

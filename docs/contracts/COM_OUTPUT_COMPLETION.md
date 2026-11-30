@@ -148,6 +148,11 @@ group publication, the first failing element and buffer, and the private count
 for a single forwarded output. It records the cleanup obligation for adopted
 boxed, strong shared, and weak shared returns checked by `Wire.completeResult`,
 `Wire.completeSharedResult`, and `Wire.completeWeakResult`, respectively.
+[SharedCustody.lean](../../proof/ComProof/SharedCustody.lean) composes the
+strong shared cleanup obligation with a single count decrement at the original
+object key. The producer's transferred credit and matching operations supply
+custody. Other allocations keep their states during this count step. Callback
+execution and effects from provider destructors remain native behavior.
 Weak value transport follows the
 [weak result contract](../abi.md#shared-weak-result-and-value-transport).
 The model assumes valid raw storage and takes codec outcomes as inputs.

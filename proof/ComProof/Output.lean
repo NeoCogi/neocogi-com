@@ -203,7 +203,7 @@ theorem complete_native_shared_failure (identityAt : Nat → Option Wire.Identit
 
 /-- A late buffer failure publishes no prefix and preserves the original
 operations as part of the one adopted shared owner's cleanup. -/
-theorem late_output_releases_original_shared_ops (optional : Bool) (owner : Wire.PresentSharedRecord)
+theorem late_output_owes_original_shared_release (optional : Bool) (owner : Wire.PresentSharedRecord)
     (checked : Wire.checkTable identityAt expected owner.view.tableWord = .ok ())
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
     (badCheck : acquirePrefix bad = .error error) (later : List Prefix) :
