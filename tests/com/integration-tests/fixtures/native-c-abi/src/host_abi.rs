@@ -306,6 +306,25 @@ fn rust_completes_native_c_factory_results() {
         assert_eq!(registration.acquire_root_erased().unwrap_err(), NC_E_ABI_VERSION);
         assert_eq!(nc_c_factory_releases(), 2);
         assert_eq!(nc_c_factory_frees(), 2);
+
+        // The C bootstrap returns status code 1 with its exact alternate table.
+        // Factory completion must consume the owner arm and preserve that table.
+        nc_c_prepare_native_factory(expected, NC_OK);
+        let typed = registration.acquire_root::<IUnknown>().unwrap();
+        let original = nc_c_factory_lender();
+        assert_eq!(typed.as_raw().object, original.view.object);
+        assert_eq!(typed.as_raw().vtable, original.view.vtable);
+        assert_eq!(nc_c_factory_releases(), 0);
+        assert_eq!(nc_c_factory_frees(), 0);
+        let weak = typed.downgrade();
+        drop(typed);
+        assert_eq!(nc_c_factory_releases(), 1);
+        assert_eq!(nc_c_factory_frees(), 0);
+        assert!(weak.upgrade().unwrap().is_none());
+        drop(weak);
+        assert_eq!(nc_c_factory_releases(), 1);
+        assert_eq!(nc_c_factory_frees(), 1);
+
         nc_c_prepare_native_factory(expected, NC_OK);
         let erased = registration.acquire_root_erased().unwrap();
         let original = nc_c_factory_lender();

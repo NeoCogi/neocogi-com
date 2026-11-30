@@ -2,7 +2,10 @@
 use super::*;
 use crate::{ComRaw, ComInterface, NcRawSharedOwner};
 use core::mem::MaybeUninit;
-use std::{boxed::Box, sync::Arc};
+use std::{
+    boxed::Box,
+    sync::{Arc, Barrier},
+};
 
 /// Raw lender admission rejects incomplete and wrong-identity records before
 /// any acquisition. Decoding a published lender preserves its exact pair.
@@ -76,6 +79,16 @@ struct Observations {
     destroyed: AtomicUsize,
     /// Number of allocator callbacks invoked.
     freed: AtomicUsize,
+    /// Optional control of when the value destructor returns to the strong releaser.
+    destruction_gate: Option<DestructionGate>,
+}
+
+/// Test-only rendezvous while the final strong release still holds its implicit weak credit.
+struct DestructionGate {
+    /// Signals that the strong releaser entered the value destructor.
+    entered: Barrier,
+    /// Lets the weak releaser finish its observations before destruction completes.
+    resume: Barrier,
 }
 /// A payload with an observable destructor and an owned weak self reference.
 struct Value<Weak> {
@@ -87,6 +100,10 @@ struct Value<Weak> {
 impl<Weak> Drop for Value<Weak> {
     /// Reentrant weak release must not free the header before this destructor returns.
     fn drop(&mut self) {
+        if let Some(gate) = &self.observations.destruction_gate {
+            gate.entered.wait();
+            gate.resume.wait();
+        }
         if let Some(control) = self.self_weak.take() {
             drop(control);
             assert_eq!(self.observations.freed.load(Ordering::SeqCst), 0);
@@ -212,8 +229,8 @@ unsafe impl ComInterface for WorkerShared {
     type VTable = IUnknownVTable;
 }
 
-#[test]
-fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
+/// Constructs one real shared owner usable from either release thread.
+fn worker_allocation(observed: &Arc<Observations>) -> crate::ComArc<WorkerShared> {
     static WORKER_TABLE: IUnknownVTable = IUnknownVTable {
         interface_id: &WorkerShared::INTERFACE_ID,
     };
@@ -223,7 +240,6 @@ fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
         interfaces: [&ROOT as *const IUnknownVTable, &WORKER_TABLE as *const IUnknownVTable].as_ptr(),
         interface_count: 2,
     };
-    let observed = Arc::new(Observations::default());
     let object = Box::into_raw(Box::new(Allocation::<NcSharedLifetimeState, ()> {
         control: NcSharedLifetimeState::new(&WORKER_CLASS),
         value: MaybeUninit::new(Value {
@@ -234,12 +250,18 @@ fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
     }));
     // SAFETY: the selected table, counter and allocator match this exact
     // initialized storage. The payload contains only worker-safe state.
-    let owner = unsafe {
+    unsafe {
         crate::ComArc::<WorkerShared>::from_raw(shared_owner(ComRaw {
             object: object.cast(),
             vtable: &WORKER_TABLE,
         }))
-    };
+    }
+}
+
+#[test]
+fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
+    let observed = Arc::new(Observations::default());
+    let owner = worker_allocation(&observed);
     let weak = owner.downgrade();
     drop(owner);
     assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
@@ -250,6 +272,61 @@ fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
     })
     .join()
     .unwrap();
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
+}
+
+/// Expiration is terminal while the implicit weak still protects a running destructor.
+#[test]
+fn last_explicit_weak_drop_during_destruction_keeps_storage_live() {
+    let observed = Arc::new(Observations {
+        destruction_gate: Some(DestructionGate {
+            entered: Barrier::new(2),
+            resume: Barrier::new(2),
+        }),
+        ..Observations::default()
+    });
+    let gate = observed.destruction_gate.as_ref().unwrap();
+    let owner = worker_allocation(&observed);
+    let weak = owner.downgrade();
+    let strong_releaser = std::thread::spawn(move || drop(owner));
+
+    gate.entered.wait();
+    let promotion = weak.upgrade();
+    drop(weak);
+    let destroyed_before_resume = observed.destroyed.load(Ordering::SeqCst);
+    let freed_before_resume = observed.freed.load(Ordering::SeqCst);
+    gate.resume.wait();
+    strong_releaser.join().unwrap();
+
+    assert!(matches!(promotion, Ok(None)));
+    assert_eq!(destroyed_before_resume, 0);
+    assert_eq!(freed_before_resume, 0);
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
+}
+
+/// Two real explicit weak release paths contend without fixing which performs the final free.
+#[test]
+fn concurrent_explicit_weak_releases_free_once() {
+    let observed = Arc::new(Observations::default());
+    let owner = worker_allocation(&observed);
+    let first = owner.downgrade();
+    let second = first.clone();
+    drop(owner);
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
+
+    let start = Barrier::new(2);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            start.wait();
+            drop(first);
+        });
+        start.wait();
+        drop(second);
+    });
+
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
 
