@@ -1,6 +1,7 @@
 //! Real byte/string provider entrypoints share the exact strong-only counter contract.
 
 use super::*;
+use neocogi_com::{IUnknown, NC_E_NOINTERFACE, raw};
 use core::sync::atomic::Ordering;
 
 #[cfg(all(unix, not(miri)))]
@@ -40,18 +41,18 @@ impl QueryCase {
 
     /// Allocates valid private storage and returns its common ABI prefix plus
     /// counter address. The allocation remains live until its final Release.
-    fn allocate(self) -> (ComRaw<IUnknown>, *const AtomicU32) {
+    fn allocate(self) -> (NcRawSharedOwner<IUnknown>, *const AtomicU32) {
         match self {
             Self::BytesUnknown | Self::BytesBytes => {
                 let raw = BytesObject::allocate(Vec::from(b"bytes"));
                 // SAFETY: this is the matching fresh concrete provider allocation.
-                let count = unsafe { &(*raw.object.cast::<BytesObject>()).ref_count };
+                let count = unsafe { &(*raw.view.object.cast::<BytesObject>()).ref_count };
                 (raw.cast(), count)
             }
             Self::StringUnknown | Self::StringString | Self::StringBytes => {
                 let raw = StringObject::allocate(String::from("text"));
                 // SAFETY: this is the matching fresh concrete provider allocation.
-                let count = unsafe { &(*raw.object.cast::<StringObject>()).ref_count };
+                let count = unsafe { &(*raw.view.object.cast::<StringObject>()).ref_count };
                 (raw.cast(), count)
             }
         }
@@ -89,7 +90,7 @@ impl QueryCase {
     }
 }
 
-/// Clone and the actual C QueryInterface slots both stop before publishing an
+/// Clone and retention after native selection both stop before publishing an
 /// uncounted owner. Full synthetic counts never escape their isolated children.
 #[cfg(all(unix, not(miri)))]
 #[test]
@@ -99,28 +100,26 @@ fn retain_exhaustion_aborts_in_real_data_entrypoints() {
         let raw = BytesObject::allocate(Vec::from(b"bytes"));
         // SAFETY: exclusively initialized real bytes storage; its authentic typed
         // owner keeps the selected primary table. The child must never return.
-        unsafe { (*raw.object.cast::<BytesObject>()).ref_count.store(u32::MAX, Ordering::Relaxed) };
+        unsafe { (*raw.view.object.cast::<BytesObject>()).ref_count.store(u32::MAX, Ordering::Relaxed) };
         let owner = unsafe { ComArc::<INcBytesAbi>::from_raw_owned(raw) }.unwrap();
         drop(owner.clone());
     });
     retain_abort::assert_aborts(TEST, "string-clone", || {
         let raw = StringObject::allocate(String::from("text"));
         // SAFETY: same setup using the real string allocation and primary table.
-        unsafe { (*raw.object.cast::<StringObject>()).ref_count.store(u32::MAX, Ordering::Relaxed) };
+        unsafe { (*raw.view.object.cast::<StringObject>()).ref_count.store(u32::MAX, Ordering::Relaxed) };
         let owner = unsafe { ComArc::<INcStringAbi>::from_raw_owned(raw) }.unwrap();
         drop(owner.clone());
     });
     for case in QueryCase::ALL {
         retain_abort::assert_aborts(TEST, case.name(), || {
             let (raw, count) = case.allocate();
-            // SAFETY: fresh initialized provider storage and readable exact
-            // contract; the initialized output is writable for one raw pair.
-            // Calling the C slot explicitly cannot take ComArc's AddRef shortcut.
+            // SAFETY: fresh private allocation with a live lender and exact request.
             unsafe {
                 (*count).store(u32::MAX, Ordering::Relaxed);
-                let mut projection = ComRaw::null();
-                let status = ((*raw.vtable).query_interface)(raw.object, case.contract(), &mut projection);
-                assert_eq!(status, NC_OK); // returning is still failure in assert_aborts
+                let selected = raw::__nc_select_shared(raw.as_lender(), case.contract()).unwrap();
+                assert_eq!(selected.object, raw.view.object);
+                raw::add_ref(raw.as_lender());
             }
         });
     }
@@ -148,16 +147,19 @@ fn query_branches(initial: u32) {
         // is adopted/released until the increment has actually been checked.
         unsafe {
             (*count).store(initial, Ordering::Relaxed);
-            let mut projection = ComRaw::null();
-            assert_eq!(((*raw.vtable).query_interface)(raw.object, case.contract(), &mut projection), NC_OK, "{case:?}");
+            let projection = raw::__nc_select_shared(raw.as_lender(), case.contract()).unwrap();
+            assert_eq!((*count).load(Ordering::Relaxed), initial, "{case:?}");
+            assert_eq!(projection.object, raw.view.object, "{case:?}");
+            assert_eq!(raw::add_ref(raw.as_lender()), initial + 1, "{case:?}");
             assert_eq!((*count).load(Ordering::Relaxed), initial + 1, "{case:?}");
-            assert_eq!(projection.object, raw.object, "{case:?}");
-            assert!(!projection.vtable.is_null());
-            assert_eq!(*(*projection.vtable).interface_id, *case.contract(), "{case:?}");
-            assert_eq!(((*projection.vtable).release)(projection.object), initial, "{case:?}");
-            case.assert_original_usable(raw);
+            let acquired = NcRawSharedOwner {
+                view: projection,
+                ownership: raw.ownership,
+            };
+            assert_eq!(raw::release(acquired), initial, "{case:?}");
+            case.assert_original_usable(raw.view);
             (*count).store(1, Ordering::Relaxed);
-            assert_eq!(((*raw.vtable).release)(raw.object), 0, "{case:?}");
+            assert_eq!(raw::release(raw), 0, "{case:?}");
             // No reads after final Release, including through count.
         }
     }
@@ -172,13 +174,29 @@ fn data_entrypoints_count_the_last_owner() {
         // after consuming the synthetic retain and before final release.
         unsafe {
             (*count).store(u32::MAX - 1, Ordering::Relaxed);
-            assert_eq!(((*raw.vtable).add_ref)(raw.object), u32::MAX);
+            assert_eq!(raw::add_ref(raw.as_lender()), u32::MAX);
             assert_eq!((*count).load(Ordering::Relaxed), u32::MAX);
-            assert_eq!(((*raw.vtable).release)(raw.object), u32::MAX - 1);
+            assert_eq!(((*raw.ownership).release)(raw.view.object), u32::MAX - 1);
             (*count).store(1, Ordering::Relaxed);
-            assert_eq!(((*raw.vtable).release)(raw.object), 0);
+            assert_eq!(raw::release(raw), 0);
         }
     }
+}
+
+/// All projections of headerless text retain through the string allocator's operations.
+#[test]
+fn string_projections_preserve_the_original_owner_operations() {
+    let text = NcString::from_utf8_str("text");
+    let view = text.query::<INcBytesAbi>().unwrap();
+    let root = view.query::<IUnknown>().unwrap();
+    let standalone = NcBytes::from_vec(vec![1]);
+    for lender in [text.as_raw_lender().cast(), view.as_raw_lender().cast(), root.as_raw_lender()] {
+        assert_eq!(lender.view.object, text.as_raw().object);
+        assert_eq!(lender.ownership, text.as_raw_lender().ownership);
+    }
+    assert_ne!(view.as_raw_lender().ownership, standalone.as_raw_lender().ownership);
+    drop((text, root));
+    assert_eq!(view.to_vec().unwrap(), b"text");
 }
 
 /// A generic borrow negotiates optional weak support without assuming provider storage.

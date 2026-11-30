@@ -38,10 +38,15 @@ fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComArc<IObjectChi
 #[cfg(all(not(feature = "current"), feature = "previous-v4"))]
 mod previous_v4;
 
-#[cfg(all(not(feature = "current"), not(feature = "previous-v4")))]
+#[cfg(all(not(feature = "current"), not(feature = "previous-v4"), feature = "registered-v4"))]
+mod registered_v4;
+
+#[cfg(all(not(feature = "current"), not(feature = "previous-v4"), not(feature = "registered-v4")))]
 mod legacy {
     use super::{IObjectChildrenAbi, NcStatus, record_marker};
-    use neocogi_com::{ComInterface, ComRaw, IUnknown, NcGuid, NcInterfaceId, NcPluginDependencyDescriptor, NcStaticUtf8, NC_E_POINTER, NC_OK, guid_from_qualified_name};
+    use neocogi_com::{
+        ComInterface, ComRaw, IUnknown, NcGuid, NcInterfaceId, NcPluginDependencyDescriptor, NcStaticUtf8, NC_E_POINTER, NC_OK, guid_from_qualified_name,
+    };
 
     /// Stale-prefix rejection fixture with a deliberately retired one-argument trap.
     /// It need not model published callback semantics: no callback may be read.

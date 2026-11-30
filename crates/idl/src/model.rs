@@ -365,9 +365,9 @@ pub enum ReturnPassing {
     Unit,
     /// A self-contained copied value out slot.
     Copied,
-    /// One shared owner transferred in an ordinary out-pair.
+    /// One shared owner transferred as a three-word record.
     SharedOwner {
-        /// Both-null denotes a successful absence.
+        /// All-null denotes a successful absence.
         optional: bool,
     },
     /// One exclusive owner transferred in an ordinary out-pair.

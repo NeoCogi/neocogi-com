@@ -1,4 +1,5 @@
 import ComProof.Borrow
+import ComProof.Wire
 
 /-!
 # Shared ownership
@@ -432,39 +433,156 @@ theorem reclaimed_has_no_successful_step {limit : Nat} {s t : State} {action : A
   cases transition <;> simp_all [State.strong, State.weak, State.implicitWeak] <;> omega
 
 /-!
-## A retained query result before publication
+## Selection before retaining
 
-The shared query resolves the immutable table under the original owner's
-strong reference. Its successful retain increments `owners` immediately.
-Writing the result transfers that same count to the caller.
+The selector returns only a candidate method table. `raw::__nc_select_shared`
+checks shape and exact identity before `ComArc::query` retains with the
+source's original operations. Selection itself has no counter transition.
+Identical-interface query can retain directly using the already validated
+source. `ComArc::supports_interface_id` stops after selection, and a consuming
+factory projection moves an existing credit.
 
-```rust
-unsafe {
-    header.retain();
-    *out = ComRaw { object, vtable };
-}
-```
-
-[`nc_shared_query_interface`](../../crates/core/src/lifetime.rs#L269).
-
-Start with a sole strong owner and no explicit weak tokens. At the successful
-retain the output still contains `ComRaw::null()`. The Lean step already
-counts the outgoing owner, and the header snapshot is `(2, 1)`.
+[`ComArc::query` and `raw::__nc_select_shared`](../../crates/core/src/ptr.rs)
+describe the SDK sequence. The live matched source and valid callback layout
+are premises. The effect model records successful strong operations and
+leaves fail-stop exhaustion outside continuing traces.
 -/
 
-example (limit : Nat) (room : 1 < limit) :
-    Step limit State.initial .retainStrong ⟨2, 0, 0, .live⟩ ∧
-    (State.strong ⟨2, 0, 0, .live⟩, State.weak ⟨2, 0, 0, .live⟩) = (2, 1) := by
-  exact ⟨.retainStrong (by decide) room, rfl⟩
+/-- A checked shared acquisition makes one retain transition only after its
+validation succeeds. A rejection leaves both the original lender and state
+alone. This applies to a selected view and a decoded retainable lender. -/
+inductive CheckedAcquisition (limit : Nat) (source : State) :
+    Except Wire.Error Wire.PresentSharedRecord →
+    Except Wire.Error Wire.PresentSharedRecord → State → Prop where
+  | reject (error : Wire.Error) : CheckedAcquisition limit source (.error error) (.error error) source
+  | retain (record : Wire.PresentSharedRecord) (step : Step limit source .retainStrong target) :
+      CheckedAcquisition limit source (.ok record) (.ok record) target
+
+/-- A selector failure or rejected table produces no independent owner. -/
+theorem rejected_selection_leaves_counts_unchanged {source : Wire.PresentSharedRecord}
+    (selected : Wire.selectSharedView identityAt select expected source.toRaw = .error error)
+    (query : CheckedAcquisition limit before
+      (Wire.selectSharedView identityAt select expected source.toRaw) result after) :
+    result = .error error ∧ after = before := by
+  rw [selected] at query
+  cases query
+  exact ⟨rfl, rfl⟩
+
+/-- A checked query reports one owner of the exact view. It preserves the
+original allocation and operations, and increments the strong count once. -/
+theorem successful_query_retains_original_ops {source : Wire.PresentSharedRecord}
+    (query : CheckedAcquisition limit before
+      (Wire.selectSharedView identityAt select expected source.toRaw) (.ok result) after) :
+    result.view.objectWord = source.view.objectWord ∧ result.opsWord = source.opsWord ∧
+      identityAt result.view.tableWord = some expected ∧
+      after.strong = before.strong + 1 ∧ after.weak = before.weak := by
+  cases chosen : Wire.selectSharedView identityAt select expected source.toRaw with
+  | error =>
+      rw [chosen] at query
+      cases query
+  | ok selected =>
+      rw [chosen] at query
+      obtain ⟨origin, ops, exactId⟩ := Wire.selected_view_keeps_origin_and_ops source chosen
+      cases query with
+      | retain _ step =>
+          cases step
+          exact ⟨origin, ops, exactId, by simp [State.strong, Nat.add_right_comm], rfl⟩
+
+/-- A complete but rejected retainable record gains no credit and owes no
+cleanup. The original lender remains held by its caller. -/
+theorem rejected_lender_leaves_counts_unchanged
+    (checked : Wire.checkSharedLender identityAt expected raw = .error error)
+    (acquired : CheckedAcquisition limit before (Wire.checkSharedLender identityAt expected raw) result after) :
+    result = .error error ∧ after = before := by
+  rw [checked] at acquired
+  cases acquired
+  exact ⟨rfl, rfl⟩
+
+/-- The successful lender decoder retains through the original operations
+only after shape and exact identity validation. -/
+theorem successful_lender_retains_original_ops
+    (acquired : CheckedAcquisition limit before (Wire.checkSharedLender identityAt expected raw) (.ok result) after) :
+    raw = result.toRaw ∧ identityAt result.view.tableWord = some expected ∧
+      after.strong = before.strong + 1 ∧ after.weak = before.weak := by
+  cases checked : Wire.checkSharedLender identityAt expected raw with
+  | error =>
+      rw [checked] at acquired
+      cases acquired
+  | ok lender =>
+      rw [checked] at acquired
+      obtain ⟨words, exactId⟩ := Wire.checked_lender_authorizes_original_ops checked
+      cases acquired with
+      | retain _ step =>
+          cases step
+          exact ⟨words, exactId, by simp [State.strong, Nat.add_right_comm], rfl⟩
+
+/-!
+A Face allocation advertises two additional facets. Selection returns two
+different method tables. The provider retains through the same operation
+table for each acquired view. The count trace includes a weak owner to
+separate final value destruction from final storage release.
+-/
+
+private def faceRootIdentity : Wire.Identity := ⟨19, 39⟩
+private def faceAIdentity : Wire.Identity := ⟨20, 40⟩
+private def faceBIdentity : Wire.Identity := ⟨21, 41⟩
+
+private def faceIdentityAt (table : Nat) : Option Wire.Identity :=
+  match table with
+  | 10 => some faceRootIdentity
+  | 11 => some faceAIdentity
+  | 12 => some faceBIdentity
+  | _ => none
+
+private def faceSelect : Wire.SharedSelector := fun object ops requested =>
+  if object ≠ 7 ∨ ops ≠ 50 then .error .wrongIdentity
+  else if requested = faceRootIdentity then .ok (some 10)
+  else if requested = faceAIdentity then .ok (some 11)
+  else if requested = faceBIdentity then .ok (some 12)
+  else .error .wrongIdentity
+
+private def faceRoot : Wire.PresentSharedRecord := ⟨⟨7, 10⟩, 50⟩
+private def facetA : Wire.PresentSharedRecord := ⟨⟨7, 11⟩, 50⟩
+private def facetB : Wire.PresentSharedRecord := ⟨⟨7, 12⟩, 50⟩
+
+theorem face_views_share_one_owner_domain :
+    CheckedAcquisition 3 State.initial
+      (Wire.selectSharedView faceIdentityAt faceSelect faceAIdentity faceRoot.toRaw) (.ok facetA) ⟨2, 0, 0, .live⟩ ∧
+    CheckedAcquisition 3 ⟨2, 0, 0, .live⟩
+      (Wire.selectSharedView faceIdentityAt faceSelect faceBIdentity faceRoot.toRaw) (.ok facetB) ⟨3, 0, 0, .live⟩ ∧
+    facetA.view.tableWord ≠ facetB.view.tableWord ∧
+    facetA.view.objectWord = facetB.view.objectWord ∧ facetA.opsWord = facetB.opsWord ∧
+    Trace 3 ⟨3, 0, 0, .live⟩ [.retainWeak, .releaseStrong, .releaseStrong] ⟨1, 0, 1, .live⟩ ∧
+    Trace 3 ⟨1, 0, 1, .live⟩ [.releaseStrong, .finishDestruction] ⟨0, 0, 1, .destroyed⟩ ∧
+    Trace 3 ⟨0, 0, 1, .destroyed⟩ [.releaseWeak] ⟨0, 0, 0, .destroyed⟩ := by
+  refine ⟨.retain facetA (.retainStrong (by decide) (by decide)),
+    .retain facetB (.retainStrong (by decide) (by decide)), by decide, rfl, rfl, ?_, ?_, ?_⟩
+  · exact .cons (.retainWeak (by decide) (by decide)) <|
+      .cons (.releaseStrong (by decide)) <| .cons (.releaseStrong (by decide)) (.nil _)
+  · exact .cons (.releaseStrong (by decide)) <| .cons (.finishDestruction rfl) (.nil _)
+  · exact .cons (.releaseWeak (by decide) (Or.inl (by simp [State.hasWeakAnchor]))) (.nil _)
+
+/-- Failure for an absent exact contract leaves the sole Face owner live. -/
+example : CheckedAcquisition 3 State.initial
+    (Wire.selectSharedView faceIdentityAt faceSelect ⟨20, 99⟩ faceRoot.toRaw)
+    (.error .wrongIdentity) State.initial :=
+  .reject .wrongIdentity
+
+/-- A successful native selector with an incorrect table still acquires no owner. -/
+example : CheckedAcquisition 3 State.initial
+    (Wire.selectSharedView faceIdentityAt (fun _ _ _ => .ok (some 12)) faceAIdentity faceRoot.toRaw)
+    (.error .wrongIdentity) State.initial :=
+  .reject .wrongIdentity
 
 /-!
 ## Observing expiration after promotion
 
-`ComArc` holds an object and a table. Downgrade retains a weak owner of the
+`ComArc` holds an object, table and operations word. Downgrade retains a weak owner of the
 shared control header. Upgrade borrows that weak owner, checks for zero before
 lookup, and acquires a strong count by compare-exchange when live and below
-capacity. Publishing the returned pair moves the acquired count to `ComArc`.
-Lookup failure releases that count.
+capacity. A completed promotion publishes the exact table and the common
+shared operations justified by the weak header's declared backing. Lookup
+failure releases the pending count.
 
 ```rust
 let weak = owner.downgrade()?;
@@ -474,9 +592,9 @@ drop(promoted);
 assert!(weak.upgrade()?.is_none());
 ```
 
-[`nc_shared_downgrade`](../../crates/core/src/lifetime.rs#L227),
+[`nc_shared_downgrade`](../../crates/core/src/lifetime.rs#L218),
 [`ComWeak::upgrade`](../../crates/core/src/weak.rs#L114),
-[`NcSharedLifetimeState::upgrade`](../../crates/core/src/lifetime.rs#L359).
+[`NcSharedLifetimeState::upgrade`](../../crates/core/src/lifetime.rs#L314).
 
 This schedule assumes no other strong owner appears. Step 2 consists of
 `.acquireForUpgrade` followed by `.lookupSucceeded`. Step 4 consists of the
@@ -500,6 +618,19 @@ example : Trace 2 State.initial
 example {s : State} : ¬ Step 2 ⟨0, 0, 1, .destroyed⟩ .acquireForUpgrade s :=
   upgrade_expires_before_lookup (by decide)
 
+
+/-- The same weak lender sees either a live promotion or terminal expiration,
+depending on whether strong acquisition or the last ordinary release takes
+effect first. If it acquires first, the pending credit survives that release. -/
+theorem last_release_races_with_promotion :
+    Trace 2 ⟨1, 0, 1, .live⟩
+      [.acquireForUpgrade, .releaseStrong, .lookupSucceeded] ⟨1, 0, 1, .live⟩ ∧
+    Trace 2 ⟨1, 0, 1, .live⟩ [.releaseStrong, .finishDestruction] ⟨0, 0, 1, .destroyed⟩ ∧
+    ∀ expired, ¬ Step 2 ⟨0, 0, 1, .destroyed⟩ .acquireForUpgrade expired := by
+  refine ⟨?_, ?_, fun _ => upgrade_expires_before_lookup rfl⟩
+  · exact .cons (.acquireForUpgrade (by decide) (by decide) (by decide)) <|
+      .cons (.releaseStrong (by decide)) <| .cons (.lookupSucceeded (by decide)) (.nil _)
+  · exact .cons (.releaseStrong (by decide)) <| .cons (.finishDestruction rfl) (.nil _)
 
 /-!
 ## Rolling back a failed promotion
@@ -557,8 +688,8 @@ A different thread with an explicit weak may clone and drop a token during
 this interval. Start at strong zero with one explicit weak, pass from weak
 count 2 to 3 to 2, then take the implicit decrement to 1. The last weak
 decrement gives its releaser responsibility for deallocation.
-[`NcSharedLifetimeState::release`](../../crates/core/src/lifetime.rs#L187),
-[`NcSharedLifetimeState::weak_release`](../../crates/core/src/lifetime.rs#L430).
+[`NcSharedLifetimeState::release`](../../crates/core/src/lifetime.rs#L178),
+[`NcSharedLifetimeState::weak_release`](../../crates/core/src/lifetime.rs#L385).
 -/
 
 example (limit : Nat) (room : 2 < limit) :
@@ -646,9 +777,9 @@ let worker = std::thread::spawn(move || owner.value());
 assert_eq!(worker.join().unwrap()?, 42);
 ```
 
-[`ComArc::query`](../../crates/core/src/ptr.rs#L321) requires this signed bound at compile time. The Rust test
+[`ComArc::query`](../../crates/core/src/ptr.rs#L288) requires this signed bound at compile time. The Rust test
 `signed_shared_query_releases_headerless_local_facet_on_worker` checks the
-same allocation and final release through the provider's selected table.
+same allocation and final release through the provider's original owner operations.
 The count example assumes a conforming successful query on shared-header
 storage. It increases the allocation-wide strong count by one while the original
 owner stays unchanged.
@@ -693,7 +824,7 @@ assert!(selected.upgrade()?.is_none());
 drop((source, selected));
 ```
 
-[`ComWeak::query`](../../crates/core/src/weak.rs#L146),
+[`ComWeak::query`](../../crates/core/src/weak.rs#L140),
 [`expired_query_retains_a_second_weak_owner`](../../crates/core/src/lifetime/tests.rs#L294)
 and [the signed worker promotion test](../../tests/com/integration-tests/provider_state.rs#L109)
 check the actual token and returned interface. Consuming `into_unknown`
@@ -715,7 +846,7 @@ example : Trace 2 ⟨0, 0, 1, .destroyed⟩ [.retainWeak, .releaseWeak, .release
 ## Rejecting a native token for another allocation
 
 A successful native downgrade must transfer a weak reference to its source.
-The [downgrade adapter](../../crates/core/src/weak.rs#L203) compares the control
+The [downgrade adapter](../../crates/core/src/weak.rs#L197) compares the control
 address with the live owner before adopting it. It explicitly releases a
 wrong but genuine transferred token through that token's own shared header.
 

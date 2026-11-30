@@ -669,15 +669,15 @@ unsafe impl ComValue for String {
 // SAFETY: wire object fields borrow a valid COM projection. Acquisition checks
 // its complete interface identity and obtains a reference before returning.
 unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComArc<T> {
-    type AbiRepr = crate::ComRaw<T>;
+    type AbiRepr = crate::NcRawSharedLender<T>;
     type KeepAlive = ();
     fn encode_value(&self, budget: &mut ValueBudget) -> Result<(Self::AbiRepr, ()), NcStatus> {
-        budget.value(|_| Ok((self.as_raw(), ())))
+        budget.value(|_| Ok((self.as_raw_lender(), ())))
     }
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
         budget.value(|_| {
-            // SAFETY: the wire borrows a live shared owner. Acquisition checks
-            // its exact interface before taking an independent reference.
+            // SAFETY: the wire lends matched owner operations under a live
+            // source. Exact identity validation precedes independent retention.
             unsafe { Self::__nc_clone_from_raw_checked(*wire) }
         })
     }

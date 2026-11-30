@@ -48,7 +48,8 @@ lifetimes, inspection and acquisition, and the
 ## Interface safety
 
 `ComInterface` is an unsafe extension point: implementing it certifies handle/table
-layout, vtable prefix, exact identity, lifetime, and shared lifecycle calls.
+layout, vtable prefix, exact identity, and lifetime. Shared owner records also
+carry matched allocation-wide operations.
 Generated interfaces provide the normal implementation.
 
 Public interface methods must also avoid actual COM handle operations, because
@@ -60,11 +61,17 @@ This does not restrict private field/parameter names or alter the wire ABI. See
 
 Use `query::<T>()` when selecting a typed interface, or
 `supports_interface_id(&id)` when inspecting an exact contract without a Rust
-marker. Both preserve the failure status. There is no boolean `ComArc::is`
+marker. Both preserve the failure status. `query` retains after selection succeeds.
+`supports_interface_id` validates the selection without retaining. There is no
+boolean `ComArc::is`
 shortcut: it discarded ABI errors and prevented interfaces from naming a method
 `is`. `ComRaw::cast::<T>()` is the single raw reinterpretation operation; it
-does not query, validate, retain, or change either address. Casting to `IUnknown`
-selects the common table prefix without acquiring that interface's own table.
+preserves both addresses and their existing authority. Casting to `IUnknown`
+exposes the identity-only prefix. An exact `IUnknown` projection requires
+selection. A raw shared result uses `NcRawSharedOwner`. A retainable lender uses
+`NcRawSharedLender`. Each carries the method pair and a pointer to the shared
+allocation operations. `ComArc::as_raw()` lends the method view, `as_raw_lender()`
+lends retention authority and `into_raw()` transfers the strong owner.
 
 | Handle | Ownership | Send requires | Sync requires |
 | --- | --- | --- | --- |

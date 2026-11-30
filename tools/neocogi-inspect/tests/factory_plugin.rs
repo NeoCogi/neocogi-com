@@ -119,7 +119,7 @@ fn assert_native_output_paths(inspector: &Path, plugin: &Path, intended: &Path, 
             let artifact: serde_json::Value = serde_json::from_slice(&std::fs::read(intended).unwrap()).expect("command-specific output JSON");
             match command {
                 "dump" => {
-                    assert_eq!(artifact["schema_version"], 12);
+                    assert_eq!(artifact["schema_version"], 13);
                     assert_eq!(artifact["plugin"]["name"], "nc.examples.factory_plugin_component");
                 }
                 "plan" => {
@@ -324,8 +324,8 @@ fn snapshot_diagnostics(inspector: &Path, base: &serde_json::Value, directory: &
     compare(&value, "--exact", 1, &[r#"v\"quoted\\release"#], &[]);
     compare(&value, "--compat", 0, &["compatibility: compatible", r#"v\"quoted\\release"#], &[]);
     value = base.clone();
-    value["schema_version"] = 11.into();
-    compare(&value, "--exact", 1, &[], &["unsupported inspection schema version 11; expected 12"]);
+    value["schema_version"] = 12.into();
+    compare(&value, "--exact", 1, &[], &["unsupported inspection schema version 12; expected 13"]);
     value = base.clone();
     value["schema"] = "wrong\nschema".into();
     compare(
@@ -491,7 +491,7 @@ fn inspects_a_standalone_plugin_and_its_exact_factory_signature() {
         .expect("failed to inspect relocated plugin");
     assert_success("standalone plugin inspection", &output);
     let artifact: serde_json::Value = serde_json::from_slice(&output.stdout).expect("inspection JSON");
-    assert_eq!(artifact["schema_version"], 12);
+    assert_eq!(artifact["schema_version"], 13);
     assert_eq!(artifact["abi_version"], neocogi_com::NC_COM_ABI_VERSION);
     assert_eq!(artifact["plugin"]["name"], "nc.examples.factory_plugin_component");
     let factory = &artifact["factory"];

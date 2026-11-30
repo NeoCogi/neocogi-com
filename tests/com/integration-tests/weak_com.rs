@@ -177,7 +177,7 @@ fn shared_promotion_races_final_release_without_resurrection() {
 /// Core smart pointers do not grow when weak lifetime support is added to allocations.
 #[test]
 fn strong_handles_keep_two_words_and_weak_handles_use_one() {
-    assert_eq!(std::mem::size_of::<ComArc<IUnknown>>(), 2 * std::mem::size_of::<usize>());
+    assert_eq!(std::mem::size_of::<ComArc<IUnknown>>(), 3 * std::mem::size_of::<usize>());
     assert_eq!(std::mem::size_of::<ComWeak<IUnknown>>(), std::mem::size_of::<usize>());
     assert_eq!(std::mem::size_of::<Option<ComWeak<IUnknown>>>(), std::mem::size_of::<usize>());
     assert_eq!(std::mem::size_of::<neocogi_com_sdk::NcSharedWeakRaw>(), std::mem::size_of::<usize>());
@@ -279,13 +279,25 @@ fn typed_promotion_balances_owners_and_expiration() {
     let promoted = weak.upgrade().unwrap().unwrap();
     unsafe {
         assert_eq!(raw::validate_interface(promoted.as_raw()), Ok(()));
-        assert_eq!(raw::add_ref(owner.as_raw()), 3);
-        assert_eq!(raw::release(owner.as_raw()), 2);
+        assert_eq!(raw::add_ref(owner.as_raw_lender()), 3);
+        assert_eq!(
+            raw::release(neocogi_com_sdk::NcRawSharedOwner {
+                view: owner.as_raw(),
+                ownership: owner.as_raw_lender().ownership
+            }),
+            2
+        );
     }
     drop(promoted);
     unsafe {
-        assert_eq!(raw::add_ref(owner.as_raw()), 2);
-        assert_eq!(raw::release(owner.as_raw()), 1);
+        assert_eq!(raw::add_ref(owner.as_raw_lender()), 2);
+        assert_eq!(
+            raw::release(neocogi_com_sdk::NcRawSharedOwner {
+                view: owner.as_raw(),
+                ownership: owner.as_raw_lender().ownership
+            }),
+            1
+        );
     }
     drop(owner);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -357,7 +369,7 @@ fn weak_unknown_conversion_preserves_identity_without_retaining_the_value() {
 /// debug builds: code sharing does not depend on linker folding or generics.
 #[test]
 fn unrelated_classes_publish_the_same_lifetime_functions() {
-    use neocogi_com_sdk::lifetime::SHARED_UNKNOWN_VTABLE;
+    use neocogi_com_sdk::lifetime::SHARED_OWNER_OPS;
     let drops = Arc::new(AtomicUsize::new(0));
     let make = || Value {
         drops: drops.clone(),
@@ -366,14 +378,11 @@ fn unrelated_classes_publish_the_same_lifetime_functions() {
     };
     let first = ComArc::<IUnknown>::new(make());
     let second = ComArc::<IUnknown>::new(AlignedValue { value: make() });
-    for raw in [first.as_raw(), second.as_raw(), first.query::<IValueAbi>().unwrap().as_raw().cast()] {
-        // SAFETY: both retained owners keep these immutable projection tables live.
-        let table = unsafe { &*raw.vtable };
-        assert!(std::ptr::fn_addr_eq(table.query_interface, SHARED_UNKNOWN_VTABLE.query_interface));
-        assert!(std::ptr::fn_addr_eq(table.add_ref, SHARED_UNKNOWN_VTABLE.add_ref));
-        assert!(std::ptr::fn_addr_eq(table.release, SHARED_UNKNOWN_VTABLE.release));
-        assert!(std::ptr::fn_addr_eq(table.downgrade.unwrap(), SHARED_UNKNOWN_VTABLE.downgrade.unwrap()));
+    let facet = first.query::<IValueAbi>().unwrap();
+    for lender in [first.as_raw_lender(), second.as_raw_lender(), facet.as_raw_lender().cast()] {
+        assert_eq!(lender.ownership, &SHARED_OWNER_OPS as *const _);
     }
+    drop(facet);
     drop((first, second));
     assert_eq!(drops.load(Ordering::SeqCst), 2);
 }

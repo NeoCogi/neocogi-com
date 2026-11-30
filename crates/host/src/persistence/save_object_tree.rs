@@ -3,16 +3,21 @@
 use neocogi_com::raw;
 use neocogi_com_sdk::persistence::{IPersistableAbi, Limits, SavedObject};
 use neocogi_com_sdk::serialization::Serializer;
-use neocogi_com_sdk::{ComBytesExt, ComArc, ComRaw, ComSerialize, INcBytesAbi, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcStatus};
+use neocogi_com_sdk::{
+    ComBytesExt, ComArc, NcRawSharedLender, ComSerialize, INcBytesAbi, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcStatus,
+};
 
 /// Writes one complete document using the host's selected NCB writer.
 ///
 /// # Safety
 /// The raw pair satisfies the shared-root and stable-view requirements of
 /// `NcPersistenceApi::save_object_tree`.
-pub(crate) unsafe fn save_object_tree_with_limits(object: ComRaw<IUnknown>, limits: Limits) -> Result<Vec<u8>, NcStatus> {
+pub(crate) unsafe fn save_object_tree_with_limits(object: NcRawSharedLender<IUnknown>, limits: Limits) -> Result<Vec<u8>, NcStatus> {
     // SAFETY: The caller lends the live pair under the raw save contract.
-    unsafe { raw::validate_interface(object) }?;
+    if !object.is_present() {
+        return Err(neocogi_com::NC_E_POINTER);
+    }
+    unsafe { raw::validate_interface(object.view) }?;
     let remaining_after_root = limits.objects.checked_sub(1).ok_or(NC_E_OUT_OF_RANGE)?;
     if limits.depth == 0 {
         return Err(NC_E_OUT_OF_RANGE);

@@ -57,9 +57,10 @@ uses ordinary COM interfaces for notifications and keeps its queue in the host.
 ## Value and allocation lifetime
 
 Both storage policies publish a complete initialized value. Shared ownership
-counts strong and weak references. The implicit weak reference retains
-storage through the destructor. A box has one owner, which can lend from
-its value. Its destructor runs after those loans end. Provider-local
+counts strong and weak references for the allocation. Every strong facet
+carries the same allocation operations, and final release destroys the complete
+value. The implicit weak reference retains storage through the destructor.
+A box has one owner, which can lend from its value. Its destructor runs after those loans end. Provider-local
 callbacks destroy the value once and deallocate the original storage.
 
 ## Typed storage and implementation proof

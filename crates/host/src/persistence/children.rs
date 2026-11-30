@@ -6,8 +6,8 @@
 
 use core::{ffi::c_void, sync::atomic::AtomicU32};
 use neocogi_com_sdk::{
-    ComInterface, ComArc, ComRaw, IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, __com_add_ref_count, __com_release_ref_count, NC_E_ABI_VERSION,
-    NC_E_NOINTERFACE, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK,
+    ComInterface, ComArc, ComRaw, IUnknown, IUnknownVTable, NcRawSharedOwner, NcSharedOwnerOps, NcInterfaceId, NcStatus, __com_add_ref_count,
+    __com_release_ref_count, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK,
     persistence::{IObjectChildrenAbi, IObjectChildrenVTable},
 };
 
@@ -37,32 +37,21 @@ pub(super) fn create(values: Vec<ComArc<IUnknown>>) -> Result<ComArc<IObjectChil
     // SAFETY: This allocation is exclusively owned and not yet published.
     // Static vtables share this allocation; no interface fields need installation.
     Ok(unsafe {
-        ComArc::from_raw_owned(ComRaw {
-            object: object.cast(),
-            vtable: &CHILDREN_VTABLE,
+        ComArc::from_raw_owned(NcRawSharedOwner {
+            view: ComRaw {
+                object: object.cast(),
+                vtable: &CHILDREN_VTABLE,
+            },
+            ownership: &OWNER_OPS,
         })
     }
     .expect("allocated children object is present"))
 }
 
-/// Immutable lifecycle table used by canonical identity projections.
-static UNKNOWN_VTABLE: IUnknownVTable = IUnknownVTable {
-    // The embedded identity describes this projection, not its concrete storage.
-    interface_id: &<IUnknown as ComInterface>::INTERFACE_ID,
-    query_interface,
-    add_ref,
-    release,
-    downgrade: None,
-};
-
-/// Immutable list table; both projections share the same lifecycle callbacks.
+/// Immutable method table for the persistence child-list interface.
 static CHILDREN_VTABLE: IObjectChildrenVTable = IObjectChildrenVTable {
     unknown: IUnknownVTable {
         interface_id: &<IObjectChildrenAbi as ComInterface>::INTERFACE_ID,
-        query_interface,
-        add_ref,
-        release,
-        downgrade: None,
     },
     count,
     get,
@@ -84,40 +73,25 @@ unsafe fn storage<'a>(this: *mut c_void) -> Result<&'a Children, NcStatus> {
 ///
 /// # Safety
 /// `this` is live; non-null requested/out point to readable/writable ABI storage.
-unsafe extern "C" fn query_interface(this: *mut c_void, requested: *const NcInterfaceId, out: *mut ComRaw<IUnknown>) -> NcStatus {
-    if out.is_null() {
-        return NC_E_POINTER;
+unsafe extern "C" fn select(this: *mut c_void, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
+    // SAFETY: the list owner keeps its canonical immutable tables available.
+    unsafe {
+        neocogi_com_sdk::__nc_select_table(
+            this,
+            requested,
+            out,
+            &[&neocogi_com_sdk::lifetime::IUNKNOWN_VTABLE, (&raw const CHILDREN_VTABLE).cast()],
+        )
     }
-    // SAFETY: The caller grants writable output storage.
-    unsafe { out.write(ComRaw::null()) };
-    if requested.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: The live projection and readable identity satisfy this callback's contract.
-    let (object, requested) = match unsafe { storage(this) } {
-        Ok(object) => (object, unsafe { &*requested }),
-        Err(status) => return status,
-    };
-    let projection = match requested.iid {
-        id if id == IUnknown::IID => {
-            if *requested != IUnknown::INTERFACE_ID {
-                return NC_E_ABI_VERSION;
-            }
-            &UNKNOWN_VTABLE as *const IUnknownVTable
-        }
-        id if id == IObjectChildrenAbi::IID => {
-            if *requested != IObjectChildrenAbi::INTERFACE_ID {
-                return NC_E_ABI_VERSION;
-            }
-            &CHILDREN_VTABLE as *const _ as *const IUnknownVTable
-        }
-        _ => return NC_E_NOINTERFACE,
-    };
-    __com_add_ref_count(&object.references).expect("COM reference count exhausted or unowned");
-    // SAFETY: The new reference owns the selected projection from this allocation.
-    unsafe { out.write(ComRaw { object: this, vtable: projection }) };
-    NC_OK
 }
+
+/// Strong-only ownership shared by all list projections.
+static OWNER_OPS: NcSharedOwnerOps = NcSharedOwnerOps {
+    retain: add_ref,
+    release,
+    select,
+    downgrade: None,
+};
 
 /// Retains the allocation through either interface projection.
 ///
@@ -180,12 +154,12 @@ unsafe extern "C" fn count(this: *mut c_void, out: *mut u32) -> NcStatus {
 ///
 /// # Safety
 /// `this` is a live list; non-null `out` accepts one interface-pointer write.
-unsafe extern "C" fn get(this: *mut c_void, index: u32, out: *mut neocogi_com_sdk::ComRaw<IUnknown>) -> NcStatus {
+unsafe extern "C" fn get(this: *mut c_void, index: u32, out: *mut NcRawSharedOwner<IUnknown>) -> NcStatus {
     if out.is_null() {
         return NC_E_POINTER;
     }
     // SAFETY: Clear failures before entering any child reference-count callback.
-    unsafe { out.write(ComRaw::null()) };
+    unsafe { out.write(NcRawSharedOwner::null()) };
     // SAFETY: The live list carries our common storage prefix.
     let object = match unsafe { storage(this.cast()) } {
         Ok(object) => object,

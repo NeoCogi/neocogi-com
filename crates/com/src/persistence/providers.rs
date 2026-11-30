@@ -52,7 +52,6 @@ const _: () = {
             IObjectChildrenVTable {
                 unknown: crate::IUnknownVTable {
                     interface_id: __nc_identity,
-                    ..*<__NcProvider as crate::ComObject>::UNKNOWN_VTABLE
                 },
                 count: Self::count_thunk,
                 get: Self::get_thunk,
@@ -115,7 +114,7 @@ const _: () = {
         unsafe extern "C" fn get_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            __nc_out: *mut crate::ComRaw<crate::IUnknown>,
+            __nc_out: *mut crate::NcRawSharedOwner<crate::IUnknown>,
         ) -> crate::NcStatus {
             if __nc_this.is_null() || __nc_out.is_null() {
                 return crate::NC_E_POINTER;
@@ -206,7 +205,6 @@ const _: () = {
             IPersistableVTable {
                 unknown: crate::IUnknownVTable {
                     interface_id: __nc_identity,
-                    ..*<__NcProvider as crate::ComObject>::UNKNOWN_VTABLE
                 },
                 type_id: Self::type_id_thunk,
                 schema_version: Self::schema_version_thunk,
@@ -315,7 +313,7 @@ const _: () = {
         /// lifetime and aliasing contracts through the call and any returned loan.
         unsafe extern "C" fn save_state_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut crate::ComRaw<crate::INcBytesAbi>,
+            __nc_out: *mut crate::NcRawSharedOwner<crate::INcBytesAbi>,
         ) -> crate::NcStatus {
             if __nc_this.is_null() || __nc_out.is_null() {
                 return crate::NC_E_POINTER;
@@ -398,7 +396,7 @@ const _: () = {
         unsafe extern "C" fn child_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            __nc_out: *mut crate::ComRaw<crate::IUnknown>,
+            __nc_out: *mut crate::NcRawSharedOwner<crate::IUnknown>,
         ) -> crate::NcStatus {
             if __nc_this.is_null() || __nc_out.is_null() {
                 return crate::NC_E_POINTER;
@@ -500,7 +498,6 @@ const _: () = {
             IPersistenceFactoryVTable {
                 unknown: crate::IUnknownVTable {
                     interface_id: __nc_identity,
-                    ..*<__NcProvider as crate::ComObject>::UNKNOWN_VTABLE
                 },
                 validate: Self::validate_thunk,
                 restore: Self::restore_thunk,
@@ -595,7 +592,7 @@ const _: () = {
             __nc_arg_1_0_len: ::core::primitive::u64,
             __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
             __nc_arg_2_0: crate::ComRaw<self::IObjectChildrenAbi>,
-            __nc_out: *mut crate::ComRaw<crate::IUnknown>,
+            __nc_out: *mut crate::NcRawSharedOwner<crate::IUnknown>,
         ) -> crate::NcStatus {
             if __nc_this.is_null() || __nc_out.is_null() {
                 return crate::NC_E_POINTER;

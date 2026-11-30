@@ -48,16 +48,23 @@ fn generated_thunks_normalize_only_non_negative_errors_for_every_return_shape() 
         assert_eq!(plain_out, 0xfeed_beef);
         assert_eq!(invalid.plain(invalid_error), Err(expected));
 
-        let sentinel = neocogi_com_sdk::ComRaw::<IUnknown> {
-            object: core::ptr::dangling_mut(),
-            vtable: core::ptr::null(),
+        let sentinel = neocogi_com_sdk::NcRawSharedLender::<IUnknown> {
+            view: neocogi_com_sdk::ComRaw {
+                object: core::ptr::dangling_mut(),
+                vtable: core::ptr::null(),
+            },
+            ownership: core::ptr::dangling(),
         };
-        let mut object_out = sentinel;
+        let mut object_out = neocogi_com_sdk::NcRawSharedOwner {
+            view: sentinel.view,
+            ownership: sentinel.ownership,
+        };
         // SAFETY: object_out is writable pair storage. Its sentinel is old output,
         // never an owned input or a capability the failing thunk may dereference.
         let status = unsafe { ((*raw.vtable).object)(raw.object, invalid_error, &mut object_out) };
         assert_eq!(status, expected);
-        assert_eq!(object_out, sentinel);
+        assert_eq!(object_out.view, sentinel.view);
+        assert_eq!(object_out.ownership, sentinel.ownership);
         match invalid.object(invalid_error) {
             Ok(_) => panic!("Result::Err unexpectedly produced an object"),
             Err(status) => assert_eq!(status, expected),
@@ -73,7 +80,7 @@ fn generated_thunks_normalize_only_non_negative_errors_for_every_return_shape() 
 #[test]
 fn generated_thunks_normalize_early_receiver_admission_errors() {
     use core::ffi::c_void;
-    use neocogi_com_sdk::{ComObject, ComRaw, ComRef, IUnknownVTable, lifetime::SHARED_UNKNOWN_VTABLE};
+    use neocogi_com_sdk::{ComObject, ComRaw, ComRef, IUnknownVTable, lifetime::IUNKNOWN_VTABLE};
 
     struct FailingAdmissionObject {
         status: NcStatus,
@@ -82,7 +89,7 @@ fn generated_thunks_normalize_early_receiver_admission_errors() {
     // SAFETY: test-only object whose borrow hook intentionally returns a configured
     // status before method entry; its table is never used for Retain/Release.
     unsafe impl ComObject for FailingAdmissionObject {
-        const UNKNOWN_VTABLE: &'static IUnknownVTable = &SHARED_UNKNOWN_VTABLE;
+        const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
         const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE];
 
         unsafe fn borrow_abi_ref<'a>(object: *mut c_void) -> Result<&'a Self, NcStatus> {
@@ -122,15 +129,22 @@ fn generated_thunks_normalize_early_receiver_admission_errors() {
         assert_eq!(plain_out, 0xfeed_beef);
         assert_eq!(view.plain(NC_OK), Err(expected));
 
-        let sentinel = ComRaw::<IUnknown> {
-            object: core::ptr::dangling_mut(),
-            vtable: core::ptr::null(),
+        let sentinel = neocogi_com_sdk::NcRawSharedLender::<IUnknown> {
+            view: neocogi_com_sdk::ComRaw {
+                object: core::ptr::dangling_mut(),
+                vtable: core::ptr::null(),
+            },
+            ownership: core::ptr::dangling(),
         };
-        let mut object_out = sentinel;
+        let mut object_out = neocogi_com_sdk::NcRawSharedOwner {
+            view: sentinel.view,
+            ownership: sentinel.ownership,
+        };
         // SAFETY: object_out is writable; failing admission never initializes or reads it.
         let status = unsafe { ((*raw.vtable).object)(raw.object, NC_OK, &mut object_out) };
         assert_eq!(status, expected);
-        assert_eq!(object_out, sentinel);
+        assert_eq!(object_out.view, sentinel.view);
+        assert_eq!(object_out.ownership, sentinel.ownership);
         match view.object(NC_OK) {
             Ok(_) => panic!("failing receiver admission unexpectedly produced an object"),
             Err(status) => assert_eq!(status, expected),

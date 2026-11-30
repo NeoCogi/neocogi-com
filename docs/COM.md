@@ -253,8 +253,11 @@ projections. Implementations own fields and method bodies; factory methods are t
 
 Objects exposing several independent projections may use
 `#[com_object(interfaces(IFoo, IBar))]`. Generated storage supplies `IUnknown`,
-reference counting, signature-checked `QueryInterface`, and call-access checks.
-Use `&mut self` for mutation and keep ordinary state in plain fields.
+reference counting, exact interface selection, and call-access checks. All
+shared facets own references to the same allocation. Its last shared release
+destroys the concrete object regardless of the released facet. Use `&mut self`
+for exclusive mutation. Shared `&self` methods get any field write permission
+from the implementation's own cell or lock.
 
 ## Publishing a plugin
 
@@ -333,7 +336,7 @@ plugin description, including its exact factory contract, dependency GUIDs and
 first static or dynamic origin. [Runtime contract](abi.md#runtime-and-global-registry)
 Acquisition checks the exact factory signature before bootstrap. Unconnected
 contract revisions can coexist; incompatible pointer transfers are rejected.
-`neocogi-inspect` emits schema 12 with plugin/dependency/root-factory metadata,
+`neocogi-inspect` emits schema 13 with plugin/dependency/root-factory metadata,
 without constructing objects. IDL tools retain build-time source inventories.
 
 ## Rust pointer equivalents
@@ -362,8 +365,8 @@ shared storage and take the needed field access inside the provider. Use
   These views are unsized, with private core storage: mutable lookup permits
   declared mutable calls but cannot replace the lender's object/table pair.
   Borrowing a view adds no lifecycle traffic. Wrapper references carry zero-length
-  slice metadata; stored handles and C ABI pairs remain two words. Inherited
-  views keep the original pair and use the checked base interface's wrapper
+  slice metadata. A method view is two words, and a shared owner carries a
+  third word for allocation-wide operations. Inherited views keep the original pair and use the checked base interface's wrapper
   and signed permissions. A shared query or a consuming boxed upcast selects
   an owning view with the exact base table.
 - `fn invalidate(&mut self)` and `fn flush(&mut self) -> Result<()>` both

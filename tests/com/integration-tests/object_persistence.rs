@@ -102,14 +102,17 @@ fn restore_checks_declared_child_slots_before_descending() {
     let mut context = core::ptr::null_mut();
     // SAFETY: The writable local slot receives one thread-local context.
     assert_eq!(unsafe { (api.create_context)(&mut context) }, neocogi_com_sdk::NC_OK);
-    let mut out = restored.as_raw();
+    let mut out = neocogi_com_sdk::NcRawSharedOwner {
+        view: restored.as_raw(),
+        ownership: core::ptr::dangling(),
+    };
     // SAFETY: The context is live on its creating thread, the prefix is readable,
     // and the output can be written without touching the borrowed sentinel owner.
     let status = unsafe { (api.restore_object_tree)(context, prefix.as_ptr(), prefix.len(), Limits { objects: 4, ..exact }.into(), &mut out) };
     // SAFETY: This test still owns the created context and no call is active.
     unsafe { (api.destroy_context)(context) };
     assert_eq!(status, NC_E_OUT_OF_RANGE);
-    assert!(out.object.is_null() && out.vtable.is_null());
+    assert!(out.is_null());
     drop(restored);
     assert_eq!(counts.live.load(Ordering::Relaxed), 0);
 }
@@ -203,10 +206,13 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
         // SAFETY: The local context slot accepts the new exclusive context owner.
         assert_eq!(unsafe { (api.create_context)(&mut context) }, NC_OK);
         // SAFETY: This exact factory is shared-borrowed for registration.
-        assert_eq!(unsafe { (api.register_factory)(context, KIND, factory.as_raw()) }, NC_OK);
-        let mut out = ComRaw {
-            object: core::ptr::dangling_mut(),
-            vtable: core::ptr::dangling(),
+        assert_eq!(unsafe { (api.register_factory)(context, KIND, factory.as_raw_lender()) }, NC_OK);
+        let mut out = neocogi_com_sdk::NcRawSharedOwner {
+            view: ComRaw {
+                object: core::ptr::dangling_mut(),
+                vtable: core::ptr::dangling(),
+            },
+            ownership: core::ptr::dangling(),
         };
         let probe = allocation_probe::Probe::matching(layout, Some(ordinal));
         // SAFETY: Context, input and exclusive output live for this synchronous call.

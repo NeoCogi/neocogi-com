@@ -95,10 +95,6 @@ const _: () = {
             IDeserializerVTable {
                 unknown: crate::IUnknownVTable {
                     interface_id: __nc_identity,
-                    query_interface: crate::serialization::scope::query,
-                    add_ref: crate::serialization::scope::retain,
-                    release: crate::serialization::scope::release,
-                    downgrade: ::core::option::Option::None,
                 },
                 enter_value: Self::enter_value_thunk,
                 leave_value: Self::leave_value_thunk,
@@ -1555,10 +1551,6 @@ const _: () = {
             ISerializerVTable {
                 unknown: crate::IUnknownVTable {
                     interface_id: __nc_identity,
-                    query_interface: crate::serialization::scope::query,
-                    add_ref: crate::serialization::scope::retain,
-                    release: crate::serialization::scope::release,
-                    downgrade: ::core::option::Option::None,
                 },
                 serialize_unit: Self::serialize_unit_thunk,
                 serialize_bool: Self::serialize_bool_thunk,

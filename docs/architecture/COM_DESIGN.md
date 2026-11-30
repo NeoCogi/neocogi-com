@@ -47,11 +47,13 @@ the physical vtable prefix; the others provide queryable sibling projections.
 Requirements are transitive and acyclic. IDL rejects weakening an inherited shared
 threading promise.
 
-A handle carries the object address and selected static interface table.
-Interfaces add no fields to each object allocation. The compiler deduplicates
+A method view carries the object address and selected static method table.
+A shared owner carries a third pointer to its allocation operations. Interfaces
+add no fields to each object allocation. The compiler deduplicates
 inherited projections, so a diamond does not duplicate object headers. Querying
-selects another table for the same allocation after exact identity checks. The
-[storage guide](../contracts/COM_INTERFACE_STORAGE.md) explains why the two-word handle replaced
+validates the table selected for the same allocation, then retains through its
+original operations if the caller needs an owned result. The
+[storage guide](../contracts/COM_INTERFACE_STORAGE.md) explains why the two-word method view replaced
 recursive headers and records the measured tradeoffs of earlier attempts.
 
 `#[com_object(Interface)]` associates private Rust state with any closed contract.

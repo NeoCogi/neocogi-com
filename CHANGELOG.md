@@ -6,6 +6,11 @@ Historical draft numbers do not define additional supported COM baselines.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Move strong retain, release, selection and optional weak acquisition to shared
+  owner operations. Method tables start with identity. Shared owner results and
+  retainable lenders carry three words. The `NCAO` marker admits this ABI v4
+  draft, with IDL encoding v18 and inspector schema 13.
+
 - Name the shared owner `ComArc` and its weak observer `ComWeak` in Rust
   and NCIDL. Preserve the selected interface, ownership modes and wire identities.
 

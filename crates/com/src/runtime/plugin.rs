@@ -8,8 +8,8 @@ use std::string::String;
 use std::vec::Vec;
 
 use crate::{
-    ComInterface, ComArc, ComRaw, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcPluginApi, NcPluginDescriptor, NcGuid, NcInterfaceId,
-    NcPluginInfo, NcPluginRegistration, NcStatus, raw,
+    ComInterface, ComArc, NcRawSharedOwner, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcPluginApi, NcPluginDescriptor, NcGuid,
+    NcInterfaceId, NcPluginInfo, NcPluginRegistration, NcStatus, raw,
 };
 
 use super::{RuntimeHandle, read_utf8_view, read_vec, status_to_result};
@@ -117,28 +117,30 @@ impl RegisteredPlugin {
         let owner = self.acquire(T::INTERFACE_ID)?;
         // SAFETY: Completion verified the live shared transfer's exact T
         // identity. The issuing host and provider honor its signed threading.
-        Ok(unsafe { ComArc::from_raw_owned(owner.cast()) }.expect("validated factory pair is present"))
+        Ok(unsafe { ComArc::from_raw_owned(owner.cast()) }.expect("validated factory owner is present"))
     }
 
     /// Acquires one root and projects it to canonical, thread-local [`IUnknown`].
     ///
-    /// The original factory owner is released on either result of the
-    /// canonical query. The issuing handle supplies the exact signed root.
-    /// This query follows the signed pair transfer modeled by
-    /// `Wire.accepted_factory_forward_preserves_pair`.
+    /// The issuing handle supplies the exact signed root. Successful selection
+    /// transfers its existing owner with the canonical table. On failure the
+    /// original operations release that owner.
     pub fn acquire_root_erased(&self) -> Result<ComArc<IUnknown>, NcStatus> {
-        let owner = self.acquire(self.root_factory)?;
-        // SAFETY: Completion transferred one live owner. The common query
-        // checks exact identity and preserves allocation identity.
-        let identity = unsafe { raw::__nc_query_interface(owner, &IUnknown::INTERFACE_ID) };
-        // SAFETY: The original owner remains with this call on either outcome.
-        unsafe { raw::release(owner) };
-        // SAFETY: A successful common query transfers a validated IUnknown owner.
-        Ok(unsafe { ComArc::from_raw_owned(identity?) }.expect("validated IUnknown pair is present"))
+        let mut owner = self.acquire(self.root_factory)?;
+        match unsafe { raw::__nc_select_shared(owner.as_lender(), &IUnknown::INTERFACE_ID) } {
+            Ok(view) => owner.view = view,
+            Err(status) => {
+                // SAFETY: acquire transferred the original complete owner.
+                unsafe { raw::release(owner) };
+                return Err(status);
+            }
+        }
+        // SAFETY: selection verified the canonical identity without retaining.
+        Ok(unsafe { ComArc::from_raw_owned(owner) }.expect("validated IUnknown owner"))
     }
 
     /// Calls the issuing table and consumes the native result once.
-    fn acquire(&self, expected: NcInterfaceId) -> Result<ComRaw<IUnknown>, NcStatus> {
+    fn acquire(&self, expected: NcInterfaceId) -> Result<NcRawSharedOwner<IUnknown>, NcStatus> {
         // SAFETY: Both expected identities are process-lived and the ordinal
         // was issued by this table. Admitted callbacks honor factory transfer.
         unsafe { (self.api.acquire_factory_plugin)(self.registration, expected).__nc_complete(expected) }

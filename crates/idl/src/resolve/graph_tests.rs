@@ -57,7 +57,7 @@ fn assert_same_identities(first: &ResolvedModules, second: &ResolvedModules) {
     }
 }
 
-/// Canonical v17 digests for a diamond, an unused external edge and a
+/// Canonical v18 digests for a diamond, an unused external edge and a
 /// disconnected component, including canonical ordering when source inputs differ.
 #[test]
 fn authored_graph_fingerprints_match_the_current_encoding() {
@@ -76,11 +76,11 @@ fn authored_graph_fingerprints_match_the_current_encoding() {
     let reversed = resolve_modules(modules).unwrap();
     assert_same_identities(&first, &reversed);
     for (name, expected) in [
-        ("proof.idle", "278ca940746dcf88c586084df2c768e6556648ae0cc70ad9670407e277549c6d"),
-        ("proof.leaf", "99eea4fa216aef173c8301e0cfd34cb111748718b8b3c04e17470195a8cddf78"),
-        ("proof.left", "f05e6241bb86d3d017158d4460ed073e5fee0314103cc1d0bc9c9cc8a323a5b1"),
-        ("proof.right", "937992486174ea7657e62b69f2eaaebed9f9beadfb4e4c237d7d2074287c8102"),
-        ("proof.root", "067b613e4af2bba391ff902d5d1836e91ab8636d7bdeca85ab3c30898faf8a7f"),
+        ("proof.idle", "9dbde9a102208a47b714326223084fa515bf41d77fcfbd230bb1aaae90500e75"),
+        ("proof.leaf", "b9a130e67e3475ff1e7adb49dbe6201d5bd2331f86b1e55b2eaa9b72e9920d99"),
+        ("proof.left", "82dac33bb093ca905da3b7c7c6962ba584f685058793c0697e8775eaa7753cc4"),
+        ("proof.right", "61547b1747b0707ef4621b27742d71c50a85598360ad559eaee29089921be5f8"),
+        ("proof.root", "d4ad50650ee08f41e12640de308b30da407e10b00952ceca7d7324c5f556885c"),
     ] {
         assert_eq!(first.module(name).unwrap().fingerprint_hex(), expected, "{name}");
     }

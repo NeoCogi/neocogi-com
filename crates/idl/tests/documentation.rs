@@ -162,7 +162,7 @@ fn active_guides_do_not_reintroduce_retired_protocol_prescriptions() {
     }
 }
 
-/// The public guide composes real policy prefixes; private/retired helpers cannot
+/// The public guide composes method identity and owner operations; private/retired helpers cannot
 /// be imported by an independent consumer merely because callbacks use the C ABI.
 #[test]
 fn provider_lifetime_prefix_guide_executes_with_private_helpers() {
@@ -185,26 +185,24 @@ fn provider_lifetime_prefix_guide_executes_with_private_helpers() {
         impl Probe for Exclusive { fn value(&self) -> Result<u32, neocogi_com_sdk::NcStatus> { Ok(2) } }
         impl Drop for Shared { fn drop(&mut self) { DROPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst); } }
         impl Drop for Exclusive { fn drop(&mut self) { DROPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst); } }
-        const SHARED: IUnknownVTable = interface_prefix::<Shared>(&<ProbeAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID);
-        const EXCLUSIVE: IUnknownVTable = interface_prefix::<Exclusive>(&<ProbeAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID);
-        #[test] fn selected_prefixes_release_the_matching_policy() {
-            use neocogi_com_sdk::{ComRaw, IUnknown, NC_E_INVALID_ARG, NC_OK};
-            let shared = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Shared);
+        #[test] fn identity_prefix_and_owner_operations_are_independent() {
+            use neocogi_com_sdk::{ComRaw, IUnknown, NcRawSharedOwner, NC_OK};
+            let shared = ::neocogi_com_sdk::ComArc::<IUnknown>::new(Shared);
             let exclusive = neocogi_com_sdk::ComBox::<IUnknown>::new(Exclusive);
             assert_eq!(shared.query::<ProbeAbi>().unwrap().value(), Ok(1));
             assert_eq!(exclusive.query_ref::<ProbeAbi>().unwrap().value(), Ok(2));
-            let mut out = ComRaw::<IUnknown>::null();
+            let prefix = interface_prefix(&<ProbeAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID);
+            let lender = shared.as_raw_lender();
+            let mut selected = core::ptr::null();
             unsafe {
-                assert_eq!((SHARED.add_ref)(shared.as_raw().object), 2);
-                assert_eq!((SHARED.release)(shared.as_raw().object), 1);
-                assert_eq!((SHARED.query_interface)(shared.as_raw().object, &<ProbeAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID, &mut out), NC_OK);
-                assert_eq!(neocogi_com_sdk::raw::validate_interface(out.cast::<ProbeAbi>()), Ok(()));
-                assert_eq!(neocogi_com_sdk::raw::release(out), 1);
-                assert_eq!((EXCLUSIVE.add_ref)(exclusive.as_raw().object), 0);
-                assert_eq!((EXCLUSIVE.query_interface)(exclusive.as_raw().object, &<ProbeAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID, &mut out), NC_E_INVALID_ARG);
-                assert!(!out.is_present());
+                let operations = &*lender.ownership;
+                assert_eq!((operations.select)(lender.view.object, prefix.interface_id, &mut selected), NC_OK);
+                let view = ComRaw::<IUnknown> { object: lender.view.object, vtable: selected };
+                assert_eq!(neocogi_com_sdk::raw::validate_interface(view.cast::<ProbeAbi>()), Ok(()));
+                assert_eq!(neocogi_com_sdk::raw::add_ref(lender), 2);
+                assert_eq!(neocogi_com_sdk::raw::release(NcRawSharedOwner { view, ownership: lender.ownership }), 1);
                 let raw = exclusive.into_raw();
-                assert_eq!((EXCLUSIVE.release)(raw.object), 0);
+                drop(neocogi_com_sdk::ComBox::<IUnknown>::from_raw_owned(raw).unwrap());
             }
             drop(shared);
             assert_eq!(DROPS.load(std::sync::atomic::Ordering::SeqCst), 2);
@@ -224,7 +222,7 @@ fn provider_lifetime_prefix_guide_executes_with_private_helpers() {
         ("admit_interface", "E0432"),
         ("release_rejected_weak", "E0432"),
         ("nc_shared_release", "E0603"),
-        ("nc_exclusive_release", "E0603"),
+        ("nc_exclusive_release", "E0432"),
         ("nc_strong_release", "E0432"),
         ("CANONICAL_UNKNOWN_VTABLE", "E0432"),
     ];
@@ -247,7 +245,7 @@ fn provider_lifetime_prefix_guide_executes_with_private_helpers() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("test selected_prefixes_release_the_matching_policy ... ok"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("test identity_prefix_and_owner_operations_are_independent ... ok"));
     let output = Command::new("cargo")
         .current_dir(project.path())
         .args(["check", "--bin", "private-support", "--offline", "--message-format=json"])

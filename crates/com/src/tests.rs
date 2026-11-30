@@ -268,42 +268,10 @@ struct BulkStringProbe {
     copy_to_calls: AtomicUsize,
 }
 
-unsafe extern "C" fn probe_string_query_interface(this: *mut c_void, interface_id: *const NcInterfaceId, out: *mut ComRaw<IUnknown>) -> NcStatus {
-    if this.is_null() || interface_id.is_null() || out.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: `this` is the live probe allocation paired with this table.
-    let probe = unsafe { &*(this.cast::<BulkStringProbe>()) };
-    probe.query_calls.fetch_add(1, Ordering::Relaxed);
-    // SAFETY: `out` was checked non-null and the test caller provides one
-    // writable pair slot.
-    unsafe { *out = ComRaw::null() };
-    // SAFETY: `interface_id` was checked non-null and is readable for the call.
-    let interface_id = unsafe { &*interface_id };
-    if interface_id.iid == IUnknown::IID {
-        if *interface_id != IUnknown::INTERFACE_ID {
-            return NC_E_ABI_VERSION;
-        }
-    } else if interface_id.iid == INcStringAbi::IID {
-        if *interface_id != INcStringAbi::INTERFACE_ID {
-            return NC_E_ABI_VERSION;
-        }
-    } else {
-        return NC_E_NOINTERFACE;
-    }
-    // SAFETY: Both exact tables share this live, externally retained probe
-    // allocation. The test owns the storage throughout all interface uses.
-    unsafe {
-        *out = ComRaw {
-            object: this,
-            vtable: if interface_id.iid == IUnknown::IID {
-                &PROBE_UNKNOWN_VTABLE
-            } else {
-                &PROBE_STRING_VTABLE.unknown
-            },
-        }
-    };
-    NC_OK
+unsafe extern "C" fn probe_string_select(this: *mut c_void, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
+    // SAFETY: callers lend the matching stack probe for this call.
+    unsafe { (*this.cast::<BulkStringProbe>()).query_calls.fetch_add(1, Ordering::Relaxed) };
+    unsafe { __nc_select_table(this, requested, out, &[&lifetime::IUNKNOWN_VTABLE, &PROBE_STRING_VTABLE.unknown]) }
 }
 
 unsafe extern "C" fn probe_string_add_ref(_this: *mut c_void) -> u32 {
@@ -370,21 +338,15 @@ unsafe extern "C" fn probe_string_copy_to(this: *mut c_void, offset: u64, len: u
     NC_OK
 }
 
-/// Canonical identity table for the stack-owned probe's lifetime callbacks.
-static PROBE_UNKNOWN_VTABLE: IUnknownVTable = IUnknownVTable {
-    interface_id: &IUnknown::INTERFACE_ID,
-    query_interface: probe_string_query_interface,
-    add_ref: probe_string_add_ref,
+static PROBE_OWNER_OPS: NcSharedOwnerOps = NcSharedOwnerOps {
+    retain: probe_string_add_ref,
     release: probe_string_release,
+    select: probe_string_select,
     downgrade: None,
 };
 static PROBE_STRING_VTABLE: INcStringVTable = INcStringVTable {
     unknown: IUnknownVTable {
         interface_id: &INcStringAbi::INTERFACE_ID,
-        query_interface: probe_string_query_interface,
-        add_ref: probe_string_add_ref,
-        release: probe_string_release,
-        downgrade: None,
     },
     byte_len: probe_string_len,
     byte_at: probe_string_byte_at,
@@ -404,9 +366,12 @@ fn foreign_string_to_bytes_uses_one_bulk_copy_without_inc_bytes() {
     // SAFETY: the complete probe remains at this
     // address until string is dropped. The test vtable does not free stack storage.
     let string = unsafe {
-        ComArc::<INcStringAbi>::from_raw_owned(ComRaw {
-            object: core::ptr::addr_of_mut!(probe).cast(),
-            vtable: &PROBE_STRING_VTABLE,
+        ComArc::<INcStringAbi>::from_raw_owned(NcRawSharedOwner {
+            view: ComRaw {
+                object: core::ptr::addr_of_mut!(probe).cast(),
+                vtable: &PROBE_STRING_VTABLE,
+            },
+            ownership: &PROBE_OWNER_OPS,
         })
     }
     .unwrap();
@@ -429,9 +394,12 @@ fn foreign_string_rejects_unrepresentable_reported_lengths_before_copying() {
     // SAFETY: the complete probe remains at this
     // address until string is dropped. The test vtable does not free stack storage.
     let string = unsafe {
-        ComArc::<INcStringAbi>::from_raw_owned(ComRaw {
-            object: core::ptr::addr_of_mut!(probe).cast(),
-            vtable: &PROBE_STRING_VTABLE,
+        ComArc::<INcStringAbi>::from_raw_owned(NcRawSharedOwner {
+            view: ComRaw {
+                object: core::ptr::addr_of_mut!(probe).cast(),
+                vtable: &PROBE_STRING_VTABLE,
+            },
+            ownership: &PROBE_OWNER_OPS,
         })
     }
     .unwrap();

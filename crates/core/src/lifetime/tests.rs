@@ -1,6 +1,6 @@
 //! Ownership regressions exercise the shared operations against real typed allocations.
 use super::*;
-use crate::ComInterface;
+use crate::{ComInterface, NcRawSharedOwner};
 use core::mem::MaybeUninit;
 use std::{boxed::Box, sync::Arc};
 
@@ -57,14 +57,12 @@ unsafe extern "C" fn free<Lifetime, Weak>(control: *mut c_void) {
     allocation.observations.freed.fetch_add(1, Ordering::SeqCst);
     drop(allocation);
 }
-/// Static root projection uses the same shared entry points as generated objects will.
-static ROOT: IUnknownVTable = IUnknownVTable {
-    interface_id: &crate::IUNKNOWN_INTERFACE_ID,
-    query_interface: nc_shared_query_interface,
-    add_ref: nc_shared_retain,
-    release: nc_shared_release,
-    downgrade: None,
-};
+use super::IUNKNOWN_VTABLE as ROOT;
+
+fn shared_owner<T: ComInterface + ?Sized>(view: ComRaw<T>) -> NcRawSharedOwner<T> {
+    NcRawSharedOwner { view, ownership: &SHARED_OWNER_OPS }
+}
+
 /// A real zero-method contract gives erased promotions a distinct valid table identity.
 struct AlternateInterface(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
 // SAFETY: its complete table is IUnknownVTable with this exact independent identity.
@@ -77,7 +75,6 @@ unsafe impl crate::ComInterface for AlternateInterface {
 /// Shared callbacks with the alternate contract's complete immutable identity.
 static ALTERNATE_ROOT: IUnknownVTable = IUnknownVTable {
     interface_id: &AlternateInterface::INTERFACE_ID,
-    ..SHARED_UNKNOWN_VTABLE
 };
 /// Class data points to one valid root projection without retaining inspection graphs.
 static CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
@@ -118,9 +115,9 @@ unsafe extern "C" fn downgrade_other(_source: *mut c_void, out: *mut crate::NcSh
 }
 
 /// Preserves the source's exact interface and lifecycle while substituting its weak callback.
-static WRONG_DOWNGRADE: IUnknownVTable = IUnknownVTable {
+static WRONG_DOWNGRADE: NcSharedOwnerOps = NcSharedOwnerOps {
     downgrade: Some(downgrade_other),
-    ..SHARED_UNKNOWN_VTABLE
+    ..SHARED_OWNER_OPS
 };
 
 #[test]
@@ -130,13 +127,13 @@ fn downgrade_rejects_and_releases_an_unrelated_weak_token() {
     OTHER_WEAK_SOURCE.with(|slot| slot.set(other));
     // SAFETY: each allocation supplies one strong reference and matching root storage.
     let source_owner = unsafe {
-        crate::ComArc::<IUnknown>::from_raw_owned(crate::ComRaw {
-            object: source.cast(),
-            vtable: &WRONG_DOWNGRADE,
+        crate::ComArc::<IUnknown>::from_raw_owned(NcRawSharedOwner {
+            view: ComRaw { object: source.cast(), vtable: &ROOT },
+            ownership: &WRONG_DOWNGRADE,
         })
     }
     .unwrap();
-    let other_owner = unsafe { crate::ComArc::<IUnknown>::from_raw_owned(crate::ComRaw { object: other.cast(), vtable: &ROOT }) }.unwrap();
+    let other_owner = unsafe { crate::ComArc::<IUnknown>::from_raw_owned(shared_owner(ComRaw { object: other.cast(), vtable: &ROOT })) }.unwrap();
     assert_eq!(source_owner.downgrade().unwrap_err(), crate::NC_E_INVALID_ARG);
     OTHER_WEAK_SOURCE.with(|slot| slot.set(core::ptr::null_mut()));
     // SAFETY: the ordinary owner keeps the second header live. Only its implicit weak remains.
@@ -166,12 +163,11 @@ unsafe impl ComInterface for WorkerShared {
 fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
     static WORKER_TABLE: IUnknownVTable = IUnknownVTable {
         interface_id: &WorkerShared::INTERFACE_ID,
-        ..SHARED_UNKNOWN_VTABLE
     };
     static WORKER_CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
         destroy_value: destroy::<NcSharedLifetimeState, ()>,
         deallocate: free::<NcSharedLifetimeState, ()>,
-        interfaces: [&SHARED_UNKNOWN_VTABLE as *const IUnknownVTable, &WORKER_TABLE as *const IUnknownVTable].as_ptr(),
+        interfaces: [&ROOT as *const IUnknownVTable, &WORKER_TABLE as *const IUnknownVTable].as_ptr(),
         interface_count: 2,
     };
     let observed = Arc::new(Observations::default());
@@ -186,10 +182,10 @@ fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
     // SAFETY: the selected table, counter and allocator match this exact
     // initialized storage. The payload contains only worker-safe state.
     let owner = unsafe {
-        crate::ComArc::<WorkerShared>::from_raw_owned(crate::ComRaw {
+        crate::ComArc::<WorkerShared>::from_raw_owned(shared_owner(ComRaw {
             object: object.cast(),
             vtable: &WORKER_TABLE,
-        })
+        }))
     }
     .unwrap();
     let weak = owner.downgrade().unwrap();
@@ -205,16 +201,12 @@ fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
 
-/// The exclusive fixture uses its own statically selected root callbacks.
-static BOX_ROOT: IUnknownVTable = IUnknownVTable {
-    downgrade: None,
-    ..EXCLUSIVE_UNKNOWN_VTABLE
-};
+/// The boxed fixture uses the same root identity table.
+use super::IUNKNOWN_VTABLE as BOX_ROOT;
 
 /// A distinct boxed projection with the same owner and backing.
 static BOX_ALTERNATE_ROOT: IUnknownVTable = IUnknownVTable {
     interface_id: &AlternateInterface::INTERFACE_ID,
-    ..BOX_ROOT
 };
 
 /// Canonical metadata for the single-interface boxed fixture.
@@ -337,9 +329,10 @@ fn checked_projection_balances_all_ownership_paths() {
         assert_eq!(nc_shared_release(control.cast()), 1);
         let promoted = NcSharedLifetimeState::upgrade(control, &crate::IUNKNOWN_INTERFACE_ID).unwrap().unwrap();
         assert_eq!(nc_shared_release(promoted.object), 1);
-        let mut out = ComRaw::null();
-        assert_eq!(nc_shared_query_interface(control.cast(), &crate::IUNKNOWN_INTERFACE_ID, &mut out), NC_OK);
-        assert_eq!(nc_shared_release(out.object), 1);
+        let mut out = core::ptr::null();
+        assert_eq!((SHARED_OWNER_OPS.select)(control.cast(), &crate::IUNKNOWN_INTERFACE_ID, &mut out), NC_OK);
+        assert_eq!(out, &ROOT as *const _);
+        assert_eq!((*control).strong_count.load(Ordering::Relaxed), 1);
         assert_eq!(nc_shared_release(control.cast()), 0);
         assert_eq!(NcSharedLifetimeState::upgrade(control, &wrong).unwrap(), None);
         NcSharedLifetimeState::weak_release(control);
@@ -472,24 +465,16 @@ fn either_policy_frees_without_an_extra_weak_only_phase() {
     }
 }
 
-/// The two canonical prefixes preserve identity while selecting distinct release policies.
+/// One identity table works with both ownership contracts.
 #[test]
-fn canonical_prefixes_select_ownership_without_a_universal_release() {
-    // Metadata contents define identity; independent constant backing may differ.
-    unsafe {
-        assert_eq!(*SHARED_UNKNOWN_VTABLE.interface_id, *EXCLUSIVE_UNKNOWN_VTABLE.interface_id);
-    }
-    assert!(!std::ptr::fn_addr_eq(SHARED_UNKNOWN_VTABLE.release, EXCLUSIVE_UNKNOWN_VTABLE.release));
-    assert!(!std::ptr::fn_addr_eq(SHARED_UNKNOWN_VTABLE.add_ref, EXCLUSIVE_UNKNOWN_VTABLE.add_ref));
+fn root_identity_is_independent_of_ownership() {
     let (shared, shared_observed) = allocation();
     let (boxed, boxed_observed) = boxed_allocation();
-    unsafe {
-        assert_eq!((SHARED_UNKNOWN_VTABLE.add_ref)(shared.cast()), 2);
-        assert_eq!((SHARED_UNKNOWN_VTABLE.release)(shared.cast()), 1);
-        assert_eq!((EXCLUSIVE_UNKNOWN_VTABLE.add_ref)(boxed.cast()), 0);
-        assert_eq!((EXCLUSIVE_UNKNOWN_VTABLE.release)(boxed.cast()), 0);
-        assert_eq!((SHARED_UNKNOWN_VTABLE.release)(shared.cast()), 0);
-    }
+    let pair = ComRaw { object: shared.cast(), vtable: &ROOT };
+    let owner = unsafe { crate::ComArc::<IUnknown>::from_raw_owned(shared_owner(pair)) }.unwrap();
+    let boxed = unsafe { crate::ComBox::<IUnknown>::from_raw_owned(ComRaw { object: boxed.cast(), vtable: &ROOT }) }.unwrap();
+    assert_eq!(owner.as_raw().vtable, boxed.as_raw().vtable);
+    drop((owner, boxed));
     for observed in [shared_observed, boxed_observed] {
         assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
         assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
@@ -552,18 +537,18 @@ fn shared_diagnostics_cap_without_losing_owners() {
     let (first, second, full, remaining) = unsafe {
         let header = &*control;
         header.strong_count.store(cap, Ordering::Relaxed);
-        let first = crate::ComArc::<IUnknown>::clone_from_raw(raw).map(crate::ComArc::into_raw);
-        let second = crate::ComArc::<IUnknown>::clone_from_raw(raw).map(crate::ComArc::into_raw);
+        let first = crate::ComArc::<IUnknown>::clone_from_raw(shared_owner(raw).as_lender()).map(|owner| owner.into_raw().view);
+        let second = crate::ComArc::<IUnknown>::clone_from_raw(shared_owner(raw).as_lender()).map(|owner| owner.into_raw().view);
         let full = header.strong_count.load(Ordering::Relaxed);
         let remaining = if first.is_some() && second.is_some() && full == cap + 2 {
-            Some((ROOT.release)(control.cast()))
+            Some((SHARED_OWNER_OPS.release)(control.cast()))
         } else {
             None
         };
         // All synthetic references are raw. Restore the sole real owner's
         // count, which also discards any acquisitions the test could not use.
         header.strong_count.store(1, Ordering::Relaxed);
-        (ROOT.release)(control.cast());
+        (SHARED_OWNER_OPS.release)(control.cast());
         (first, second, full, remaining)
     };
     assert_eq!(first, Some(raw));
@@ -584,12 +569,12 @@ fn shared_prefix_retain_at_last_available_count() {
     let (diagnostic, full, remaining, balanced) = unsafe {
         let header = &*control;
         header.strong_count.store(limit - 1, Ordering::Relaxed);
-        let diagnostic = (ROOT.add_ref)(control.cast());
+        let diagnostic = (SHARED_OWNER_OPS.retain)(control.cast());
         let full = header.strong_count.load(Ordering::Relaxed);
-        let remaining = (ROOT.release)(control.cast());
+        let remaining = (SHARED_OWNER_OPS.release)(control.cast());
         let balanced = header.strong_count.load(Ordering::Relaxed);
         header.strong_count.store(1, Ordering::Relaxed);
-        (ROOT.release)(control.cast());
+        (SHARED_OWNER_OPS.release)(control.cast());
         (diagnostic, full, remaining, balanced)
     };
     assert_eq!(diagnostic, limit.min(u32::MAX as usize) as u32);
@@ -612,7 +597,7 @@ fn shared_counter_exhaustion_cannot_unwind_to_its_caller() {
             // callback sees its stand-in count. The process exits on this path.
             unsafe {
                 (*control).strong_count.store(isize::MAX as usize, Ordering::Relaxed);
-                (ROOT.add_ref)(control.cast());
+                (SHARED_OWNER_OPS.retain)(control.cast());
             }
             std::process::exit(97);
         }
@@ -677,7 +662,7 @@ fn typed_promotion_balances_success_and_negotiation_errors() {
         assert_eq!(nc_shared_release(control.cast()), 2);
         assert_eq!(raw::validate_interface(out), Err(NC_E_NOINTERFACE));
         assert_eq!(raw::validate_interface(out.cast::<AlternateInterface>()), Ok(()));
-        assert_eq!(raw::release(out), 1);
+        assert_eq!(raw::release(shared_owner(out)), 1);
         assert_eq!(nc_shared_release(control.cast()), 0);
         assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
         assert_eq!(NcSharedLifetimeState::upgrade(control, &missing).unwrap(), None);
@@ -723,12 +708,12 @@ fn failed_promotion_rollback_destroys_the_final_owner() {
 fn shared_prefix_null_arguments_clear_outputs_without_acquiring_owners() {
     let (control, observed) = allocation();
     let object = control.cast();
-    let mut output = ComRaw { object, vtable: &ROOT };
+    let mut output = &ROOT as *const IUnknownVTable;
     let mut weak = crate::NcSharedWeakRaw { control };
     unsafe {
-        assert_eq!(nc_shared_query_interface(object, core::ptr::null(), &mut output), NC_E_POINTER);
-        assert!(!output.is_present());
-        assert_eq!(nc_shared_query_interface(object, &IUnknown::INTERFACE_ID, core::ptr::null_mut()), NC_E_POINTER);
+        assert_eq!((SHARED_OWNER_OPS.select)(object, core::ptr::null(), &mut output), NC_E_POINTER);
+        assert!(output.is_null());
+        assert_eq!((SHARED_OWNER_OPS.select)(object, &IUnknown::INTERFACE_ID, core::ptr::null_mut()), NC_E_POINTER);
         assert_eq!(nc_shared_downgrade(core::ptr::null_mut(), &mut weak), NC_E_POINTER);
         assert!(!weak.is_present());
         assert_eq!(nc_shared_downgrade(object, core::ptr::null_mut()), NC_E_POINTER);

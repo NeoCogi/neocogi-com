@@ -68,35 +68,27 @@ static DOWNGRADES: AtomicUsize = AtomicUsize::new(0);
 unsafe extern "C" fn retain(this: *mut core::ffi::c_void) -> u32 {
     RETAINS.fetch_add(1, Ordering::SeqCst);
     // SAFETY: the static table is used only with SharedValue allocations.
-    unsafe { (neocogi_com_sdk::lifetime::SHARED_UNKNOWN_VTABLE.add_ref)(this) }
+    unsafe { (neocogi_com_sdk::lifetime::SHARED_OWNER_OPS.retain)(this) }
 }
 /// Forwards consumption of the instrumented projection's actual owner token.
 unsafe extern "C" fn release(this: *mut core::ffi::c_void) -> u32 {
     RELEASES.fetch_add(1, Ordering::SeqCst);
     // SAFETY: each caller consumes exactly one retained SharedValue token.
-    unsafe { (neocogi_com_sdk::lifetime::SHARED_UNKNOWN_VTABLE.release)(this) }
+    unsafe { (neocogi_com_sdk::lifetime::SHARED_OWNER_OPS.release)(this) }
 }
 /// Forwards weak acquisition without changing the provider's canonical control.
 unsafe extern "C" fn downgrade(this: *mut core::ffi::c_void, out: *mut neocogi_com_sdk::NcSharedWeakRaw) -> NcStatus {
     DOWNGRADES.fetch_add(1, Ordering::SeqCst);
     // SAFETY: the provider is live and out is the caller's writable token slot.
-    unsafe { (neocogi_com_sdk::lifetime::SHARED_UNKNOWN_VTABLE.downgrade.unwrap())(this, out) }
+    unsafe { (neocogi_com_sdk::lifetime::SHARED_OWNER_OPS.downgrade.unwrap())(this, out) }
 }
 
-/// A real generated table with only lifecycle observation interposed.
-static COUNTED_TABLE: IDerivedVTable = {
-    let table = IDerivedVtblFor::<SharedValue>::VTABLE;
-    IDerivedVTable {
-        base: IValueVTable {
-            unknown: neocogi_com_sdk::IUnknownVTable {
-                add_ref: retain,
-                release,
-                downgrade: Some(downgrade),
-                ..table.base.unknown
-            },
-            ..table.base
-        },
-    }
+/// Counts the allocation-wide operations without changing any method table.
+static COUNTED_OPS: neocogi_com_sdk::NcSharedOwnerOps = neocogi_com_sdk::NcSharedOwnerOps {
+    retain,
+    release,
+    downgrade: Some(downgrade),
+    ..neocogi_com_sdk::lifetime::SHARED_OWNER_OPS
 };
 
 /// Independent static metadata with the generated interface's exact digest contents.
@@ -147,12 +139,15 @@ fn shared_identity_queries_retain_once_and_reject_the_last_digest_byte() {
             drops: drops.clone(),
         },
     });
-    // SAFETY: COUNTED_TABLE has the exact generated IDerived identity and method
+    // SAFETY: The generated table has the exact generated IDerived identity and method
     // thunks for this concrete allocation. Move, rather than duplicate, the root owner.
     let owner = unsafe {
-        ComArc::<IDerivedAbi>::from_raw_owned(neocogi_com_sdk::ComRaw {
-            object: root.into_raw().object,
-            vtable: &COUNTED_TABLE,
+        ComArc::<IDerivedAbi>::from_raw_owned(neocogi_com_sdk::NcRawSharedOwner {
+            view: neocogi_com_sdk::ComRaw {
+                object: root.into_raw().view.object,
+                vtable: &IDerivedVtblFor::<SharedValue>::VTABLE,
+            },
+            ownership: &COUNTED_OPS,
         })
     }
     .unwrap();
@@ -217,16 +212,11 @@ fn method_view_reborrows_have_no_lifecycle_traffic() {
             drops: drops.clone(),
         },
     });
-    let raw = owner.into_raw();
+    let mut raw = owner.into_raw();
+    raw.ownership = &COUNTED_OPS;
     // SAFETY: this table has the exact generated identity, method thunks and
     // allocation type. It consumes the original owner token without retaining.
-    let owner = unsafe {
-        ComArc::<IDerivedAbi>::from_raw_owned(neocogi_com_sdk::ComRaw {
-            object: raw.object,
-            vtable: &COUNTED_TABLE,
-        })
-    }
-    .unwrap();
+    let owner = unsafe { ComArc::<IDerivedAbi>::from_raw_owned(raw) }.unwrap();
     let pair = owner.as_raw();
     let counts = || {
         (

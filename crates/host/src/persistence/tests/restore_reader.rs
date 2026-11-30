@@ -1,7 +1,7 @@
 //! Independent NCB fixture with a configurable depth and observable scopes.
 
 use super::*;
-use neocogi_com_sdk::{ComRaw, NcOutputWriter, NC_E_BUSY, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_OK};
+use neocogi_com_sdk::{ComRaw, NcRawSharedOwner, NcOutputWriter, NC_E_BUSY, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_OK};
 use std::cell::RefCell;
 
 type BinaryLimits = neocogi_com_sdk::serialization::Limits;
@@ -223,7 +223,7 @@ pub(super) fn exercise() {
     // SAFETY: This thread creates the context and registers a live shared factory.
     unsafe {
         assert_eq!((api.create_context)(&mut context), NC_OK);
-        assert_eq!((api.register_factory)(context, KIND, factory.as_raw()), NC_OK);
+        assert_eq!((api.register_factory)(context, KIND, factory.as_raw_lender()), NC_OK);
     }
 
     let mut chain = b"NCB\x01".to_vec();
@@ -240,9 +240,12 @@ pub(super) fn exercise() {
     ENABLED.with(|enabled| enabled.set(true));
 
     let call = |bytes: &[u8], limits, expected| {
-        let mut out = ComRaw {
-            object: core::ptr::dangling_mut(),
-            vtable: core::ptr::dangling(),
+        let mut out = NcRawSharedOwner {
+            view: ComRaw {
+                object: core::ptr::dangling_mut(),
+                vtable: core::ptr::dangling(),
+            },
+            ownership: core::ptr::dangling(),
         };
         // SAFETY: The byte range and writable slot outlive the synchronous call.
         assert_eq!(
@@ -253,7 +256,7 @@ pub(super) fn exercise() {
             // SAFETY: A successful call transferred exactly one live root.
             drop(unsafe { ComArc::<IUnknown>::from_raw_owned(out) }.unwrap());
         } else {
-            assert!(out.object.is_null() && out.vtable.is_null());
+            assert!(out.is_null());
         }
     };
     let take_events = || EVENTS.with_borrow_mut(core::mem::take);

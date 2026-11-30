@@ -21,13 +21,13 @@
 //! A lifetime counter protects ownership. The provider also owes its signed
 //! method, aliasing and lifecycle guarantees.
 
-use core::marker::PhantomData;
+use core::{marker::PhantomData, ptr::NonNull};
 
-use crate::{ComInterface, ComRaw, NC_E_POINTER, NcStatus, __NcSupportedBy};
+use crate::{ComInterface, ComRaw, NC_E_POINTER, NcRawSharedLender, NcRawSharedOwner, NcSharedOwnerOps, NcStatus, __NcSupportedBy};
 
 /// Private non-null object/table pair shared by Rust owners and borrowed wrappers.
-/// NonNull preserves the two-word niche for Option<ComArc>, unlike storing the
-/// nullable C record directly. Its repr(C) fields match ComRaw for borrowed wrappers.
+/// Non-null fields preserve the niche of the enclosing optional Rust handle.
+/// These repr(C) fields match ComRaw for borrowed wrappers.
 #[repr(C)]
 pub(crate) struct NonNullComRaw<T: ComInterface + ?Sized> {
     /// Allocation retained or borrowed by the enclosing safe handle.
@@ -62,48 +62,16 @@ impl<T: ComInterface + ?Sized> NonNullComRaw<T> {
     }
 }
 
-/// Owning, typed `{ object, interface_vtable }` COM handle.
+/// One shared ownership credit and a corresponding exact interface view.
 ///
-/// Clone acquires one reference and Drop releases one. A counted owner may lend
-/// shared access for its borrow lifetime. The marker supplies the exact interface
-/// identity and its Rust worker bounds.
-///
-/// # Why two pointers are intentional
-///
-/// Earlier implementations stored one interface header per inheritance path,
-/// then one per distinct contract, then one pointer per header with an owner
-/// offset in its vtable. Those designs coupled logical interface identities to
-/// physical object slots. They required header initialization, offset generation,
-/// inherited-prefix owner recovery, and object storage growing with interfaces.
-/// One early flattening also retained full inspection metadata at runtime; compact
-/// dispatch must remain independent of those schemas under any representation.
-///
-/// This representation deliberately stores the allocation and selected table in
-/// every handle. Query changes the table while preserving the object address;
-/// ordinary methods receive the object directly. Objects contain no interface
-/// headers and vtables contain no owner offsets. This removes that layout problem
-/// rather than requiring a C++-style primary-base sharing algorithm.
-///
-/// The cost is explicit: on 64-bit targets a handle is 16 rather than 8 bytes.
-/// Removing five old headers saves 40 bytes per object, offset by 8 extra bytes
-/// per stored handle; the header/handle storage breaks even at five handles.
-/// Alignment, application state, and static tables are separate costs. Larger
-/// handles can increase memory traffic; no blanket speed or binary-size win is
-/// promised. Review changes against measured object, handle, and deployment costs,
-/// rather than treating the second pointer itself as accidental duplication.
-///
-/// Inherited method-table prefixes remain a separate dispatch-layout decision:
-/// two-pointer handles do not by themselves deduplicate their function entries.
-/// There is no backward-compatibility requirement to preserve the former ABI.
-///
-/// Query execution and ownership validation deliberately use one non-generic
-/// body. Source and destination identities are data, not reasons to emit another
-/// copy of the same checks for every typed handle. Generated object queries use
-/// the same separation: small typed adapters supply their counter and tables to
-/// one common implementation without exposing application state or field offsets.
+/// The validated method table is independent of the allocation's immutable
+/// owner operations. Cloning retains once. Releasing the final strong credit
+/// runs the provider's concrete destructor irrespective of the selected facet.
 pub struct ComArc<T: ComInterface + ?Sized> {
-    /// Present raw pair owning exactly one allocation-wide reference.
+    /// Exact object and method table, also used as storage for borrowed views.
     raw: NonNullComRaw<T>,
+    /// Matched operations for the object at the original allocation address.
+    ownership: NonNull<NcSharedOwnerOps>,
 }
 
 /// Generated bridge from a concrete shared provider to its SDK allocator.
@@ -215,145 +183,136 @@ impl<T: crate::ComRustInterface> core::ops::DerefMut for ComMut<'_, T> {
     }
 }
 impl<T: ComInterface + ?Sized> ComArc<T> {
-    /// Adopts one raw owned reference without incrementing its count.
+    /// Adopts one complete strong transfer without retaining.
     ///
     /// # Safety
-    /// A present pair must identify T's exact live implementation and table and
-    /// transfer one shared reference. Every advertised interface fulfills its
-    /// own signed permissions. T governs the lifecycle operations available
-    /// through this owner, including destruction and, after downgrade, weak
-    /// deallocation. An inherited or queried view uses its selected interface's
-    /// signed permissions.
-    /// Both-null absence is allowed. A half-null pair violates the raw contract.
-    pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
-        Some(Self { raw: NonNullComRaw::new(raw)? })
+    /// A complete record must identify a live T implementation with a valid
+    /// reference and matching, readable owner operations for its original object.
+    /// The selected interface authorizes the provider lifecycle on this thread
+    /// and any worker it permits. Incomplete records transfer no ownership.
+    pub unsafe fn from_raw_owned(raw: NcRawSharedOwner<T>) -> Option<Self> {
+        Some(Self {
+            raw: NonNullComRaw::new(raw.view)?,
+            ownership: NonNull::new(raw.ownership.cast_mut())?,
+        })
     }
-    /// Validates a returned contract before adopting its transferred reference.
-    /// `owned_identity_rejection_keeps_declared_policy` in `proof/ComProof/Wire.lean`
-    /// describes the cleanup obligation for a present rejected transfer.
+
+    /// Checks the exact identity and consumes one genuinely transferred owner.
     ///
     /// # Safety
-    /// A present pair transfers an actual shared reference with readable matching
-    /// lifecycle storage under this native ABI; no common allocation header is assumed.
-    /// This checks interface identity, not the provider's ownership implementation.
-    /// Even a wrong typed identity must be releasable through its selected table.
-    /// A matching pair carries the signed interface and lifecycle obligations
-    /// of [`Self::from_raw_owned`]. Null shapes need no dereference.
+    /// The native producer grants the ownership and lifecycle guarantees in
+    /// `from_raw_owned` even if the exact incoming table identity is rejected.
     #[doc(hidden)]
-    pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
-        // SAFETY: the caller supplies readable common lifecycle storage.
-        if let Err(status) = unsafe { raw::validate_interface(raw) } {
-            // SAFETY: a present mismatched interface still owns one common reference.
+    pub unsafe fn __nc_from_raw_owned_checked(raw: NcRawSharedOwner<T>) -> Result<Self, NcStatus> {
+        if !raw.is_present() {
+            return Err(NC_E_POINTER);
+        }
+        if let Err(status) = unsafe { raw::validate_interface(raw.view) } {
+            // The transferred owner's operations stay valid on identity failure.
             unsafe { raw::release(raw) };
             return Err(status);
         }
-        // SAFETY: validation proved T and the input transfers ownership unchanged.
-        Ok(unsafe { Self::from_raw_owned(raw) }.expect("validated shared pair is present"))
+        Ok(unsafe { Self::from_raw_owned(raw) }.expect("complete shared owner"))
     }
-    /// Checks a nullable shared-owner transfer from a successful ABI call.
+
+    /// Checks a nullable shared transfer from a successful native call.
     ///
     /// # Safety
-    /// A present pair satisfies the required checked transfer's lifecycle and
-    /// threading obligations, including release on identity rejection.
+    /// Complete records satisfy the checked adoption contract.
     #[doc(hidden)]
-    pub unsafe fn __nc_from_raw_optional_owned_checked(raw: ComRaw<T>) -> Result<Option<Self>, NcStatus> {
+    pub unsafe fn __nc_from_raw_optional_owned_checked(raw: NcRawSharedOwner<T>) -> Result<Option<Self>, NcStatus> {
         if raw.is_null() {
             return Ok(None);
         }
-        // SAFETY: The supplied transfer meets the checked owned result's contract.
         unsafe { Self::__nc_from_raw_owned_checked(raw) }.map(Some)
     }
 
-    /// Retains a raw borrowed reference and returns a new owning handle.
+    /// Acquires a reference from an explicitly retainable native lender.
     ///
     /// # Safety
-    /// A present pair must implement T and remain live during AddRef. Any
-    /// acquired owner must satisfy the obligations of [`Self::from_raw_owned`].
-    pub unsafe fn clone_from_raw(raw: ComRaw<T>) -> Option<Self> {
+    /// A complete record lends live shared backing of the exact interface T
+    /// and readable matched operations for the duration of the acquisition.
+    pub unsafe fn clone_from_raw(raw: NcRawSharedLender<T>) -> Option<Self> {
         if !raw.is_present() {
             return None;
         }
-        // SAFETY: the caller supplies T's live borrowed pair.
-        if unsafe { raw::add_ref(raw) } == 0 {
-            return None;
-        }
-        // SAFETY: the preceding AddRef transferred one new owner.
-        unsafe { Self::from_raw_owned(raw) }
+        unsafe { raw::add_ref(raw) };
+        unsafe { Self::from_raw_owned(NcRawSharedOwner { view: raw.view, ownership: raw.ownership }) }
     }
-    /// Acquires one shared reference from a declared shared-provider loan.
+
+    /// Validates the requested interface before acquiring from a shared lender.
     ///
     /// # Safety
-    /// A present pair remains live through acquisition. Its readable common
-    /// table implements AddRef, and an exact match satisfies the threading
-    /// obligations of [`Self::clone_from_raw`].
+    /// A complete record supplies a live lender and its matched operations even
+    /// when its selected identity fails validation.
     #[doc(hidden)]
-    pub unsafe fn __nc_clone_from_raw_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
-        // SAFETY: The lender guarantees readable live matching storage.
-        unsafe { raw::validate_interface(raw) }?;
-        // SAFETY: Exact identity is checked and the caller proves shared backing.
-        unsafe { Self::clone_from_raw(raw) }.ok_or(crate::NC_E_INVALID_ARG)
+    pub unsafe fn __nc_clone_from_raw_checked(raw: NcRawSharedLender<T>) -> Result<Self, NcStatus> {
+        if !raw.is_present() {
+            return Err(NC_E_POINTER);
+        }
+        unsafe { raw::validate_interface(raw.view) }?;
+        Ok(unsafe { Self::clone_from_raw(raw) }.expect("complete shared lender"))
     }
-    /// Borrows the raw ABI pair without transferring ownership or extending lifetime.
+
+    /// Lends the object and selected method table for dispatch.
     pub fn as_raw(&self) -> ComRaw<T> {
         self.raw.as_raw()
     }
-    /// Creates a weak lifetime reference without retaining the object's value.
-    /// Providers without the optional lifetime capability return NC_E_NOINTERFACE.
+
+    /// Lends a retainable wire valid while this shared owner is borrowed.
+    pub fn as_raw_lender(&self) -> NcRawSharedLender<T> {
+        NcRawSharedLender {
+            view: self.as_raw(),
+            ownership: self.ownership.as_ptr(),
+        }
+    }
+
+    /// Creates a weak observer when the owner supports native weak lifetimes.
     pub fn downgrade(&self) -> Result<crate::ComWeak<T>, NcStatus> {
-        // SAFETY: self retains/borrows the live source and preserves its capability.
-        let raw = unsafe { crate::weak::downgrade(self.as_raw().cast()) }?;
-        // SAFETY: successful downgrade transfers a token for this exact source.
+        let raw = unsafe { crate::weak::downgrade(self.as_raw_lender().cast()) }?;
         Ok(unsafe { crate::ComWeak::from_raw_owned(raw) }.expect("validated weak token is present"))
     }
 
-    /// Borrows a typed view without changing the count.
+    /// Borrows a typed view without acquiring any ownership.
     pub fn as_com_ref(&self) -> ComRef<'_, T> {
         ComRef { raw: self.raw, _interface: PhantomData }
     }
-    /// Transfers this owner's pair; the recipient must eventually release it once.
-    pub fn into_raw(self) -> ComRaw<T> {
-        core::mem::ManuallyDrop::new(self).raw.as_raw()
+
+    /// Transfers this existing reference and its original lifecycle operations.
+    pub fn into_raw(self) -> NcRawSharedOwner<T> {
+        let owner = core::mem::ManuallyDrop::new(self);
+        NcRawSharedOwner {
+            view: owner.as_raw(),
+            ownership: owner.ownership.as_ptr(),
+        }
     }
 
-    /// Selects another contract on the same allocation and acquires one reference.
-    /// The object address stays unchanged. The target may retain or weaken the
-    /// source's signed permissions, and the original owner keeps its type.
+    /// Selects the exact requested facet then acquires one reference.
+    ///
+    /// Failed selection retains nothing. Success uses the original allocation
+    /// and its owner operations, with the selected interface's permissions.
     pub fn query<U>(&self) -> Result<ComArc<U>, NcStatus>
     where
         U: ComInterface + __NcSupportedBy<T>,
     {
         let identical = const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) };
-        if identical {
-            // SAFETY: this owner is live and proves the exact interface contract.
-            // Retaining another reference to the same interface table requires only
-            // AddRef without dynamic C ABI interface discovery.
-            unsafe { raw::add_ref(self.as_raw()) };
-            Ok(ComArc {
-                raw: NonNullComRaw::new(ComRaw {
-                    object: self.as_raw().object,
-                    vtable: self.as_raw().vtable.cast(),
-                })
-                .expect("present source interface"),
-            })
+        let view = if identical {
+            self.as_raw().cast()
         } else {
-            // SAFETY: this owner keeps the matching allocation/table pair alive.
-            let out = unsafe { raw::__nc_query_interface(self.as_raw().cast::<crate::IUnknown>(), &U::INTERFACE_ID) }?;
-            // SAFETY: the shared query body validates exact identity and transfers one owner.
-            Ok(unsafe { ComArc::<U>::from_raw_owned(out.cast()) }.expect("validated queried pair is present"))
-        }
+            unsafe { raw::__nc_select_shared(self.as_raw_lender().cast(), &U::INTERFACE_ID) }?.cast()
+        };
+        unsafe { raw::add_ref(self.as_raw_lender()) };
+        Ok(unsafe { ComArc::from_raw_owned(NcRawSharedOwner { view, ownership: self.ownership.as_ptr() }) }.expect("validated shared projection"))
     }
 
-    /// Checks a discovered contract with a call-scoped borrowed digest.
+    /// Checks an exact interface identity supplied by external metadata.
     pub fn supports_interface_bytes(&self, iid: crate::NcGuid, signature: &[u8; 32]) -> Result<(), NcStatus> {
         self.supports_interface_id(&crate::NcInterfaceId::new(iid, crate::NcAbiDigest::from_borrowed(signature)))
     }
-    /// Queries and releases a discovered exact contract without inventing a Rust type.
+
+    /// Selects and checks an exact table without acquiring another owner.
     pub fn supports_interface_id(&self, expected: &crate::NcInterfaceId) -> Result<(), NcStatus> {
-        // SAFETY: this owner retains the source through the common checked query.
-        let out = unsafe { raw::__nc_query_interface(self.as_raw().cast::<crate::IUnknown>(), expected) }?;
-        // SAFETY: the validated query transfers exactly one temporary reference.
-        unsafe { raw::release(out) };
-        Ok(())
+        unsafe { raw::__nc_select_shared(self.as_raw_lender().cast(), expected) }.map(|_| ())
     }
 }
 impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
@@ -476,16 +435,16 @@ impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
 impl<T: ComInterface + ?Sized> Clone for ComArc<T> {
     /// Acquires one additional allocation-wide reference.
     fn clone(&self) -> Self {
-        // SAFETY: this owner keeps its common lifecycle prefix live.
-        unsafe { raw::add_ref(self.as_raw()) };
-        Self { raw: self.raw }
+        // SAFETY: this owner keeps its allocation and operations live.
+        unsafe { raw::add_ref(self.as_raw_lender()) };
+        Self { raw: self.raw, ownership: self.ownership }
     }
 }
 impl<T: ComInterface + ?Sized> Drop for ComArc<T> {
     /// Consumes exactly this reference; final release destroys the shared allocation.
     fn drop(&mut self) {
         // SAFETY: construction/clone established exactly one owned reference.
-        unsafe { raw::release(self.as_raw()) };
+        unsafe { (self.ownership.as_ref().release)(self.as_raw().object) };
     }
 }
 impl<T: ComInterface + ?Sized> core::fmt::Debug for ComArc<T> {
@@ -501,48 +460,35 @@ impl<T: ComInterface + ?Sized> core::fmt::Debug for ComRef<'_, T> {
     }
 }
 
-/// Unsafe ABI operations on explicit object/table pairs.
+/// Unsafe ABI operations on dispatch pairs and shared ownership records.
 pub mod raw {
-    use crate::{ComInterface, ComRaw, IUnknown, NcInterfaceId};
-    /// Performs query, exact contract validation, and ownership cleanup once for
-    /// every source/destination interface combination. Types are checked at the
-    /// boundary; the body requires only the common lifecycle prefix.
-    ///
-    /// Keeping this body non-generic prevents typed constants and ownership
-    /// cleanup from duplicating the full query sequence in every caller. Success
-    /// transfers one exact requested interface on the source allocation. A failed
-    /// foreign call transfers nothing; a rejected successful result is released.
+    use crate::{ComInterface, ComRaw, IUnknown, NcInterfaceId, NcRawSharedLender, NcRawSharedOwner};
+
+    /// Selects and verifies one method view without acquiring ownership.
     ///
     /// # Safety
-    /// Source must be a present, matching live object/table pair retained through
-    /// the call. Expected identity metadata must be readable. A successful foreign
-    /// query transfers one reference with a readable, releasable lifecycle prefix;
-    /// null/half-null result shapes are rejected without reading their pointers.
+    /// Source lends live shared storage and the matched owner operations through
+    /// selection. The request's digest remains readable until return. A successful
+    /// selector supplies the matching canonical table for this same allocation.
     #[doc(hidden)]
     #[inline(never)]
-    pub unsafe fn __nc_query_interface(source: ComRaw<IUnknown>, expected: &NcInterfaceId) -> Result<ComRaw<IUnknown>, crate::NcStatus> {
-        let mut out = ComRaw::null();
-        // SAFETY: the source owner lives through this synchronous operation.
-        let status = unsafe { ((*source.vtable).query_interface)(source.object, expected, &mut out) };
+    pub unsafe fn __nc_select_shared(source: NcRawSharedLender<IUnknown>, expected: &NcInterfaceId) -> Result<ComRaw<IUnknown>, crate::NcStatus> {
+        if !source.is_present() {
+            return Err(crate::NC_E_POINTER);
+        }
+        let mut table = core::ptr::null();
+        let status = unsafe { ((*source.ownership).select)(source.view.object, expected, &mut table) };
         if status.is_err() {
             return Err(status);
         }
-        // SAFETY: successful queries supply one common, releasable owned pair.
-        let validation = unsafe { __nc_validate_iunknown_interface(out, expected) }.and_then(|()| match out.object == source.object {
-            true => Ok(()),
-            false => Err(crate::NC_E_INVALID_ARG),
-        });
-        match validation {
-            Ok(()) => Ok(out),
-            Err(status) => {
-                // SAFETY: consume the successful query's transfer on rejection.
-                unsafe {
-                    release(out);
-                }
-                Err(status)
-            }
-        }
+        let view = ComRaw {
+            object: source.view.object,
+            vtable: table,
+        };
+        unsafe { __nc_validate_iunknown_interface(view, expected) }?;
+        Ok(view)
     }
+
     /// Checks presence and exact interface identity without invoking typed methods.
     /// `exact_pair_preserves_words_and_identity` in `proof/ComProof/Wire.lean`
     /// describes the successful shape and identity check.
@@ -580,29 +526,37 @@ pub mod raw {
         // SAFETY: the interface trait certifies the common table prefix.
         unsafe { __nc_validate_iunknown_interface(raw.cast::<crate::IUnknown>(), &T::INTERFACE_ID) }
     }
-    /// Retains a present borrowed pair; absent/malformed null shapes return zero.
+    /// Retains a declared shared lender and reports the count.
+    ///
+    /// A dispatch loan does not grant retention:
+    /// ```compile_fail
+    /// use neocogi_com::{ComRef, IUnknown, raw};
+    /// fn retain(view: ComRef<'_, IUnknown>) {
+    ///     unsafe { raw::add_ref(view.as_raw()); }
+    /// }
+    /// ```
     ///
     /// # Safety
-    /// Present pairs must identify a live allocation and matching lifecycle table.
-    pub unsafe fn add_ref<T: ComInterface + ?Sized>(raw: ComRaw<T>) -> u32 {
+    /// A complete record lends live shared storage with its matched operations.
+    pub unsafe fn add_ref<T: ComInterface + ?Sized>(raw: NcRawSharedLender<T>) -> u32 {
         if !raw.is_present() {
             return 0;
         }
-        let raw = raw.cast::<crate::IUnknown>();
-        // SAFETY: caller guarantees the matching live object and table.
-        unsafe { ((*raw.vtable).add_ref)(raw.object) }
+        let count = unsafe { ((*raw.ownership).retain)(raw.view.object) };
+        assert_ne!(count, 0, "shared retain did not acquire an owner");
+        count
     }
-    /// Consumes one owned reference; never accesses the object after final release.
+
+    /// Releases the original ownership credit of a complete shared record.
     ///
     /// # Safety
-    /// Present pairs must transfer one reference to their matching lifecycle table.
-    pub unsafe fn release<T: ComInterface + ?Sized>(raw: ComRaw<T>) -> u32 {
+    /// A complete record transfers exactly one shared reference with matched
+    /// owner operations, even if its method table's identity is rejected.
+    pub unsafe fn release<T: ComInterface + ?Sized>(raw: NcRawSharedOwner<T>) -> u32 {
         if !raw.is_present() {
             return 0;
         }
-        let raw = raw.cast::<crate::IUnknown>();
-        // SAFETY: caller transfers one reference and the table owns destruction.
-        unsafe { ((*raw.vtable).release)(raw.object) }
+        unsafe { ((*raw.ownership).release)(raw.view.object) }
     }
 }
 
@@ -613,16 +567,25 @@ mod tests {
         ffi::c_void,
         sync::atomic::{AtomicU32, Ordering},
     };
-    use crate::{IUnknown, IUnknownVTable, NcInterfaceId, NC_E_INVALID_ARG, NC_OK};
+    use crate::{IUnknown, IUnknownVTable, NcInterfaceId, NcSharedOwnerOps, NC_OK};
 
     /// Stack-owned foreign fixture; counts track logical owners without freeing storage.
     /// Tests keep it alive until every logical COM owner has been released.
     struct Probe {
         /// Live logical references, including transient successful query results.
         references: AtomicU32,
-        /// Optional substitute allocation simulating a broken QueryInterface.
-        destination: *mut c_void,
+        /// Controls the selector's behavior for the alternate facet.
+        selection: Selection,
     }
+
+    #[derive(Clone, Copy)]
+    enum Selection {
+        Canonical,
+        WrongIdentity,
+        Null,
+        Failed,
+    }
+
     struct IProbe(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
     unsafe impl<S: ?Sized> crate::__NcSupportedBy<S> for IProbe {}
     unsafe impl ComInterface for IProbe {
@@ -633,32 +596,24 @@ mod tests {
         const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
         type VTable = IUnknownVTable;
     }
-    static PROBE_TABLE: IUnknownVTable = IUnknownVTable {
-        interface_id: &IProbe::INTERFACE_ID,
-        query_interface: query,
-        add_ref: retain,
-        release,
-        downgrade: None,
-    };
+    static PROBE_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &IProbe::INTERFACE_ID };
 
-    /// Publishes a matching root table, optionally paired with the wrong object.
-    unsafe extern "C" fn query(object: *mut c_void, requested: *const NcInterfaceId, out: *mut ComRaw<IUnknown>) -> NcStatus {
-        // SAFETY: tests supply a live Probe and writable output record.
+    unsafe extern "C" fn select(object: *mut c_void, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
+        // SAFETY: tests supply a live Probe and readable request.
         let source = unsafe { &*object.cast::<Probe>() };
-        let destination = match source.destination.is_null() {
-            true => object,
-            false => source.destination,
-        };
-        let vtable = match !requested.is_null() && unsafe { &*requested } == &IProbe::INTERFACE_ID {
-            true => &PROBE_TABLE,
-            false => &TABLE,
-        };
-        // SAFETY: destination is another live Probe; AddRef transfers one logical owner.
-        unsafe {
-            retain(destination);
-            *out = ComRaw { object: destination, vtable };
+        if unsafe { *requested } == IProbe::INTERFACE_ID {
+            // SAFETY: tests supply a writable out slot. Failure uses an unreadable
+            // table sentinel to check that the caller reads status first.
+            let (table, status) = match source.selection {
+                Selection::Canonical => (&PROBE_TABLE as *const _, NC_OK),
+                Selection::WrongIdentity => (&TABLE as *const _, NC_OK),
+                Selection::Null => (core::ptr::null(), NC_OK),
+                Selection::Failed => (core::ptr::dangling(), crate::NC_E_CLOSED),
+            };
+            unsafe { out.write(table) };
+            return status;
         }
-        NC_OK
+        unsafe { crate::__nc_select_table(object, requested, out, &[&TABLE, &PROBE_TABLE]) }
     }
     /// Counts the exact extra ownership created by a successful query.
     unsafe extern "C" fn retain(object: *mut c_void) -> u32 {
@@ -670,14 +625,12 @@ mod tests {
         // SAFETY: each caller transfers one existing logical reference.
         unsafe { (*object.cast::<Probe>()).references.fetch_sub(1, Ordering::Relaxed) - 1 }
     }
-    /// Valid root contract makes object-identity rejection independent of table checks.
-    static TABLE: IUnknownVTable = IUnknownVTable {
-        interface_id: &IUnknown::INTERFACE_ID,
-        query_interface: query,
-        add_ref: retain,
-        release,
-        downgrade: None,
-    };
+    static TABLE: IUnknownVTable = IUnknownVTable { interface_id: &IUnknown::INTERFACE_ID };
+    static OPS: NcSharedOwnerOps = NcSharedOwnerOps { retain, release, select, downgrade: None };
+
+    fn transfer<T: ComInterface>(view: ComRaw<T>) -> NcRawSharedOwner<T> {
+        NcRawSharedOwner { view, ownership: &OPS }
+    }
 
     /// A zero-method Shared contract for a provider without an SDK header.
     enum SharedProbe {}
@@ -697,53 +650,30 @@ mod tests {
         static LOCAL_RELEASE: core::cell::Cell<Option<u32>> = const { core::cell::Cell::new(None) };
     }
 
-    /// Selects a valid Local facet at the retained source address.
-    unsafe extern "C" fn query_local(object: *mut c_void, requested: *const NcInterfaceId, out: *mut ComRaw<IUnknown>) -> NcStatus {
-        // SAFETY: the live ABI invocation grants its identity and output slot.
-        let requested = unsafe { *requested };
-        unsafe { out.write(ComRaw::null()) };
-        let vtable = if requested == IProbe::INTERFACE_ID {
-            &WORKER_LOCAL
-        } else if requested == IUnknown::INTERFACE_ID {
-            &WORKER_UNKNOWN
-        } else if requested == SharedProbe::INTERFACE_ID {
-            &WORKER_SHARED
-        } else {
-            return crate::NC_E_NOINTERFACE;
-        };
-        // SAFETY: this provider is retained by the source owner during query.
-        unsafe {
-            retain(object);
-            out.write(ComRaw { object, vtable });
-        }
-        NC_OK
+    /// Selects either facet while the original allocation remains owned.
+    unsafe extern "C" fn select_worker(object: *mut c_void, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
+        unsafe { crate::__nc_select_table(object, requested, out, &[&TABLE, &PROBE_TABLE, &WORKER_SHARED]) }
     }
 
-    /// Balances a Local reference and records which table finalized the object.
-    unsafe extern "C" fn release_local(object: *mut c_void) -> u32 {
-        // SAFETY: the caller transfers a live reference to this same provider.
+    /// Records finalization through the original allocator's operations.
+    unsafe extern "C" fn release_worker(object: *mut c_void) -> u32 {
         let remaining = unsafe { release(object) };
         LOCAL_RELEASE.with(|last| last.set(Some(remaining)));
         remaining
     }
 
-    static WORKER_LOCAL: IUnknownVTable = IUnknownVTable {
-        query_interface: query_local,
-        release: release_local,
-        ..PROBE_TABLE
-    };
-    static WORKER_UNKNOWN: IUnknownVTable = IUnknownVTable { query_interface: query_local, ..TABLE };
-    static WORKER_SHARED: IUnknownVTable = IUnknownVTable {
-        interface_id: &SharedProbe::INTERFACE_ID,
-        query_interface: query_local,
-        ..TABLE
+    static WORKER_SHARED: IUnknownVTable = IUnknownVTable { interface_id: &SharedProbe::INTERFACE_ID };
+    static WORKER_OPS: NcSharedOwnerOps = NcSharedOwnerOps {
+        release: release_worker,
+        select: select_worker,
+        ..OPS
     };
 
     #[test]
     fn signed_shared_query_releases_headerless_local_facet_on_worker() {
         let mut source = Probe {
             references: AtomicU32::new(1),
-            destination: core::ptr::null_mut(),
+            selection: Selection::Canonical,
         };
         let raw = ComRaw {
             object: core::ptr::from_mut(&mut source).cast(),
@@ -751,7 +681,7 @@ mod tests {
         };
         // SAFETY: the live fixture has one retained reference, static matching
         // tables and atomic lifecycle operations on the calling thread.
-        let owner = unsafe { ComArc::<SharedProbe>::from_raw_owned(raw) }.unwrap();
+        let owner = unsafe { ComArc::<SharedProbe>::from_raw_owned(NcRawSharedOwner { view: raw, ownership: &WORKER_OPS }) }.unwrap();
         std::thread::scope(|scope| {
             scope
                 .spawn(move || {
@@ -773,15 +703,15 @@ mod tests {
     fn borrowing_preserves_pair_and_strong_count() {
         let mut source = Probe {
             references: AtomicU32::new(1),
-            destination: core::ptr::null_mut(),
+            selection: Selection::Canonical,
         };
         let raw = ComRaw {
             object: core::ptr::from_mut(&mut source).cast(),
             vtable: &TABLE,
         };
         // SAFETY: The fixture lives through the only owner. Its lifecycle count
-        // is atomic, its destination field stays null, and all tables are static.
-        let owner = unsafe { ComArc::<IUnknown>::from_raw_owned(raw) }.unwrap();
+        // is atomic and all tables are static.
+        let owner = unsafe { ComArc::<IUnknown>::from_raw_owned(transfer(raw)) }.unwrap();
         assert_eq!(owner.as_raw(), raw);
         assert_eq!(owner.as_com_ref().as_raw(), raw);
         assert_eq!(source.references.load(Ordering::Relaxed), 1);
@@ -789,36 +719,32 @@ mod tests {
         assert_eq!(source.references.load(Ordering::Relaxed), 0);
     }
 
-    /// Typed and discovered queries reject substitution and release its extra owner.
+    /// Failed status and invalid selected tables leave owner accounting untouched.
     #[test]
-    fn query_rejects_another_object_without_leaking_its_reference() {
-        let mut destination = Probe {
-            references: AtomicU32::new(0),
-            destination: core::ptr::null_mut(),
-        };
-        let mut source = Probe {
-            references: AtomicU32::new(1),
-            destination: core::ptr::from_mut(&mut destination).cast(),
-        };
-        let raw = ComRaw {
-            object: core::ptr::from_mut(&mut source).cast(),
-            vtable: &TABLE,
-        };
-        // SAFETY: source lives through Drop and its table supplies balanced lifecycle calls.
-        let owner = unsafe { ComArc::<IUnknown>::from_raw_owned(raw) }.unwrap();
-        // Querying an identical interface takes the compile-time fast-path and succeeds directly.
-        let same = owner.query::<IUnknown>().expect("identical interface fast-path succeeds");
-        assert_eq!(source.references.load(Ordering::Relaxed), 2);
-        drop(same);
-        assert_eq!(source.references.load(Ordering::Relaxed), 1);
+    fn query_checks_status_and_exact_selected_identity_before_retaining() {
+        for (selection, expected) in [
+            (Selection::WrongIdentity, crate::NC_E_NOINTERFACE),
+            (Selection::Null, NC_E_POINTER),
+            (Selection::Failed, crate::NC_E_CLOSED),
+        ] {
+            let mut source = Probe { references: AtomicU32::new(1), selection };
+            let raw = ComRaw {
+                object: core::ptr::from_mut(&mut source).cast(),
+                vtable: &TABLE,
+            };
+            // SAFETY: the source has one exact live root owner. A successful
+            // selector result is null or a readable table for the wrong type.
+            let owner = unsafe { ComArc::<IUnknown>::from_raw_owned(transfer(raw)) }.unwrap();
+            let same = owner.query::<IUnknown>().expect("identical interface succeeds");
+            assert_eq!(source.references.load(Ordering::Relaxed), 2);
+            drop(same);
 
-        // Querying a distinct interface goes through dynamic C ABI QueryInterface and rejects substitution.
-        assert_eq!(owner.query::<IProbe>().unwrap_err(), NC_E_INVALID_ARG);
-        assert_eq!(destination.references.load(Ordering::Relaxed), 0);
-        assert_eq!(owner.supports_interface_id(&IProbe::INTERFACE_ID), Err(NC_E_INVALID_ARG));
-        assert_eq!(destination.references.load(Ordering::Relaxed), 0);
-        drop(owner);
-        assert_eq!(source.references.load(Ordering::Relaxed), 0);
+            assert_eq!(owner.query::<IProbe>().unwrap_err(), expected);
+            assert_eq!(owner.supports_interface_id(&IProbe::INTERFACE_ID), Err(expected));
+            assert_eq!(source.references.load(Ordering::Relaxed), 1);
+            drop(owner);
+            assert_eq!(source.references.load(Ordering::Relaxed), 0);
+        }
     }
 
     /// Only canonical absence succeeds without a loan or acquired owner.
@@ -826,7 +752,7 @@ mod tests {
     fn nullable_loan_and_owner_slots_check_shape() {
         let mut source = Probe {
             references: AtomicU32::new(1),
-            destination: core::ptr::null_mut(),
+            selection: Selection::Canonical,
         };
         let present = ComRaw::<IUnknown> {
             object: core::ptr::from_mut(&mut source).cast(),
@@ -839,7 +765,11 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        assert!(unsafe { ComArc::<IUnknown>::__nc_from_raw_optional_owned_checked(absent) }.unwrap().is_none());
+        assert!(
+            unsafe { ComArc::<IUnknown>::__nc_from_raw_optional_owned_checked(NcRawSharedOwner::null()) }
+                .unwrap()
+                .is_none()
+        );
 
         for half_null in [
             ComRaw {
@@ -857,7 +787,7 @@ mod tests {
                 NC_E_POINTER
             );
             assert_eq!(
-                unsafe { ComArc::<IUnknown>::__nc_from_raw_optional_owned_checked(half_null) }.unwrap_err(),
+                unsafe { ComArc::<IUnknown>::__nc_from_raw_optional_owned_checked(transfer(half_null)) }.unwrap_err(),
                 NC_E_POINTER
             );
         }
@@ -868,7 +798,9 @@ mod tests {
         assert_eq!(borrowed.as_raw(), present);
         assert_eq!(source.references.load(Ordering::Relaxed), 1);
         // SAFETY: The present pair transfers the fixture's one shared owner.
-        let owned = unsafe { ComArc::<IUnknown>::__nc_from_raw_optional_owned_checked(present) }.unwrap().unwrap();
+        let owned = unsafe { ComArc::<IUnknown>::__nc_from_raw_optional_owned_checked(transfer(present)) }
+            .unwrap()
+            .unwrap();
         assert_eq!(owned.as_raw(), present);
         drop(owned);
         assert_eq!(source.references.load(Ordering::Relaxed), 0);
@@ -879,9 +811,9 @@ mod tests {
     fn missing_identity_preserves_borrow_and_releases_shared_transfer() {
         let mut source = Probe {
             references: AtomicU32::new(1),
-            destination: core::ptr::null_mut(),
+            selection: Selection::Canonical,
         };
-        let table = IUnknownVTable { interface_id: core::ptr::null(), ..TABLE };
+        let table = IUnknownVTable { interface_id: core::ptr::null() };
         let raw = ComRaw {
             object: core::ptr::from_mut(&mut source).cast(),
             vtable: &table,
@@ -895,7 +827,7 @@ mod tests {
         // SAFETY: This output transfers the fixture's sole owner. The common release
         // entry remains valid independently of the missing interface metadata.
         assert_eq!(
-            unsafe { ComArc::<IUnknown>::__nc_from_raw_optional_owned_checked(raw) }.unwrap_err(),
+            unsafe { ComArc::<IUnknown>::__nc_from_raw_optional_owned_checked(transfer(raw)) }.unwrap_err(),
             NC_E_POINTER
         );
         assert_eq!(source.references.load(Ordering::Relaxed), 0);
@@ -906,18 +838,15 @@ mod tests {
     fn wrong_identity_releases_owned_pair_and_null_shapes_are_rejected() {
         let mut source = Probe {
             references: AtomicU32::new(1),
-            destination: core::ptr::null_mut(),
+            selection: Selection::Canonical,
         };
-        let wrong_table = IUnknownVTable {
-            interface_id: &NcInterfaceId::NONE,
-            ..TABLE
-        };
+        let wrong_table = IUnknownVTable { interface_id: &NcInterfaceId::NONE };
         let raw = ComRaw {
             object: core::ptr::from_mut(&mut source).cast(),
             vtable: &wrong_table,
         };
         // SAFETY: the wrong identity still supplies a live common lifecycle prefix.
-        assert!(unsafe { ComArc::<IUnknown>::__nc_from_raw_owned_checked(raw) }.is_err());
+        assert!(unsafe { ComArc::<IUnknown>::__nc_from_raw_owned_checked(transfer(raw)) }.is_err());
         assert_eq!(source.references.load(Ordering::Relaxed), 0);
         for malformed in [
             ComRaw::null(),
@@ -931,7 +860,10 @@ mod tests {
             },
         ] {
             // SAFETY: shape validation rejects these records without reading their pointers.
-            assert_eq!(unsafe { ComArc::<IUnknown>::__nc_from_raw_owned_checked(malformed) }.unwrap_err(), NC_E_POINTER);
+            assert_eq!(
+                unsafe { ComArc::<IUnknown>::__nc_from_raw_owned_checked(transfer(malformed)) }.unwrap_err(),
+                NC_E_POINTER
+            );
         }
         assert_eq!(source.references.load(Ordering::Relaxed), 0);
     }

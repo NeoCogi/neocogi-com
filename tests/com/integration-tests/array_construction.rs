@@ -45,12 +45,14 @@ impl Drop for Probe {
 }
 /// Samples the generated lifecycle count without retaining another owner.
 fn strong_count(owner: &ComArc<IProbeAbi>) -> u32 {
-    let raw = owner.as_raw();
-    // SAFETY: generated projection tables share the live IUnknown prefix.
+    let lender = owner.as_raw_lender();
+    // SAFETY: the owner keeps its allocation and operations live throughout.
     unsafe {
-        let table = &*raw.vtable.cast::<IUnknownVTable>();
-        let count = (table.add_ref)(raw.object);
-        (table.release)(raw.object);
+        let count = neocogi_com_sdk::raw::add_ref(lender);
+        neocogi_com_sdk::raw::release(neocogi_com_sdk::NcRawSharedOwner {
+            view: lender.view,
+            ownership: lender.ownership,
+        });
         count - 1
     }
 }

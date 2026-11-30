@@ -1,7 +1,6 @@
 //! Call-scoped exclusive format objects for borrowed or fixed-capacity storage.
 //!
-//! These adapters implement the ordinary COM interface while refusing AddRef,
-//! owning queries and weak references. A capability cannot outlive its lender.
+//! These adapters implement ordinary COM calls through lifetime-bound loans. A capability cannot outlive its lender.
 //! Owned format objects use the facade's ordinary COM allocation/lifetime path.
 
 use core::{
@@ -9,7 +8,7 @@ use core::{
     ffi::c_void,
     ops::{Deref, DerefMut},
 };
-use crate::{ComInterface, ComRaw, ComMut, IUnknown, NcInterfaceId, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG, NC_E_POINTER, __NcSupportedBy};
+use crate::{ComInterface, ComRaw, ComMut, IUnknown, NcStatus, NC_E_BUSY, NC_E_POINTER, __NcSupportedBy};
 
 /// Owns one scoped provider while lending nonretainable COM references.
 /// Provider storage stays local; every borrowed capability is bounded by this
@@ -93,34 +92,4 @@ impl<T> Drop for ScopedComWriteGuard<'_, T> {
     fn drop(&mut self) {
         self.scope.busy.set(false);
     }
-}
-/// Rejects owning projections, clearing the output as required by IUnknown.
-///
-/// # Safety
-/// The caller lends a live scope and a valid distinct writable output slot.
-pub unsafe extern "C" fn query(this: *mut c_void, requested: *const NcInterfaceId, output: *mut ComRaw<IUnknown>) -> NcStatus {
-    if output.is_null() {
-        return NC_E_POINTER;
-    }
-    unsafe {
-        *output = ComRaw::null();
-    }
-    if this.is_null() || requested.is_null() {
-        return NC_E_POINTER;
-    }
-    NC_E_INVALID_ARG
-}
-/// Rejects ownership promotion for a call-scoped exclusive object.
-///
-/// # Safety
-/// The caller lends the scope for this call; no reference is acquired.
-pub unsafe extern "C" fn retain(_this: *mut c_void) -> u32 {
-    0
-}
-/// Defensive no-op: a scoped object never grants a releasable ownership token.
-///
-/// # Safety
-/// Calls with a purported ownership token violate the scoped object's contract.
-pub unsafe extern "C" fn release(_this: *mut c_void) -> u32 {
-    0
 }

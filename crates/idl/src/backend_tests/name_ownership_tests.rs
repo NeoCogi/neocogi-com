@@ -319,12 +319,12 @@ fn plugin_implementation_items_have_private_lexical_ownership() {
                                     .__nc_complete(<IRootAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID)
                             }};
                             if {rejected} {{
-                                assert_eq!(result, Err(neocogi_com_sdk::NC_E_CLOSED));
+                                assert_eq!(result.unwrap_err(), neocogi_com_sdk::NC_E_CLOSED);
                             }} else {{
                                 let raw = result.unwrap();
                                 // SAFETY: success supplies a live common prefix. Erasure must
                                 // retain the root's identity rather than certify IUnknown.
-                                assert_eq!(unsafe {{ neocogi_com_sdk::raw::validate_interface(raw) }}, Err(neocogi_com_sdk::NC_E_NOINTERFACE));
+                                assert_eq!(unsafe {{ neocogi_com_sdk::raw::validate_interface(raw.view) }}, Err(neocogi_com_sdk::NC_E_NOINTERFACE));
                                 // SAFETY: the live transferred owner is releasable; checked
                                 // adoption proves the actual factory contract before use.
                                 let acquired = unsafe {{ neocogi_com_sdk::ComArc::<IRootAbi>::__nc_from_raw_owned_checked(raw.cast()) }}.unwrap();

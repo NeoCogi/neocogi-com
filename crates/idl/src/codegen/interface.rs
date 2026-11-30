@@ -22,7 +22,7 @@ use crate::codegen::util::{checked_u32_len, guid_tokens, private_ident, PrivateN
 /// occupy the selected prefix's field namespace.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InterfaceVTablePrefix {
-    /// Root interfaces begin with the common identity/lifetime table.
+    /// Root interfaces begin with the common identity table.
     Unknown,
     /// Derived interfaces begin with their first base's complete table.
     Base,
@@ -198,26 +198,12 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     }
     let mut base_identity = quote! { #nc::NcInterfaceId::NONE };
     let mut prefix_field = quote! {
-        /// Common identity, query and reference-count slots.
+        /// Common exact interface identity.
         pub #prefix: #nc::IUnknownVTable,
     };
     let mut prefix_value = quote! {
-        #prefix: #nc::IUnknownVTable {
-            interface_id: #identity_local,
-            ..*<#provider as #nc::ComObject>::UNKNOWN_VTABLE
-        },
+        #prefix: #nc::IUnknownVTable { interface_id: #identity_local },
     };
-    if matches!(dispatch, ProviderDispatch::Scoped) {
-        prefix_value = quote! {
-            #prefix: #nc::IUnknownVTable {
-                interface_id: #identity_local,
-                query_interface: #nc::serialization::scope::query,
-                add_ref: #nc::serialization::scope::retain,
-                release: #nc::serialization::scope::release,
-                downgrade: ::core::option::Option::None,
-            },
-        };
-    }
     let mut wrapper_base = quote! {};
     if let Some(base) = base {
         let base_abi = generated_path(base, Companion::Abi);
@@ -516,7 +502,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 quote! {
                     ::core::result::Result::Ok(#value_local) => {
                         // A present result transfers one owned reference. The
-                        // optional result uses the canonical null pair for absence.
+                        // optional shared owner uses the all-null record for absence.
                         #(#buffer_publication)*
                         unsafe { *#output_local = #transfer; }
                         #nc::NC_OK

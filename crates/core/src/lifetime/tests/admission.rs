@@ -6,7 +6,6 @@ use crate::{ComRaw, NcSharedWeakRaw, ComWeak, NC_E_ABI_VERSION, NC_E_NOINTERFACE
 /// storage, but is intentionally omitted from that allocation's canonical list.
 static UNLISTED_BOX_TABLE: IUnknownVTable = IUnknownVTable {
     interface_id: &AlternateInterface::INTERFACE_ID,
-    ..EXCLUSIVE_UNKNOWN_VTABLE
 };
 /// A readable matching-provider revision differing only in its final digest byte.
 static STALE_UNKNOWN_BYTES: [u8; 32] = {
@@ -18,10 +17,7 @@ static STALE_UNKNOWN_BYTES: [u8; 32] = {
 /// Identity borrows the fixture's permanent stale digest storage.
 static STALE_UNKNOWN_ID: NcInterfaceId = NcInterfaceId::new(crate::IID_IUNKNOWN, crate::NcAbiDigest::from_static(&STALE_UNKNOWN_BYTES));
 /// Methods and lifecycle are valid for boxed storage; only revision is stale.
-static STALE_BOX_TABLE: IUnknownVTable = IUnknownVTable {
-    interface_id: &STALE_UNKNOWN_ID,
-    ..EXCLUSIVE_UNKNOWN_VTABLE
-};
+static STALE_BOX_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &STALE_UNKNOWN_ID };
 /// Stale revision of the ordinary alternate interface, with only the final digest byte changed.
 static STALE_ALTERNATE_BYTES: [u8; 32] = {
     // SAFETY: the fixture's alternate digest is permanent initialized metadata.
@@ -32,10 +28,7 @@ static STALE_ALTERNATE_BYTES: [u8; 32] = {
 /// Shares the requested nominal IID but advertises a different full digest.
 static STALE_ALTERNATE_ID: NcInterfaceId = NcInterfaceId::new(AlternateInterface::IID, crate::NcAbiDigest::from_static(&STALE_ALTERNATE_BYTES));
 /// The alternate canonical entry still uses the fixture's boxed lifecycle.
-static STALE_ALTERNATE_BOX_TABLE: IUnknownVTable = IUnknownVTable {
-    interface_id: &STALE_ALTERNATE_ID,
-    ..BOX_ALTERNATE_ROOT
-};
+static STALE_ALTERNATE_BOX_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &STALE_ALTERNATE_ID };
 /// Both nominal IIDs have one canonical entry, including the exact IUnknown.
 static STALE_BOX_CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
     interfaces: [&BOX_ROOT as *const IUnknownVTable, &STALE_ALTERNATE_BOX_TABLE as *const IUnknownVTable].as_ptr(),
@@ -44,10 +37,7 @@ static STALE_BOX_CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
 };
 
 /// The lifecycle prefix is readable even when identity metadata is missing.
-static MISSING_IDENTITY_BOX_TABLE: IUnknownVTable = IUnknownVTable {
-    interface_id: core::ptr::null(),
-    ..EXCLUSIVE_UNKNOWN_VTABLE
-};
+static MISSING_IDENTITY_BOX_TABLE: IUnknownVTable = IUnknownVTable { interface_id: core::ptr::null() };
 
 /// Checked adoption consumes a rejected boxed transfer through its declared policy.
 #[test]

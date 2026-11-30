@@ -25,10 +25,10 @@ fn raw_factory_registration_validates_interface_before_retaining() {
     let factory = identity.query::<IPersistenceFactoryAbi>().unwrap();
     // SAFETY: The mismatched pair still lends live shared storage with a
     // readable common table. The host checks exact identity before retention.
-    let rejected = unsafe { (api.register_factory)(context, KIND, identity.as_raw().cast()) };
+    let rejected = unsafe { (api.register_factory)(context, KIND, identity.as_raw_lender().cast()) };
     assert_eq!(rejected, neocogi_com_sdk::NC_E_NOINTERFACE);
     // SAFETY: This pair lends the exact live shared factory to the exclusive context.
-    assert_eq!(unsafe { (api.register_factory)(context, KIND, factory.as_raw()) }, neocogi_com_sdk::NC_OK);
+    assert_eq!(unsafe { (api.register_factory)(context, KIND, factory.as_raw_lender()) }, neocogi_com_sdk::NC_OK);
     drop(identity);
     drop(factory);
     assert_eq!(counts.factories_dropped.load(Ordering::Relaxed), 0);

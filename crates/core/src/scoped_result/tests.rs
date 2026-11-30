@@ -5,27 +5,19 @@ use crate::serialization::scope;
 use crate::{INcStringAbi, IUnknown, IUnknownVTable, NC_E_ABI_VERSION, NC_E_BUSY, NC_E_NOINTERFACE, NC_E_POINTER, NC_OK, NcAbiDigest, NcInterfaceId};
 
 /// One valid thread-local scoped table. The lender supplies a live stack object.
-static SCOPED: IUnknownVTable = IUnknownVTable {
-    interface_id: &IUnknown::INTERFACE_ID,
-    query_interface: scope::query,
-    add_ref: scope::retain,
-    release: scope::release,
-    downgrade: None,
-};
+static SCOPED: IUnknownVTable = IUnknownVTable { interface_id: &IUnknown::INTERFACE_ID };
 
 /// A foreign slot can deliver valid common storage with the wrong interface IID.
 static OTHER_INTERFACE: IUnknownVTable = IUnknownVTable {
     interface_id: &INcStringAbi::INTERFACE_ID,
-    ..SCOPED
 };
 
 /// The same IID with a different exact signature is independently rejected.
 static OTHER_REVISION: IUnknownVTable = IUnknownVTable {
     interface_id: &NcInterfaceId::new(IUnknown::IID, NcAbiDigest::from_static(&[7; 32])),
-    ..SCOPED
 };
 /// The table is present and readable even though it has no identity metadata.
-static MISSING_IDENTITY: IUnknownVTable = IUnknownVTable { interface_id: ptr::null(), ..SCOPED };
+static MISSING_IDENTITY: IUnknownVTable = IUnknownVTable { interface_id: ptr::null() };
 
 /// Raw callback shapes for the stack lender used by each protocol test.
 fn view(lender: &scope::ScopedComProvider<u8>, vtable: &'static IUnknownVTable) -> ComRaw<IUnknown> {

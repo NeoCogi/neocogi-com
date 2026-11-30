@@ -358,18 +358,27 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     unsafe {
         assert_eq!((api.create_context)(&mut context), neocogi_com_sdk::NC_OK);
         assert!(!context.is_null());
-        assert_eq!((api.register_factory)(context, KIND, factory.as_raw()), neocogi_com_sdk::NC_OK);
+        assert_eq!((api.register_factory)(context, KIND, factory.as_raw_lender()), neocogi_com_sdk::NC_OK);
     }
     drop(factory); // Only the context's retained factory can service the later retry.
     let mut receipt = SaveReceipt::default();
-    // A live borrowed pair is a valid output sentinel; failure must clear both
-    // words without consuming this owner's separate reference.
-    let mut root = value.as_raw();
+    // The output starts with a sentinel copied from a live lender. Failure must
+    // clear the entire record without consuming that lender.
+    let lender = value.as_raw_lender();
+    let mut root = neocogi_com_sdk::NcRawSharedOwner {
+        view: lender.view,
+        ownership: lender.ownership,
+    };
     // SAFETY: Owners, context, input bytes, output and receipt remain live for
     // each synchronous call; inputs do not overlap either writable output.
     unsafe {
         assert_eq!(
-            (api.save_object_tree)(value.as_raw(), limits, Some(receive_saved_document), core::ptr::from_mut(&mut receipt).cast()),
+            (api.save_object_tree)(
+                value.as_raw_lender(),
+                limits,
+                Some(receive_saved_document),
+                core::ptr::from_mut(&mut receipt).cast()
+            ),
             neocogi_com_sdk::NC_E_NOT_FOUND
         );
         assert_eq!(
@@ -377,7 +386,7 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
             neocogi_com_sdk::NC_E_NOT_FOUND
         );
     }
-    assert!(root.object.is_null() && root.vtable.is_null());
+    assert!(root.is_null());
     assert_eq!(receipt.calls, 0);
     assert!(receipt.bytes.is_empty());
     assert_eq!(VALIDATIONS.load(Ordering::Relaxed), 0);
@@ -392,7 +401,7 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     assert_eq!(
         unsafe {
             (api.save_object_tree)(
-                value.as_raw(),
+                value.as_raw_lender(),
                 short.into(),
                 Some(receive_saved_document),
                 core::ptr::from_mut(&mut receipt).cast(),
@@ -409,7 +418,12 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     // output storage satisfy the unchanged synchronous C calling contract.
     unsafe {
         assert_eq!(
-            (api.save_object_tree)(value.as_raw(), limits, Some(receive_saved_document), core::ptr::from_mut(&mut receipt).cast()),
+            (api.save_object_tree)(
+                value.as_raw_lender(),
+                limits,
+                Some(receive_saved_document),
+                core::ptr::from_mut(&mut receipt).cast()
+            ),
             neocogi_com_sdk::NC_OK
         );
         assert_eq!(

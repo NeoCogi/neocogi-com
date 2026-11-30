@@ -94,23 +94,23 @@ Owners and loans use one generated `IFooWrapper` method view. A live owner's
 exclusive access to the target.
 Both use `pointer.method()` without an interface-specific trait import.
 Derived wrappers lend their physical base wrapper for inherited lookup. Owned
-base projections require checked `QueryInterface`.
+base projections use exact interface selection.
 
 IDL rejects method names occupied by handle operations, such as `clone`, `as_raw`
 and `downgrade`, using the core-owned member inventory. Legal data names cannot
 capture implementation support or positional locals. See the
 [identifier policy](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_GENERATED_IDENTIFIER_HYGIENE.md).
 
-`com_object` generates reference-counted storage and signature-checked
-`QueryInterface`. It does not publish the object as something the runtime can
-construct. Handwritten helpers such as `ComStringExt::to_string` remain
+`com_object` generates typed storage and an exact interface catalog. A factory
+publishes initialized objects through its typed methods. Handwritten helpers such as `ComStringExt::to_string` remain
 separate because they add bounded copying, allocation, and UTF-8 validation
 rather than duplicate a generated interface method.
-Shared objects contain their state and lifetime counters. Interface tables
-add no fields to the allocation. Owners and live loans carry
-`{object, interface_vtable}` (16 bytes on 64-bit targets), while raw calls use
-`ComRaw<T>`. Query changes the table and preserves the object address. Methods
-receive that address directly: there are no embedded headers or owner offsets.
+Shared objects contain their state and lifetime counters. Each method view
+carries `{object, interface_vtable}` (16 bytes on 64-bit targets) and a shared
+owner carries the allocation operations as a third word. Interface tables add
+no fields to the allocation. Query validates the selected table and keeps the
+original object address and operations. Final shared release destroys the
+concrete value once, regardless of the last owner's selected facet.
 Shared ancestors occur once in the compiler's contract set; conflicting
 signatures fail compilation. Runtime queries scan static vtable pointers whose
 compact identities are separate from full inspection schemas. Inherited table

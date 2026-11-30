@@ -75,7 +75,8 @@ pub struct NcPersistenceApi {
     /// Borrows a live shared factory and retains one reference on success.
     /// Requires exclusive context access; duplicate IDs leave the map unchanged.
     /// Does not require or register a serialization provider.
-    pub register_factory: unsafe extern "C" fn(context: *mut NcPersistenceContext, id: NcGuid, factory: crate::ComRaw<IPersistenceFactoryAbi>) -> NcStatus,
+    pub register_factory:
+        unsafe extern "C" fn(context: *mut NcPersistenceContext, id: NcGuid, factory: crate::NcRawSharedLender<IPersistenceFactoryAbi>) -> NcStatus,
     /// Borrows a live shared root and emits one complete document.
     /// The callback and its data must remain valid until this synchronous call ends.
     /// The caller supplies a stable view of the complete tree throughout the call,
@@ -84,7 +85,7 @@ pub struct NcPersistenceApi {
     /// selection. The writer opens before any object-data getters. Failures
     /// before delivery leave the byte callback untouched.
     pub save_object_tree: unsafe extern "C" fn(
-        object: crate::ComRaw<IUnknown>,
+        object: crate::NcRawSharedLender<IUnknown>,
         limits: NcPersistenceLimits,
         write: Option<NcPersistenceWriteBytes>,
         user_data: *mut c_void,
@@ -102,7 +103,7 @@ pub struct NcPersistenceApi {
         bytes: *const u8,
         len: usize,
         limits: NcPersistenceLimits,
-        out: *mut crate::ComRaw<IUnknown>,
+        out: *mut crate::NcRawSharedOwner<IUnknown>,
     ) -> NcStatus,
 }
 

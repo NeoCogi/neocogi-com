@@ -104,7 +104,6 @@ const _: () = {
             IDeserializerVTable {
                 unknown: crate::IUnknownVTable {
                     interface_id: __nc_identity,
-                    ..*<__NcProvider as crate::ComObject>::UNKNOWN_VTABLE
                 },
                 enter_value: Self::enter_value_thunk,
                 leave_value: Self::leave_value_thunk,
@@ -1402,7 +1401,6 @@ const _: () = {
             ISerializationDiagnosticsVTable {
                 unknown: crate::IUnknownVTable {
                     interface_id: __nc_identity,
-                    ..*<__NcProvider as crate::ComObject>::UNKNOWN_VTABLE
                 },
                 metadata: Self::metadata_thunk,
                 copy_message: Self::copy_message_thunk,
@@ -1683,7 +1681,6 @@ const _: () = {
             ISerializationFormatVTable {
                 unknown: crate::IUnknownVTable {
                     interface_id: __nc_identity,
-                    ..*<__NcProvider as crate::ComObject>::UNKNOWN_VTABLE
                 },
                 create_serializer: Self::create_serializer_thunk,
                 create_deserializer: Self::create_deserializer_thunk,
@@ -1915,7 +1912,6 @@ const _: () = {
             ISerializationOutputVTable {
                 unknown: crate::IUnknownVTable {
                     interface_id: __nc_identity,
-                    ..*<__NcProvider as crate::ComObject>::UNKNOWN_VTABLE
                 },
                 byte_len: Self::byte_len_thunk,
                 copy_to: Self::copy_to_thunk,
@@ -2094,7 +2090,6 @@ const _: () = {
             ISerializationPluginVTable {
                 unknown: crate::IUnknownVTable {
                     interface_id: __nc_identity,
-                    ..*<__NcProvider as crate::ComObject>::UNKNOWN_VTABLE
                 },
                 default_format: Self::default_format_thunk,
                 format: Self::format_thunk,
@@ -2112,7 +2107,7 @@ const _: () = {
         /// lifetime and aliasing contracts through the call and any returned loan.
         unsafe extern "C" fn default_format_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut crate::ComRaw<self::ISerializationFormatAbi>,
+            __nc_out: *mut crate::NcRawSharedOwner<self::ISerializationFormatAbi>,
         ) -> crate::NcStatus {
             if __nc_this.is_null() || __nc_out.is_null() {
                 return crate::NC_E_POINTER;
@@ -2153,7 +2148,7 @@ const _: () = {
             __nc_arg_0_offset: ::core::primitive::u64,
             __nc_arg_0_len: ::core::primitive::u64,
             __nc_arg_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
-            __nc_out: *mut crate::ComRaw<self::ISerializationFormatAbi>,
+            __nc_out: *mut crate::NcRawSharedOwner<self::ISerializationFormatAbi>,
         ) -> crate::NcStatus {
             if __nc_this.is_null() || __nc_out.is_null() {
                 return crate::NC_E_POINTER;
@@ -2338,7 +2333,6 @@ const _: () = {
             ISerializerVTable {
                 unknown: crate::IUnknownVTable {
                     interface_id: __nc_identity,
-                    ..*<__NcProvider as crate::ComObject>::UNKNOWN_VTABLE
                 },
                 serialize_unit: Self::serialize_unit_thunk,
                 serialize_bool: Self::serialize_bool_thunk,

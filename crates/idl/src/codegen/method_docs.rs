@@ -140,7 +140,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
             let physical = ok.abi_ty.to_token_stream();
             let native = ok.rust_ty.to_token_stream();
             let contract = if *optional {
-                "A present pair transfers one shared owner. Both-null denotes absence."
+                "A complete record transfers one shared owner. All-null denotes absence."
             } else {
                 returned_ownership(*ownership)
             };

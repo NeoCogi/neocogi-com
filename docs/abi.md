@@ -12,9 +12,9 @@ version.
 Published SDK 0.4.0 uses [ABI v3/core 21](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md).
 Published SDK 0.3.0 uses [ABI v2/core 19](https://github.com/NeoCogi/neocogi-com/blob/v0.3.0/docs/abi-v2.md).
 The [ABI v1 specification](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md)
-is available at its release tag. Current admission rejects earlier
-ABI v4/core 23 and ABI 24 drafts, along with drafts that used the retired
-`NCOM` marker.
+is available at its release tag. The `NCAO` marker identifies this ABI v4
+cutover and rejects earlier layouts, including `NCAF` and `NCAB`, before their
+descriptor or host table tails are read.
 
 The persistence service borrows shared-owned roots and factories. Construction
 and declared ownership establish the matching lifetime header. Serialization
@@ -32,10 +32,10 @@ Opening an image may still execute its initializers and descriptor getter.
 | Native ABI | NC_COM_ABI_VERSION == 4; checked in the plugin descriptor and host bundle |
 | Native getter | `nc_get_plugin_descriptor`; fixed C signature and descriptor header |
 | Interface contract | IID plus exact 32-byte ABI signature; checked for a particular interface |
-| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN; canonical encoding v17 with by-value boxed inputs |
+| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN; canonical encoding v18 with separate shared owner operations |
 | NCB format | Version 1; independent of live object ownership and lifetime layout |
 
-Live method/vtable dispatch, shared-query ownership transfer, checked recursive
+Live method/vtable dispatch, checked recursive
 value wires, caller-owned persistence contexts and the separate service tables
 retain their existing roles. Interface GUIDs remain nominal. The signature
 covers by-value boxed inputs, borrow permissions, result lifetime form, and
@@ -62,52 +62,66 @@ appear in any order. Lookup returns the table for an exact IID and digest,
 
 Every generated interface has a Rust marker, a `#[repr(C)]` method table,
 an exact GUID/signature identity, and separate inspection descriptions. The
-marker has no instances in object storage. Raw references are explicit C records:
+marker has no instances in object storage. Method views and shared owner
+records have distinct C layouts.
 
 ```c
 typedef struct NcSharedWeakRaw NcSharedWeakRaw;
 typedef struct IUnknownVTable IUnknownVTable;
+typedef struct NcSharedOwnerOps NcSharedOwnerOps;
 
 typedef struct NcRawInterface {
     void *object;
-    const IUnknownVTable *vtable; /* typed tables share this prefix */
+    const IUnknownVTable *vtable;
 } NcRawInterface;
 
 struct IUnknownVTable {
     const NcInterfaceId *interface_id;
-    NcStatus (*query_interface)(void *object, const NcInterfaceId *id, NcRawInterface *out);
-    uint32_t (*add_ref)(void *object);
-    uint32_t (*release)(void *object);
-    NcStatus (*downgrade)(void *object, NcSharedWeakRaw *out); /* nullable capability */
 };
+
+typedef struct NcRawSharedOwner {
+    NcRawInterface view;
+    const NcSharedOwnerOps *ownership;
+} NcRawSharedOwner;
+
+typedef struct NcRawSharedLender {
+    NcRawInterface view;
+    const NcSharedOwnerOps *ownership;
+} NcRawSharedLender;
 ```
 
-Rust names the corresponding generic record `ComRaw<T>`. The object pointer is
-the allocation's identity and stays unchanged across queries. The table selects
-methods for that exact concrete implementation. Ordinary method receivers take
-`void *object`; borrowed interface arguments pass pairs by value and owned
-interface results write pairs into caller-provided output records. Tables
-contain no owner offsets, and objects contain no embedded interface headers.
+Rust names the generic method view `ComRaw<T>`. Its `object` is the original
+allocation address and `vtable` selects one method implementation. Ordinary
+receivers take `void *object`. Method tables share the identity-only
+`IUnknownVTable` prefix. Tables contain no owner offsets and objects contain
+no embedded interface headers.
 
-A present pair has two non-null pointers. Absence has **both** pointers null.
-A half-null pair is malformed and checked adoption returns `NC_E_POINTER`
-before reading either pointer. Nullable raw records are distinct from safe
-`Option<ComArc<T>>`; the latter's Rust niche is not the foreign representation.
-Safe owners, borrows, and their optional forms occupy two pointer words.
-`ComRaw` copying never acquires ownership by itself.
-The implementation's private `NonNullComRaw<T>` checks only presence of the pair;
-its name grants no live-value, ownership, interface-identity or threading proof.
-Those obligations remain with handle construction and provider call admission.
+A method view or sole-owner record is present when both pointers are nonnull.
+A shared owner or retainable lender is complete when all three pointers are
+nonnull. All-null is the absence shape for a slot that permits absence. A
+partial record transfers nothing and checked entry returns `NC_E_POINTER`
+before dereferencing any pointer. Each declared slot establishes custody.
+Copying a raw record does not create another owner or extend a loan.
+
+`ComArc<T>` holds three pointer words. `ComBox<T>`, `ComRef<'_, T>` and
+`ComMut<'_, T>` hold two. Use the explicit C records for ABI slots. Rust
+optional handle representations are Rust-only. `NonNullComRaw<T>` checks the
+pair shape. The producer and lender establish valid storage, callable
+projections, ownership and threading authority.
 
 ### Directional interface slots
 
-A successful required shared-owner result transfers one reference in the
-caller's out-pair. An optional shared-owner result uses the same layout and
-transfers a reference only when both words are present. The all-null pair
-denotes successful absence. The caller validates shape and identity before
-adopting the transfer. A negative status leaves the out slot unread and
-transfers no reference. A present but mismatched shared transfer releases its
-reference using the supplied common table.
+A successful required shared result transfers one `NcRawSharedOwner`. An
+optional result uses the same layout and uses an all-null record for absence.
+The caller validates shape and exact interface before adopting the transfer.
+A negative status leaves the out slot unread and transfers no reference. A
+complete rejected transfer releases one owner through its supplied allocation
+operations, including when the proposed method table's identity fails.
+
+A retainable shared lender uses `NcRawSharedLender`. The producer keeps its
+owner and matched operations live through the call. The receiver checks shape
+and exact interface before acquiring an independent owner. Shared fields in a
+checked borrowed aggregate and the shared persistence inputs use this record.
 
 A shared or mutable input lends a live object/table pair for the call. A
 mutable pair grants exclusive access to the target across all its projections.
@@ -142,16 +156,16 @@ Tables have the common prefix above. A derived table can embed its first base's
 full method table at offset zero. All nested prefixes advertise the actual
 outer interface's identity. A borrowed inherited method view keeps the original
 pair and uses compatible prefix slots. An owned base projection selects the
-exact base table through shared QueryInterface or consuming boxed selection.
-The derived table retains its static inherited slots.
+exact base table through shared selection and retain or through consuming boxed
+selection. The derived table retains its static inherited slots.
 
-A successful shared QueryInterface returns the same object address and the exact requested
-table, with one acquired reference. Failure clears both output words and
-transfers no reference. Typed wrappers validate the returned contract and reject
-object substitution. Comparing `object` tests allocation identity; comparing both
-fields tests the selected view. Table addresses alone are not contract identities:
-GUID and signature are authoritative. Implementations may share or duplicate
-identical static tables without changing those contracts.
+Shared selection writes only a table for the requested exact interface on the
+original object. Its signature cannot substitute the object or ownership
+operations. The caller validates the returned table before a separate retain
+for an owned query. Selection failure acquires nothing. Comparing `object`
+tests allocation identity. Comparing both words of a method view tests the
+selected projection. GUID and full signature are the contract identity, even
+when equivalent method tables have different addresses.
 
 Rust method lookup uses `ComRustInterface::Wrapper`. The generated
 `IFooWrapper` borrows an opaque `ComInterfacePointer<IFooAbi>` from the live
@@ -207,12 +221,12 @@ These checks add no runtime discovery or registry state; the
 [IDL generation contract](contracts/IDL_MODULES.md#shared-idl-sources)
 describes their scope.
 
-`QueryInterface` matches both GUID and ABI signature. A GUID collision or a
-stale binding therefore cannot silently produce a typed pointer. A successful
-query returns one owned reference. `ComArc` calls `AddRef` on clone and
-`Release` on drop. A live lender supplies `ComRef` for shared methods or
-`ComMut` from a mutable lender borrow. Both loans leave reference counts
-unchanged. A mutable loan can be moved and may lend a shared reborrow.
+`ComArc::query` checks both GUID and ABI signature and acquires one owner
+with the same allocation-wide operations. `supports_interface_id` checks the
+exact table without retaining. `ComArc` calls its matched owner operations
+once on clone or drop. A live lender supplies `ComRef` for shared methods or
+`ComMut` from a mutable lender borrow. Both loans leave the count unchanged.
+A mutable loan can be moved and may lend a shared reborrow.
 
 A unit method uses a status-only slot. A scoped getter uses a synchronous
 continuation. Other successful results use an ordinary result slot. A negative
@@ -286,14 +300,16 @@ let _ = NcAbiDigest::from_static(&WRONG_WIDTH);
 
 ## Weak lifetime references
 
-The callback in `IUnknownVTable.downgrade` is optional. When it is absent,
+The callback in `NcSharedOwnerOps.downgrade` is optional. When it is absent,
 `ComArc::downgrade` reports `NC_E_NOINTERFACE`. A successful callback transfers
 one retained shared weak token at the source allocation address. Its immutable
 interface catalog includes the source interface's exact IID and full ABI
 signature through final weak release. `ComArc<T>::downgrade` checks the
 allocation address before adopting `ComWeak<T>` and releases a rejected
 genuine token once. A failed callback clears its output. Handwritten providers
-opting in implement the common header and lifetime protocol.
+opting in implement the common header and lifetime protocol. Their owner
+operations count references in the same allocation domain as owners returned
+by weak promotion.
 
 The raw shared weak token contains one opaque allocation address:
 
@@ -303,10 +319,37 @@ typedef struct NcSharedWeakRaw { struct NcSharedLifetimeState *control; } NcShar
 
 The [lifetime engine](../crates/core/src/lifetime.rs) has a three-word
 `NcSharedLifetimeState` with type information, a strong count and a weak count.
-A box has a one-word metadata prefix. Both point to the four-word
-`NcObjectTypeInfo` containing provider-local destruction/deallocation callbacks,
-an immutable table array and its count. Ownership follows construction and
-the declared slot. There is no erased ownership tag or mixed-policy cleanup.
+A box has a one-word metadata prefix. Both point to the same four-word type
+information layout.
+
+```c
+typedef struct NcObjectTypeInfo {
+    void (*destroy_value)(void *object);
+    void (*deallocate)(void *object);
+    const IUnknownVTable *const *interfaces;
+    size_t interface_count;
+} NcObjectTypeInfo;
+
+typedef struct NcBoxedLifetimeState {
+    const NcObjectTypeInfo *type_info;
+ } NcBoxedLifetimeState;
+
+/* Takes the sole owner supplied by a declared boxed slot after all loans end. */
+static inline void nc_dispose_boxed(NcRawInterface owner) {
+    if (!owner.object || !owner.vtable) return;
+    const NcObjectTypeInfo *info =
+        ((const NcBoxedLifetimeState *)owner.object)->type_info;
+    void (*destroy)(void *) = info->destroy_value;
+    void (*deallocate)(void *) = info->deallocate;
+    destroy(owner.object);
+    deallocate(owner.object);
+}
+```
+
+The callbacks destroy the initialized value and free the storage in its
+allocating binary. The interface table array is immutable and contains one
+canonical entry per IID, including `IUnknown`. Ownership follows construction
+and the declared slot. The type information carries no ownership tag.
 
 Checked adoption validates presence and exact interface identity. An owner
 rejected after transfer is released through its declared policy. Shared weak
@@ -319,8 +362,10 @@ Cloning changes only weak ownership. Promotion acquires a strong owner before
 selecting the exact requested interface, and never resurrects a destroyed value.
 Rust `upgrade()` returns `Ok(None)` when the strong count is zero, before exact
 interface negotiation. Negotiation errors remain errors and release the acquired
-strong owner, which can itself be the final release. Binding-owned C adapters
-translate this result to their status/output protocol and clear failed outputs.
+strong owner, which can itself be the final release. The successful Rust
+owner uses the common shared operations for this backing. Binding-owned C
+adapters translate expiration to their status/output protocol and clear failed
+outputs.
 Canonical control addresses remain unique while weak owners prevent storage reuse.
 
 Objects are constructed from completely initialized values. Generated construction
@@ -334,28 +379,55 @@ facts remain readable after their weak source expires.
 
 ## Ownership operations and C callbacks
 
-Generated objects select SHARED_UNKNOWN_VTABLE or EXCLUSIVE_UNKNOWN_VTABLE through
-ComObject::UNKNOWN_VTABLE at construction/code-generation time. Every interface
-prefix copies that implementation's selected callbacks and changes only its exact
-interface identity. Shared classes reuse one shared callback family; exclusive
-classes reuse another. There are two canonical root tables, not one per class.
+A shared owner's operations apply to its entire allocation, across all facets.
+A complete shared record pairs these operations with the original object.
 
-Shared `AddRef` acquires exactly one strong owner and returns a nonzero count,
-capped at `UINT32_MAX`. Count exhaustion aborts inside the callback. Exclusive
-and scoped `AddRef` return zero and acquire nothing. Shared query or downgrade on boxed storage clears
-the output and rejects. A boxed caller can release the sole owner via its
-matching release slot. An interface loan grants use of the value for the
-declared duration and supplies no ownership callback authority. Exact boxed
-lookup uses the provider's immutable metadata and canonical table.
+```c
+struct NcSharedOwnerOps {
+    uint32_t (*retain)(void *object);
+    uint32_t (*release)(void *object);
+    NcStatus (*select)(void *object, const NcInterfaceId *requested,
+                       const IUnknownVTable **out);
+    NcStatus (*downgrade)(void *object, NcSharedWeakRaw *out);
+};
+```
 
-Only declared slots and provider-local cleanup use the C convention. Shared
-weak promotion and counter bookkeeping use typed Rust support. Allocations
-are freed in their allocating binary.
+`retain` acquires exactly one additional strong owner and returns its nonzero
+count, capped at `UINT32_MAX`. Exhaustion is process-terminal. `release`
+consumes exactly one strong owner and reports the remaining count, capped at
+`UINT32_MAX`. Final strong release destroys the original value in its allocating
+binary. `select` lends a table for an exact interface while an owner stays live.
+It clears the table output on failure and changes no reference count. A typed
+shared query validates the selection, then retains, keeping the original
+address and operations. Exact same-interface query can use the already
+validated table and retain directly. `downgrade` is nullable and uses the
+[shared weak contract](#weak-lifetime-references) when supplied.
+
+Generated shared objects use `SHARED_OWNER_OPS`. Headerless strong-only
+providers can supply their own operation table and omit `downgrade`. Each
+provider supplies the matching operations and canonical method catalog for its
+objects. `IUNKNOWN_VTABLE` is the common identity-only root method table. All
+views, including exclusive and scoped views, carry method authority through
+their declared lender. None supplies ownership operations through its vtable.
+Boxed selection and release use the typed allocation's own metadata and the
+sole-owner contract.
+
+Suppose a concrete `Face` implements two facets, `IReadFace` and `IEditFace`,
+with shared receivers. Querying from one to the other creates an independent
+owner of the same `Face`. Both owners carry the same operation table and
+object address. Dropping either consumes one reference. Dropping the final
+owner destroys `Face` exactly once, regardless of which method table that
+owner selected. A weak observer can keep the backing allocation alive after
+value destruction. A boxed `Face` instead changes facets by borrowing or
+moving its sole owner and destroys the concrete value once through its boxed
+metadata. Method table identity selects call behavior in both cases.
 
 ## Allocation and borrowing
 
-The [Lean proof and Rust implementation map](../proof/README.md#find-the-proof-from-the-rust-code)
-locates the model, Rust bindings, and integration tests for the rules below.
+The [NCIDL ownership and mutation table](contracts/IDL_MODULES.md#interface-ownership-and-mutation)
+maps authored slots to Rust authority and native wire formats. The
+[Lean proof and Rust implementation map](../proof/README.md#find-the-proof-from-the-rust-code)
+locates the models, Rust bindings and integration tests.
 
 Generated shared-backed implementations expose only actual shared references.
 Rust providers that mutate state through shared receivers synchronize their
@@ -376,7 +448,7 @@ Every successful shared retain records exactly one additional owner. This applie
 to generated objects and to strong-only bytes, strings and persistence child
 lists. An exhausted counter terminates the process through the non-unwinding
 `extern "C"` entrypoint before returning an owner, in every build profile.
-`Clone`/`AddRef` have no recoverable exhaustion status. A zero private count also
+`Clone`/`retain` have no recoverable exhaustion status. A zero private count also
 cannot be retained or resurrected; raw callers must keep valid storage owned
 throughout the operation.
 
@@ -386,7 +458,7 @@ The last available count is usable and may later be decremented normally.
 Saturating the **actual** counter while accepting more owners would undercount
 later releases and permit premature destruction. A capped diagnostic `u32`
 return is allowed only when the wider private counter still records the retain.
-This policy does not change any handle, method table or native ABI version.
+The count semantics apply to allocation-wide ownership operations.
 
 Exclusive Drop consumes the owner. It invokes the provider's value destructor
 and then deallocates in the allocating provider. Its valid call begins only
@@ -663,7 +735,10 @@ interface metadata under weak ownership and never promotes or reads the value.
 Raw callers must supply a retained valid header, readable class metadata and
 provider code lifetime; checks cannot make an arbitrary pointer safe.
 
-A weak field in a borrowed value uses the same `NcSharedWeakRaw` as a borrowed token.
+An owned `ComArc<I>` returned directly uses `NcRawSharedOwner`, while the same
+application type encoded in a checked borrowed aggregate uses
+`NcRawSharedLender`. A weak field in a checked borrowed value uses the same
+`NcSharedWeakRaw` as a borrowed token.
 The source handle keeps its header alive throughout encoding and acquisition.
 Decoding validates before retaining an independent weak reference. Partial
 aggregate failure drops already acquired fields. It never creates a strong owner
@@ -788,10 +863,10 @@ The accessor and native export return metadata without registration or acquisiti
 The stable getter takes a pointer to one descriptor-pointer output slot and
 returns `NcStatus`. The descriptor starts with C fields `uint32_t abi_magic`
 and `uint32_t abi_version` at byte offsets 0 and 4. The consumer reads the
-version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e434146`).
+version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e43414f`).
 The version must equal `NC_COM_ABI_VERSION` before the consumer reads the
 complete immutable descriptor. Static registration checks the same header.
-The `NCAF` marker admits this ABI v4 draft. Earlier `NCAB`, `NCOM` and
+The `NCAO` marker admits this ABI v4 draft. Earlier `NCAF`, `NCAB`, `NCOM` and
 unmarked layouts are rejected before reading the complete descriptor or host
 table. The getter name and both descriptor field offsets remain fixed.
 
@@ -979,8 +1054,8 @@ host before calling the provider.
 
 ```c
 typedef union {
-    NcRawInterface owner;
-    uint8_t inactive[sizeof(NcRawInterface)];
+    NcRawSharedOwner owner;
+    uint8_t inactive[sizeof(NcRawSharedOwner)];
 } NcFactoryPayload;
 
 typedef struct {
@@ -990,10 +1065,11 @@ typedef struct {
 ```
 
 Negative status selects the initialized inactive byte arm and transfers no
-reference. A nonnegative status selects the owner arm and transfers one owned
-shared interface pair. Generated success uses `NC_OK`. Native code initializes
-the selected arm and supplies readable lifecycle storage for any complete
-transferred pair. Consumers branch on `status` before reading the owner arm.
+reference. A nonnegative status selects the owner arm and transfers one
+`NcRawSharedOwner`. Generated success uses `NC_OK`. Native code initializes
+the selected arm and supplies readable lifecycle operations for any complete
+transferred owner record. Consumers branch on `status` before reading the
+owner arm.
 
 A provider may create a fresh factory or retain an existing instance. The runtime
 promises no singleton and no identity reuse between successful calls.
@@ -1007,16 +1083,18 @@ hosts may issue the same numeric index. The runtime copies the validated
 bootstrap callback and releases the catalog guard before running provider code.
 Provider bootstrap can run concurrently. A provider returning the same factory
 from multiple acquisitions must support the overlapping access it grants.
-The successful bootstrap pair itself must advertise the declared root IID and
-full signature. Acquisition validates it without calling `QueryInterface` or
-retaining another reference, and transfers that original pair. A wrong IID returns
+The successful bootstrap record itself must advertise the declared root IID and
+full signature. Acquisition validates it without selecting a new table or
+retaining and forwards the original complete record. A wrong IID returns
 `NC_E_NOINTERFACE`, a wrong signature returns `NC_E_ABI_VERSION`, and a null,
-half-null, or missing identity returns `NC_E_POINTER`. Rejection consumes one present successful
-transfer through its original table. The SDK performs the same check on the
-supplied host's returned result before typed adoption. The raw pair preserves
-the signed root table. That can already be the canonical `IUnknown` table for
-a declared `IUnknown` root. SDK `acquire_root_erased` explicitly queries
-canonical `IUnknown` and releases the original root once on either outcome.
+partial record, or missing identity returns `NC_E_POINTER`. Rejection consumes
+one complete successful transfer through its supplied owner operations. The SDK
+performs the same check on the supplied host's returned result before typed
+adoption. The raw record preserves the signed root method table. A declared
+`IUnknown` root already carries the canonical table. The SDK's
+`acquire_root_erased` selects canonical `IUnknown` through the original owner
+operations. On success it moves the existing owner with the selected table.
+On failure it releases the original owner exactly once.
 Product construction occurs through factory methods.
 
 Loading and metadata queries never acquire factories. Registration does not need
@@ -1117,7 +1195,8 @@ into a caller-owned error before releasing the session.
 `NcPersistenceApi` creates/destroys caller-owned, thread-local contexts, registers
 borrowed shared-owned `IPersistenceFactory` objects with one retained owner,
 saves shared-owned `IPersistable` trees with `save_object_tree`, and returns an
-owned canonical `IUnknown` from `restore_object_tree`. Contexts do not
+owned canonical `IUnknown` from `restore_object_tree`. Registration and save
+use `NcRawSharedLender`, and restore writes a `NcRawSharedOwner`. Contexts do not
 populate or replace the global plugin catalog. Mutation/destruction requires
 exclusive access; restore takes a shared borrow. `NcPersistenceLimits` carries
 binary and object-tree budgets explicitly.
@@ -1429,14 +1508,14 @@ The ordinary COM job also runs facade/runtime library tests in release mode.
 Strong-only retain exhaustion formerly returned uncounted owners only when debug
 assertions were disabled, so debug tests alone cannot prevent its recurrence.
 Both profiles exercise injected counter limits and native subprocess termination
-through authentic typed byte/string `Clone`, the actual provider C
-`QueryInterface` slots, and the child-list entrypoints. Byte queries cover IUnknown
-and INcBytes; string queries cover IUnknown, INcString and INcBytes. Each success
-branch must independently retain before publishing its projection. Same-contract
-`ComArc::query` legitimately uses AddRef and is not evidence that a provider query
-slot was exercised. Portable ordinary and last-available-count controls check the
-returned contract/object, exactly one retain, balanced query release, a usable
-original and final release after restoring synthetic counts. Miri skips the
+through authentic typed byte/string `Clone`, the native allocation-wide retain
+callback, and the child-list entrypoints. Byte selections cover IUnknown and
+INcBytes. String selections cover IUnknown, INcString and INcBytes. Selection
+acquires no reference. Each successful owned query retains exactly once after
+validating the selected table and preserves the original allocation operations.
+Exact same-interface `ComArc::query` can retain directly. Tests distinguish that
+fast path from provider table selection, verify final release through any facet,
+and retain the separate ordinary and last-available-count controls. Miri skips the
 process-abort cases and interprets those count/final-destruction tests,
 including child-list deallocation through its original owning pointer.
 

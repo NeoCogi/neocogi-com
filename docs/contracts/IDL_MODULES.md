@@ -351,7 +351,7 @@ slot, and bare unit inputs remain excluded. The
 [recursive value contract](RECURSIVE_VALUE_CONTRACT.md) defines conversion and budgets.
 
 Templates and concrete declarations share the explicit binary declaration
-encoder under `neocogi-idl:module-abi:v17`. The former separate template string
+encoder under `neocogi-idl:module-abi:v18`. The former separate template string
 encoding and its Debug-formatted policy values are removed. Both paths encode
 parameter positions, resolved free identities, member order, authored enum
 assignment presence, and declaration policies. Regenerate bindings and rebuild
@@ -374,11 +374,10 @@ followed by its element type. Base slots retain the explicit bound/free grammar
 described above.
 
 Interfaces have no implementation-role discriminator in their canonical encoding.
-Canonical encoding v17 covers ordinary value and callable-interface contracts.
-A `ComBox<I>` input lowers to a two-word pair passed by value. The domain also
-changes fingerprints for open templates whose arguments may become boxed only
-after specialization. Rebuild contracts, providers and hosts together, including
-built-in persistence bindings. Nominal IDs, the native ABI version, source-graph
+Canonical encoding v18 covers ordinary value and callable-interface contracts,
+including the allocation operations carried by `ComArc<I>` wires. A
+`ComBox<I>` input remains a two-word pair passed by value. Rebuild contracts,
+providers and hosts together, including built-in persistence bindings. Nominal IDs, the native ABI version, source-graph
 schema and the host-owned runtime registry have their own contracts. A closed
 generic interface can serve as an object contract or plugin root.
 
@@ -803,8 +802,9 @@ enter generated contract data. Malformed attribute syntax and duplicate explicit
 UUID overrides remain errors.
 
 Generated nominal IDs and signatures change: rebuild contracts, providers and
-hosts together. Compiler encoding v17 records the versionless contract; COM
-discovery uses ABI v2 for SDK 0.3.0, ABI v3 for SDK 0.4.0, and ABI v4 on
+hosts together. Compiler encoding v18 records the versionless contract with
+separate shared owner operations. COM discovery uses ABI v2 for SDK 0.3.0,
+ABI v3 for SDK 0.4.0, and ABI v4 on
 this development branch.
 
 Generated values and interface markers carry a hidden Rust binding proof. A
@@ -1204,13 +1204,47 @@ The numeric core discovery version is a separate admission check, not a
 fingerprint input. The resolver includes exact transitive module fingerprints in each declaration
 signature. The plugin descriptor publishes its root factory's full IID and
 signature. Factory acquisition compares both before calling bootstrap;
-`QueryInterface` and typed pointer transfers continue to check exact identity.
+Interface selection and typed pointer transfers continue to check exact identity.
 Different disconnected revisions can coexist. The runtime does not register a
 module graph or impose a process-wide single revision for each module.
 
 `ComWeak<I>` uses ownership tag 15. Shared strong references use 9 and
 exclusive owners use 12. Tag 13 is reserved. Closed generic identities encode
 the declared ownership category.
+
+## Interface ownership and mutation
+
+NCIDL specifies access and lifetime through the receiver, argument and result
+slots. Each slot lowers to the corresponding Rust authority and native wire.
+
+| NCIDL declaration | Rust authority | Native wire and custody |
+| --- | --- | --- |
+| `&self` receiver | The thunk forms `&T` from the live target. The provider can mutate a guarded field. | Original `object` address and selected method slot. The caller keeps the lender live. |
+| `&mut self` receiver | The thunk forms `&mut T` under a sole owner or admitted exclusive loan. | Original `object` address and selected mutable method slot. Other projections cannot overlap this writer. |
+| `&I` or `Option<&I>` input | `ComRef` grants read access for the call. | Two-word pair. Both-null is allowed only for optional access. |
+| `&mut I` or `Option<&mut I>` input | `ComMut` grants a writer for the call. | Two-word pair. Receiver and arguments jointly obey the alias rules for the target. |
+| `ComBox<I>` input or result | One sole owner moves after its dependent loans end. | Two-word pair. Dispatch consumes an input and success transfers a result. |
+| `ComArc<I>` result | One independent strong owner. | `NcRawSharedOwner`. A successful optional result uses all-null for absence. |
+| Shared field in a checked borrowed aggregate | A lender permits retention during decode. | `NcRawSharedLender`. Decode validates the field before acquiring one owner. |
+| `ComWeak<I>` result or weak field in a checked borrowed aggregate | A weak owner holds shared bookkeeping. Calling the target needs a successful promotion. | One `NcSharedWeakRaw`. A direct result transfers a weak, while a borrowed aggregate lends it for checked acquisition. |
+| Receiver-bound `&I` or `&mut I` result | Actual lender stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Two-word outcome pair with the declared optionality. The result borrows its target. |
+| `#[scoped]` `Option<&I>` or `Option<&mut I>` result | A real lender, such as a field guard, stays live through the visitor and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Synchronous visitor receives the pair once on success, including absence. Failure makes no delivery. |
+
+A shared provider grants shared whole-value access, including for inherited
+methods. It may use a `Cell` or `RefCell` for local field mutation, and an atomic,
+`Mutex` or `RwLock` when the field must satisfy signed threading requirements.
+These remain provider-side Rust choices. The interface declares the borrow and
+its lifetime, and `Result` lets a provider report a guard conflict such as
+`NC_E_BUSY`. A provider allowing synchronous reentry avoids blocking on a guard
+held by the outer call. It can use a fallible admission path, or end its guard
+before calling out when the result does not depend on that guard. A guarded
+loan uses `#[scoped]` if the guard can live only through synchronous delivery.
+
+`ComArc` and `ComWeak` can cross a thread only with both signed `Send` and
+`Sync`. `ComBox` and `ComMut` require `Send` to transfer and `Sync` for shared
+access. `ComRef` requires `Sync` for either. Exact same-object selection cannot
+strengthen the source's signed permissions. An independent field lender can
+supply its own permissions for a result. [ABI threading and loans](../abi.md#threading-capabilities)
 
 ## Implementation and plugin publication
 
@@ -1300,7 +1334,7 @@ for owned values and `std` where required by local code.
 - Each consumer’s build script generates its selected IDL; Cargo builds applications/plugins.
   Its IDL tools can inspect complete source declarations without shipping them.
 - `neocogi-inspect` reads plugin, dependency and factory metadata in
-  [inspection schema 12](../../tools/neocogi-inspect/README.md). It compares exact
+  [inspection schema 13](../../tools/neocogi-inspect/README.md). It compares exact
   factory signatures and plans provider load order.
 
 Use `interface` for public capabilities, required projections and typed object

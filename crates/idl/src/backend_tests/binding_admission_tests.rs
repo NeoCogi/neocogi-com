@@ -604,19 +604,19 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_visitor() {
         mod value;
         use value::{BaseAbi, DerivedAbi};
         use std::{ffi::c_void, sync::atomic::{AtomicUsize, Ordering::Relaxed}};
-        use neocogi_com_sdk::{ComRaw, ComRef, IUnknown, NcStatus, NcInterfaceId, NC_E_BUSY, NC_E_CLOSED, lifetime::SHARED_UNKNOWN_VTABLE};
+        use neocogi_com_sdk::{ComArc, IUnknownVTable, NcStatus, NcInterfaceId, NcSharedOwnerOps, NC_E_BUSY, NC_E_CLOSED, lifetime::SHARED_OWNER_OPS};
 
         static QUERIES: AtomicUsize = AtomicUsize::new(0);
         static RETAINS: AtomicUsize = AtomicUsize::new(0);
-        unsafe extern "C" fn query(object: *mut c_void, id: *const NcInterfaceId, out: *mut ComRaw<IUnknown>) -> NcStatus {
+        unsafe extern "C" fn query(object: *mut c_void, id: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
             QUERIES.fetch_add(1, Relaxed);
             // SAFETY: The copied prefix preserves the real shared allocation and call contract.
-            unsafe { (SHARED_UNKNOWN_VTABLE.query_interface)(object, id, out) }
+            unsafe { (SHARED_OWNER_OPS.select)(object, id, out) }
         }
         unsafe extern "C" fn retain(object: *mut c_void) -> u32 {
             RETAINS.fetch_add(1, Relaxed);
             // SAFETY: The copied prefix preserves the real shared allocation.
-            unsafe { (SHARED_UNKNOWN_VTABLE.add_ref)(object) }
+            unsafe { (SHARED_OWNER_OPS.retain)(object) }
         }
 
         #[test] fn scoped_calls() {
@@ -626,13 +626,12 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_visitor() {
             let writer = derived.clone();
             assert_eq!(BaseAbi::with_tooltip(base.as_com_ref(), true, |tip| tip.value()), Some(Ok(23)));
 
-            let raw = derived.as_raw();
-            // SAFETY: The live exact table contains only copyable C slot data.
-            let mut table = unsafe { raw.vtable.read() };
-            table.base.unknown.query_interface = query;
-            table.base.unknown.add_ref = retain;
-            // SAFETY: The original owner and copied exact table outlive this live loan.
-            let source = unsafe { ComRef::<DerivedAbi>::from_raw_borrowed(ComRaw { object: raw.object, vtable: &table }) }.unwrap();
+            static COUNTED: NcSharedOwnerOps = NcSharedOwnerOps { select: query, retain, ..SHARED_OWNER_OPS };
+            let mut owner = derived.into_raw();
+            owner.ownership = &COUNTED;
+            // SAFETY: the observe-only operations preserve the original backing and ownership.
+            let counted = unsafe { ComArc::<DerivedAbi>::from_raw_owned(owner) }.unwrap();
+            let source = counted.as_com_ref();
 
             assert_eq!(BaseAbi::with_tooltip(source, true, |tip| {
                 assert_eq!(source.with_tooltip(), Ok(47));

@@ -19,6 +19,7 @@ legacy-v3-symbol = []
 legacy-v4-symbol = []
 legacy-unified = []
 previous-v4 = []
+registered-v4 = []
 dynamic-plugin = []
 
 [dependencies]

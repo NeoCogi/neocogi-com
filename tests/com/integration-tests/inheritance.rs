@@ -145,7 +145,7 @@ fn inherited_methods_and_queries_share_one_allocation() {
 /// The assembled object tables use their concrete provider in real C queries and calls.
 #[test]
 fn interface_table_entries_dispatch_to_their_concrete_implementation() {
-    use neocogi_com_sdk::{ComObject, ComRaw, NC_OK};
+    use neocogi_com_sdk::{ComObject, NC_OK};
 
     // The canonical IUnknown is immediately followed by the generated chain.
     let tables = &<Toggle as ComObject>::VTABLES[1..];
@@ -157,16 +157,19 @@ fn interface_table_entries_dispatch_to_their_concrete_implementation() {
         drops: drops.clone(),
     });
     for (index, (&table, descriptor)) in tables.iter().zip(IToggleAbi::INTERFACE_CHAIN).enumerate() {
-        let mut output = ComRaw::<IUnknown>::null();
-        // SAFETY: these compiler-generated tables implement Toggle's exact allocation
-        // contract. The owner retains that allocation throughout query and dispatch.
+        let mut selected = core::ptr::null();
+        // SAFETY: these permanent compiler-generated tables have readable exact identities.
         unsafe {
             assert_eq!((*(*table).interface_id).iid, descriptor.interface_id);
             assert_eq!((*(*table).interface_id).abi_signature, descriptor.abi_signature);
-            assert_eq!(((*table).query_interface)(owner.as_raw().object, &IButtonAbi::INTERFACE_ID, &mut output), NC_OK);
+            let lender = owner.as_raw_lender();
+            assert_eq!(
+                ((*lender.ownership).select)(lender.view.object, &IButtonAbi::INTERFACE_ID, &mut selected),
+                NC_OK
+            );
         }
-        // SAFETY: successful QueryInterface transferred one IButton reference.
-        let button = unsafe { ComArc::<IButtonAbi>::from_raw_owned(output.cast()).unwrap() };
+        let button = owner.query::<IButtonAbi>().unwrap();
+        assert_eq!(selected, button.as_raw().vtable.cast());
         button.set_value(index as u32 + 1).unwrap();
         assert_eq!(owner.query::<contract::IWidgetAbi>().unwrap().value(), Ok(index as u32 + 1));
         assert_eq!(button.as_raw().object, owner.as_raw().object);
@@ -193,11 +196,13 @@ mod diamond;
 fn interface_pairs_share_one_object_without_embedded_headers() {
     use neocogi_com_sdk::ComRaw;
     let word = core::mem::size_of::<usize>();
-    assert_eq!(core::mem::size_of::<ComArc<IToggleAbi>>(), 2 * word);
-    assert_eq!(core::mem::size_of::<Option<ComArc<IToggleAbi>>>(), 2 * word);
+    assert_eq!(core::mem::size_of::<ComArc<IToggleAbi>>(), 3 * word);
+    assert_eq!(core::mem::size_of::<Option<ComArc<IToggleAbi>>>(), 3 * word);
     assert_eq!(core::mem::size_of::<ComRef<'_, IToggleAbi>>(), 2 * word);
     assert_eq!(core::mem::size_of::<Option<ComRef<'_, IToggleAbi>>>(), 2 * word);
     assert_eq!(core::mem::size_of::<ComRaw<IToggleAbi>>(), 2 * word);
+    assert_eq!(core::mem::size_of::<neocogi_com_sdk::NcRawSharedOwner<IToggleAbi>>(), 3 * word);
+    assert_eq!(core::mem::size_of::<neocogi_com_sdk::NcRawSharedLender<IToggleAbi>>(), 3 * word);
     let owner = ComArc::<IUnknown>::new(Toggle {
         value: Cell::new(41),
         drops: Rc::new(Cell::new(0)),

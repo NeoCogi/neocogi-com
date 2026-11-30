@@ -86,10 +86,7 @@ static STALE_VALUE_ID: neocogi_com_sdk::NcInterfaceId =
     neocogi_com_sdk::NcInterfaceId::new(IValueAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&STALE_VALUE_DIGEST));
 /// Matching Value entry points with stale incoming identity for raw rejection tests.
 static STALE_VALUE_TABLE: IValueVTable = IValueVTable {
-    unknown: neocogi_com_sdk::IUnknownVTable {
-        interface_id: &STALE_VALUE_ID,
-        ..COPIED_VALUE_TABLE.unknown
-    },
+    unknown: neocogi_com_sdk::IUnknownVTable { interface_id: &STALE_VALUE_ID },
     ..COPIED_VALUE_TABLE
 };
 
@@ -113,23 +110,12 @@ fn copied_value_owner(state: Value) -> ComBox<IValueAbi> {
     owner
 }
 
-/// Existing shared-ownership protocols must not bypass the exclusive owner.
+/// Box loans expose the pair required for method dispatch.
 #[test]
-fn borrowed_arguments_and_raw_queries_cannot_create_shared_owners() {
+fn borrowed_box_is_one_two_word_dispatch_view() {
     let owner = ComBox::<IValueAbi>::new(value());
     let borrow = owner.as_com_ref();
-    let raw = borrow.as_raw();
-    let mut out = neocogi_com_sdk::ComRaw::null();
-    // SAFETY: exact live common prefix and distinct writable output; the call
-    // attempts a prohibited ownership acquisition, never malformed storage.
-    unsafe {
-        let table = &*raw.vtable.cast::<neocogi_com_sdk::IUnknownVTable>();
-        assert_eq!((table.add_ref)(raw.object), 0);
-        assert_eq!((table.query_interface)(raw.object, &IValueAbi::INTERFACE_ID, &mut out), NC_E_INVALID_ARG);
-        assert!(!out.is_present());
-        let mut weak = neocogi_com_sdk::NcSharedWeakRaw::null();
-        assert_eq!((table.downgrade.unwrap())(raw.object, &mut weak), NC_E_INVALID_ARG);
-    }
+    assert_eq!(core::mem::size_of_val(&borrow.as_raw()), 2 * core::mem::size_of::<usize>());
     assert_eq!(borrow.value(), Ok(42));
 }
 
@@ -390,7 +376,7 @@ impl Pair {
 // SAFETY: this fixture uses typed boxed storage, one local owner and the
 // matching generated IPair table.
 unsafe impl ComObject for Pair {
-    const UNKNOWN_VTABLE: &'static IUnknownVTable = &neocogi_com_sdk::lifetime::EXCLUSIVE_UNKNOWN_VTABLE;
+    const UNKNOWN_VTABLE: &'static IUnknownVTable = &neocogi_com_sdk::lifetime::IUNKNOWN_VTABLE;
     const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, &IPairVtblFor::<Self>::VTABLE.unknown];
 
     unsafe fn borrow_abi_ref<'a>(object: *mut c_void) -> Result<&'a Self, NcStatus> {
@@ -628,22 +614,18 @@ fn borrowed_interface_queries_preserve_identity_and_errors() {
     assert_eq!(owner.value(), Ok(53));
 }
 
-/// Root and generated projections reuse only the exclusive callback family.
+/// Boxed projections use the selected identities while keeping one unique owner.
 #[test]
-fn generated_exclusive_projections_select_their_policy_prefix() {
-    use neocogi_com_sdk::lifetime::{SHARED_UNKNOWN_VTABLE, EXCLUSIVE_UNKNOWN_VTABLE};
+fn generated_exclusive_projections_use_identity_prefix() {
     let state = value();
     let drops = state.drops.clone();
     let interface = ComBox::<IValueAbi>::new(state);
     let root = interface.query_ref::<IUnknown>().unwrap();
-    for raw in [root.as_raw(), interface.as_raw().cast()] {
-        // SAFETY: interface retains the allocation and immutable tables for both views.
-        let table = unsafe { &*raw.vtable };
-        assert!(std::ptr::fn_addr_eq(table.release, EXCLUSIVE_UNKNOWN_VTABLE.release));
-        assert!(std::ptr::fn_addr_eq(table.add_ref, EXCLUSIVE_UNKNOWN_VTABLE.add_ref));
-        assert!(std::ptr::fn_addr_eq(table.query_interface, EXCLUSIVE_UNKNOWN_VTABLE.query_interface));
-        assert!(std::ptr::fn_addr_eq(table.downgrade.unwrap(), EXCLUSIVE_UNKNOWN_VTABLE.downgrade.unwrap()));
-        assert!(!std::ptr::fn_addr_eq(table.release, SHARED_UNKNOWN_VTABLE.release));
+    assert!(root.same_object(interface.as_com_ref()));
+    // SAFETY: the box keeps both table identities readable.
+    unsafe {
+        assert_eq!(*(*root.as_raw().vtable).interface_id, IUnknown::INTERFACE_ID);
+        assert_eq!(*(*interface.as_raw().vtable).unknown.interface_id, IValueAbi::INTERFACE_ID);
     }
     drop(interface);
     assert_eq!(drops.load(Ordering::SeqCst), 1);

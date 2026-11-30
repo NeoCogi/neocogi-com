@@ -1,10 +1,8 @@
 //! Owned COM implementations and safe methods for byte strings and UTF-8 text.
 //!
 //! [`NcBytes`] and [`NcString`] allocate immutable Rust values behind
-//! reference-counted object/table pairs. A string exposes both `INcStringAbi` and
-//! `INcBytesAbi`, with every pair using one allocation address so
-//! `QueryInterface`, `AddRef`, and `Release` share the same identity and
-//! lifetime. The extension traits turn raw vtable calls into checked Rust
+//! shared owners. A string exposes both `INcStringAbi` and `INcBytesAbi`
+//! at one allocation address with the same owner operations. The extension traits turn raw vtable calls into checked Rust
 //! results and place explicit limits on allocations requested by foreign
 //! objects. The lower half of the module contains the concrete storage,
 //! vtables, C entry points, and range-checked copy machinery.
@@ -14,13 +12,14 @@ use core::mem::{ManuallyDrop, MaybeUninit};
 use core::sync::atomic::AtomicU32;
 
 use neocogi_com::{
-    ComInterface, INcBytesAbi, INcBytesVTable, INcStringAbi, INcStringVTable, IUnknown, IUnknownVTable, NC_E_ABI_VERSION, NC_E_INVALID_ARG, NC_E_NOINTERFACE,
-    NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NcInterfaceId, NcStatus,
+    ComInterface, INcBytesAbi, INcBytesVTable, INcStringAbi, INcStringVTable, IUnknownVTable, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE,
+    NC_E_POINTER, NC_OK, NcInterfaceId, NcStatus,
 };
 
 use crate::__alloc::boxed::Box;
 use crate::__alloc::string::String;
 use crate::__alloc::vec::Vec;
+use crate::{NcRawSharedOwner, NcSharedOwnerOps};
 use crate::object::{__com_add_ref_count, __com_release_ref_count};
 use crate::{ComRaw, ComArc, ComRef};
 
@@ -377,14 +376,17 @@ fn bytes_into_i8_vec(value: Vec<u8>) -> Vec<i8> {
 impl BytesObject {
     /// Allocates byte storage with its static vtables and returns ownership
     /// through the primary bytes interface with an initial count of one.
-    fn allocate(value: Vec<u8>) -> ComRaw<INcBytesAbi> {
+    fn allocate(value: Vec<u8>) -> NcRawSharedOwner<INcBytesAbi> {
         let object = Box::new(Self { ref_count: AtomicU32::new(1), value });
         let raw = Box::into_raw(object);
         // SAFETY: `raw` was just allocated and is uniquely initialized before
         // any COM interface pointer is published.
-        ComRaw {
-            object: raw.cast(),
-            vtable: &BYTES_VTABLE,
+        NcRawSharedOwner {
+            view: ComRaw {
+                object: raw.cast(),
+                vtable: &BYTES_VTABLE,
+            },
+            ownership: &BYTES_OWNER_OPS,
         }
     }
 
@@ -445,14 +447,17 @@ impl BytesObject {
 
 impl StringObject {
     /// Allocates UTF-8 storage and pairs it with the static string table.
-    fn allocate(value: String) -> ComRaw<INcStringAbi> {
+    fn allocate(value: String) -> NcRawSharedOwner<INcStringAbi> {
         let object = Box::new(Self { ref_count: AtomicU32::new(1), value });
         let raw = Box::into_raw(object);
         // SAFETY: `raw` was just allocated and is uniquely initialized before
         // any COM interface pointer is published.
-        ComRaw {
-            object: raw.cast(),
-            vtable: &STRING_VTABLE,
+        NcRawSharedOwner {
+            view: ComRaw {
+                object: raw.cast(),
+                vtable: &STRING_VTABLE,
+            },
+            ownership: &STRING_OWNER_OPS,
         }
     }
 
@@ -511,46 +516,18 @@ impl StringObject {
     }
 }
 
-/// Standalone `IUnknown` dispatch table for byte objects.
-static BYTES_UNKNOWN_VTABLE: IUnknownVTable = IUnknownVTable {
-    interface_id: &IUnknown::INTERFACE_ID,
-    query_interface: bytes_query_interface,
-    add_ref: bytes_unknown_add_ref,
-    release: bytes_unknown_release,
-    downgrade: None,
-};
-
 /// Primary byte-sequence dispatch table for byte objects.
 static BYTES_VTABLE: INcBytesVTable = INcBytesVTable {
-    unknown: IUnknownVTable {
-        interface_id: &INcBytesAbi::INTERFACE_ID,
-        query_interface: bytes_query_interface,
-        add_ref: bytes_unknown_add_ref,
-        release: bytes_unknown_release,
-        downgrade: None,
-    },
+    unknown: IUnknownVTable { interface_id: &INcBytesAbi::INTERFACE_ID },
     len: bytes_len,
     byte_at: bytes_byte_at,
     copy_to: bytes_copy_to,
-};
-
-/// Standalone `IUnknown` dispatch table for string objects.
-static STRING_UNKNOWN_VTABLE: IUnknownVTable = IUnknownVTable {
-    interface_id: &IUnknown::INTERFACE_ID,
-    query_interface: string_query_interface,
-    add_ref: string_unknown_add_ref,
-    release: string_unknown_release,
-    downgrade: None,
 };
 
 /// Primary UTF-8 string dispatch table for string objects.
 static STRING_VTABLE: INcStringVTable = INcStringVTable {
     unknown: IUnknownVTable {
         interface_id: &INcStringAbi::INTERFACE_ID,
-        query_interface: string_query_interface,
-        add_ref: string_unknown_add_ref,
-        release: string_unknown_release,
-        downgrade: None,
     },
     byte_len: string_byte_len,
     byte_at: string_byte_at,
@@ -559,60 +536,28 @@ static STRING_VTABLE: INcStringVTable = INcStringVTable {
 
 /// Byte-sequence projection dispatch table for string objects.
 static STRING_BYTES_VTABLE: INcBytesVTable = INcBytesVTable {
-    unknown: IUnknownVTable {
-        interface_id: &INcBytesAbi::INTERFACE_ID,
-        query_interface: string_query_interface,
-        add_ref: string_unknown_add_ref,
-        release: string_unknown_release,
-        downgrade: None,
-    },
+    unknown: IUnknownVTable { interface_id: &INcBytesAbi::INTERFACE_ID },
     len: string_bytes_len,
     byte_at: string_bytes_byte_at,
     copy_to: string_bytes_copy_to,
 };
 
 /// Implements ABI identity and interface negotiation for a byte object.
-unsafe extern "C" fn bytes_query_interface(this: *mut c_void, interface_id: *const NcInterfaceId, out: *mut ComRaw<IUnknown>) -> NcStatus {
-    if this.is_null() || interface_id.is_null() || out.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: `out` was checked non-null and is valid for one ComRaw record write by
-    // the raw ABI contract.
-    unsafe { *out = ComRaw::null() };
-    // SAFETY: `this` was checked non-null and identifies the paired allocation.
-    let object = this;
-    // SAFETY: `interface_id` was checked non-null and is readable for this call.
-    let interface_id = unsafe { &*interface_id };
-    if interface_id.iid == IUnknown::IID {
-        if *interface_id != IUnknown::INTERFACE_ID {
-            return NC_E_ABI_VERSION;
-        }
-        // SAFETY: The storage pointer came from a live bytes object.
-        unsafe { BytesObject::add_ref(object) };
-        // SAFETY: `out` was checked non-null.
-        unsafe { *out = ComRaw { object, vtable: &BYTES_UNKNOWN_VTABLE } };
-        NC_OK
-    } else if interface_id.iid == <INcBytesAbi as ComInterface>::IID {
-        if *interface_id != <INcBytesAbi as ComInterface>::INTERFACE_ID {
-            return NC_E_ABI_VERSION;
-        }
-        // SAFETY: The storage pointer came from a live bytes object.
-        unsafe { BytesObject::add_ref(object) };
-        // SAFETY: `out` was checked non-null.
-        unsafe {
-            *out = ComRaw {
-                object,
-                vtable: &BYTES_VTABLE as *const _ as *const IUnknownVTable,
-            }
-        };
-        NC_OK
-    } else {
-        NC_E_NOINTERFACE
-    }
+unsafe extern "C" fn bytes_select(object: *mut c_void, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
+    // SAFETY: the shared owner keeps its matching storage and static tables live.
+    unsafe { crate::__nc_select_table(object, requested, out, &[&crate::lifetime::IUNKNOWN_VTABLE, (&raw const BYTES_VTABLE).cast()]) }
 }
 
-/// Forwards `IUnknown::AddRef` from a byte interface call to its shared storage.
-unsafe extern "C" fn bytes_unknown_add_ref(this: *mut c_void) -> u32 {
+/// Allocation-wide ownership for every bytes projection.
+static BYTES_OWNER_OPS: NcSharedOwnerOps = NcSharedOwnerOps {
+    retain: bytes_retain,
+    release: bytes_release,
+    select: bytes_select,
+    downgrade: None,
+};
+
+/// Retains one owner of the original byte allocation.
+unsafe extern "C" fn bytes_retain(this: *mut c_void) -> u32 {
     if this.is_null() {
         return 0;
     }
@@ -620,8 +565,8 @@ unsafe extern "C" fn bytes_unknown_add_ref(this: *mut c_void) -> u32 {
     unsafe { BytesObject::add_ref(this) }
 }
 
-/// Forwards `IUnknown::Release` from a byte interface call to its shared storage.
-unsafe extern "C" fn bytes_unknown_release(this: *mut c_void) -> u32 {
+/// Releases one owner of the original byte allocation.
+unsafe extern "C" fn bytes_release(this: *mut c_void) -> u32 {
     if this.is_null() {
         return 0;
     }
@@ -682,61 +627,32 @@ unsafe extern "C" fn bytes_copy_to(this: *mut c_void, offset: u64, len: u64, out
 }
 
 /// Negotiates the identity, string, and byte views of a string object.
-unsafe extern "C" fn string_query_interface(this: *mut c_void, interface_id: *const NcInterfaceId, out: *mut ComRaw<IUnknown>) -> NcStatus {
-    if this.is_null() || interface_id.is_null() || out.is_null() {
-        return NC_E_POINTER;
-    }
-    // SAFETY: `out` was checked non-null and is valid for one ComRaw record write by
-    // the raw ABI contract.
-    unsafe { *out = ComRaw::null() };
-    // SAFETY: `this` was checked non-null and identifies the paired allocation.
-    let object = this;
-    // SAFETY: `interface_id` was checked non-null and is readable for this call.
-    let interface_id = unsafe { &*interface_id };
-    if interface_id.iid == IUnknown::IID {
-        if *interface_id != IUnknown::INTERFACE_ID {
-            return NC_E_ABI_VERSION;
-        }
-        // SAFETY: The storage pointer came from a live string object.
-        unsafe { StringObject::add_ref(object) };
-        // SAFETY: `out` was checked non-null.
-        unsafe { *out = ComRaw { object, vtable: &STRING_UNKNOWN_VTABLE } };
-        NC_OK
-    } else if interface_id.iid == <INcStringAbi as ComInterface>::IID {
-        if *interface_id != <INcStringAbi as ComInterface>::INTERFACE_ID {
-            return NC_E_ABI_VERSION;
-        }
-        // SAFETY: The storage pointer came from a live string object.
-        unsafe { StringObject::add_ref(object) };
-        // SAFETY: `out` was checked non-null.
-        unsafe {
-            *out = ComRaw {
-                object,
-                vtable: &STRING_VTABLE as *const _ as *const IUnknownVTable,
-            }
-        };
-        NC_OK
-    } else if interface_id.iid == <INcBytesAbi as ComInterface>::IID {
-        if *interface_id != <INcBytesAbi as ComInterface>::INTERFACE_ID {
-            return NC_E_ABI_VERSION;
-        }
-        // SAFETY: The storage pointer came from a live string object.
-        unsafe { StringObject::add_ref(object) };
-        // SAFETY: `out` was checked non-null.
-        unsafe {
-            *out = ComRaw {
-                object,
-                vtable: &STRING_BYTES_VTABLE as *const _ as *const IUnknownVTable,
-            }
-        };
-        NC_OK
-    } else {
-        NC_E_NOINTERFACE
+unsafe extern "C" fn string_select(object: *mut c_void, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
+    // SAFETY: the shared owner keeps its matching storage and static tables live.
+    unsafe {
+        crate::__nc_select_table(
+            object,
+            requested,
+            out,
+            &[
+                &crate::lifetime::IUNKNOWN_VTABLE,
+                (&raw const STRING_VTABLE).cast(),
+                (&raw const STRING_BYTES_VTABLE).cast(),
+            ],
+        )
     }
 }
 
-/// Forwards `IUnknown::AddRef` from a string interface call to shared storage.
-unsafe extern "C" fn string_unknown_add_ref(this: *mut c_void) -> u32 {
+/// Allocation-wide ownership for every string projection.
+static STRING_OWNER_OPS: NcSharedOwnerOps = NcSharedOwnerOps {
+    retain: string_retain,
+    release: string_release,
+    select: string_select,
+    downgrade: None,
+};
+
+/// Retains one owner of the original string allocation.
+unsafe extern "C" fn string_retain(this: *mut c_void) -> u32 {
     if this.is_null() {
         return 0;
     }
@@ -744,8 +660,8 @@ unsafe extern "C" fn string_unknown_add_ref(this: *mut c_void) -> u32 {
     unsafe { StringObject::add_ref(this) }
 }
 
-/// Forwards `IUnknown::Release` from a string interface call to shared storage.
-unsafe extern "C" fn string_unknown_release(this: *mut c_void) -> u32 {
+/// Releases one owner of the original string allocation.
+unsafe extern "C" fn string_release(this: *mut c_void) -> u32 {
     if this.is_null() {
         return 0;
     }

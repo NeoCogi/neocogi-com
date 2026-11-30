@@ -194,3 +194,5 @@ pub use neocogi_com::{NcScopedResultCallback, __nc_with_scoped_mut_result, __nc_
 /// Compile-time physical-prefix witnesses for generated scoped getter helpers.
 #[doc(hidden)]
 pub use neocogi_com::__NcScopedPrefix;
+
+pub use neocogi_com::{__nc_select_table, NcRawSharedLender, NcRawSharedOwner, NcSharedOwnerOps};

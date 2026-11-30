@@ -3,7 +3,7 @@
 //! Resolution copies a validated bootstrap under the catalog read guard.
 //! The caller drops the guard before invoking provider code.
 
-use neocogi_com::{ComRaw, IUnknown, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_OUT_OF_RANGE, NcAcquirePluginFactory, NcInterfaceId, NcPluginRegistration, NcStatus};
+use neocogi_com::{IUnknown, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_OUT_OF_RANGE, NcAcquirePluginFactory, NcInterfaceId, NcPluginRegistration, NcStatus};
 
 use crate::plugin_registry::PluginRegistry;
 
@@ -24,15 +24,15 @@ pub(crate) fn resolve_factory(
     Ok(description.acquire.expect("validated plugin descriptor has a bootstrap callback"))
 }
 
-/// Invokes the resolved bootstrap and validates its transferred pair.
-/// `Wire.accepted_factory_forward_preserves_pair` models forwarding the
-/// same object and signed root table to the SDK after completion.
+/// Invokes the resolved bootstrap and validates its transferred owner record.
+/// `Wire.accepted_factory_forward_preserves_record` models forwarding the
+/// same object, signed root table and owner operations to the SDK after completion.
 ///
 /// # Safety
 /// The callback is the process-lived bootstrap returned by resolution and
 /// honors the admitted ABI. The expected digest remains readable and immutable
 /// for this call. The caller releases the catalog guard before provider entry.
-pub(crate) unsafe fn acquire_factory(acquire: NcAcquirePluginFactory, expected: NcInterfaceId) -> Result<ComRaw<IUnknown>, NcStatus> {
+pub(crate) unsafe fn acquire_factory(acquire: NcAcquirePluginFactory, expected: NcInterfaceId) -> Result<neocogi_com::NcRawSharedOwner<IUnknown>, NcStatus> {
     // SAFETY: The resolved callback remains mapped and the stock host supplies
     // a coherent process-lived service graph. The callback grants the raw
     // completion contract and its selected arm's initialized storage.
@@ -45,7 +45,8 @@ mod tests {
     use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 
     use neocogi_com::{
-        IUnknownVTable, NC_E_POINTER, NC_OK, NcAbiDigest, NcFactoryResult, NcGuid, NcHostApi, NcPluginDescriptor, NcStaticUtf8, guid_from_qualified_name,
+        ComRaw, IUnknownVTable, NcRawSharedOwner, NcSharedOwnerOps, NcAbiDigest, NcFactoryResult, NcGuid, NcHostApi, NcPluginDescriptor, NcStaticUtf8,
+        guid_from_qualified_name,
     };
 
     use super::*;
@@ -79,26 +80,9 @@ mod tests {
     }
 
     /// Returns the same fixture projection when its complete identity matches.
-    unsafe extern "C" fn query_interface(this: *mut c_void, requested: *const NcInterfaceId, out: *mut neocogi_com::ComRaw<IUnknown>) -> NcStatus {
+    unsafe extern "C" fn select(this: *mut c_void, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
         FACTORY_QUERIES.fetch_add(1, Ordering::SeqCst);
-        if this.is_null() || requested.is_null() || out.is_null() {
-            return NC_E_POINTER;
-        }
-        // SAFETY: The caller grants one output write.
-        unsafe { *out = neocogi_com::ComRaw::null() };
-        // SAFETY: Non-null requested identity remains readable for the call.
-        let requested = unsafe { &*requested };
-        if requested.iid != FACTORY_INTERFACE.iid {
-            return NC_E_NOINTERFACE;
-        }
-        if requested.abi_signature != FACTORY_INTERFACE.abi_signature {
-            return NC_E_ABI_VERSION;
-        }
-        // SAFETY: The paired table describes this live fixture allocation.
-        unsafe { add_ref(this) };
-        // SAFETY: `out` is writable and this fixture has one projection address.
-        unsafe { *out = neocogi_com::ComRaw { object: this, vtable: &VTABLE } };
-        NC_OK
+        unsafe { neocogi_com::__nc_select_table(this, requested, out, &[&VTABLE]) }
     }
 
     /// Adds one owned reference to the live fixture allocation.
@@ -126,11 +110,11 @@ mod tests {
     }
 
     /// Vtable prefix advertising the exact fake factory interface identity.
-    static VTABLE: IUnknownVTable = IUnknownVTable {
-        interface_id: &FACTORY_INTERFACE,
-        query_interface,
-        add_ref,
+    static VTABLE: IUnknownVTable = IUnknownVTable { interface_id: &FACTORY_INTERFACE };
+    static OWNER_OPS: NcSharedOwnerOps = NcSharedOwnerOps {
+        retain: add_ref,
         release,
+        select,
         downgrade: None,
     };
 
@@ -138,11 +122,12 @@ mod tests {
     unsafe extern "C" fn acquire(_host: *const NcHostApi) -> NcFactoryResult {
         FACTORY_ACQUISITIONS.fetch_add(1, Ordering::SeqCst);
         let object = Box::new(TestFactory { references: AtomicU32::new(1) });
-        let owner = ComRaw {
+        let view = ComRaw {
             object: Box::into_raw(object).cast(),
             vtable: &VTABLE,
         };
-        FACTORY_OBJECT.store(owner.object, Ordering::SeqCst);
+        FACTORY_OBJECT.store(view.object, Ordering::SeqCst);
+        let owner = NcRawSharedOwner { view, ownership: &OWNER_OPS };
         // SAFETY: The pair transfers the initial shared reference with the
         // exact fixture vtable and its matching lifecycle.
         unsafe { NcFactoryResult::__nc_from_validated_raw(owner) }
@@ -180,13 +165,14 @@ mod tests {
         let result = acquire_from_host(&DESCRIPTION);
         // SAFETY: The stock host transfers the validated live fixture pair.
         let out = unsafe { result.__nc_complete(FACTORY_INTERFACE) }.unwrap();
-        assert_eq!(out.object, FACTORY_OBJECT.load(Ordering::SeqCst));
-        assert_eq!(out.vtable, &VTABLE as *const IUnknownVTable);
+        assert_eq!(out.view.object, FACTORY_OBJECT.load(Ordering::SeqCst));
+        assert_eq!(out.view.vtable, &VTABLE as *const IUnknownVTable);
+        assert_eq!(out.ownership, &OWNER_OPS as *const _);
         assert_eq!(FACTORY_QUERIES.load(Ordering::SeqCst), 0);
         assert_eq!(FACTORY_RETAINS.load(Ordering::SeqCst), 0);
         assert_eq!(FACTORY_RELEASES.load(Ordering::SeqCst), 0);
         // SAFETY: Successful acquisition transferred the fixture's initial owner.
-        unsafe { ((*out.vtable).release)(out.object) };
+        unsafe { neocogi_com::raw::release(out) };
         assert_eq!(FACTORY_DROPS.load(Ordering::SeqCst), 1);
     }
 
@@ -247,7 +233,7 @@ mod tests {
             assert_eq!(FACTORY_RELEASES.load(Ordering::SeqCst), 1);
             assert_eq!(FACTORY_DROPS.load(Ordering::SeqCst), 1);
             // SAFETY: The stock host result obeys the factory transfer contract.
-            assert_eq!(unsafe { result.__nc_complete(expected) }, Err(status));
+            assert_eq!(unsafe { result.__nc_complete(expected) }.unwrap_err(), status);
         }
     }
 }

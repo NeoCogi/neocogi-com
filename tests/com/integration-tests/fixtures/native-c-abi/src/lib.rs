@@ -227,10 +227,10 @@ mod tests {
 
     unsafe extern "C" {
         /// Borrows one owner and checks C-local digest copies, every byte and absence.
-        fn nc_c_exercise_signature(object: neocogi_com_sdk::ComRaw<IUnknown>, expected: *const NcInterfaceId, mismatch: NcStatus) -> i32;
+        fn nc_c_exercise_signature(object: neocogi_com_sdk::NcRawSharedLender<IUnknown>, expected: *const NcInterfaceId, mismatch: NcStatus) -> i32;
 
         fn nc_c_exercise_calculator(
-            unknown: neocogi_com_sdk::ComRaw<IUnknown>,
+            unknown: neocogi_com_sdk::NcRawSharedLender<IUnknown>,
             calculator_interface_id: *const NcInterfaceId,
             results: *mut NativeCResults,
             pointer_status: NcStatus,
@@ -239,22 +239,21 @@ mod tests {
         fn nc_c_validate_abi_layouts(layouts: *const NativeAbiLayouts) -> i32;
         /// C supplies both concrete lifetime layouts and its own allocation callbacks.
         fn nc_c_exercise_split_lifetimes(
-            shared_root: *const neocogi_com_sdk::IUnknownVTable,
-            exclusive_root: *const neocogi_com_sdk::IUnknownVTable,
+            root: *const neocogi_com_sdk::IUnknownVTable,
+            ownership: *const neocogi_com_sdk::NcSharedOwnerOps,
             dropped: NcStatus,
-            invalid: NcStatus,
             weak_retain: unsafe extern "C" fn(*mut neocogi_com_sdk::lifetime::NcSharedLifetimeState),
             weak_release: unsafe extern "C" fn(*mut neocogi_com_sdk::lifetime::NcSharedLifetimeState),
             upgrade: unsafe extern "C" fn(
                 *mut neocogi_com_sdk::lifetime::NcSharedLifetimeState,
                 *const NcInterfaceId,
-                *mut neocogi_com_sdk::ComRaw<IUnknown>,
+                *mut neocogi_com_sdk::NcRawSharedOwner<IUnknown>,
             ) -> NcStatus,
         ) -> i32;
 
         /// Consumes the supplied sole owner and verifies weak expiration in C.
         fn nc_c_exercise_weak(
-            owned: neocogi_com_sdk::ComRaw<IUnknown>,
+            owned: neocogi_com_sdk::NcRawSharedOwner<IUnknown>,
             requested: *const NcInterfaceId,
             dropped: NcStatus,
             retain: unsafe extern "C" fn(*mut neocogi_com_sdk::lifetime::NcSharedLifetimeState),
@@ -262,7 +261,7 @@ mod tests {
             upgrade: unsafe extern "C" fn(
                 *mut neocogi_com_sdk::lifetime::NcSharedLifetimeState,
                 *const NcInterfaceId,
-                *mut neocogi_com_sdk::ComRaw<IUnknown>,
+                *mut neocogi_com_sdk::NcRawSharedOwner<IUnknown>,
             ) -> NcStatus,
         ) -> i32;
 
@@ -288,13 +287,13 @@ mod tests {
     unsafe extern "C" fn fixture_weak_upgrade(
         object: *mut neocogi_com_sdk::lifetime::NcSharedLifetimeState,
         requested: *const NcInterfaceId,
-        output: *mut neocogi_com_sdk::ComRaw<IUnknown>,
+        output: *mut neocogi_com_sdk::NcRawSharedOwner<IUnknown>,
     ) -> NcStatus {
-        use neocogi_com_sdk::{ComRaw, ComWeak, NC_E_DROPPED, NC_E_POINTER, NC_OK};
+        use neocogi_com_sdk::{ComWeak, NcRawSharedOwner, NC_E_DROPPED, NC_E_POINTER, NC_OK};
         if output.is_null() {
             return NC_E_POINTER;
         }
-        unsafe { *output = ComRaw::null() };
+        unsafe { *output = NcRawSharedOwner::null() };
         if object.is_null() || requested.is_null() {
             return NC_E_POINTER;
         }
@@ -308,8 +307,10 @@ mod tests {
             Ok(None) => return NC_E_DROPPED,
             Err(status) => return status,
         };
-        match unsafe { neocogi_com_sdk::raw::__nc_query_interface(owner.as_raw(), &*requested) } {
-            Ok(raw) => {
+        match unsafe { neocogi_com_sdk::raw::__nc_select_shared(owner.as_raw_lender(), &*requested) } {
+            Ok(view) => {
+                let mut raw = owner.into_raw();
+                raw.view = view;
                 unsafe { *output = raw };
                 NC_OK
             }
@@ -320,16 +321,15 @@ mod tests {
     /// Independent C allocation declarations exercise both policies and expired-kind checks.
     #[test]
     fn native_c_uses_distinct_shared_and_boxed_lifetime_states() {
-        use neocogi_com_sdk::lifetime::{SHARED_UNKNOWN_VTABLE, EXCLUSIVE_UNKNOWN_VTABLE};
+        use neocogi_com_sdk::lifetime::{IUNKNOWN_VTABLE, SHARED_OWNER_OPS};
         // SAFETY: C retains every allocation, immutable metadata and output for the
         // complete call and frees both C-owned allocations through its callbacks.
         assert_eq!(
             unsafe {
                 nc_c_exercise_split_lifetimes(
-                    &SHARED_UNKNOWN_VTABLE,
-                    &EXCLUSIVE_UNKNOWN_VTABLE,
+                    &IUNKNOWN_VTABLE,
+                    &SHARED_OWNER_OPS,
                     neocogi_com_sdk::NC_E_DROPPED,
-                    neocogi_com_sdk::NC_E_INVALID_ARG,
                     fixture_weak_retain,
                     fixture_weak_release,
                     fixture_weak_upgrade,
@@ -346,7 +346,7 @@ mod tests {
         // SAFETY: The sole owner and static identity remain live; C balances
         // its successful query and never retains the borrowed stack digest.
         assert_eq!(
-            unsafe { nc_c_exercise_signature(owner.as_raw(), &INativeCalculatorAbi::INTERFACE_ID, neocogi_com_sdk::NC_E_ABI_VERSION) },
+            unsafe { nc_c_exercise_signature(owner.as_raw_lender(), &INativeCalculatorAbi::INTERFACE_ID, neocogi_com_sdk::NC_E_ABI_VERSION) },
             1
         );
     }
@@ -444,7 +444,7 @@ mod tests {
         let unknown: ComArc<IUnknown> = ComArc::<IUnknown>::new(NativeCalculator);
         let mut results = NativeCResults::default();
 
-        let status = unsafe { nc_c_exercise_calculator(unknown.as_raw(), &INativeCalculatorAbi::INTERFACE_ID, &mut results, NC_E_POINTER) };
+        let status = unsafe { nc_c_exercise_calculator(unknown.as_raw_lender(), &INativeCalculatorAbi::INTERFACE_ID, &mut results, NC_E_POINTER) };
 
         assert_eq!(status, NC_OK);
         assert_eq!(results.sum, 5);
@@ -512,7 +512,9 @@ mod callable_slots {
         cell::{Cell, RefCell},
         panic::{AssertUnwindSafe, catch_unwind},
     };
-    use neocogi_com_sdk::{ComBox, ComInterface, ComMut, ComRaw, ComValue, NcScopedResultCallback, NC_E_BUSY, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_POINTER};
+    use neocogi_com_sdk::{
+        ComBox, ComInterface, ComMut, ComRaw, ComValue, NcScopedResultCallback, NC_E_BUSY, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_POINTER,
+    };
 
     /// Real generated provider with a replaceable field and a stable lender.
     #[com_object(INativeCapability)]
@@ -644,14 +646,13 @@ mod callable_slots {
         ) -> i32;
         fn nc_c_move_boxed_child(root: ComRaw<INativeBoxedActionsAbi>, child: ComRaw<INativeBoxedActionsAbi>) -> NcStatus;
         fn nc_c_absent_required_boxed_result(object: *mut c_void, out: *mut ComRaw<INativeBoxedActionsAbi>) -> NcStatus;
-        fn nc_c_adverse_optional_result(object: *mut c_void, mode: u32, out: *mut ComRaw<INativeValueAbi>) -> NcStatus;
+        fn nc_c_adverse_optional_result(object: *mut c_void, mode: u32, out: *mut neocogi_com_sdk::NcRawSharedOwner<INativeValueAbi>) -> NcStatus;
         fn nc_c_adverse_scoped_result(object: *mut c_void, mode: u32, context: *mut c_void, visit: Option<NcScopedResultCallback<INativeValueAbi>>)
         -> NcStatus;
     }
 
     thread_local! {
         static NATIVE_THREAD: Cell<u8> = const { Cell::new(0) };
-        static BORROWED_RELEASES: Cell<u32> = const { Cell::new(0) };
         static OWNED_REJECTIONS: Cell<u32> = const { Cell::new(0) };
     }
 
@@ -660,19 +661,11 @@ mod callable_slots {
         NATIVE_THREAD.with(|thread| thread.as_ptr().cast())
     }
 
-    /// Records any erroneous cleanup of the borrowed result.
-    unsafe extern "C" fn count_borrowed_release(_: *mut c_void) -> u32 {
-        BORROWED_RELEASES.with(|count| count.set(count.get() + 1));
-        0
-    }
-
     /// A readable table with the wrong IID makes the error observable without
     /// requiring the caller to invoke either the getter or the cleanup callback.
     static WRONG_BORROWED_TABLE: INativeValueVTable = INativeValueVTable {
         unknown: neocogi_com_sdk::IUnknownVTable {
             interface_id: &<neocogi_com_sdk::IUnknown as neocogi_com_sdk::ComInterface>::INTERFACE_ID,
-            release: count_borrowed_release,
-            ..INativeValueVtblFor::<NativeValue>::VTABLE.unknown
         },
         ..INativeValueVtblFor::<NativeValue>::VTABLE
     };
@@ -691,8 +684,16 @@ mod callable_slots {
             }
             neocogi_com_sdk::NC_OK
         } else {
-            // SAFETY: The C fixture writes this same initialized pair or fails.
-            unsafe { nc_c_adverse_optional_result(object, mode, out) }
+            if mode == 2 {
+                return NC_E_DROPPED;
+            }
+            let pair = ComRaw {
+                object: if mode == 1 { object } else { core::ptr::null_mut() },
+                vtable: core::ptr::null(),
+            };
+            // SAFETY: This borrowed output has room for exactly one pair.
+            unsafe { out.write(pair) };
+            neocogi_com_sdk::NC_OK
         }
     }
 
@@ -718,18 +719,15 @@ mod callable_slots {
     static STALE_VALUE_ID: neocogi_com_sdk::NcInterfaceId =
         neocogi_com_sdk::NcInterfaceId::new(INativeValueAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&STALE_VALUE_DIGEST));
     static STALE_VALUE_TABLE: INativeValueVTable = INativeValueVTable {
-        unknown: neocogi_com_sdk::IUnknownVTable {
-            interface_id: &STALE_VALUE_ID,
-            ..INativeValueVtblFor::<StaleValue>::VTABLE.unknown
-        },
+        unknown: neocogi_com_sdk::IUnknownVTable { interface_id: &STALE_VALUE_ID },
         ..INativeValueVtblFor::<StaleValue>::VTABLE
     };
 
     /// Provides one owned pair with the expected IID and a different digest.
     #[unsafe(no_mangle)]
-    extern "C" fn nc_rust_stale_optional_value() -> ComRaw<INativeValueAbi> {
+    extern "C" fn nc_rust_stale_optional_value() -> neocogi_com_sdk::NcRawSharedOwner<INativeValueAbi> {
         let mut value = ComArc::<INativeValueAbi>::new(StaleValue).into_raw();
-        value.vtable = &STALE_VALUE_TABLE;
+        value.view.vtable = &STALE_VALUE_TABLE;
         value
     }
 
@@ -815,7 +813,7 @@ mod callable_slots {
         assert!(matches!(required_boxed.child_mut(), Err(NC_E_POINTER)));
 
         let mut raw = receiver.into_raw();
-        raw.vtable = &FOREIGN;
+        raw.view.vtable = &FOREIGN;
         // SAFETY: The shared allocation transfers one reference. This exact
         // table uses the same lifecycle functions and provider storage.
         let receiver = unsafe { ComArc::<INativeCapabilityAbi>::from_raw_owned(raw) }.unwrap();
@@ -838,7 +836,7 @@ mod callable_slots {
         assert_eq!(OWNED_REJECTIONS.with(Cell::get), 2);
 
         let mut choice = ComArc::<INativeChoiceAbi>::new(Choice).into_raw();
-        choice.vtable = &FOREIGN_CHOICE;
+        choice.view.vtable = &FOREIGN_CHOICE;
         // SAFETY: The table uses the same shared receiver lifecycle and exact
         // interface identity. Each C getter writes only to its wire output.
         let choice = unsafe { ComArc::<INativeChoiceAbi>::from_raw_owned(choice) }.unwrap();
@@ -849,10 +847,10 @@ mod callable_slots {
             assert!(catch_unwind(AssertUnwindSafe(|| choice.copied(mode))).is_err());
         }
 
-        BORROWED_RELEASES.with(|count| count.set(0));
         assert!(matches!(receiver.stable(3), Err(neocogi_com_sdk::NC_E_NOINTERFACE)));
         assert!(matches!(receiver.stable(4), Err(NC_E_POINTER)));
-        assert_eq!(BORROWED_RELEASES.with(std::cell::Cell::get), 0);
+        assert_eq!(receiver.stable(1).unwrap_err(), NC_E_POINTER);
+        assert_eq!(receiver.find(0).map(|owner| owner.value()), None);
         assert!(receiver.read(None).is_ok());
         fn visit(_: ComRef<'_, INativeValueAbi>) {
             panic!("absent or malformed delivery must skip the Rust visitor");

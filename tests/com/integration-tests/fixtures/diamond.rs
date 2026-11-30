@@ -111,36 +111,23 @@ fn repeated_diamond_adds_no_per_object_interface_storage() {
     assert_eq!(top.value(), Ok(7)); // Calls the inherited physical vtable prefix.
 }
 
-/// Calls the common raw query slot so every source/target pair is exercised.
-///
-/// # Safety
-/// Source is a live projection of the retained test object. Success transfers
-/// one reference; the caller must release it through the returned common prefix.
-unsafe fn query(source: neocogi_com_sdk::ComRaw<IUnknown>, identity: &NcInterfaceId) -> Result<neocogi_com_sdk::ComRaw<IUnknown>, NcStatus> {
-    // Begin non-null so failures must actively clear the caller's output slot.
-    let mut result = source.cast();
-    // SAFETY: the fixture supplies a live allocation and valid independent argument slots.
-    let status = unsafe { ((*source.vtable).query_interface)(source.object, identity, &mut result) };
+/// Calls the native selector independently of the Rust typed query path.
+unsafe fn select(source: neocogi_com_sdk::NcRawSharedLender<IUnknown>, identity: &NcInterfaceId) -> Result<neocogi_com_sdk::ComRaw<IUnknown>, NcStatus> {
+    let mut table = source.view.vtable;
+    // SAFETY: the fixture supplies live backing and separate valid argument slots.
+    let status = unsafe { ((*source.ownership).select)(source.view.object, identity, &mut table) };
     match status {
         NC_OK => {
-            assert!(!result.is_null());
-            Ok(result.cast())
+            assert!(!table.is_null());
+            Ok(neocogi_com_sdk::ComRaw {
+                object: source.view.object,
+                vtable: table,
+            })
         }
         status => {
-            assert!(result.is_null(), "failed queries must clear the output");
+            assert!(table.is_null(), "failed selection must clear its output");
             Err(status)
         }
-    }
-}
-
-/// Every successful raw acquisition balances exactly one owned reference.
-///
-/// # Safety
-/// Source owns one reference returned by query; this consumes it exactly once.
-unsafe fn release(source: neocogi_com_sdk::ComRaw<IUnknown>) {
-    // SAFETY: source's complete vtable and allocation remain live until this release.
-    unsafe {
-        ((*source.vtable).release)(source.object);
     }
 }
 
@@ -160,33 +147,38 @@ fn all_projection_pairs_share_addresses_state_and_lifetime() {
         )
         .collect::<Vec<_>>();
     let mut canonical = Vec::new();
-    // SAFETY: object owns the allocation throughout all raw query/release pairs.
+    // SAFETY: object owns the allocation throughout all native selections.
     unsafe {
         for identity in &identities {
-            let projection = query(object.as_raw(), identity).unwrap();
+            let projection = select(object.as_raw_lender(), identity).unwrap();
             canonical.push(projection);
-            release(projection);
         }
         for source in &identities {
-            let source = query(object.as_raw(), source).unwrap();
+            let lender = object.as_raw_lender();
+            let source = neocogi_com_sdk::NcRawSharedLender {
+                view: select(lender, source).unwrap(),
+                ..lender
+            };
             for (index, target) in identities.iter().enumerate() {
-                let target = query(source, target).unwrap();
+                let target = select(source, target).unwrap();
                 assert_eq!(target, canonical[index]);
-                let unknown = query(target, &IUnknown::INTERFACE_ID).unwrap();
+                let unknown = select(neocogi_com_sdk::NcRawSharedLender { view: target, ..source }, &IUnknown::INTERFACE_ID).unwrap();
                 assert_eq!(unknown, object.as_raw());
-                release(unknown);
-                release(target);
             }
             // Failure must transfer no reference and must clear its output.
             let incompatible = NcInterfaceId::new(IA0Abi::IID, neocogi_com_sdk::NcAbiDigest::from_static(b"99999999999999999999999999999999"));
-            assert_eq!(query(source, &incompatible), Err(NC_E_ABI_VERSION));
+            assert_eq!(select(source, &incompatible), Err(NC_E_ABI_VERSION));
             let absent = NcInterfaceId::new(neocogi_com_sdk::guid_from_qualified_name("test.diamond.Absent:v1"), IA0Abi::ABI_SIGNATURE);
-            assert_eq!(query(source, &absent), Err(NC_E_NOINTERFACE));
-            release(source);
+            assert_eq!(select(source, &absent), Err(NC_E_NOINTERFACE));
         }
     }
     let writer = object.query::<IB0Abi>().unwrap();
     let reader = object.query::<IA0Abi>().unwrap();
+    assert_ne!(writer.as_raw().vtable.cast::<neocogi_com_sdk::IUnknownVTable>(), reader.as_raw().vtable.cast());
+    assert!(reader.as_com_ref().same_object(writer.as_com_ref()));
+    assert_eq!(writer.as_raw_lender().ownership, object.as_raw_lender().ownership);
+    assert_eq!(reader.as_raw_lender().ownership, object.as_raw_lender().ownership);
+    let weak = reader.downgrade().unwrap();
     writer.set_value(42).unwrap();
     assert_eq!(reader.value(), Ok(42));
     drop((object, writer));
@@ -194,6 +186,20 @@ fn all_projection_pairs_share_addresses_state_and_lifetime() {
     assert_eq!(reader.value(), Ok(42));
     drop(reader);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
+    assert!(weak.upgrade().unwrap().is_none());
+    assert!(weak.query::<IB0Abi>().unwrap().upgrade().unwrap().is_none());
+
+    let object = ComArc::<IUnknown>::new(Diamond {
+        value: Rc::new(RefCell::new(5)),
+        _lifetime: Lifetime { drops: drops.clone() },
+    });
+    let writer = object.query::<IB0Abi>().unwrap();
+    let reader = object.query::<IA0Abi>().unwrap();
+    drop((object, reader));
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+    writer.set_value(53).unwrap();
+    drop(writer);
+    assert_eq!(drops.load(Ordering::SeqCst), 2);
 }
 
 /// Duplicate ancestry must not create a second authority for borrowing application state.

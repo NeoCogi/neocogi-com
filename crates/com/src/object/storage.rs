@@ -93,7 +93,13 @@ impl<T: ComObject> __ComSharedInner<T> {
         let (class, table) = const { Self::select_table::<I>() };
         let object = Self::allocate(value, NcSharedLifetimeState::new(class));
         // SAFETY: freshly constructed storage owns one reference and exact table.
-        unsafe { ComArc::from_raw_owned(ComRaw { object, vtable: table.cast() }) }.expect("new shared object is present")
+        unsafe {
+            ComArc::from_raw_owned(crate::NcRawSharedOwner {
+                view: ComRaw { object, vtable: table.cast() },
+                ownership: &crate::lifetime::SHARED_OWNER_OPS,
+            })
+        }
+        .expect("new shared object is present")
     }
 }
 
@@ -150,7 +156,7 @@ mod tests {
     #[cfg(feature = "std")]
     #[test]
     fn boxed_target_reborrows_and_cleanup_share_one_allocation() {
-        use crate::lifetime::EXCLUSIVE_UNKNOWN_VTABLE;
+        use crate::lifetime::IUNKNOWN_VTABLE;
         use crate::{IUnknownVTable, NcAbiDigest, NcInterfaceId, guid_from_qualified_name};
         use core::{
             cell::Cell,
@@ -169,10 +175,7 @@ mod tests {
             type VTable = IUnknownVTable;
         }
 
-        static SEND_TABLE: IUnknownVTable = IUnknownVTable {
-            interface_id: &SendAbi::INTERFACE_ID,
-            ..EXCLUSIVE_UNKNOWN_VTABLE
-        };
+        static SEND_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &SendAbi::INTERFACE_ID };
 
         struct Value {
             count: Cell<u32>,
@@ -188,7 +191,7 @@ mod tests {
         // SAFETY: both tables use this exact layout. Cell is Send, and every
         // projected loan comes from the sole owner.
         unsafe impl ComObject for Value {
-            const UNKNOWN_VTABLE: &'static IUnknownVTable = &EXCLUSIVE_UNKNOWN_VTABLE;
+            const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
             const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, &SEND_TABLE];
 
             unsafe fn borrow_abi_ref<'a>(object: *mut c_void) -> Result<&'a Self, NcStatus> {

@@ -22,9 +22,9 @@ macro_rules! unavailable {
 unavailable!(inspect(path: *const u8, len: usize, callback: Option<NcInspectPluginDescriptorCallback>, data: *mut c_void));
 unavailable!(messenger(info: *const NcDebugMessengerCreateInfo, out: *mut u64));
 unavailable!(context(out: *mut *mut NcPersistenceContext));
-unavailable!(factory(context: *mut NcPersistenceContext, id: NcGuid, factory: ComRaw<persistence::IPersistenceFactoryAbi>));
-unavailable!(save_object_tree(object: ComRaw<IUnknown>, limits: NcPersistenceLimits, write: Option<NcPersistenceWriteBytes>, data: *mut c_void));
-unavailable!(restore_object_tree(context: *const NcPersistenceContext, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut ComRaw<IUnknown>));
+unavailable!(factory(context: *mut NcPersistenceContext, id: NcGuid, factory: NcRawSharedLender<persistence::IPersistenceFactoryAbi>));
+unavailable!(save_object_tree(object: NcRawSharedLender<IUnknown>, limits: NcPersistenceLimits, write: Option<NcPersistenceWriteBytes>, data: *mut c_void));
+unavailable!(restore_object_tree(context: *const NcPersistenceContext, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut NcRawSharedOwner<IUnknown>));
 
 /// Counts discovery on both independent supplied tables.
 static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
@@ -206,7 +206,7 @@ unsafe extern "C" {
     fn nc_c_exercise_registration(api: *const NcPluginApi, plugin: *const NcPluginDescriptor, range_error: NcStatus) -> i32;
     fn nc_c_prepare_native_factory(expected: *const NcInterfaceId, query_status: NcStatus);
     fn nc_c_factory_releases() -> u32;
-    fn nc_c_factory_pair() -> ComRaw<IUnknown>;
+    fn nc_c_factory_lender() -> NcRawSharedLender<IUnknown>;
     fn nc_c_native_bootstrap(host: *const NcHostApi) -> NcFactoryResult;
     fn nc_c_native_acquire(registration: NcPluginRegistration, expected: NcInterfaceId) -> NcFactoryResult;
 }
@@ -251,10 +251,13 @@ fn rust_completes_native_c_factory_results() {
         let bootstrap: NcAcquirePluginFactory = nc_c_native_bootstrap;
         assert_eq!(bootstrap(ptr::null()).__nc_complete(*expected).unwrap_err(), NC_E_CLOSED);
         let bootstrap_owner = bootstrap(&HOST).__nc_complete(*expected).unwrap();
-        assert_eq!(bootstrap_owner, nc_c_factory_pair());
+        let lender = nc_c_factory_lender();
+        assert_eq!(bootstrap_owner.view, lender.view);
+        assert_eq!(bootstrap_owner.ownership, lender.ownership);
         drop(ComArc::<IUnknown>::from_raw_owned(bootstrap_owner).unwrap());
         let acquired = nc_c_native_acquire(NcPluginRegistration::new(0), *expected).__nc_complete(*expected).unwrap();
-        assert_eq!(acquired, nc_c_factory_pair());
+        assert_eq!(acquired.view, lender.view);
+        assert_eq!(acquired.ownership, lender.ownership);
         drop(ComArc::<IUnknown>::from_raw_owned(acquired).unwrap());
         let result = nc_c_native_acquire(NcPluginRegistration::new(0), *expected);
         let wrong = <super::INativeValueAbi as ComInterface>::INTERFACE_ID;
@@ -284,6 +287,14 @@ fn rust_completes_native_c_factory_results() {
         assert_eq!(nc_c_factory_releases(), 1);
         assert_eq!(registration.acquire_root_erased().unwrap_err(), NC_E_ABI_VERSION);
         assert_eq!(nc_c_factory_releases(), 2);
+        nc_c_prepare_native_factory(expected, NC_OK);
+        let erased = registration.acquire_root_erased().unwrap();
+        let original = nc_c_factory_lender();
+        assert_eq!(erased.as_raw(), original.view);
+        assert_eq!(erased.as_raw_lender().ownership, original.ownership);
+        assert_eq!(nc_c_factory_releases(), 0);
+        drop(erased);
+        assert_eq!(nc_c_factory_releases(), 1);
         nc_c_prepare_native_factory(expected, NC_E_CLOSED);
         assert_eq!(registration.acquire_root_erased().unwrap_err(), NC_E_CLOSED);
         assert_eq!(nc_c_factory_releases(), 1);

@@ -15,7 +15,8 @@ use core::{
     ffi::c_void,
     sync::atomic::{AtomicUsize, Ordering, fence},
 };
-use crate::{ComRaw, IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, NC_E_POINTER, NC_E_INVALID_ARG, NC_OK};
+pub use crate::object::IUNKNOWN_VTABLE;
+use crate::{ComRaw, IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, NC_E_POINTER, NC_OK};
 
 /// Immutable cleanup callbacks and interface tables for one implementation.
 ///
@@ -164,16 +165,6 @@ unsafe extern "C" fn nc_shared_release(object: *mut c_void) -> u32 {
     unsafe { NcSharedLifetimeState::release(object.cast()) }
 }
 
-/// C adapter consuming the sole exclusive owner; the common slot returns zero.
-///
-/// # Safety
-/// A nonnull object transfers its sole valid boxed owner and obeys the no-outstanding-loan
-/// obligations of NcBoxedLifetimeState::release.
-unsafe extern "C" fn nc_exclusive_release(object: *mut c_void) -> u32 {
-    unsafe { NcBoxedLifetimeState::release(object.cast()) };
-    0
-}
-
 impl NcSharedLifetimeState {
     /// Consumes one shared owner and destroys the value on the final release.
     /// `final_strong_release_starts_destruction` and `destructor_retains_storage`
@@ -259,90 +250,49 @@ impl NcSharedLifetimeState {
     }
 }
 
-/// Selects a shared interface and transfers exactly one strong owner.
-///
-/// # Safety
-/// A nonnull object is strongly retained shared storage paired with the shared
-/// prefix. Request/output records are readable/writable as appropriate and
-/// distinct. The matching provider contract already establishes ownership policy.
+/// Selects an exact method table under a live shared owner without retaining.
 #[inline(never)]
-unsafe extern "C" fn nc_shared_query_interface(object: *mut c_void, requested: *const NcInterfaceId, out: *mut ComRaw<IUnknown>) -> NcStatus {
+unsafe extern "C" fn nc_shared_select(object: *mut c_void, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
     if out.is_null() {
         return NC_E_POINTER;
     }
-    unsafe { *out = ComRaw::null() };
-    if requested.is_null() {
-        return NC_E_POINTER;
-    }
-    let Some(header) = (unsafe { object.cast::<NcSharedLifetimeState>().as_ref() }) else {
+    unsafe { out.write(core::ptr::null()) };
+    let (Some(header), Some(requested)) = (unsafe { object.cast::<NcSharedLifetimeState>().as_ref() }, unsafe { requested.as_ref() }) else {
         return NC_E_POINTER;
     };
-    match unsafe { header.try_cast(&*requested) } {
-        Ok(vtable) => {
-            unsafe {
-                header.retain();
-                *out = ComRaw { object, vtable };
-            }
+    match unsafe { header.try_cast(requested) } {
+        Ok(table) => {
+            unsafe { out.write(table) };
             NC_OK
         }
         Err(status) => status,
     }
 }
 
-/// Shared ownership's canonical root prefix; all shared classes reuse its callbacks.
-/// Generated interface prefixes copy these slots and replace only interface_id.
-pub static SHARED_UNKNOWN_VTABLE: IUnknownVTable = IUnknownVTable {
-    interface_id: &IUnknown::INTERFACE_ID,
-    query_interface: nc_shared_query_interface,
-    add_ref: nc_shared_retain,
+/// Static operations for one allocation-wide strong ownership domain.
+///
+/// A complete native shared record supplies this table for its original
+/// allocation address. All functions honor the selected interface's signed
+/// permissions and return without unwinding across the C boundary.
+#[repr(C)]
+pub struct NcSharedOwnerOps {
+    /// Acquires one atomic strong reference and reports its count.
+    pub retain: unsafe extern "C" fn(*mut c_void) -> u32,
+    /// Consumes one strong reference and reports the remaining count.
+    pub release: unsafe extern "C" fn(*mut c_void) -> u32,
+    /// Selects the exact canonical table for the same object without retaining.
+    pub select: unsafe extern "C" fn(*mut c_void, *const NcInterfaceId, *mut *const IUnknownVTable) -> NcStatus,
+    /// Acquires a common-header weak token if the provider supports observation.
+    pub downgrade: Option<unsafe extern "C" fn(*mut c_void, *mut crate::NcSharedWeakRaw) -> NcStatus>,
+}
+
+/// Common ownership operations for generated and matching native shared storage.
+pub static SHARED_OWNER_OPS: NcSharedOwnerOps = NcSharedOwnerOps {
+    retain: nc_shared_retain,
     release: nc_shared_release,
+    select: nc_shared_select,
     downgrade: Some(nc_shared_downgrade),
 };
-
-/// Exclusive ownership's canonical root prefix, with no shared-owner acquisition.
-/// Release destroys synchronously; shared query/downgrade preserve their rejection status.
-pub static EXCLUSIVE_UNKNOWN_VTABLE: IUnknownVTable = IUnknownVTable {
-    interface_id: &IUnknown::INTERFACE_ID,
-    query_interface: reject_shared_query,
-    add_ref: reject_shared_retain,
-    release: nc_exclusive_release,
-    downgrade: Some(reject_shared_downgrade),
-};
-
-/// Rejects shared-owner acquisition without reading object storage or creating an owner.
-unsafe extern "C" fn reject_shared_retain(_object: *mut c_void) -> u32 {
-    0
-}
-
-/// Clears a shared query output and rejects exclusive ownership without table lookup.
-///
-/// # Safety
-/// A nonnull output is aligned/writable for one raw pair and distinct from inputs.
-/// Other nonnull arguments follow the selected exclusive vtable prefix contract.
-unsafe extern "C" fn reject_shared_query(object: *mut c_void, requested: *const NcInterfaceId, out: *mut ComRaw<IUnknown>) -> NcStatus {
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    unsafe { *out = ComRaw::null() };
-    if object.is_null() || requested.is_null() {
-        NC_E_POINTER
-    } else {
-        NC_E_INVALID_ARG
-    }
-}
-
-/// Boxed values do not participate in shared weak ownership.
-///
-/// # Safety
-/// A nonnull output is aligned/writable for one token; object follows the selected
-/// exclusive prefix contract. No ownership or object value is accessed.
-unsafe extern "C" fn reject_shared_downgrade(object: *mut c_void, out: *mut crate::NcSharedWeakRaw) -> NcStatus {
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    unsafe { *out = crate::NcSharedWeakRaw::null() };
-    if object.is_null() { NC_E_POINTER } else { NC_E_INVALID_ARG }
-}
 
 impl NcSharedLifetimeState {
     /// Acquires a shared owner before exact interface negotiation. Expiration

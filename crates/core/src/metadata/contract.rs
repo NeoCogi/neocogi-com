@@ -29,9 +29,9 @@ pub const NC_COM_ABI_VERSION: u32 = 4;
 /// Fixed marker before the version in native plugin descriptors and host APIs.
 ///
 /// This identifies the header family before the reader consults the version.
-/// The NCAF marker admits the registered factory ABI and distinguishes it
+/// The NCAO marker admits allocation-wide shared owner operations and distinguishes it
 /// from earlier drafts using NCAB or NCOM before any further read.
-pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_4146;
+pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_414f;
 
 /// Stable identity for one COM interface ABI contract.
 ///

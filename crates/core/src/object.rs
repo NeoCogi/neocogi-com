@@ -2,14 +2,11 @@
 //!
 //! This module fixes the canonical `IUnknown` identity, raw handle pair, vtable prefix,
 //! and empty method descriptor. Generated and built-in interfaces implement
-//! [`ComInterface`] to describe their identity, vtable type, and common lifecycle prefix, independent of object layout.
-
-use core::ffi::c_void;
+//! [`ComInterface`] to describe their identity, vtable type, and common identity prefix, independent of object layout.
 
 use crate::guid::NcGuid;
 use crate::metadata::{NcInterfaceDescriptor, NcInterfaceId, NcStaticUtf8};
 use crate::abi_digest::NcAbiDigest;
-use crate::status::NcStatus;
 use crate::NcAbiThreadingMode;
 
 /// Interface identifier for [`IUnknown`].
@@ -22,8 +19,9 @@ pub const IUNKNOWN_QUALIFIED_NAME: &str = "IUnknown";
 ///
 /// Built-ins have no IDL build script, so this checked-in constant plays the
 /// same role as the byte string emitted by `neocogi` for ordinary contracts.
+/// SHA-256 of the UTF-8 string `neocogi:intrinsic-abi:NCAO:IUnknown:identity`.
 static IUNKNOWN_SIGNATURE_BYTES: [u8; NcAbiDigest::SHA256_LEN] = [
-    181, 50, 219, 153, 62, 84, 255, 28, 31, 250, 148, 143, 113, 131, 100, 26, 106, 80, 251, 161, 61, 196, 32, 29, 213, 33, 142, 40, 248, 57, 135, 207,
+    217, 29, 120, 228, 15, 234, 52, 217, 153, 109, 0, 148, 147, 122, 88, 123, 131, 88, 205, 119, 161, 21, 37, 205, 16, 239, 145, 52, 46, 42, 214, 79,
 ];
 
 /// Canonical ABI validation contract for [`IUnknown`].
@@ -41,85 +39,19 @@ pub struct IUnknown {
 
 /// C-compatible vtable for [`IUnknown`].
 ///
-/// Construction and generated interface tables select the ownership policy.
-/// Begin each callback with the matching live storage and table prefix, and
-/// keep the table, metadata, and provider code valid through the call. Owner
-/// release can end the storage lifetime before returning. Observe the
-/// implementation's threading and reentry rules. Callbacks must return across
-/// the C boundary without unwinding.
+/// This table describes the selected method view. The declared ABI slot
+/// supplies any ownership authority independently. Callers must keep the selected table, metadata and provider code available
+/// for their entire loan or owner lifetime.
 #[repr(C)]
 pub struct IUnknownVTable {
     /// Identity of the actual interface selected by this vtable, including its
     /// complete local contract signature. This points to immutable static metadata;
     /// it describes the projected interface, which may differ from IUnknown.
     pub interface_id: *const NcInterfaceId,
-
-    /// Queries a shared object for an owned interface of the requested identity.
-    ///
-    /// Success transfers one shared owner with the same allocation address.
-    /// Exclusive and scoped prefixes reject owning queries. Every failed query
-    /// clears both output fields and transfers no owner.
-    ///
-    /// # Safety
-    ///
-    /// `this` must be the address paired with this table, backed by a live shared
-    /// owner for a shared query or valid access to the matching exclusive or
-    /// scoped storage for a rejecting prefix. `interface_id` must point to a
-    /// readable GUID and signature for the call. `out` must be a distinct
-    /// writable slot for one [`crate::ComRaw`] with no input alias.
-    pub query_interface: unsafe extern "C" fn(this: *mut c_void, interface_id: *const NcInterfaceId, out: *mut crate::ComRaw<IUnknown>) -> NcStatus,
-
-    /// Acquires exactly one shared owner and reports a nonzero count.
-    ///
-    /// The reported count is capped at `u32::MAX` when the private count is
-    /// wider. Shared count exhaustion aborts inside the callback. Exclusive
-    /// and scoped prefixes return zero and transfer nothing.
-    ///
-    /// # Safety
-    ///
-    /// Use the matched pair backed by a live shared owner for a shared retain.
-    /// A rejecting prefix requires valid access to its exclusive or scoped
-    /// storage for the call. A nonzero return transfers one new token.
-    pub add_ref: unsafe extern "C" fn(this: *mut c_void) -> u32,
-
-    /// Consumes one shared owner or the sole exclusive owner.
-    ///
-    /// Shared release returns the remaining count, capped at `u32::MAX` when
-    /// the private count is wider. Final shared release destroys the value.
-    /// Boxed release destroys the value and frees its storage synchronously in
-    /// the provider, then returns zero.
-    ///
-    /// Rust [`crate::ComBox`] destruction calls the typed boxed lifetime operation.
-    /// A raw exclusive owner calls the matching prefix callback. A scoped
-    /// release stub is a defensive no-op for a pair that grants no owner.
-    ///
-    /// # Safety
-    ///
-    /// Transfer one valid owner of the policy selected by the table exactly once.
-    /// A weak token or borrowed [`crate::ComRef`] supplies no owner for this call.
-    /// Before releasing a boxed owner, end all of its target loans, including
-    /// loans on scoped workers and loans of dependent values.
-    pub release: unsafe extern "C" fn(this: *mut c_void) -> u32,
-
-    /// The optional callback acquires shared weak ownership.
-    ///
-    /// When the callback is absent, [`crate::ComArc::downgrade`] reports
-    /// `NC_E_NOINTERFACE`. Boxed prefixes supply a callback that rejects
-    /// shared downgrade with `NC_E_INVALID_ARG` on valid arguments.
-    /// Success transfers one shared [`crate::NcSharedWeakRaw`]
-    /// at the canonical allocation address for every interface of the object.
-    /// The weak token keeps the shared header and its immutable interface
-    /// catalog alive through final weak release. The catalog includes the
-    /// source interface's exact IID and full ABI signature.
-    /// Every callback failure clears the output and transfers no weak token.
-    ///
-    /// # Safety
-    ///
-    /// `this` must be backed by a live shared owner for a shared downgrade,
-    /// or valid matching storage for a rejecting prefix. `out` must be a
-    /// distinct writable weak-token slot with no input alias.
-    pub downgrade: Option<unsafe extern "C" fn(this: *mut c_void, out: *mut crate::NcSharedWeakRaw) -> NcStatus>,
 }
+
+/// Canonical identity-only root method table for all owned objects.
+pub static IUNKNOWN_VTABLE: IUnknownVTable = IUnknownVTable { interface_id: &IUNKNOWN_INTERFACE_ID };
 
 // SAFETY: Vtables contain only function pointers and
 // immutable static identity metadata. Sharing the table does not grant cross-thread access to an object.
@@ -154,13 +86,10 @@ unsafe impl Sync for IUnknownVTable {}
 ///   inherited method views may use a physically compatible base table prefix.
 /// - The marker's Rust `Send` and `Sync` traits and `Self::THREADING` agree
 ///   with its signed identity. Every advertised interface fulfills its own
-///   signed requirements, including method admission and applicable lifecycle
-///   callbacks. A projection uses the selected interface's permissions.
-/// - The common callbacks implement the construction-selected ownership policy.
-///   Shared AddRef and Release account for a single set of strong owners,
-///   including built-in headerless data such as bytes, strings and child lists.
-///   Boxed Release consumes the sole exclusive owner. A scoped pair only lends
-///   call access, with no ownership transfer through its prefix.
+///   signed requirements, including method admission. A projection uses the selected interface's permissions.
+/// - Ownership transfers are governed by the declaring ABI slot. A shared
+///   owner record carries allocation-wide operations matched to its view.
+///   A boxed owner relies on the allocation's boxed lifetime header.
 ///
 /// Violating these invariants can make safe operations such as
 /// [`crate::ComArc::query`], `Clone`, or `Drop` cause undefined behavior.
@@ -255,15 +184,50 @@ pub const unsafe fn __nc_find_interface(vtables: &[*const IUnknownVTable], reque
     Err(crate::NC_E_NOINTERFACE)
 }
 
+/// Writes the exact canonical table for a private strong-only provider.
+///
+/// This helper performs only selection. It takes no reference and publishes
+/// no owner. The provider's owner record retains its matched lifecycle.
+///
+/// # Safety
+/// A non-null requested identity and its digest must be readable. A non-null
+/// output must be writable and disjoint. Tables supply the live object's
+/// unique canonical interface entries with readable exact identities.
+#[doc(hidden)]
+pub unsafe fn __nc_select_table(
+    object: *mut core::ffi::c_void,
+    requested: *const NcInterfaceId,
+    out: *mut *const IUnknownVTable,
+    tables: &[*const IUnknownVTable],
+) -> crate::NcStatus {
+    if out.is_null() {
+        return crate::NC_E_POINTER;
+    }
+    unsafe { out.write(core::ptr::null()) };
+    let Some(requested) = (unsafe { requested.as_ref() }) else {
+        return crate::NC_E_POINTER;
+    };
+    if object.is_null() {
+        return crate::NC_E_POINTER;
+    }
+    match unsafe { __nc_find_interface(tables, requested) } {
+        Ok(table) => {
+            unsafe { out.write(table) };
+            crate::NC_OK
+        }
+        Err(status) => status,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ComInterface, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown};
-    use crate::lifetime::EXCLUSIVE_UNKNOWN_VTABLE;
+    use super::IUNKNOWN_VTABLE;
     use crate::{IUnknownVTable, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NcAbiDigest, NcGuid, NcInterfaceId, NcStatus, __nc_find_interface};
 
     #[test]
     fn static_table_selection_uses_the_runtime_identity_contract() {
-        const TABLES: &[*const IUnknownVTable] = &[&EXCLUSIVE_UNKNOWN_VTABLE];
+        const TABLES: &[*const IUnknownVTable] = &[&IUNKNOWN_VTABLE];
         // SAFETY: the catalog contains the permanent boxed IUnknown table.
         const EXACT: Result<*const IUnknownVTable, NcStatus> = unsafe { __nc_find_interface(TABLES, &IUNKNOWN_INTERFACE_ID) };
         const STALE: Result<*const IUnknownVTable, NcStatus> =
@@ -271,7 +235,7 @@ mod tests {
         const MISSING: Result<*const IUnknownVTable, NcStatus> =
             unsafe { __nc_find_interface(TABLES, &NcInterfaceId::new(NcGuid::nil(), IUnknown::ABI_SIGNATURE)) };
 
-        assert_eq!(EXACT, Ok(&EXCLUSIVE_UNKNOWN_VTABLE as *const _));
+        assert_eq!(EXACT, Ok(&IUNKNOWN_VTABLE as *const _));
         assert_eq!(STALE, Err(NC_E_ABI_VERSION));
         assert_eq!(MISSING, Err(NC_E_NOINTERFACE));
     }

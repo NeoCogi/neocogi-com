@@ -212,7 +212,8 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
     };
     let abi_ty = match ownership {
         InterfaceOwnership::WeakShared => syn::parse_quote!(#nc::NcSharedWeakRaw),
-        _ => syn::parse_quote!(#nc::ComRaw<#interface>),
+        InterfaceOwnership::Shared => syn::parse_quote!(#nc::NcRawSharedOwner<#interface>),
+        InterfaceOwnership::Exclusive => syn::parse_quote!(#nc::ComRaw<#interface>),
     };
     Ok(AbiReturn {
         rust_ty: rust_type(rust_ty)?,

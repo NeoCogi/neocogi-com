@@ -167,7 +167,6 @@ fn self_and_mutual_references_compile_and_preserve_identity() {
 static FOREIGN_EXCHANGE: consumer::IExchangeVTable = consumer::IExchangeVTable {
     unknown: neocogi_com_sdk::IUnknownVTable {
         interface_id: &<consumer::IExchangeAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID,
-        ..producer::IExchangeVtblFor::<producer::Exchange>::VTABLE.unknown
     },
     accept: foreign_accept,
     produce: foreign_produce,
@@ -182,8 +181,8 @@ unsafe extern "C" fn foreign_accept(object: *mut core::ffi::c_void, value: neoco
 }
 
 /// Publishes one owned, readable value with deliberately incompatible metadata.
-unsafe extern "C" fn foreign_produce(object: *mut core::ffi::c_void, output: *mut neocogi_com_sdk::ComRaw<consumer::IValueAbi>) -> NcStatus {
-    let mut value = neocogi_com_sdk::ComRaw::<producer::IValueAbi>::null();
+unsafe extern "C" fn foreign_produce(object: *mut core::ffi::c_void, output: *mut neocogi_com_sdk::NcRawSharedOwner<consumer::IValueAbi>) -> NcStatus {
+    let mut value = neocogi_com_sdk::NcRawSharedOwner::<producer::IValueAbi>::null();
     // SAFETY: object is retained by the test; the local output is aligned and
     // writable. Success transfers one real producer reference into value.
     let status = unsafe { (producer::IExchangeVtblFor::<producer::Exchange>::VTABLE.produce)(object, &mut value) };

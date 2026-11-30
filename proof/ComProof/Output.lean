@@ -194,6 +194,25 @@ theorem complete_native_failure (tables : Wire.TableLookup) (expected : Wire.Ide
   rw [Wire.failed_result_ignores_output]
   rfl
 
+/-- A failed shared status ignores the triple and all writable outputs. -/
+theorem complete_native_shared_failure (identityAt : Nat → Option Wire.Identity)
+    (expected : Wire.Identity) (optional : Bool) (code : Nat)
+    (raw : Wire.RawSharedRecord) (prefixes : List Prefix) :
+    complete (Wire.completeSharedResult identityAt expected optional (.failure code) raw) prefixes =
+      .failure (.result (.native code)) none := rfl
+
+/-- A late buffer failure publishes no prefix and preserves the original
+operations as part of the one adopted shared owner's cleanup. -/
+theorem late_output_releases_original_shared_ops (optional : Bool) (owner : Wire.PresentSharedRecord)
+    (checked : Wire.checkTable identityAt expected owner.view.tableWord = .ok ())
+    (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
+    (badCheck : acquirePrefix bad = .error error) (later : List Prefix) :
+    complete (Wire.completeSharedResult identityAt expected optional .success owner.toRaw)
+      (earlier ++ bad :: later) = .failure error (some (.shared owner)) := by
+  have shape : owner.toRaw.shape = .present owner := Wire.shared_shape_preserves_words.mpr rfl
+  simpa [Wire.completeSharedResult, shape, checked, ownerOf] using
+    complete_first_buffer_error (result := some (.owned (.shared owner))) validEarlier badCheck later
+
 /-- The acquired owner becomes the caller's result on success or the exact
     drop obligation on error. -/
 theorem complete_adopted_owner (token : Wire.OwnerToken) (prefixes : List Prefix) :
@@ -261,10 +280,28 @@ private def shortPrefix : Prefix := ⟨2, 1, fun _ => .ok ()⟩
 private def invalidFlag : Prefix := { shortPrefix with check := fun _ => .error 1 }
 
 example : complete exchangeResult [shortPrefix, shortPrefix] =
-    .success (some (.owned (.pair .boxed ⟨11, 20⟩))) [1, 1] := rfl
+    .success (some (.owned (.boxed ⟨11, 20⟩))) [1, 1] := rfl
 
 example : complete exchangeResult [shortPrefix, invalidFlag] =
-    .failure (.element 1) (some (.pair .boxed ⟨11, 20⟩)) := rfl
+    .failure (.element 1) (some (.boxed ⟨11, 20⟩)) := rfl
+
+/-!
+## Shared return and a late conversion error
+
+The complete returned record can carry a provider operations address unrelated
+to its method table address. Late conversion settles that original owner and
+publishes no prefix.
+-/
+
+private def sharedReturn : Wire.ResultCompletion :=
+  Wire.completeSharedResult (fun _ => some ⟨7, 9⟩) ⟨7, 9⟩ false .success
+    (⟨⟨11, 20⟩, 55⟩ : Wire.PresentSharedRecord).toRaw
+
+example : complete sharedReturn [shortPrefix, shortPrefix] =
+    .success (some (.owned (.shared ⟨⟨11, 20⟩, 55⟩))) [1, 1] := rfl
+
+example : complete sharedReturn [shortPrefix, invalidFlag] =
+    .failure (.element 1) (some (.shared ⟨⟨11, 20⟩, 55⟩)) := rfl
 
 /-!
 ## Weak shared return and a late conversion error

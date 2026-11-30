@@ -15,13 +15,15 @@ revision. The plugin descriptor and host bundle both carry `abi_magic` followed
 by `abi_version`. Initialize them with `NC_COM_ABI_MAGIC` and
 `NC_COM_ABI_VERSION`. The runtime checks the marker and version before using
 provider metadata. The generated adapter checks the same fields before using
-host tables or acquiring factories. Exact IID and signature checks still apply.
+host tables or acquiring factories. Use the `NCAO` marker, IDL fingerprint
+encoding v18 and inspection schema 13 for this cutover. The numeric native ABI
+remains 4. Exact IID and signature checks still apply.
 
 Keep the `RegisteredPlugin` returned by load or static registration and call
 `plugin.acquire_root::<RootAbi>()`. Call `runtime.find_plugin(id)` when starting
 with a GUID. The signed root interface supplies the factory's threading
 contract. A handwritten bootstrap now returns `NcFactoryResult` by value. Its
-status selects either the shared owner or the error arm. The generated
+status selects either the `NcRawSharedOwner` or the error arm. The generated
 `#[plugin]` adapter converts the authored Rust `Result` automatically.
 
 Use `ComBox` as a sole owner with owner-dependent loans. Replace former
@@ -36,7 +38,8 @@ declaration order and can forward it through an ordinary call. A native
 provider receives the two-word `NcRawInterface` by value. Update manual vtables
 to the [current boxed argument contract](../abi.md#by-value-boxed-arguments).
 
-The persistence service borrows shared-owned factory and root pairs.
+The persistence service uses `NcRawSharedLender` for factory and root inputs
+and `NcRawSharedOwner` for restoration output.
 Pass a `ComArc<IPersistenceFactoryAbi>` to registry registration and a
 `&ComArc<IUnknown>` to `save_object_tree`. Use
 `FactoryRegistry::restore_object_tree` to rebuild the objects from the document.
@@ -53,23 +56,37 @@ providers. Register or load `nc.serialization` before saving and restoring.
 
 ## Compose a native interface prefix
 
-Concrete COM storage selects its lifetime policy at construction. For a
-handwritten method table over SDK-managed storage, copy the prefix selected by
-the implementing type and install the exact interface identity.
+A handwritten method table starts with the exact identity of the interface it
+implements. The prefix has one field.
 
 <!-- checked-example: lifetime-prefix -->
 ```rust
-use neocogi_com_sdk::{ComObject, IUnknownVTable, NcInterfaceId};
+use neocogi_com_sdk::{IUnknownVTable, NcInterfaceId};
 
-pub const fn interface_prefix<T: ComObject>(id: &'static NcInterfaceId) -> IUnknownVTable {
-    IUnknownVTable {
-        interface_id: id,
-        ..*T::UNKNOWN_VTABLE
-    }
+pub const fn interface_prefix(id: &'static NcInterfaceId) -> IUnknownVTable {
+    IUnknownVTable { interface_id: id }
 }
 ```
 
-Pair the prefix with the complete method table and matching allocation. The
-prefix copy leaves ownership unchanged. Generated providers use the same
-construction. C lifecycle adapters stay private to core and are called through
-the selected table.
+Pair the complete table with its matching allocation. For a Rust owner,
+`ComArc::as_raw()` borrows the two-word method view, `as_raw_lender()` lends
+retention authority and `into_raw()` transfers one three-word owner record.
+Use `NcRawSharedOwner` for raw shared method, factory and restore results.
+Use `NcRawSharedLender` for retained inputs and shared owner fields in checked
+borrowed aggregate wires. Complete shared records carry the provider's
+allocation-wide `NcSharedOwnerOps`, including when the selected method table
+will later fail identity validation.
+
+Implement `select` to write only the exact table for the original allocation.
+It takes no reference. An owning query validates the selected table, then calls
+`retain` and preserves the source operations. Drop a shared owner through its
+original operations. Drop a sole owner through its typed boxed metadata after
+its dependent loans end. A scoped or ordinary method loan grants dispatch for
+its declared lifetime. It adds no ownership authority.
+
+If a native object implements several facets, use the same allocation address
+and shared operations for all of them. Each successful owned selection holds
+one reference to the concrete object. Final release destroys it once, even if
+the last owner selected a different facet from the initial one. Existing weak
+support uses `NcSharedLifetimeState` and moves to the `downgrade` entry in
+`NcSharedOwnerOps`. Headerless strong-only providers can omit `downgrade`.

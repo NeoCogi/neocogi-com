@@ -58,10 +58,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
     let abis = args.interfaces.iter().map(|iface| &iface.abi_path).collect::<Vec<_>>();
     // Only the selected provider policy exists; shared calls have no dynamic
     // exclusive-admission branch. All unsafe layout work belongs to typed support.
-    let unknown_vtable = match args.ownership {
-        ObjectOwnership::Shared => quote! { &#nc::lifetime::SHARED_UNKNOWN_VTABLE },
-        ObjectOwnership::Exclusive => quote! { &#nc::lifetime::EXCLUSIVE_UNKNOWN_VTABLE },
-    };
+    let unknown_vtable = quote! { &#nc::lifetime::IUNKNOWN_VTABLE };
     let storage = match args.ownership {
         ObjectOwnership::Shared => quote! { #nc::__ComSharedInner<Self> },
         ObjectOwnership::Exclusive => quote! { #nc::__ComBoxedInner<Self> },
@@ -124,7 +121,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
         // SAFETY: construction, typed storage recovery, tables, and threading
         // are generated together and select one concrete ownership policy.
         unsafe impl #impl_generics #nc::ComObject for #object_type #where_clause {
-            /// Canonical lifecycle prefix selected with the concrete storage policy.
+            /// Canonical identity-only root of the exact interface catalog.
             const UNKNOWN_VTABLE: &'static #nc::IUnknownVTable = #unknown_vtable;
             /// One trait-owned static table; no inherent forwarding member is emitted.
             const VTABLES: &'static [*const #nc::IUnknownVTable] = &{

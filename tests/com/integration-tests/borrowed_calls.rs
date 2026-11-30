@@ -5,7 +5,7 @@
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{ComInterface, ComArc, IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, NC_E_NOINTERFACE, NC_OK};
+use neocogi_com_sdk::{ComInterface, ComArc, IUnknownVTable, NcInterfaceId, NcRawSharedOwner, NcSharedOwnerOps, NcStatus, NC_E_NOINTERFACE, NC_OK};
 use std::{cell::Cell, ffi::c_void, rc::Rc};
 
 extern crate self as fixture_borrowed_calls;
@@ -36,9 +36,9 @@ unsafe fn storage<'a>(this: *mut c_void) -> &'a Counter {
 }
 
 /// This probe has no additional interface projection; failure transfers nothing.
-unsafe extern "C" fn query(_this: *mut c_void, _id: *const NcInterfaceId, out: *mut neocogi_com_sdk::ComRaw<IUnknown>) -> NcStatus {
+unsafe extern "C" fn query(_this: *mut c_void, _id: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
     // SAFETY: The test's raw callers provide a writable pointer output slot.
-    unsafe { *out = neocogi_com_sdk::ComRaw::null() };
+    unsafe { *out = core::ptr::null() };
     NC_E_NOINTERFACE
 }
 
@@ -80,7 +80,7 @@ unsafe extern "C" fn malformed_output(
     len: u64,
     output: *mut u8,
     written: *mut u64,
-    out: *mut neocogi_com_sdk::ComRaw<IDerivedCounterAbi>,
+    out: *mut NcRawSharedOwner<IDerivedCounterAbi>,
 ) -> NcStatus {
     assert_eq!(len, 1);
     // SAFETY: test calls supply one initialized writable byte and an output slot.
@@ -89,7 +89,10 @@ unsafe extern "C" fn malformed_output(
         add_ref(this.cast());
         *output = 2;
         *written = 1;
-        *out = neocogi_com_sdk::ComRaw { object: this, vtable: &VTABLE };
+        *out = NcRawSharedOwner {
+            view: neocogi_com_sdk::ComRaw { object: this, vtable: &VTABLE },
+            ownership: &OPS,
+        };
     }
     NC_OK
 }
@@ -99,14 +102,17 @@ static VTABLE: IDerivedCounterVTable = IDerivedCounterVTable {
     base: ICounterVTable {
         unknown: IUnknownVTable {
             interface_id: &IDerivedCounterAbi::INTERFACE_ID,
-            query_interface: query,
-            add_ref,
-            release,
-            downgrade: None,
         },
         additions,
         malformed_output,
     },
+};
+
+static OPS: NcSharedOwnerOps = NcSharedOwnerOps {
+    retain: add_ref,
+    release,
+    select: query,
+    downgrade: None,
 };
 
 #[test]
@@ -118,9 +124,12 @@ fn borrowed_generated_calls_perform_no_lifecycle_operations() {
     }));
     // SAFETY: The allocation is private until its matching object/table pair is published.
     let owner = unsafe {
-        ComArc::<IDerivedCounterAbi>::from_raw_owned(neocogi_com_sdk::ComRaw {
-            object: allocation.cast(),
-            vtable: &VTABLE,
+        ComArc::<IDerivedCounterAbi>::from_raw_owned(NcRawSharedOwner {
+            view: neocogi_com_sdk::ComRaw {
+                object: allocation.cast(),
+                vtable: &VTABLE,
+            },
+            ownership: &OPS,
         })
         .unwrap()
     };

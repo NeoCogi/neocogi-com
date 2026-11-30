@@ -1,76 +1,66 @@
 # Typed lifetime contracts
 
-ABI v4 uses the three-word shared header, one-word boxed metadata prefix and
-four-word `NcObjectTypeInfo`. Rebuild hosts and providers using the same ABI
-version. [Current ABI authorities](../abi.md#abi-identities-and-versions)
+ABI v4 keeps a three-word shared header for weak-capable objects, a one-word
+boxed metadata prefix and four-word `NcObjectTypeInfo`. Shared owner records
+carry allocation operations separately from method tables. Rebuild hosts and
+providers from the same SDK revision. [Current ABI authorities](../abi.md#abi-identities-and-versions)
 
 ## Ownership is a precondition
 
-Shared state counts strong and weak owners. Boxed state contains immutable
-provider metadata. Ownership comes from construction and the declared ABI
-position. Neither header carries a runtime ownership tag.
+The allocation's construction and the declared slot establish ownership. A
+shared header counts strong and weak owners. A boxed prefix locates immutable
+provider metadata. Neither carries a runtime ownership tag. An unsafe raw
+producer supplies the declared backing and keeps its code live even when the
+receiver rejects the proposed method table's identity.
 
-Generated construction selects storage, callbacks and root prefix together.
-An ABI method/value position declares shared versus boxed ownership. Its producer
-must supply that matching backing, even when a caller later rejects the interface.
-The unsafe raw constructor contract makes the same obligation explicit. A pointer
-`.cast()` changes a Rust pointer type; the surrounding contract proves its backing.
-
-| Operation | Required proof | Checks and ownership |
+| Operation | Producer or lender proof | Checked behavior |
 | --- | --- | --- |
-| Shared raw weak | `NcSharedWeakRaw.control: *mut NcSharedLifetimeState` points to retained shared backing | Check presence/exact interface; failed owned adoption releases one shared weak |
-| Boxed owner raw pair | ABI producer supplies genuine boxed backing and a matching provider table | Check shape and incoming/canonical interface identity; reject through boxed owner cleanup |
-| Borrowed weak wire | Declared shared backing, metadata and source reference retained throughout | Validate interfaces before retaining one independent weak; failure changes no source count |
-| Typed handle or matching callback | Construction, a valid owner or the unsafe matched-provider contract | Use its own state directly; no ownership classification |
-| Boxed method entry | Live owner or a loan derived from it | Form the actual shared or exclusive reference required by the slot |
-| Generic strong/scoped interface | Matching lifecycle table and retained lender/owner | Use its actual vtable; no common allocation header is implied |
+| Shared owner transfer | A complete `NcRawSharedOwner` transfers one strong reference with the matching allocation operations. | Check three-word shape and exact method identity. Release a complete rejected record through its original `ownership` operations. |
+| Retainable shared loan | `NcRawSharedLender` lends the live source and matching operations throughout acquisition. | Check shape and exact identity before retaining one independent owner. |
+| Shared raw weak | `NcSharedWeakRaw.control: *mut NcSharedLifetimeState` points to retained shared backing. | Check presence and exact interface. Failed owned adoption releases one shared weak. Borrowed decode validates before retaining another weak. |
+| Boxed owner transfer | The complete pair transfers a genuine boxed allocation with a readable table. | Check pair shape and both incoming and canonical identity. Release a complete rejected transfer through boxed allocation metadata. |
+| Ordinary method loan | The live lender grants the declared shared or exclusive target access. | Check shape and exact signed interface. The method table grants dispatch within the lifetime of that loan. |
+| Typed handle or matched callback | Construction, an existing owner or the unsafe matched native contract. | Operate on the declared backing directly. |
 
-Wrong-policy tokens are ABI producer contract violations. There is no SDK
-promise to accept, classify, reject and clean up a shared token as boxed or the
-reverse. Earlier provisional mixed-policy contracts and their tests are
-superseded. Do not reintroduce that promise through a helper, a metadata tag,
-function-address comparison, or a second checked/trusted wrapper family.
-
-Null/half-null boxed owner shapes transfer nothing and return `NC_E_POINTER`
-without dereferencing either pointer. Present tokens require valid declared
-backing. These checks do not authenticate arbitrary native pointers or providers.
+Wrong-policy tokens violate the producer contract. Do not classify them using
+metadata or function addresses. A null required record or a partial record
+returns `NC_E_POINTER` without dereferencing its pointers. Shape checks cannot
+authenticate arbitrary native addresses.
 
 ## Interface validation is independent
 
-A checked boxed owner's supplied table identity and the allocation's canonical
-interface list are separate authorities. Validate the supplied IID/full digest,
-then canonical membership and identity. Success retains the canonical table;
-equivalent copied tables with equal identities are allowed. A stale incoming
-identity cannot be replaced silently, and a correct incoming identity cannot
-invent canonical membership. Policy is already established before either check.
+Shared `select` returns only a table for the original allocation. It acquires
+no reference. The checked caller validates the table's full IID and digest.
+An owning query then retains once through the source's original operations.
+A support check stops after selection and validation. A shared owner may name
+any of its canonical facets while retaining the same allocation rights.
+Its last strong release destroys the original concrete value regardless of
+which table accompanied that owner.
 
 ### Checked boxed transfers
 
-Checked boxed inputs and results cache the resolved canonical table after both
-identity checks. Rejection consumes a complete transferred owner exactly once.
+A checked boxed owner validates the incoming table's exact identity and the
+allocation's canonical catalog separately, then caches the canonical table.
+Equivalent copied tables with the same identity are allowed. A matching
+incoming table cannot establish canonical membership by itself.
 
 A boxed input transfers its pair by value at dispatch. The thunk settles every
-input before it can return a status. Successfully adopted boxes drop on early
-rejection. After admission, the implementation receives ordinary Rust owners.
-
-`ComBox::from_raw_owned` is an unchecked transfer and preserves the pair supplied
-by its caller. For the native producer's obligations see
-[by-value boxed arguments](../abi.md#by-value-boxed-arguments).
+genuine transfer before any early return. Adopted boxes drop on rejection.
+`ComBox::from_raw_owned` is an unchecked transfer and preserves the supplied
+pair. [By-value boxed arguments](../abi.md#by-value-boxed-arguments)
 
 ## Destruction and weak retention
 
 Boxed release consumes the sole owner after its loans end. The allocating
-provider destroys the value and frees its storage. Native code must respect
-owner uniqueness, the exact pair, and the joint access of the receiver,
-arguments and returned loans. A raw address grants no independent access.
+provider destroys the value and frees its storage. Native callers uphold owner
+uniqueness and joint access rules for the receiver, arguments and result loans.
 
-Shared promotion acquires a nonzero strong count before exact interface
-lookup. Zero means absence before negotiation. Failure releases the
-provisional strong owner. Its rollback can perform the final release. The
-shared implicit weak reference keeps storage live through destruction.
-When the final weak leaves, the allocating provider frees storage. Counters
-retain their bounds and fail-stop exhaustion policy.
+Weak promotion acquires a nonzero strong count before exact lookup. Zero is
+terminal and takes precedence over interface negotiation. Failed lookup drops
+the acquired owner and can start final destruction while the calling weak is
+still borrowed. The implicit weak reference retains storage through destruction.
+The allocating provider frees storage on final weak release. Retains remain
+bounded and exhaustion terminates before an uncounted owner can reach a caller.
 
-Destruction and reclamation use raw storage pointers. They must carry no
-Rust reference protecting a value across its destruction or storage release.
-The [Lean models](../../proof/README.md) cover the contractual transitions.
+Copy any cleanup callbacks needed before invoking them. Rust references into
+storage must end before it is destroyed or freed. [Lean models](../../proof/README.md)

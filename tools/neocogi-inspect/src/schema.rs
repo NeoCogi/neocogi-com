@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 /// Stable document-family identifier, separate from the native descriptor ABI.
 pub(crate) const SCHEMA: &str = "neocogi-com.inspection";
 /// Current strict JSON shape with one exact signed factory contract.
-pub(crate) const SCHEMA_VERSION: u32 = 12;
+pub(crate) const SCHEMA_VERSION: u32 = 13;
 /// Tool identity recorded in every serialized inspection.
 const PRODUCER: &str = "neocogi-inspect";
 

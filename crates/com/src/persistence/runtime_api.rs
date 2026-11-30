@@ -43,7 +43,7 @@ impl FactoryRegistry {
     pub fn register(&mut self, id: NcGuid, factory: ComArc<IPersistenceFactoryAbi>) -> Result<(), NcStatus> {
         // SAFETY: &mut self excludes competing operations, and factory lends a
         // live interface until the runtime has retained its own reference.
-        let status = unsafe { (self.api.register_factory)(self.context.as_ptr(), id, factory.as_raw()) };
+        let status = unsafe { (self.api.register_factory)(self.context.as_ptr(), id, factory.as_raw_lender()) };
         if status.is_ok() { Ok(()) } else { Err(status) }
     }
 
@@ -59,7 +59,7 @@ impl FactoryRegistry {
     /// Every recipe and state is validated before invoking any constructor.
     /// Selection errors propagate and the context remains usable after failure.
     pub fn restore_object_tree_with_limits(&self, bytes: &[u8], limits: Limits) -> Result<ComArc<IUnknown>, NcStatus> {
-        let mut root = crate::ComRaw::null();
+        let mut root = crate::NcRawSharedOwner::null();
         // SAFETY: The context, input slice and output slot all live through the
         // synchronous call. The returned root transfers one COM reference.
         let status = unsafe { (self.api.restore_object_tree)(self.context.as_ptr(), bytes.as_ptr(), bytes.len(), limits.into(), &mut root) };
@@ -116,7 +116,7 @@ pub fn save_object_tree_with_limits(runtime: &RuntimeHandle, object: &ComArc<IUn
     // address for the entire synchronous operation.
     let status = unsafe {
         (api.save_object_tree)(
-            object.as_raw(),
+            object.as_raw_lender(),
             limits.into(),
             Some(receive_saved_document),
             ptr::from_mut(&mut destination).cast(),

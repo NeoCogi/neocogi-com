@@ -1,14 +1,17 @@
 # COM object and interface storage
 
-The current ABI uses **`{object, interface_vtable}` handles**. A generated object
-contains one concrete Rust value and a policy-specific lifetime header.
+The current ABI uses **`{object, interface_vtable}` method views**. A shared
+owner and a retainable shared lender each carry a third word that identifies
+allocation-wide ownership operations. A generated object contains one concrete
+Rust value and a policy-specific lifetime header.
 Shared objects count strong and weak owners. A boxed allocation has
 one owner and lends access for that owner's borrow lifetime.
 The [current ABI specification](../abi.md) defines both ownership policies. This guide explains interface storage; its size
 tables record the named historical revisions, not current allocation costs.
-Interfaces add no fields to each allocation. A handle selects a static table and
-passes its object address directly to method, query, retain, and release slots.
-There are no embedded interface headers and no owner offsets to recover.
+Interfaces add no fields to each allocation. A handle selects a static method
+table and passes the original allocation address to method calls. Shared
+ownership callbacks receive the same address through a separate operations
+table. Objects use no embedded interface headers or owner offsets.
 
 The same decision and its rationale live beside `ComArc` in
 [ptr.rs](../../crates/core/src/ptr.rs). This guide expands the contract and records
@@ -31,25 +34,24 @@ special care for inherited calls through derived table prefixes. Rather than
 implementing C++ primary-base/header-sharing rules on top of that machinery, the
 current representation carries the two addresses needed for dispatch directly.
 
-This is an intentional 16-byte handle on 64-bit targets, not an accidental owner
-cache beside an old interface pointer. The second word points to the **table**;
-it does not point to an embedded header. Restoring thin handles would require
-choosing and measuring another object/dispatch representation, not simply deleting
-this word. Backward compatibility is not a constraint in this pre-alpha project.
+The two-word method view takes 16 bytes on 64-bit targets and the shared owner
+takes 24. The second word points directly to the selected method table. The
+owner's third word remains the same when the selected method table changes.
 
 ```mermaid
 flowchart LR
-    H["Handle: object plus selected table"] --> O["One allocation: lifetime and borrow state, Rust value"]
+    H["Method view: object and selected table"] --> O["Allocation: lifetime storage and one Rust value"]
     H --> V["Immutable table: exact identity and method slots"]
     V --> C["Call method with object address"]
     C --> O
-    H --> Q["Query exact contract"]
-    Q --> R["Same object, requested table, one new reference"]
+    S["Shared owner: method view and operations"] --> H
+    S --> Q["Select exact table without retaining"]
+    Q --> R["Owning query validates table and retains original allocation"]
 ```
 
-Text equivalent: every handle names the shared allocation directly. Its table
-selects the interface implementation; query changes that selection while keeping
-the allocation address. No intermediate object header or address adjustment exists.
+The original allocation address goes directly to every method and lifecycle
+callback. An owning query selects another method table, validates it and retains
+the same allocation through the source operations.
 
 ## Raw and safe representations
 
@@ -64,24 +66,23 @@ pub struct ComRaw<T: ComInterface> {
 let status = ((*handle.vtable).set_text)(handle.object, text_wire);
 ```
 
-`ComArc<T>` owns one reference; cloning acquires one and dropping releases one.
-`ComRef<'a, T>` lends shared methods and `ComMut<'a, T>` lends mutable
-methods from a live lender. Both use the same pair without retain or release. The
-reference count stays once in the allocation, never inside either handle.
-Each selected interface supplies its own signed thread permissions. There is no `Any` downcast,
-Rust trait object, or runtime lookup of the concrete Rust type.
+`ComArc<T>` owns one reference to the original allocation. It carries its
+matched operations and retains or releases through them on clone or drop.
+`ComRef<'a, T>` and `ComMut<'a, T>` use the method pair to lend shared or
+exclusive access within the lender's lifetime. A `ComBox<T>` uses the pair for
+its sole owner. Each signed projection supplies its own thread permissions.
 
-Raw optional absence is exactly `{null, null}`. Half-null records are malformed;
-checked boundaries return `NC_E_POINTER` before dereferencing either word.
-Safe handles use non-null fields, preserving two-word storage for their `Option`
-forms. That Rust niche is not a promised foreign layout: use `ComRaw` at the ABI.
-Raw copies do not acquire a reference or extend a borrow.
+Optional raw method views and boxed pairs use `{null, null}`. Optional shared
+owners use three null words. Partial records return `NC_E_POINTER` before any
+pointer dereference and transfer no custody. Use `ComRaw`, `NcRawSharedOwner`
+or `NcRawSharedLender` as the declared ABI slot requires. Rust optional handle
+layout stays local. Raw copies do not acquire owners or extend borrows.
 
 Erasing a raw table type to `ComRaw<IUnknown>` preserves the selected table's
-identity. It permits common lifecycle dispatch, but does not prove the pair is
-an IUnknown projection. This matters at plugin bootstrap: it transfers an erased
-interface view, the runtime validates/returns the factory view, and typed factory
-callers adopt it directly. Callers asking for IUnknown query that exact contract.
+identity. It allows identity inspection through the prefix. An actual
+`IUnknown` projection requires exact selection. Plugin bootstrap transfers a
+complete `NcRawSharedOwner<IUnknown>` with the authored root's view. The host
+validates the exact root and forwards the original three words.
 
 The [development COM ABI contract](../abi.md) specifies this layout,
 calling convention and ownership behavior. Discovery checks that baseline before
@@ -109,11 +110,12 @@ dispatch. Queries scan the exact identities already in those tables.
 Inspection retains the descriptor ancestry and associated descriptions when
 explicitly requested.
 
-A successful shared-owner query transfers exactly one reference and returns the same object
-address with the requested table. An absent IID returns `NC_E_NOINTERFACE`; a
-matching IID with a different signature returns `NC_E_ABI_VERSION`. Failure clears
-both output words. Typed callers also reject a returned different object and
-release its transferred reference. For exclusive objects, `ComBox::query(self)`
+Shared selection returns only a method table and leaves ownership unchanged.
+An absent IID returns `NC_E_NOINTERFACE`. A matching IID with a different
+signature returns `NC_E_ABI_VERSION`. A failed selector clears its table output.
+A typed owned query checks the table's exact identity, retains once, and keeps
+the original allocation address and operations. A support check acquires no
+owner. For exclusive objects, `ComBox::query(self)`
 moves the sole owner on success and returns it on failure. `query_ref(&self)`
 and `query_mut(&mut self)` borrow shared and exclusive projections.
 The object address identifies the allocation. The GUID and signature together
@@ -203,7 +205,8 @@ Removing five headers saves 40 bytes per object; every stored handle costs 8 ext
 bytes. This part breaks even at five handles. Handles **inside application state**
 also grow, so complete object-size changes cannot be inferred from the control
 area alone. Alignment, other allocations, handle arrays and method arguments
-must be accounted separately. Safe optional handles remain two words.
+must be accounted separately. Safe optional handles took two words at that
+revision.
 
 The repeated-diamond fixture has sixteen contracts including IUnknown. Its
 interface fields once occupied 4,096 bytes, later 256 bytes with unique two-word
@@ -387,9 +390,9 @@ replace the staged deployment.
 
 ### Separate linker experiment: packed relative relocations
 
-The current binaries contain 81,360 bytes in `.rela.dyn`. Many entries tell the
-loader how to adjust addresses in static tables. This is on-disk loader metadata,
-separate from the two words stored in a live `ComArc`.
+The measured binaries contained 81,360 bytes in `.rela.dyn`. Many entries told
+the loader how to adjust addresses in static tables. This on-disk loader metadata
+was separate from the two-word shared owner at that revision.
 
 Appending `-Wl,-z,pack-relative-relocs` at link time reduces the total to
 **1,415,448 bytes**, another **74,320-byte reduction** from the fixed query build.
@@ -455,16 +458,13 @@ Shared objects use strong and weak reference counts. Boxed objects have
 one owner. The [ABI specification](../abi.md#weak-lifetime-references)
 defines shared weak promotion and storage retention.
 
-The strong object/table handle remains two words; a weak handle now contains one
-control pointer. Generated allocations use the shared or boxed COM header in
-place of private Arc storage. One immutable class descriptor supplies typed
-destruction, allocator-local freeing and interface projections; construction
-and ABI contracts supply ownership policy.
-ComObject::UNKNOWN_VTABLE selects one canonical shared or exclusive prefix. Every
-projection copies that policy's callbacks, so release never dispatches between
-shared and boxed ownership. The C adapters are private; typed ownership operations
-and common weak bookkeeping are ordinary Rust helpers. No weak operation table
-or per-type counting wrapper is emitted.
+A method view is two words, a shared strong handle is three, and a weak
+handle is one. Generated allocations keep the shared or boxed COM header.
+One immutable class descriptor supplies value destruction, provider-local
+storage cleanup and canonical method tables. Construction and the ABI slot
+establish the ownership policy. All facets of an allocation share the same
+strong operations. Their identity-only prefixes select method behavior. Shared
+weak bookkeeping uses the common header and Rust lifetime engine.
 
 The shared header adds one class pointer relative to the former Arc header.
 The shared weak handle saves one pointer. Concrete value alignment can

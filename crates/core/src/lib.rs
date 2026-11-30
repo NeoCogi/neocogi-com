@@ -109,8 +109,12 @@ pub use metadata::{
     NcAbiTypeDescriptor, NcInterfaceDescriptor, NcInterfaceId, NcMethodDescriptor, NcMethodParamDescriptor, NcMethodReturnDescriptor,
     NcPluginDependencyDescriptor, NcQualifiedNameError, NcStaticUtf8, NcVersionTextError, validate_qualified_name, validate_version_text,
 };
-pub use object::{__nc_find_interface, __NcSupportedBy, ComInterface, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown, IUnknownVTable};
-pub use raw_handle::ComRaw;
+pub use object::{
+    __nc_find_interface, __nc_select_table, __NcSupportedBy, ComInterface, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown,
+    IUnknownVTable,
+};
+pub use raw_handle::{ComRaw, NcRawSharedLender, NcRawSharedOwner};
+pub use lifetime::NcSharedOwnerOps;
 #[doc(hidden)]
 pub use ptr::__NcSharedConstructor;
 pub use ptr::{ComMut, ComArc, ComRef, raw};

@@ -80,8 +80,9 @@ unsafe impl ComInterface for INcBytesAbi {
 ///
 /// This checked-in digest prevents the core crate from hashing during rustc
 /// constant evaluation while retaining an exact identity for the built-in ABI.
+/// SHA-256 of the UTF-8 string `neocogi:intrinsic-abi:NCAO:INcBytes:IUnknown;len(out u64);byte_at(u64,out u8);copy_to(u64,u64,out u8[])`.
 static INC_BYTES_SIGNATURE_BYTES: [u8; NcAbiDigest::SHA256_LEN] = [
-    71, 69, 76, 202, 70, 130, 55, 126, 208, 169, 176, 222, 188, 198, 1, 32, 114, 131, 193, 56, 26, 88, 89, 189, 249, 217, 140, 124, 226, 188, 245, 179,
+    37, 161, 217, 99, 103, 182, 235, 145, 248, 25, 8, 218, 12, 196, 107, 49, 81, 28, 131, 200, 219, 154, 119, 200, 113, 233, 103, 104, 142, 222, 101, 178,
 ];
 
 impl INcBytesAbi {
@@ -213,8 +214,9 @@ unsafe impl ComInterface for INcStringAbi {
 ///
 /// This checked-in digest prevents the core crate from hashing during rustc
 /// constant evaluation while retaining an exact identity for the built-in ABI.
+/// SHA-256 of the UTF-8 string `neocogi:intrinsic-abi:NCAO:INcString:IUnknown;byte_len(out u64);byte_at(u64,out u8);copy_to(u64,u64,out u8[])`.
 static INC_STRING_SIGNATURE_BYTES: [u8; NcAbiDigest::SHA256_LEN] = [
-    136, 107, 107, 108, 125, 132, 111, 183, 60, 96, 47, 101, 109, 36, 31, 75, 32, 5, 144, 2, 137, 101, 62, 228, 239, 51, 147, 236, 89, 63, 96, 168,
+    110, 240, 49, 210, 198, 162, 131, 70, 215, 60, 10, 53, 73, 128, 128, 170, 226, 49, 232, 94, 172, 120, 251, 196, 76, 197, 211, 170, 41, 164, 70, 71,
 ];
 
 impl INcStringAbi {

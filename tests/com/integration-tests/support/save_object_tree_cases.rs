@@ -15,11 +15,13 @@ use neocogi_com_sdk::persistence::{IPersistable, IPersistableAbi, IPersistableVt
 // It changes dispatch storage, with identical lifecycle methods and identity.
 static ALTERNATE: IUnknownVTable = IUnknownVTable {
     interface_id: &<IUnknown as ComInterface>::INTERFACE_ID,
-    ..neocogi_com_sdk::lifetime::SHARED_UNKNOWN_VTABLE
 };
 
 /// An exact shared vtable that observes retention and forwards it unchanged.
-static COUNTED_ROOT: IUnknownVTable = IUnknownVTable { add_ref: count_root_retain, ..ALTERNATE };
+static COUNTED_ROOT_OPS: neocogi_com_sdk::NcSharedOwnerOps = neocogi_com_sdk::NcSharedOwnerOps {
+    retain: count_root_retain,
+    ..neocogi_com_sdk::lifetime::SHARED_OWNER_OPS
+};
 
 thread_local! {
     /// Number of explicit AddRef calls made through the probe on this thread.
@@ -33,14 +35,14 @@ thread_local! {
 unsafe extern "C" fn count_root_retain(object: *mut core::ffi::c_void) -> u32 {
     ROOT_RETAINS.with(|count| count.set(count.get() + 1));
     // SAFETY: The probe has the exact backing precondition of the original slot.
-    unsafe { (ALTERNATE.add_ref)(object) }
+    unsafe { (neocogi_com_sdk::lifetime::SHARED_OWNER_OPS.retain)(object) }
 }
 
 /// Legal alternate exact IUnknown view transfers the same retained allocation.
 fn alternate(owner: ComArc<IUnknown>) -> ComArc<IUnknown> {
     let mut raw = owner.into_raw();
-    assert_ne!(raw.vtable, &ALTERNATE as *const _);
-    raw.vtable = &ALTERNATE;
+    assert_ne!(raw.view.vtable, &ALTERNATE as *const _);
+    raw.view.vtable = &ALTERNATE;
     // SAFETY: This exact duplicate table supports the same generated allocation.
     // No ownership changed: the input's one strong reference is transferred.
     unsafe { ComArc::from_raw_owned(raw) }.unwrap()
@@ -266,18 +268,14 @@ unsafe extern "C" fn oversized_length(_: *mut core::ffi::c_void, out: *mut u64) 
 /// Transfers one actual NcBytes owner through a table with one selected probe.
 fn failing_bytes(owner: ComArc<INcBytesAbi>, stage: usize) -> ComArc<INcBytesAbi> {
     let mut raw = owner.into_raw();
-    raw.vtable = BYTE_TABLES.with(|cell| {
+    raw.view.vtable = BYTE_TABLES.with(|cell| {
         let tables = cell.get_or_init(|| {
             // SAFETY: this owned actual byte object protects its immutable static table.
-            let original = unsafe { &*raw.vtable };
+            let original = unsafe { &*raw.view.vtable };
             ORIGINAL_COPY.with(|copy| copy.set(Some(original.copy_to)));
             let table = |len, copy_to| neocogi_com_sdk::INcBytesVTable {
                 unknown: IUnknownVTable {
                     interface_id: original.unknown.interface_id,
-                    query_interface: original.unknown.query_interface,
-                    add_ref: original.unknown.add_ref,
-                    release: original.unknown.release,
-                    downgrade: original.unknown.downgrade,
                 },
                 len,
                 byte_at: original.byte_at,
@@ -393,7 +391,7 @@ impl Entry {
                 // SAFETY: linked table is static; root and exclusive sink outlive the call.
                 let status = unsafe {
                     ((*neocogi_com_host::initialize_process().persistence).save_object_tree)(
-                        root.as_raw(),
+                        root.as_raw_lender(),
                         limits.into(),
                         Some(deliver),
                         core::ptr::from_mut(&mut sink).cast(),
@@ -423,9 +421,9 @@ fn snapshot_checks_root_budget_before_retaining() {
         _keepalive: Rc::default(),
     });
     let mut raw = root.into_raw();
-    raw.vtable = &COUNTED_ROOT;
-    // SAFETY: The shared allocation transfers one live owner and the alternate
-    // table preserves identity and forwards the original lifecycle operations.
+    raw.ownership = &COUNTED_ROOT_OPS;
+    // SAFETY: The transfer has one live owner. The counting operations
+    // preserve the exact backing, catalog and allocator of the original.
     let root = unsafe { ComArc::from_raw_owned(raw) }.unwrap();
     let limits = Limits::default();
     for entry in [Entry::Safe, Entry::Raw] {
@@ -434,7 +432,9 @@ fn snapshot_checks_root_budget_before_retaining() {
         assert_eq!(entry.capture(&root, Limits { depth: 0, ..limits }), Err(NC_E_OUT_OF_RANGE));
         assert_eq!(ROOT_RETAINS.with(Cell::get), 0);
         assert!(entry.capture(&root, limits).is_ok());
-        assert_eq!(ROOT_RETAINS.with(Cell::get), 1);
+        // The runtime retains its root, then acquires the persistence facet.
+        // Both credits use this allocation's original owner operations.
+        assert_eq!(ROOT_RETAINS.with(Cell::get), 2);
     }
 }
 

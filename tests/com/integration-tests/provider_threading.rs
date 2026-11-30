@@ -97,9 +97,8 @@ fn signed_interfaces_determine_shared_owner_permissions() {
                 // SAFETY: the owner retains the table and shared backing
                 // while the checked ABI query acquires its own reference.
                 unsafe {{
-                    let selected = neocogi_com_sdk::raw::__nc_query_interface(raw.cast(), &SharedAbi::INTERFACE_ID).unwrap();
+                    let selected = neocogi_com_sdk::raw::__nc_select_shared(pointer.as_raw_lender().cast(), &SharedAbi::INTERFACE_ID).unwrap();
                     assert_eq!(selected, raw.cast());
-                    assert_eq!(neocogi_com_sdk::raw::release(selected), 1);
                 }}
                 assert_eq!(pointer.clone().as_raw(), raw);
                 std::thread::spawn(move || assert_eq!(pointer.value(), Ok(42))).join().unwrap();

@@ -64,18 +64,28 @@ typedef struct NcPluginInfo {
     NcPluginRegistration registration;
 } NcPluginInfo;
 
-/* The result status selects the live union member, and success owns the pair. */
+/* Dispatch views have two words. Shared transfers and retainable lenders add operations. */
+typedef struct NcSharedOwnerOps NcSharedOwnerOps;
 struct IUnknown {
     void *object;
     const IUnknownVTable *vtable;
 };
+typedef struct NcRawSharedOwner { IUnknown view; const NcSharedOwnerOps *ownership; } NcRawSharedOwner;
+typedef struct NcRawSharedLender { IUnknown view; const NcSharedOwnerOps *ownership; } NcRawSharedLender;
+
+_Static_assert(sizeof(IUnknown) == 2 * sizeof(void *), "dispatch pair size");
+_Static_assert(sizeof(NcRawSharedOwner) == 3 * sizeof(void *), "strong owner size");
+_Static_assert(sizeof(NcRawSharedLender) == sizeof(NcRawSharedOwner), "lender size");
+_Static_assert(offsetof(NcRawSharedOwner, ownership) == 2 * sizeof(void *), "owner ops offset");
+
+/* Status selects the live union member. Success transfers one owner. */
 typedef struct NcFactoryResult {
     NcStatus status;
-    union { IUnknown owner; uint8_t inactive[sizeof(IUnknown)]; } payload;
+    union { NcRawSharedOwner owner; uint8_t inactive[sizeof(NcRawSharedOwner)]; } payload;
 } NcFactoryResult;
 
 _Static_assert(offsetof(NcFactoryResult, payload) == sizeof(void *), "factory result payload alignment");
-_Static_assert(sizeof(NcFactoryResult) == 3 * sizeof(void *), "factory result size");
+_Static_assert(sizeof(NcFactoryResult) == 4 * sizeof(void *), "factory result size");
 
 /* Host operations exercised by this fixture have their exact C signatures. */
 typedef struct NcPluginApi {
@@ -129,24 +139,37 @@ _Static_assert(sizeof(NcSharedWeakRaw) == sizeof(void *), "weak token must be on
 _Static_assert(offsetof(NcSharedWeakRaw, control) == 0, "shared weak token starts at its header pointer");
 
 struct IUnknownVTable {
-    /* Exact selected contract; receivers are direct object addresses in the native ABI. */
     const NcInterfaceId *interface_id;
-    NcStatus (*query_interface)(
-        void *self,
-        const NcInterfaceId *interface_id,
-        IUnknown *out
-    );
-    uint32_t (*add_ref)(void *self);
-    uint32_t (*release)(void *self);
-    /* Optional provider-owned weak lifetime token; this fixture does not request it. */
-    NcStatus (*downgrade)(void *self, NcSharedWeakRaw *out_weak);
 };
+
+struct NcSharedOwnerOps {
+    uint32_t (*retain)(void *object);
+    uint32_t (*release)(void *object);
+    NcStatus (*select)(void *object, const NcInterfaceId *, const IUnknownVTable **);
+    NcStatus (*downgrade)(void *object, NcSharedWeakRaw *);
+};
+
+_Static_assert(sizeof(IUnknownVTable) == sizeof(void *), "root identity prefix size");
+_Static_assert(sizeof(NcSharedOwnerOps) == 4 * sizeof(void *), "shared owner operation size");
+
+static int exact_identity(const IUnknownVTable *table, const NcInterfaceId *expected) {
+    return table && table->interface_id && table->interface_id->abi_signature.digest &&
+        expected->abi_signature.digest &&
+        memcmp(&table->interface_id->iid, &expected->iid, sizeof(NcGuid)) == 0 &&
+        memcmp(*table->interface_id->abi_signature.digest, *expected->abi_signature.digest, 32) == 0;
+}
 
 /* A raw borrowed/owned capability; ownership follows the enclosing operation. */
 struct INativeValueAbi {
     void *object;
     const INativeValueVTable *vtable;
 };
+
+typedef struct NativeValueOwner {
+    INativeValueAbi view;
+    const NcSharedOwnerOps *ownership;
+} NativeValueOwner;
+_Static_assert(sizeof(NativeValueOwner) == sizeof(NcRawSharedOwner), "typed shared owner size");
 
 struct INativeValueVTable {
     IUnknownVTable unknown;
@@ -170,7 +193,7 @@ struct INativeCalculatorVTable {
     INativeValueVTable base;
     NcStatus (*add)(void *self, int32_t a, int32_t b, int32_t *out);
     NcStatus (*reset)(void *self);
-    NcStatus (*make_value)(void *self, int32_t value, INativeValueAbi *out);
+    NcStatus (*make_value)(void *self, int32_t value, NativeValueOwner *out);
     NcStatus (*read_value)(void *self, INativeValueAbi value, int32_t *out);
     NcStatus (*sum_buffer)(
         void *self,
@@ -193,41 +216,34 @@ struct INativeCalculatorVTable {
     );
 };
 
-/* Borrow the caller's owner and prove QueryInterface compares all digest bytes,
- * independently of their address. No stack identity/digest may escape this call. */
+/* Selection compares all digest bytes and leaves strong ownership unchanged. */
 int32_t nc_c_exercise_signature(
-    IUnknown object,
+    NcRawSharedLender object,
     const NcInterfaceId *expected,
     NcStatus mismatch
 ) {
-    /* Distinct initialized C storage exercises the nullable pointer-to-array ABI. */
     uint8_t digest[32];
     memcpy(digest, *expected->abi_signature.digest, sizeof(digest));
     NcInterfaceId requested = *expected;
     requested.abi_signature.digest = (const uint8_t (*)[32])&digest;
-    IUnknown acquired = {0};
-    if (object.vtable->query_interface(object.object, &requested, &acquired) != 0)
-        return 0;
-    if (!acquired.object || !acquired.vtable)
-        return 0;
-    /* Successful negotiation owns one reference even with caller-local bytes. */
-    if (acquired.vtable->release(acquired.object) != 1)
-        return 0;
+    const IUnknownVTable *selected = NULL;
+    if (object.ownership->select(object.view.object, &requested, &selected) != 0 ||
+        !exact_identity(selected, &requested)) return 0;
+    if (object.ownership->retain(object.view.object) != 2 ||
+        object.ownership->release(object.view.object) != 1) return 0;
 
     for (size_t index = 0; index < sizeof(digest); ++index) {
         digest[index] ^= 1;
-        acquired = object; /* Borrowed sentinel: rejection must clear both words. */
-        NcStatus status = object.vtable->query_interface(object.object, &requested, &acquired);
-        if (status != mismatch || acquired.object || acquired.vtable)
-            return 0;
+        selected = object.view.vtable;
+        NcStatus status = object.ownership->select(object.view.object, &requested, &selected);
+        if (status != mismatch || selected) return 0;
         digest[index] ^= 1;
     }
 
-    /* Null is an absent digest, not permission to bypass exact negotiation. */
     requested.abi_signature.digest = NULL;
-    acquired = object;
-    NcStatus status = object.vtable->query_interface(object.object, &requested, &acquired);
-    return status == mismatch && !acquired.object && !acquired.vtable;
+    selected = object.view.vtable;
+    NcStatus status = object.ownership->select(object.view.object, &requested, &selected);
+    return status == mismatch && !selected;
 }
 
 typedef struct NativeCResults {
@@ -352,32 +368,23 @@ static int failed(NcStatus status) {
 }
 
 NcStatus nc_c_exercise_calculator(
-    IUnknown unknown,
+    NcRawSharedLender unknown,
     const NcInterfaceId *calculator_interface_id,
     NativeCResults *results,
     NcStatus pointer_status
 ) {
-    if ((unknown.object == 0 || unknown.vtable == 0) || calculator_interface_id == 0 || results == 0) {
+    if ((unknown.view.object == 0 || unknown.view.vtable == 0) || calculator_interface_id == 0 || results == 0) {
         return pointer_status;
     }
 
     memset(results, 0, sizeof(*results));
 
-    IUnknown queried = {0};
-    NcStatus status =
-        unknown.vtable->query_interface(
-            unknown.object,
-            calculator_interface_id,
-            &queried
-        );
-    if (failed(status)) {
-        return status;
-    }
-    if (queried.object == 0 || queried.vtable == 0 || queried.object != unknown.object) {
-        return pointer_status;
-    }
-
-    INativeCalculatorAbi calculator = {queried.object, (const INativeCalculatorVTable *)queried.vtable};
+    const IUnknownVTable *selected = NULL;
+    NcStatus status = unknown.ownership->select(unknown.view.object, calculator_interface_id, &selected);
+    if (failed(status)) return status;
+    if (!exact_identity(selected, calculator_interface_id)) return pointer_status;
+    unknown.ownership->retain(unknown.view.object);
+    INativeCalculatorAbi calculator = {unknown.view.object, (const INativeCalculatorVTable *)selected};
     void *calculator_unknown = calculator.object;
     int32_t inherited = 0;
     if (calculator.vtable->base.value(calculator.object, &inherited) != 0 || inherited != 23) {
@@ -386,9 +393,9 @@ NcStatus nc_c_exercise_calculator(
     }
 
     results->add_ref_count =
-        calculator.vtable->base.unknown.add_ref(calculator_unknown);
+        unknown.ownership->retain(calculator_unknown);
     results->release_extra_count =
-        calculator.vtable->base.unknown.release(calculator_unknown);
+        unknown.ownership->release(calculator_unknown);
 
     status = calculator.vtable->add(calculator.object, 2, 3, &results->sum);
     if (failed(status)) {
@@ -413,34 +420,34 @@ NcStatus nc_c_exercise_calculator(
         goto release_calculator;
     }
 
-    INativeValueAbi value = {0};
+    NativeValueOwner value = {0};
     status = calculator.vtable->make_value(calculator.object, 42, &value);
     if (failed(status)) {
         goto release_calculator;
     }
-    if (value.object == 0 || value.vtable == 0) {
+    if (value.view.object == 0 || value.view.vtable == 0 || !value.ownership) {
         status = pointer_status;
         goto release_calculator;
     }
 
-    status = value.vtable->value(value.object, &results->made_value);
+    status = value.view.vtable->value(value.view.object, &results->made_value);
     if (failed(status)) {
         goto release_value;
     }
 
-    status = calculator.vtable->read_value(calculator.object, value, &results->borrowed_value);
+    status = calculator.vtable->read_value(calculator.object, value.view, &results->borrowed_value);
     if (failed(status)) {
         goto release_value;
     }
 
     /* Both half-null shapes must fail before reading any typed method slot. */
-    INativeValueAbi malformed = {value.object, 0};
+    INativeValueAbi malformed = {value.view.object, 0};
     if (calculator.vtable->read_value(calculator.object, malformed, &results->borrowed_value) != pointer_status) {
         status = -98;
         goto release_value;
     }
     malformed.object = 0;
-    malformed.vtable = value.vtable;
+    malformed.vtable = value.view.vtable;
     if (calculator.vtable->read_value(calculator.object, malformed, &results->borrowed_value) != pointer_status) {
         status = -98;
         goto release_value;
@@ -530,31 +537,31 @@ NcStatus nc_c_exercise_calculator(
 
 release_value:
     results->release_value_count =
-        value.vtable->unknown.release(value.object);
+        value.ownership->release(value.view.object);
 
 release_calculator:
     results->release_query_count =
-        calculator.vtable->base.unknown.release(calculator_unknown);
+        unknown.ownership->release(calculator_unknown);
     return status;
 }
 
 /* Consumes one sole strong owner and checks the full weak protocol from plain C. */
-int nc_c_exercise_weak(IUnknown owned, const NcInterfaceId *requested, NcStatus dropped_status,
+int nc_c_exercise_weak(NcRawSharedOwner owned, const NcInterfaceId *requested, NcStatus dropped_status,
     void (*retain)(struct NcSharedLifetimeState *), void (*release)(struct NcSharedLifetimeState *),
-    NcStatus (*upgrade)(struct NcSharedLifetimeState *, const NcInterfaceId *, IUnknown *)) {
+    NcStatus (*upgrade)(struct NcSharedLifetimeState *, const NcInterfaceId *, NcRawSharedOwner *)) {
     NcSharedWeakRaw weak = {0};
-    if (!owned.vtable->downgrade || owned.vtable->downgrade(owned.object, &weak) != 0) return 0;
-    if ((void *)weak.control != owned.object) return 0;
+    if (!owned.ownership->downgrade || owned.ownership->downgrade(owned.view.object, &weak) != 0) return 0;
+    if ((void *)weak.control != owned.view.object) return 0;
     retain(weak.control);
-    IUnknown promoted = {0};
+    NcRawSharedOwner promoted = {0};
     if (upgrade(weak.control, requested, &promoted) != 0) return 0;
-    if (promoted.object != owned.object) return 0;
-    promoted.vtable->release(promoted.object);
-    owned.vtable->release(owned.object);
+    if (promoted.view.object != owned.view.object) return 0;
+    promoted.ownership->release(promoted.view.object);
+    owned.ownership->release(owned.view.object);
     /* Failure must clear even a nonempty output; owned's address is no longer dereferenced. */
     promoted = owned;
     NcStatus status = upgrade(weak.control, requested, &promoted);
-    int result = status == dropped_status && promoted.object == NULL && promoted.vtable == NULL;
+    int result = status == dropped_status && promoted.view.object == NULL && promoted.view.vtable == NULL && !promoted.ownership;
     release(weak.control);
     release(weak.control);
     return result;
@@ -641,10 +648,10 @@ int32_t nc_c_exercise_host_bootstrap(const NcHostApi *host, const NcPluginDescri
     if (result.status != expected || host->runtime->plugin_count() != 1)
         return 0;
     result = plugin->acquire(host);
-    if (result.status != 0 || !result.payload.owner.object || !result.payload.owner.vtable)
+    if (result.status != 0 || !result.payload.owner.view.object || !result.payload.owner.view.vtable || !result.payload.owner.ownership)
         return 0;
-    IUnknown owner = result.payload.owner;
-    if (owner.vtable->release(owner.object) != 0) return 0;
+    NcRawSharedOwner owner = result.payload.owner;
+    if (owner.ownership->release(owner.view.object) != 0) return 0;
 
     /* Only the old prefix is readable. Rejection must precede any child access. */
     const struct { size_t size; uint32_t family, generation; } old_host = {
@@ -658,7 +665,11 @@ int32_t nc_c_exercise_host_bootstrap(const NcHostApi *host, const NcPluginDescri
     const struct { size_t size; uint32_t marker, version; } previous_draft_host = {
         sizeof(NcHostApi), UINT32_C(0x4e434142), 4
     };
-    return plugin->acquire((const NcHostApi *)&previous_draft_host).status == incompatible;
+    if (plugin->acquire((const NcHostApi *)&previous_draft_host).status != incompatible) return 0;
+    const struct { size_t size; uint32_t marker, version; } previous_owner_host = {
+        sizeof(NcHostApi), UINT32_C(0x4e434146), 4
+    };
+    return plugin->acquire((const NcHostApi *)&previous_owner_host).status == incompatible;
 }
 
 /* Calls the fixture's registration, loading, lookup and acquisition slots. */
@@ -671,9 +682,9 @@ int32_t nc_c_exercise_registration(const NcPluginApi *api, const NcPluginDescrip
     if (linked.registration != 0 || dynamic.registration != linked.registration ||
         found.registration != linked.registration) return 0;
     NcFactoryResult result = api->acquire_factory_plugin(found.registration, found.factory.interface);
-    if (result.status != 0 || !result.payload.owner.object || !result.payload.owner.vtable) return 0;
-    IUnknown owner = result.payload.owner;
-    if (owner.vtable->release(owner.object) != 0) return 0;
+    if (result.status != 0 || !result.payload.owner.view.object || !result.payload.owner.view.vtable || !result.payload.owner.ownership) return 0;
+    NcRawSharedOwner owner = result.payload.owner;
+    if (owner.ownership->release(owner.view.object) != 0) return 0;
     return api->acquire_factory_plugin(SIZE_MAX, found.factory.interface).status == range_error;
 }
 
@@ -692,18 +703,17 @@ static uint32_t release_factory(void *object) {
     ++factory_released;
     return --*(uint32_t *)object;
 }
-static NcStatus query_factory(void *object, const NcInterfaceId *expected, IUnknown *out);
-static const IUnknownVTable FACTORY_TABLE = { &factory_contract, query_factory, retain_factory, release_factory, NULL };
-static const IUnknownVTable FACTORY_WITHOUT_ID = { NULL, query_factory, retain_factory, release_factory, NULL };
-static NcStatus query_factory(void *object, const NcInterfaceId *expected, IUnknown *out) {
-    if (!expected || !out) return -2;
-    *out = (IUnknown){0};
+static const IUnknownVTable FACTORY_TABLE = { &factory_contract };
+static const IUnknownVTable FACTORY_WITHOUT_ID = { NULL };
+static NcStatus select_factory(void *object, const NcInterfaceId *expected, const IUnknownVTable **out) {
+    if (!object || !expected || !out) return -2;
+    *out = NULL;
     if (factory_query_status < 0) return factory_query_status;
     if (!matches_factory(expected)) return -1;
-    retain_factory(object);
-    *out = (IUnknown){ object, &FACTORY_TABLE };
+    *out = &FACTORY_TABLE;
     return 0;
 }
+static const NcSharedOwnerOps FACTORY_OPS = { retain_factory, release_factory, select_factory, NULL };
 
 void nc_c_prepare_native_factory(const NcInterfaceId *identity, NcStatus query_status) {
     factory_contract = *identity;
@@ -714,13 +724,13 @@ void nc_c_prepare_native_factory(const NcInterfaceId *identity, NcStatus query_s
 
 unsigned nc_c_factory_releases(void) { return factory_released; }
 
-IUnknown nc_c_factory_pair(void) { return (IUnknown){ &factory_owners, &FACTORY_TABLE }; }
+NcRawSharedLender nc_c_factory_lender(void) { return (NcRawSharedLender){ { &factory_owners, &FACTORY_TABLE }, &FACTORY_OPS }; }
 
 static NcFactoryResult native_factory_result(const IUnknownVTable *table, int present) {
-    NcFactoryResult result = { .status = 1, .payload.owner = { NULL, table } };
+    NcFactoryResult result = { .status = 1, .payload.owner = { { NULL, table }, &FACTORY_OPS } };
     if (present) {
-        result.payload.owner.object = &factory_owners;
-        retain_factory(result.payload.owner.object);
+        result.payload.owner.view.object = &factory_owners;
+        retain_factory(result.payload.owner.view.object);
     }
     return result;
 }
@@ -793,18 +803,24 @@ static void nc_c_boxed_free(void *object) {
 
 /* Each callback family accepts exactly its declared state. No metadata kind,
  * opposite-policy token or universal weak operation participates in the protocol. */
+static void nc_c_dispose_boxed(IUnknown owner) {
+    if (!owner.object || !owner.vtable) return;
+    const NcObjectTypeInfo *info = ((const NcBoxedLifetimeState *)owner.object)->type_info;
+    void (*destroy)(void *) = info->destroy_value;
+    void (*deallocate)(void *) = info->deallocate;
+    destroy(owner.object);
+    deallocate(owner.object);
+}
+
 int nc_c_exercise_split_lifetimes(
-    const IUnknownVTable *shared_root, const IUnknownVTable *exclusive_root,
-    NcStatus dropped, NcStatus invalid,
+    const IUnknownVTable *root, const NcSharedOwnerOps *ops,
+    NcStatus dropped,
     void (*shared_retain)(NcSharedLifetimeState *),
     void (*shared_release)(NcSharedLifetimeState *),
-    NcStatus (*upgrade)(NcSharedLifetimeState *, const NcInterfaceId *, IUnknown *)) {
-    if (shared_root->release == exclusive_root->release ||
-        shared_root->add_ref == exclusive_root->add_ref) return 0;
-    const IUnknownVTable *shared_tables[1] = {shared_root};
-    const IUnknownVTable *exclusive_tables[1] = {exclusive_root};
-    const NcObjectTypeInfo shared_info = {nc_c_shared_destroy, nc_c_shared_free, shared_tables, 1};
-    const NcObjectTypeInfo boxed_info = {nc_c_boxed_destroy, nc_c_boxed_free, exclusive_tables, 1};
+    NcStatus (*upgrade)(NcSharedLifetimeState *, const NcInterfaceId *, NcRawSharedOwner *)) {
+    const IUnknownVTable *tables[1] = {root};
+    const NcObjectTypeInfo shared_info = {nc_c_shared_destroy, nc_c_shared_free, tables, 1};
+    const NcObjectTypeInfo boxed_info = {nc_c_boxed_destroy, nc_c_boxed_free, tables, 1};
     NcLifecycleCounters shared_counts = {0, 0}, boxed_counts = {0, 0};
     NcSharedCAllocation *shared = (NcSharedCAllocation *)malloc(sizeof(*shared));
     NcBoxedCAllocation *boxed = (NcBoxedCAllocation *)malloc(sizeof(*boxed));
@@ -817,28 +833,20 @@ int nc_c_exercise_split_lifetimes(
     boxed->counters = &boxed_counts;
 
     shared_retain(&shared->lifetime);
-    if (shared_root->add_ref(shared) != 2 || shared->lifetime.strong_count != 2) return 0;
-    if (shared_root->release(shared) != 1) return 0;
-    IUnknown output = {0};
-    if (upgrade(&shared->lifetime, shared_root->interface_id, &output) != 0 ||
-        output.object != shared || output.vtable != shared_root) return 0;
-    if (output.vtable->release(output.object) != 1) return 0;
-    if (shared_root->release(shared) != 0 || shared_counts.destroyed != 1 || shared_counts.freed != 0) return 0;
+    if (ops->retain(shared) != 2 || shared->lifetime.strong_count != 2) return 0;
+    if (ops->release(shared) != 1) return 0;
+    NcRawSharedOwner output = {0};
+    if (upgrade(&shared->lifetime, root->interface_id, &output) != 0 ||
+        output.view.object != shared || output.view.vtable != root || !output.ownership) return 0;
+    if (output.ownership->release(output.view.object) != 1) return 0;
+    if (ops->release(shared) != 0 || shared_counts.destroyed != 1 || shared_counts.freed != 0) return 0;
     if (shared->lifetime.strong_count != 0 || shared->lifetime.weak_count != 1) return 0;
-    if (upgrade(&shared->lifetime, shared_root->interface_id, &output) != dropped ||
-        output.object || output.vtable) return 0;
+    if (upgrade(&shared->lifetime, root->interface_id, &output) != dropped ||
+        output.view.object || output.view.vtable || output.ownership) return 0;
     shared_release(&shared->lifetime);
     if (shared_counts.freed != 1) return 0;
 
-    if (exclusive_root->add_ref(boxed) != 0) return 0;
-    output.object = boxed;
-    output.vtable = exclusive_root;
-    if (exclusive_root->query_interface(boxed, exclusive_root->interface_id, &output) != invalid ||
-        output.object || output.vtable) return 0;
-    NcSharedWeakRaw rejected = {0};
-    if (!exclusive_root->downgrade || exclusive_root->downgrade(boxed, &rejected) != invalid ||
-        rejected.control) return 0;
-    if (exclusive_root->release(boxed) != 0) return 0;
+    nc_c_dispose_boxed((IUnknown){boxed, root});
     return boxed_counts.freed == 1 && shared_counts.destroyed == 1 && boxed_counts.destroyed == 1;
 }
 
@@ -853,7 +861,7 @@ typedef struct NativeBoxedActions {
 typedef void (*NativeBoxedVisit)(void *context, NativeBoxedActions loan);
 struct NativeBoxedActionsTable {
     IUnknownVTable unknown;
-    NcStatus (*find)(void *, INativeValueAbi *);
+    NcStatus (*find)(void *, NativeValueOwner *);
     NcStatus (*invalidate)(void *);
     NcStatus (*child)(void *, NativeBoxedActions *);
     NcStatus (*child_mut)(void *, NativeBoxedActions *);
@@ -862,8 +870,8 @@ struct NativeBoxedActionsTable {
 };
 typedef struct NativeCapabilityTable {
     IUnknownVTable unknown;
-    NcStatus (*find)(void *, uint32_t, INativeValueAbi *);
-    NcStatus (*load)(void *, uint32_t, INativeValueAbi *);
+    NcStatus (*find)(void *, uint32_t, NativeValueOwner *);
+    NcStatus (*load)(void *, uint32_t, NativeValueOwner *);
     NcStatus (*observed)(void *, uint32_t, void *, NativeValueVisit);
     NcStatus (*read)(void *, INativeValueAbi, int32_t *);
     NcStatus (*invalidate)(void *);
@@ -916,20 +924,20 @@ static void visit_native_boxed_actions(void *context, NativeBoxedActions loan) {
 int32_t nc_c_exercise_callable_slots(NativeCapability receiver, NcStatus pointer, NcStatus dropped, NativeThreadProbe thread) {
     const NativeCapabilityTable *table = receiver.vtable;
     void *object = receiver.object;
-    INativeValueAbi output = {0};
+    NativeValueOwner output = {0};
     INativeValueAbi absent = {0};
     INativeValueAbi half = {object, NULL};
     NativeVisitState visitor = {thread, thread(), 0, 0};
     int32_t value;
-    if (table->load(object, 0, &output) != 0 || !output.object || !output.vtable) return 1;
-    INativeValueAbi other = output;
-    if (table->find(object, 1, &other) != 0 || other.object || other.vtable) return 2;
+    if (table->load(object, 0, &output) != 0 || !output.view.object || !output.view.vtable || !output.ownership) return 1;
+    NativeValueOwner other = output;
+    if (table->find(object, 1, &other) != 0 || other.view.object || other.view.vtable || other.ownership) return 2;
     other = output;
     if (table->load(object, 2, &other) != dropped ||
-        other.object != output.object || other.vtable != output.vtable) return 3;
+        other.view.object != output.view.object || other.view.vtable != output.view.vtable || other.ownership != output.ownership) return 3;
     if (table->read(object, absent, &value) != 0 || value != -1) return 4;
     if (table->read(object, half, &value) != pointer) return 5;
-    if (table->read(object, output, &value) != 0 || value != 42) return 6;
+    if (table->read(object, output.view, &value) != 0 || value != 42) return 6;
     if (table->observed(object, 0, &visitor, visit_native_value) != 0 ||
         visitor.calls != 1 || visitor.value != 42) return 7;
     if (table->observed(object, 1, &visitor, visit_native_value) != 0 ||
@@ -937,17 +945,17 @@ int32_t nc_c_exercise_callable_slots(NativeCapability receiver, NcStatus pointer
     if (table->observed(object, 2, &visitor, visit_native_value) != dropped || visitor.calls != 2) return 9;
     if (table->observed(object, 0, NULL, NULL) != pointer) return 10;
     if (table->invalidate(object) != 0) return 11;
-    if (output.vtable->value(output.object, &value) != 0 || value != 42) return 12;
+    if (output.view.vtable->value(output.view.object, &value) != 0 || value != 42) return 12;
     INativeValueAbi loan = {0};
     if (table->stable(object, 0, &loan) != 0 ||
-        loan.object != output.object || loan.vtable != output.vtable) return 13;
+        loan.object != output.view.object || loan.vtable != output.view.vtable) return 13;
     /* The source remains live after the slot returns. This pair owns nothing. */
     if (loan.vtable->value(loan.object, &value) != 0 || value != 42) return 14;
-    other = loan;
-    if (table->stable(object, 2, &other) != dropped ||
-        other.object != loan.object || other.vtable != loan.vtable) return 15;
-    if (table->stable(object, 1, &other) != 0 || other.object || other.vtable) return 16;
-    output.vtable->unknown.release(output.object);
+    INativeValueAbi other_loan = loan;
+    if (table->stable(object, 2, &other_loan) != dropped ||
+        other_loan.object != loan.object || other_loan.vtable != loan.vtable) return 15;
+    if (table->stable(object, 1, &other_loan) != 0 || other_loan.object || other_loan.vtable) return 16;
+    output.ownership->release(output.view.object);
     return 0;
 }
 
@@ -957,19 +965,19 @@ int32_t nc_c_exercise_boxed_loan_slots(NativeCapability receiver, NativeBoxedAct
                                      NcStatus pointer, NcStatus dropped, NativeThreadProbe thread) {
     const NativeBoxedActionsTable *table = root.vtable;
     NativeBoxedActions read = {0};
-    INativeValueAbi value = {0};
+    NativeValueOwner value = {0};
     if (table->child(root.object, &read) != 0 || !read.object || !read.vtable) return 1;
-    if (read.vtable->find(read.object, &value) != 0 || !value.object || !value.vtable) return 2;
+    if (read.vtable->find(read.object, &value) != 0 || !value.view.object || !value.view.vtable || !value.ownership) return 2;
     int32_t number;
-    NcStatus status = value.vtable->value(value.object, &number);
-    value.vtable->unknown.release(value.object);
+    NcStatus status = value.view.vtable->value(value.view.object, &number);
+    value.ownership->release(value.view.object);
     if (status != 0 || number != 42) return 3;
 
     NativeBoxedActions edit = {0};
     if (table->child_mut(root.object, &edit) != 0 || !edit.object || !edit.vtable) return 4;
     /* The shared child loan has ended. Transfer this reborrow for the call. */
     if (receiver.vtable->invalidate_borrowed(receiver.object, edit) != 0) return 5;
-    if (edit.vtable->find(edit.object, &value) != 0 || value.object || value.vtable) return 6;
+    if (edit.vtable->find(edit.object, &value) != 0 || value.view.object || value.view.vtable || value.ownership) return 6;
 
     NativeVisitState visitor = {thread, thread(), 0, 0};
     if (table->visit_child(root.object, &visitor, visit_native_boxed_actions) != 0 ||
@@ -1001,17 +1009,17 @@ NcStatus nc_c_absent_required_boxed_result(void *object, NativeBoxedActions *out
 }
 
 /* Rust allocates the owned value and supplies its valid lifecycle callbacks. */
-extern INativeValueAbi nc_rust_stale_optional_value(void);
+extern NativeValueOwner nc_rust_stale_optional_value(void);
 
 /* Replace only the owning result slot in a real shared receiver's exact vtable.
  * The modes distinguish absence, bad shape, call failure and stale metadata. */
-NcStatus nc_c_adverse_optional_result(void *object, uint32_t mode, INativeValueAbi *out) {
+NcStatus nc_c_adverse_optional_result(void *object, uint32_t mode, NativeValueOwner *out) {
     if (mode == 2) return -14; /* NC_E_DROPPED, without touching output. */
     if (mode == 3) {
         *out = nc_rust_stale_optional_value();
         return 0;
     }
-    INativeValueAbi result = {mode == 1 ? object : NULL, NULL};
+    NativeValueOwner result = { {mode == 1 ? object : NULL, NULL}, NULL };
     *out = result;
     return 0;
 }

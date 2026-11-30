@@ -33,16 +33,41 @@ mod unit_tests {
         }
     }
 
+    std::thread_local! {
+        static PUBLISHED: Cell<*mut core::ffi::c_void> = const { Cell::new(core::ptr::null_mut()) };
+        static RELEASED: Cell<*mut core::ffi::c_void> = const { Cell::new(core::ptr::null_mut()) };
+        static RELEASES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Observes which object is released before forwarding to the actual allocator.
+    unsafe extern "C" fn trace_release(object: *mut core::ffi::c_void) -> u32 {
+        RELEASED.with(|slot| slot.set(object));
+        RELEASES.with(|count| count.set(count.get() + 1));
+        // SAFETY: The instrumented transfer owns one generated Item allocation.
+        unsafe { (lifetime::SHARED_OWNER_OPS.release)(object) }
+    }
+
+    static TRACED_OWNER_OPS: NcSharedOwnerOps = NcSharedOwnerOps {
+        release: trace_release,
+        ..lifetime::SHARED_OWNER_OPS
+    };
+
     /// Forwards a successful real provider call, then corrupts an initialized
-    /// active wire byte. It leaves the successful owned result intact.
+    /// active wire byte. The returned owner preserves its original backing and
+    /// supplies independent operations that observe the release.
     unsafe extern "C" fn malformed_finish(this:*mut core::ffi::c_void,offset:u64,count:u64,
-        output:*mut <Completion as ComValue>::AbiRepr,written:*mut u64,out:*mut ComRaw<IUnknown>)->NcStatus {
+        output:*mut <Completion as ComValue>::AbiRepr,written:*mut u64,out:*mut NcRawSharedOwner<IUnknown>)->NcStatus {
         // SAFETY: this table is paired only with Units; all storage is the
         // generated wrapper's real prepared output and return slots.
         let status=unsafe { (IUnitsVtblFor::<Units>::VTABLE.finish)(this,offset,count,output,written,out) };
         if status==NC_OK {
-            // SAFETY: successful finish wrote one Done wire in nonempty storage.
-            unsafe { (*output).payload.case_0.field_0=7; }
+            // SAFETY: Successful finish initialized the owned result and one
+            // Done wire. Its real shared backing meets the tracer's contract.
+            unsafe {
+                (*out).ownership = &TRACED_OWNER_OPS;
+                PUBLISHED.with(|slot| slot.set((*out).view.object));
+                (*output).payload.case_0.field_0=7;
+            }
         }
         status
     }
@@ -112,14 +137,19 @@ mod unit_tests {
             neocogi_com_sdk::idl_metadata::FieldMetadata { name:"enabled",ty:neocogi_com_sdk::idl_metadata::ValueType::Scalar("bool") },
             neocogi_com_sdk::idl_metadata::FieldMetadata { name:"after",ty:neocogi_com_sdk::idl_metadata::ValueType::Scalar("u32") },
         ]));
-        let pair=owner.into_raw();
+        let mut transfer=owner.into_raw();
+        transfer.view.vtable=&MALFORMED;
         // SAFETY: exact same object/identity/thunks, with one checked output
         // corrupted after successful provider dispatch; consumes the owner token.
-        let malformed=unsafe { ComArc::<IUnitsAbi>::from_raw_owned(ComRaw { object:pair.object,vtable:&MALFORMED }) }.unwrap();
+        let malformed=unsafe { ComArc::<IUnitsAbi>::from_raw_owned(transfer) }.unwrap();
         let mut destination=NcOutputBuffer::new();
         let returned=malformed.finish(destination.output(0,1));
         assert_eq!(returned.err(),Some(NC_E_INVALID_ARG));
         assert!(destination.is_empty());
+        assert_eq!(RELEASES.with(Cell::get), 1);
+        let object = PUBLISHED.with(Cell::get);
+        assert!(!object.is_null());
+        assert_eq!(RELEASED.with(Cell::get), object);
         assert_eq!(drops.load(Ordering::SeqCst),1);
     }
 
