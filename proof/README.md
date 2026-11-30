@@ -36,7 +36,7 @@ point back to the named Lean definitions and theorems.
 | A usable whole-value writer excludes every other live claim in the same valid tree | [Borrow](ComProof/Borrow.lean) `Step.preserves`, `writer_is_only_claim`, `Trace.shared_never_writes` | `ComBox::{as_com_ref, as_com_mut, query_ref, query_mut}` in [boxed.rs](../crates/core/src/boxed.rs), `ComRef` and `ComMut` in [ptr.rs](../crates/core/src/ptr.rs) |
 | An acquired ordinary result keeps its receiver loan active, even for a read-only child of an exclusive receiver | [Borrow](ComProof/Borrow.lean) `exclusive_source_suspends_lender` and the [example traces](ComProof/BorrowExamples.lean) | `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs), `Container::child_read` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
 | An owner cannot move or drop until dependent loans end | [Boxed](ComProof/Boxed.lean) `owner_action_requires_idle`, `destroyed_is_terminal` | Consuming `ComBox::{into_raw, query}`, its `Drop` in [boxed.rs](../crates/core/src/boxed.rs), and `NcBoxedLifetimeState::release` in [lifetime.rs](../crates/core/src/lifetime.rs) |
-| A direct reborrow keeps its interface's permissions. A same-object facet selection can weaken them. A distinct child loan uses one of the exact signed result modes declared for that child path, allowing coexisting multi-facet child loans without admitting undeclared modes. | [Borrow](ComProof/Borrow.lean) `LoanOrigin.same_place`, `read_worker_requires_sync`, `writing_worker_checks_returned_permission`, `ending_exclusive` and the [example traces](ComProof/BorrowExamples.lean) | `Send` in [ptr.rs](../crates/core/src/ptr.rs) and `ComBox::query_ref` in [boxed.rs](../crates/core/src/boxed.rs), [`local_shared_owner_lends_two_interfaces_from_one_boxed_child`](../tests/com/integration-tests/exclusive_com.rs) and [`scoped_mutable_result_holds_field_guard_through_joined_worker`](../tests/com/integration-tests/exclusive_com.rs) and the [generated compiler checks](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
+| A direct reborrow keeps its interface mode. Same-place selection may weaken it. An admitted result edge recovers its exact declaring slot, invocation, lender, access and delivery. | [Borrow](ComProof/Borrow.lean) `LoanOrigin.same_place`, `LoanOrigin.result_admitted`, `read_worker_requires_sync`, `writing_worker_checks_returned_permission` and the [example traces](ComProof/BorrowExamples.lean) | `Send` in [ptr.rs](../crates/core/src/ptr.rs) and `ComBox::query_ref` in [boxed.rs](../crates/core/src/boxed.rs), [`local_shared_owner_lends_two_interfaces_from_one_boxed_child`](../tests/com/integration-tests/exclusive_com.rs) and [`scoped_mutable_result_holds_field_guard_through_joined_worker`](../tests/com/integration-tests/exclusive_com.rs) and the [generated compiler checks](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
 | Reachable loans retain their issuance evidence. A visitor waits for workers using its loan. Shared siblings can end independently. | [Borrow](ComProof/Borrow.lean) `Valid`, `Trace.preserves`, `finishing_with_live_read_child`, [Boxed](ComProof/Boxed.lean) `reachable_loans_valid`, and [shared visitor examples](ComProof/BorrowExamples.lean) | [Compiler probes for workers using the callback loan](../tests/com/integration-tests/interface_wrapper_type_checks.rs) and the [standard Rust example for an independent sibling](ComProof/BorrowExamples.lean) |
 | Shared counts stay bounded. Strong zero stays terminal. The implicit weak retains storage through destruction. | [Shared](ComProof/Shared.lean) `published_bounds`, `terminal_zero`, `destructor_retains_storage`, `finish_destruction_releases_implicit_weak` | `retain` and `NcSharedLifetimeState::{release, weak_release}` in [lifetime.rs](../crates/core/src/lifetime.rs) |
 | Shared selection checks the exact view before retaining. A failed selection leaves the count unchanged. Two Face facets retain and discard credits through one ownership domain. | [Wire](ComProof/Wire.lean) `selected_view_keeps_origin_and_ops` and [Shared](ComProof/Shared.lean) `rejected_selection_leaves_counts_unchanged`, `successful_query_retains_original_ops`, `face_views_share_one_owner_domain` | `ComArc::query` and `raw::__nc_select_shared` in [ptr.rs](../crates/core/src/ptr.rs) |
@@ -69,20 +69,28 @@ provides a [lifetime logic in Iris/Coq](https://people.mpi-sws.org/~dreyer/paper
 Neither supplies a drop-in Lean proof of this native ownership and worker
 contract.
 
-Each projected child path can have several exact declared modes. Before a loan
-enters the tree, the generated binding and producer establish the actual slot,
-lender, receiver and result access, and ordinary or scoped delivery. Rustc
-checks lexical worker scopes and trait bounds. The tree checks the dependencies
-between admitted loans. `Wire.lean` checks visitor cardinality and outcome
-within one invocation. Nested synchronous callbacks follow the native call stack.
+`LoanOrigin.result_admitted` recovers the exact declaration and live grant
+from a result edge. The grant binds the calling receiver and actual selected
+lender to the checked invocation. Two slots can return different signed
+facets at one child path. A second invocation of the same slot needs its own
+admission. Receiver-bound results reserve the borrow taken on the receiver,
+including the inherited visit through an exclusive first base.
 
-Lean preserves the permission bits of a direct reborrow. Rust preserves the exact
-interface marker and object/table pair. A borrowed facet query checks that the
-source supplies the target's requirements and can select a different table with
-equal permissions. The same-place selection rule models queries through the
-current handle. An ABI result on the same object can use separate lender evidence
-for the signed result, as the
-[`local_receiver_lends_an_independently_owned_facet_of_its_allocation`](../tests/com/integration-tests/exclusive_com.rs) shows.
+An independently admitted scoped result starts from the actual guard's tree.
+The Local receiver and mutex-held Shared owner in
+[`local_receiver_lends_an_independently_owned_facet_of_its_allocation`](../tests/com/integration-tests/exclusive_com.rs)
+name the same object and have separate authority roots. The provider supplies
+the live grant and available root access. A shared guard cannot install its
+visitor on an exclusive root. Address equality does not supply authority. A guarded exclusive
+child of a shared receiver likewise gets its own root after guard admission.
+The writer exclusion theorem applies to one tree. Cross-root aliasing, native
+lender liveness, and Rust's lexical worker scopes remain implementation premises.
+
+`Wire.lean` checks the first present callback pair, cardinality, and completion
+within one invocation. The model admits a visitor edge when the first exact
+present pair is checked. A duplicate or failing status can reject the call
+later, after the admitted visitor and its worker ran. Native callback nesting
+follows the call stack.
 
 The boxed proof assumes every valid route to the value derives from its sole
 owner or a genuine reborrow. The transition system tracks that contractual
@@ -95,10 +103,9 @@ aggregate allocation counts. It leaves Rust atomic ordering and allocator
 behavior to implementation validation. The rollback proof covers the anchor up
 to the implicit weak decrement. Rust borrows the actual weak token until
 `ComWeak::upgrade(&self)` returns.
-Root and declared child modes are producer premises established by Rust trait
-bounds or by the native provider's matching signed guarantees. Lean records
-the signed permissions of each loan and checks facet weakening and worker
-admission. The Local facet in the signed selection example is a same-place
+Root and granted facet modes come from Rust trait bounds or the native
+provider's signed guarantees. Lean checks the delivered mode against the exact
+slot, and checks facet weakening and worker admission. The Local facet in the signed selection example is a same-place
 loan dependent on the Shared owner. Completion of an actual worker is
 a premise of its join. A consuming boxed projection requires an
 idle owner and may weaken the signed mode. The boxed traces keep one mode
