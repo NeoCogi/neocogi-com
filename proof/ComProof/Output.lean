@@ -17,10 +17,10 @@ are premises. Rust tests check the actual outputs and owner destruction.
 
 ## Rust correspondence
 
-[`PreparedOutput::convert_output`](../../crates/core/src/output.rs#L376)
+[`PreparedOutput::convert_output`](../../crates/core/src/output.rs)
 checks the reported count against capacity before decoding. The proofs
 `acquirePrefix_ok_iff` and `acquirePrefix_agree` describe the validated prefix.
-[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L858)
+[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs)
 generates the following order for the two-output boxed return. Here `words`
 and `flags` are the exclusive prepared output guards.
 
@@ -246,7 +246,7 @@ theorem forward_checked_count (result : Option Wire.Capability) (buffer : Prefix
 /-!
 ## Boxed return and a late conversion error
 
-In [`boxed_return_drops_on_late_output_error`](../../tests/com/integration-tests/support/output_completion_fixture.rs#L483),
+In [`boxed_return_drops_on_late_output_error`](../../tests/com/integration-tests/support/output_completion_fixture.rs),
 the caller and provider exchange distinct boxes. The provider stores the input
 and returns the old box. It writes one value to each of two capacity-two
 outputs. The fixture's forwarding slot passes through the real thunk, then
@@ -325,7 +325,7 @@ example : complete weakReturn [invalidFlag] =
 /-!
 ## Forwarding one output
 
-[`NcOutputWriter::forward`](../../crates/core/src/output.rs#L84) lends the
+[`NcOutputWriter::forward`](../../crates/core/src/output.rs) lends the
 same capacity and wire slots to the inner call. It lends a private count
 starting at zero. The outer provider can return its own error even after
 the inner call successfully updates that count.

@@ -133,7 +133,7 @@ The fixture exercises discarding previous results, caller-side preparation
 failures, destruction of moved owners, output completion with allocation
 disabled, maximum-cost rejection, and malformed successful output.
 
-[`boxed_return_drops_on_late_output_error`](../../tests/com/integration-tests/support/output_completion_fixture.rs#L483)
+[`boxed_return_drops_on_late_output_error`](../../tests/com/integration-tests/support/output_completion_fixture.rs)
 passes an input box that the provider stores, then acquires a separate boxed
 return. A late boolean conversion failure leaves the earlier numeric stack
 prefix unpublished and destroys the returned box once. The stored input
@@ -142,12 +142,16 @@ short prefixes and the exact returned object.
 
 [Output.lean](../../proof/ComProof/Output.lean) checks reported prefix bounds,
 group publication, the first failing element and buffer, and the private count
-for a single forwarded output. Its custody theorem covers adopted boxed, strong
-shared, and weak shared returns (via `Wire.completeResult` and
-`Wire.completeWeakResult`). Weak value transport follows the
+for a single forwarded output. It records the cleanup obligation for adopted
+boxed, strong shared, and weak shared returns checked by `Wire.completeResult`,
+`Wire.completeSharedResult`, and `Wire.completeWeakResult`, respectively.
+Weak value transport follows the
 [weak result contract](../abi.md#shared-weak-result-and-value-transport).
 The model assumes valid raw storage and takes codec outcomes as inputs.
-The generated-call regressions check the actual boxed and weak Rust behavior.
+The generated Rust tests observe actual returned-owner settlement through
+[`boxed_return_drops_on_late_output_error`](../../tests/com/integration-tests/support/output_completion_fixture.rs),
+[`unit_calls_and_malformed_storage`](../../crates/idl/tests/fixtures/unit_values.rs), and
+[`adopted_weak_result_drops_on_late_output_error`](../../crates/idl/tests/fixtures/weak_shared.rs).
 
 [Native C](../../tests/com/integration-tests/fixtures/native-c-abi/native/caller.c)
 uses independent output signatures and raw storage. Readable-input regressions

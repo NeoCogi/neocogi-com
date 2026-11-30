@@ -285,7 +285,7 @@ example (projections : ProjectionModes) :
 
 `owner_action_requires_idle` establishes the move's loan precondition.
 The same-thread transfer keeps the modeled holder. Provider custody is
-exercised in [the forwarding fixture](../../tests/com/integration-tests/exclusive_com.rs#L441), where
+exercised in [`forwarded_owners_drop_or_remain_stored_after_error`](../../tests/com/integration-tests/exclusive_com.rs), where
 `ForwardPair::offer` takes both owners in declaration order and moves them into
 the downstream generated call:
 

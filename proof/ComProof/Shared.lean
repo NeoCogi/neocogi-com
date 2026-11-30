@@ -645,7 +645,7 @@ assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
 assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
 ```
 
-[`failed_promotion_rollback_destroys_the_final_owner`](../../crates/core/src/lifetime/tests.rs#L692).
+[`failed_promotion_rollback_destroys_the_final_owner`](../../crates/core/src/lifetime/tests.rs).
 
 The test hook releases the published owner after acquisition and before
 lookup. A rejected lookup then consumes the pending owner and starts
@@ -777,7 +777,7 @@ let worker = std::thread::spawn(move || owner.value());
 assert_eq!(worker.join().unwrap()?, 42);
 ```
 
-[`ComArc::query`](../../crates/core/src/ptr.rs#L288) requires this signed bound at compile time. The Rust test
+[`ComArc::query`](../../crates/core/src/ptr.rs) requires this signed bound at compile time. The Rust test
 `signed_shared_query_releases_headerless_local_facet_on_worker` checks the
 same allocation and final release through the provider's original owner operations.
 The count example assumes a conforming successful query on shared-header
@@ -824,8 +824,8 @@ assert!(selected.upgrade()?.is_none());
 drop((source, selected));
 ```
 
-[`ComWeak::query`](../../crates/core/src/weak.rs#L140),
-[`expired_query_retains_a_second_weak_owner`](../../crates/core/src/lifetime/tests.rs#L294)
+[`ComWeak::query`](../../crates/core/src/weak.rs),
+[`expired_query_retains_a_second_weak_owner`](../../crates/core/src/lifetime/tests.rs)
 and [the signed worker promotion test](../../tests/com/integration-tests/provider_state.rs#L109)
 check the actual token and returned interface. Consuming `into_unknown`
 moves a weak token to the Local type without an extra count. This query
@@ -877,7 +877,7 @@ assert_eq!(full, limit, "{operation}");
 assert_eq!(after_release, Some(limit - 1), "{operation}");
 ```
 
-[`shared_retain_and_promotion_can_take_the_last_count`](../../crates/core/src/lifetime/tests.rs#L499).
+[`shared_retain_and_promotion_can_take_the_last_count`](../../crates/core/src/lifetime/tests.rs).
 
 At limit two, ordinary retain and promotion can both reach strong two and
 release the acquired owner back to strong one. Promotion holds a pending
@@ -897,30 +897,14 @@ example :
     .releaseStrong (by decide), rfl, rfl⟩
 
 /-!
-The full-counter test checks strong `AddRef`, weak clone and weak promotion
-in separate children. The strong child calls the shared prefix at capacity
-and exits with the sentinel if it returns. The weak children use the same
-sentinel if the operation returns or unwinds.
+[`shared_counter_exhaustion_cannot_unwind_to_its_caller`](../../crates/core/src/lifetime/tests.rs)
+checks strong retention, weak clone and weak promotion in separate children.
+The strong child calls `SHARED_OWNER_OPS.retain` with the counter at capacity.
+The weak children exercise `ComWeak::clone` and `ComWeak::upgrade`. The fixture
+uses a sentinel exit if an operation returns or a weak operation unwinds.
 The parent requires the exhaustion diagnostic and checks for abort on Unix.
-[`counter_exhausted`](../../crates/core/src/lifetime.rs#L132) supplies the
-diagnostic at the non-unwinding boundary.
-
-```rust,ignore
-// Strong retain child.
-unsafe {
-    (*control).strong_count.store(isize::MAX as usize, Ordering::Relaxed);
-    (ROOT.add_ref)(control.cast());
-}
-
-// Weak promotion and clone children.
-if promotion {
-    drop(weak.upgrade());
-} else {
-    drop(weak.clone());
-}
-```
-
-[`shared_counter_exhaustion_cannot_unwind_to_its_caller`](../../crates/core/src/lifetime/tests.rs#L606).
+[`counter_exhausted`](../../crates/core/src/lifetime.rs) supplies the diagnostic
+at the non-unwinding boundary.
 
 `upgrade_at_capacity` excludes a successful Lean acquisition at the bound.
 The Rust test below exercises the same `retain` arithmetic used by
@@ -936,7 +920,7 @@ assert_eq!(retain(&AtomicUsize::new(0)), None);
 assert_eq!(count.load(Ordering::Relaxed), isize::MAX as usize);
 ```
 
-[`count_exhaustion_never_wraps_or_changes_the_counter`](../../crates/core/src/lifetime/tests.rs#L399).
+[`count_exhaustion_never_wraps_or_changes_the_counter`](../../crates/core/src/lifetime/tests.rs).
 -/
 
 example {s : State} : ¬ Step 2 ⟨1, 0, 1, .live⟩ .retainWeak s := by

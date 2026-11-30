@@ -759,9 +759,9 @@ unsafe { Self::__nc_from_raw_borrowed_checked(raw) }.map(Some)
 ```
 
 [`ComRaw`](../../crates/core/src/raw_handle.rs#L21),
-[`ComRef::__nc_from_raw_optional_borrowed_checked`](../../crates/core/src/ptr.rs#L335),
-[`raw::__nc_validate_iunknown_interface`](../../crates/core/src/ptr.rs#L495),
-[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs#L858).
+[`ComRef::__nc_from_raw_optional_borrowed_checked`](../../crates/core/src/ptr.rs),
+[`raw::__nc_validate_iunknown_interface`](../../crates/core/src/ptr.rs),
+[`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs).
 -/
 
 example : completeResult tables expected (.borrowed (optional := true) .shared) .success RawPair.null =

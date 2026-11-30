@@ -5,3 +5,4 @@ leanOptions = { warningAsError = true }
 
 [[lean_lib]]
 name = "ComProof"
+globs = ["ComProof.*"]
