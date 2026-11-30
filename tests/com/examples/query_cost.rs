@@ -1,11 +1,10 @@
-//! Controlled five-interface query/ownership probe; no rendering or application work.
+//! Measures separate shared ownership paths with an otherwise empty provider.
 //! Run with `cargo run --release -p neocogi-com-tests --example query_cost`.
-//! Each line reports integer nanoseconds per successful query plus balanced release;
-//! discard the first warmup line and compare the remaining samples on the same host.
-use neocogi_com_sdk::{com_object, ComInterface, IUnknown};
+//! Sample zero is warm-up. Each row includes the elapsed time and operation count.
+
+use neocogi_com_sdk::{com_object, ComArc, ComInterface, IUnknown, NcAbiDigest, NcGuid, NcInterfaceId, NC_E_ABI_VERSION, NC_E_NOINTERFACE};
 use std::{hint::black_box, time::Instant};
 
-// Contract identity and wire codecs are compiled from examples/schemas/nc/examples/query_cost.ncidl.
 #[allow(dead_code, unused_imports)]
 mod bindings {
     include!(concat!(env!("OUT_DIR"), "/example_query_cost.rs"));
@@ -13,38 +12,42 @@ mod bindings {
 use bindings::*;
 
 #[com_object(interfaces(ILeaf))]
-/// State is irrelevant to query dispatch and deliberately empty.
+/// An empty provider whose five interfaces use one shared allocation.
 struct Leaf;
 impl IWidget for Leaf {}
 impl ILayout for Leaf {}
 impl IEvents for Leaf {}
 impl ILeaf for Leaf {}
 
-/// Times rotating successful queries with exactly balanced ownership transfers.
-fn main() {
-    let object = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Leaf);
-    let identities = [
-        IUnknown::INTERFACE_ID,
-        ILeafAbi::INTERFACE_ID,
-        IWidgetAbi::INTERFACE_ID,
-        ILayoutAbi::INTERFACE_ID,
-        IEventsAbi::INTERFACE_ID,
-    ];
-    let source = black_box(object.as_raw_lender());
-    // Repeated runs expose scheduling variation; ignore the first warmup sample.
-    for _ in 0..6 {
+/// Times a batch without rounding short operations to whole nanoseconds.
+fn measure(label: &str, mut operation: impl FnMut()) {
+    const ITERATIONS: u32 = 1_000_000;
+    for sample in 0..6 {
         let start = Instant::now();
-        for _ in 0..200_000 {
-            for identity in &identities {
-                // SAFETY: the owner keeps the allocation and operations live. Each
-                // successful table selection is followed by one retain and release.
-                unsafe {
-                    let view = neocogi_com_sdk::raw::__nc_select_shared(source, black_box(identity)).unwrap();
-                    neocogi_com_sdk::raw::add_ref(source);
-                    neocogi_com_sdk::raw::release(neocogi_com_sdk::NcRawSharedOwner { view, ownership: source.ownership });
-                }
-            }
+        for _ in 0..ITERATIONS {
+            operation();
         }
-        println!("{}", start.elapsed().as_nanos() / 1_000_000);
+        println!("{label}\t{sample}\t{ITERATIONS}\t{}", start.elapsed().as_nanos());
     }
+}
+
+fn main() {
+    let owner = ComArc::<ILeafAbi>::new(Leaf);
+    let weak = owner.downgrade().unwrap();
+    let missing = NcInterfaceId::new(NcGuid::from_uuid_bytes([0; 16]), IUnknown::INTERFACE_ID.abi_signature);
+    let stale = NcInterfaceId::new(ILeafAbi::INTERFACE_ID.iid, NcAbiDigest::from_static(&[0xa5; 32]));
+    assert_eq!(owner.supports_interface_id(&missing), Err(NC_E_NOINTERFACE));
+    assert_eq!(owner.supports_interface_id(&stale), Err(NC_E_ABI_VERSION));
+
+    println!("operation\tsample\titerations\telapsed_ns");
+    measure("same-query/drop", || drop(black_box(black_box(&owner).query::<ILeafAbi>().unwrap())));
+    measure("cross-query/drop", || drop(black_box(black_box(&owner).query::<ILayoutAbi>().unwrap())));
+    measure("missing-iid", || {
+        let _ = black_box(black_box(&owner).supports_interface_id(black_box(&missing)));
+    });
+    measure("stale-digest", || {
+        let _ = black_box(black_box(&owner).supports_interface_id(black_box(&stale)));
+    });
+    measure("clone/drop", || drop(black_box(black_box(&owner).clone())));
+    measure("upgrade/drop", || drop(black_box(black_box(&weak).upgrade().unwrap().unwrap())));
 }

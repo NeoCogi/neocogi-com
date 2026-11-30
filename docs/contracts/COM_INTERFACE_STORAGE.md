@@ -441,16 +441,18 @@ Use the same workspace path, compiler, profile and features for size comparisons
 Reproduce historical deployment totals using their recorded revision, toolchain
 and application workload; the workflow at `531e1416` includes its original
 assembly command. Current SDK builds use [plain Cargo](../guides/COM_NATIVE.md)
-and include this query-only probe:
+and include this shared ownership probe:
 
 ```sh
 cargo run --offline --release -p neocogi-com-tests --example query_cost
 ```
 
-The query probe rotates five contracts and balances each successful query with
-Release. Interleave old/new binaries and discard each run's warmup. These samples
-measure query plus release, not application throughput. Save logs/binaries outside
-`target` before the required Cargo cleanup before and after every commit.
+The probe reports typed same-interface and cross-interface queries, support
+checks for missing and stale identities, clone, and weak promotion. Successful
+acquisitions each drop the acquired owner. Each tab-separated row reports the
+operation, sample index, iteration count, and elapsed nanoseconds. Interleave
+baseline and candidate runs and discard sample zero for each operation. Save
+logs and binaries outside `target` before Cargo cleanup.
 
 ## Shared weak lifetimes
 
