@@ -17,17 +17,17 @@ note: if you're trying to build a new `ComArc<IUnknown>` consider using one of t
    | |         I: __NcSupportedBy<T>,
    | |______________________________^
 ...
-   |       pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Option<Self> {
-   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |       pub unsafe fn from_raw_owned(raw: NcRawSharedOwner<T>) -> Option<Self> {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
-   |       pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
-   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |       pub unsafe fn __nc_from_raw_owned_checked(raw: NcRawSharedOwner<T>) -> Result<Self, NcStatus> {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
-   |       pub unsafe fn clone_from_raw(raw: ComRaw<T>) -> Option<Self> {
-   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |       pub unsafe fn clone_from_raw(raw: NcRawSharedLender<T>) -> Option<Self> {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
-   |       pub unsafe fn __nc_clone_from_raw_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
-   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |       pub unsafe fn __nc_clone_from_raw_checked(raw: NcRawSharedLender<T>) -> Result<Self, NcStatus> {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0599]: no associated function or constant named `new_cyclic` found for struct `ComBox<T>` in the current scope
   --> integration-tests/ui/object_no_cyclic_constructor.rs:13:33
