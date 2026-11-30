@@ -435,9 +435,9 @@ fn invalid_moved_output_returns_error_without_publishing_buffers() {
     assert!(flags.is_empty());
 }
 
-/// Preserves the real thunk's owner transfer and first prefix while invalidating
-/// the one initialized boolean byte in the later prefix.
-unsafe extern "C" fn invalid_exchange_flag(
+/// Preserves the real thunk's boxed transfer and numeric prefix while corrupting
+/// the initialized flag and, when selected, the return's interface identity.
+unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
     this: *mut std::ffi::c_void,
     item: ComRaw<IItemAbi>,
     words_offset: u64,
@@ -468,20 +468,33 @@ unsafe extern "C" fn invalid_exchange_flag(
         )
     };
     if status == NC_OK {
-        // SAFETY: successful dispatch initializes the count and the written prefix.
+        // SAFETY: successful dispatch initializes both reported prefixes and
+        // transfers a genuine box through the result slot. The replacement
+        // table has a readable common prefix and only serves identity rejection.
+        // The original object word still carries the declared boxed cleanup.
         unsafe {
+            assert_eq!((words_capacity, *words_written), (2, 1));
             assert_eq!((flags_capacity, *flags_written), (2, 1));
             flags.write(7);
+            if INVALID_IDENTITY {
+                (*result).vtable = core::ptr::from_ref(&lifetime::IUNKNOWN_VTABLE).cast();
+            }
         }
     }
     status
 }
 
-/// A late output error hides both prefixes and drops the acquired return box.
-/// The separate input owner remains in the receiver in both cases.
+/// Result rejection takes precedence over buffer rejection. Both failures
+/// settle the returned box and leave the separate input owned by the receiver.
 #[test]
 fn boxed_return_drops_on_late_output_error() {
-    for bad_flag in [false, true] {
+    enum ExchangeCase {
+        Valid,
+        InvalidFlag,
+        InvalidIdentityAndFlag,
+    }
+
+    for case in [ExchangeCase::Valid, ExchangeCase::InvalidFlag, ExchangeCase::InvalidIdentityAndFlag] {
         let return_drops = Arc::new(AtomicUsize::new(0));
         let input_drops = Arc::new(AtomicUsize::new(0));
         let old = ComBox::<IItemAbi>::new(Item { drops: return_drops.clone() });
@@ -492,29 +505,34 @@ fn boxed_return_drops_on_late_output_error() {
             children: [Some(old), None],
             calls: calls.clone(),
         });
-        let mut words = [std::mem::MaybeUninit::<u64>::uninit(); 2];
-        let mut written = 0;
-        let mut flags = NcOutputBuffer::new();
+        let mut words = [std::mem::MaybeUninit::new(19_u64), std::mem::MaybeUninit::uninit()];
+        let mut written = 1;
+        let mut flags = seeded_output(false);
         let word_output = NcOutput::from_slots(0, &mut words, &mut written).unwrap();
         let flag_output = flags.output(0, 2);
-        let result = if bad_flag {
-            let mut raw = receiver.as_com_mut().as_raw();
-            let table = ICompleteVTable {
-                exchange_with_outputs: invalid_exchange_flag,
-                ..ICompleteVtblFor::<Receiver>::VTABLE
-            };
-            raw.vtable = &table;
-            // SAFETY: the receiver and exact replacement table remain live
-            // throughout this exclusive call. Only the initialized wire byte changes.
-            let mut caller = unsafe { ComMut::<ICompleteAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
-            caller.exchange_with_outputs(input, word_output, flag_output)
-        } else {
-            receiver.exchange_with_outputs(input, word_output, flag_output)
+        let mut table = ICompleteVtblFor::<Receiver>::VTABLE;
+        let expected_error = match case {
+            ExchangeCase::Valid => None,
+            ExchangeCase::InvalidFlag => {
+                table.exchange_with_outputs = invalid_exchange_output::<false>;
+                Some(NC_E_INVALID_ARG)
+            }
+            ExchangeCase::InvalidIdentityAndFlag => {
+                table.exchange_with_outputs = invalid_exchange_output::<true>;
+                Some(NC_E_NOINTERFACE)
+            }
         };
+        let mut raw = receiver.as_com_mut().as_raw();
+        raw.vtable = &table;
+        // SAFETY: the receiver and exact replacement table remain live through
+        // this exclusive call. Only the two selected result validation cases
+        // change the return data produced by the genuine method thunk.
+        let mut caller = unsafe { ComMut::<ICompleteAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
+        let result = caller.exchange_with_outputs(input, word_output, flag_output);
 
         assert_eq!(calls.load(SeqCst), 1);
-        if bad_flag {
-            assert_eq!(result.unwrap_err(), NC_E_INVALID_ARG);
+        if let Some(status) = expected_error {
+            assert_eq!(result.unwrap_err(), status);
             assert_eq!(written, 0);
             assert!(flags.is_empty());
         } else {

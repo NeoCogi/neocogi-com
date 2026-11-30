@@ -138,7 +138,10 @@ passes an input box that the provider stores, then acquires a separate boxed
 return. A late boolean conversion failure leaves the earlier numeric stack
 prefix unpublished and destroys the returned box once. The stored input
 remains live until the receiver drops. The successful control checks both
-short prefixes and the exact returned object.
+short prefixes and the exact returned object. When the same call returns
+both a wrong-interface box and a malformed boolean, the caller reports
+`NC_E_NOINTERFACE` before buffer conversion. Both prefixes remain unpublished
+and the rejected box is destroyed through its own allocation's boxed backing.
 
 [Output.lean](../../proof/ComProof/Output.lean) checks reported prefix bounds,
 group publication, the first failing element and buffer, and the private count
