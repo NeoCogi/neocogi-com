@@ -351,7 +351,7 @@ slot, and bare unit inputs remain excluded. The
 [recursive value contract](RECURSIVE_VALUE_CONTRACT.md) defines conversion and budgets.
 
 Templates and concrete declarations share the explicit binary declaration
-encoder under `neocogi-idl:module-abi:v18`. The former separate template string
+encoder under `neocogi-idl:module-abi:v19`. The former separate template string
 encoding and its Debug-formatted policy values are removed. Both paths encode
 parameter positions, resolved free identities, member order, authored enum
 assignment presence, and declaration policies. Regenerate bindings and rebuild
@@ -374,7 +374,7 @@ followed by its element type. Base slots retain the explicit bound/free grammar
 described above.
 
 Interfaces have no implementation-role discriminator in their canonical encoding.
-Canonical encoding v18 covers ordinary value and callable-interface contracts,
+Canonical encoding v19 covers ordinary value and callable-interface contracts,
 including the allocation operations carried by `ComArc<I>` wires. A
 `ComBox<I>` input remains a two-word pair passed by value. Rebuild contracts,
 providers and hosts together, including built-in persistence bindings. Nominal IDs, the native ABI version, source-graph
@@ -802,8 +802,8 @@ enter generated contract data. Malformed attribute syntax and duplicate explicit
 UUID overrides remain errors.
 
 Generated nominal IDs and signatures change: rebuild contracts, providers and
-hosts together. Compiler encoding v18 records the versionless contract with
-separate shared owner operations. COM discovery uses ABI v2 for SDK 0.3.0,
+hosts together. Compiler encoding v19 records the versionless contract with
+two-word shared transfer and lender records. COM discovery uses ABI v2 for SDK 0.3.0,
 ABI v3 for SDK 0.4.0, and ABI v4 on
 this development branch.
 
@@ -1334,7 +1334,7 @@ for owned values and `std` where required by local code.
 - Each consumer’s build script generates its selected IDL; Cargo builds applications/plugins.
   Its IDL tools can inspect complete source declarations without shipping them.
 - `neocogi-inspect` reads plugin, dependency and factory metadata in
-  [inspection schema 13](../../tools/neocogi-inspect/README.md). It compares exact
+  [inspection schema 14](../../tools/neocogi-inspect/README.md). It compares exact
   factory signatures and plans provider load order.
 
 Use `interface` for public capabilities, required projections and typed object

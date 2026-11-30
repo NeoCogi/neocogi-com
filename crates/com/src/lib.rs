@@ -152,7 +152,7 @@ pub use neocogi_com::{
     QUALIFIED_NAME_INC_BYTES, QUALIFIED_NAME_INC_STRING, guid_from_qualified_name, raw, return_plugin_descriptor, validate_plugin_descriptor,
     validate_qualified_name, validate_version_text, validate_rust_path, NcRustPathError, NC_DESCRIPTOR_RUST_PATH_MAX_LEN,
 };
-pub use object::{__com_add_ref_count, __com_release_ref_count, ComExclusiveObject, ComObject};
+pub use object::{ComExclusiveObject, ComObject};
 #[cfg(feature = "alloc")]
 #[doc(hidden)]
 pub use object::{__ComBoxedInner, __ComSharedInner};
@@ -195,4 +195,4 @@ pub use neocogi_com::{NcScopedResultCallback, __nc_with_scoped_mut_result, __nc_
 #[doc(hidden)]
 pub use neocogi_com::__NcScopedPrefix;
 
-pub use neocogi_com::{__nc_select_table, NcRawSharedLender, NcRawSharedOwner, NcSharedOwnerOps};
+pub use neocogi_com::{NcRawSharedLender, NcRawSharedOwner};

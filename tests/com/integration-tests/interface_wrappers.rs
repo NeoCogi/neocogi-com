@@ -57,40 +57,6 @@ macro_rules! value_methods {
 value_methods!(SharedValue);
 value_methods!(ExclusiveValue);
 
-/// These counters observe only the instrumented table, independently of other tests.
-static RETAINS: AtomicUsize = AtomicUsize::new(0);
-/// Counts strong releases through the instrumented projection.
-static RELEASES: AtomicUsize = AtomicUsize::new(0);
-/// Counts weak-token acquisition through the instrumented projection.
-static DOWNGRADES: AtomicUsize = AtomicUsize::new(0);
-
-/// Forwards the original shared lifetime operation with an observable counter.
-unsafe extern "C" fn retain(this: *mut core::ffi::c_void) -> u32 {
-    RETAINS.fetch_add(1, Ordering::SeqCst);
-    // SAFETY: the static table is used only with SharedValue allocations.
-    unsafe { (neocogi_com_sdk::lifetime::SHARED_OWNER_OPS.retain)(this) }
-}
-/// Forwards consumption of the instrumented projection's actual owner token.
-unsafe extern "C" fn release(this: *mut core::ffi::c_void) -> u32 {
-    RELEASES.fetch_add(1, Ordering::SeqCst);
-    // SAFETY: each caller consumes exactly one retained SharedValue token.
-    unsafe { (neocogi_com_sdk::lifetime::SHARED_OWNER_OPS.release)(this) }
-}
-/// Forwards weak acquisition without changing the provider's canonical control.
-unsafe extern "C" fn downgrade(this: *mut core::ffi::c_void, out: *mut neocogi_com_sdk::NcSharedWeakRaw) -> NcStatus {
-    DOWNGRADES.fetch_add(1, Ordering::SeqCst);
-    // SAFETY: the provider is live and out is the caller's writable token slot.
-    unsafe { (neocogi_com_sdk::lifetime::SHARED_OWNER_OPS.downgrade.unwrap())(this, out) }
-}
-
-/// Counts the allocation-wide operations without changing any method table.
-static COUNTED_OPS: neocogi_com_sdk::NcSharedOwnerOps = neocogi_com_sdk::NcSharedOwnerOps {
-    retain,
-    release,
-    downgrade: Some(downgrade),
-    ..neocogi_com_sdk::lifetime::SHARED_OWNER_OPS
-};
-
 /// Independent static metadata with the generated interface's exact digest contents.
 static EQUIVALENT_DERIVED_DIGEST: [u8; 32] = {
     // SAFETY: generated interface metadata owns a permanent complete digest.
@@ -129,52 +95,68 @@ unsafe impl neocogi_com_sdk::ComInterface for OtherDerivedRevision {
     const THREADING: neocogi_com_sdk::NcAbiThreadingMode = <IDerivedAbi as neocogi_com_sdk::ComInterface>::THREADING;
 }
 
-/// Content-equal static identity bypasses discovery but still adds one shared owner.
+/// Alternate call behavior for an otherwise exact signed adapter table.
+unsafe extern "C" fn alternate_value(_: *mut core::ffi::c_void, out: *mut u32) -> NcStatus {
+    // SAFETY: The checked wrapper lends one writable result slot.
+    unsafe { out.write(97) };
+    neocogi_com_sdk::NC_OK
+}
+
+static ALTERNATE_DERIVED: IDerivedVTable = IDerivedVTable {
+    base: IValueVTable {
+        value: alternate_value,
+        ..IDerivedVtblFor::<SharedValue>::VTABLE.base
+    },
+};
+
+/// Adopted exact callable adapters survive clone and identity query. Discovery
+/// and weak promotion resolve the canonical provider table for the same object.
 #[test]
-fn shared_identity_queries_retain_once_and_reject_the_last_digest_byte() {
+fn shared_identity_queries_preserve_the_exact_adapter_view() {
+    use neocogi_com_sdk::{IUnknown, raw};
     let drops = Arc::new(AtomicUsize::new(0));
-    let root = ComArc::<::neocogi_com_sdk::IUnknown>::new(SharedValue {
+    let canonical = ComArc::<IDerivedAbi>::new(SharedValue {
         state: State {
             closed: Cell::new(false),
             drops: drops.clone(),
         },
     });
-    // SAFETY: The generated table has the exact generated IDerived identity and method
-    // thunks for this concrete allocation. Move, rather than duplicate, the root owner.
-    let owner = unsafe {
-        ComArc::<IDerivedAbi>::from_raw_owned(neocogi_com_sdk::NcRawSharedOwner {
-            view: neocogi_com_sdk::ComRaw {
-                object: root.into_raw().view.object,
-                vtable: &IDerivedVtblFor::<SharedValue>::VTABLE,
-            },
-            ownership: &COUNTED_OPS,
-        })
-    }
-    .unwrap();
+    let canonical_view = canonical.as_raw();
+    let mut transfer = canonical.into_raw();
+    transfer.view.vtable = &ALTERNATE_DERIVED;
+    // SAFETY: The exact static adapter calls this live shared allocation and
+    // carries its original strong credit. Its exact identity is in the catalog.
+    let owner = unsafe { ComArc::<IDerivedAbi>::__nc_from_raw_owned_checked(transfer) }.unwrap();
     let original = owner.as_raw();
-    let retains = RETAINS.load(Ordering::SeqCst);
-    let releases = RELEASES.load(Ordering::SeqCst);
-    // SAFETY: the generated digest is permanently readable metadata.
+    assert_ne!(original.vtable, canonical_view.vtable);
+    assert_eq!(owner.value(), Ok(97));
+    // Equivalent digests at different addresses still use the same-view path.
     assert_ne!(
         unsafe { IDerivedAbi::ABI_SIGNATURE.as_digest() }.unwrap().as_ptr(),
         EQUIVALENT_DERIVED_DIGEST.as_ptr()
     );
     assert_eq!(owner.query::<OtherDerivedRevision>().unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
-    assert_eq!(owner.as_raw(), original);
-    assert_eq!(RETAINS.load(Ordering::SeqCst), retains);
-    assert_eq!(RELEASES.load(Ordering::SeqCst), releases);
+
+    let cloned = owner.clone();
+    assert_eq!(cloned.as_raw(), original);
+    assert_eq!(cloned.value(), Ok(97));
     let equivalent = owner.query::<EquivalentDerived>().unwrap();
     assert_eq!(equivalent.as_raw().cast::<IDerivedAbi>(), original);
-    assert_eq!(RETAINS.load(Ordering::SeqCst), retains + 1);
     let projected = equivalent.query::<IDerivedAbi>().unwrap();
-    assert_eq!(RETAINS.load(Ordering::SeqCst), retains + 2);
-    assert_eq!(projected.value(), Ok(42));
-    drop((owner, equivalent));
-    assert_eq!(drops.load(Ordering::SeqCst), 0);
-    assert_eq!(projected.value(), Ok(42));
-    drop(projected);
-    assert_eq!(RELEASES.load(Ordering::SeqCst), releases + 3);
+    assert_eq!(projected.value(), Ok(97));
+    let root = owner.query::<IUnknown>().unwrap();
+    let discovered = root.query::<IDerivedAbi>().unwrap();
+    assert_eq!(discovered.as_raw(), canonical_view);
+    assert_eq!(discovered.value(), Ok(42));
+    let weak = owner.downgrade();
+    let promoted = weak.upgrade().unwrap().unwrap();
+    assert_eq!(promoted.as_raw(), canonical_view);
+    assert_eq!(promoted.value(), Ok(42));
+    drop((cloned, equivalent, projected, root, discovered, promoted));
+    // SAFETY: This exact transfer consumes the sole remaining strong credit.
+    assert_eq!(unsafe { raw::release(owner.into_raw()) }, 0);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
+    assert!(weak.upgrade().unwrap().is_none());
 }
 
 /// Box identity queries move the sole owner and return it unchanged on revision failure.
@@ -212,20 +194,7 @@ fn method_view_reborrows_have_no_lifecycle_traffic() {
             drops: drops.clone(),
         },
     });
-    let mut raw = owner.into_raw();
-    raw.ownership = &COUNTED_OPS;
-    // SAFETY: this table has the exact generated identity, method thunks and
-    // allocation type. It consumes the original owner token without retaining.
-    let owner = unsafe { ComArc::<IDerivedAbi>::from_raw_owned(raw) }.unwrap();
     let pair = owner.as_raw();
-    let counts = || {
-        (
-            RETAINS.load(Ordering::SeqCst),
-            RELEASES.load(Ordering::SeqCst),
-            DOWNGRADES.load(Ordering::SeqCst),
-        )
-    };
-    let before = counts();
     let wrapper: &<IDerivedAbi as neocogi_com_sdk::ComRustInterface>::Wrapper = &owner;
     let named: &IDerivedWrapper = wrapper;
     assert_eq!(named.value(), Ok(42));
@@ -238,12 +207,8 @@ fn method_view_reborrows_have_no_lifecycle_traffic() {
     }
     assert_eq!(owner.value(), Err(NC_E_CLOSED));
     assert_eq!(owner.as_raw(), pair);
-    assert_eq!(counts(), before);
-    let clone = owner.clone();
-    assert_eq!(RETAINS.load(Ordering::SeqCst), before.0 + 1);
-    drop(clone);
-    drop(owner);
-    assert_eq!(RELEASES.load(Ordering::SeqCst), before.1 + 2);
+    // SAFETY: The transferred credit is the only owner of this allocation.
+    assert_eq!(unsafe { neocogi_com_sdk::raw::release(owner.into_raw()) }, 0);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 

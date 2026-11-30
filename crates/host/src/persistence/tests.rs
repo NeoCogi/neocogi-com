@@ -364,11 +364,7 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     let mut receipt = SaveReceipt::default();
     // The output starts with a sentinel copied from a live lender. Failure must
     // clear the entire record without consuming that lender.
-    let lender = value.as_raw_lender();
-    let mut root = neocogi_com_sdk::NcRawSharedOwner {
-        view: lender.view,
-        ownership: lender.ownership,
-    };
+    let mut root = neocogi_com_sdk::NcRawSharedOwner { view: value.as_raw() };
     // SAFETY: Owners, context, input bytes, output and receipt remain live for
     // each synchronous call; inputs do not overlap either writable output.
     unsafe {

@@ -1,4 +1,4 @@
-//! Typed storage hooks and reference-count primitives used by generated classes.
+//! Typed storage hooks used by generated classes.
 
 #[cfg(feature = "alloc")]
 mod storage;
@@ -7,8 +7,6 @@ pub use storage::{__ComBoxedInner, __ComSharedInner};
 
 use core::ffi::c_void;
 use neocogi_com::NcStatus;
-
-pub use neocogi_com::{__com_add_ref_count, __com_release_ref_count};
 
 /// Construction proof connecting generated projections to a concrete Rust value.
 ///

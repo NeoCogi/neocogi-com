@@ -83,10 +83,10 @@ fn main(runtime: RuntimeHandle) {
     let message = messages.try_recv().unwrap();
     let origin = message.source;
     let changed = message.extent;
-    assert!(origin.same_object(&object.downgrade().unwrap()));
+    assert!(origin.same_object(&object.downgrade()));
     assert_eq!((changed.width, changed.height), (44, 31));
     // A promotion crosses from the host's weak protocol into plugin-owned storage.
-    let weak = object.downgrade().unwrap();
+    let weak = object.downgrade();
     let promoted = weak.upgrade().unwrap().expect("live plugin object");
     assert_eq!(promoted.extent().unwrap(), extent);
     drop(promoted);
@@ -99,7 +99,7 @@ fn main(runtime: RuntimeHandle) {
     let message = messages.try_recv().unwrap();
     let origin = message.source;
     let changed = message.extent;
-    assert!(origin.same_object(&restored.downgrade().unwrap()));
+    assert!(origin.same_object(&restored.downgrade()));
     assert_eq!((changed.width, changed.height), (45, 32));
     // No queued origin or persistent recipe is allowed to keep either object alive.
     // These assertions execute in release/abort builds too, unlike debug_assert.

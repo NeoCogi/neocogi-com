@@ -7,6 +7,9 @@ use std::{
 };
 use neocogi_com_sdk::{NcStatus, NC_E_ABI_VERSION, NC_E_OUT_OF_RANGE};
 
+#[path = "fixtures/legacy-bootstrap/src/preceding_v4.rs"]
+mod preceding_v4;
+
 #[path = "fixtures/legacy-bootstrap/src/previous_v4.rs"]
 mod previous_v4;
 
@@ -60,6 +63,7 @@ fn retired_host_prefixes_are_rejected_before_authored_acquisition() {
         [0x4e43_4f4d, 5],
         [previous_v4::PREVIOUS_MAGIC, previous_v4::PREVIOUS_VERSION],
         [registered_v4::MAGIC, registered_v4::VERSION],
+        [preceding_v4::MAGIC, preceding_v4::VERSION],
         [NC_COM_ABI_MAGIC, 5],
         [NC_COM_ABI_MAGIC, 24],
     ] {
@@ -96,6 +100,17 @@ fn retired_host_prefixes_are_rejected_before_authored_acquisition() {
         assert_eq!(registered_v4::read_descriptor_prefix(registered.words.as_ptr()), NC_OK);
         assert_eq!(registered_v4::read_host_prefix(core::ptr::from_ref(host).cast()), NC_E_ABI_VERSION);
         assert_eq!(registered_v4::read_descriptor_prefix(core::ptr::from_ref(descriptor).cast()), NC_E_ABI_VERSION);
+    }
+    let preceding = RejectedHostPrefix {
+        size: core::mem::size_of::<NcHostApi>(),
+        words: [preceding_v4::MAGIC, preceding_v4::VERSION],
+    };
+    // SAFETY: All arguments expose the stable prefixes checked by the reader.
+    unsafe {
+        assert_eq!(preceding_v4::read_host_prefix(core::ptr::from_ref(&preceding).cast()), NC_OK);
+        assert_eq!(preceding_v4::read_descriptor_prefix(preceding.words.as_ptr()), NC_OK);
+        assert_eq!(preceding_v4::read_host_prefix(core::ptr::from_ref(host).cast()), NC_E_ABI_VERSION);
+        assert_eq!(preceding_v4::read_descriptor_prefix(core::ptr::from_ref(descriptor).cast()), NC_E_ABI_VERSION);
     }
     // SAFETY: This test executable retains the selected complete process host.
     let result = unsafe { acquire(host) };
@@ -178,7 +193,7 @@ fn child(mode: &str, stage: &Path, marker: &Path) -> Output {
 #[test]
 fn retired_bootstrap_is_rejected_before_its_callback() {
     let current = provider(Some("current,dynamic-plugin"));
-    for features in [None, Some("legacy-unified"), Some("previous-v4"), Some("registered-v4")] {
+    for features in [None, Some("legacy-unified"), Some("previous-v4"), Some("registered-v4"), Some("preceding-v4")] {
         let legacy = provider(features);
         let marker = legacy.path().join("bootstrap.marker");
         let inspection = child("inspect", legacy.path(), &marker);
@@ -280,9 +295,9 @@ fn generation_child() {
                 Ok(_) => panic!("empty fixture returned a child"),
             };
             assert_eq!(error, NC_E_OUT_OF_RANGE);
-            // The loaded provider acquires the weak token. This image promotes
-            // it using its own common operations and the same provider catalog.
-            let weak = root.downgrade().unwrap();
+            // This image acquires and promotes the weak token on the loaded
+            // provider's common header.
+            let weak = root.downgrade();
             let promoted = weak.upgrade().unwrap().unwrap();
             assert_eq!(root.as_raw(), promoted.as_raw());
             drop(root);

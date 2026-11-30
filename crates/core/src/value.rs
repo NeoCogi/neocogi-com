@@ -676,7 +676,7 @@ unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComArc<T> {
     }
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
         budget.value(|_| {
-            // SAFETY: the wire lends matched owner operations under a live
+            // SAFETY: the wire lends a common shared header under a live
             // source. Exact identity validation precedes independent retention.
             unsafe { Self::__nc_clone_from_raw_checked(*wire) }
         })

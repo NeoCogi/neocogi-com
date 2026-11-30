@@ -2,50 +2,44 @@
 //!
 //! Factories use the list loan for the call and may keep the owned child
 //! references returned by `get`. Only COM reference counting changes the list
-//! after publication. Final list release frees storage in the allocating runtime.
+//! after publication. Final strong release drops the child owners. Weak observers
+//! retain the inactive list storage through final weak release.
 
-use core::{ffi::c_void, sync::atomic::AtomicU32};
+use core::ffi::c_void;
 use neocogi_com_sdk::{
-    ComInterface, ComArc, ComRaw, IUnknown, IUnknownVTable, NcRawSharedOwner, NcSharedOwnerOps, NcInterfaceId, NcStatus, __com_add_ref_count,
-    __com_release_ref_count, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK,
+    ComArc, ComInterface, ComObject, IUnknown, IUnknownVTable, NcRawSharedOwner, NcStatus, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, __ComSharedInner,
+    lifetime::IUNKNOWN_VTABLE,
     persistence::{IObjectChildrenAbi, IObjectChildrenVTable},
 };
 
 #[cfg(test)]
 mod tests;
 
-/// One allocation owns both interface projections and all constructed children.
+/// Immutable payload containing the completed children.
+#[repr(transparent)]
 struct Children {
-    /// Shared strong count for the canonical identity and list projection.
-    references: AtomicU32,
-    /// Fully constructed descendants, released when the final list owner leaves.
+    /// Child ownership ends with the final strong list credit.
     values: Vec<ComArc<IUnknown>>,
 }
 
-/// Publishes a complete immutable list with one owned interface reference.
+// SAFETY: the catalog exposes only shared reads of this exact storage. The
+// list and IUnknown are Local, matching the stored children's permissions.
+unsafe impl ComObject for Children {
+    const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
+    const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, (&raw const CHILDREN_VTABLE).cast()];
+
+    unsafe fn borrow_abi_ref<'a>(object: *mut c_void) -> Result<&'a Self, NcStatus> {
+        // SAFETY: the matched receiver remains live through the shared loan.
+        unsafe { __ComSharedInner::<Self>::borrow_ref(object) }
+    }
+}
+
+/// Publishes an immutable list, or drops all input owners on allocation refusal.
 pub(super) fn create(values: Vec<ComArc<IUnknown>>) -> Result<ComArc<IObjectChildrenAbi>, NcStatus> {
     // Reject a count that the u32 list contract cannot represent before publish.
     u32::try_from(values.len()).map_err(|_| NC_E_OUT_OF_RANGE)?;
-    // SAFETY: The nonzero concrete layout is allocated with the global allocator,
-    // matching the Box::from_raw in final Release. Values stay owned on refusal.
-    let object = unsafe { std::alloc::alloc(std::alloc::Layout::new::<Children>()) }.cast::<Children>();
-    if object.is_null() {
-        return Err(NC_E_OUT_OF_MEMORY);
-    }
-    // SAFETY: Fresh aligned storage is initialized once before publication.
-    unsafe { object.write(Children { references: AtomicU32::new(1), values }) };
-    // SAFETY: This allocation is exclusively owned and not yet published.
-    // Static vtables share this allocation; no interface fields need installation.
-    Ok(unsafe {
-        ComArc::from_raw_owned(NcRawSharedOwner {
-            view: ComRaw {
-                object: object.cast(),
-                vtable: &CHILDREN_VTABLE,
-            },
-            ownership: &OWNER_OPS,
-        })
-    }
-    .expect("allocated children object is present"))
+    // SAFETY: Children uses this same common storage in every method thunk.
+    unsafe { __ComSharedInner::try_into_shared(Children { values }) }
 }
 
 /// Immutable method table for the persistence child-list interface.
@@ -57,80 +51,6 @@ static CHILDREN_VTABLE: IObjectChildrenVTable = IObjectChildrenVTable {
     get,
 };
 
-/// Recovers immutable storage from either of this allocation's live projections.
-///
-/// # Safety
-/// Non-null `this` must be our live allocation address for the returned borrow.
-unsafe fn storage<'a>(this: *mut c_void) -> Result<&'a Children, NcStatus> {
-    if this.is_null() {
-        return Err(NC_E_POINTER);
-    }
-    // SAFETY: The paired table accepts the live Children allocation directly.
-    unsafe { this.cast::<Children>().as_ref() }.ok_or(NC_E_POINTER)
-}
-
-/// Returns only exact interface identities and clears outputs before validation.
-///
-/// # Safety
-/// `this` is live; non-null requested/out point to readable/writable ABI storage.
-unsafe extern "C" fn select(this: *mut c_void, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
-    // SAFETY: the list owner keeps its canonical immutable tables available.
-    unsafe {
-        neocogi_com_sdk::__nc_select_table(
-            this,
-            requested,
-            out,
-            &[&neocogi_com_sdk::lifetime::IUNKNOWN_VTABLE, (&raw const CHILDREN_VTABLE).cast()],
-        )
-    }
-}
-
-/// Strong-only ownership shared by all list projections.
-static OWNER_OPS: NcSharedOwnerOps = NcSharedOwnerOps {
-    retain: add_ref,
-    release,
-    select,
-    downgrade: None,
-};
-
-/// Retains the allocation through either interface projection.
-///
-/// # Safety
-/// Non-null `this` must be a live projection from `create`.
-unsafe extern "C" fn add_ref(this: *mut c_void) -> u32 {
-    // SAFETY: The caller owns a live reference for this synchronous call.
-    match unsafe { storage(this) } {
-        Ok(object) => __com_add_ref_count(&object.references).expect("COM reference count exhausted or unowned"),
-        Err(_) => 0,
-    }
-}
-
-/// Drops descendants and storage once both projections lose their final owner.
-///
-/// # Safety
-/// Non-null `this` must transfer one owned reference from `create` or AddRef.
-unsafe extern "C" fn release(this: *mut c_void) -> u32 {
-    // Preserve the original owning pointer for deallocation. A pointer derived
-    // from the shared storage view below only carries that borrow's permissions
-    // and cannot be used to reconstruct an owning Box over the whole allocation.
-    let pointer = this.cast::<Children>();
-    // SAFETY: The transferred reference keeps storage alive until the decrement.
-    let object = match unsafe { storage(this) } {
-        Ok(object) => object,
-        Err(_) => return 0,
-    };
-    match __com_release_ref_count(&object.references) {
-        Some(0) => {
-            // SAFETY: The last reference owns the original Box allocation;
-            // no access to object or its projections follows this destruction.
-            unsafe { drop(Box::from_raw(pointer)) };
-            0
-        }
-        Some(remaining) => remaining,
-        None => 0,
-    }
-}
-
 /// Reports the count checked before the list was published.
 ///
 /// # Safety
@@ -139,8 +59,8 @@ unsafe extern "C" fn count(this: *mut c_void, out: *mut u32) -> NcStatus {
     if out.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: Every list table shares the common lifecycle prefix.
-    match unsafe { storage(this.cast()) } {
+    // SAFETY: the live list loan grants shared access to the payload.
+    match unsafe { Children::borrow_abi_ref(this) } {
         Ok(object) => {
             // SAFETY: The count fits u32 and the output is writable.
             unsafe { out.write(object.values.len() as u32) };
@@ -158,10 +78,10 @@ unsafe extern "C" fn get(this: *mut c_void, index: u32, out: *mut NcRawSharedOwn
     if out.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: Clear failures before entering any child reference-count callback.
+    // SAFETY: the checked destination accepts the null failure record.
     unsafe { out.write(NcRawSharedOwner::null()) };
-    // SAFETY: The live list carries our common storage prefix.
-    let object = match unsafe { storage(this.cast()) } {
+    // SAFETY: the live list loan grants shared access to the payload.
+    let object = match unsafe { Children::borrow_abi_ref(this) } {
         Ok(object) => object,
         Err(status) => return status,
     };

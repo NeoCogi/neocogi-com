@@ -5,8 +5,8 @@ import ComProof.Wire
 # Shared ownership
 
 This model describes one allocation backed by `NcSharedLifetimeState` at the
-linearization points of its strong and weak operations. Standalone strong-only
-providers have their own representation. It splits a promotion into acquisition and lookup so
+linearization points of its strong and weak operations. It covers every
+shared provider and splits promotion into acquisition and lookup so
 ordinary owners may release while the lookup is pending. The caller's borrowed
 weak token stays live through that operation. The model tracks aggregate counts
 under lawful handle use. Atomic ordering, pointer validity, and execution of
@@ -435,16 +435,15 @@ theorem reclaimed_has_no_successful_step {limit : Nat} {s t : State} {action : A
 /-!
 ## Selection before retaining
 
-The selector returns only a candidate method table. `raw::__nc_select_shared`
-checks shape and exact identity before `ComArc::query` retains with the
-source's original operations. Selection itself has no counter transition.
+`raw::__nc_select_shared` selects the exact table from the original shared
+header before `ComArc::query` retains on that same allocation. Selection itself has no counter transition.
 Identical-interface query can retain directly using the already validated
 source. `ComArc::supports_interface_id` stops after selection, and a consuming
 factory projection moves an existing credit.
 
 [`ComArc::query` and `raw::__nc_select_shared`](../../crates/core/src/ptr.rs)
-describe the SDK sequence. The live matched source and valid callback layout
-are premises. The effect model records successful strong operations and
+describe the SDK sequence. A live source with genuine shared backing and a
+coherent catalog remains a premise. The effect model records successful strong operations and
 leaves fail-stop exhaustion outside continuing traces.
 -/
 
@@ -452,41 +451,41 @@ leaves fail-stop exhaustion outside continuing traces.
 validation succeeds. A rejection leaves both the original lender and state
 alone. This applies to a selected view and a decoded retainable lender. -/
 inductive CheckedAcquisition (limit : Nat) (source : State) :
-    Except Wire.Error Wire.PresentSharedRecord →
-    Except Wire.Error Wire.PresentSharedRecord → State → Prop where
+    Except Wire.Error Wire.PresentPair →
+    Except Wire.Error Wire.PresentPair → State → Prop where
   | reject (error : Wire.Error) : CheckedAcquisition limit source (.error error) (.error error) source
-  | retain (record : Wire.PresentSharedRecord) (step : Step limit source .retainStrong target) :
+  | retain (record : Wire.PresentPair) (step : Step limit source .retainStrong target) :
       CheckedAcquisition limit source (.ok record) (.ok record) target
 
 /-- A selector failure or rejected table produces no independent owner. -/
-theorem rejected_selection_leaves_counts_unchanged {source : Wire.PresentSharedRecord}
-    (selected : Wire.selectSharedView identityAt select expected source.toRaw = .error error)
+theorem rejected_selection_leaves_counts_unchanged {source : Wire.PresentPair}
+    (selected : Wire.selectSharedView identityAt catalog expected source.toRaw = .error error)
     (query : CheckedAcquisition limit before
-      (Wire.selectSharedView identityAt select expected source.toRaw) result after) :
+      (Wire.selectSharedView identityAt catalog expected source.toRaw) result after) :
     result = .error error ∧ after = before := by
   rw [selected] at query
   cases query
   exact ⟨rfl, rfl⟩
 
 /-- A checked query reports one owner of the exact view. It preserves the
-original allocation and operations, and increments the strong count once. -/
-theorem successful_query_retains_original_ops {source : Wire.PresentSharedRecord}
+original allocation and increments the strong count once. -/
+theorem successful_query_retains_original {source : Wire.PresentPair}
     (query : CheckedAcquisition limit before
-      (Wire.selectSharedView identityAt select expected source.toRaw) (.ok result) after) :
-    result.view.objectWord = source.view.objectWord ∧ result.opsWord = source.opsWord ∧
-      identityAt result.view.tableWord = some expected ∧
+      (Wire.selectSharedView identityAt catalog expected source.toRaw) (.ok result) after) :
+    result.objectWord = source.objectWord ∧
+      identityAt result.tableWord = some expected ∧
       after.strong = before.strong + 1 ∧ after.weak = before.weak := by
-  cases chosen : Wire.selectSharedView identityAt select expected source.toRaw with
+  cases chosen : Wire.selectSharedView identityAt catalog expected source.toRaw with
   | error =>
       rw [chosen] at query
       cases query
   | ok selected =>
       rw [chosen] at query
-      obtain ⟨origin, ops, exactId⟩ := Wire.selected_view_keeps_origin_and_ops source chosen
+      obtain ⟨origin, exactId⟩ := Wire.selected_view_keeps_origin source chosen
       cases query with
       | retain _ step =>
           cases step
-          exact ⟨origin, ops, exactId, by simp [State.strong, Nat.add_right_comm], rfl⟩
+          exact ⟨origin, exactId, by simp [State.strong, Nat.add_right_comm], rfl⟩
 
 /-- A complete but rejected retainable record gains no credit and owes no
 cleanup. The original lender remains held by its caller. -/
@@ -498,11 +497,11 @@ theorem rejected_lender_leaves_counts_unchanged
   cases acquired
   exact ⟨rfl, rfl⟩
 
-/-- The successful lender decoder retains through the original operations
-only after shape and exact identity validation. -/
-theorem successful_lender_retains_original_ops
+/-- The successful lender decoder retains on the original allocation only after
+shape and exact identity validation. -/
+theorem successful_lender_retains_original
     (acquired : CheckedAcquisition limit before (Wire.checkSharedLender identityAt expected raw) (.ok result) after) :
-    raw = result.toRaw ∧ identityAt result.view.tableWord = some expected ∧
+    raw = result.toRaw ∧ identityAt result.tableWord = some expected ∧
       after.strong = before.strong + 1 ∧ after.weak = before.weak := by
   cases checked : Wire.checkSharedLender identityAt expected raw with
   | error =>
@@ -510,33 +509,80 @@ theorem successful_lender_retains_original_ops
       cases acquired
   | ok lender =>
       rw [checked] at acquired
-      obtain ⟨words, exactId⟩ := Wire.checked_lender_authorizes_original_ops checked
+      obtain ⟨words, exactId⟩ := Wire.checked_lender_authorizes_original checked
       cases acquired with
       | retain _ step =>
           cases step
           exact ⟨words, exactId, by simp [State.strong, Nat.add_right_comm], rfl⟩
 
+/-- Cloning takes one counted retain and returns the original pair. Exact query
+uses the same operation when the caller already has the requested identity. -/
+theorem clone_retains_original_view (pair : Wire.PresentPair)
+    (cloned : CheckedAcquisition limit before (.ok pair) (.ok result) after) :
+    result = pair ∧ after.strong = before.strong + 1 ∧ after.weak = before.weak := by
+  cases cloned with
+  | retain _ step =>
+      cases step
+      exact ⟨rfl, by simp [State.strong, Nat.add_right_comm], rfl⟩
+
+/-- Same-exact query uses the already established identity as the only table
+evidence. Its acquisition is the same single retain as clone. -/
+theorem same_exact_query_retains_without_lookup {identityAt : Nat → Option Wire.Identity}
+    (pair : Wire.PresentPair)
+    (signed : identityAt pair.tableWord = some expected)
+    (acquired : CheckedAcquisition limit before (.ok pair) (.ok result) after) :
+    result = pair ∧ identityAt result.tableWord = some expected ∧
+      after.strong = before.strong + 1 ∧ after.weak = before.weak := by
+  obtain ⟨rfl, strong, weak⟩ := clone_retains_original_view pair acquired
+  exact ⟨rfl, signed, strong, weak⟩
+
+/-- Supports returns the catalog status without an ownership transition. -/
+def checkSupport (state : State) (selection : Except Wire.Error Wire.PresentPair) :
+    Except Wire.Error Unit × State := (selection.map fun _ => (), state)
+
+theorem support_keeps_state (state : State) (selection : Except Wire.Error Wire.PresentPair) :
+    (checkSupport state selection).2 = state := rfl
+
+/-- A weak token is a control address. A successful downgrade retains that
+header while keeping the live strong owner in place. -/
+def downgradeControl (pair : Wire.PresentPair) : Nat := pair.objectWord
+
+theorem downgrade_retains_same_control (pair : Wire.PresentPair) (control : Nat)
+    (token : downgradeControl pair = control) (retained : Step limit before .retainWeak after) :
+    control = pair.objectWord ∧ after.strong = before.strong ∧ after.weak = before.weak + 1 := by
+  cases retained
+  exact ⟨token.symm, rfl, by simp [State.weak, State.implicitWeak, Nat.add_right_comm]⟩
+
+/-- A retained catalog can answer an exact weak query after expiration.
+The query acquires a weak credit for the same address while strong remains zero. -/
+theorem expired_weak_query_retains_control {control : Nat} (catalog : Wire.SharedCatalog identityAt)
+    (found : catalog.lookup control expected = .ok table)
+    (expired : before.strong = 0) (retained : Step limit before .retainWeak after) :
+    identityAt table = some expected ∧ after.strong = 0 ∧ after.weak = before.weak + 1 := by
+  cases retained
+  exact ⟨catalog.exactTable found, expired, by simp [State.weak, State.implicitWeak, Nat.add_right_comm]⟩
+
 /-!
 ## Observing expiration after promotion
 
-`ComArc` holds an object, table and operations word. Downgrade retains a weak owner of the
+`ComArc` holds the original allocation address and selected table. Downgrade retains a weak owner of the
 shared control header. Upgrade borrows that weak owner, checks for zero before
 lookup, and acquires a strong count by compare-exchange when live and below
-capacity. A completed promotion publishes the exact table and the common
-shared operations justified by the weak header's declared backing. Lookup
+capacity. A completed promotion publishes the original address and exact table for the weak header's
+declared backing. Lookup
 failure releases the pending count.
 
 ```rust
-let weak = owner.downgrade()?;
+let weak = owner.downgrade();
 let promoted = weak.upgrade()?.expect("live owner");
 drop(owner);
 drop(promoted);
 assert!(weak.upgrade()?.is_none());
 ```
 
-[`nc_shared_downgrade`](../../crates/core/src/lifetime.rs#L218),
-[`ComWeak::upgrade`](../../crates/core/src/weak.rs#L114),
-[`NcSharedLifetimeState::upgrade`](../../crates/core/src/lifetime.rs#L314).
+[`ComArc::downgrade`](../../crates/core/src/ptr.rs),
+[`ComWeak::upgrade`](../../crates/core/src/weak.rs),
+[`NcSharedLifetimeState::upgrade`](../../crates/core/src/lifetime.rs).
 
 This schedule assumes no other strong owner appears. Step 2 consists of
 `.acquireForUpgrade` followed by `.lookupSucceeded`. Step 4 consists of the
@@ -630,8 +676,8 @@ A different thread with an explicit weak may clone and drop a token during
 this interval. Start at strong zero with one explicit weak, pass from weak
 count 2 to 3 to 2, then take the implicit decrement to 1. The last weak
 decrement gives its releaser responsibility for deallocation.
-[`NcSharedLifetimeState::release`](../../crates/core/src/lifetime.rs#L178),
-[`NcSharedLifetimeState::weak_release`](../../crates/core/src/lifetime.rs#L385).
+[`NcSharedLifetimeState::release`](../../crates/core/src/lifetime.rs#L159),
+[`NcSharedLifetimeState::weak_release`](../../crates/core/src/lifetime.rs#L299).
 -/
 
 example (limit : Nat) (room : 2 < limit) :
@@ -719,9 +765,9 @@ let worker = std::thread::spawn(move || owner.value());
 assert_eq!(worker.join().unwrap()?, 42);
 ```
 
-[`ComArc::query`](../../crates/core/src/ptr.rs) requires this signed bound at compile time. The Rust test
-`signed_shared_query_releases_headerless_local_facet_on_worker` checks the
-same allocation and final release through the provider's original owner operations.
+[`ComArc::query`](../../crates/core/src/ptr.rs) requires this signed bound at compile time. The [signed provider tests](../../tests/com/integration-tests/provider_threading.rs)
+check the permitted access modes, and [shared lifetime tests](../../crates/core/src/lifetime/tests.rs)
+check final cleanup on an allowed worker.
 The count example assumes a conforming successful query on shared-header
 storage. It increases the allocation-wide strong count by one while the original
 owner stays unchanged.
@@ -758,7 +804,7 @@ its allocation's canonical Local IUnknown. The same weakening premise
 used for strong selection applies.
 
 ```rust
-let source = owner.downgrade()?;
+let source = owner.downgrade();
 drop(owner); // Assume this was the last strong owner.
 let selected: ComWeak<IUnknown> = source.query()?;
 assert!(source.same_object(&selected));
@@ -783,27 +829,6 @@ example : Trace 2 ⟨0, 0, 1, .destroyed⟩ [.retainWeak, .releaseWeak, .release
   exact .cons (.retainWeak (Or.inr (by decide)) (by decide))
     (.cons (.releaseWeak (by decide) (Or.inl (by simp [State.hasWeakAnchor])))
       (.cons (.releaseWeak (by decide) (Or.inl (by simp [State.hasWeakAnchor]))) (.nil _)))
-
-/-!
-## Rejecting a native token for another allocation
-
-A successful native downgrade must transfer a weak reference to its source.
-The [downgrade adapter](../../crates/core/src/weak.rs#L197) compares the control
-address with the live owner before adopting it. It explicitly releases a
-wrong but genuine transferred token through that token's own shared header.
-
-```rust
-// The fixture returns a retained weak token for other_owner.
-assert_eq!(source_owner.downgrade().unwrap_err(), NC_E_INVALID_ARG);
-drop((source_owner, other_owner));
-assert_eq!(other_counts.freed.load(Ordering::SeqCst), 1);
-```
-
-The [actual downgrade regression](../../crates/core/src/lifetime/tests.rs#L126)
-compares addresses and observes deallocation. The single-allocation count
-model describes the cleanup as `Step.releaseWeak` with the rejected token's
-allocation as its state.
--/
 
 /-!
 ## Checking the count limit
@@ -841,7 +866,7 @@ example :
 /-!
 [`shared_counter_exhaustion_cannot_unwind_to_its_caller`](../../crates/core/src/lifetime/tests.rs)
 checks strong retention, weak clone and weak promotion in separate children.
-The strong child calls `SHARED_OWNER_OPS.retain` with the counter at capacity.
+The strong child calls `NcSharedLifetimeState::retain` at capacity.
 The weak children exercise `ComWeak::clone` and `ComWeak::upgrade`. The fixture
 uses a sentinel exit if an operation returns or a weak operation unwinds.
 The parent requires the exhaustion diagnostic and checks for abort on Unix.

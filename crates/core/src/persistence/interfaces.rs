@@ -10,9 +10,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    128u8, 69u8, 227u8, 130u8, 38u8, 170u8, 45u8, 115u8, 31u8, 169u8, 92u8, 6u8, 224u8,
-    103u8, 227u8, 217u8, 236u8, 145u8, 212u8, 157u8, 231u8, 54u8, 176u8, 103u8, 150u8,
-    153u8, 246u8, 194u8, 222u8, 241u8, 215u8, 39u8,
+    55u8, 225u8, 183u8, 41u8, 5u8, 168u8, 111u8, 156u8, 243u8, 133u8, 168u8, 62u8, 65u8,
+    55u8, 179u8, 92u8, 159u8, 80u8, 239u8, 130u8, 55u8, 121u8, 38u8, 134u8, 7u8, 190u8,
+    76u8, 109u8, 226u8, 28u8, 241u8, 245u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.persistence";
@@ -208,7 +208,7 @@ const _: () = {
 impl IObjectChildrenAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"9&\xC2\x9C\xC1\xB9\xFC\xE5$\x8CV\x9F\xB3Q\xF4\xCC\x9D\x01>_\xDD\xE4\x01\xF7(G\xC1\xDF\r>\x87\xFB",
+        b"\xB3&F\x9Bp\xA3\xEE8\x88\xE037\xF5]#\xE8\x9035\x1A\x05Qn\xB3\x94\xEAn\x83\xC9\x12\x02S",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -272,9 +272,9 @@ impl IObjectChildrenAbi {
 impl IObjectChildrenAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        5u8, 230u8, 22u8, 235u8, 148u8, 132u8, 41u8, 153u8, 95u8, 81u8, 29u8, 63u8, 98u8,
-        40u8, 17u8, 166u8, 95u8, 24u8, 29u8, 59u8, 43u8, 119u8, 224u8, 33u8, 4u8, 172u8,
-        208u8, 238u8, 120u8, 148u8, 42u8, 243u8,
+        204u8, 243u8, 13u8, 44u8, 0u8, 238u8, 238u8, 176u8, 101u8, 1u8, 30u8, 32u8, 44u8,
+        157u8, 5u8, 189u8, 19u8, 215u8, 103u8, 80u8, 45u8, 246u8, 181u8, 104u8, 216u8,
+        55u8, 136u8, 77u8, 108u8, 195u8, 54u8, 50u8,
     ];
 }
 /// Supplies data for an owned object tree. The application keeps the complete saved view stable throughout a synchronous save, including during reentry.
@@ -639,7 +639,7 @@ const _: () = {
 impl IPersistableAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x85\xD41\xA50\xFD+\xD5@\x10\xA7\xF1\xF4\x11\x0E\x004PP\x860\xD4L\x82\xAA%\x99\x17(Re\xC6",
+        b"\xDF~\xA7E\xF9%\x85\x96\xE1c\xC8\xC9;\xA8\xD6o\xA2\x16\x97\x01b\x03\xAA\x08\x9E\xB9\x7Fm\xF7\xDAQ\xDD",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 5usize] = [
@@ -745,9 +745,9 @@ impl IPersistableAbi {
 impl IPersistableAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        43u8, 198u8, 76u8, 201u8, 137u8, 208u8, 213u8, 225u8, 144u8, 247u8, 16u8, 100u8,
-        30u8, 100u8, 40u8, 67u8, 195u8, 10u8, 170u8, 143u8, 5u8, 73u8, 213u8, 4u8, 3u8,
-        152u8, 201u8, 5u8, 157u8, 70u8, 2u8, 184u8,
+        21u8, 206u8, 108u8, 145u8, 110u8, 101u8, 79u8, 234u8, 153u8, 94u8, 72u8, 184u8,
+        228u8, 217u8, 35u8, 71u8, 159u8, 82u8, 211u8, 203u8, 25u8, 104u8, 122u8, 159u8,
+        0u8, 182u8, 203u8, 164u8, 114u8, 4u8, 220u8, 14u8,
     ];
 }
 /// A provider bound to the runtime services required by its construction recipe.
@@ -1013,7 +1013,7 @@ const _: () = {
 impl IPersistenceFactoryAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x04\xD4\xD1\x14\xE6\x7F!Y\x1B\x80\xE3\xA1\xB4Q\xCF.\x8CLj\x7F\x9D\xF9g\xF7w\x9E\x99\x8D_V'\x1E",
+        b"\xC8\x11\xE0v\xE6S\xB0\x92\x06^Ma\xCE\x168\xFA@O\\\xAE\x90\x0E\xE1\x80e\xEBL\x8DrT\x9Ev",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -1122,8 +1122,8 @@ impl IPersistenceFactoryAbi {
 impl IPersistenceFactoryAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        229u8, 76u8, 84u8, 139u8, 5u8, 157u8, 66u8, 148u8, 96u8, 249u8, 205u8, 186u8,
-        217u8, 210u8, 238u8, 33u8, 199u8, 156u8, 108u8, 157u8, 137u8, 178u8, 55u8, 198u8,
-        119u8, 150u8, 121u8, 3u8, 167u8, 131u8, 11u8, 140u8,
+        185u8, 249u8, 135u8, 79u8, 43u8, 35u8, 145u8, 221u8, 69u8, 73u8, 45u8, 213u8,
+        226u8, 170u8, 30u8, 200u8, 124u8, 4u8, 77u8, 86u8, 106u8, 180u8, 107u8, 54u8,
+        22u8, 111u8, 50u8, 119u8, 178u8, 131u8, 254u8, 102u8,
     ];
 }

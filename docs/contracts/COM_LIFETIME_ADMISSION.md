@@ -1,8 +1,7 @@
 # Typed lifetime contracts
 
-ABI v4 keeps a three-word shared header for weak-capable objects, a one-word
-boxed metadata prefix and four-word `NcObjectTypeInfo`. Shared owner records
-carry allocation operations separately from method tables. Rebuild hosts and
+ABI v4 keeps a three-word shared header for every shared allocation, a one-word
+boxed metadata prefix and four-word `NcObjectTypeInfo`. Shared owner and lender records carry the object and selected method table. Rebuild hosts and
 providers from the same SDK revision. [Current ABI authorities](../abi.md#abi-identities-and-versions)
 
 ## Ownership is a precondition
@@ -15,8 +14,8 @@ receiver rejects the proposed method table's identity.
 
 | Operation | Producer or lender proof | Checked behavior |
 | --- | --- | --- |
-| Shared owner transfer | A complete `NcRawSharedOwner` transfers one strong reference with the matching allocation operations. | Check three-word shape and exact method identity. Release a complete rejected record through its original `ownership` operations. |
-| Retainable shared loan | `NcRawSharedLender` lends the live source and matching operations throughout acquisition. | Check shape and exact identity before retaining one independent owner. |
+| Shared owner transfer | A complete `NcRawSharedOwner` transfers one strong reference on the original common shared header. | Check pair shape and exact method identity. Release a complete rejected record through its original header. |
+| Retainable shared loan | `NcRawSharedLender` lends the live source and coherent shared backing throughout acquisition. | Check shape and exact identity before retaining one independent owner. |
 | Shared raw weak | `NcSharedWeakRaw.control: *mut NcSharedLifetimeState` points to retained shared backing. | Check presence and exact interface. Failed owned adoption releases one shared weak. Borrowed decode validates before retaining another weak. |
 | Boxed owner transfer | The complete pair transfers a genuine boxed allocation with a readable table. | Check pair shape and both incoming and canonical identity. Release a complete rejected transfer through boxed allocation metadata. |
 | Ordinary method loan | The live lender grants the declared shared or exclusive target access. | Check shape and exact signed interface. The method table grants dispatch within the lifetime of that loan. |
@@ -29,11 +28,12 @@ authenticate arbitrary native addresses.
 
 ## Interface validation is independent
 
-Shared `select` returns only a table for the original allocation. It acquires
-no reference. The checked caller validates the table's full IID and digest.
-An owning query then retains once through the source's original operations.
-A support check stops after selection and validation. A shared owner may name
-any of its canonical facets while retaining the same allocation rights.
+Shared selection resolves the full IID and digest in the original allocation's
+catalog without retaining. An owning query retains once after success. A support
+check stops at lookup. Checked shared adoption preserves the incoming callable
+table. Its exact identity must be present in the allocation's catalog, including
+when the producer supplies an alternate exact table. An exact same-interface
+query keeps that callable table and changes only ownership.
 Its last strong release destroys the original concrete value regardless of
 which table accompanied that owner.
 

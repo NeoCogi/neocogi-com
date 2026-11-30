@@ -15,8 +15,8 @@ revision. The plugin descriptor and host bundle both carry `abi_magic` followed
 by `abi_version`. Initialize them with `NC_COM_ABI_MAGIC` and
 `NC_COM_ABI_VERSION`. The runtime checks the marker and version before using
 provider metadata. The generated adapter checks the same fields before using
-host tables or acquiring factories. Use the `NCAO` marker, IDL fingerprint
-encoding v18 and inspection schema 13 for this cutover. The numeric native ABI
+host tables or acquiring factories. Use the `NCAU` marker, IDL fingerprint
+encoding v19 and inspection schema 14 for this cutover. The numeric native ABI
 remains 4. Exact IID and signature checks still apply.
 
 Keep the `RegisteredPlugin` returned by load or static registration and call
@@ -70,23 +70,20 @@ pub const fn interface_prefix(id: &'static NcInterfaceId) -> IUnknownVTable {
 
 Pair the complete table with its matching allocation. For a Rust owner,
 `ComArc::as_raw()` borrows the two-word method view, `as_raw_lender()` lends
-retention authority and `into_raw()` transfers one three-word owner record.
+retention authority and `into_raw()` transfers one two-word owner record.
 Use `NcRawSharedOwner` for raw shared method, factory and restore results.
 Use `NcRawSharedLender` for retained inputs and shared owner fields in checked
-borrowed aggregate wires. Complete shared records carry the provider's
-allocation-wide `NcSharedOwnerOps`, including when the selected method table
-will later fail identity validation.
+borrowed aggregate wires. A complete shared record refers to a common
+`NcSharedLifetimeState` at the original allocation address, including when the
+incoming table will fail identity validation.
 
-Implement `select` to write only the exact table for the original allocation.
-It takes no reference. An owning query validates the selected table, then calls
-`retain` and preserves the source operations. Drop a shared owner through its
-original operations. Drop a sole owner through its typed boxed metadata after
-its dependent loans end. A scoped or ordinary method loan grants dispatch for
-its declared lifetime. It adds no ownership authority.
+Selection reads the original allocation's catalog. It takes no reference.
+An owning query retains once after successful exact selection. Clone and drop
+operate directly on the shared header. Boxed drop uses the boxed metadata after
+dependent loans end. A scoped or ordinary method loan grants dispatch for its
+declared lifetime.
 
-If a native object implements several facets, use the same allocation address
-and shared operations for all of them. Each successful owned selection holds
-one reference to the concrete object. Final release destroys it once, even if
-the last owner selected a different facet from the initial one. Existing weak
-support uses `NcSharedLifetimeState` and moves to the `downgrade` entry in
-`NcSharedOwnerOps`. Headerless strong-only providers can omit `downgrade`.
+Several facets of one concrete object carry the same original allocation
+address. Each shared owner carries one credit. Final strong release destroys the
+value independently of its last selected table, and the final weak release frees
+the common allocation. Use `owner.downgrade()` to obtain a weak observer.

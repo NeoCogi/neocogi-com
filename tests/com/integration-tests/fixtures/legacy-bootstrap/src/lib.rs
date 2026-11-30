@@ -41,7 +41,12 @@ mod previous_v4;
 #[cfg(all(not(feature = "current"), not(feature = "previous-v4"), feature = "registered-v4"))]
 mod registered_v4;
 
-#[cfg(all(not(feature = "current"), not(feature = "previous-v4"), not(feature = "registered-v4")))]
+#[cfg(all(not(feature = "current"), not(feature = "previous-v4"), not(feature = "registered-v4"), feature = "preceding-v4"))]
+mod preceding_v4;
+
+#[cfg(all(
+    not(feature = "current"), not(feature = "previous-v4"), not(feature = "registered-v4"), not(feature = "preceding-v4")
+))]
 mod legacy {
     use super::{IObjectChildrenAbi, NcStatus, record_marker};
     use neocogi_com::{

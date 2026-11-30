@@ -112,7 +112,7 @@ fn signed_weak_promotion_keeps_the_last_strong_owner_on_the_worker() {
         value: std::sync::atomic::AtomicU32::new(42),
         drops: drops.clone(),
     });
-    let weak = owner.downgrade().unwrap();
+    let weak = owner.downgrade();
     fn assert_shared<T: Send + Sync>(_: &T) {}
     assert_shared(&weak);
     let (ready, admitted) = std::sync::mpsc::channel();
@@ -200,7 +200,7 @@ mod generic_constructor_names {
             value: Cell::new(35),
             marker: PhantomData,
         });
-        let weak = pointer.downgrade().unwrap();
+        let weak = pointer.downgrade();
         assert_eq!(pointer.value(), Ok(42));
         pointer.set_value(36).unwrap();
         assert_eq!(weak.upgrade().unwrap().unwrap().value(), Ok(43));

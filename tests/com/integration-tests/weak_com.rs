@@ -62,9 +62,9 @@ fn weak_tokens_do_not_retain_values_and_all_projections_share_identity() {
     });
     assert!(!derived.as_com_ref().same_object(unrelated.as_com_ref()));
     drop(unrelated);
-    let weak_root = owner.downgrade().unwrap();
-    let weak_derived = derived.downgrade().unwrap();
-    let weak_base = base.downgrade().unwrap();
+    let weak_root = owner.downgrade();
+    let weak_derived = derived.downgrade();
+    let weak_base = base.downgrade();
     assert!(weak_root.same_object(&weak_derived));
     assert!(weak_base.same_object(&weak_derived));
     assert_eq!(weak_derived.upgrade().unwrap().unwrap().value().unwrap(), 42);
@@ -79,7 +79,7 @@ fn weak_tokens_do_not_retain_values_and_all_projections_share_identity() {
         closed: Cell::new(false),
         _origin: Rc::default(),
     });
-    assert!(!weak_root.same_object(&replacement.downgrade().unwrap()));
+    assert!(!weak_root.same_object(&replacement.downgrade()));
     assert!(weak_root.upgrade().unwrap().is_none());
     drop(replacement);
     assert_eq!(drops.load(Ordering::SeqCst), 2);
@@ -94,7 +94,7 @@ fn logical_close_does_not_expire_a_retained_object() {
         closed: Cell::new(false),
         _origin: Rc::default(),
     });
-    let weak = owner.downgrade().unwrap();
+    let weak = owner.downgrade();
     owner.close().unwrap();
     let promoted = weak.upgrade().unwrap().unwrap();
     assert_eq!(promoted.value(), Err(NC_E_CLOSED));
@@ -116,7 +116,7 @@ fn weak_self_connection_after_allocation_drops_without_a_cycle() {
         closed: Cell::new(false),
         _origin: origin.clone(),
     });
-    assert!(origin.set(owner.downgrade().unwrap()).is_ok());
+    assert!(origin.set(owner.downgrade()).is_ok());
     let weak = origin.get().unwrap().clone();
     drop(origin);
     assert_eq!(weak.upgrade().unwrap().unwrap().value().unwrap(), 42);
@@ -153,7 +153,7 @@ fn shared_promotion_races_final_release_without_resurrection() {
             published: AtomicU32::new(7),
             drops: drops.clone(),
         });
-        let weak = owner.downgrade().unwrap();
+        let weak = owner.downgrade();
         let barrier = Arc::new(std::sync::Barrier::new(2));
         let peer_weak = weak.clone();
         let peer_barrier = barrier.clone();
@@ -177,7 +177,7 @@ fn shared_promotion_races_final_release_without_resurrection() {
 /// Core smart pointers do not grow when weak lifetime support is added to allocations.
 #[test]
 fn strong_handles_keep_two_words_and_weak_handles_use_one() {
-    assert_eq!(std::mem::size_of::<ComArc<IUnknown>>(), 3 * std::mem::size_of::<usize>());
+    assert_eq!(std::mem::size_of::<ComArc<IUnknown>>(), 2 * std::mem::size_of::<usize>());
     assert_eq!(std::mem::size_of::<ComWeak<IUnknown>>(), std::mem::size_of::<usize>());
     assert_eq!(std::mem::size_of::<Option<ComWeak<IUnknown>>>(), std::mem::size_of::<usize>());
     assert_eq!(std::mem::size_of::<neocogi_com_sdk::NcSharedWeakRaw>(), std::mem::size_of::<usize>());
@@ -196,11 +196,15 @@ fn strong_handles_keep_two_words_and_weak_handles_use_one() {
     );
 }
 
-/// Providers can decline weak lifetime support without inventing a wrapper lifetime.
+/// Built-in bytes participate in the same weak lifecycle as generated classes.
 #[test]
-fn handwritten_provider_without_weak_support_returns_an_explicit_error() {
+fn handwritten_bytes_can_be_observed_until_expiration() {
+    use neocogi_com_sdk::ComBytesExt;
     let bytes = neocogi_com_sdk::NcBytes::from_slice(b"data");
-    assert!(matches!(bytes.downgrade(), Err(neocogi_com_sdk::NC_E_NOINTERFACE)));
+    let weak = bytes.downgrade();
+    assert_eq!(weak.upgrade().unwrap().unwrap().to_vec().unwrap(), b"data");
+    drop(bytes);
+    assert!(weak.upgrade().unwrap().is_none());
 }
 
 /// Shape rejection never constructs a dropping owner for an empty token.
@@ -219,7 +223,7 @@ fn weak_queries_check_exact_interface_revision() {
         closed: Cell::new(false),
         _origin: Rc::default(),
     });
-    let weak = owner.downgrade().unwrap();
+    let weak = owner.downgrade();
     assert_eq!(weak.query::<WrongRevision>().unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
     drop(owner);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -231,22 +235,20 @@ fn weak_queries_check_exact_interface_revision() {
 #[test]
 fn failed_factory_after_connection_drops_the_value_and_expires_its_weak_identity() {
     let drops = Arc::new(AtomicUsize::new(0));
-    let mut escaped = None;
-    let result = (|| -> Result<ComArc<IValueAbi>, NcStatus> {
+    let (result, escaped) = {
         let origin = Rc::new(OnceCell::new());
         let owner = ComArc::<IDerivedAbi>::new(Value {
             drops: drops.clone(),
             closed: Cell::new(false),
             _origin: origin.clone(),
         });
-        let weak = owner.downgrade()?;
+        let weak = owner.downgrade();
         assert!(origin.set(weak.clone()).is_ok());
-        escaped = Some(weak);
-        Err(neocogi_com_sdk::NC_E_INVALID_ARG)
-    })();
+        (Err::<ComArc<IValueAbi>, _>(neocogi_com_sdk::NC_E_INVALID_ARG), weak)
+    };
     assert_eq!(result.unwrap_err(), neocogi_com_sdk::NC_E_INVALID_ARG);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
-    assert!(escaped.unwrap().upgrade().unwrap().is_none());
+    assert!(escaped.upgrade().unwrap().is_none());
 }
 
 struct AbsentLocal(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
@@ -274,30 +276,18 @@ fn typed_promotion_balances_owners_and_expiration() {
         closed: Cell::new(false),
         _origin: Rc::default(),
     });
-    let weak = owner.query::<IValueAbi>().unwrap().downgrade().unwrap();
+    let weak = owner.query::<IValueAbi>().unwrap().downgrade();
     assert_eq!(weak.query::<AbsentLocal>().unwrap_err(), NC_E_NOINTERFACE);
     let promoted = weak.upgrade().unwrap().unwrap();
     unsafe {
         assert_eq!(raw::validate_interface(promoted.as_raw()), Ok(()));
         assert_eq!(raw::add_ref(owner.as_raw_lender()), 3);
-        assert_eq!(
-            raw::release(neocogi_com_sdk::NcRawSharedOwner {
-                view: owner.as_raw(),
-                ownership: owner.as_raw_lender().ownership
-            }),
-            2
-        );
+        assert_eq!(raw::release(neocogi_com_sdk::NcRawSharedOwner { view: owner.as_raw() }), 2);
     }
     drop(promoted);
     unsafe {
         assert_eq!(raw::add_ref(owner.as_raw_lender()), 2);
-        assert_eq!(
-            raw::release(neocogi_com_sdk::NcRawSharedOwner {
-                view: owner.as_raw(),
-                ownership: owner.as_raw_lender().ownership
-            }),
-            1
-        );
+        assert_eq!(raw::release(neocogi_com_sdk::NcRawSharedOwner { view: owner.as_raw() }), 1);
     }
     drop(owner);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -333,7 +323,7 @@ fn aligned_objects_keep_typed_weak_lifetimes() {
             _origin: Rc::default(),
         },
     });
-    let weak = owner.query::<IValueAbi>().unwrap().downgrade().unwrap();
+    let weak = owner.query::<IValueAbi>().unwrap().downgrade();
     let promoted = weak.upgrade().unwrap().unwrap();
     drop(owner);
     assert_eq!(promoted.value().unwrap(), 42);
@@ -353,7 +343,7 @@ fn weak_unknown_conversion_preserves_identity_without_retaining_the_value() {
         closed: Cell::new(false),
         _origin: Rc::default(),
     });
-    let derived = owner.query::<IDerivedAbi>().unwrap().downgrade().unwrap();
+    let derived = owner.query::<IDerivedAbi>().unwrap().downgrade();
     let identity = derived.clone().into_unknown();
     assert!(identity.same_object(&derived));
     let promoted = identity.upgrade().unwrap().unwrap();
@@ -365,11 +355,10 @@ fn weak_unknown_conversion_preserves_identity_without_retaining_the_value() {
     assert!(expired.upgrade().unwrap().is_none());
 }
 
-/// All generated concrete types publish the actual shared entry points, even in
-/// debug builds: code sharing does not depend on linker folding or generics.
+/// Independently generated storage classes use the same shared prefix, even
+/// when alignment changes the concrete payload's position.
 #[test]
-fn unrelated_classes_publish_the_same_lifetime_functions() {
-    use neocogi_com_sdk::lifetime::SHARED_OWNER_OPS;
+fn unrelated_classes_use_the_original_address_as_weak_control() {
     let drops = Arc::new(AtomicUsize::new(0));
     let make = || Value {
         drops: drops.clone(),
@@ -379,11 +368,11 @@ fn unrelated_classes_publish_the_same_lifetime_functions() {
     let first = ComArc::<IUnknown>::new(make());
     let second = ComArc::<IUnknown>::new(AlignedValue { value: make() });
     let facet = first.query::<IValueAbi>().unwrap();
-    for lender in [first.as_raw_lender(), second.as_raw_lender(), facet.as_raw_lender().cast()] {
-        assert_eq!(lender.ownership, &SHARED_OWNER_OPS as *const _);
-    }
-    drop(facet);
-    drop((first, second));
+    assert_eq!(first.downgrade().as_raw().control.cast(), first.as_raw().object);
+    assert_eq!(second.downgrade().as_raw().control.cast(), second.as_raw().object);
+    assert!(first.downgrade().same_object(&facet.downgrade()));
+    assert!(!first.downgrade().same_object(&second.downgrade()));
+    drop((facet, first, second));
     assert_eq!(drops.load(Ordering::SeqCst), 2);
 }
 
@@ -396,7 +385,7 @@ fn weak_identity_sent_after_configuration_observes_the_complete_value() {
         published: AtomicU32::new(0x12345678),
         drops: drops.clone(),
     });
-    let origin = owner.downgrade().unwrap();
+    let origin = owner.downgrade();
     let peer = std::thread::spawn(move || origin.upgrade().unwrap().unwrap().value().unwrap());
     assert_eq!(peer.join().unwrap(), 0x12345678);
     assert_eq!(drops.load(Ordering::SeqCst), 0);
@@ -427,7 +416,7 @@ fn checked_weak_wire_preserves_expiration_and_rejects_wrong_contracts() {
         closed: Cell::new(false),
         _origin: Rc::default(),
     });
-    let weak = owner.query::<IValueAbi>().unwrap().downgrade().unwrap();
+    let weak = owner.query::<IValueAbi>().unwrap().downgrade();
     let mut owner = Some(owner);
     for expired in [false, true] {
         // SAFETY: each clone transfers one weak owner with valid common metadata.

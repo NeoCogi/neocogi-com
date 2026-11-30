@@ -19,9 +19,9 @@ pub const IUNKNOWN_QUALIFIED_NAME: &str = "IUnknown";
 ///
 /// Built-ins have no IDL build script, so this checked-in constant plays the
 /// same role as the byte string emitted by `neocogi` for ordinary contracts.
-/// SHA-256 of the UTF-8 string `neocogi:intrinsic-abi:NCAO:IUnknown:identity`.
+/// SHA-256 of the UTF-8 string `neocogi:intrinsic-abi:NCAU:IUnknown:identity`.
 static IUNKNOWN_SIGNATURE_BYTES: [u8; NcAbiDigest::SHA256_LEN] = [
-    217, 29, 120, 228, 15, 234, 52, 217, 153, 109, 0, 148, 147, 122, 88, 123, 131, 88, 205, 119, 161, 21, 37, 205, 16, 239, 145, 52, 46, 42, 214, 79,
+    98, 67, 155, 131, 231, 50, 52, 178, 52, 114, 27, 230, 60, 166, 103, 49, 159, 29, 132, 102, 162, 153, 9, 160, 103, 25, 120, 114, 120, 48, 115, 74,
 ];
 
 /// Canonical ABI validation contract for [`IUnknown`].
@@ -88,7 +88,7 @@ unsafe impl Sync for IUnknownVTable {}
 ///   with its signed identity. Every advertised interface fulfills its own
 ///   signed requirements, including method admission. A projection uses the selected interface's permissions.
 /// - Ownership transfers are governed by the declaring ABI slot. A shared
-///   owner record carries allocation-wide operations matched to its view.
+///   owner relies on a common shared lifetime header with a catalog for its view.
 ///   A boxed owner relies on the allocation's boxed lifetime header.
 ///
 /// Violating these invariants can make safe operations such as
@@ -182,41 +182,6 @@ pub const unsafe fn __nc_find_interface(vtables: &[*const IUnknownVTable], reque
         index += 1;
     }
     Err(crate::NC_E_NOINTERFACE)
-}
-
-/// Writes the exact canonical table for a private strong-only provider.
-///
-/// This helper performs only selection. It takes no reference and publishes
-/// no owner. The provider's owner record retains its matched lifecycle.
-///
-/// # Safety
-/// A non-null requested identity and its digest must be readable. A non-null
-/// output must be writable and disjoint. Tables supply the live object's
-/// unique canonical interface entries with readable exact identities.
-#[doc(hidden)]
-pub unsafe fn __nc_select_table(
-    object: *mut core::ffi::c_void,
-    requested: *const NcInterfaceId,
-    out: *mut *const IUnknownVTable,
-    tables: &[*const IUnknownVTable],
-) -> crate::NcStatus {
-    if out.is_null() {
-        return crate::NC_E_POINTER;
-    }
-    unsafe { out.write(core::ptr::null()) };
-    let Some(requested) = (unsafe { requested.as_ref() }) else {
-        return crate::NC_E_POINTER;
-    };
-    if object.is_null() {
-        return crate::NC_E_POINTER;
-    }
-    match unsafe { __nc_find_interface(tables, requested) } {
-        Ok(table) => {
-            unsafe { out.write(table) };
-            crate::NC_OK
-        }
-        Err(status) => status,
-    }
 }
 
 #[cfg(test)]

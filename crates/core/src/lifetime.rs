@@ -16,7 +16,7 @@ use core::{
     sync::atomic::{AtomicUsize, Ordering, fence},
 };
 pub use crate::object::IUNKNOWN_VTABLE;
-use crate::{ComRaw, IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, NC_E_POINTER, NC_OK};
+use crate::{ComRaw, IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, NC_E_POINTER};
 
 /// Immutable cleanup callbacks and interface tables for one implementation.
 ///
@@ -139,30 +139,10 @@ impl NcSharedLifetimeState {
     ///
     /// # Safety
     /// The caller retains a live shared owner throughout this operation.
+    #[inline(never)]
     pub(crate) unsafe fn retain(&self) -> u32 {
         retain(&self.strong_count).unwrap_or_else(|| counter_exhausted()).min(u32::MAX as usize) as u32
     }
-}
-
-/// C adapter for the shared prefix; other policies never reach their counters.
-///
-/// # Safety
-/// A nonnull object is a genuine shared allocation paired with the shared
-/// prefix. A live strong owner retains its matching header and provider code.
-unsafe extern "C" fn nc_shared_retain(object: *mut c_void) -> u32 {
-    let Some(header) = (unsafe { object.cast::<NcSharedLifetimeState>().as_ref() }) else {
-        return 0;
-    };
-    unsafe { header.retain() }
-}
-
-/// C adapter consuming exactly one shared owner through its typed Rust operation.
-///
-/// # Safety
-/// A nonnull object transfers one valid shared owner exactly once; its immutable
-/// metadata, callback code and matching complete header remain valid through release.
-unsafe extern "C" fn nc_shared_release(object: *mut c_void) -> u32 {
-    unsafe { NcSharedLifetimeState::release(object.cast()) }
 }
 
 impl NcSharedLifetimeState {
@@ -175,6 +155,7 @@ impl NcSharedLifetimeState {
     /// A nonnull address transfers one valid owner in the current-core lifetime ABI.
     /// The caller must not use that owner after this call. The raw typed pointer
     /// avoids a protected &self argument across final deallocation.
+    #[inline(never)]
     pub(crate) unsafe fn release(control: *mut Self) -> u32 {
         let object = control.cast::<c_void>();
         if object.is_null() {
@@ -209,27 +190,6 @@ fn release_weak_count(count: &AtomicUsize) -> bool {
     }
 }
 
-/// Creates one shared weak token while the value remains strongly retained.
-///
-/// # Safety
-/// A nonnull object matches the shared prefix and is strongly retained shared
-/// storage. A nonnull output is distinct, aligned and writable for this call.
-#[inline(never)]
-unsafe extern "C" fn nc_shared_downgrade(object: *mut c_void, out: *mut crate::NcSharedWeakRaw) -> NcStatus {
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    unsafe { *out = crate::NcSharedWeakRaw::null() };
-    let Some(header) = (unsafe { object.cast::<NcSharedLifetimeState>().as_ref() }) else {
-        return NC_E_POINTER;
-    };
-    unsafe {
-        header.weak_retain();
-        *out = crate::NcSharedWeakRaw { control: object.cast() };
-    }
-    NC_OK
-}
-
 /// Selects an exact interface table from already-admitted immutable metadata.
 ///
 /// # Safety
@@ -245,54 +205,11 @@ impl NcSharedLifetimeState {
     ///
     /// # Safety
     /// The matching shared allocation retains valid metadata/tables through lookup.
+    #[inline(never)]
     pub(crate) unsafe fn try_cast(&self, requested: &NcInterfaceId) -> Result<*const IUnknownVTable, NcStatus> {
         unsafe { try_cast(&*self.type_info, requested) }
     }
 }
-
-/// Selects an exact method table under a live shared owner without retaining.
-#[inline(never)]
-unsafe extern "C" fn nc_shared_select(object: *mut c_void, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
-    if out.is_null() {
-        return NC_E_POINTER;
-    }
-    unsafe { out.write(core::ptr::null()) };
-    let (Some(header), Some(requested)) = (unsafe { object.cast::<NcSharedLifetimeState>().as_ref() }, unsafe { requested.as_ref() }) else {
-        return NC_E_POINTER;
-    };
-    match unsafe { header.try_cast(requested) } {
-        Ok(table) => {
-            unsafe { out.write(table) };
-            NC_OK
-        }
-        Err(status) => status,
-    }
-}
-
-/// Static operations for one allocation-wide strong ownership domain.
-///
-/// A complete native shared record supplies this table for its original
-/// allocation address. All functions honor the selected interface's signed
-/// permissions and return without unwinding across the C boundary.
-#[repr(C)]
-pub struct NcSharedOwnerOps {
-    /// Acquires one atomic strong reference and reports its count.
-    pub retain: unsafe extern "C" fn(*mut c_void) -> u32,
-    /// Consumes one strong reference and reports the remaining count.
-    pub release: unsafe extern "C" fn(*mut c_void) -> u32,
-    /// Selects the exact canonical table for the same object without retaining.
-    pub select: unsafe extern "C" fn(*mut c_void, *const NcInterfaceId, *mut *const IUnknownVTable) -> NcStatus,
-    /// Acquires a common-header weak token if the provider supports observation.
-    pub downgrade: Option<unsafe extern "C" fn(*mut c_void, *mut crate::NcSharedWeakRaw) -> NcStatus>,
-}
-
-/// Common ownership operations for generated and matching native shared storage.
-pub static SHARED_OWNER_OPS: NcSharedOwnerOps = NcSharedOwnerOps {
-    retain: nc_shared_retain,
-    release: nc_shared_release,
-    select: nc_shared_select,
-    downgrade: Some(nc_shared_downgrade),
-};
 
 impl NcSharedLifetimeState {
     /// Acquires a shared owner before exact interface negotiation. Expiration
@@ -364,6 +281,7 @@ impl NcSharedLifetimeState {
     /// # Safety
     /// The matching allocation, metadata and code are retained by a live owner
     /// or weak token throughout this call. Policy was established before entry.
+    #[inline(never)]
     pub(crate) unsafe fn weak_retain(&self) {
         retain(&self.weak_count).unwrap_or_else(|| counter_exhausted());
     }
@@ -377,6 +295,7 @@ impl NcSharedLifetimeState {
     /// release requires that value destruction has returned. Metadata/code remain
     /// valid through provider-local deallocation; do not access storage afterwards.
     /// The raw argument avoids protecting a reference across its deallocation.
+    #[inline(never)]
     pub(crate) unsafe fn weak_release(control: *mut Self) {
         if control.is_null() {
             return;

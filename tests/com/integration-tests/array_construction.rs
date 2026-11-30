@@ -49,10 +49,7 @@ fn strong_count(owner: &ComArc<IProbeAbi>) -> u32 {
     // SAFETY: the owner keeps its allocation and operations live throughout.
     unsafe {
         let count = neocogi_com_sdk::raw::add_ref(lender);
-        neocogi_com_sdk::raw::release(neocogi_com_sdk::NcRawSharedOwner {
-            view: lender.view,
-            ownership: lender.ownership,
-        });
+        neocogi_com_sdk::raw::release(neocogi_com_sdk::NcRawSharedOwner { view: lender.view });
         count - 1
     }
 }

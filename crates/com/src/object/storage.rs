@@ -1,10 +1,10 @@
 //! Generated class allocation with typed backing and allocator-local cleanup.
 
-use core::{ffi::c_void, mem::MaybeUninit, ptr::NonNull};
+use core::{alloc::Layout, ffi::c_void, mem::MaybeUninit, ptr::NonNull};
 
-use crate::__alloc::boxed::Box;
+use crate::__alloc::{alloc::alloc, boxed::Box};
 use crate::lifetime::{NcBoxedLifetimeState, NcObjectTypeInfo, NcSharedLifetimeState};
-use crate::{ComBox, ComExclusiveObject, ComInterface, ComObject, ComArc, ComRaw, NcStatus, NC_E_POINTER, __NcSupportedBy};
+use crate::{ComBox, ComExclusiveObject, ComInterface, ComObject, ComArc, ComRaw, NcStatus, NC_E_OUT_OF_MEMORY, NC_E_POINTER, __NcSupportedBy};
 
 /// Live value stored immediately after its matching policy header, with T's
 /// alignment. The value is initialized before publication and dropped before
@@ -92,11 +92,46 @@ impl<T: ComObject> __ComSharedInner<T> {
     {
         let (class, table) = const { Self::select_table::<I>() };
         let object = Self::allocate(value, NcSharedLifetimeState::new(class));
-        // SAFETY: freshly constructed storage owns one reference and exact table.
+        // SAFETY: the pointer is fully initialized and carries the first strong reference.
+        unsafe { Self::publish_shared::<I>(object, table) }
+    }
+
+    /// Fallibly creates the first shared owner using this storage's exact layout.
+    ///
+    /// Allocation refusal returns `NC_E_OUT_OF_MEMORY` and drops `value`
+    /// without publishing an owner. Success uses the ordinary shared cleanup.
+    ///
+    /// # Safety
+    /// T's tables and borrow adapters must match this exact shared storage and
+    /// honor the selected interface's call and lifecycle permissions.
+    pub unsafe fn try_into_shared<I>(value: T) -> Result<ComArc<I>, NcStatus>
+    where
+        I: ComInterface + __NcSupportedBy<T>,
+    {
+        let (class, table) = const { Self::select_table::<I>() };
+        // SAFETY: the storage includes a nonzero header. The global allocator
+        // provides the exact layout later consumed by Box::from_raw.
+        let allocation = unsafe { alloc(Layout::new::<Self>()) };
+        let object = NonNull::new(allocation.cast::<Self>()).ok_or(NC_E_OUT_OF_MEMORY)?;
+        // SAFETY: fresh writable storage is initialized before publishing any owner.
+        unsafe {
+            object.as_ptr().write(Self {
+                control: NcSharedLifetimeState::new(class),
+                value: MaybeUninit::new(value),
+            });
+            Ok(Self::publish_shared::<I>(object.cast().as_ptr(), table))
+        }
+    }
+
+    /// Publishes one initialized matching allocation through its exact table.
+    ///
+    /// # Safety
+    /// The pointer transfers the initial strong credit of Self and table must
+    /// be the matching exact I projection in its installed class catalog.
+    unsafe fn publish_shared<I: ComInterface>(object: *mut c_void, table: *const crate::IUnknownVTable) -> ComArc<I> {
         unsafe {
             ComArc::from_raw_owned(crate::NcRawSharedOwner {
                 view: ComRaw { object, vtable: table.cast() },
-                ownership: &crate::lifetime::SHARED_OWNER_OPS,
             })
         }
         .expect("new shared object is present")

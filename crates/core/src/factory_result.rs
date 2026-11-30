@@ -35,7 +35,7 @@ impl NcFactoryResult {
         match result {
             Ok(owner) => {
                 // SAFETY: Consuming the typed owner transfers its existing
-                // shared reference. The cast retains its exact selected table and owner operations.
+                // shared reference and its exact selected table.
                 unsafe { Self::__nc_from_validated_raw(owner.into_raw().cast()) }
             }
             Err(status) => Self::__nc_failure(status),
@@ -58,7 +58,8 @@ impl NcFactoryResult {
     /// # Safety
     /// `owner` transfers one live shared reference, checked against the exact
     /// factory identity. It supplies readable matching lifecycle storage and
-    /// honors the signed threading contract for the receiving caller.
+    /// honors the signed threading contract for the receiving caller. Its
+    /// exact view is callable and its identity is in the allocation's catalog.
     #[doc(hidden)]
     pub unsafe fn __nc_from_validated_raw(owner: NcRawSharedOwner<IUnknown>) -> Self {
         Self {
@@ -76,7 +77,9 @@ impl NcFactoryResult {
     /// success arm transfers one live shared reference with a readable
     /// common prefix, readable identity when present, and matching lifecycle
     /// callbacks valid on this thread, even when identity validation rejects it.
-    /// Any present expected or actual digest is readable and immutable.
+    /// An accepted view is callable with the signed permissions, and its exact
+    /// identity appears in the allocation's catalog. Any present expected or
+    /// actual digest is readable and immutable.
     /// Incomplete records transfer no reference and need no readable pointees.
     #[doc(hidden)]
     pub unsafe fn __nc_complete(self, expected: NcInterfaceId) -> Result<NcRawSharedOwner<IUnknown>, NcStatus> {
@@ -97,7 +100,8 @@ mod tests {
         ffi::c_void,
         sync::atomic::{AtomicU32, Ordering::Relaxed},
     };
-    use crate::{ComRaw, IUnknownVTable, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_INVALID_ARG, NC_E_NOINTERFACE, NC_E_POINTER, NcAbiDigest, NcSharedOwnerOps};
+    use crate::lifetime::{NcObjectTypeInfo, NcSharedLifetimeState, IUNKNOWN_VTABLE};
+    use crate::{ComRaw, IUnknownVTable, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_INVALID_ARG, NC_E_NOINTERFACE, NC_E_POINTER, NcAbiDigest};
 
     /// Local test interface with the common prefix and a distinct signed identity.
     struct IProbe(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
@@ -106,7 +110,7 @@ mod tests {
     unsafe impl<S: ?Sized> crate::__NcSupportedBy<S> for IProbe {}
 
     // SAFETY: the zero-method table has the common identity prefix and checked
-    // transfers use the exact identity below and the probe's matched operations.
+    // transfers use the exact identity below and the probe's common shared header.
     unsafe impl ComInterface for IProbe {
         const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(crate::guid_from_qualified_name("nc.tests.factory_owner"), NcAbiDigest::from_static(&[6; 32]));
         const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
@@ -124,64 +128,39 @@ mod tests {
     static MISSING_ID: IUnknownVTable = IUnknownVTable { interface_id: core::ptr::null() };
     static PROBE_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &IProbe::INTERFACE_ID };
 
-    /// Stack-backed strong-only provider used for one fresh credit per call.
-    struct Probe {
-        /// Outstanding logical owners. The test itself keeps backing storage live.
-        refs: AtomicU32,
-        /// Additional credits acquired during the call.
-        retains: AtomicU32,
-        /// Interface negotiation attempted during admission.
-        selects: AtomicU32,
-        /// Calls through each distinguishable release callback on this object.
-        releases: [AtomicU32; 2],
+    /// A genuine shared allocation with independent, externally owned observations.
+    #[repr(C)]
+    struct Probe<'a> {
+        header: NcSharedLifetimeState,
+        destroyed: &'a AtomicU32,
+        freed: &'a AtomicU32,
     }
 
-    /// Counts an unexpected retain without changing the fixture's backing storage.
-    unsafe extern "C" fn retain(object: *mut c_void) -> u32 {
-        // SAFETY: each matched operation receives its live probe allocation.
-        let probe = unsafe { &*object.cast::<Probe>() };
-        probe.retains.fetch_add(1, Relaxed);
-        probe.refs.fetch_add(1, Relaxed) + 1
+    unsafe extern "C" fn destroy(object: *mut c_void) {
+        // SAFETY: Final strong release supplies the original live allocation.
+        unsafe { (*object.cast::<Probe<'_>>()).destroyed.fetch_add(1, Relaxed) };
     }
 
-    /// Records selection and supports the exact static probe and root views.
-    unsafe extern "C" fn select(object: *mut c_void, expected: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
-        // SAFETY: the operations and live object are paired by the fixture.
-        unsafe { &*object.cast::<Probe>() }.selects.fetch_add(1, Relaxed);
-        // SAFETY: the caller lends the request and writable output to this selector.
-        unsafe { crate::__nc_select_table(object, expected, out, &[&PROBE_TABLE, &WRONG_TABLE]) }
+    unsafe extern "C" fn free(object: *mut c_void) {
+        // SAFETY: Final weak release supplies its original Box pointer once.
+        let probe = unsafe { std::boxed::Box::from_raw(object.cast::<Probe<'_>>()) };
+        probe.freed.fetch_add(1, Relaxed);
     }
 
-    /// Consumes one logical credit through the chosen allocation's callback.
-    unsafe extern "C" fn release<const INDEX: usize>(object: *mut c_void) -> u32 {
-        // SAFETY: the complete transfer supplies its matched live probe.
-        let probe = unsafe { &*object.cast::<Probe>() };
-        probe.releases[INDEX].fetch_add(1, Relaxed);
-        probe.refs.fetch_sub(1, Relaxed) - 1
-    }
-
-    static OPS: [NcSharedOwnerOps; 2] = [
-        NcSharedOwnerOps {
-            retain,
-            release: release::<0>,
-            select,
-            downgrade: None,
-        },
-        NcSharedOwnerOps {
-            retain,
-            release: release::<1>,
-            select,
-            downgrade: None,
-        },
-    ];
+    static CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
+        destroy_value: destroy,
+        deallocate: free,
+        interfaces: [&IUNKNOWN_VTABLE as *const _, &PROBE_TABLE as *const _].as_ptr(),
+        interface_count: 2,
+    };
 
     #[test]
-    fn factory_result_has_three_word_payload_at_one_word_offset() {
+    fn factory_result_has_two_word_payload_at_one_word_offset() {
         use core::mem::{offset_of, size_of};
         let word = size_of::<usize>();
-        assert_eq!(size_of::<NcFactoryPayload>(), 3 * word);
+        assert_eq!(size_of::<NcFactoryPayload>(), 2 * word);
         assert_eq!(offset_of!(NcFactoryResult, payload), word);
-        assert_eq!(size_of::<NcFactoryResult>(), 4 * word);
+        assert_eq!(size_of::<NcFactoryResult>(), 3 * word);
     }
 
     #[test]
@@ -197,21 +176,20 @@ mod tests {
             assert_eq!(failed.__nc_complete(IUnknown::INTERFACE_ID).unwrap_err(), NC_E_CLOSED);
             let nonnegative_error = NcFactoryResult::__nc_from_result::<IUnknown>(Err(NC_OK));
             assert_eq!(nonnegative_error.__nc_complete(IUnknown::INTERFACE_ID).unwrap_err(), NC_E_INVALID_ARG);
-            // Mask 0 is absent. Masks 1 through 6 are partial records.
-            for mask in 0..7 {
+            // Mask 0 is absent. Masks 1 and 2 are partial records.
+            for mask in 0..3 {
                 let view = ComRaw {
                     object: if mask & 1 == 0 { core::ptr::null_mut() } else { core::ptr::dangling_mut() },
                     vtable: if mask & 2 == 0 { core::ptr::null() } else { core::ptr::dangling() },
                 };
-                let ownership = if mask & 4 == 0 { core::ptr::null() } else { core::ptr::dangling() };
                 let malformed = NcFactoryResult {
                     status: NC_OK,
                     payload: NcFactoryPayload {
-                        owner: ManuallyDrop::new(NcRawSharedOwner { view, ownership }),
+                        owner: ManuallyDrop::new(NcRawSharedOwner { view }),
                     },
                 };
                 assert_eq!(malformed.__nc_complete(IProbe::INTERFACE_ID).unwrap_err(), NC_E_POINTER);
-                let typed = || NcRawSharedOwner { view: view.cast(), ownership };
+                let typed = || NcRawSharedOwner { view: view.cast() };
                 assert_eq!(ComArc::<IProbe>::__nc_from_raw_owned_checked(typed()).unwrap_err(), NC_E_POINTER);
                 let optional = ComArc::<IProbe>::__nc_from_raw_optional_owned_checked(typed());
                 if mask == 0 {
@@ -226,55 +204,50 @@ mod tests {
     #[test]
     fn typed_and_factory_transfers_use_the_same_exact_identity_and_original_release() {
         for factory_status in [None, Some(NC_OK), Some(NcStatus::from_code(1))] {
-            for (index, ownership) in OPS.iter().enumerate() {
-                for (table, expected) in [
-                    (&MISSING_ID, Some(NC_E_POINTER)),
-                    (&WRONG_TABLE, Some(NC_E_NOINTERFACE)),
-                    (&STALE_TABLE, Some(NC_E_ABI_VERSION)),
-                    (&PROBE_TABLE, None),
-                ] {
-                    let probe = Probe {
-                        refs: AtomicU32::new(1),
-                        retains: AtomicU32::new(0),
-                        selects: AtomicU32::new(0),
-                        releases: [AtomicU32::new(0), AtomicU32::new(0)],
-                    };
-                    let view = ComRaw::<IProbe> {
-                        object: core::ptr::from_ref(&probe).cast_mut().cast(),
-                        vtable: table,
-                    };
-                    let owner = NcRawSharedOwner { view, ownership };
-                    // SAFETY: every complete case transfers the probe's one logical
-                    // reference with its readable prefix and matching lifecycle.
-                    let result = unsafe {
-                        if let Some(status) = factory_status {
-                            NcFactoryResult {
-                                status,
-                                payload: NcFactoryPayload { owner: ManuallyDrop::new(owner.cast()) },
-                            }
-                            .__nc_complete(IProbe::INTERFACE_ID)
-                            .map(NcRawSharedOwner::cast::<IProbe>)
-                        } else {
-                            ComArc::<IProbe>::__nc_from_raw_owned_checked(owner).map(ComArc::into_raw)
+            for (table, expected) in [
+                (&MISSING_ID, Some(NC_E_POINTER)),
+                (&WRONG_TABLE, Some(NC_E_NOINTERFACE)),
+                (&STALE_TABLE, Some(NC_E_ABI_VERSION)),
+                (&PROBE_TABLE, None),
+            ] {
+                let destroyed = AtomicU32::new(0);
+                let freed = AtomicU32::new(0);
+                let probe = std::boxed::Box::new(Probe {
+                    header: NcSharedLifetimeState::new(&CLASS),
+                    destroyed: &destroyed,
+                    freed: &freed,
+                });
+                let object = std::boxed::Box::into_raw(probe).cast::<c_void>();
+                let view = ComRaw::<IProbe> { object, vtable: table };
+                let owner = NcRawSharedOwner { view };
+                // Hold storage independently of the transferred strong credit so
+                // rejection can be observed before the allocation is freed.
+                let header = unsafe { &*object.cast::<NcSharedLifetimeState>() };
+                unsafe { header.weak_retain() };
+                let result = unsafe {
+                    if let Some(status) = factory_status {
+                        NcFactoryResult {
+                            status,
+                            payload: NcFactoryPayload { owner: ManuallyDrop::new(owner.cast()) },
                         }
-                    };
-                    if let Some(error) = expected {
-                        assert_eq!(result.unwrap_err(), error);
+                        .__nc_complete(IProbe::INTERFACE_ID)
+                        .map(NcRawSharedOwner::cast::<IProbe>)
                     } else {
-                        let accepted = result.unwrap();
-                        assert_eq!(accepted.view, view);
-                        assert_eq!(accepted.ownership, ownership as *const _);
-                        assert_eq!(probe.refs.load(Relaxed), 1);
-                        assert_eq!(probe.releases[index].load(Relaxed), 0);
-                        // SAFETY: accepted carries the original matched transfer.
-                        unsafe { raw::release(accepted) };
+                        ComArc::<IProbe>::__nc_from_raw_owned_checked(owner).map(ComArc::into_raw)
                     }
-                    assert_eq!(probe.refs.load(Relaxed), 0);
-                    assert_eq!(probe.retains.load(Relaxed), 0);
-                    assert_eq!(probe.selects.load(Relaxed), 0);
-                    assert_eq!(probe.releases[index].load(Relaxed), 1);
-                    assert_eq!(probe.releases[1 - index].load(Relaxed), 0);
+                };
+                if let Some(error) = expected {
+                    assert_eq!(result.unwrap_err(), error);
+                } else {
+                    let accepted = result.unwrap();
+                    assert_eq!(accepted.view, view);
+                    assert_eq!(destroyed.load(Relaxed), 0);
+                    assert_eq!(unsafe { raw::release(accepted) }, 0);
                 }
+                assert_eq!(destroyed.load(Relaxed), 1);
+                assert_eq!(freed.load(Relaxed), 0);
+                unsafe { NcSharedLifetimeState::weak_release(object.cast()) };
+                assert_eq!(freed.load(Relaxed), 1);
             }
         }
     }

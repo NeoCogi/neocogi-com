@@ -223,6 +223,19 @@ mod tests {
         aggregate_align: usize,
         aggregate_count_offset: usize,
         aggregate_value_offset: usize,
+        owner_size: usize,
+        owner_align: usize,
+        owner_view_offset: usize,
+        lender_size: usize,
+        lender_align: usize,
+        lender_view_offset: usize,
+        weak_size: usize,
+        weak_align: usize,
+        weak_control_offset: usize,
+        type_info_size: usize,
+        type_info_align: usize,
+        boxed_header_size: usize,
+        boxed_header_align: usize,
     }
 
     unsafe extern "C" {
@@ -237,102 +250,24 @@ mod tests {
         ) -> NcStatus;
 
         fn nc_c_validate_abi_layouts(layouts: *const NativeAbiLayouts) -> i32;
-        /// C supplies both concrete lifetime layouts and its own allocation callbacks.
-        fn nc_c_exercise_split_lifetimes(
-            root: *const neocogi_com_sdk::IUnknownVTable,
-            ownership: *const neocogi_com_sdk::NcSharedOwnerOps,
-            dropped: NcStatus,
-            weak_retain: unsafe extern "C" fn(*mut neocogi_com_sdk::lifetime::NcSharedLifetimeState),
-            weak_release: unsafe extern "C" fn(*mut neocogi_com_sdk::lifetime::NcSharedLifetimeState),
-            upgrade: unsafe extern "C" fn(
-                *mut neocogi_com_sdk::lifetime::NcSharedLifetimeState,
-                *const NcInterfaceId,
-                *mut neocogi_com_sdk::NcRawSharedOwner<IUnknown>,
-            ) -> NcStatus,
-        ) -> i32;
+        /// C allocates both lifetime layouts and owns their cleanup callbacks.
+        fn nc_c_exercise_split_lifetimes(rust_root: *const NcInterfaceId, rust_size: usize, rust_align: usize) -> i32;
 
-        /// Consumes the supplied sole owner and verifies weak expiration in C.
-        fn nc_c_exercise_weak(
-            owned: neocogi_com_sdk::NcRawSharedOwner<IUnknown>,
-            requested: *const NcInterfaceId,
-            dropped: NcStatus,
-            retain: unsafe extern "C" fn(*mut neocogi_com_sdk::lifetime::NcSharedLifetimeState),
-            release: unsafe extern "C" fn(*mut neocogi_com_sdk::lifetime::NcSharedLifetimeState),
-            upgrade: unsafe extern "C" fn(
-                *mut neocogi_com_sdk::lifetime::NcSharedLifetimeState,
-                *const NcInterfaceId,
-                *mut neocogi_com_sdk::NcRawSharedOwner<IUnknown>,
-            ) -> NcStatus,
-        ) -> i32;
-
+        /// Consumes the strong owner and verifies terminal expiration in C.
+        fn nc_c_exercise_weak(owned: neocogi_com_sdk::NcRawSharedOwner<IUnknown>, requested: *const NcInterfaceId) -> i32;
     }
 
-    /// Borrows a shared fixture token; its typed ABI argument proves backing.
-    unsafe fn clone_fixture_shared(control: *mut neocogi_com_sdk::lifetime::NcSharedLifetimeState) -> neocogi_com_sdk::NcSharedWeakRaw {
-        let borrowed = core::mem::ManuallyDrop::new(
-            unsafe { neocogi_com_sdk::ComWeak::<IUnknown>::from_raw_owned(neocogi_com_sdk::NcSharedWeakRaw { control }) }.unwrap(),
-        );
-        neocogi_com_sdk::ComWeak::clone(&borrowed).into_raw()
-    }
-    /// Binding-owned shared retain callback; no lifetime kind is discovered.
-    unsafe extern "C" fn fixture_weak_retain(control: *mut neocogi_com_sdk::lifetime::NcSharedLifetimeState) {
-        let _ = unsafe { clone_fixture_shared(control) };
-    }
-    /// Consumes one shared token using its declared state.
-    unsafe extern "C" fn fixture_weak_release(control: *mut neocogi_com_sdk::lifetime::NcSharedLifetimeState) {
-        drop(unsafe { neocogi_com_sdk::ComWeak::<IUnknown>::from_raw_owned(neocogi_com_sdk::NcSharedWeakRaw { control }) });
-    }
-    /// Test-only foreign adapter uses checked token adoption, typed promotion,
-    /// then dynamic exact selection. Every temporary owner is balanced on error.
-    unsafe extern "C" fn fixture_weak_upgrade(
-        object: *mut neocogi_com_sdk::lifetime::NcSharedLifetimeState,
-        requested: *const NcInterfaceId,
-        output: *mut neocogi_com_sdk::NcRawSharedOwner<IUnknown>,
-    ) -> NcStatus {
-        use neocogi_com_sdk::{ComWeak, NcRawSharedOwner, NC_E_DROPPED, NC_E_POINTER, NC_OK};
-        if output.is_null() {
-            return NC_E_POINTER;
-        }
-        unsafe { *output = NcRawSharedOwner::null() };
-        if object.is_null() || requested.is_null() {
-            return NC_E_POINTER;
-        }
-        let raw = unsafe { clone_fixture_shared(object) };
-        let weak = match unsafe { ComWeak::<IUnknown>::__nc_from_raw_owned_checked(raw) } {
-            Ok(weak) => weak,
-            Err(status) => return status,
-        };
-        let owner = match weak.upgrade() {
-            Ok(Some(owner)) => owner,
-            Ok(None) => return NC_E_DROPPED,
-            Err(status) => return status,
-        };
-        match unsafe { neocogi_com_sdk::raw::__nc_select_shared(owner.as_raw_lender(), &*requested) } {
-            Ok(view) => {
-                let mut raw = owner.into_raw();
-                raw.view = view;
-                unsafe { *output = raw };
-                NC_OK
-            }
-            Err(status) => status,
-        }
-    }
-
-    /// Independent C allocation declarations exercise both policies and expired-kind checks.
+    /// Independent C storage and callbacks implement both ownership contracts.
     #[test]
     fn native_c_uses_distinct_shared_and_boxed_lifetime_states() {
-        use neocogi_com_sdk::lifetime::{IUNKNOWN_VTABLE, SHARED_OWNER_OPS};
-        // SAFETY: C retains every allocation, immutable metadata and output for the
-        // complete call and frees both C-owned allocations through its callbacks.
+        use neocogi_com_sdk::lifetime::NcSharedLifetimeState;
+        // SAFETY: C grants the storage and consumes every acquired reference.
         assert_eq!(
             unsafe {
                 nc_c_exercise_split_lifetimes(
-                    &IUNKNOWN_VTABLE,
-                    &SHARED_OWNER_OPS,
-                    neocogi_com_sdk::NC_E_DROPPED,
-                    fixture_weak_retain,
-                    fixture_weak_release,
-                    fixture_weak_upgrade,
+                    &IUnknown::INTERFACE_ID,
+                    core::mem::size_of::<NcSharedLifetimeState>(),
+                    core::mem::align_of::<NcSharedLifetimeState>(),
                 )
             },
             1
@@ -390,22 +325,16 @@ mod tests {
     fn native_c_can_consume_weak_lifetimes() {
         let owner = ComArc::<IUnknown>::new(NativeCalculator);
         // SAFETY: C consumes this sole owner and balances every acquired strong/weak reference.
-        assert_eq!(
-            unsafe {
-                nc_c_exercise_weak(
-                    owner.into_raw(),
-                    &INativeCalculatorAbi::INTERFACE_ID,
-                    neocogi_com_sdk::NC_E_DROPPED,
-                    fixture_weak_retain,
-                    fixture_weak_release,
-                    fixture_weak_upgrade,
-                )
-            },
-            1
-        );
+        assert_eq!(unsafe { nc_c_exercise_weak(owner.into_raw(), &INativeCalculatorAbi::INTERFACE_ID) }, 1);
     }
 
     fn native_abi_layouts() -> NativeAbiLayouts {
+        use core::mem::{align_of, offset_of, size_of};
+        use neocogi_com_sdk::{
+            NcRawSharedLender, NcRawSharedOwner, NcSharedWeakRaw,
+            lifetime::{NcBoxedLifetimeState, NcObjectTypeInfo},
+        };
+
         NativeAbiLayouts {
             interface_descriptor_size: core::mem::size_of::<NcInterfaceDescriptor>(),
             interface_qualified_name_offset: core::mem::offset_of!(NcInterfaceDescriptor, qualified_name),
@@ -436,6 +365,19 @@ mod tests {
             aggregate_align: core::mem::align_of::<<NativeAggregate as neocogi_com_sdk::ComValue>::AbiRepr>(),
             aggregate_count_offset: core::mem::offset_of!(<NativeAggregate as neocogi_com_sdk::ComValue>::AbiRepr, count),
             aggregate_value_offset: core::mem::offset_of!(<NativeAggregate as neocogi_com_sdk::ComValue>::AbiRepr, value),
+            owner_size: size_of::<NcRawSharedOwner<IUnknown>>(),
+            owner_align: align_of::<NcRawSharedOwner<IUnknown>>(),
+            owner_view_offset: offset_of!(NcRawSharedOwner<IUnknown>, view),
+            lender_size: size_of::<NcRawSharedLender<IUnknown>>(),
+            lender_align: align_of::<NcRawSharedLender<IUnknown>>(),
+            lender_view_offset: offset_of!(NcRawSharedLender<IUnknown>, view),
+            weak_size: size_of::<NcSharedWeakRaw>(),
+            weak_align: align_of::<NcSharedWeakRaw>(),
+            weak_control_offset: offset_of!(NcSharedWeakRaw, control),
+            type_info_size: size_of::<NcObjectTypeInfo>(),
+            type_info_align: align_of::<NcObjectTypeInfo>(),
+            boxed_header_size: size_of::<NcBoxedLifetimeState>(),
+            boxed_header_align: align_of::<NcBoxedLifetimeState>(),
         }
     }
 
@@ -503,6 +445,10 @@ fn c_output_getter_uses_fresh_wire_storage_and_separate_prefix_count() {
 
 #[cfg(test)]
 mod host_abi;
+#[cfg(test)]
+mod lifetime_abi;
+#[cfg(test)]
+mod persistence_abi;
 
 #[cfg(test)]
 mod callable_slots {

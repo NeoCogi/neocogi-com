@@ -8,80 +8,10 @@
 
 use super::*;
 use core::ffi::c_void;
-use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 const UNKNOWN_TEST_STATUS_CODE: i32 = -77;
 const UNKNOWN_TEST_STATUS: NcStatus = NcStatus::from_code(UNKNOWN_TEST_STATUS_CODE);
-
-#[test]
-fn add_ref_count_increments() {
-    let ref_count = AtomicU32::new(1);
-
-    assert_eq!(__com_add_ref_count(&ref_count), Some(2));
-    assert_eq!(ref_count.load(Ordering::Relaxed), 2);
-}
-
-#[test]
-fn release_ref_count_decrements() {
-    let ref_count = AtomicU32::new(2);
-
-    assert_eq!(__com_release_ref_count(&ref_count), Some(1));
-    assert_eq!(ref_count.load(Ordering::Relaxed), 1);
-}
-
-/// Every profile must refuse another owner when the exact private count is full.
-#[test]
-fn add_ref_count_rejects_exhaustion_without_changing_the_counter() {
-    let ref_count = AtomicU32::new(u32::MAX);
-    assert_eq!(__com_add_ref_count(&ref_count), None, "retain returned without counting a new owner");
-    assert_eq!(ref_count.load(Ordering::Relaxed), u32::MAX);
-}
-
-/// A successfully recorded boundary owner remains releasable; MAX is not immortal.
-#[test]
-fn add_ref_count_accepts_the_last_owner_and_balances_its_release() {
-    let ref_count = AtomicU32::new(u32::MAX - 1);
-
-    assert_eq!(__com_add_ref_count(&ref_count), Some(u32::MAX));
-    assert_eq!(__com_release_ref_count(&ref_count), Some(u32::MAX - 1));
-    assert_eq!(ref_count.load(Ordering::Relaxed), u32::MAX - 1);
-}
-
-/// A zero counter cannot be retained, even in builds without debug assertions.
-#[test]
-fn add_ref_count_rejects_zero_without_resurrection() {
-    let ref_count = AtomicU32::new(0);
-    assert_eq!(__com_add_ref_count(&ref_count), None);
-    assert_eq!(ref_count.load(Ordering::Relaxed), 0);
-}
-
-/// Competing retains must check the newly observed count after a failed exchange.
-#[test]
-fn add_ref_count_contenders_cannot_both_claim_the_last_available_owner() {
-    let ref_count = AtomicU32::new(u32::MAX - 1);
-    let start = std::sync::Barrier::new(2);
-    let outcomes = std::thread::scope(|scope| {
-        let retain = || {
-            start.wait();
-            __com_add_ref_count(&ref_count)
-        };
-        let first = scope.spawn(retain);
-        let second = scope.spawn(retain);
-        [first.join().unwrap(), second.join().unwrap()]
-    });
-
-    assert_eq!(outcomes.iter().filter(|result| result.is_some()).count(), 1);
-    assert_eq!(outcomes.iter().filter(|result| result.is_none()).count(), 1);
-    assert_eq!(ref_count.load(Ordering::Relaxed), u32::MAX);
-    assert_eq!(__com_release_ref_count(&ref_count), Some(u32::MAX - 1));
-}
-
-#[test]
-fn release_ref_count_does_not_underflow_at_zero() {
-    let ref_count = AtomicU32::new(0);
-    assert_eq!(__com_release_ref_count(&ref_count), None);
-    assert_eq!(ref_count.load(Ordering::Relaxed), 0);
-}
 
 #[test]
 fn nc_guid_formats_canonical_uuid_text() {
@@ -260,26 +190,10 @@ struct BulkStringProbe {
     value: &'static [u8],
     /// Advertised length can deliberately exceed the readable source in limit tests.
     reported_len: u64,
-    /// Counts projection attempts to detect an unnecessary bytes-interface query.
-    query_calls: AtomicUsize,
     /// Counts scalar reads to detect accidental per-byte dispatch.
     byte_at_calls: AtomicUsize,
     /// Counts bulk transfers so the test can require one bounded copy.
     copy_to_calls: AtomicUsize,
-}
-
-unsafe extern "C" fn probe_string_select(this: *mut c_void, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
-    // SAFETY: callers lend the matching stack probe for this call.
-    unsafe { (*this.cast::<BulkStringProbe>()).query_calls.fetch_add(1, Ordering::Relaxed) };
-    unsafe { __nc_select_table(this, requested, out, &[&lifetime::IUNKNOWN_VTABLE, &PROBE_STRING_VTABLE.unknown]) }
-}
-
-unsafe extern "C" fn probe_string_add_ref(_this: *mut c_void) -> u32 {
-    1
-}
-
-unsafe extern "C" fn probe_string_release(_this: *mut c_void) -> u32 {
-    0
 }
 
 unsafe extern "C" fn probe_string_len(this: *mut c_void, out: *mut u64) -> NcStatus {
@@ -338,12 +252,6 @@ unsafe extern "C" fn probe_string_copy_to(this: *mut c_void, offset: u64, len: u
     NC_OK
 }
 
-static PROBE_OWNER_OPS: NcSharedOwnerOps = NcSharedOwnerOps {
-    retain: probe_string_add_ref,
-    release: probe_string_release,
-    select: probe_string_select,
-    downgrade: None,
-};
 static PROBE_STRING_VTABLE: INcStringVTable = INcStringVTable {
     unknown: IUnknownVTable {
         interface_id: &INcStringAbi::INTERFACE_ID,
@@ -356,50 +264,41 @@ static PROBE_STRING_VTABLE: INcStringVTable = INcStringVTable {
 #[test]
 fn foreign_string_to_bytes_uses_one_bulk_copy_without_inc_bytes() {
     static VALUE: &[u8] = b"foreign string bulk-copy probe";
-    let mut probe = BulkStringProbe {
+    let probe = BulkStringProbe {
         value: VALUE,
         reported_len: VALUE.len() as u64,
-        query_calls: AtomicUsize::new(0),
         byte_at_calls: AtomicUsize::new(0),
         copy_to_calls: AtomicUsize::new(0),
     };
-    // SAFETY: the complete probe remains at this
-    // address until string is dropped. The test vtable does not free stack storage.
+    // SAFETY: Stack storage and its exact table stay live through the borrow.
+    // The header-free probe can lend the string methods for bulk copying.
     let string = unsafe {
-        ComArc::<INcStringAbi>::from_raw_owned(NcRawSharedOwner {
-            view: ComRaw {
-                object: core::ptr::addr_of_mut!(probe).cast(),
-                vtable: &PROBE_STRING_VTABLE,
-            },
-            ownership: &PROBE_OWNER_OPS,
+        ComRef::<INcStringAbi>::from_raw_borrowed(ComRaw {
+            object: core::ptr::from_ref(&probe).cast_mut().cast(),
+            vtable: &PROBE_STRING_VTABLE,
         })
     }
     .unwrap();
 
     assert_eq!(string.to_bytes().unwrap(), VALUE);
-    assert_eq!(probe.query_calls.load(Ordering::Relaxed), 0);
     assert_eq!(probe.copy_to_calls.load(Ordering::Relaxed), 1);
     assert_eq!(probe.byte_at_calls.load(Ordering::Relaxed), 0);
 }
 
 #[test]
 fn foreign_string_rejects_unrepresentable_reported_lengths_before_copying() {
-    let mut probe = BulkStringProbe {
+    let probe = BulkStringProbe {
         value: b"",
         reported_len: usize::MAX as u64,
-        query_calls: AtomicUsize::new(0),
         byte_at_calls: AtomicUsize::new(0),
         copy_to_calls: AtomicUsize::new(0),
     };
-    // SAFETY: the complete probe remains at this
-    // address until string is dropped. The test vtable does not free stack storage.
+    // SAFETY: Stack storage and its exact table stay live through the borrow.
+    // The header-free probe can lend the string methods for bulk copying.
     let string = unsafe {
-        ComArc::<INcStringAbi>::from_raw_owned(NcRawSharedOwner {
-            view: ComRaw {
-                object: core::ptr::addr_of_mut!(probe).cast(),
-                vtable: &PROBE_STRING_VTABLE,
-            },
-            ownership: &PROBE_OWNER_OPS,
+        ComRef::<INcStringAbi>::from_raw_borrowed(ComRaw {
+            object: core::ptr::from_ref(&probe).cast_mut().cast(),
+            vtable: &PROBE_STRING_VTABLE,
         })
     }
     .unwrap();

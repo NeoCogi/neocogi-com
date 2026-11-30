@@ -33,7 +33,7 @@ fn measure(label: &str, mut operation: impl FnMut()) {
 
 fn main() {
     let owner = ComArc::<ILeafAbi>::new(Leaf);
-    let weak = owner.downgrade().unwrap();
+    let weak = owner.downgrade();
     let missing = NcInterfaceId::new(NcGuid::from_uuid_bytes([0; 16]), IUnknown::INTERFACE_ID.abi_signature);
     let stale = NcInterfaceId::new(ILeafAbi::INTERFACE_ID.iid, NcAbiDigest::from_static(&[0xa5; 32]));
     assert_eq!(owner.supports_interface_id(&missing), Err(NC_E_NOINTERFACE));

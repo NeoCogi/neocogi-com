@@ -53,18 +53,13 @@ fn generated_thunks_normalize_only_non_negative_errors_for_every_return_shape() 
                 object: core::ptr::dangling_mut(),
                 vtable: core::ptr::null(),
             },
-            ownership: core::ptr::dangling(),
         };
-        let mut object_out = neocogi_com_sdk::NcRawSharedOwner {
-            view: sentinel.view,
-            ownership: sentinel.ownership,
-        };
+        let mut object_out = neocogi_com_sdk::NcRawSharedOwner { view: sentinel.view };
         // SAFETY: object_out is writable pair storage. Its sentinel is old output,
         // never an owned input or a capability the failing thunk may dereference.
         let status = unsafe { ((*raw.vtable).object)(raw.object, invalid_error, &mut object_out) };
         assert_eq!(status, expected);
         assert_eq!(object_out.view, sentinel.view);
-        assert_eq!(object_out.ownership, sentinel.ownership);
         match invalid.object(invalid_error) {
             Ok(_) => panic!("Result::Err unexpectedly produced an object"),
             Err(status) => assert_eq!(status, expected),
@@ -134,17 +129,12 @@ fn generated_thunks_normalize_early_receiver_admission_errors() {
                 object: core::ptr::dangling_mut(),
                 vtable: core::ptr::null(),
             },
-            ownership: core::ptr::dangling(),
         };
-        let mut object_out = neocogi_com_sdk::NcRawSharedOwner {
-            view: sentinel.view,
-            ownership: sentinel.ownership,
-        };
+        let mut object_out = neocogi_com_sdk::NcRawSharedOwner { view: sentinel.view };
         // SAFETY: object_out is writable; failing admission never initializes or reads it.
         let status = unsafe { ((*raw.vtable).object)(raw.object, NC_OK, &mut object_out) };
         assert_eq!(status, expected);
         assert_eq!(object_out.view, sentinel.view);
-        assert_eq!(object_out.ownership, sentinel.ownership);
         match view.object(NC_OK) {
             Ok(_) => panic!("failing receiver admission unexpectedly produced an object"),
             Err(status) => assert_eq!(status, expected),

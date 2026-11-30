@@ -254,7 +254,7 @@ fn object_bindings_preserve_owned_generic_state_after_printing() {
                 assert_eq!(shared.value(), Ok(107)); assert_eq!(exclusive.value(), Ok(109));
                 shared.replace(127).unwrap(); exclusive.replace(131).unwrap();
                 assert_eq!(shared.value(), Ok(127)); assert_eq!(exclusive.value(), Ok(131));
-                let weak_shared = shared.downgrade().unwrap();
+                let weak_shared = shared.downgrade();
                 drop(shared); drop(exclusive);
                 assert!(weak_shared.upgrade().unwrap().is_none());
             }}

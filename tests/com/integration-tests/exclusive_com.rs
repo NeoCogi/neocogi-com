@@ -816,7 +816,7 @@ fn local_receiver_lends_an_independently_owned_facet_of_its_allocation() {
     let lender = Arc::new(Mutex::new(None));
     let shared = ComArc::<ISharedReadAbi>::new(SameAllocation { owner: lender.clone(), value: 42 });
     let local = shared.query::<ISameAllocationLenderAbi>().unwrap();
-    let weak = shared.downgrade().unwrap();
+    let weak = shared.downgrade();
     let exact_shared = shared.as_raw();
     *lender.lock().unwrap() = Some(shared);
 

@@ -8,6 +8,10 @@ publish = false
 [dependencies]
 neocogi-com-sdk = { path = "../../../../../crates/com", features = ["runtime"] }
 
+[dev-dependencies]
+neocogi-com-host = { path = "../../../../../crates/host" }
+neocogi-com-serialization = { path = "../../../../../crates/serialization" }
+
 [build-dependencies]
 neocogi-com = { path = "../../../../../crates/core" }
 neocogi-idl = { path = "../../../../../crates/idl" }

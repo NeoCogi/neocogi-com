@@ -102,10 +102,7 @@ fn restore_checks_declared_child_slots_before_descending() {
     let mut context = core::ptr::null_mut();
     // SAFETY: The writable local slot receives one thread-local context.
     assert_eq!(unsafe { (api.create_context)(&mut context) }, neocogi_com_sdk::NC_OK);
-    let mut out = neocogi_com_sdk::NcRawSharedOwner {
-        view: restored.as_raw(),
-        ownership: core::ptr::dangling(),
-    };
+    let mut out = neocogi_com_sdk::NcRawSharedOwner { view: restored.as_raw() };
     // SAFETY: The context is live on its creating thread, the prefix is readable,
     // and the output can be written without touching the borrowed sentinel owner.
     let status = unsafe { (api.restore_object_tree)(context, prefix.as_ptr(), prefix.len(), Limits { objects: 4, ..exact }.into(), &mut out) };
@@ -141,7 +138,6 @@ fn restore_preserves_binary_count_rejection() {
 #[test]
 fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
     use std::alloc::Layout;
-    use std::sync::atomic::AtomicU32;
     use neocogi_com_sdk::{ComRaw, NC_E_OUT_OF_MEMORY, NC_OK};
 
     let runtime = crate::host_runtime();
@@ -158,21 +154,34 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
     let small = record(&"s".repeat(733), vec![]);
     let large = record(&"l".repeat(6001), vec![]);
     let parent = record("parent", (0..siblings).map(|_| record("leaf", vec![])).collect());
-    // The private owner-local list test verifies this mirror's allocation shape.
-    let list_layout = Layout::new::<(AtomicU32, Vec<ComArc<IUnknown>>)>();
-    let list_ordinal = {
-        // Codec controls may share the header layout. On this healthy path the
-        // parent's list is the last matching request; counts below verify it.
-        let (registry, counts) = registry();
-        let bytes = binary::to_vec(&parent).unwrap();
+    let nested = record("outer", vec![record("middle", vec![record("leaf", vec![])])]);
+    // The host unit test checks the actual payload's layout against this
+    // transparent vector mirror inside the same shared storage type.
+    let list_layout = Layout::new::<neocogi_com_sdk::__ComSharedInner<Vec<ComArc<IUnknown>>>>();
+    let list_ordinal = |node: &SavedObject, built| {
+        let counts = Arc::new(Counts {
+            stop_after_children: Some(built),
+            ..Counts::default()
+        });
+        let factory = ComArc::new(Factory { counts: counts.clone() });
+        let mut registry = FactoryRegistry::new(&runtime).unwrap();
+        registry.register(KIND, factory).unwrap();
+        let bytes = binary::to_vec(node).unwrap();
+
+        // Many shared payloads now use the same allocation layout. Stop at
+        // the target parent recipe before its work so the list is the last
+        // matching request. The denial pass uses the normal recipe.
         let probe = allocation_probe::Probe::matching(list_layout, None);
-        let root = registry.restore_object_tree(&bytes);
+        let result = registry.restore_object_tree(&bytes);
         let report = probe.finish();
-        assert_eq!(counts.created.load(Ordering::Relaxed), siblings + 1);
-        drop(root.unwrap());
+        assert_eq!(result.err(), Some(NC_E_INVALID_ARG));
+        assert_eq!(counts.created.load(Ordering::Relaxed), built);
         assert_eq!(counts.live.load(Ordering::Relaxed), 0);
+        assert!(report.attempts > 0);
         report.attempts
     };
+    let parent_list = list_ordinal(&parent, siblings);
+    let nested_list = list_ordinal(&nested, 2);
     for (record, layout, ordinal, expected_created, expected_status) in [
         (&small, Layout::array::<u8>(small.state.len()).unwrap(), 1, 0, NC_E_OUT_OF_MEMORY),
         (&large, Layout::array::<u8>(4096).unwrap(), 1, 0, NC_E_OUT_OF_MEMORY),
@@ -187,7 +196,8 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
             siblings,
             NC_E_OUT_OF_MEMORY,
         ),
-        (&parent, list_layout, list_ordinal, siblings, NC_E_OUT_OF_MEMORY),
+        (&parent, list_layout, parent_list, siblings, NC_E_OUT_OF_MEMORY),
+        (&nested, list_layout, nested_list, 2, NC_E_OUT_OF_MEMORY),
         // The format's own input copy refusal keeps its codec-error translation.
         (
             &small,
@@ -212,7 +222,6 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
                 object: core::ptr::dangling_mut(),
                 vtable: core::ptr::dangling(),
             },
-            ownership: core::ptr::dangling(),
         };
         let probe = allocation_probe::Probe::matching(layout, Some(ordinal));
         // SAFETY: Context, input and exclusive output live for this synchronous call.

@@ -124,17 +124,12 @@ impl RegisteredPlugin {
     ///
     /// The issuing handle supplies the exact signed root. Successful selection
     /// transfers its existing owner with the canonical table. On failure the
-    /// original operations release that owner.
+    /// original header settles that credit.
     pub fn acquire_root_erased(&self) -> Result<ComArc<IUnknown>, NcStatus> {
-        let mut owner = self.acquire(self.root_factory)?;
-        match unsafe { raw::__nc_select_shared(owner.as_lender(), &IUnknown::INTERFACE_ID) } {
-            Ok(view) => owner.view = view,
-            Err(status) => {
-                // SAFETY: acquire transferred the original complete owner.
-                unsafe { raw::release(owner) };
-                return Err(status);
-            }
-        }
+        let owner = self.acquire(self.root_factory)?;
+        // SAFETY: acquire transferred the complete owner. IUnknown uses Local
+        // permissions, which the original owner supplies.
+        let owner = unsafe { raw::__nc_select_shared_owned(owner, &IUnknown::INTERFACE_ID) }?;
         // SAFETY: selection verified the canonical identity without retaining.
         Ok(unsafe { ComArc::from_raw_owned(owner) }.expect("validated IUnknown owner"))
     }

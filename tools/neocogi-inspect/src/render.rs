@@ -121,7 +121,7 @@ mod tests {
 
         assert!(render_text(&inspection).ends_with(&format!("root_factory:\n  id: {factory_id}\n  signature: {signature}\n")));
         let artifact: serde_json::Value = serde_json::from_str(&render_json(&inspection).unwrap()).unwrap();
-        assert_eq!(artifact["schema_version"], 13);
+        assert_eq!(artifact["schema_version"], 14);
         assert_eq!(
             artifact["factory"],
             serde_json::json!({ "root_factory_id": factory_id, "root_factory_signature": signature })

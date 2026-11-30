@@ -5,7 +5,7 @@
 //! value. Logical domain closure is deliberately independent of this protocol.
 use core::{marker::PhantomData, ptr::NonNull};
 use crate::lifetime::NcSharedLifetimeState;
-use crate::{__NcSupportedBy, ComInterface, ComArc, IUnknown, NcRawSharedLender, NcRawSharedOwner, NcStatus, NC_E_NOINTERFACE, NC_E_POINTER};
+use crate::{__NcSupportedBy, ComInterface, ComArc, IUnknown, NcRawSharedOwner, NcStatus, NC_E_POINTER};
 
 /// An ABI token for one nullable shared lifetime header.
 ///
@@ -115,12 +115,9 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
         // SAFETY: self retains the provider token and its original threading mode.
         let raw = unsafe { NcSharedLifetimeState::upgrade(self.control.as_ptr(), &T::INTERFACE_ID) }?;
         Ok(raw.map(|view| {
-            let owner = NcRawSharedOwner {
-                view: view.cast(),
-                ownership: &crate::lifetime::SHARED_OWNER_OPS,
-            };
+            let owner = NcRawSharedOwner { view: view.cast() };
             // SAFETY: promotion validated the exact target and acquired one
-            // common-header owner. The local table uses that common protocol.
+            // common-header owner.
             unsafe { ComArc::from_raw_owned(owner) }.expect("validated upgraded owner is present")
         }))
     }
@@ -189,31 +186,3 @@ impl<T: ComInterface + ?Sized> core::fmt::Debug for ComWeak<T> {
 unsafe impl<T: ComInterface + ?Sized> Send for ComWeak<T> where T: Send + Sync {}
 // SAFETY: as above; immutable sharing only invokes the provider's atomic weak protocol.
 unsafe impl<T: ComInterface + ?Sized> Sync for ComWeak<T> where T: Send + Sync {}
-
-/// Obtains a provider weak token while a strong reference keeps its source alive.
-///
-/// # Safety
-/// Source lends a live shared allocation and its matched operations with the caller's threading capability.
-/// A successful callback transfers one genuine shared weak token that can be released on
-/// this thread. The returned control must name the source's canonical allocation.
-#[inline(never)]
-pub(crate) unsafe fn downgrade(source: NcRawSharedLender<IUnknown>) -> Result<NcSharedWeakRaw, NcStatus> {
-    // SAFETY: caller grants access to the allocation-wide operations.
-    let operation = unsafe { (*source.ownership).downgrade }.ok_or(NC_E_NOINTERFACE)?;
-    let mut out = NcSharedWeakRaw::null();
-    // SAFETY: source remains strong-owned for this synchronous operation.
-    let status = unsafe { operation(source.view.object, &mut out) };
-    if status.is_err() {
-        return Err(status);
-    }
-    if !out.is_present() {
-        return Err(NC_E_POINTER);
-    }
-    if out.control.cast::<core::ffi::c_void>() != source.view.object {
-        // SAFETY: success transfers one releasable shared weak token. Use the
-        // returned allocation's own lifecycle even though its identity is wrong.
-        unsafe { NcSharedLifetimeState::weak_release(out.control) };
-        return Err(crate::NC_E_INVALID_ARG);
-    }
-    Ok(out)
-}

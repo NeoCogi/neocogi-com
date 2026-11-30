@@ -74,7 +74,7 @@ mod tests {
     fn counter() -> (ComArc<CounterAbi>, ComWeak<CounterAbi>, Arc<AtomicUsize>) {
         let drops = Arc::new(AtomicUsize::new(0));
         let local = ::neocogi_com_sdk::ComArc::<CounterAbi>::new(CounterObject { value: Cell::new(42), drops: drops.clone() });
-        let weak = local.downgrade().unwrap();
+        let weak = local.downgrade();
         (local, weak, drops)
     }
     /// Owns only the store; both referenced producers may expire independently.
@@ -90,7 +90,7 @@ mod tests {
         let shared = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
         ComBox::new(StoreObject {
             values: references(weak),
-            shared: shared.downgrade().unwrap(),
+            shared: shared.downgrade(),
             pending,
         })
     }
@@ -99,7 +99,7 @@ mod tests {
     #[test]
     fn live_and_expired_tokens_round_trip_without_retaining_the_producer() {
         let (local, weak, drops) = counter();
-        let local_weak = local.downgrade().unwrap();
+        let local_weak = local.downgrade();
         let mut store = store(&weak);
         let returned = store.get().unwrap();
         assert!(weak.same_object(&returned));
@@ -133,7 +133,7 @@ mod tests {
         let shared = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
         let store = ComBox::<StoreAbi>::new(StoreObject {
             values: references(&weak),
-            shared: shared.downgrade().unwrap(),
+            shared: shared.downgrade(),
             pending: None,
         });
         let result = store.shared().unwrap();
@@ -167,7 +167,7 @@ mod tests {
         // SAFETY: the record and every other field retain valid backing storage.
         assert_eq!(store.capture(unsafe { NcValueRef::from_raw(&raw) }.unwrap()), Err(NC_E_POINTER));
         let unrelated = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
-        let wrong = unrelated.downgrade().unwrap();
+        let wrong = unrelated.downgrade();
         raw.one = wrong.as_raw();
         assert_eq!(store.capture(unsafe { NcValueRef::from_raw(&raw) }.unwrap()), Err(NC_E_NOINTERFACE));
         assert!(store.get().unwrap().same_object(&weak));
@@ -213,7 +213,7 @@ mod tests {
         // SAFETY: the encoded record and its referenced storage remain live.
         let mut raw = unsafe { encoded.as_ptr().read() };
         let unrelated = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
-        let wrong = unrelated.downgrade().unwrap();
+        let wrong = unrelated.downgrade();
         raw.fixed.elements[1] = wrong.as_raw();
         // SAFETY: each present field borrows a genuine shared weak token.
         // The last fixed field deliberately fails exact interface lookup.
@@ -242,7 +242,7 @@ mod tests {
         let (_local, weak, _) = counter();
         let owner = store(&weak);
         let wrong = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
-        let weak = wrong.downgrade().unwrap();
+        let weak = wrong.downgrade();
         drop(wrong);
         assert!(weak.upgrade().unwrap().is_none());
         let mut table = StoreVtblFor::<StoreObject>::VTABLE;

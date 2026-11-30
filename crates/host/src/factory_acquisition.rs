@@ -26,7 +26,7 @@ pub(crate) fn resolve_factory(
 
 /// Invokes the resolved bootstrap and validates its transferred owner record.
 /// `Wire.accepted_factory_forward_preserves_record` models forwarding the
-/// same object, signed root table and owner operations to the SDK after completion.
+/// same object and signed root table to the SDK after completion.
 ///
 /// # Safety
 /// The callback is the process-lived bootstrap returned by resolution and
@@ -42,12 +42,13 @@ pub(crate) unsafe fn acquire_factory(acquire: NcAcquirePluginFactory, expected: 
 #[cfg(test)]
 mod tests {
     use core::ffi::c_void;
-    use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
     use neocogi_com::{
-        ComRaw, IUnknownVTable, NcRawSharedOwner, NcSharedOwnerOps, NcAbiDigest, NcFactoryResult, NcGuid, NcHostApi, NcPluginDescriptor, NcStaticUtf8,
-        guid_from_qualified_name,
+        ComRaw, IUnknownVTable, NcRawSharedOwner, NcAbiDigest, NcFactoryResult, NcGuid, NcHostApi, NcPluginDescriptor, NcStaticUtf8, guid_from_qualified_name,
     };
+
+    use neocogi_com::lifetime::{NcObjectTypeInfo, NcSharedLifetimeState, IUNKNOWN_VTABLE};
 
     use super::*;
     use crate::plugin_registry::PluginOrigin;
@@ -63,71 +64,42 @@ mod tests {
     static FIXTURE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     /// Records entry into the bootstrap before it can allocate an object.
     static FACTORY_ACQUISITIONS: AtomicUsize = AtomicUsize::new(0);
-    /// Counts lifecycle calls made during acquisition, before caller cleanup.
-    static FACTORY_QUERIES: AtomicUsize = AtomicUsize::new(0);
-    /// Counts AddRef separately from queries that might retain then release.
-    static FACTORY_RETAINS: AtomicUsize = AtomicUsize::new(0);
-    /// Counts consumption of rejected transfers before caller cleanup.
-    static FACTORY_RELEASES: AtomicUsize = AtomicUsize::new(0);
+    /// Counts memory reclamation independently of value destruction.
+    static FACTORY_FREES: AtomicUsize = AtomicUsize::new(0);
     /// Address actually transferred by the fixture bootstrap.
     static FACTORY_OBJECT: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
 
-    /// Minimal owned COM storage used to exercise acquisition ownership rules.
-    #[repr(C)]
-    struct TestFactory {
-        /// Reference count shared by the fixture's one projection.
-        references: AtomicU32,
+    /// Observes destruction in the bootstrap's image.
+    unsafe extern "C" fn destroy(_: *mut c_void) {
+        FACTORY_DROPS.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// Returns the same fixture projection when its complete identity matches.
-    unsafe extern "C" fn select(this: *mut c_void, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
-        FACTORY_QUERIES.fetch_add(1, Ordering::SeqCst);
-        unsafe { neocogi_com::__nc_select_table(this, requested, out, &[&VTABLE]) }
-    }
-
-    /// Adds one owned reference to the live fixture allocation.
-    unsafe extern "C" fn add_ref(this: *mut c_void) -> u32 {
-        FACTORY_RETAINS.fetch_add(1, Ordering::SeqCst);
-        // SAFETY: The paired table receives its live allocation directly.
-        let object = unsafe { &*this.cast::<TestFactory>() };
-        object.references.fetch_add(1, Ordering::Relaxed) + 1
-    }
-
-    /// Releases one reference and destroys the fixture at zero.
-    unsafe extern "C" fn release(this: *mut c_void) -> u32 {
-        FACTORY_RELEASES.fetch_add(1, Ordering::SeqCst);
-        // SAFETY: The paired table receives its live allocation directly.
-        let object = unsafe { &*this.cast::<TestFactory>() };
-        let previous = object.references.fetch_sub(1, Ordering::Release);
-        let remaining = previous - 1;
-        if remaining == 0 {
-            std::sync::atomic::fence(Ordering::Acquire);
-            FACTORY_DROPS.fetch_add(1, Ordering::SeqCst);
-            // SAFETY: The final unique reference rebuilds the original Box once.
-            unsafe { drop(Box::from_raw(this.cast::<TestFactory>())) };
-        }
-        remaining
+    /// Frees the original, header-only fixture allocation.
+    unsafe extern "C" fn free(this: *mut c_void) {
+        FACTORY_FREES.fetch_add(1, Ordering::SeqCst);
+        // SAFETY: The header engine supplies the original Box on final weak.
+        unsafe { drop(Box::from_raw(this.cast::<NcSharedLifetimeState>())) };
     }
 
     /// Vtable prefix advertising the exact fake factory interface identity.
     static VTABLE: IUnknownVTable = IUnknownVTable { interface_id: &FACTORY_INTERFACE };
-    static OWNER_OPS: NcSharedOwnerOps = NcSharedOwnerOps {
-        retain: add_ref,
-        release,
-        select,
-        downgrade: None,
+    static CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
+        destroy_value: destroy,
+        deallocate: free,
+        interfaces: [&IUNKNOWN_VTABLE as *const _, &VTABLE as *const _].as_ptr(),
+        interface_count: 2,
     };
 
     /// Allocates and transfers one fake root factory reference.
     unsafe extern "C" fn acquire(_host: *const NcHostApi) -> NcFactoryResult {
         FACTORY_ACQUISITIONS.fetch_add(1, Ordering::SeqCst);
-        let object = Box::new(TestFactory { references: AtomicU32::new(1) });
+        let object = Box::new(NcSharedLifetimeState::new(&CLASS));
         let view = ComRaw {
             object: Box::into_raw(object).cast(),
             vtable: &VTABLE,
         };
         FACTORY_OBJECT.store(view.object, Ordering::SeqCst);
-        let owner = NcRawSharedOwner { view, ownership: &OWNER_OPS };
+        let owner = NcRawSharedOwner { view };
         // SAFETY: The pair transfers the initial shared reference with the
         // exact fixture vtable and its matching lifecycle.
         unsafe { NcFactoryResult::__nc_from_validated_raw(owner) }
@@ -159,20 +131,16 @@ mod tests {
     fn activates_only_the_exact_factory_interface() {
         let _fixture = FIXTURE_LOCK.lock().unwrap();
         FACTORY_DROPS.store(0, Ordering::SeqCst);
-        FACTORY_QUERIES.store(0, Ordering::SeqCst);
-        FACTORY_RETAINS.store(0, Ordering::SeqCst);
-        FACTORY_RELEASES.store(0, Ordering::SeqCst);
+        FACTORY_FREES.store(0, Ordering::SeqCst);
         let result = acquire_from_host(&DESCRIPTION);
         // SAFETY: The stock host transfers the validated live fixture pair.
         let out = unsafe { result.__nc_complete(FACTORY_INTERFACE) }.unwrap();
         assert_eq!(out.view.object, FACTORY_OBJECT.load(Ordering::SeqCst));
         assert_eq!(out.view.vtable, &VTABLE as *const IUnknownVTable);
-        assert_eq!(out.ownership, &OWNER_OPS as *const _);
-        assert_eq!(FACTORY_QUERIES.load(Ordering::SeqCst), 0);
-        assert_eq!(FACTORY_RETAINS.load(Ordering::SeqCst), 0);
-        assert_eq!(FACTORY_RELEASES.load(Ordering::SeqCst), 0);
+        assert_eq!(FACTORY_FREES.load(Ordering::SeqCst), 0);
         // SAFETY: Successful acquisition transferred the fixture's initial owner.
-        unsafe { neocogi_com::raw::release(out) };
+        assert_eq!(unsafe { neocogi_com::raw::release(out) }, 0);
+        assert_eq!(FACTORY_FREES.load(Ordering::SeqCst), 1);
         assert_eq!(FACTORY_DROPS.load(Ordering::SeqCst), 1);
     }
 
@@ -218,7 +186,7 @@ mod tests {
                 NC_E_ABI_VERSION,
             ),
         ] {
-            for counter in [&FACTORY_DROPS, &FACTORY_QUERIES, &FACTORY_RETAINS, &FACTORY_RELEASES] {
+            for counter in [&FACTORY_DROPS, &FACTORY_FREES] {
                 counter.store(0, Ordering::SeqCst);
             }
             let description = Box::leak(Box::new(NcPluginDescriptor {
@@ -228,9 +196,7 @@ mod tests {
                 ..DESCRIPTION
             }));
             let result = acquire_from_host(description);
-            assert_eq!(FACTORY_QUERIES.load(Ordering::SeqCst), 0);
-            assert_eq!(FACTORY_RETAINS.load(Ordering::SeqCst), 0);
-            assert_eq!(FACTORY_RELEASES.load(Ordering::SeqCst), 1);
+            assert_eq!(FACTORY_FREES.load(Ordering::SeqCst), 1);
             assert_eq!(FACTORY_DROPS.load(Ordering::SeqCst), 1);
             // SAFETY: The stock host result obeys the factory transfer contract.
             assert_eq!(unsafe { result.__nc_complete(expected) }.unwrap_err(), status);

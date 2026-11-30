@@ -17,25 +17,24 @@ static ALTERNATE: IUnknownVTable = IUnknownVTable {
     interface_id: &<IUnknown as ComInterface>::INTERFACE_ID,
 };
 
-/// An exact shared vtable that observes retention and forwards it unchanged.
-static COUNTED_ROOT_OPS: neocogi_com_sdk::NcSharedOwnerOps = neocogi_com_sdk::NcSharedOwnerOps {
-    retain: count_root_retain,
-    ..neocogi_com_sdk::lifetime::SHARED_OWNER_OPS
-};
-
-thread_local! {
-    /// Number of explicit AddRef calls made through the probe on this thread.
-    static ROOT_RETAINS: Cell<usize> = const { Cell::new(0) };
+// Test-only view of the qualified internal header layout. No production
+// introspection API is needed for this capacity witness.
+#[cfg(not(miri))]
+#[repr(C)]
+struct CounterLayout {
+    type_info: *const neocogi_com_sdk::lifetime::NcObjectTypeInfo,
+    strong: std::sync::atomic::AtomicUsize,
+    weak: std::sync::atomic::AtomicUsize,
 }
 
-/// Observes one AddRef without changing the shared allocation's lifecycle.
-///
-/// # Safety
-/// The object must have the live shared backing required by the original slot.
-unsafe extern "C" fn count_root_retain(object: *mut core::ffi::c_void) -> u32 {
-    ROOT_RETAINS.with(|count| count.set(count.get() + 1));
-    // SAFETY: The probe has the exact backing precondition of the original slot.
-    unsafe { (neocogi_com_sdk::lifetime::SHARED_OWNER_OPS.retain)(object) }
+#[cfg(not(miri))]
+fn strong_count(owner: &ComArc<IUnknown>) -> &std::sync::atomic::AtomicUsize {
+    assert_eq!(core::mem::size_of::<CounterLayout>(), core::mem::size_of::<neocogi_com_sdk::lifetime::NcSharedLifetimeState>());
+    assert_eq!(core::mem::align_of::<CounterLayout>(), core::mem::align_of::<neocogi_com_sdk::lifetime::NcSharedLifetimeState>());
+    let header = owner.as_raw().object.cast::<CounterLayout>();
+    // SAFETY: The fixture's own generated root has the ABI's type-info pointer
+    // followed by two initialized pointer-width atomics. The owner retains it.
+    unsafe { &*core::ptr::addr_of!((*header).strong) }
 }
 
 /// Legal alternate exact IUnknown view transfers the same retained allocation.
@@ -89,6 +88,12 @@ struct Metrics {
     schema: Cell<usize>,
     /// Concrete provider destruction, independent of final weak-token release.
     drops: Cell<usize>,
+    /// This targeted probe borrows the root counter only during synchronous capture.
+    #[cfg(not(miri))]
+    root_counter: Cell<Option<core::ptr::NonNull<std::sync::atomic::AtomicUsize>>>,
+    /// Strong credits when the root's first persistence method runs.
+    #[cfg(not(miri))]
+    root_count_on_entry: Cell<Option<usize>>,
 }
 impl Metrics {
     /// Compare observable implementation work independently of the returned status.
@@ -154,6 +159,13 @@ impl IPersistable for Node {
         })
     }
     fn child_count(&self) -> Result<u32, NcStatus> {
+        #[cfg(not(miri))]
+        if let Some(counter) = self.metrics.root_counter.get() {
+            // SAFETY: The targeted capture installs this pointer only while
+            // lending its own live root and clears it after synchronous return.
+            let live = unsafe { counter.as_ref() }.load(std::sync::atomic::Ordering::Relaxed);
+            self.metrics.root_count_on_entry.set(Some(live));
+        }
         self.enter(Stage::Count, &self.metrics.count)?;
         Ok(self.edges.try_borrow().map_err(|_| NC_E_BUSY)?.len() as u32)
     }
@@ -409,32 +421,51 @@ impl Entry {
     }
 }
 
-/// Zero depth or object budget wins before the runtime attempts root acquisition.
+/// At capacity, even a balanced temporary retain would abort the subprocess.
+#[cfg(not(miri))]
 #[test]
 fn snapshot_checks_root_budget_before_retaining() {
+    use std::sync::atomic::Ordering::Relaxed;
+    const CHILD: &str = "NC_TEST_SAVE_ROOT_CAPACITY";
+    if std::env::var_os(CHILD).is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("snapshot_checks_root_budget_before_retaining")
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "root budget witness returned {status}");
+        return;
+    }
+
+    let metrics = Rc::new(Metrics::default());
     let root = ComArc::<IUnknown>::new(Node {
         edges: Rc::default(),
         fail: None,
         state_len: 0,
-        metrics: Rc::new(Metrics::default()),
+        metrics: metrics.clone(),
         tag: 0,
         _keepalive: Rc::default(),
     });
-    let mut raw = root.into_raw();
-    raw.ownership = &COUNTED_ROOT_OPS;
-    // SAFETY: The transfer has one live owner. The counting operations
-    // preserve the exact backing, catalog and allocator of the original.
-    let root = unsafe { ComArc::from_raw_owned(raw) }.unwrap();
     let limits = Limits::default();
+    let count = strong_count(&root);
+    assert_eq!(count.load(Relaxed), 1);
+    // Stand in for outstanding credits while only this process can observe
+    // the private root. Restore the original count before its sole real drop.
+    count.store(isize::MAX as usize, Relaxed);
     for entry in [Entry::Safe, Entry::Raw] {
-        ROOT_RETAINS.with(|count| count.set(0));
         assert_eq!(entry.capture(&root, Limits { objects: 0, ..limits }), Err(NC_E_OUT_OF_RANGE));
         assert_eq!(entry.capture(&root, Limits { depth: 0, ..limits }), Err(NC_E_OUT_OF_RANGE));
-        assert_eq!(ROOT_RETAINS.with(Cell::get), 0);
-        assert!(entry.capture(&root, limits).is_ok());
-        // The runtime retains its root, then acquires the persistence facet.
-        // Both credits use this allocation's original owner operations.
-        assert_eq!(ROOT_RETAINS.with(Cell::get), 2);
+    }
+    assert_eq!(count.load(Relaxed), isize::MAX as usize);
+    count.store(1, Relaxed);
+    for entry in [Entry::Safe, Entry::Raw] {
+        metrics.root_counter.set(Some(core::ptr::NonNull::from(count)));
+        let result = entry.capture(&root, limits);
+        metrics.root_counter.set(None);
+        assert!(result.is_ok());
+        // Caller, independent retained root, then exact persistence projection.
+        assert_eq!(metrics.root_count_on_entry.take(), Some(3));
+        assert_eq!(count.load(Relaxed), 1);
     }
 }
 
@@ -484,7 +515,7 @@ fn run_graph(
                 })
             })
             .collect();
-        let weak: Vec<_> = owners.iter().map(|owner| owner.downgrade().unwrap()).collect();
+        let weak: Vec<_> = owners.iter().map(|owner| owner.downgrade()).collect();
         for (index, targets) in edges.iter().enumerate() {
             *fields[index].0.borrow_mut() = targets
                 .iter()

@@ -105,12 +105,11 @@ capture implementation support or positional locals. See the
 publishes initialized objects through its typed methods. Handwritten helpers such as `ComStringExt::to_string` remain
 separate because they add bounded copying, allocation, and UTF-8 validation
 rather than duplicate a generated interface method.
-Shared objects contain their state and lifetime counters. Each method view
-carries `{object, interface_vtable}` (16 bytes on 64-bit targets) and a shared
-owner carries the allocation operations as a third word. Interface tables add
-no fields to the allocation. Query validates the selected table and keeps the
-original object address and operations. Final shared release destroys the
-concrete value once, regardless of the last owner's selected facet.
+Shared objects contain their state and a common strong/weak header. Method
+views and shared owners each carry `{object, interface_vtable}` (16 bytes on
+64-bit targets). Queries compare exact interface identities and keep the original
+object address. The final strong release destroys the value once, regardless
+of the last owner's selected facet.
 Shared ancestors occur once in the compiler's contract set; conflicting
 signatures fail compilation. Runtime queries scan static vtable pointers whose
 compact identities are separate from full inspection schemas. Inherited table
@@ -119,7 +118,7 @@ See [interface storage](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/
 rustdoc for the architectural rationale, ownership rules, and cost tradeoff.
 
 Construct the interface you intend to use with `ComArc::<I>::new(value)`.
-A shared provider's weak observer is obtained with `owner.downgrade()?`.
+A shared provider's weak observer is obtained with `owner.downgrade()`.
 `weak.upgrade()?` acquires a new `ComArc<I>` while the allocation is live and
 returns `None` after its final strong release. Providers prepare concrete
 state as ordinary Rust values before construction and can share specific

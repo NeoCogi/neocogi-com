@@ -1,0 +1,169 @@
+//! Plain C calls the linked host's actual persistence service table.
+
+use core::{cell::Cell, ptr};
+use std::rc::Rc;
+use neocogi_com_sdk::{
+    ComArc, ComBytesExt, ComRef, INcBytesAbi, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_OK, NcBytes, NcCopyFromBufferOffset, NcGuid, NcHostApi,
+    NcRawSharedOwner, NcStatus, com_object, guid_from_qualified_name,
+    persistence::{IObjectChildrenAbi, IPersistable, IPersistableAbi, IPersistenceFactory, IPersistenceFactoryAbi, SavedObject},
+};
+
+/// Nominal recipe ID shared by all nodes in the fixture.
+const KIND: NcGuid = guid_from_qualified_name("nc.tests.native_c_persistence.node");
+
+/// Destruction and restore counts observed by the Rust test.
+#[derive(Default)]
+struct Observations {
+    nodes_dropped: Cell<u32>,
+    factories_dropped: Cell<u32>,
+    nodes_restored: Cell<u32>,
+}
+
+/// Minimal persistent node with one state byte and at most one child.
+#[com_object(interfaces(neocogi_com_sdk::persistence::IPersistable))]
+struct Node {
+    state: u8,
+    child: Option<ComArc<IUnknown>>,
+    observations: Rc<Observations>,
+}
+
+impl Drop for Node {
+    fn drop(&mut self) {
+        self.observations.nodes_dropped.set(self.observations.nodes_dropped.get() + 1);
+    }
+}
+
+impl IPersistable for Node {
+    fn type_id(&self) -> Result<NcGuid, NcStatus> {
+        Ok(KIND)
+    }
+
+    fn schema_version(&self) -> Result<u32, NcStatus> {
+        Ok(1)
+    }
+
+    fn save_state(&self) -> Result<ComArc<INcBytesAbi>, NcStatus> {
+        Ok(NcBytes::from_vec(vec![self.state]))
+    }
+
+    fn child_count(&self) -> Result<u32, NcStatus> {
+        Ok(u32::from(self.child.is_some()))
+    }
+
+    fn child(&self, index: u32) -> Result<ComArc<IUnknown>, NcStatus> {
+        match (index, &self.child) {
+            (0, Some(child)) => Ok(child.clone()),
+            _ => Err(NC_E_OUT_OF_RANGE),
+        }
+    }
+}
+
+/// Context-retained recipe that creates new owned nodes from the saved tree.
+#[com_object(interfaces(neocogi_com_sdk::persistence::IPersistenceFactory))]
+struct Factory(Rc<Observations>);
+
+impl Drop for Factory {
+    fn drop(&mut self) {
+        self.0.factories_dropped.set(self.0.factories_dropped.get() + 1);
+    }
+}
+
+impl IPersistenceFactory for Factory {
+    fn validate(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, child_count: u32) -> Result<(), NcStatus> {
+        if version == 1 && state.offset() == 0 && state.as_slice().len() == 1 && child_count <= 1 {
+            Ok(())
+        } else {
+            Err(NC_E_INVALID_ARG)
+        }
+    }
+
+    fn restore(
+        &self,
+        version: u32,
+        state: NcCopyFromBufferOffset<'_, u8>,
+        children: Option<ComRef<'_, IObjectChildrenAbi>>,
+    ) -> Result<ComArc<IUnknown>, NcStatus> {
+        let child_count = children.as_ref().map_or(Ok(0), |list| list.count())?;
+        self.validate(version, state, child_count)?;
+        let child = children.map(|list| list.get(0)).transpose()?;
+        self.0.nodes_restored.set(self.0.nodes_restored.get() + 1);
+        Ok(ComArc::new(Node {
+            state: state.as_slice()[0],
+            child,
+            observations: Rc::clone(&self.0),
+        }))
+    }
+}
+
+unsafe extern "C" {
+    /// Moves the two existing owners to C and transfers a restored root on success.
+    fn nc_c_exercise_persistence(
+        host: *const NcHostApi,
+        kind: NcGuid,
+        factory: NcRawSharedOwner<IPersistenceFactoryAbi>,
+        root: NcRawSharedOwner<IUnknown>,
+        expected: *const u8,
+        expected_len: usize,
+        output: *mut NcRawSharedOwner<IUnknown>,
+    ) -> NcStatus;
+}
+
+/// C lends live pairs to the host, then consumes and forwards the restored ownership.
+#[test]
+fn plain_c_saves_and_restores_through_the_linked_host() {
+    let runtime = neocogi_com_host::initialize_runtime();
+    // SAFETY: The linked provider lends permanent immutable metadata and code.
+    unsafe { runtime.register_plugin_descriptor(neocogi_com_serialization::plugin_descriptor()) }.unwrap();
+    let observations = Rc::new(Observations::default());
+    let leaf = ComArc::new(Node {
+        state: 42,
+        child: None,
+        observations: Rc::clone(&observations),
+    });
+    let root = ComArc::<IUnknown>::new(Node {
+        state: 23,
+        child: Some(leaf),
+        observations: Rc::clone(&observations),
+    });
+    let factory = ComArc::<IPersistenceFactoryAbi>::new(Factory(Rc::clone(&observations)));
+    let expected = neocogi_com_serialization::ncb::to_vec(&SavedObject {
+        type_id: KIND.to_uuid_bytes(),
+        schema_version: 1,
+        state: vec![23],
+        children: vec![SavedObject {
+            type_id: KIND.to_uuid_bytes(),
+            schema_version: 1,
+            state: vec![42],
+            children: Vec::new(),
+        }],
+    })
+    .unwrap();
+    let mut restored = NcRawSharedOwner::null();
+    // SAFETY: The linked host owns the table. C consumes the two original
+    // owners and uses the document bytes and writable output synchronously.
+    let result = unsafe {
+        nc_c_exercise_persistence(
+            neocogi_com_host::initialize_process(),
+            KIND,
+            factory.into_raw(),
+            root.into_raw(),
+            expected.as_ptr(),
+            expected.len(),
+            ptr::from_mut(&mut restored),
+        )
+    };
+    assert_eq!(result, NC_OK);
+    assert_eq!(observations.factories_dropped.get(), 1);
+    assert_eq!(observations.nodes_restored.get(), 2);
+    assert_eq!(observations.nodes_dropped.get(), 2);
+    // SAFETY: The successful C call transfers the original complete host result.
+    let root = unsafe { ComArc::<IUnknown>::__nc_from_raw_owned_checked(restored) }.unwrap();
+    let node = root.query::<IPersistableAbi>().unwrap();
+    assert_eq!(node.save_state().unwrap().to_vec().unwrap(), [23]);
+    let leaf = node.child(0).unwrap().query::<IPersistableAbi>().unwrap();
+    assert_eq!(leaf.save_state().unwrap().to_vec().unwrap(), [42]);
+    drop(leaf);
+    drop(node);
+    drop(root);
+    assert_eq!(observations.nodes_dropped.get(), 4);
+}

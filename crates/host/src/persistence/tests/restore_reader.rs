@@ -245,7 +245,6 @@ pub(super) fn exercise() {
                 object: core::ptr::dangling_mut(),
                 vtable: core::ptr::dangling(),
             },
-            ownership: core::ptr::dangling(),
         };
         // SAFETY: The byte range and writable slot outlive the synchronous call.
         assert_eq!(

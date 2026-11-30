@@ -56,3 +56,15 @@ The `build-flags` suite requires both stable and nightly compilers to exercise
 different layout, optimization, and panic policies. Optional safety and sanitizer
 suites require the nightly components documented in the
 [ABI qualification guide](../abi.md#independent-build-compatibility).
+
+## Native ABI tests
+
+The [native C fixture](../../tests/com/integration-tests/fixtures/native-c-abi)
+independently declares the wire records and invokes Rust across the C ABI. It
+checks shared and boxed lifetimes, factory acquisition, generated calls, and
+save and restore through the linked host. Its declarations and lifecycle
+adapters live in the fixture.
+
+```sh
+cargo test -p neocogi-com-tests --features runtime --test native_c_abi --locked
+```

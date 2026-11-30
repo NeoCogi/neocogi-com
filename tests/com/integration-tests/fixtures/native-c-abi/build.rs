@@ -7,12 +7,16 @@ fn main() {
     std::fs::write(std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("contracts.rs"), bindings).unwrap();
 
     println!("cargo:rerun-if-changed=native/caller.c");
+    println!("cargo:rerun-if-changed=native/abi_fixture.h");
+    println!("cargo:rerun-if-changed=native/shared_provider.c");
+    println!("cargo:rerun-if-changed=native/shared_provider.h");
     println!("cargo:rerun-if-changed=native/arrays.c");
 
     cc::Build::new()
         .file("native/caller.c")
-        .define("NC_COM_ABI_MAGIC", neocogi_com::NC_COM_ABI_MAGIC.to_string().as_str())
-        .define("NC_COM_ABI_VERSION", neocogi_com::NC_COM_ABI_VERSION.to_string().as_str())
+        .file("native/shared_provider.c")
+        .define("RUST_NC_COM_ABI_MAGIC", neocogi_com::NC_COM_ABI_MAGIC.to_string().as_str())
+        .define("RUST_NC_COM_ABI_VERSION", neocogi_com::NC_COM_ABI_VERSION.to_string().as_str())
         .std("c11")
         .warnings(true)
         .compile("native_c_abi_fixture");

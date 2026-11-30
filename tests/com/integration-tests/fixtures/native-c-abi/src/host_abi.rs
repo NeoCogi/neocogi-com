@@ -206,6 +206,7 @@ unsafe extern "C" {
     fn nc_c_exercise_registration(api: *const NcPluginApi, plugin: *const NcPluginDescriptor, range_error: NcStatus) -> i32;
     fn nc_c_prepare_native_factory(expected: *const NcInterfaceId, query_status: NcStatus);
     fn nc_c_factory_releases() -> u32;
+    fn nc_c_factory_frees() -> u32;
     fn nc_c_factory_lender() -> NcRawSharedLender<IUnknown>;
     fn nc_c_native_bootstrap(host: *const NcHostApi) -> NcFactoryResult;
     fn nc_c_native_acquire(registration: NcPluginRegistration, expected: NcInterfaceId) -> NcFactoryResult;
@@ -244,8 +245,8 @@ fn plain_c_uses_the_issued_registration() {
 #[test]
 fn rust_completes_native_c_factory_results() {
     let expected = &IUnknown::INTERFACE_ID;
-    // SAFETY: Only this test uses the C provider. Its local lifecycle table and
-    // exact signature remain live, and each successful transfer is consumed once.
+    // SAFETY: Only this test uses the C provider. Its header and exact
+    // signature remain live, and each successful transfer is consumed once.
     unsafe {
         nc_c_prepare_native_factory(expected, NC_OK);
         let bootstrap: NcAcquirePluginFactory = nc_c_native_bootstrap;
@@ -253,12 +254,21 @@ fn rust_completes_native_c_factory_results() {
         let bootstrap_owner = bootstrap(&HOST).__nc_complete(*expected).unwrap();
         let lender = nc_c_factory_lender();
         assert_eq!(bootstrap_owner.view, lender.view);
-        assert_eq!(bootstrap_owner.ownership, lender.ownership);
         drop(ComArc::<IUnknown>::from_raw_owned(bootstrap_owner).unwrap());
         let acquired = nc_c_native_acquire(NcPluginRegistration::new(0), *expected).__nc_complete(*expected).unwrap();
-        assert_eq!(acquired.view, lender.view);
-        assert_eq!(acquired.ownership, lender.ownership);
-        drop(ComArc::<IUnknown>::from_raw_owned(acquired).unwrap());
+        assert_eq!(acquired.view, nc_c_factory_lender().view);
+        let owner = ComArc::<IUnknown>::from_raw_owned(acquired).unwrap();
+        let weak = owner.downgrade();
+        let promoted = weak.upgrade().unwrap().unwrap();
+        assert_eq!(promoted.as_raw().object, owner.as_raw().object);
+        assert_eq!(*(*promoted.as_raw().vtable).interface_id, *expected);
+        drop(promoted);
+        drop(owner);
+        assert_eq!(nc_c_factory_releases(), 2);
+        assert_eq!(nc_c_factory_frees(), 1);
+        assert!(weak.upgrade().unwrap().is_none());
+        drop(weak);
+        assert_eq!(nc_c_factory_frees(), 2);
         let result = nc_c_native_acquire(NcPluginRegistration::new(0), *expected);
         let wrong = <super::INativeValueAbi as ComInterface>::INTERFACE_ID;
         assert_eq!(result.__nc_complete(wrong).unwrap_err(), NC_E_NOINTERFACE);
@@ -290,13 +300,15 @@ fn rust_completes_native_c_factory_results() {
         nc_c_prepare_native_factory(expected, NC_OK);
         let erased = registration.acquire_root_erased().unwrap();
         let original = nc_c_factory_lender();
-        assert_eq!(erased.as_raw(), original.view);
-        assert_eq!(erased.as_raw_lender().ownership, original.ownership);
+        assert_eq!(erased.as_raw().object, original.view.object);
+        assert_ne!(erased.as_raw().vtable, original.view.vtable);
+        assert_eq!(*(*erased.as_raw().vtable).interface_id, *expected);
         assert_eq!(nc_c_factory_releases(), 0);
         drop(erased);
         assert_eq!(nc_c_factory_releases(), 1);
         nc_c_prepare_native_factory(expected, NC_E_CLOSED);
         assert_eq!(registration.acquire_root_erased().unwrap_err(), NC_E_CLOSED);
-        assert_eq!(nc_c_factory_releases(), 1);
+        assert_eq!(nc_c_factory_releases(), 0);
+        assert_eq!(nc_c_factory_frees(), 0);
     }
 }

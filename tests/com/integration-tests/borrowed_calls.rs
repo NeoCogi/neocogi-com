@@ -1,158 +1,207 @@
-//! Counts lifecycle calls on a foreign-style object to distinguish a borrowed
-//! dispatch from an AddRef/call/Release sequence with the same final count.
+//! Header-free dispatch lending and ownership custody on a separately returned allocation.
 
 #[allow(unused_imports, unused_macros)]
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
-use neocogi_com_sdk::{ComInterface, ComArc, IUnknownVTable, NcInterfaceId, NcRawSharedOwner, NcSharedOwnerOps, NcStatus, NC_E_NOINTERFACE, NC_OK};
-use std::{cell::Cell, ffi::c_void, rc::Rc};
-
 extern crate self as fixture_borrowed_calls;
 test_contracts::borrowed_calls!();
 
+use neocogi_com_sdk::{
+    ComArc, ComInterface, ComRaw, ComRef, ComWeak, IUnknownVTable, NcOutputBuffer, NcRawSharedOwner, NcStatus, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_INVALID_ARG,
+    NC_OK,
+    lifetime::{IUNKNOWN_VTABLE, NcObjectTypeInfo, NcSharedLifetimeState},
+};
+use std::{
+    cell::{Cell, RefCell},
+    ffi::c_void,
+    rc::Rc,
+};
+
+/// Observations kept alive after the returned allocation is reclaimed.
 #[derive(Default)]
-/// Observations kept alive after the foreign object's final release.
-struct Counts {
-    /// Every AddRef, including transient ownership that would hide in a net count.
-    additions: Cell<u32>,
-    /// Every Release, including the final destruction.
-    releases: Cell<u32>,
+struct Events {
+    destroyed: Cell<u32>,
+    freed: Cell<u32>,
 }
 
+/// A callable stack receiver with no lifetime header.
+struct Receiver {
+    events: Rc<Events>,
+    returned: RefCell<Option<ComWeak<IDerivedCounterAbi>>>,
+}
+
+/// Concrete result allocation B, independent of the receiver A.
 #[repr(C)]
-/// Heap-owned test object with a real reference-counted lifetime.
-struct Counter {
-    /// Strong references held by callers of this test object.
-    references: Cell<u32>,
-    /// Shared observations remain private to the test implementation binary.
-    counts: Rc<Counts>,
+struct Returned {
+    header: NcSharedLifetimeState,
+    events: Rc<Events>,
 }
 
-/// Recovers test storage while the caller keeps its interface reference alive.
-unsafe fn storage<'a>(this: *mut c_void) -> &'a Counter {
-    // SAFETY: The paired table accepts this live Counter allocation directly.
-    unsafe { &*(this.cast::<Counter>()) }
+unsafe extern "C" fn destroy(object: *mut c_void) {
+    // SAFETY: Final strong release supplies the original live Returned.
+    let events = unsafe { &(*object.cast::<Returned>()).events };
+    events.destroyed.set(events.destroyed.get() + 1);
 }
 
-/// This probe has no additional interface projection; failure transfers nothing.
-unsafe extern "C" fn query(_this: *mut c_void, _id: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
-    // SAFETY: The test's raw callers provide a writable pointer output slot.
-    unsafe { *out = core::ptr::null() };
-    NC_E_NOINTERFACE
+unsafe extern "C" fn free(object: *mut c_void) {
+    // SAFETY: The final weak supplies the original Box, once.
+    let returned = unsafe { Box::from_raw(object.cast::<Returned>()) };
+    returned.events.freed.set(returned.events.freed.get() + 1);
 }
 
-/// Records every ownership acquisition and keeps its allocation alive.
-unsafe extern "C" fn add_ref(this: *mut c_void) -> u32 {
-    // SAFETY: The caller holds a live reference for this lifecycle call.
-    let value = unsafe { storage(this) };
-    value.counts.additions.set(value.counts.additions.get() + 1);
-    value.references.set(value.references.get() + 1);
-    value.references.get()
-}
+static CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
+    destroy_value: destroy,
+    deallocate: free,
+    interfaces: [&IUNKNOWN_VTABLE as *const _, (&raw const RESULT_TABLE).cast(), (&raw const RESULT_BASE).cast()].as_ptr(),
+    interface_count: 3,
+};
 
-/// Consumes one reference and destroys the allocation exactly at zero.
-unsafe extern "C" fn release(this: *mut c_void) -> u32 {
-    // SAFETY: The caller transfers one live reference to this function.
-    let value = unsafe { storage(this) };
-    value.counts.releases.set(value.counts.releases.get() + 1);
-    let remaining = value.references.get() - 1;
-    value.references.set(remaining);
-    if remaining == 0 {
-        // SAFETY: This is the last reference to the original Box allocation.
-        unsafe { drop(Box::from_raw(this.cast::<Counter>())) };
-    }
-    remaining
-}
-
-/// Reads observations without touching COM ownership.
-unsafe extern "C" fn additions(this: *mut c_void, out: *mut u32) -> NcStatus {
-    // SAFETY: The generated wrapper supplies a live allocation and writable output.
-    unsafe { *out = storage(this.cast()).counts.additions.get() };
+unsafe extern "C" fn receiver_value(_: *mut c_void, out: *mut u32) -> NcStatus {
+    // SAFETY: The generated caller lends one writable result slot.
+    unsafe { out.write(23) };
     NC_OK
 }
 
-/// Simulates a foreign implementation that transfers ownership but returns an
-/// invalid boolean byte. The wrapper must release the transfer when decoding fails.
-unsafe extern "C" fn malformed_output(
+unsafe extern "C" fn result_value(_: *mut c_void, out: *mut u32) -> NcStatus {
+    // SAFETY: The generated caller lends one writable result slot.
+    unsafe { out.write(7) };
+    NC_OK
+}
+
+/// Simulates a native call with one valid prefix and one invalid bool byte.
+unsafe extern "C" fn call_receiver(
     this: *mut c_void,
-    _offset: u64,
-    len: u64,
-    output: *mut u8,
-    written: *mut u64,
+    _: u64,
+    good_len: u64,
+    good: *mut u8,
+    good_written: *mut u64,
+    _: u64,
+    bad_len: u64,
+    bad: *mut u8,
+    bad_written: *mut u64,
+    scenario: u8,
     out: *mut NcRawSharedOwner<IDerivedCounterAbi>,
 ) -> NcStatus {
-    assert_eq!(len, 1);
-    // SAFETY: test calls supply one initialized writable byte and an output slot.
-    // AddRef transfers a real reference even though the separate byte is malformed.
+    assert_eq!((good_len, bad_len), (1, 1));
+    // SAFETY: The paired stack adapter and all prepared outputs are live.
+    let receiver = unsafe { &*this.cast::<Receiver>() };
     unsafe {
-        add_ref(this.cast());
-        *output = 2;
-        *written = 1;
-        *out = NcRawSharedOwner {
-            view: neocogi_com_sdk::ComRaw { object: this, vtable: &VTABLE },
-            ownership: &OPS,
-        };
+        good.write(1);
+        good_written.write(1);
+        bad.write(2);
+        bad_written.write(1);
     }
+    if scenario == 2 {
+        unsafe { out.write(NcRawSharedOwner::null()) };
+        return NC_OK;
+    }
+    let object = Box::into_raw(Box::new(Returned {
+        header: NcSharedLifetimeState::new(&CLASS),
+        events: receiver.events.clone(),
+    }));
+    // SAFETY: The fixture allocated, initialized and selected this exact backing.
+    let result = unsafe {
+        ComArc::<IDerivedCounterAbi>::from_raw_owned(NcRawSharedOwner {
+            view: ComRaw {
+                object: object.cast(),
+                vtable: &RESULT_TABLE,
+            },
+        })
+    }
+    .unwrap();
+    *receiver.returned.borrow_mut() = Some(result.downgrade());
+    let mut transfer = result.into_raw();
+    if scenario == 1 {
+        // The status still transfers the genuine counted object. Its readable
+        // table prefix has the same IID and a wrong ABI signature.
+        transfer.view.vtable = &STALE_TABLE;
+    }
+    unsafe { out.write(transfer) };
     NC_OK
 }
 
-/// Immutable table whose prefix describes this exact projected interface.
-static VTABLE: IDerivedCounterVTable = IDerivedCounterVTable {
+/// The returned facet can report a provider error without publishing outputs.
+unsafe extern "C" fn call_result(
+    _: *mut c_void,
+    _: u64,
+    _: u64,
+    _: *mut u8,
+    _: *mut u64,
+    _: u64,
+    _: u64,
+    _: *mut u8,
+    _: *mut u64,
+    _: u8,
+    _: *mut NcRawSharedOwner<IDerivedCounterAbi>,
+) -> NcStatus {
+    NC_E_CLOSED
+}
+
+static RECEIVER_TABLE: IDerivedCounterVTable = IDerivedCounterVTable {
     base: ICounterVTable {
         unknown: IUnknownVTable {
             interface_id: &IDerivedCounterAbi::INTERFACE_ID,
         },
-        additions,
-        malformed_output,
+        value: receiver_value,
+        malformed_output: call_receiver,
+    },
+};
+static RESULT_BASE: ICounterVTable = ICounterVTable {
+    unknown: IUnknownVTable { interface_id: &ICounterAbi::INTERFACE_ID },
+    value: result_value,
+    malformed_output: call_result,
+};
+static RESULT_TABLE: IDerivedCounterVTable = IDerivedCounterVTable {
+    base: ICounterVTable {
+        unknown: IUnknownVTable {
+            interface_id: &IDerivedCounterAbi::INTERFACE_ID,
+        },
+        ..RESULT_BASE
+    },
+};
+static STALE_IDENTITY: neocogi_com_sdk::NcInterfaceId =
+    neocogi_com_sdk::NcInterfaceId::new(IDerivedCounterAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&[7; 32]));
+static STALE_TABLE: IDerivedCounterVTable = IDerivedCounterVTable {
+    base: ICounterVTable {
+        unknown: IUnknownVTable { interface_id: &STALE_IDENTITY },
+        ..RESULT_BASE
     },
 };
 
-static OPS: NcSharedOwnerOps = NcSharedOwnerOps {
-    retain: add_ref,
-    release,
-    select: query,
-    downgrade: None,
-};
-
 #[test]
-fn borrowed_generated_calls_perform_no_lifecycle_operations() {
-    let counts = Rc::new(Counts::default());
-    let allocation = Box::into_raw(Box::new(Counter {
-        references: Cell::new(1),
-        counts: counts.clone(),
-    }));
-    // SAFETY: The allocation is private until its matching object/table pair is published.
-    let owner = unsafe {
-        ComArc::<IDerivedCounterAbi>::from_raw_owned(NcRawSharedOwner {
-            view: neocogi_com_sdk::ComRaw {
-                object: allocation.cast(),
-                vtable: &VTABLE,
-            },
-            ownership: &OPS,
-        })
-        .unwrap()
-    };
-    let borrowed = owner.as_com_ref();
-    assert_eq!(borrowed.additions(), Ok(0));
-    assert_eq!(owner.additions(), Ok(0));
-    assert_eq!(counts.releases.get(), 0);
-    // A failed acquisition must preserve the safe bool and release the returned
-    // reference immediately. The original caller still owns the object afterward.
-    let mut destination = neocogi_com_sdk::NcOutputBuffer::<bool>::new();
-    assert_eq!(
-        borrowed.malformed_output(destination.output(0, 1)).unwrap_err(),
-        neocogi_com_sdk::NC_E_INVALID_ARG
-    );
-    assert!(destination.is_empty());
-    assert_eq!(counts.additions.get(), 1);
-    assert_eq!(counts.releases.get(), 1);
-    let retained = owner.clone();
-    assert_eq!(borrowed.additions(), Ok(2));
-    drop(retained);
-    assert_eq!(counts.releases.get(), 2);
-    drop(owner);
-    assert_eq!(counts.releases.get(), 3);
+fn header_free_receiver_survives_rejected_result_and_late_output_failure() {
+    for (scenario, error, destructions) in [(0, NC_E_INVALID_ARG, 1), (1, NC_E_ABI_VERSION, 1), (2, NC_E_INVALID_ARG, 0)] {
+        let events = Rc::new(Events::default());
+        let receiver = Receiver {
+            events: events.clone(),
+            returned: RefCell::new(None),
+        };
+        // SAFETY: the stack adapter lends the exact pair for this scope.
+        let borrowed = unsafe {
+            ComRef::<IDerivedCounterAbi>::from_raw_borrowed(ComRaw {
+                object: core::ptr::from_ref(&receiver).cast_mut().cast(),
+                vtable: &RECEIVER_TABLE,
+            })
+        }
+        .unwrap();
+        assert_eq!(borrowed.value(), Ok(23));
+        let mut good = NcOutputBuffer::new();
+        let mut bad = NcOutputBuffer::new();
+        assert_eq!(borrowed.malformed_output(good.output(0, 1), bad.output(0, 1), scenario).unwrap_err(), error);
+        assert!(good.is_empty());
+        assert!(bad.is_empty());
+        assert_eq!(borrowed.value(), Ok(23));
+        assert_eq!(events.destroyed.get(), destructions);
+        assert_eq!(events.freed.get(), 0);
+        if let Some(weak) = receiver.returned.borrow_mut().take() {
+            assert!(weak.upgrade().unwrap().is_none());
+            drop(weak);
+            assert_eq!(events.freed.get(), 1);
+        } else {
+            assert_eq!(destructions, 0);
+        }
+    }
 }
 
 #[test]

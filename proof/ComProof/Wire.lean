@@ -5,10 +5,9 @@ import ComProof.Borrow
 
 This model starts with abstract raw words, an abstract lookup of a readable
 table's interface identity, and native status. It checks which capability can
-be adopted and which cleanup follows a rejected transfer. Borrowed views and
-boxed owners have two words. Shared owners and retainable shared lenders add
-the originating ownership-operations word. The slot declares the policy and
-whether the record transfers or lends. A matching provider, lawful lender,
+be adopted and which cleanup follows a rejected transfer. Dispatch loans, boxed owners, shared owners, and retainable lenders all use
+two words. The slot declares the backing and whether the pair transfers
+ownership or grants a loan. A matching provider, lawful lender,
 readable backing and pinned code are premises. Layout, pointer provenance,
 provider implementation and actual deallocation are outside the model.
 
@@ -30,8 +29,8 @@ Rust return projection. `safe_wrapper_method_body` in
 the output. The checked constructors on `ComRef` and `ComMut` in
 `crates/core/src/ptr.rs` inspect method pairs. `completeSharedResult` models
 `ComArc::__nc_from_raw_owned_checked` and its optional form. These check the
-complete shared record before reading identity and use its original operations
-for any cleanup. `ComBox::__nc_from_raw_owned_checked` in `crates/core/src/boxed.rs`
+complete shared pair before reading identity and release through its original
+allocation's common header on rejection. `ComBox::__nc_from_raw_owned_checked` in `crates/core/src/boxed.rs`
 selects canonical dispatch for both incoming owners and required boxed results.
 An input has no incoming status. Its adoption uses the shape and identity
 decision of `completeResult tables expected .boxedOwner .success raw`.
@@ -65,6 +64,38 @@ structure PresentPair where
 def PresentPair.toRaw (pair : PresentPair) : RawPair :=
   ⟨some pair.objectWord, some pair.tableWord⟩
 
+-- The same shape decisions apply to every declared two-word ABI slot.
+inductive PairShape where
+  | absent
+  | malformed
+  | present (pair : PresentPair)
+  deriving DecidableEq, Repr
+
+/-- Classifies the two raw words without inspecting their pointees. -/
+def RawPair.shape : RawPair → PairShape
+  | ⟨none, none⟩ => .absent
+  | ⟨some objectWord, some tableWord⟩ => .present ⟨objectWord, tableWord⟩
+  | ⟨none, some _⟩ | ⟨some _, none⟩ => .malformed
+
+@[simp] theorem shape_null : RawPair.null.shape = .absent := rfl
+
+@[simp] theorem shape_explicit_null : (RawPair.mk none none).shape = .absent := rfl
+
+@[simp] theorem shape_complete (object table : Nat) :
+    (RawPair.mk (some object) (some table)).shape = .present ⟨object, table⟩ := rfl
+
+@[simp] theorem shape_missing_object (table : Nat) :
+    (RawPair.mk none (some table)).shape = .malformed := rfl
+
+@[simp] theorem shape_missing_table (object : Nat) :
+    (RawPair.mk (some object) none).shape = .malformed := rfl
+
+theorem shape_preserves_words {raw : RawPair} {pair : PresentPair} :
+    raw.shape = .present pair ↔ raw = pair.toRaw := by
+  rcases raw with ⟨objectWord, tableWord⟩
+  rcases pair with ⟨object, table⟩
+  cases objectWord <;> cases tableWord <;> simp [PresentPair.toRaw]
+
 inductive PairCheck where
   | absent
   | malformed
@@ -89,15 +120,15 @@ private def classifyTable (identityAt : Nat → Option Identity) (expected : Ide
 /-- Check both words before looking up metadata in a readable common table.
     `none` identifies a null identity pointer. Keeping the complete pair makes
     its declared cleanup available to the owner decoder. -/
-def inspectPair (identityAt : Nat → Option Identity) (expected : Identity) : RawPair → PairCheck
-  | ⟨none, none⟩ => .absent
-  | ⟨some objectWord, some tableWord⟩ =>
-      let pair : PresentPair := ⟨objectWord, tableWord⟩
-      match classifyTable identityAt expected tableWord with
+def inspectPair (identityAt : Nat → Option Identity) (expected : Identity) (raw : RawPair) : PairCheck :=
+  match raw.shape with
+  | .absent => .absent
+  | .malformed => .malformed
+  | .present pair =>
+      match classifyTable identityAt expected pair.tableWord with
       | .exact => .exact pair
       | .missing => .missingIdentity pair
       | .wrong => .wrongIdentity pair
-  | _ => .malformed
 
 /-- The exact branch captures the contract checked by
 `raw::__nc_validate_iunknown_interface`. That Rust helper validates in place,
@@ -138,55 +169,16 @@ inductive Error where
   | visitorCardinality
   deriving DecidableEq, Repr
 
-/-- A shared record adds operations to its method view. The same physical
-shape can transfer an owner or lend a retainable capability. Its declared slot
-determines which meaning applies. -/
-structure RawSharedRecord where
-  view : RawPair
-  opsWord : Option Nat
-  deriving DecidableEq, Repr
-
-def RawSharedRecord.null : RawSharedRecord := ⟨RawPair.null, none⟩
-
-/-- Shape alone leaves readable matching backing and operations as premises. -/
-structure PresentSharedRecord where
-  view : PresentPair
-  opsWord : Nat
-  deriving DecidableEq, Repr
-
-def PresentSharedRecord.toRaw (owner : PresentSharedRecord) : RawSharedRecord :=
-  ⟨owner.view.toRaw, some owner.opsWord⟩
-
-inductive SharedShape where
-  | absent
-  | malformed
-  | present (record : PresentSharedRecord)
-  deriving DecidableEq, Repr
-
-/-- Classify the three words without reading any pointee. -/
-def RawSharedRecord.shape : RawSharedRecord → SharedShape
-  | ⟨⟨none, none⟩, none⟩ => .absent
-  | ⟨⟨some objectWord, some tableWord⟩, some opsWord⟩ =>
-      .present ⟨⟨objectWord, tableWord⟩, opsWord⟩
-  | _ => .malformed
-
-theorem shared_shape_preserves_words {raw : RawSharedRecord} {record : PresentSharedRecord} :
-    raw.shape = .present record ↔ raw = record.toRaw := by
-  rcases raw with ⟨⟨rawObject, rawTable⟩, rawOps⟩
-  rcases record with ⟨⟨objectWord, tableWord⟩, opsWord⟩
-  cases rawObject <;> cases rawTable <;> cases rawOps <;>
-    simp [RawSharedRecord.shape, PresentSharedRecord.toRaw, PresentPair.toRaw, and_assoc]
-
 /-- The two-word result contract permits optional loans and a required box. -/
 inductive ResultKind : Bool → Type where
   | borrowed {optional : Bool} (access : Access) : ResultKind optional
   | boxedOwner : ResultKind false
 
 /-- The authority owed cleanup on identity rejection or late output error. A
-shared token records the operations word of that exact transfer. -/
+shared token names the original transferred pair. Its declared backing grants release authority. -/
 inductive OwnerToken where
   | boxed (pair : PresentPair)
-  | shared (record : PresentSharedRecord)
+  | shared (record : PresentPair)
   | weakShared (control : Nat)
   deriving DecidableEq, Repr
 
@@ -343,11 +335,10 @@ theorem checkTable_ok_iff (identityAt : Nat → Option Identity) (expected : Ide
   | some actual =>
       by_cases exactIdentity : actual = expected <;> simp [checkTable, classifyTable, id, exactIdentity]
 
-/-- Status precedes shape. Only a complete record supplies identity access
-and custody. Identity rejection retains the original object, table and ops
-as the one shared cleanup obligation. -/
+/-- Status precedes shape. A complete pair transfers a shared credit by its
+declared slot. A rejected identity leaves that original pair to be released. -/
 def completeSharedResult (identityAt : Nat → Option Identity) (expected : Identity)
-    (optional : Bool) (status : NativeStatus) (raw : RawSharedRecord) : ResultCompletion :=
+    (optional : Bool) (status : NativeStatus) (raw : RawPair) : ResultCompletion :=
   match status with
   | .failure code => .rejected (.native code) none
   | .success =>
@@ -355,115 +346,106 @@ def completeSharedResult (identityAt : Nat → Option Identity) (expected : Iden
       | .absent => if optional then .accepted none else .rejected .requiredPairAbsent none
       | .malformed => .rejected .malformedPair none
       | .present owner =>
-          match checkTable identityAt expected owner.view.tableWord with
+          match checkTable identityAt expected owner.tableWord with
           | .ok () => .accepted (some (.owned (.shared owner)))
           | .error error => .rejected error (some (.shared owner))
 
 theorem failed_shared_result_ignores_output (identityAt : Nat → Option Identity) (expected : Identity)
-    (optional : Bool) (code : Nat) (raw : RawSharedRecord) :
+    (optional : Bool) (code : Nat) (raw : RawPair) :
     completeSharedResult identityAt expected optional (.failure code) raw =
       .rejected (.native code) none := rfl
 
-/-- Any nonempty incomplete triple is rejected before the identity check,
-including a complete view that carries no ownership operations. -/
 theorem malformed_shared_has_no_custody (optional : Bool) (malformed : raw.shape = .malformed) :
     completeSharedResult identityAt expected optional .success raw =
       .rejected .malformedPair none := by
   simp [completeSharedResult, malformed]
 
+example (object : Nat) (optional : Bool) :
+    completeSharedResult identityAt expected optional .success ⟨some object, none⟩ =
+      .rejected .malformedPair none := rfl
+
+example (table : Nat) (optional : Bool) :
+    completeSharedResult identityAt expected optional .success ⟨none, some table⟩ =
+      .rejected .malformedPair none := rfl
+
 theorem required_shared_null_has_no_custody (identityAt : Nat → Option Identity)
     (expected : Identity) :
-    completeSharedResult identityAt expected false .success RawSharedRecord.null =
+    completeSharedResult identityAt expected false .success RawPair.null =
       .rejected .requiredPairAbsent none := rfl
 
 theorem shared_absence_iff_successful_optional_null (identityAt : Nat → Option Identity)
-    (expected : Identity) (optional : Bool) (status : NativeStatus) (raw : RawSharedRecord) :
+    (expected : Identity) (optional : Bool) (status : NativeStatus) (raw : RawPair) :
     completeSharedResult identityAt expected optional status raw = .accepted none ↔
-      status = .success ∧ optional = true ∧ raw = RawSharedRecord.null := by
+      status = .success ∧ optional = true ∧ raw = RawPair.null := by
   cases status with
   | failure _ => simp [completeSharedResult]
   | success =>
-      rcases raw with ⟨⟨objectWord, tableWord⟩, opsWord⟩
-      cases objectWord <;> cases tableWord <;> cases opsWord <;> cases optional <;>
-        try simp [completeSharedResult, RawSharedRecord.shape, RawSharedRecord.null, RawPair.null]
+      rcases raw with ⟨objectWord, tableWord⟩
+      cases objectWord <;> cases tableWord <;> cases optional <;>
+        try simp [completeSharedResult, RawPair.null]
       all_goals
         split <;> simp
 
-theorem rejected_shared_releases_original_ops {optional : Bool} (owner : PresentSharedRecord)
-    (rejected : checkTable identityAt expected owner.view.tableWord = .error error) :
+theorem rejected_shared_releases_original {optional : Bool} (owner : PresentPair)
+    (rejected : checkTable identityAt expected owner.tableWord = .error error) :
     completeSharedResult identityAt expected optional .success owner.toRaw =
       .rejected error (some (.shared owner)) := by
-  simp [completeSharedResult, RawSharedRecord.shape, PresentSharedRecord.toRaw, PresentPair.toRaw, rejected]
+  simp [completeSharedResult, PresentPair.toRaw, rejected]
 
-/-- Decoding a retainable lender authorizes one additional credit only after
-checking all three words and the existing view's exact identity. The error
-branch has no ownership effect on the lender. -/
+/-- A declared shared lender permits one acquisition after checking pair shape
+and exact identity. Failure preserves the lender's credit. -/
 def checkSharedLender (identityAt : Nat → Option Identity) (expected : Identity)
-    (raw : RawSharedRecord) : Except Error PresentSharedRecord :=
+    (raw : RawPair) : Except Error PresentPair :=
   match raw.shape with
   | .absent => .error .requiredPairAbsent
   | .malformed => .error .malformedPair
-  | .present lender => (checkTable identityAt expected lender.view.tableWord).map (fun () => lender)
+  | .present lender => (checkTable identityAt expected lender.tableWord).map (fun () => lender)
 
-theorem checked_lender_authorizes_original_ops
+theorem checked_lender_authorizes_original
     (checked : checkSharedLender identityAt expected raw = .ok lender) :
-    raw = lender.toRaw ∧ identityAt lender.view.tableWord = some expected := by
+    raw = lender.toRaw ∧ identityAt lender.tableWord = some expected := by
   cases shape : raw.shape with
   | absent | malformed => simp [checkSharedLender, shape] at checked
   | present record =>
-      cases exactIdentity : checkTable identityAt expected record.view.tableWord with
+      cases exactIdentity : checkTable identityAt expected record.tableWord with
       | error => simp [checkSharedLender, shape, exactIdentity, Except.map] at checked
       | ok value =>
           cases value
           simp [checkSharedLender, shape, exactIdentity, Except.map] at checked
           subst record
-          exact ⟨shared_shape_preserves_words.mp shape, (checkTable_ok_iff _ _ _).mp exactIdentity⟩
+          exact ⟨shape_preserves_words.mp shape, (checkTable_ok_iff _ _ _).mp exactIdentity⟩
 
-/-- The native selector sees the source object, its operations and requested
-identity. It returns only a table on success. None models a null table output.
-The producer promises canonical matching tables for the source allocation. -/
-abbrev SharedSelector := Nat → Nat → Identity → Except Error (Option Nat)
+/-- The immutable catalog for a live common header selects a table using the
+original allocation and the exact request. Each successful lookup identifies
+the canonical table for that request. The provider supplies the catalog proof. -/
+structure SharedCatalog (identityAt : Nat → Option Identity) where
+  lookup : Nat → Identity → Except Error Nat
+  exactTable : ∀ {object expected table}, lookup object expected = .ok table →
+    identityAt table = some expected
 
-/-- Select and verify a method view. The result carries the source words for
-later acquisition or consuming projection. Selection itself acquires nothing. -/
-def selectSharedView (identityAt : Nat → Option Identity) (select : SharedSelector)
-    (expected : Identity) (raw : RawSharedRecord) : Except Error PresentSharedRecord :=
+/-- Select only a table and preserve the original allocation. The common
+lookup returns an exact table under the immutable catalog premise. -/
+def selectSharedView (identityAt : Nat → Option Identity) (catalog : SharedCatalog identityAt)
+    (expected : Identity) (raw : RawPair) : Except Error PresentPair :=
   match raw.shape with
   | .absent => .error .requiredPairAbsent
   | .malformed => .error .malformedPair
-  | .present source => do
-      let selected ← select source.view.objectWord source.opsWord expected
-      match selected with
-      | none => .error .malformedPair
-      | some tableWord =>
-          checkTable identityAt expected tableWord
-          pure { source with view := { source.view with tableWord } }
+  | .present source =>
+      (catalog.lookup source.objectWord expected).map fun tableWord => { source with tableWord }
 
-/-- Any successful selection uses the original allocation and operations,
-and its selected table has the exact requested interface identity. -/
-theorem selected_view_keeps_origin_and_ops (source : PresentSharedRecord)
-    (checked : selectSharedView identityAt select expected source.toRaw = .ok selected) :
-    selected.view.objectWord = source.view.objectWord ∧ selected.opsWord = source.opsWord ∧
-      identityAt selected.view.tableWord = some expected := by
-  have shape : source.toRaw.shape = .present source := shared_shape_preserves_words.mpr rfl
-  cases choice : select source.view.objectWord source.opsWord expected with
-  | error => simp [selectSharedView, shape, choice, Bind.bind, Except.bind] at checked
-  | ok candidate =>
-      cases candidate with
-      | none => simp [selectSharedView, shape, choice, Bind.bind, Except.bind] at checked
-      | some table =>
-          cases id : checkTable identityAt expected table with
-          | error => simp [selectSharedView, shape, choice, id, Bind.bind, Except.bind] at checked
-          | ok value =>
-              cases value
-              simp [selectSharedView, shape, choice, id, Bind.bind, Except.bind, Pure.pure,
-                Except.pure] at checked
-              subst selected
-              exact ⟨rfl, rfl, (checkTable_ok_iff _ _ _).mp id⟩
+theorem selected_view_keeps_origin (source : PresentPair)
+    (checked : selectSharedView identityAt catalog expected source.toRaw = .ok selected) :
+    selected.objectWord = source.objectWord ∧ identityAt selected.tableWord = some expected := by
+  cases choice : catalog.lookup source.objectWord expected with
+  | error => simp [selectSharedView, PresentPair.toRaw, choice, Except.map] at checked
+  | ok table =>
+      simp [selectSharedView, PresentPair.toRaw, choice, Except.map] at checked
+      subst selected
+      exact ⟨rfl, catalog.exactTable choice⟩
 
-/-- The selected arm of `NcFactoryResult` is a complete shared triple on
-success. The failure arm carries only its native error. -/
-abbrev FactoryWire := Except Nat RawSharedRecord
+/-- The selected success arm transfers one shared pair. The failure arm
+carries the native error without exposing the inactive payload. -/
+abbrev FactoryWire := Except Nat RawPair
 
 /-- Host and SDK completion use the same required shared transfer rule after
 registration has selected the matching native bootstrap. -/
@@ -476,16 +458,16 @@ theorem factory_failure_has_no_owner (identityAt : Nat → Option Identity)
     (expected : Identity) (code : Nat) :
     completeFactory identityAt expected (.error code) = .rejected (.native code) none := rfl
 
-theorem factory_identity_rejection_has_one_owner (owner : PresentSharedRecord)
-    (rejected : checkTable identityAt expected owner.view.tableWord = .error error) :
+theorem factory_identity_rejection_has_one_owner (owner : PresentPair)
+    (rejected : checkTable identityAt expected owner.tableWord = .error error) :
     completeFactory identityAt expected (.ok owner.toRaw) = .rejected error (some (.shared owner)) :=
-  rejected_shared_releases_original_ops (optional := false) owner rejected
+  rejected_shared_releases_original (optional := false) owner rejected
 
-/-- Accepted host forwarding preserves all three words for SDK completion.
-Erased selection, if requested, occurs after this forwarding. -/
+/-- Accepted host forwarding preserves both words, including a compatible
+incoming table. Erased projection occurs after forwarding. -/
 theorem accepted_factory_forward_preserves_record
     (accepted : completeFactory identityAt expected wire = .accepted (some (.owned (.shared owner)))) :
-    wire = .ok owner.toRaw ∧ identityAt owner.view.tableWord = some expected ∧
+    wire = .ok owner.toRaw ∧ identityAt owner.tableWord = some expected ∧
       completeFactory identityAt expected (.ok owner.toRaw) = .accepted (some (.owned (.shared owner))) := by
   cases wire with
   | error => simp [completeFactory] at accepted
@@ -493,39 +475,48 @@ theorem accepted_factory_forward_preserves_record
       cases shape : raw.shape with
       | absent | malformed => simp [completeFactory, completeSharedResult, shape] at accepted
       | present original =>
-          cases id : checkTable identityAt expected original.view.tableWord with
+          cases id : checkTable identityAt expected original.tableWord with
           | error => simp [completeFactory, completeSharedResult, shape, id] at accepted
           | ok value =>
               cases value
               have same : original = owner := by
                 simpa [completeFactory, completeSharedResult, shape, id] using accepted
               subst original
-              have rawWords := shared_shape_preserves_words.mp shape
+              have rawWords := shape_preserves_words.mp shape
               exact ⟨congrArg Except.ok rawWords, (checkTable_ok_iff _ _ _).mp id,
                 rawWords ▸ accepted⟩
 
-/-- Erased root selection moves the original owner into the checked view or
-returns its one original cleanup. It needs no retain-release round trip. -/
-def completeFactoryProjection (identityAt : Nat → Option Identity) (select : SharedSelector)
-    (expected : Identity) (owner : PresentSharedRecord) : ResultCompletion :=
-  match selectSharedView identityAt select expected owner.toRaw with
+/-- Erased root selection moves the original owner into the selected view or
+returns its one original cleanup. It acquires no strong credit. -/
+def completeFactoryProjection (identityAt : Nat → Option Identity) (catalog : SharedCatalog identityAt)
+    (expected : Identity) (owner : PresentPair) : ResultCompletion :=
+  match selectSharedView identityAt catalog expected owner.toRaw with
   | .ok view => .accepted (some (.owned (.shared view)))
   | .error error => .rejected error (some (.shared owner))
 
-theorem failed_factory_projection_releases_original (owner : PresentSharedRecord)
-    (failed : selectSharedView identityAt select expected owner.toRaw = .error error) :
-    completeFactoryProjection identityAt select expected owner =
+theorem failed_factory_projection_releases_original (owner : PresentPair)
+    (failed : selectSharedView identityAt catalog expected owner.toRaw = .error error) :
+    completeFactoryProjection identityAt catalog expected owner =
       .rejected error (some (.shared owner)) := by
   simp [completeFactoryProjection, failed]
 
-/-- Successful erased selection reuses the transferred owner with its
-original operations and publishes the exact selected interface. -/
-theorem successful_factory_projection_preserves_owner (owner : PresentSharedRecord)
-    (checked : selectSharedView identityAt select expected owner.toRaw = .ok selected) :
-    completeFactoryProjection identityAt select expected owner = .accepted (some (.owned (.shared selected))) ∧
-      selected.view.objectWord = owner.view.objectWord ∧ selected.opsWord = owner.opsWord ∧
-      identityAt selected.view.tableWord = some expected := by
-  exact ⟨by simp [completeFactoryProjection, checked], selected_view_keeps_origin_and_ops owner checked⟩
+theorem successful_factory_projection_preserves_owner (owner : PresentPair)
+    (checked : selectSharedView identityAt catalog expected owner.toRaw = .ok selected) :
+    completeFactoryProjection identityAt catalog expected owner = .accepted (some (.owned (.shared selected))) ∧
+      selected.objectWord = owner.objectWord ∧ identityAt selected.tableWord = some expected := by
+  exact ⟨by simp [completeFactoryProjection, checked], selected_view_keeps_origin owner checked⟩
+
+/-- The same pair may be read as a loan or adopted as a shared owner. Only
+the latter declaration supplies an owned token at successful completion. -/
+theorem same_pair_respects_declared_custody (tables : TableLookup) (pair : PresentPair)
+    (exactId : checkTable tables.suppliedIdentity expected pair.tableWord = .ok ()) :
+    completeResult tables expected (.borrowed access : ResultKind false) .success pair.toRaw =
+      .accepted (some (.borrowed access pair)) ∧
+    completeSharedResult tables.suppliedIdentity expected false .success pair.toRaw =
+      .accepted (some (.owned (.shared pair))) := by
+  have id := (checkTable_ok_iff _ _ _).mp exactId
+  simp [completeResult, inspectPair, classifyTable, completeSharedResult, PresentPair.toRaw,
+    id, exactId]
 
 /-- The canonical table can differ from the supplied address. The adoption
 keeps the object word and transfers the existing owner without a second retain.
@@ -797,7 +788,7 @@ declared ownership, and canonical boxed dispatch. -/
 /-!
 ### Adopting an owned result
 
-Shared rejection releases through the original owner operations. Boxed adoption
+Shared rejection releases through the original common header. Boxed adoption
 checks the supplied identity before asking for the canonical table. Success
 keeps the same allocation and moves its owner to the selected table. The
 boxed error branch releases the transferred boxed owner.
@@ -824,29 +815,24 @@ example : completeResult tables ⟨7, 20⟩ .boxedOwner .success ⟨some 11, som
     .rejected .wrongIdentity (some (.boxed ⟨11, 30⟩)) := rfl
 
 /-!
-The missing-identity fixture starts with one reference. After the rejected
-borrow it still has one. After the rejected shared transfer it has zero.
+A null table identity on a complete pair rejects the requested interface.
+A declared borrow remains with its lender. A declared shared transfer
+consumes its credit through the common allocation header.
 
-```rust
-assert_eq!(source.references.load(Ordering::Relaxed), 1);
-// The fixture then passes its sole owner to the checked ComArc constructor.
-assert_eq!(source.references.load(Ordering::Relaxed), 0);
-```
-
-[`missing_identity_preserves_borrow_and_releases_shared_transfer`](../../crates/core/src/ptr.rs).
+[`typed_and_factory_transfers_use_the_same_exact_identity_and_original_release`](../../crates/core/src/factory_result.rs).
 -/
 
 -- Table 32 is present and readable with a null identity pointer.
-example : completeSharedResult identityAt expected true .success (⟨⟨11, 32⟩, 55⟩ : PresentSharedRecord).toRaw =
-    .rejected .missingIdentity (some (.shared ⟨⟨11, 32⟩, 55⟩)) := rfl
+example : completeSharedResult identityAt expected true .success (⟨11, 32⟩ : PresentPair).toRaw =
+    .rejected .missingIdentity (some (.shared ⟨11, 32⟩)) := rfl
 
-example : completeSharedResult identityAt expected true .success ⟨⟨some 11, some 32⟩, none⟩ =
+example : completeSharedResult identityAt expected true .success ⟨some 11, none⟩ =
     .rejected .malformedPair none := rfl
 
-example : completeSharedResult identityAt expected false .success ⟨⟨none, some 32⟩, some 55⟩ =
+example : completeSharedResult identityAt expected false .success ⟨none, some 32⟩ =
     .rejected .malformedPair none := rfl
 
-example : checkSharedLender identityAt expected (⟨⟨11, 32⟩, 55⟩ : PresentSharedRecord).toRaw =
+example : checkSharedLender identityAt expected (⟨11, 32⟩ : PresentPair).toRaw =
     .error .missingIdentity := rfl
 
 example : completeResult tables expected .boxedOwner .success ⟨some 11, some 32⟩ =

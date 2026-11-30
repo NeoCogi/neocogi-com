@@ -59,7 +59,6 @@ pub use boxed::__NcBoxConstructor;
 /// Common allocation header and non-generic strong/weak lifetime operations.
 pub mod lifetime;
 mod raw_handle;
-mod ref_count;
 mod scoped_result;
 mod weak;
 pub use weak::{ComWeak, NcSharedWeakRaw};
@@ -69,7 +68,6 @@ pub use output::{NcOutput, NcOutputWriter, PreparedOutput};
 #[cfg(feature = "alloc")]
 pub use output::NcOutputBuffer;
 #[doc(hidden)]
-pub use ref_count::{__com_add_ref_count, __com_release_ref_count};
 mod abi_digest;
 pub mod runtime_abi;
 mod status;
@@ -109,12 +107,8 @@ pub use metadata::{
     NcAbiTypeDescriptor, NcInterfaceDescriptor, NcInterfaceId, NcMethodDescriptor, NcMethodParamDescriptor, NcMethodReturnDescriptor,
     NcPluginDependencyDescriptor, NcQualifiedNameError, NcStaticUtf8, NcVersionTextError, validate_qualified_name, validate_version_text,
 };
-pub use object::{
-    __nc_find_interface, __nc_select_table, __NcSupportedBy, ComInterface, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown,
-    IUnknownVTable,
-};
+pub use object::{__nc_find_interface, __NcSupportedBy, ComInterface, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown, IUnknownVTable};
 pub use raw_handle::{ComRaw, NcRawSharedLender, NcRawSharedOwner};
-pub use lifetime::NcSharedOwnerOps;
 #[doc(hidden)]
 pub use ptr::__NcSharedConstructor;
 pub use ptr::{ComMut, ComArc, ComRef, raw};

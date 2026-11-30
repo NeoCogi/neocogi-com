@@ -603,21 +603,7 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_visitor() {
         r#"
         mod value;
         use value::{BaseAbi, DerivedAbi};
-        use std::{ffi::c_void, sync::atomic::{AtomicUsize, Ordering::Relaxed}};
-        use neocogi_com_sdk::{ComArc, IUnknownVTable, NcStatus, NcInterfaceId, NcSharedOwnerOps, NC_E_BUSY, NC_E_CLOSED, lifetime::SHARED_OWNER_OPS};
-
-        static QUERIES: AtomicUsize = AtomicUsize::new(0);
-        static RETAINS: AtomicUsize = AtomicUsize::new(0);
-        unsafe extern "C" fn query(object: *mut c_void, id: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
-            QUERIES.fetch_add(1, Relaxed);
-            // SAFETY: The copied prefix preserves the real shared allocation and call contract.
-            unsafe { (SHARED_OWNER_OPS.select)(object, id, out) }
-        }
-        unsafe extern "C" fn retain(object: *mut c_void) -> u32 {
-            RETAINS.fetch_add(1, Relaxed);
-            // SAFETY: The copied prefix preserves the real shared allocation.
-            unsafe { (SHARED_OWNER_OPS.retain)(object) }
-        }
+        use neocogi_com_sdk::{NC_E_BUSY, NC_E_CLOSED};
 
         #[test] fn scoped_calls() {
             let (provider, tip) = binding_provider::local();
@@ -626,12 +612,7 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_visitor() {
             let writer = derived.clone();
             assert_eq!(BaseAbi::with_tooltip(base.as_com_ref(), true, |tip| tip.value()), Some(Ok(23)));
 
-            static COUNTED: NcSharedOwnerOps = NcSharedOwnerOps { select: query, retain, ..SHARED_OWNER_OPS };
-            let mut owner = derived.into_raw();
-            owner.ownership = &COUNTED;
-            // SAFETY: the observe-only operations preserve the original backing and ownership.
-            let counted = unsafe { ComArc::<DerivedAbi>::from_raw_owned(owner) }.unwrap();
-            let source = counted.as_com_ref();
+            let source = derived.as_com_ref();
 
             assert_eq!(BaseAbi::with_tooltip(source, true, |tip| {
                 assert_eq!(source.with_tooltip(), Ok(47));
@@ -648,8 +629,6 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_visitor() {
                 assert_eq!(BaseAbi::with_tooltip(source, true, |_| panic!("busy direct delivery")), None::<()>);
                 assert_eq!(BaseAbi::with_checked(source, 1, |_| panic!("busy checked delivery")), Err::<Option<()>, _>(NC_E_BUSY));
             });
-            assert_eq!(QUERIES.load(Relaxed), 0);
-            assert_eq!(RETAINS.load(Relaxed), 0);
         }
         "#,
     );

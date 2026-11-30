@@ -194,22 +194,22 @@ theorem complete_native_failure (tables : Wire.TableLookup) (expected : Wire.Ide
   rw [Wire.failed_result_ignores_output]
   rfl
 
-/-- A failed shared status ignores the triple and all writable outputs. -/
+/-- A failed shared status ignores the pair and all writable outputs. -/
 theorem complete_native_shared_failure (identityAt : Nat → Option Wire.Identity)
     (expected : Wire.Identity) (optional : Bool) (code : Nat)
-    (raw : Wire.RawSharedRecord) (prefixes : List Prefix) :
+    (raw : Wire.RawPair) (prefixes : List Prefix) :
     complete (Wire.completeSharedResult identityAt expected optional (.failure code) raw) prefixes =
       .failure (.result (.native code)) none := rfl
 
 /-- A late buffer failure publishes no prefix and preserves the original
-operations as part of the one adopted shared owner's cleanup. -/
-theorem late_output_owes_original_shared_release (optional : Bool) (owner : Wire.PresentSharedRecord)
-    (checked : Wire.checkTable identityAt expected owner.view.tableWord = .ok ())
+pair as the obligation to release one credit on its original allocation. -/
+theorem late_output_owes_original_shared_release (optional : Bool) (owner : Wire.PresentPair)
+    (checked : Wire.checkTable identityAt expected owner.tableWord = .ok ())
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
     (badCheck : acquirePrefix bad = .error error) (later : List Prefix) :
     complete (Wire.completeSharedResult identityAt expected optional .success owner.toRaw)
       (earlier ++ bad :: later) = .failure error (some (.shared owner)) := by
-  have shape : owner.toRaw.shape = .present owner := Wire.shared_shape_preserves_words.mpr rfl
+  have shape : owner.toRaw.shape = .present owner := Wire.shape_preserves_words.mpr rfl
   simpa [Wire.completeSharedResult, shape, checked, ownerOf] using
     complete_first_buffer_error (result := some (.owned (.shared owner))) validEarlier badCheck later
 
@@ -288,20 +288,19 @@ example : complete exchangeResult [shortPrefix, invalidFlag] =
 /-!
 ## Shared return and a late conversion error
 
-The complete returned record can carry a provider operations address unrelated
-to its method table address. Late conversion settles that original owner and
-publishes no prefix.
+The complete pair transfers one credit on its declared common backing.
+Late conversion settles that original credit and publishes no prefix.
 -/
 
 private def sharedReturn : Wire.ResultCompletion :=
   Wire.completeSharedResult (fun _ => some ⟨7, 9⟩) ⟨7, 9⟩ false .success
-    (⟨⟨11, 20⟩, 55⟩ : Wire.PresentSharedRecord).toRaw
+    (⟨11, 20⟩ : Wire.PresentPair).toRaw
 
 example : complete sharedReturn [shortPrefix, shortPrefix] =
-    .success (some (.owned (.shared ⟨⟨11, 20⟩, 55⟩))) [1, 1] := rfl
+    .success (some (.owned (.shared ⟨11, 20⟩))) [1, 1] := rfl
 
 example : complete sharedReturn [shortPrefix, invalidFlag] =
-    .failure (.element 1) (some (.shared ⟨⟨11, 20⟩, 55⟩)) := rfl
+    .failure (.element 1) (some (.shared ⟨11, 20⟩)) := rfl
 
 /-!
 ## Weak shared return and a late conversion error

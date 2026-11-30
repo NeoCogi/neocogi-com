@@ -1,10 +1,10 @@
 #[id("99919feb-3792-5ced-a2d0-1e437ab649d3")]
-/// Fixed interface called through owning and borrowed handles.
+/// A callable contract lent by either a stack adapter or a shared owner.
 interface ICounter {
-    /// Returns the number of AddRef calls observed so far.
-    fn additions(&self) -> Result<u32>;
-    /// Returns an owned reference alongside deliberately malformed foreign output.
-    fn malformed_output(&self, output: &mut [bool]) -> Result<ComArc<IDerivedCounter>>;
+    /// Reports a provider-specific sentinel.
+    fn value(&self) -> Result<u32>;
+    /// Writes prefixes and may transfer an independent optional result.
+    fn malformed_output(&self, good: &mut [bool], bad: &mut [bool], scenario: u8) -> Result<Option<ComArc<IDerivedCounter>>>;
 }
 
 #[id("f3727294-c877-5182-8b97-57135e01736c")]

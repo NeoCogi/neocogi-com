@@ -23,7 +23,7 @@ impl ExtentDelivery {
             ExtentBinding::Observed(observer) => {
                 let source = Rc::new(OnceCell::new());
                 let owner = make(Self::Observed { observer, source: source.clone() });
-                assert!(source.set(owner.downgrade()?).is_ok(), "new delivery has no origin");
+                assert!(source.set(owner.downgrade()).is_ok(), "new delivery has no origin");
                 Ok(owner)
             }
         }

@@ -1,6 +1,6 @@
 //! Execution evidence shared by the workspace and standalone native-C gates.
 
-/// Required independent C checks for the host, callable slots, and array wires.
+/// Required independent C checks for the host, callable slots, arrays and shared lifetimes.
 pub const NATIVE_C_CASES: &[&str] = &[
     "callable_slots::native_c_consumes_owned_optional_and_scoped_slots",
     "callable_slots::generated_callers_validate_native_c_result_protocols",
@@ -8,6 +8,9 @@ pub const NATIVE_C_CASES: &[&str] = &[
     "host_abi::plain_c_forwards_host_access_to_the_typed_bootstrap",
     "host_abi::plain_c_uses_the_issued_registration",
     "host_abi::rust_completes_native_c_factory_results",
+    "persistence_abi::plain_c_saves_and_restores_through_the_linked_host",
+    "tests::native_c_can_consume_weak_lifetimes",
+    "tests::native_c_uses_distinct_shared_and_boxed_lifetime_states",
 ];
 
 /// Checks a named success after the caller has verified the child exited successfully.

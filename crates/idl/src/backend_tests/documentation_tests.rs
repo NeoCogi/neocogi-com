@@ -381,7 +381,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             fn exclusive(&self) -> Result<ComBox<OwnedAbi>, NcStatus> {
                 Ok(ComBox::new(UniqueValue))
             }
-            fn weak_shared(&self) -> Result<ComWeak<OwnedAbi>, NcStatus> { self.shared.downgrade() }
+            fn weak_shared(&self) -> Result<ComWeak<OwnedAbi>, NcStatus> { Ok(self.shared.downgrade()) }
             fn borrowed(&self) -> Result<ComRef<'_, OwnedAbi>, NcStatus> { Ok(self.shared.as_com_ref()) }
         }
         #[test] fn actual_documented_shapes_cross_com() {

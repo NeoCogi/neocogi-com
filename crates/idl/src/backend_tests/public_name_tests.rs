@@ -118,7 +118,7 @@ fn accepted_names_execute_through_shared_borrowed_exclusive_and_weak_handles() {
             let _: Result<ComArc<RootAbi>, std::convert::Infallible> = root.clone().try_into();
             let mut copy = root.to_owned(); root.clone_into(&mut copy);
             assert_eq!(ENTRIES.load(Ordering::SeqCst), 3, "blanket operations are handle operations");
-            let weak = root.downgrade().unwrap();
+            let weak = root.downgrade();
             assert_eq!(weak.upgrade().unwrap().unwrap().base(1, 2, 3, 67), Ok(73));
             drop(copy);
             drop(root);

@@ -159,7 +159,6 @@ mod tests {
                 object: ptr::dangling_mut(),
                 vtable: ptr::null(),
             },
-            ownership: ptr::null(),
         };
         // SAFETY: Null arguments deliberately exercise defensive rejection; all
         // non-null output slots and the allocated context remain valid here.
@@ -178,7 +177,6 @@ mod tests {
                     object: ptr::dangling_mut(),
                     vtable: ptr::null(),
                 },
-                ownership: ptr::null(),
             };
             assert_eq!(restore_object_tree(ptr::null(), ptr::null(), 0, limits, &mut root), NC_E_POINTER);
             assert!(root.is_null());

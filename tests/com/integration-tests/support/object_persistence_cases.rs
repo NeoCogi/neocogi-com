@@ -28,7 +28,10 @@ fn raw_factory_registration_validates_interface_before_retaining() {
     let rejected = unsafe { (api.register_factory)(context, KIND, identity.as_raw_lender().cast()) };
     assert_eq!(rejected, neocogi_com_sdk::NC_E_NOINTERFACE);
     // SAFETY: This pair lends the exact live shared factory to the exclusive context.
-    assert_eq!(unsafe { (api.register_factory)(context, KIND, factory.as_raw_lender()) }, neocogi_com_sdk::NC_OK);
+    assert_eq!(
+        unsafe { (api.register_factory)(context, KIND, factory.as_raw_lender()) },
+        neocogi_com_sdk::NC_OK
+    );
     drop(identity);
     drop(factory);
     assert_eq!(counts.factories_dropped.load(Ordering::Relaxed), 0);
@@ -65,6 +68,8 @@ struct Counts {
     live: AtomicUsize,
     /// Factory destructors observed after registry ownership has been released.
     factories_dropped: AtomicUsize,
+    /// Stops allocation probing at a parent entry after this many builds.
+    stop_after_children: Option<usize>,
 }
 
 /// Concrete persistent object; private runtime instrumentation is not serialized.
@@ -158,7 +163,15 @@ impl IPersistenceFactory for Factory {
         Ok(())
     }
     /// The simulated runtime failure occurs after children exist, testing cleanup.
-    fn restore(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: Option<ComRef<'_, IObjectChildrenAbi>>) -> Result<ComArc<IUnknown>, NcStatus> {
+    fn restore(
+        &self,
+        version: u32,
+        state: NcCopyFromBufferOffset<'_, u8>,
+        children: Option<ComRef<'_, IObjectChildrenAbi>>,
+    ) -> Result<ComArc<IUnknown>, NcStatus> {
+        if children.is_some() && self.counts.stop_after_children == Some(self.counts.created.load(Ordering::Relaxed)) {
+            return Err(NC_E_INVALID_ARG);
+        }
         let count = children.as_ref().map_or(Ok(0), |list| list.count())?;
         assert_eq!(children.is_none(), count == 0);
         self.validate(version, state, count)?;
@@ -206,8 +219,8 @@ fn persistence_projections_share_weak_ownership_with_the_root() {
     let bytes = binary::to_vec(&record("weak persistence", vec![])).unwrap();
     let root = registry.restore_object_tree(&bytes).unwrap();
     let projected = root.query::<IPersistableAbi>().unwrap();
-    let weak_root = root.downgrade().unwrap();
-    let weak_projection = projected.downgrade().unwrap();
+    let weak_root = root.downgrade();
+    let weak_projection = projected.downgrade();
     assert!(weak_root.same_object(&weak_projection));
 
     // Promotion preserves the requested persistence projection, not just IUnknown.
@@ -225,8 +238,8 @@ fn persistence_projections_share_weak_ownership_with_the_root() {
     // Factories use separately generated bindings and must obey the same protocol.
     let factory_root = ComArc::<IUnknown>::new(Factory { counts: counts.clone() });
     let factory = factory_root.query::<IPersistenceFactoryAbi>().unwrap();
-    let weak_factory = factory.downgrade().unwrap();
-    assert!(weak_factory.same_object(&factory_root.downgrade().unwrap()));
+    let weak_factory = factory.downgrade();
+    assert!(weak_factory.same_object(&factory_root.downgrade()));
     let promoted_factory = weak_factory.upgrade().unwrap().unwrap();
     drop(factory_root);
     drop(factory);
