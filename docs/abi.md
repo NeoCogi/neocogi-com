@@ -12,8 +12,8 @@ version.
 Published SDK 0.4.0 uses [ABI v3/core 21](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md).
 Published SDK 0.3.0 uses [ABI v2/core 19](https://github.com/NeoCogi/neocogi-com/blob/v0.3.0/docs/abi-v2.md).
 The [ABI v1 specification](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md)
-is available at its release tag. The `NCAV` marker identifies this ABI v4
-cutover and rejects earlier layouts, including `NCAU`, `NCAO`, `NCAF` and `NCAB`, before their
+is available at its release tag. The `NCAW` marker identifies this ABI v4
+cutover and rejects earlier layouts, including `NCAV`, `NCAU`, `NCAO`, `NCAF` and `NCAB`, before their
 descriptor or host table tails are read.
 
 The persistence service borrows shared-owned roots and factories. Construction
@@ -32,7 +32,7 @@ Opening an image may still execute its initializers and descriptor getter.
 | Native ABI | NC_COM_ABI_VERSION == 4; checked in the plugin descriptor and host bundle |
 | Native getter | `nc_get_plugin_descriptor`; fixed C signature and descriptor header |
 | Interface contract | IID plus exact 32-byte ABI signature; checked for a particular interface |
-| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN; canonical encoding v19 with two-word shared wires |
+| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN; canonical encoding v20 with typed owner results |
 | NCB format | Version 1; independent of live object ownership and lifetime layout |
 
 Live method/vtable dispatch, checked recursive
@@ -97,7 +97,7 @@ no embedded interface headers.
 Every successfully constructed `ComArc<T>`, `ComBox<T>`, `ComRef<'_, T>` and
 `ComMut<'_, T>` holds a non-null object address and a non-null method table in
 `NonNullComRaw<T>`. Typed cloning, reborrowing and encoding a present handle
-preserve both non-null words. Generated optional slots encode `None` as two
+preserve both non-null words. Optional loan slots encode `None` as two
 null words. Use the explicit C records for ABI slots. Rust's `Option` layout
 is internal to Rust. Raw callers and providers write the two fields
 independently and can supply either half-null shape.
@@ -129,22 +129,32 @@ owner or lender directly. Persistence inputs and shared value fields use
 this contract.
 
 Unsafe Rust adoption of an already verified pair follows the caller's proof.
-`ComArc::from_raw_owned`, `ComBox::from_raw_owned`, and
-`ComRef::from_raw_borrowed` use both words directly. `ComArc::clone_from_raw`
+`ComArc::from_raw`, `ComBox::from_raw`, and
+`ComRef::from_raw` use both words directly. `ComArc::clone_from_raw`
 retains the established lender once and returns the exact owner. Such entry
 points require a complete exact pair before the call.
 
 ### Directional interface slots
 
-A successful required shared result transfers one `NcRawSharedOwner`. An
-optional result uses the same layout and uses an all-null record for absence.
-The caller validates shape and exact interface before adopting the transfer.
-A negative status leaves the out slot unread and transfers no reference. A
-complete rejected transfer releases one credit through its original shared
-header, including when the proposed method table's identity fails. An accepted
-transfer preserves the incoming exact pair. A compatible alternate callable table
-may have a different address from the canonical table. Its exact identity must
-appear in the original allocation's catalog.
+Generated owning results write an admitted `ComArc<I>`, `ComBox<I>`, or
+`ComWeak<I>` into the writable out slot. The native layout is the owner's
+two-word pair for shared and boxed results, and one shared control pointer
+for weak results. The written value carries the declared exact contract and
+transfers one ownership credit. Its recipient preserves the selected view.
+For boxes, this includes an exact alternate table supplied by the provider.
+The checked raw boxed adapter still establishes canonical dispatch at import.
+
+An optional shared result returns `NC_S_ABSENT` (1) for `None`. That status
+leaves the owner slot untouched. Other nonnegative statuses in that slot
+transfer a present owner. Negative status leaves the owner slot unread and
+transfers no reference. On success with absence, companion buffer completion
+still applies.
+
+Raw result adapters can instead receive a proposed `NcRawSharedOwner`.
+Checked admission establishes both pointer words and exact identity before
+yielding the owner. Rejection of a complete transfer releases its original
+credit. A compatible alternate callable table may have a distinct address.
+Its exact identity belongs to the allocation's catalog.
 
 A raw retainable shared lender uses `NcRawSharedLender`. Admitting an exact
 required lender produces `NcSharedLender`, a two-word C record with both
@@ -699,7 +709,8 @@ Thunks publish counts only after implementation success and result encoding.
 Callers check counts, validate restricted fields into their reserved native
 storage, acquire *every* output, then publish the complete group. Any failed call
 leaves no new native results, even if an earlier output had already validated.
-Malformed successful output yields a checked validation error. Provider-side
+Malformed buffer elements and counts yield checked validation errors. Providers
+admit any raw owner proposal before writing a typed result. Provider-side
 mutations and ownership transfers follow the implementation.
 
 Readable input buffers remain `NcCopyFromBufferOffset<'_, T>`. A transformation
@@ -709,30 +720,24 @@ its encoded/decoded output guards have been removed.
 
 ## Shared weak result and value transport
 
-`ComWeak<I>` results transfer one `NcSharedWeakRaw` through a writable output slot.
-The raw record is the existing single common-header pointer, without a cached
-interface table. `NC_ABI_PASSING_COM_WEAK_OUT` (`0x0d`) identifies this passing
-mode; the return type descriptor supplies the exact interface identity and the
-passing descriptor preserves the threading capability. ABI v4 reserves
-the retired boxed observer code `0x0b`.
+Generated `ComWeak<I>` results move one admitted weak owner through the
+writable output. Its ABI shape is one non-null common-header pointer.
+`NC_ABI_PASSING_COM_WEAK_OUT` (`0x0d`) identifies this passing mode.
+The return descriptor identifies the exact interface and signed threading.
+ABI v4 reserves the retired boxed observer code `0x0b`.
 
-A successful provider transfers one retained genuine shared weak token. The caller
-rejects null tokens, missing interfaces and wrong revisions, releasing a rejected
-present token exactly once through shared release. The producer guarantees shared
-backing; boxed storage is outside this ABI result contract. Errors transfer no result.
-Expired shared tokens remain valid: checking reads immutable
-interface metadata under weak ownership and never promotes or reads the value.
-Raw callers must supply a retained valid header, readable class metadata and
-provider code lifetime; checks cannot make an arbitrary pointer safe.
+`NcSharedWeakRaw` is available for explicit raw import. Checked owned
+admission rejects null, a missing interface, or a stale revision. Rejection
+releases a present transferred weak credit through its original header.
+A successfully admitted expired token remains usable as a weak reference.
+Only promotion can acquire a strong owner, and strong zero is terminal.
 
-An owned `ComArc<I>` returned directly uses `NcRawSharedOwner`. That
-application type encoded in a checked borrowed aggregate uses the admitted
-`NcSharedLender`. A weak field in a checked borrowed value uses
-`NcSharedWeakRaw` as a borrowed token.
-The source handle keeps its header alive throughout encoding and acquisition.
-Decoding validates before retaining an independent weak reference. Partial
-aggregate failure drops already acquired fields. It never creates a strong owner
-and is not a copied inline value or an implicit persistence representation.
+Borrowed aggregate fields carry admitted `NcSharedLender` and
+`NcSharedWeakLender` for strong and weak values. The producer establishes
+each complete exact field before any typed read of the aggregate. The
+original lender keeps the backing live through acquisition. Decoding
+retains one independent credit per field. A partial aggregate failure
+drops every acquired field. Weak fields acquire only weak bookkeeping.
 
 IDL assigns shared weak ownership its own fingerprint tag. Metadata readers
 reject unsupported passing categories.
@@ -853,10 +858,10 @@ The accessor and native export return metadata without registration or acquisiti
 The stable getter takes a pointer to one descriptor-pointer output slot and
 returns `NcStatus`. The descriptor starts with C fields `uint32_t abi_magic`
 and `uint32_t abi_version` at byte offsets 0 and 4. The consumer reads the
-version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e434156`).
+version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e434157`).
 The version must equal `NC_COM_ABI_VERSION` before the consumer reads the
 complete immutable descriptor. Static registration checks the same header.
-The `NCAV` marker admits this ABI v4 draft. Earlier `NCAU`, `NCAO`, `NCAF`, `NCAB`, `NCOM` and
+The `NCAW` marker admits this ABI v4 draft. Earlier `NCAV`, `NCAU`, `NCAO`, `NCAF`, `NCAB`, `NCOM` and
 unmarked layouts are rejected before reading the complete descriptor or host
 table. The getter name and both descriptor field offsets remain fixed.
 
@@ -1192,7 +1197,8 @@ must be readable, aligned, unchanged and backed by the caller's live credit
 through the synchronous call and its callbacks. The caller establishes
 both pointer words and the exact declared identity before calling either
 slot. The factory table, catalog and provider code stay live for the
-registry's retained factory. Restore writes a `NcRawSharedOwner`. Contexts do not
+registry's retained factory. Restore writes an admitted `ComArc<IUnknown>`
+using the same two-word C layout. Contexts do not
 populate or replace the global plugin catalog. Mutation/destruction requires
 exclusive access; restore takes a shared borrow. `NcPersistenceLimits` carries
 binary and object-tree budgets explicitly.
@@ -1232,8 +1238,9 @@ document bytes, element count, value count, and wire depth. A sequence with
 nonzero count requires room for its immediate element. The saver returns the
 first failing operation's status, including codec failures.
 
-`restore_object_tree` clears its output and checks the input byte bound before
-codec selection. The object's count and ownership depth limits return
+`restore_object_tree` checks the input byte bound before codec selection. On
+success it writes the admitted root owner. On failure the output remains
+untouched. The object's count and ownership depth limits return
 `NC_E_OUT_OF_RANGE`. Refused host storage for decoded state, child records,
 constructed child owners, or the immutable child list returns
 `NC_E_OUT_OF_MEMORY`. Restore maps codec failures to `NC_E_INVALID_ARG`,

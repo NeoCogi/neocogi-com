@@ -15,8 +15,8 @@ revision. The plugin descriptor and host bundle both carry `abi_magic` followed
 by `abi_version`. Initialize them with `NC_COM_ABI_MAGIC` and
 `NC_COM_ABI_VERSION`. The runtime checks the marker and version before using
 provider metadata. The generated adapter checks the same fields before using
-host tables or acquiring factories. Use the `NCAV` marker, IDL fingerprint
-encoding v19 and inspection schema 14 for this cutover. The numeric native ABI
+host tables or acquiring factories. Use the `NCAW` marker, IDL fingerprint
+encoding v20 and inspection schema 14 for this cutover. The numeric native ABI
 remains 4. Exact IID and signature checks still apply.
 
 Keep the `RegisteredPlugin` returned by load or static registration and call
@@ -38,8 +38,8 @@ declaration order and can forward it through an ordinary call. A native
 provider receives the two-word `NcRawInterface` by value. Update manual vtables
 to the [current boxed argument contract](../abi.md#by-value-boxed-arguments).
 
-The persistence service takes a pointer to an admitted `NcRawSharedOwner`
-for factory and root inputs. Restoration writes a `NcRawSharedOwner`.
+The persistence service borrows factory and root owners by pointer. Restoration
+writes a typed root owner on success using the two-word C owner layout.
 Pass a `ComArc<IPersistenceFactoryAbi>` to registry registration and a
 `&ComArc<IUnknown>` to `save_object_tree`. Use
 `FactoryRegistry::restore_object_tree` to rebuild the objects from the document.
@@ -71,7 +71,13 @@ pub const fn interface_prefix(id: &'static NcInterfaceId) -> IUnknownVTable {
 Pair the complete table with its matching allocation. For a Rust owner,
 `ComArc::as_raw()` borrows the two-word method view, `as_raw_lender()` lends
 retention authority and `into_raw()` transfers one two-word owner record.
-Use `NcRawSharedOwner` for raw shared method, factory and restore results.
+Use `from_raw` when the caller already establishes the owner's invariants.
+Use `try_from_raw` when a raw owner needs shape and exact-interface checks.
+`NcSharedLender::from_raw` and `NcSharedWeakLender::from_raw` validate raw
+loans without retaining them.
+Generated methods and host restore move admitted owners directly. An optional
+shared result can return `NC_S_ABSENT` and leave its owner output slot untouched.
+Factory bootstrap uses `NcRawSharedOwner`.
 Use `NcRawSharedLender` when importing a raw lender. Shared fields in
 borrowed aggregate wires use `NcSharedLender` from an exact owner or successful
 raw admission. A complete shared record refers to a common

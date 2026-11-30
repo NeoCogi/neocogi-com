@@ -4,7 +4,7 @@ use core::{alloc::Layout, ffi::c_void, mem::MaybeUninit, ptr::NonNull};
 
 use crate::__alloc::{alloc::alloc, boxed::Box};
 use crate::lifetime::{NcBoxedLifetimeState, NcObjectTypeInfo, NcSharedLifetimeState};
-use crate::{ComBox, ComExclusiveObject, ComInterface, ComObject, ComArc, NcStatus, NC_E_OUT_OF_MEMORY, NC_E_POINTER, __NcSupportedBy};
+use crate::{ComBox, ComExclusiveObject, ComInterface, ComObject, ComArc, NcStatus, NC_E_OUT_OF_MEMORY, __NcSupportedBy};
 
 /// Live value stored immediately after its matching policy header, with T's
 /// alignment. The value is initialized before publication and dropped before
@@ -75,8 +75,8 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
     /// # Safety
     /// A nonnull object identifies this exact live storage. The caller retains
     /// its lender and supplies shared target access for the returned lifetime.
-    pub unsafe fn borrow_ref<'a>(object: *mut c_void) -> Result<&'a T, NcStatus> {
-        let storage = NonNull::new(object.cast::<Self>()).ok_or(NC_E_POINTER)?;
+    pub unsafe fn borrow_ref<'a>(object: NonNull<c_void>) -> Result<&'a T, NcStatus> {
+        let storage = object.cast::<Self>();
         // SAFETY: the caller's live shared loan covers the initialized value.
         // Project the field before constructing a reference.
         Ok(unsafe { (*storage.as_ptr()).value.assume_init_ref() })
@@ -153,8 +153,8 @@ impl<T: ComObject> __ComBoxedInner<T> {
     /// # Safety
     /// A nonnull object identifies this exact live boxed storage. The caller
     /// supplies exclusive target access and retains the lender for the lifetime.
-    pub unsafe fn borrow_mut<'a>(object: *mut c_void) -> Result<&'a mut T, NcStatus> {
-        let storage = NonNull::new(object.cast::<Self>()).ok_or(NC_E_POINTER)?;
+    pub unsafe fn borrow_mut<'a>(object: NonNull<c_void>) -> Result<&'a mut T, NcStatus> {
+        let storage = object.cast::<Self>();
         // SAFETY: the exclusive loan authorizes a reference to this value slot.
         // The metadata prefix is independent of the value borrow.
         Ok(unsafe { (*storage.as_ptr()).value.assume_init_mut() })
@@ -222,14 +222,14 @@ mod tests {
             const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
             const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, &SEND_TABLE];
 
-            unsafe fn borrow_abi_ref<'a>(object: *mut c_void) -> Result<&'a Self, NcStatus> {
+            unsafe fn borrow_abi_ref<'a>(object: NonNull<c_void>) -> Result<&'a Self, NcStatus> {
                 unsafe { __ComBoxedInner::<Self>::borrow_ref(object) }
             }
         }
 
         // SAFETY: the fixture uses the matching boxed layout and one unique owner.
         unsafe impl ComExclusiveObject for Value {
-            unsafe fn borrow_abi_mut<'a>(object: *mut c_void) -> Result<&'a mut Self, NcStatus> {
+            unsafe fn borrow_abi_mut<'a>(object: NonNull<c_void>) -> Result<&'a mut Self, NcStatus> {
                 unsafe { __ComBoxedInner::<Self>::borrow_mut(object) }
             }
         }
@@ -246,13 +246,19 @@ mod tests {
             let mut reborrow = projection.as_com_mut();
             scope.spawn(move || {
                 // SAFETY: the scoped reborrow uniquely lends this exact boxed value.
-                let value = unsafe { Value::borrow_abi_mut(reborrow.as_com_mut().as_raw().object) }.unwrap();
+                let value = unsafe { Value::borrow_abi_mut(NonNull::new(reborrow.as_com_mut().as_raw().object).unwrap()) }.unwrap();
                 *value.count.get_mut() += 1;
             });
         });
         let read = owner.as_com_ref();
         // SAFETY: the owner's read loan keeps the same exact value live.
-        assert_eq!(unsafe { Value::borrow_abi_ref(read.as_raw().object) }.unwrap().count.get(), 3);
+        assert_eq!(
+            unsafe { Value::borrow_abi_ref(NonNull::new(read.as_raw().object).unwrap()) }
+                .unwrap()
+                .count
+                .get(),
+            3
+        );
         assert_eq!(drops.load(Ordering::Relaxed), 0);
         std::thread::spawn(move || drop(owner)).join().unwrap();
         assert_eq!(drops.load(Ordering::Relaxed), 1);

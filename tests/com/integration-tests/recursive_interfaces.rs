@@ -181,15 +181,23 @@ unsafe extern "C" fn foreign_accept(object: *mut core::ffi::c_void, value: neoco
 }
 
 /// Publishes one owned, readable value with deliberately incompatible metadata.
-unsafe extern "C" fn foreign_produce(object: *mut core::ffi::c_void, output: *mut neocogi_com_sdk::NcRawSharedOwner<consumer::IValueAbi>) -> NcStatus {
-    let mut value = neocogi_com_sdk::NcRawSharedOwner::<producer::IValueAbi>::null();
-    // SAFETY: object is retained by the test; the local output is aligned and
-    // writable. Success transfers one real producer reference into value.
-    let status = unsafe { (producer::IExchangeVtblFor::<producer::Exchange>::VTABLE.produce)(object, &mut value) };
-    // SAFETY: the generated caller grants this output slot. The marker changes
-    // no pointer/lifecycle representation; the caller must reject and release it.
-    unsafe { output.write(value.cast()) };
-    status
+unsafe extern "C" fn foreign_produce(object: *mut core::ffi::c_void, output: *mut ComArc<consumer::IValueAbi>) -> NcStatus {
+    let mut value = core::mem::MaybeUninit::<ComArc<producer::IValueAbi>>::uninit();
+    // SAFETY: The fixture retains the source and provides a fresh typed output.
+    let status = unsafe { (producer::IExchangeVtblFor::<producer::Exchange>::VTABLE.produce)(object, value.as_mut_ptr()) };
+    if status.is_err() {
+        return status;
+    }
+    // SAFETY: Ordinary success wrote one complete producer owner. The raw
+    // import checks the consumer contract and settles that credit on rejection.
+    let raw = unsafe { value.assume_init() }.into_raw().cast();
+    match unsafe { ComArc::try_from_raw(raw) } {
+        Ok(owner) => {
+            unsafe { output.write(owner) };
+            status
+        }
+        Err(status) => status,
+    }
 }
 
 #[test]
@@ -210,7 +218,7 @@ fn full_pointer_checks_reject_incompatible_arguments_and_release_owned_returns()
     // lifetime remain the real producer's; no incompatible Rust value is formed.
     let raw = exchange_owner.as_raw();
     let exchange = unsafe {
-        ComRef::<consumer::IExchangeAbi>::__nc_from_raw_borrowed_checked(neocogi_com_sdk::ComRaw {
+        ComRef::<consumer::IExchangeAbi>::try_from_raw(neocogi_com_sdk::ComRaw {
             object: raw.object,
             vtable: &FOREIGN_EXCHANGE,
         })

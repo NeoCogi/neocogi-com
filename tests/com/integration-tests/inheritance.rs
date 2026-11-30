@@ -235,7 +235,7 @@ fn interface_pairs_share_one_object_without_embedded_headers() {
     // adding interface projections contributes no per-object fields.
     let root = ComArc::<IUnknown>::new(Toggle::default());
     // SAFETY: this live test owner was just created from the exact Toggle provider.
-    let state = unsafe { <Toggle as neocogi_com_sdk::ComObject>::borrow_abi_ref(root.as_raw().object) }.unwrap();
+    let state = unsafe { <Toggle as neocogi_com_sdk::ComObject>::borrow_abi_ref(core::ptr::NonNull::new(root.as_raw().object).unwrap()) }.unwrap();
     let value_address = (state as *const Toggle) as usize;
     assert_eq!(
         value_address - root.as_raw().object as usize,

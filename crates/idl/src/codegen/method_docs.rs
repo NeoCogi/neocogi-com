@@ -22,6 +22,9 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
         AbiReturnKind::Void => quote! {
             #[doc = "Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer."]
         },
+        AbiReturnKind::ComArc { optional: true, .. } => quote! {
+            #[doc = "Returns `NcStatus`. A negative status or `NC_S_ABSENT` leaves the owner slot untouched. Other successful statuses require an initialized owner."]
+        },
         AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
             #[doc = "Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful."]
         },
@@ -139,13 +142,14 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
         AbiReturnKind::ComArc { ownership, optional, .. } => {
             let physical = ok.abi_ty.to_token_stream();
             let native = ok.rust_ty.to_token_stream();
+            let when = if *optional { "On present success" } else { "On success" };
             let contract = if *optional {
-                "A complete record transfers one shared owner. All-null denotes absence."
+                "The write transfers one admitted shared owner. `NC_S_ABSENT` still completes companion outputs."
             } else {
                 returned_ownership(*ownership)
             };
             vec![literal_doc(
-                format!("On success, `out` receives `{physical}` for `{native}`. {contract}"),
+                format!("{when}, `out` receives `{physical}` for `{native}`. {contract}"),
                 ok.rust_ty.span(),
             )]
         }
@@ -165,6 +169,9 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
         AbiReturnKind::ScopedLoan { .. } => unreachable!("scoped marker helpers have their own docs"),
         AbiReturnKind::Void => quote! {
             #[doc = "This safe wrapper invokes the status-only raw vtable function."]
+        },
+        AbiReturnKind::ComArc { optional: true, .. } => quote! {
+            #[doc = "The generated caller reads the typed owner only when a successful status selects a present result. NC_S_ABSENT leaves the out slot unread."]
         },
         AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
             #[doc = "This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful."]

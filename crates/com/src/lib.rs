@@ -120,7 +120,7 @@ mod tests;
 
 pub use neocogi_com::lifetime;
 pub use neocogi_com::ComBox;
-pub use neocogi_com::{NcCopyFromBufferOffset, ComWeak, NcSharedWeakRaw};
+pub use neocogi_com::{NcCopyFromBufferOffset, ComWeak, NcSharedWeakLender, NcSharedWeakRaw};
 pub use neocogi_com::{NcHostApi, validate_host_api};
 #[cfg(feature = "alloc")]
 pub use data::{ComBytesExt, ComStringExt, NC_COM_DEFAULT_OWNED_COPY_MAX_BYTES, NcBytes, NcString};
@@ -144,8 +144,8 @@ pub use neocogi_com::{
     NC_DEBUG_SEVERITY_WARNING, NC_DEBUG_TYPE_ALL, NC_DEBUG_TYPE_PLUGIN, NC_DEBUG_TYPE_RUNTIME, NC_DEBUG_TYPE_VALIDATION, NC_DESCRIPTOR_QUALIFIED_NAME_MAX_LEN,
     NC_DESCRIPTOR_VERSION_MAX_LEN, NC_E_ABI_VERSION, NC_E_BUSY, NC_E_CLOSED, NC_E_DROPPED, NC_E_INSUFFICIENT_BUFFER, NC_E_INVALID_ARG, NC_E_INVALID_TAG,
     NC_E_LOAD_FAILED, NC_E_NOINTERFACE, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NC_GUID_NIL,
-    NC_OK, NcAbiDigest, NcAbiPassing, NcAbiPassingDescriptor, NcAbiReceiver, NcAbiThreadingMode, NcAbiType, NcAbiTypeDescriptor, NcAcquirePluginFactory,
-    NcDebugApi, NcDebugCallback, NcDebugMessage, NcDebugMessengerCreateInfo, NcPluginDescriptor, NcGetPluginDescriptor, NcGuid,
+    NC_OK, NC_S_ABSENT, NcAbiDigest, NcAbiPassing, NcAbiPassingDescriptor, NcAbiReceiver, NcAbiThreadingMode, NcAbiType, NcAbiTypeDescriptor,
+    NcAcquirePluginFactory, NcDebugApi, NcDebugCallback, NcDebugMessage, NcDebugMessengerCreateInfo, NcPluginDescriptor, NcGetPluginDescriptor, NcGuid,
     NcInspectPluginDescriptorCallback, NcInterfaceDescriptor, NcInterfaceId, NcMethodDescriptor, NcMethodParamDescriptor, NcPersistenceApi,
     NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NcMethodReturnDescriptor, NcPluginDependencyDescriptor, NcFactoryInfo, NcFactoryResult,
     NcPluginInfo, NcPluginRegistration, NcQualifiedNameError, NcPluginApi, NcStaticUtf8, NcStatus, NcUtf8View, NcVersionTextError, ParseGuidError,

@@ -211,7 +211,10 @@ fn handwritten_bytes_can_be_observed_until_expiration() {
 #[test]
 fn absent_weak_tokens_are_rejected_without_accessing_their_pointers() {
     // SAFETY: absent records transfer no reference and require no readable allocation.
-    assert!(unsafe { ComWeak::<IUnknown>::from_raw_owned(neocogi_com_sdk::NcSharedWeakRaw::null()) }.is_none());
+    assert_eq!(
+        unsafe { ComWeak::<IUnknown>::try_from_raw(neocogi_com_sdk::NcSharedWeakRaw::null()) }.unwrap_err(),
+        neocogi_com_sdk::NC_E_POINTER
+    );
 }
 
 /// Generated weak selection preserves exact revision errors without acquiring owners.
@@ -409,7 +412,7 @@ unsafe impl neocogi_com_sdk::ComInterface for WrongRevision {
 /// Wire checking validates immutable metadata even when promotion is impossible.
 #[test]
 fn checked_weak_wire_preserves_expiration_and_rejects_wrong_contracts() {
-    use neocogi_com_sdk::{ComValue, NcSharedWeakRaw, ValueBudget, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_POINTER};
+    use neocogi_com_sdk::{ComValue, NcSharedWeakLender, NcSharedWeakRaw, ValueBudget, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_POINTER};
     let drops = Arc::new(AtomicUsize::new(0));
     let owner = ComArc::<IUnknown>::new(Value {
         drops: drops.clone(),
@@ -420,7 +423,7 @@ fn checked_weak_wire_preserves_expiration_and_rejects_wrong_contracts() {
     let mut owner = Some(owner);
     for expired in [false, true] {
         // SAFETY: each clone transfers one weak owner with valid common metadata.
-        let checked = unsafe { ComWeak::<IValueAbi>::__nc_from_raw_owned_checked(weak.clone().into_raw()) }.unwrap();
+        let checked = unsafe { ComWeak::<IValueAbi>::try_from_raw(weak.clone().into_raw()) }.unwrap();
         assert!(weak.same_object(&checked));
         assert_eq!(checked.upgrade().unwrap().is_none(), expired);
         let (wire, _) = weak.encode_value(&mut ValueBudget::default()).unwrap();
@@ -429,20 +432,20 @@ fn checked_weak_wire_preserves_expiration_and_rejects_wrong_contracts() {
         assert!(weak.same_object(&acquired));
         // SAFETY: wrong interface/revision tokens still transfer valid weak storage.
         assert_eq!(
-            unsafe { ComWeak::<ISharedAbi>::__nc_from_raw_owned_checked(weak.clone().into_raw()) }.unwrap_err(),
+            unsafe { ComWeak::<ISharedAbi>::try_from_raw(weak.clone().into_raw()) }.unwrap_err(),
             NC_E_NOINTERFACE
         );
         assert_eq!(
-            unsafe { ComWeak::<WrongRevision>::__nc_from_raw_owned_checked(weak.clone().into_raw()) }.unwrap_err(),
+            unsafe { ComWeak::<WrongRevision>::try_from_raw(weak.clone().into_raw()) }.unwrap_err(),
             NC_E_ABI_VERSION
         );
         // SAFETY: null is valid malformed wire storage, never a valid pointer.
         assert_eq!(
-            unsafe { ComWeak::<IValueAbi>::__nc_from_raw_owned_checked(NcSharedWeakRaw::null()) }.unwrap_err(),
+            unsafe { ComWeak::<IValueAbi>::try_from_raw(NcSharedWeakRaw::null()) }.unwrap_err(),
             NC_E_POINTER
         );
         assert_eq!(
-            unsafe { ComWeak::<IValueAbi>::decode_value(&NcSharedWeakRaw::null(), &mut ValueBudget::default()) }.unwrap_err(),
+            unsafe { NcSharedWeakLender::<IValueAbi>::from_raw(NcSharedWeakRaw::null()) }.err().unwrap(),
             NC_E_POINTER
         );
         drop((checked, acquired));

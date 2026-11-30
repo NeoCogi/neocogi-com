@@ -29,6 +29,45 @@ impl NcSharedWeakRaw {
     }
 }
 
+/// Call-scoped native loan of an admitted exact weak token.
+#[repr(transparent)]
+pub struct NcSharedWeakLender<T: ComInterface + ?Sized> {
+    /// Present shared bookkeeping retained by the caller's weak loan.
+    control: NonNull<NcSharedLifetimeState>,
+    /// Exact interface and signed access capability established at admission.
+    marker: PhantomData<fn(*const T) -> *const T>,
+}
+impl<T: ComInterface + ?Sized> Copy for NcSharedWeakLender<T> {}
+impl<T: ComInterface + ?Sized> Clone for NcSharedWeakLender<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T: ComInterface + ?Sized> NcSharedWeakLender<T> {
+    /// Checks the raw weak pointer and its exact signed interface without retaining.
+    ///
+    /// # Safety
+    /// A present raw pointer lends genuine shared weak backing. The caller
+    /// retains it through acquisition. The producer keeps the catalog and
+    /// provider code live through all acquired tokens and their promotions.
+    /// The exact match supplies T's signed permissions for retain, release,
+    /// deallocation and promotion of every acquired token.
+    pub unsafe fn from_raw(raw: NcSharedWeakRaw) -> Result<Self, NcStatus> {
+        let control = NonNull::new(raw.control).ok_or(NC_E_POINTER)?;
+        unsafe { control.as_ref().try_cast(&T::INTERFACE_ID) }?;
+        Ok(Self { control, marker: PhantomData })
+    }
+
+    /// Acquires one weak credit from the already admitted loan.
+    ///
+    /// # Safety
+    /// The original weak lender keeps this header and exact interface live.
+    pub(crate) unsafe fn retain(self) -> ComWeak<T> {
+        unsafe { self.control.as_ref().weak_retain() };
+        unsafe { ComWeak::from_present_owned(self.control) }
+    }
+}
+
 /// A typed non-owning reference to a COM object's lifetime.
 ///
 /// Clone/drop retain/release bookkeeping only. `upgrade` returns a temporary
@@ -58,25 +97,21 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
     /// Adopts an owned weak token for this exact interface and threading capability.
     ///
     /// # Safety
-    /// A present token must own one weak reference to NcSharedLifetimeState with
+    /// The non-null token must own one weak reference to NcSharedLifetimeState with
     /// matching provider metadata at the canonical allocation address.
     /// Its provider supports atomic promotion and keeps the immutable interface
     /// lookup valid until the last weak reference is released. T's signed
     /// permissions govern promotion and its rollback, including destruction,
     /// and final weak deallocation. A selected projection uses its own signed
     /// permissions. All cleanup uses the originating provider's operations.
-    /// Null tokens transfer nothing and are rejected.
     ///
     /// Shared and boxed raw states are distinct pointer types:
     /// ```compile_fail
     /// use neocogi_com::{NcSharedWeakRaw, lifetime::NcBoxedLifetimeState};
     /// let _ = NcSharedWeakRaw { control: core::ptr::null_mut::<NcBoxedLifetimeState>() };
     /// ```
-    pub unsafe fn from_raw_owned(raw: NcSharedWeakRaw) -> Option<Self> {
-        NonNull::new(raw.control).map(|control| {
-            // SAFETY: the raw caller transfers an exact weak token when present.
-            unsafe { Self::from_present_owned(control) }
-        })
+    pub unsafe fn from_raw(raw: NcSharedWeakRaw) -> Self {
+        unsafe { Self::from_present_owned(NonNull::new_unchecked(raw.control)) }
     }
 
     /// Receives an already present retained weak reference.
@@ -87,17 +122,17 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
         Self { control, marker: PhantomData }
     }
 
-    /// Adopts a shared weak output after validating its exact interface identity.
+    /// Converts a raw weak owner after checking its pointer and exact identity.
     /// Expired values remain transportable; this never promotes them.
     /// Rejection releases the transferred weak reference exactly once.
     ///
     /// # Safety
     /// A present token transfers one retained genuine shared state with matching
     /// provider metadata/code and the producer threading obligations of
-    /// [`Self::from_raw_owned`]. This validates presence and exact interface
+    /// [`Self::from_raw`]. This validates presence and exact interface
     /// identity; supplying boxed backing violates the ABI producer contract.
     #[doc(hidden)]
-    pub unsafe fn __nc_from_raw_owned_checked(raw: NcSharedWeakRaw) -> Result<Self, NcStatus> {
+    pub unsafe fn try_from_raw(raw: NcSharedWeakRaw) -> Result<Self, NcStatus> {
         let control = NonNull::new(raw.control).ok_or(NC_E_POINTER)?;
         // SAFETY: the producer establishes shared backing before this call;
         // exact interface rejection still consumes its one shared weak reference.
@@ -111,6 +146,13 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
     /// Borrows the control identity without extending or transferring its lifetime.
     pub fn as_raw(&self) -> NcSharedWeakRaw {
         NcSharedWeakRaw { control: self.control.as_ptr() }
+    }
+    /// Encodes an admitted wire loan without acquiring a credit.
+    pub(crate) fn as_lender(&self) -> NcSharedWeakLender<T> {
+        NcSharedWeakLender {
+            control: self.control,
+            marker: PhantomData,
+        }
     }
     /// Transfers this handle's one weak reference to an ABI caller.
     pub fn into_raw(self) -> NcSharedWeakRaw {
@@ -150,8 +192,10 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
     where
         U: ComInterface + __NcSupportedBy<T>,
     {
-        // SAFETY: this observer retains the common shared header and class tables.
-        unsafe { self.control.as_ref().try_cast(&U::INTERFACE_ID) }?;
+        if !const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) } {
+            // SAFETY: this observer retains the common shared header and class tables.
+            unsafe { self.control.as_ref().try_cast(&U::INTERFACE_ID) }?;
+        }
         // SAFETY: validation precedes acquisition and this token remains alive.
         unsafe { self.control.as_ref().weak_retain() };
         Ok(ComWeak {

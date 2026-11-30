@@ -138,9 +138,11 @@ const _: () = {
         unsafe extern "C" fn enter_value_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,
@@ -173,9 +175,11 @@ const _: () = {
         unsafe extern "C" fn leave_value_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,
@@ -208,9 +212,11 @@ const _: () = {
         unsafe extern "C" fn deserialize_unit_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,
@@ -244,7 +250,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -291,7 +302,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -338,7 +354,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u16 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -385,7 +406,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -432,7 +458,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u64 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -479,7 +510,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::i8 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -526,7 +562,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::i16 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -573,7 +614,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::i32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -620,7 +666,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::i64 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -667,7 +718,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::f32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -714,7 +770,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::f64 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -761,7 +822,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -812,7 +878,12 @@ const _: () = {
             __nc_arg_0_written: *mut ::core::primitive::u64,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             if __nc_arg_0_written.is_null()
@@ -888,7 +959,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -936,7 +1012,12 @@ const _: () = {
             __nc_arg_0_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let __nc_arg_0_0 = match unsafe {
@@ -995,7 +1076,12 @@ const _: () = {
             __nc_arg_0_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
             __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let __nc_arg_0_1_values = match unsafe {
@@ -1056,9 +1142,11 @@ const _: () = {
         unsafe extern "C" fn end_record_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,
@@ -1092,7 +1180,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -1138,9 +1231,11 @@ const _: () = {
         unsafe extern "C" fn end_sequence_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,
@@ -1174,7 +1269,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let mut __nc_dispatch_value = match unsafe {
@@ -1220,9 +1320,11 @@ const _: () = {
         unsafe extern "C" fn end_map_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,
@@ -1260,7 +1362,12 @@ const _: () = {
             __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
             __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let __nc_arg_0_2 = match unsafe {
@@ -1335,9 +1442,11 @@ const _: () = {
             __nc_arg_1_0_len: ::core::primitive::u64,
             __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_3 = match unsafe {
                 crate::decode_inline::<crate::NcStatus>(&__nc_arg_0_3)
             } {
@@ -1394,9 +1503,11 @@ const _: () = {
         unsafe extern "C" fn finish_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,
@@ -1593,9 +1704,11 @@ const _: () = {
         unsafe extern "C" fn serialize_unit_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,
@@ -1629,9 +1742,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::bool as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0 = match unsafe {
                 crate::decode_inline::<::core::primitive::bool>(&__nc_arg_0)
             } {
@@ -1674,9 +1789,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_0: <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_0 = match unsafe {
                 crate::decode_inline::<::core::primitive::u8>(&__nc_arg_0_0)
             } {
@@ -1719,9 +1836,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_1: <::core::primitive::u16 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_1 = match unsafe {
                 crate::decode_inline::<::core::primitive::u16>(&__nc_arg_0_1)
             } {
@@ -1764,9 +1883,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_2: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_2 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_2)
             } {
@@ -1809,9 +1930,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_3: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_3 = match unsafe {
                 crate::decode_inline::<::core::primitive::u64>(&__nc_arg_0_3)
             } {
@@ -1854,9 +1977,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_4: <::core::primitive::i8 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_4 = match unsafe {
                 crate::decode_inline::<::core::primitive::i8>(&__nc_arg_0_4)
             } {
@@ -1899,9 +2024,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_5: <::core::primitive::i16 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_5 = match unsafe {
                 crate::decode_inline::<::core::primitive::i16>(&__nc_arg_0_5)
             } {
@@ -1944,9 +2071,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_6: <::core::primitive::i32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_6 = match unsafe {
                 crate::decode_inline::<::core::primitive::i32>(&__nc_arg_0_6)
             } {
@@ -1989,9 +2118,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_7: <::core::primitive::i64 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_7 = match unsafe {
                 crate::decode_inline::<::core::primitive::i64>(&__nc_arg_0_7)
             } {
@@ -2034,9 +2165,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_8: <::core::primitive::f32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_8 = match unsafe {
                 crate::decode_inline::<::core::primitive::f32>(&__nc_arg_0_8)
             } {
@@ -2079,9 +2212,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_9: <::core::primitive::f64 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_9 = match unsafe {
                 crate::decode_inline::<::core::primitive::f64>(&__nc_arg_0_9)
             } {
@@ -2126,9 +2261,11 @@ const _: () = {
             __nc_arg_0_10_len: ::core::primitive::u64,
             __nc_arg_0_10_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_10_values = match unsafe {
                 crate::DecodedInput::<
                     ::core::primitive::u8,
@@ -2177,9 +2314,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_11: <::core::primitive::bool as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_11 = match unsafe {
                 crate::decode_inline::<::core::primitive::bool>(&__nc_arg_0_11)
             } {
@@ -2221,9 +2360,11 @@ const _: () = {
         unsafe extern "C" fn end_option_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,
@@ -2257,9 +2398,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_12: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_12 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_12)
             } {
@@ -2304,9 +2447,11 @@ const _: () = {
             __nc_arg_0_13_len: ::core::primitive::u64,
             __nc_arg_0_13_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_13_values = match unsafe {
                 crate::DecodedInput::<
                     ::core::primitive::u8,
@@ -2354,9 +2499,11 @@ const _: () = {
         unsafe extern "C" fn end_record_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,
@@ -2390,9 +2537,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_14: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_14 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_14)
             } {
@@ -2434,9 +2583,11 @@ const _: () = {
         unsafe extern "C" fn end_sequence_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,
@@ -2470,9 +2621,11 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_15: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_15 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_15)
             } {
@@ -2514,9 +2667,11 @@ const _: () = {
         unsafe extern "C" fn end_map_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,
@@ -2553,9 +2708,11 @@ const _: () = {
             __nc_arg_1_len: ::core::primitive::u64,
             __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_16 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_16)
             } {
@@ -2612,9 +2769,11 @@ const _: () = {
         unsafe extern "C" fn end_variant_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,
@@ -2652,9 +2811,11 @@ const _: () = {
             __nc_arg_1_0_len: ::core::primitive::u64,
             __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0_17 = match unsafe {
                 crate::decode_inline::<crate::NcStatus>(&__nc_arg_0_17)
             } {
@@ -2711,9 +2872,11 @@ const _: () = {
         unsafe extern "C" fn finish_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let mut __nc_dispatch_value = match unsafe {
                 crate::serialization::scope::ScopedComProvider::<
                     __NcProvider,

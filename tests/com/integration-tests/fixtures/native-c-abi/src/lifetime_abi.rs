@@ -5,7 +5,7 @@ use core::{alloc::Layout, ptr};
 
 use neocogi_com_sdk::{
     ComArc, ComValue, ComWeak, IUnknown, IUnknownVTable, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NcInterfaceId,
-    NcRawSharedLender, NcRawSharedOwner, NcSharedWeakRaw, NcStatus, ValueBudget,
+    NcRawSharedLender, NcRawSharedOwner, NcSharedWeakLender, NcSharedWeakRaw, NcStatus, ValueBudget,
     lifetime::{NcObjectTypeInfo, NcSharedLifetimeState},
     raw,
 };
@@ -161,7 +161,9 @@ unsafe extern "C" fn nc_test_weak_clone(source: NcSharedWeakRaw, out: *mut NcSha
 #[unsafe(no_mangle)]
 unsafe extern "C" fn nc_test_weak_release(owner: NcSharedWeakRaw) {
     // C transfers the existing weak credit, including after value destruction.
-    drop(unsafe { ComWeak::<IUnknown>::from_raw_owned(owner) });
+    if owner.is_present() {
+        drop(unsafe { ComWeak::<IUnknown>::from_raw(owner) });
+    }
 }
 
 /// Acquires one strong owner and selects the exact canonical table.
@@ -176,9 +178,6 @@ unsafe extern "C" fn nc_test_weak_upgrade(source: NcSharedWeakRaw, requested: *c
         return NC_E_POINTER;
     }
     unsafe { out.write(NcRawSharedOwner::null()) };
-    if !source.is_present() {
-        return NC_E_POINTER;
-    }
     let Some(requested) = (unsafe { requested.as_ref() }) else {
         return NC_E_POINTER;
     };
@@ -209,5 +208,6 @@ unsafe extern "C" fn nc_test_weak_upgrade(source: NcSharedWeakRaw, requested: *c
 /// A present token keeps genuine shared backing and the canonical root catalog
 /// live for this call.
 unsafe fn decode_weak(source: &NcSharedWeakRaw) -> Result<ComWeak<IUnknown>, NcStatus> {
-    unsafe { ComWeak::<IUnknown>::decode_value(source, &mut ValueBudget::default()) }
+    let lender = unsafe { NcSharedWeakLender::from_raw(*source) }?;
+    unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::default()) }
 }

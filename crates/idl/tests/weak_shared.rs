@@ -75,6 +75,7 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
             one: ComWeak<Counter>,
             many: Vec<ComWeak<Counter>>,
             fixed: [ComWeak<Counter>; 2],
+            valid: bool,
         }
         enum WeakEvent { Observed(ComWeak<Counter>), Empty }
         struct SharedReferences { owner: ComArc<Shared>, observer: ComWeak<Shared> }
@@ -126,7 +127,7 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
         "live_and_expired_tokens_round_trip_without_retaining_the_producer",
         "shared_threading_survives_idl_lowering",
         "malformed_borrowed_tokens_fail_before_store_mutation",
-        "malformed_successful_weak_result_is_checked",
+        "raw_null_weak_result_is_rejected_before_publication",
         "later_weak_field_rejection_releases_earlier_counts",
         "wrong_expired_weak_result_releases_its_final_count",
         "adopted_weak_result_drops_on_late_output_error",

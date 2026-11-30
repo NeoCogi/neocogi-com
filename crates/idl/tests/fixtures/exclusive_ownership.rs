@@ -24,7 +24,7 @@ mod exclusive_tests {
         // SAFETY: only the matching Value allocation and valid raw output reach this table.
         unsafe { (IValueVtblFor::<Value>::VTABLE.value)(object, output) }
     }
-    /// Factory results deliberately use a distinct valid table to test checked callers.
+    /// Factory results deliberately use a distinct valid table to test typed transfers.
     static COPIED_VALUE_TABLE: IValueVTable = IValueVTable {
         value: copied_value_call,
         ..IValueVtblFor::<Value>::VTABLE
@@ -38,7 +38,7 @@ mod exclusive_tests {
             let raw = ComBox::<IValueAbi>::new(Value(42)).into_raw();
             // SAFETY: copied metadata has the exact generated identity/thunks for
             // this concrete Value. Transfer the sole owner, without retaining it.
-            Ok(unsafe { ComBox::from_raw_owned(neocogi_com_sdk::ComRaw { object: raw.object, vtable: &COPIED_VALUE_TABLE }) })
+            Ok(unsafe { ComBox::from_raw(neocogi_com_sdk::ComRaw { object: raw.object, vtable: &COPIED_VALUE_TABLE }) })
         }
     }
     #[com_object(IContainer, ownership = exclusive)]
@@ -77,17 +77,17 @@ mod exclusive_tests {
         let mut parent = ::neocogi_com_sdk::ComBox::<IContainerAbi>::new(Container { child: None });
         let copied_calls = COPIED_CALLS.load(std::sync::atomic::Ordering::SeqCst);
         let child = factory.create().unwrap();
-        assert_ne!(child.as_raw().vtable, &COPIED_VALUE_TABLE as *const _);
-        assert_eq!(child.as_raw().vtable, child.query_ref::<IValueAbi>().unwrap().as_raw().vtable);
+        assert_eq!(child.as_raw().vtable, &COPIED_VALUE_TABLE as *const _);
+        let canonical = child.query_ref::<IValueAbi>().unwrap().as_raw();
+        assert_ne!(child.as_raw().vtable, canonical.vtable);
         assert_eq!(child.value(), Ok(42));
-        assert_eq!(COPIED_CALLS.load(std::sync::atomic::Ordering::SeqCst), copied_calls);
-        let identity = child.as_raw();
+        assert_eq!(COPIED_CALLS.load(std::sync::atomic::Ordering::SeqCst), copied_calls + 1);
         parent.insert(child).unwrap();
         let loan = parent.child().unwrap();
-        assert_eq!(loan.as_raw(), identity);
+        assert_eq!(loan.as_raw(), canonical);
         assert_eq!(loan.value(), Ok(42));
         let mut loan = parent.child_mut().unwrap();
-        assert_eq!(loan.as_raw(), identity);
+        assert_eq!(loan.as_raw(), canonical);
         loan.set(62).unwrap();
         assert_eq!(parent.child().unwrap().value(), Ok(62));
         let mut other = factory.create().unwrap();

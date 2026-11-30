@@ -214,8 +214,7 @@ fn admitted_identity_push_and_bulk_complete_through_generated_calls() {
     assert!(matches!(encode_inline(&deep()), Err(NC_E_OUT_OF_RANGE)));
 }
 
-/// Consumes a live input and initializes every output. Only the required
-/// result violates its declaration by being absent.
+/// Consumes a live input, then rejects a raw absent boxed result before publication.
 unsafe extern "C" fn absent_moved_result(
     _this: *mut core::ffi::c_void,
     input: ComRaw<IItemAbi>,
@@ -223,16 +222,21 @@ unsafe extern "C" fn absent_moved_result(
     _capacity: u64,
     _output: *mut <Deep as ComValue>::AbiRepr,
     written: *mut u64,
-    result: *mut ComRaw<IItemAbi>,
+    result: *mut ComBox<IItemAbi>,
 ) -> NcStatus {
     // SAFETY: the generated caller supplies distinct writable addresses and
     // one genuine boxed token. This fixture publishes an empty output buffer.
     unsafe {
-        drop(ComBox::<IItemAbi>::from_raw_owned(input));
+        drop(ComBox::<IItemAbi>::from_raw(input));
         written.write(0);
-        result.write(ComRaw::null());
     }
-    NC_OK
+    match unsafe { ComBox::try_from_raw(ComRaw::null()) } {
+        Ok(owner) => {
+            unsafe { result.write(owner) };
+            NC_OK
+        }
+        Err(status) => status,
+    }
 }
 
 #[test]
@@ -245,7 +249,7 @@ fn absent_required_result_returns_status_after_input_move() {
     raw.vtable = &table;
     // SAFETY: the receiver and copied exact table outlive the call. The test
     // slot consumes the real input and writes all promised output storage.
-    let caller = unsafe { ComRef::<IOutputAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
+    let caller = unsafe { ComRef::<IOutputAbi>::try_from_raw(raw) }.unwrap();
     let drops = Arc::new(AtomicUsize::new(0));
     let owner = ComBox::<IItemAbi>::new(Item { drops: drops.clone() });
     let mut output = NcOutputBuffer::new();

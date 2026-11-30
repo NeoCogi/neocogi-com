@@ -9,7 +9,7 @@ use core::{
     ops::{Deref, DerefMut},
     ptr::NonNull,
 };
-use crate::{ComInterface, ComMut, IUnknown, NcStatus, NC_E_BUSY, NC_E_POINTER, __NcSupportedBy, ptr::NonNullComRaw};
+use crate::{ComInterface, ComMut, IUnknown, NcStatus, NC_E_BUSY, __NcSupportedBy, ptr::NonNullComRaw};
 
 /// Owns one scoped provider while lending nonretainable COM references.
 /// Provider storage stays local; every borrowed capability is bounded by this
@@ -54,12 +54,12 @@ impl<T> ScopedComProvider<T> {
     /// # Safety
     /// this must identify a live ScopedComProvider<T>, retained for the complete guard. All
     /// other accesses must use the same gate. Calls stay on the lending thread.
-    pub unsafe fn borrow_mut<'a>(this: *mut c_void) -> Result<ScopedComWriteGuard<'a, T>, NcStatus>
+    pub unsafe fn borrow_mut<'a>(this: NonNull<c_void>) -> Result<ScopedComWriteGuard<'a, T>, NcStatus>
     where
         T: 'a,
     {
         // SAFETY: the caller supplies this scope's exact live allocation.
-        let scope = unsafe { this.cast::<Self>().as_ref() }.ok_or(NC_E_POINTER)?;
+        let scope = unsafe { this.cast::<Self>().as_ref() };
         if scope.busy.replace(true) {
             return Err(NC_E_BUSY);
         }

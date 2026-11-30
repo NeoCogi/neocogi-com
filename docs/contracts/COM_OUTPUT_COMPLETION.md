@@ -114,10 +114,12 @@ drops owners still in its locals. If the thunk rejects the call, its adopted
 locals drop. Once the implementation receives the boxes, Rust manages them
 according to the implementation's moves.
 
-A failed status leaves raw output storage unread. A successful status triggers
-checked acquisition of the declared result before buffer validation. If a later
-buffer fails, any acquired result still local to the wrapper drops and every
-buffer remains unpublished. See [by-value boxed arguments](../abi.md#by-value-boxed-arguments)
+A failed status leaves output storage unread. A successful call moves an admitted
+owner from the result slot before buffer validation. For an optional owner,
+`NC_S_ABSENT` leaves that slot unread and still completes the companion buffers.
+Other result representations use their declared decoders. If a later buffer
+fails, any result still local to the wrapper drops and every buffer remains
+unpublished. See [by-value boxed arguments](../abi.md#by-value-boxed-arguments)
 for the full input contract and [directional output](COM_OUTPUT_BUFFERS.md) for
 the storage protocol.
 
@@ -138,16 +140,17 @@ passes an input box that the provider stores, then acquires a separate boxed
 return. A late boolean conversion failure leaves the earlier numeric stack
 prefix unpublished and destroys the returned box once. The stored input
 remains live until the receiver drops. The successful control checks both
-short prefixes and the exact returned object. When the same call returns
-both a wrong-interface box and a malformed boolean, the caller reports
-`NC_E_NOINTERFACE` before buffer conversion. Both prefixes remain unpublished
-and the rejected box is destroyed through its own allocation's boxed backing.
+short prefixes and the exact returned object. When the same call proposes a wrong-interface raw box and a malformed
+boolean, the raw adapter rejects publication with `NC_E_NOINTERFACE`.
+Both prefixes remain unpublished and the rejected box is destroyed through
+its own allocation's boxed backing.
 
 [Output.lean](../../proof/ComProof/Output.lean) checks reported prefix bounds,
 group publication, the first failing element and buffer, and the private count
-for a single forwarded output. It records the cleanup obligation for adopted
-boxed, strong shared, and weak shared returns checked by `Wire.completeResult`,
-`Wire.completeSharedResult`, and `Wire.completeWeakResult`, respectively.
+for a single forwarded output. It records the cleanup obligation for admitted boxed, strong shared, and
+weak shared returns. Negative status and explicit optional absence leave
+the owner slot unread. The raw import proofs additionally cover rejection
+before an admitted owner can be supplied.
 [SharedCustody.lean](../../proof/ComProof/SharedCustody.lean) composes the
 strong shared cleanup obligation with a single count decrement at the original
 object key. The producer's transferred credit and matching operations supply

@@ -100,8 +100,9 @@ pub struct NcPersistenceApi {
     ) -> NcStatus,
     /// Restores a complete tree using a shared borrow of a live context.
     /// `bytes` must be readable for `len` bytes (null is valid only for zero).
-    /// `out` must be writable and receives one owned reference only on success.
-    /// Clears `out` and checks arguments/input-byte bounds before selecting NCB.
+    /// `out` must be writable. Success moves one admitted `IUnknown` owner
+    /// into it. Failure leaves the slot untouched. The host checks arguments
+    /// and input-byte bounds before selecting NCB.
     /// Restore admits the root object and each advertised child count during
     /// decoding before reading descendants or reserving their storage. An earlier
     /// shape or codec failure stops decoding. Recipe validation begins only after
@@ -111,7 +112,7 @@ pub struct NcPersistenceApi {
         bytes: *const u8,
         len: usize,
         limits: NcPersistenceLimits,
-        out: *mut crate::NcRawSharedOwner<IUnknown>,
+        out: *mut crate::ComArc<IUnknown>,
     ) -> NcStatus,
 }
 

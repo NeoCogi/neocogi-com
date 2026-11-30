@@ -61,7 +61,7 @@ pub mod lifetime;
 mod raw_handle;
 mod scoped_result;
 mod weak;
-pub use weak::{ComWeak, NcSharedWeakRaw};
+pub use weak::{ComWeak, NcSharedWeakLender, NcSharedWeakRaw};
 mod output;
 mod value_buffer;
 pub use output::{NcOutput, NcOutputWriter, PreparedOutput};
@@ -120,7 +120,7 @@ pub use runtime_abi::{
 };
 pub use status::{
     NC_E_ABI_VERSION, NC_E_BUSY, NC_E_CLOSED, NC_E_DROPPED, NC_E_INSUFFICIENT_BUFFER, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_LOAD_FAILED, NC_E_NOINTERFACE,
-    NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NcStatus,
+    NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NC_S_ABSENT, NcStatus,
 };
 
 #[doc(hidden)]

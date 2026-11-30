@@ -199,7 +199,7 @@ fn provider_lifetime_prefix_guide_executes_with_private_helpers() {
                 assert_eq!(neocogi_com_sdk::raw::add_ref(lender), 2);
                 assert_eq!(neocogi_com_sdk::raw::release(NcRawSharedOwner { view }), 1);
                 let raw = exclusive.into_raw();
-                drop(neocogi_com_sdk::ComBox::<IUnknown>::from_raw_owned(raw));
+                drop(neocogi_com_sdk::ComBox::<IUnknown>::from_raw(raw));
             }
             drop(shared);
             assert_eq!(DROPS.load(std::sync::atomic::Ordering::SeqCst), 2);

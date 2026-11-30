@@ -269,7 +269,7 @@ impl<'a, T: ComValue> NcValueRef<'a, T> {
     /// including every nested allocation retained by the producer's wire storage.
     /// The returned guard does not own that storage; `'a` must not outlive it.
     /// Generated entry points bound this borrow to the synchronous call.
-    /// The producer admits active `NcSharedLender` fields before the typed read.
+    /// The producer admits active `NcSharedLender` and `NcSharedWeakLender` fields before the typed read.
     /// `to_owned` checks proposed raw scalar and tag values.
     pub unsafe fn from_raw(pointer: *const T::AbiRepr) -> Result<Self, NcStatus> {
         if pointer.is_null() {
@@ -687,28 +687,18 @@ unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComArc<T> {
     }
 }
 
-// SAFETY: the ABI wire contract borrows one genuine shared state. Acquisition
-// validates exact identity, then retains bookkeeping without promoting T.
+// SAFETY: the admitted wire lends the original live weak header and exact
+// interface. The decoder acquires bookkeeping without promotion.
 unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComWeak<T> {
-    type AbiRepr = crate::NcSharedWeakRaw;
+    type AbiRepr = crate::NcSharedWeakLender<T>;
     type KeepAlive = ();
-    /// The borrowed native handle keeps header and provider metadata alive.
+
     fn encode_value(&self, budget: &mut ValueBudget) -> Result<(Self::AbiRepr, ()), NcStatus> {
-        budget.value(|_| Ok((self.as_raw(), ())))
+        budget.value(|_| Ok((self.as_lender(), ())))
     }
-    /// Acquires an independent weak reference, even after concrete destruction.
+
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
-        budget.value(|_| {
-            // SAFETY: this ABI value borrows genuine shared backing. Validate
-            // presence and the requested interface before retaining another weak.
-            let control = core::ptr::NonNull::new(wire.control).ok_or(crate::NC_E_POINTER)?;
-            let header = unsafe { control.as_ref() };
-            unsafe { header.try_cast(&T::INTERFACE_ID) }?;
-            // SAFETY: checked identity and the live lender authorize one weak retain.
-            unsafe { header.weak_retain() };
-            // SAFETY: this function just acquired the exact validated weak owner.
-            Ok(unsafe { Self::from_present_owned(control) })
-        })
+        budget.value(|_| Ok(unsafe { wire.retain() }))
     }
 }
 

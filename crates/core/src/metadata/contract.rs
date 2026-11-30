@@ -29,9 +29,9 @@ pub const NC_COM_ABI_VERSION: u32 = 4;
 /// Fixed marker before the version in native plugin descriptors and host APIs.
 ///
 /// This identifies the header family before the reader consults the version.
-/// NCAV admits persistence slots that borrow already admitted shared owners.
+/// NCAW admits generated slots that transfer already admitted owners.
 /// It rejects previous layouts before reading their descriptor or host tails.
-pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_4156;
+pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_4157;
 
 /// Stable identity for one COM interface ABI contract.
 ///
@@ -356,13 +356,13 @@ pub const NC_ABI_PASSING_OPTIONAL_COM_REF: u32 = 0x08;
 /// Exclusive owner output transferred through an out slot.
 pub const NC_ABI_PASSING_COM_BOX_OUT: u32 = 0x0a;
 // Passing tag 0x0b is reserved for the retired boxed weak result.
-/// One shared weak header token returned through an NcSharedWeakRaw output slot.
+/// One admitted shared weak owner returned through a native output slot.
 pub const NC_ABI_PASSING_COM_WEAK_OUT: u32 = 0x0d;
 /// One-way copied result capacity with a separate initialized-prefix count.
 pub const NC_ABI_PASSING_OUTPUT_BUFFER: u32 = 0x0c;
 /// Required mutable live interface loan for the duration of the call.
 pub const NC_ABI_PASSING_COM_MUT: u32 = 0x0e;
-/// Nullable transfer of one shared owner through an out slot.
+/// Shared owner written on present success, with status-selected absence.
 pub const NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT: u32 = 0x0f;
 /// Nullable shared loan delivered once, synchronously, through a continuation.
 pub const NC_ABI_PASSING_SCOPED_COM_REF_OUT: u32 = 0x10;

@@ -108,7 +108,7 @@ fn caller_validates_later_output_before_publishing_earlier_buffer() {
     raw.vtable = &table;
     // SAFETY: the provider and substituted C-shaped table remain live throughout
     // this scoped borrow. Only the output-writing slot is deliberately malformed.
-    let outputs = unsafe { ComRef::<IOrdinaryOutputsAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
+    let outputs = unsafe { ComRef::<IOrdinaryOutputsAbi>::try_from_raw(raw) }.unwrap();
     let mut flags = generated_calls::seeded_output(true);
     let mut choices = generated_calls::seeded_output(Choice::Idle);
     let status = outputs.buffers(flags.output(0, 1), choices.output(0, 1));
@@ -314,7 +314,7 @@ fn generated_group_checks_outputs_in_parameter_and_element_order() {
         vtable: &table,
     };
     // SAFETY: this scoped table uses the source's real identity and object.
-    let source = unsafe { ComRef::<IOneWayAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
+    let source = unsafe { ComRef::<IOneWayAbi>::try_from_raw(raw) }.unwrap();
     for (scenario, expected) in [(0, NC_E_INVALID_TAG), (1, NC_E_INVALID_ARG), (2, NC_E_INVALID_TAG), (3, NC_E_INVALID_ARG)] {
         let mut left = generated_calls::seeded_output(Choice::Idle);
         let mut right = generated_calls::seeded_output(Choice::Idle);
@@ -332,7 +332,7 @@ fn delegated_sibling_failure_rolls_back_before_outer_success() {
     let mut raw = ComArc::<IOneWayAbi>::new(OneWay).into_raw();
     raw.view.vtable = &TABLE;
     // SAFETY: the static shim preserves the original transfer and lifecycle.
-    let source = unsafe { ComArc::from_raw_owned(raw) };
+    let source = unsafe { ComArc::from_raw(raw) };
     let outer = ComArc::<IOneWayAbi>::new(Forwarded { source, recover_errors: true });
     let mut left = generated_calls::seeded_output(Choice::Idle);
     let mut right = generated_calls::seeded_output(Choice::Idle);
@@ -397,7 +397,7 @@ fn generated_forwarding_validates_before_outer_recovery() {
     raw.view.vtable = &INVALID;
     // SAFETY: the real OneWay owner is transferred unchanged. The static table
     // preserves identity and lifecycle operations and forwards its sole getter.
-    let source = unsafe { ComArc::from_raw_owned(raw) };
+    let source = unsafe { ComArc::from_raw(raw) };
     let forwarded = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(Forwarded { source, recover_errors: true });
     let mut output = NcOutputBuffer::new();
     for (bad_count, recovered) in [(false, 101), (true, 102)] {

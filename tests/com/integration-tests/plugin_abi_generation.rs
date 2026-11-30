@@ -65,6 +65,7 @@ fn retired_host_prefixes_are_rejected_before_authored_acquisition() {
         [registered_v4::MAGIC, registered_v4::VERSION],
         [preceding_v4::MAGIC, preceding_v4::VERSION],
         [0x4e43_4155, 4], // NCAU took nullable persistence lenders by value.
+        [0x4e43_4156, 4], // NCAV preceded typed generated owner results.
         [NC_COM_ABI_MAGIC, 5],
         [NC_COM_ABI_MAGIC, 24],
     ] {

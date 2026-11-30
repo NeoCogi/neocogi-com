@@ -16,7 +16,7 @@ receiver rejects the proposed method table's identity.
 | --- | --- | --- |
 | Shared owner transfer | A complete `NcRawSharedOwner` transfers one strong reference on the original common shared header. | Check pair shape and exact method identity. Adopt one transferred credit on success and release a complete rejected record through its original header. |
 | Retainable shared loan | `NcRawSharedLender` lends the live source and coherent shared backing throughout acquisition. | Admit shape and exact identity before publishing an `NcSharedLender`. Rejection leaves the count unchanged. Acquiring from the admitted lender adds one independent owner. |
-| Shared raw weak | `NcSharedWeakRaw.control: *mut NcSharedLifetimeState` points to retained shared backing. | Check presence and exact interface. Failed owned adoption releases one shared weak. Borrowed decode validates before retaining another weak. |
+| Shared raw weak | `NcSharedWeakRaw.control: *mut NcSharedLifetimeState` points to retained shared backing. | Check presence and exact interface. Failed owned adoption releases one shared weak. Admit an exact borrowed token as `NcSharedWeakLender` before typed decode. |
 | Boxed owner transfer | The complete pair transfers a genuine boxed allocation with a readable table. | Check pair shape and both incoming and canonical identity. Release a complete rejected transfer through boxed allocation metadata. |
 | Ordinary method loan | The live lender grants the declared shared or exclusive target access. | Check shape and exact signed interface. The table selects dispatch within the lifetime of that loan. Acceptance and rejection both leave ownership untouched. |
 | Typed handle or matched callback | Construction, an existing owner or the unsafe matched native contract. | Operate on the declared backing directly. |
@@ -50,7 +50,7 @@ incoming table cannot establish canonical membership by itself.
 
 A boxed input transfers its pair by value at dispatch. The thunk settles every
 genuine transfer before any early return. Adopted boxes drop on rejection.
-`ComBox::from_raw_owned` requires the caller to establish both words, exact
+`ComBox::from_raw` requires the caller to establish both words, exact
 identity, boxed backing and custody. It preserves those words directly.
 In checked optional slots, only both-null is canonical absence.
 [By-value boxed arguments](../abi.md#by-value-boxed-arguments)

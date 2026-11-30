@@ -99,15 +99,14 @@ fn template_free_names_use_resolved_identity() {
     assert_eq!(fingerprint(before), fingerprint(after));
 }
 
-/// Pins canonical encoding v19, including versionless declarations and generic payloads.
+/// Pins canonical encoding v20, including versionless declarations and generic payloads.
 #[test]
 fn canonical_module_encoding_has_stable_golden_digest() {
     let source = "enum State: u8 { Empty = 0, Ready = 7 } enum Data<T> { Empty, Value(T) } struct Snapshot { state: State, value: Data<bool> }";
     assert_eq!(
         fingerprint(source),
         [
-            236, 178, 57, 82, 226, 214, 40, 246, 189, 114, 105, 91, 89, 242, 253, 201, 212, 188, 71, 80, 183, 210, 228, 236, 224, 220, 122, 149, 221, 148, 36,
-            214
+            40, 222, 53, 243, 251, 165, 14, 138, 233, 13, 87, 191, 98, 154, 204, 207, 135, 158, 61, 49, 88, 196, 56, 28, 231, 83, 170, 27, 2, 102, 21, 159
         ]
     );
 }
@@ -137,14 +136,13 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         graph.module("proof.base").unwrap().abi_fingerprint,
         [
-            248, 84, 67, 28, 223, 64, 137, 244, 24, 193, 49, 112, 133, 53, 173, 162, 183, 212, 106, 139, 115, 24, 194, 100, 157, 213, 43, 222, 117, 193, 66, 67
+            154, 92, 164, 48, 112, 165, 36, 34, 120, 53, 206, 115, 141, 74, 82, 111, 96, 14, 204, 25, 252, 85, 178, 101, 202, 11, 71, 18, 222, 79, 51, 52
         ]
     );
     assert_eq!(
         graph.module("proof.derived").unwrap().abi_fingerprint,
         [
-            117, 232, 236, 158, 215, 178, 195, 54, 119, 143, 242, 100, 193, 222, 84, 97, 149, 245, 88, 166, 13, 136, 56, 188, 186, 252, 235, 227, 20, 158, 204,
-            7
+            24, 136, 127, 32, 196, 14, 111, 131, 227, 167, 230, 96, 116, 197, 93, 52, 97, 50, 222, 226, 135, 29, 103, 165, 117, 8, 201, 12, 191, 210, 59, 54
         ]
     );
     let declaration = graph
@@ -158,7 +156,7 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         declaration.abi_signature,
         [
-            35, 124, 176, 147, 172, 251, 38, 222, 75, 237, 70, 141, 63, 212, 59, 169, 250, 74, 54, 208, 15, 4, 61, 1, 179, 196, 165, 34, 152, 193, 8, 212
+            209, 232, 52, 168, 15, 156, 214, 134, 80, 182, 58, 176, 14, 78, 214, 113, 110, 38, 34, 158, 33, 183, 93, 79, 169, 176, 48, 147, 164, 70, 150, 171
         ]
     );
     let declaration = graph
@@ -172,7 +170,7 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         declaration.abi_signature,
         [
-            125, 208, 36, 72, 178, 180, 93, 6, 16, 42, 180, 44, 201, 154, 225, 154, 249, 76, 128, 62, 196, 225, 31, 70, 46, 45, 160, 137, 105, 2, 247, 95
+            66, 164, 76, 69, 48, 231, 210, 56, 133, 9, 196, 102, 179, 90, 170, 117, 14, 35, 81, 116, 107, 115, 173, 202, 232, 106, 31, 121, 36, 83, 173, 127
         ]
     );
     let declaration = graph
@@ -186,7 +184,7 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         declaration.abi_signature,
         [
-            6, 39, 144, 158, 6, 9, 154, 39, 47, 75, 30, 4, 119, 210, 173, 147, 59, 73, 168, 196, 15, 34, 160, 168, 63, 255, 217, 94, 252, 17, 42, 141
+            145, 132, 111, 222, 216, 204, 129, 199, 231, 242, 17, 39, 210, 53, 19, 23, 53, 123, 227, 213, 97, 238, 88, 120, 136, 68, 231, 21, 168, 90, 2, 146
         ]
     );
     let declaration = graph
@@ -200,7 +198,8 @@ fn canonical_interfaces_keep_exact_identities() {
     assert_eq!(
         declaration.abi_signature,
         [
-            13, 107, 156, 163, 20, 254, 19, 197, 178, 65, 39, 29, 12, 91, 69, 124, 255, 191, 165, 226, 76, 88, 9, 31, 91, 52, 204, 166, 248, 181, 140, 99
+            230, 255, 27, 48, 135, 73, 21, 81, 239, 129, 191, 170, 206, 107, 236, 85, 149, 129, 151, 72, 210, 152, 143, 40, 191, 158, 186, 224, 240, 68, 163,
+            10
         ]
     );
 }
@@ -248,12 +247,18 @@ fn old_boxed_call_slots_fail_exact_interface_admission() {
     const GENERIC_V19: [u8; 32] = [
         246, 18, 126, 192, 26, 52, 84, 220, 175, 65, 118, 160, 202, 73, 57, 186, 138, 251, 48, 47, 255, 92, 186, 240, 36, 163, 238, 87, 168, 35, 66, 145,
     ];
+    const DIRECT_V20: [u8; 32] = [
+        71, 183, 74, 1, 216, 67, 131, 90, 18, 225, 141, 189, 8, 185, 213, 247, 57, 213, 162, 37, 105, 22, 34, 19, 230, 149, 113, 42, 48, 113, 95, 16,
+    ];
+    const GENERIC_V20: [u8; 32] = [
+        73, 195, 130, 186, 236, 145, 104, 160, 75, 235, 243, 50, 124, 163, 33, 226, 165, 14, 217, 96, 169, 241, 194, 191, 10, 116, 38, 94, 147, 188, 41, 124,
+    ];
     for (name, old_digests, new_digest) in [
-        ("IBoxSink", [&DIRECT_V16, &DIRECT_V17, &DIRECT_V18], &DIRECT_V19),
+        ("IBoxSink", [&DIRECT_V16, &DIRECT_V17, &DIRECT_V18, &DIRECT_V19], &DIRECT_V20),
         (
             "ISinkInstance0cd4bba881e3511a8eef3596b56f4352",
-            [&GENERIC_V16, &GENERIC_V17, &GENERIC_V18],
-            &GENERIC_V19,
+            [&GENERIC_V16, &GENERIC_V17, &GENERIC_V18, &GENERIC_V19],
+            &GENERIC_V20,
         ),
     ] {
         let current = module.declaration(name).unwrap();

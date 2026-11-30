@@ -102,14 +102,23 @@ fn restore_checks_declared_child_slots_before_descending() {
     let mut context = core::ptr::null_mut();
     // SAFETY: The writable local slot receives one thread-local context.
     assert_eq!(unsafe { (api.create_context)(&mut context) }, neocogi_com_sdk::NC_OK);
-    let mut out = neocogi_com_sdk::NcRawSharedOwner { view: restored.as_raw() };
+    let sentinel = restored.as_raw();
+    let mut out = sentinel;
     // SAFETY: The context is live on its creating thread, the prefix is readable,
     // and the output can be written without touching the borrowed sentinel owner.
-    let status = unsafe { (api.restore_object_tree)(context, prefix.as_ptr(), prefix.len(), Limits { objects: 4, ..exact }.into(), &mut out) };
+    let status = unsafe {
+        (api.restore_object_tree)(
+            context,
+            prefix.as_ptr(),
+            prefix.len(),
+            Limits { objects: 4, ..exact }.into(),
+            core::ptr::from_mut(&mut out).cast(),
+        )
+    };
     // SAFETY: This test still owns the created context and no call is active.
     unsafe { (api.destroy_context)(context) };
     assert_eq!(status, NC_E_OUT_OF_RANGE);
-    assert!(out.is_null());
+    assert_eq!(out, sentinel);
     drop(restored);
     assert_eq!(counts.live.load(Ordering::Relaxed), 0);
 }
@@ -217,19 +226,26 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
         assert_eq!(unsafe { (api.create_context)(&mut context) }, NC_OK);
         // SAFETY: This exact factory is shared-borrowed for registration.
         assert_eq!(unsafe { (api.register_factory)(context, KIND, &factory) }, NC_OK);
-        let mut out = neocogi_com_sdk::NcRawSharedOwner {
-            view: ComRaw {
-                object: core::ptr::dangling_mut(),
-                vtable: core::ptr::dangling(),
-            },
+        let sentinel = ComRaw::<IUnknown> {
+            object: core::ptr::dangling_mut(),
+            vtable: core::ptr::dangling(),
         };
+        let mut rejected = sentinel;
         let probe = allocation_probe::Probe::matching(layout, Some(ordinal));
         // SAFETY: Context, input and exclusive output live for this synchronous call.
-        let status = unsafe { (api.restore_object_tree)(context, bytes.as_ptr(), bytes.len(), Limits::default().into(), &mut out) };
+        let status = unsafe {
+            (api.restore_object_tree)(
+                context,
+                bytes.as_ptr(),
+                bytes.len(),
+                Limits::default().into(),
+                core::ptr::from_mut(&mut rejected).cast(),
+            )
+        };
         let report = probe.finish();
         assert_eq!(report.denied, 1, "{layout:?}, request {ordinal}");
         assert_eq!(status, expected_status, "{layout:?}, request {ordinal}");
-        assert!(out.is_null());
+        assert_eq!(rejected, sentinel);
         assert_eq!(counts.created.load(Ordering::Relaxed), expected_created, "{layout:?}, request {ordinal}");
         assert_eq!(counts.live.load(Ordering::Relaxed), 0);
         if layout == initial_vec_layout::<BuildParent>() {
@@ -238,12 +254,13 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
             assert_eq!(counts.validated.load(Ordering::Relaxed), 0);
         }
         // SAFETY: Retry uses the same live context after restoring allocation.
+        let mut out = core::mem::MaybeUninit::uninit();
         assert_eq!(
-            unsafe { (api.restore_object_tree)(context, bytes.as_ptr(), bytes.len(), Limits::default().into(), &mut out) },
+            unsafe { (api.restore_object_tree)(context, bytes.as_ptr(), bytes.len(), Limits::default().into(), out.as_mut_ptr()) },
             NC_OK
         );
         // SAFETY: Successful restoration transfers exactly this root owner.
-        let root = unsafe { ComArc::from_raw_owned(out) };
+        let root = unsafe { out.assume_init() };
         assert_eq!(save_object_tree(&runtime, &root).unwrap(), bytes);
         drop(root);
         assert_eq!(counts.live.load(Ordering::Relaxed), 0);

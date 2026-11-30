@@ -592,7 +592,7 @@ mod callable_slots {
         ) -> i32;
         fn nc_c_move_boxed_child(root: ComRaw<INativeBoxedActionsAbi>, child: ComRaw<INativeBoxedActionsAbi>) -> NcStatus;
         fn nc_c_absent_required_boxed_result(object: *mut c_void, out: *mut ComRaw<INativeBoxedActionsAbi>) -> NcStatus;
-        fn nc_c_adverse_optional_result(object: *mut c_void, mode: u32, out: *mut neocogi_com_sdk::NcRawSharedOwner<INativeValueAbi>) -> NcStatus;
+        fn nc_c_adverse_optional_result(object: *mut c_void, mode: u32, out: *mut ComArc<INativeValueAbi>) -> NcStatus;
         fn nc_c_adverse_scoped_result(object: *mut c_void, mode: u32, context: *mut c_void, visit: Option<NcScopedResultCallback<INativeValueAbi>>)
         -> NcStatus;
     }
@@ -620,7 +620,7 @@ mod callable_slots {
         if mode == 3 || mode == 4 {
             // SAFETY: This table belongs to Capability. Its stable field's
             // provider outlives this receiver, and out is separate writable storage.
-            let receiver = unsafe { <Capability as neocogi_com_sdk::ComObject>::borrow_abi_ref(object) }.unwrap();
+            let receiver = unsafe { <Capability as neocogi_com_sdk::ComObject>::borrow_abi_ref(core::ptr::NonNull::new(object).unwrap()) }.unwrap();
             let backing = receiver.stable.as_raw();
             unsafe {
                 out.write(ComRaw {
@@ -675,6 +675,22 @@ mod callable_slots {
         let mut value = ComArc::<INativeValueAbi>::new(StaleValue).into_raw();
         value.view.vtable = &STALE_VALUE_TABLE;
         value
+    }
+
+    /// Admits a present raw proposal before writing a typed native output.
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn nc_rust_write_value_from_raw(
+        raw: neocogi_com_sdk::NcRawSharedOwner<INativeValueAbi>,
+        out: *mut ComArc<INativeValueAbi>,
+    ) -> NcStatus {
+        match unsafe { ComArc::try_from_raw(raw) } {
+            Ok(owner) => {
+                // SAFETY: The C adapter forwards the generated caller's writable slot.
+                unsafe { out.write(owner) };
+                neocogi_com_sdk::NC_OK
+            }
+            Err(status) => status,
+        }
     }
 
     /// Keeps the allocation and its shared lifecycle while selecting native C
@@ -754,7 +770,7 @@ mod callable_slots {
         required_boxed.vtable = &FOREIGN_REQUIRED_BOXED;
         // SAFETY: the original boxed allocation transfers its sole owner. The
         // C slots use the exact native signature and write a valid pair shape.
-        let mut required_boxed = unsafe { ComBox::<INativeBoxedActionsAbi>::from_raw_owned(required_boxed) };
+        let mut required_boxed = unsafe { ComBox::<INativeBoxedActionsAbi>::from_raw(required_boxed) };
         assert!(matches!(required_boxed.child(), Err(NC_E_POINTER)));
         assert!(matches!(required_boxed.child_mut(), Err(NC_E_POINTER)));
 
@@ -762,7 +778,7 @@ mod callable_slots {
         raw.view.vtable = &FOREIGN;
         // SAFETY: The shared allocation transfers one reference. This exact
         // table uses the same lifecycle functions and provider storage.
-        let receiver = unsafe { ComArc::<INativeCapabilityAbi>::from_raw_owned(raw) };
+        let receiver = unsafe { ComArc::<INativeCapabilityAbi>::from_raw(raw) };
         assert!(receiver.find(0).is_none());
         assert!(receiver.load(0).unwrap().is_none());
         assert!(receiver.stable(0).unwrap().is_none());
@@ -787,7 +803,7 @@ mod callable_slots {
         choice.view.vtable = &FOREIGN_CHOICE;
         // SAFETY: The table uses the same shared receiver lifecycle and exact
         // interface identity. Each C getter writes only to its wire output.
-        let choice = unsafe { ComArc::<INativeChoiceAbi>::from_raw_owned(choice) };
+        let choice = unsafe { ComArc::<INativeChoiceAbi>::from_raw(choice) };
         assert!(matches!(choice.copied(0), NativeChoice::Flag(true)));
         assert!(matches!(choice.checked_copied(0), Ok(NativeChoice::Flag(true))));
         for (mode, expected) in [(1, NC_E_INVALID_TAG), (2, NC_E_DROPPED)] {

@@ -10,12 +10,11 @@ containing declaration. `ComArc<I>` explicitly stores an owned COM capability;
 spells owned method results, while `&I` remains a call-scoped borrowed input.
 `String` means text data; use `ComArc<INcString>` for an owned COM string object.
 `ComWeak<I>` retains shared lifetime bookkeeping without keeping the value
-alive. It can be stored recursively in borrowed aggregates or returned directly;
-its wire is `NcSharedWeakRaw`. The producer supplies genuine shared backing.
-The borrowed-value decoder checks presence and the exact interface, then retains
-one independent weak token without promotion. A direct result transfers an
-existing weak token. The caller adopts it after validation or releases it on
-rejection. Expired tokens remain valid transport values.
+alive. A generated direct result transfers the admitted weak owner.
+Borrowed aggregates carry `NcSharedWeakLender`. Raw token import checks
+presence and the exact interface before establishing that lender. Decoding
+takes one independent weak credit without promotion. Expired admitted
+tokens remain valid transport values.
 See the [lifetime admission contract](COM_LIFETIME_ADMISSION.md) for the backing rule.
 Weak fields have distinct design metadata and do not
 acquire copied-buffer or persistence capability. See [development ABI](../abi.md#shared-weak-result-and-value-transport).

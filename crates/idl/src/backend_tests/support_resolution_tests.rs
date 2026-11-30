@@ -117,7 +117,7 @@ fn plugin_source(shadow: &str, explicit_version: bool, expand: bool) -> String {
             assert_eq!(unsafe {{ neocogi_com_sdk::raw::validate_interface(raw.view) }}, Err(neocogi_com_sdk::NC_E_NOINTERFACE));
             // SAFETY: checked adoption validates the exact factory and consumes
             // its transferred reference, including on rejection.
-            let root = unsafe {{ neocogi_com_sdk::ComArc::<IRootAbi>::__nc_from_raw_owned_checked(raw.cast()) }}.unwrap();
+            let root = unsafe {{ neocogi_com_sdk::ComArc::<IRootAbi>::try_from_raw(raw.cast()) }}.unwrap();
             assert_eq!(root.value().unwrap(), 73);
         }}
     "#

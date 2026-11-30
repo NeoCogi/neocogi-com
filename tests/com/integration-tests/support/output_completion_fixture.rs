@@ -403,8 +403,8 @@ unsafe extern "C" fn invalid_moved_output(
     // SAFETY: the fixture transfers independent boxed owners. Output buffers
     // have distinct initialized writable capacity for one element each.
     unsafe {
-        drop(ComBox::<IItemAbi>::from_raw_owned(first));
-        drop(ComBox::<IItemAbi>::from_raw_owned(second));
+        drop(ComBox::<IItemAbi>::from_raw(first));
+        drop(ComBox::<IItemAbi>::from_raw(second));
         *choices = encode_inline(&Choice::Filled(Details { flags: [true; 2] })).unwrap();
         *flags = 7;
         *choices_written = 1;
@@ -425,7 +425,7 @@ fn invalid_moved_output_returns_error_without_publishing_buffers() {
     table.complete = invalid_moved_output;
     raw.vtable = &table;
     // SAFETY: receiver and substituted table outlive this borrowed test caller.
-    let mut outputs = unsafe { ComMut::<ICompleteAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
+    let mut outputs = unsafe { ComMut::<ICompleteAbi>::try_from_raw(raw) }.unwrap();
     let mut choices = seeded_output(Choice::Idle);
     let mut flags = seeded_output(true);
     let failure = outputs.complete(first, second, choices.output(0, capacity), flags.output(0, capacity), false, false);
@@ -448,8 +448,9 @@ unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
     flags_capacity: u64,
     flags: *mut u8,
     flags_written: *mut u64,
-    result: *mut ComRaw<IItemAbi>,
+    result: *mut ComBox<IItemAbi>,
 ) -> NcStatus {
+    let mut returned = core::mem::MaybeUninit::<ComBox<IItemAbi>>::uninit();
     // SAFETY: the fixture dispatches with the real receiver, moved owner and
     // distinct caller-prepared storage expected by this exact thunk.
     let status = unsafe {
@@ -464,7 +465,7 @@ unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
             flags_capacity,
             flags,
             flags_written,
-            result,
+            returned.as_mut_ptr(),
         )
     };
     if status == NC_OK {
@@ -476,10 +477,19 @@ unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
             assert_eq!((words_capacity, *words_written), (2, 1));
             assert_eq!((flags_capacity, *flags_written), (2, 1));
             flags.write(7);
-            if INVALID_IDENTITY {
-                (*result).vtable = core::ptr::from_ref(&lifetime::IUNKNOWN_VTABLE).cast();
-            }
         }
+        // SAFETY: Native success initialized the complete boxed owner.
+        let mut owner = unsafe { returned.assume_init() };
+        if INVALID_IDENTITY {
+            let mut proposed = owner.into_raw();
+            proposed.vtable = core::ptr::from_ref(&lifetime::IUNKNOWN_VTABLE).cast();
+            // SAFETY: The raw proposal transfers its original sole genuine credit.
+            owner = match unsafe { ComBox::try_from_raw(proposed) } {
+                Ok(owner) => owner,
+                Err(status) => return status,
+            };
+        }
+        unsafe { result.write(owner) };
     }
     status
 }
@@ -527,7 +537,7 @@ fn boxed_return_drops_on_late_output_error() {
         // SAFETY: the receiver and exact replacement table remain live through
         // this exclusive call. Only the two selected result validation cases
         // change the return data produced by the genuine method thunk.
-        let mut caller = unsafe { ComMut::<ICompleteAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
+        let mut caller = unsafe { ComMut::<ICompleteAbi>::try_from_raw(raw) }.unwrap();
         let result = caller.exchange_with_outputs(input, word_output, flag_output);
 
         assert_eq!(calls.load(SeqCst), 1);

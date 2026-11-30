@@ -79,7 +79,7 @@ impl Drop for Lifetime {
 fn payload_offset<T: neocogi_com_sdk::ComObject + neocogi_com_sdk::__NcSharedConstructor>(value: T) -> usize {
     let root = ComArc::<IUnknown>::new(value);
     // SAFETY: this test allocated T immediately above and keeps its exact owner live.
-    let value = unsafe { T::borrow_abi_ref(root.as_raw().object) }.unwrap();
+    let value = unsafe { T::borrow_abi_ref(core::ptr::NonNull::new(root.as_raw().object).unwrap()) }.unwrap();
     (value as *const T) as usize - root.as_raw().object as usize
 }
 

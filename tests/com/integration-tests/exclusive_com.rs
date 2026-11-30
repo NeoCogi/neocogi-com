@@ -98,7 +98,7 @@ fn copied_value_owner(state: Value) -> ComBox<IValueAbi> {
     // SAFETY: object, threading, identity and methods match this concrete Value.
     // Move its existing sole owner; the copied table and provider code are static.
     let owner: ComBox<IValueAbi> = unsafe {
-        ComBox::from_raw_owned(neocogi_com_sdk::ComRaw {
+        ComBox::from_raw(neocogi_com_sdk::ComRaw {
             object: raw.object,
             vtable: &COPIED_VALUE_TABLE,
         })
@@ -378,7 +378,7 @@ unsafe impl ComObject for Pair {
     const UNKNOWN_VTABLE: &'static IUnknownVTable = &neocogi_com_sdk::lifetime::IUNKNOWN_VTABLE;
     const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, &IPairVtblFor::<Self>::VTABLE.unknown];
 
-    unsafe fn borrow_abi_ref<'a>(object: *mut c_void) -> Result<&'a Self, NcStatus> {
+    unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: the receiver points to this boxed provider's exact storage.
         unsafe { __ComBoxedInner::<Self>::borrow_ref(object) }
     }
@@ -386,7 +386,7 @@ unsafe impl ComObject for Pair {
 
 // SAFETY: only the fixture's sole owner lends access to its initialized value.
 unsafe impl ComExclusiveObject for Pair {
-    unsafe fn borrow_abi_mut<'a>(object: *mut c_void) -> Result<&'a mut Self, NcStatus> {
+    unsafe fn borrow_abi_mut<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a mut Self, NcStatus> {
         // SAFETY: the receiver grants exclusive access to this boxed layout.
         let target = unsafe { __ComBoxedInner::<Self>::borrow_mut(object) }?;
         if target.reject_admission {

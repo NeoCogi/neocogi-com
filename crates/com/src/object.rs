@@ -5,7 +5,7 @@ mod storage;
 #[cfg(feature = "alloc")]
 pub use storage::{__ComBoxedInner, __ComSharedInner};
 
-use core::ffi::c_void;
+use core::{ffi::c_void, ptr::NonNull};
 use neocogi_com::NcStatus;
 
 /// Construction proof connecting generated projections to a concrete Rust value.
@@ -29,10 +29,10 @@ pub unsafe trait ComObject: Sized + 'static {
     /// Recovers the live target for a shared borrow.
     ///
     /// # Safety
-    /// A nonnull object must address the exact matching initialized storage.
+    /// The receiver must address the exact matching initialized storage.
     /// The caller must retain the provider and grant shared target access for
-    /// the requested lifetime. A null receiver is rejected.
-    unsafe fn borrow_abi_ref<'a>(object: *mut c_void) -> Result<&'a Self, NcStatus>;
+    /// the requested lifetime.
+    unsafe fn borrow_abi_ref<'a>(object: NonNull<c_void>) -> Result<&'a Self, NcStatus>;
 }
 
 /// Construction proof for the exclusive access of a uniquely owned COM value.
@@ -44,8 +44,8 @@ pub unsafe trait ComExclusiveObject: ComObject {
     /// Recovers an exclusive reborrow of the live target.
     ///
     /// # Safety
-    /// A nonnull object must address the exact matching initialized storage.
+    /// The receiver must address the exact matching initialized storage.
     /// The caller must retain the provider and grant exclusive target access
-    /// for the requested lifetime. A null receiver is rejected.
-    unsafe fn borrow_abi_mut<'a>(object: *mut c_void) -> Result<&'a mut Self, NcStatus>;
+    /// for the requested lifetime.
+    unsafe fn borrow_abi_mut<'a>(object: NonNull<c_void>) -> Result<&'a mut Self, NcStatus>;
 }

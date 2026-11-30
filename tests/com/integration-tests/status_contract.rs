@@ -57,7 +57,7 @@ fn generated_thunks_normalize_only_non_negative_errors_for_every_return_shape() 
         let mut object_out = neocogi_com_sdk::NcRawSharedOwner { view: sentinel.view };
         // SAFETY: object_out is writable pair storage. Its sentinel is old output,
         // never an owned input or a capability the failing thunk may dereference.
-        let status = unsafe { ((*raw.vtable).object)(raw.object, invalid_error, &mut object_out) };
+        let status = unsafe { ((*raw.vtable).object)(raw.object, invalid_error, core::ptr::from_mut(&mut object_out).cast()) };
         assert_eq!(status, expected);
         assert_eq!(object_out.view, sentinel.view);
         match invalid.object(invalid_error) {
@@ -87,9 +87,9 @@ fn generated_thunks_normalize_early_receiver_admission_errors() {
         const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
         const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE];
 
-        unsafe fn borrow_abi_ref<'a>(object: *mut c_void) -> Result<&'a Self, NcStatus> {
+        unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
             // SAFETY: caller passes a live stack-pinned FailingAdmissionObject pointer.
-            let state = unsafe { &*object.cast::<Self>() };
+            let state = unsafe { object.cast::<Self>().as_ref() };
             Err(state.status)
         }
     }
@@ -115,7 +115,7 @@ fn generated_thunks_normalize_early_receiver_admission_errors() {
             vtable: &IInvalidStatusVtblFor::<FailingAdmissionObject>::VTABLE,
         };
         // SAFETY: target and static VTABLE stay live across the synchronous calls.
-        let view = unsafe { ComRef::<IInvalidStatusAbi>::from_raw_borrowed(raw) };
+        let view = unsafe { ComRef::<IInvalidStatusAbi>::from_raw(raw) };
 
         let mut plain_out = 0xfeed_beef;
         // SAFETY: raw points to live FailingAdmissionObject and plain_out is writable.
@@ -132,7 +132,7 @@ fn generated_thunks_normalize_early_receiver_admission_errors() {
         };
         let mut object_out = neocogi_com_sdk::NcRawSharedOwner { view: sentinel.view };
         // SAFETY: object_out is writable; failing admission never initializes or reads it.
-        let status = unsafe { ((*raw.vtable).object)(raw.object, NC_OK, &mut object_out) };
+        let status = unsafe { ((*raw.vtable).object)(raw.object, NC_OK, core::ptr::from_mut(&mut object_out).cast()) };
         assert_eq!(status, expected);
         assert_eq!(object_out.view, sentinel.view);
         match view.object(NC_OK) {

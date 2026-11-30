@@ -362,9 +362,9 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     }
     drop(factory); // Only the context's retained factory can service the later retry.
     let mut receipt = SaveReceipt::default();
-    // The output starts with a sentinel copied from a live lender. Failure must
-    // clear the entire record without consuming that lender.
-    let mut root = neocogi_com_sdk::NcRawSharedOwner { view: value.as_raw() };
+    // A failed call leaves even a preexisting output record untouched.
+    let sentinel = value.as_raw();
+    let mut rejected = sentinel;
     // SAFETY: Owners, context, input bytes, output and receipt remain live for
     // each synchronous call; inputs do not overlap either writable output.
     unsafe {
@@ -373,11 +373,11 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
             neocogi_com_sdk::NC_E_NOT_FOUND
         );
         assert_eq!(
-            (api.restore_object_tree)(context, expected.as_ptr(), expected.len(), limits, &mut root),
+            (api.restore_object_tree)(context, expected.as_ptr(), expected.len(), limits, core::ptr::from_mut(&mut rejected).cast()),
             neocogi_com_sdk::NC_E_NOT_FOUND
         );
     }
-    assert!(root.is_null());
+    assert_eq!(rejected, sentinel);
     assert_eq!(receipt.calls, 0);
     assert!(receipt.bytes.is_empty());
     assert_eq!(VALIDATIONS.load(Ordering::Relaxed), 0);
@@ -400,13 +400,14 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
 
     // SAFETY: The same live context still owns its recipe; value, receipt and
     // output storage satisfy the unchanged synchronous C calling contract.
+    let mut root = core::mem::MaybeUninit::uninit();
     unsafe {
         assert_eq!(
             (api.save_object_tree)(&value, limits, Some(receive_saved_document), core::ptr::from_mut(&mut receipt).cast()),
             neocogi_com_sdk::NC_OK
         );
         assert_eq!(
-            (api.restore_object_tree)(context, receipt.bytes.as_ptr(), receipt.bytes.len(), limits, &mut root),
+            (api.restore_object_tree)(context, receipt.bytes.as_ptr(), receipt.bytes.len(), limits, root.as_mut_ptr()),
             neocogi_com_sdk::NC_OK
         );
         // No call still borrows the unique context, so its retained factory can go.
@@ -414,8 +415,8 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     }
     assert_eq!(receipt.calls, 1);
     assert_eq!(receipt.bytes, expected, "named NCB retains the complete v1 document");
-    // SAFETY: Successful restore transferred exactly one owned common COM pair.
-    let restored = unsafe { ComArc::<IUnknown>::__nc_from_raw_owned_checked(root) }.unwrap();
+    // SAFETY: Successful restore initialized one admitted root owner.
+    let restored = unsafe { root.assume_init() };
     assert_eq!(restored.query::<IPersistableAbi>().unwrap().schema_version().unwrap(), 1);
     assert_eq!(SELECTIONS.load(Ordering::Relaxed), 3);
     assert_eq!(DEFAULTS.load(Ordering::Relaxed), 0);

@@ -44,7 +44,7 @@ fn alternate(owner: ComArc<IUnknown>) -> ComArc<IUnknown> {
     raw.view.vtable = &ALTERNATE;
     // SAFETY: This exact duplicate table supports the same generated allocation.
     // No ownership changed: the input's one strong reference is transferred.
-    unsafe { ComArc::from_raw_owned(raw) }
+    unsafe { ComArc::from_raw(raw) }
 }
 
 /// Exhaustive injected getter boundary; all other operations retain real behavior.
@@ -305,7 +305,7 @@ fn failing_bytes(owner: ComArc<INcBytesAbi>, stage: usize) -> ComArc<INcBytesAbi
     });
     // SAFETY: same allocation/identity/lifecycle and one transferred strong owner;
     // only the selected byte operation fails or returns malformed length content.
-    unsafe { ComArc::from_raw_owned(raw) }
+    unsafe { ComArc::from_raw(raw) }
 }
 
 /// Both real runtime entrypoints use the SDK byte-copy policy. Empty state still

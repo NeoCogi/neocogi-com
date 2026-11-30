@@ -2,6 +2,7 @@
 
 use core::{
     ffi::c_void,
+    mem::MaybeUninit,
     ptr::{self, NonNull},
     slice,
 };
@@ -59,16 +60,15 @@ impl FactoryRegistry {
     /// Every recipe and state is validated before invoking any constructor.
     /// Selection errors propagate and the context remains usable after failure.
     pub fn restore_object_tree_with_limits(&self, bytes: &[u8], limits: Limits) -> Result<ComArc<IUnknown>, NcStatus> {
-        let mut root = crate::NcRawSharedOwner::null();
+        let mut root = MaybeUninit::<ComArc<IUnknown>>::uninit();
         // SAFETY: The context, input slice and output slot all live through the
         // synchronous call. The returned root transfers one COM reference.
-        let status = unsafe { (self.api.restore_object_tree)(self.context.as_ptr(), bytes.as_ptr(), bytes.len(), limits.into(), &mut root) };
+        let status = unsafe { (self.api.restore_object_tree)(self.context.as_ptr(), bytes.as_ptr(), bytes.len(), limits.into(), root.as_mut_ptr()) };
         if status.is_err() {
             return Err(status);
         }
-        // SAFETY: Successful restoration promises an owned common COM prefix;
-        // the checked adoption verifies identity before exposing a safe owner.
-        unsafe { ComArc::__nc_from_raw_owned_checked(root) }
+        // SAFETY: Successful restoration initialized the admitted root owner.
+        Ok(unsafe { root.assume_init() })
     }
 }
 

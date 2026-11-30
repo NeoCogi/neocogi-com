@@ -148,7 +148,7 @@ impl<F, R> VisitorState<F, R> {
         let state = unsafe { &*context.cast::<Self>() };
         state.deliver(
             // SAFETY: The native call supplies the live declared lender.
-            || unsafe { ComRef::<'_, I>::__nc_from_raw_optional_borrowed_checked(raw) },
+            || unsafe { ComRef::<'_, I>::try_from_optional_raw(raw) },
             |visit, loan| visit(loan),
         );
     }
@@ -164,7 +164,7 @@ impl<F, R> VisitorState<F, R> {
         let state = unsafe { &*context.cast::<Self>() };
         state.deliver(
             // SAFETY: The native call supplies a live exclusive target loan.
-            || unsafe { ComMut::<'_, I>::__nc_from_raw_optional_borrowed_checked(raw) },
+            || unsafe { ComMut::<'_, I>::try_from_optional_raw(raw) },
             |visit, loan| visit(loan),
         );
     }

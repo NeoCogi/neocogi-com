@@ -208,13 +208,11 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
     let rust_ty = if optional {
         quote! { ::core::option::Option<#owner> }
     } else {
-        owner
+        owner.clone()
     };
-    let abi_ty = match ownership {
-        InterfaceOwnership::WeakShared => syn::parse_quote!(#nc::NcSharedWeakRaw),
-        InterfaceOwnership::Shared => syn::parse_quote!(#nc::NcRawSharedOwner<#interface>),
-        InterfaceOwnership::Exclusive => syn::parse_quote!(#nc::ComRaw<#interface>),
-    };
+    // A successful owning slot transfers the typed owner directly. Optional
+    // shared absence is selected by its status before output storage is read.
+    let abi_ty = rust_type(owner)?;
     Ok(AbiReturn {
         rust_ty: rust_type(rust_ty)?,
         abi_ty,

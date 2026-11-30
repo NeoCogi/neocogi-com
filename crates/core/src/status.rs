@@ -48,6 +48,7 @@ impl NcStatus {
         matches!(
             self,
             NC_OK
+                | NC_S_ABSENT
                 | NC_E_NOINTERFACE
                 | NC_E_POINTER
                 | NC_E_INVALID_TAG
@@ -68,6 +69,7 @@ impl NcStatus {
     pub const fn name(self) -> &'static str {
         match self {
             NC_OK => "NC_OK",
+            NC_S_ABSENT => "NC_S_ABSENT",
             NC_E_NOINTERFACE => "NC_E_NOINTERFACE",
             NC_E_POINTER => "NC_E_POINTER",
             NC_E_INVALID_TAG => "NC_E_INVALID_TAG",
@@ -98,6 +100,10 @@ impl std::error::Error for NcStatus {}
 
 /// Successful ABI status.
 pub const NC_OK: NcStatus = NcStatus::from_code(0);
+
+/// Success with no owner in a generated optional shared result slot.
+/// The caller leaves the out slot unread for this status.
+pub const NC_S_ABSENT: NcStatus = NcStatus::from_code(1);
 
 /// Returned when an object does not support the requested interface ID.
 pub const NC_E_NOINTERFACE: NcStatus = NcStatus::from_code(-1);
@@ -155,6 +161,10 @@ mod tests {
     #[test]
     fn builtin_status_codes_are_stable() {
         assert_eq!(NC_OK.code(), 0);
+        assert_eq!(super::NC_S_ABSENT.code(), 1);
+        assert!(super::NC_S_ABSENT.is_known());
+        assert!(super::NC_S_ABSENT.is_ok());
+        assert_eq!(super::NC_S_ABSENT.name(), "NC_S_ABSENT");
         assert_eq!(NC_E_NOINTERFACE.code(), -1);
         assert_eq!(NC_E_POINTER.code(), -2);
         assert_eq!(NC_E_INVALID_TAG.code(), -3);

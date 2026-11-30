@@ -15,12 +15,9 @@ pub(super) fn raw_parameters(nc: &Path, interface: &Type, context: &Ident, callb
     }
 }
 
-/// Rejects null receiver or callback before argument decoding and provider admission.
-pub(super) fn pointer_check(nc: &Path, receiver: &Ident, callback: &Ident) -> TokenStream {
+/// Rejects a missing callback before argument decoding and provider admission.
+pub(super) fn callback_check(nc: &Path, callback: &Ident) -> TokenStream {
     quote! {
-        if #receiver.is_null() {
-            return #nc::NC_E_POINTER;
-        }
         let ::core::option::Option::Some(#callback) = #callback else {
             return #nc::NC_E_POINTER;
         };

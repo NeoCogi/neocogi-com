@@ -323,11 +323,11 @@ lifetime. It can be a field of the receiver or other storage that lives long
 enough. A scoped visitor can borrow from a provider-local box during synchronous
 delivery. A borrowed result requires a method without writable output buffers.
 
-A required `ComArc<I>` result transfers one strong owner. An optional
-transfer uses both-null for successful absence. A boxed result transfers
-the sole owner. A borrowed result transfers no ownership. Native success
-initializes the output slot. Shape and exact identity are checked before
-forming a typed loan or adopting a transfer.
+A required `ComArc<I>` result transfers one admitted strong owner. An optional
+result writes the owner on present success and returns `NC_S_ABSENT` with an
+untouched owner slot for successful absence. A boxed result transfers the sole
+admitted owner. A borrowed result transfers no ownership. Its raw pair is checked
+for shape and exact identity before forming the loan.
 
 Generated callers can fail during preparation, dispatch or completion. Direct
 optional owned and visitor results project those failures as absence. Direct
@@ -351,7 +351,7 @@ slot, and bare unit inputs remain excluded. The
 [recursive value contract](RECURSIVE_VALUE_CONTRACT.md) defines conversion and budgets.
 
 Templates and concrete declarations share the explicit binary declaration
-encoder under `neocogi-idl:module-abi:v19`. The former separate template string
+encoder under `neocogi-idl:module-abi:v20`. The former separate template string
 encoding and its Debug-formatted policy values are removed. Both paths encode
 parameter positions, resolved free identities, member order, authored enum
 assignment presence, and declaration policies. Regenerate bindings and rebuild
@@ -374,7 +374,7 @@ followed by its element type. Base slots retain the explicit bound/free grammar
 described above.
 
 Interfaces have no implementation-role discriminator in their canonical encoding.
-Canonical encoding v19 covers ordinary value and callable-interface contracts,
+Canonical encoding v20 covers ordinary value and callable-interface contracts,
 including the allocation operations carried by `ComArc<I>` wires. A
 `ComBox<I>` input remains a two-word pair passed by value. Rebuild contracts,
 providers and hosts together, including built-in persistence bindings. Nominal IDs, the native ABI version, source-graph
@@ -802,7 +802,7 @@ enter generated contract data. Malformed attribute syntax and duplicate explicit
 UUID overrides remain errors.
 
 Generated nominal IDs and signatures change: rebuild contracts, providers and
-hosts together. Compiler encoding v19 records the versionless contract with
+hosts together. Compiler encoding v20 records the versionless contract with
 two-word shared transfer and lender records. COM discovery uses ABI v2 for SDK 0.3.0,
 ABI v3 for SDK 0.4.0, and ABI v4 on
 this development branch.
@@ -1224,9 +1224,9 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | `&I` or `Option<&I>` input | `ComRef` grants read access for the call. | Two-word pair. Both-null is allowed only for optional access. |
 | `&mut I` or `Option<&mut I>` input | `ComMut` grants a writer for the call. | Two-word pair. Receiver and arguments jointly obey the alias rules for the target. |
 | `ComBox<I>` input or result | One sole owner moves after its dependent loans end. | Two-word pair. Dispatch consumes an input and success transfers a result. |
-| `ComArc<I>` result | One independent strong owner. | `NcRawSharedOwner`. A successful optional result uses all-null for absence. |
+| `ComArc<I>` result | One independent strong owner. | Admitted `ComArc` on present success. `NC_S_ABSENT` leaves the out slot untouched. |
 | Shared field in a checked borrowed aggregate | A lender permits retention during decode. | `NcSharedLender` with both words present and exact identity before any typed wire read. Decode acquires one owner. |
-| `ComWeak<I>` result or weak field in a checked borrowed aggregate | A weak owner holds shared bookkeeping. Calling the target needs a successful promotion. | One `NcSharedWeakRaw`. A direct result transfers a weak, while a borrowed aggregate lends it for checked acquisition. |
+| `ComWeak<I>` result or weak field in a checked borrowed aggregate | A weak owner holds shared bookkeeping. Calling the target needs a successful promotion. | One non-null header word. A direct result transfers `ComWeak`; a borrowed aggregate carries `NcSharedWeakLender`. |
 | Receiver-bound `&I` or `&mut I` result | Actual lender stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Two-word outcome pair with the declared optionality. The result borrows its target. |
 | `#[scoped]` `Option<&I>` or `Option<&mut I>` result | A real lender, such as a field guard, stays live through the visitor and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Synchronous visitor receives the pair once on success, including absence. Failure makes no delivery. |
 

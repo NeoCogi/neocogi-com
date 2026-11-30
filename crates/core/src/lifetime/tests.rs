@@ -13,7 +13,7 @@ fn shared_value_decodes_an_admitted_lender() {
     let (control, observed) = allocation();
     let original = ComRaw::<IUnknown> { object: control.cast(), vtable: &ROOT };
     // SAFETY: The fixture transfers its initial credit and exact root table.
-    let owner = unsafe { ComArc::from_raw_owned(NcRawSharedOwner { view: original }) };
+    let owner = unsafe { ComArc::from_raw(NcRawSharedOwner { view: original }) };
     for view in [
         ComRaw::null(),
         ComRaw {
@@ -27,13 +27,13 @@ fn shared_value_decodes_an_admitted_lender() {
     ] {
         // SAFETY: These incomplete records carry no lender and need no readable pointees.
         assert!(matches!(
-            unsafe { NcSharedLender::<IUnknown>::admit(NcRawSharedLender { view }) },
+            unsafe { NcSharedLender::<IUnknown>::from_raw(NcRawSharedLender { view }) },
             Err(NC_E_POINTER)
         ));
     }
     // SAFETY: The original owner lends genuine shared backing. The expected IID differs.
     assert!(matches!(
-        unsafe { NcSharedLender::<AlternateInterface>::admit(owner.as_raw_lender().cast()) },
+        unsafe { NcSharedLender::<AlternateInterface>::from_raw(owner.as_raw_lender().cast()) },
         Err(NC_E_NOINTERFACE)
     ));
     let stale = NcInterfaceId::new(IUnknown::IID, NcAbiDigest::from_static(&[0; NcAbiDigest::SHA256_LEN]));
@@ -43,10 +43,10 @@ fn shared_value_decodes_an_admitted_lender() {
             view: ComRaw { vtable: &table, ..original },
         };
         // SAFETY: The rejection table is readable. The owner supplies live backing.
-        assert!(matches!(unsafe { NcSharedLender::admit(wire) }, Err(status) if status == expected));
+        assert!(matches!(unsafe { NcSharedLender::from_raw(wire) }, Err(status) if status == expected));
     }
     // SAFETY: The original shared owner remains live throughout admission and decoding.
-    let admitted = unsafe { NcSharedLender::admit(owner.as_raw_lender()) }.unwrap();
+    let admitted = unsafe { NcSharedLender::from_raw(owner.as_raw_lender()) }.unwrap();
     let (encoded, ()) = owner.encode_value(&mut ValueBudget::default()).unwrap();
     let header = unsafe { &*control };
     assert_eq!(header.strong_count.load(Ordering::Relaxed), 1);
@@ -176,8 +176,8 @@ fn downgrade_uses_the_original_header_only() {
     let (source, source_counts) = allocation();
     let (other, other_counts) = allocation();
     // SAFETY: Both allocations supply one strong reference and matching root storage.
-    let source_owner = unsafe { crate::ComArc::<IUnknown>::from_raw_owned(shared_owner(ComRaw { object: source.cast(), vtable: &ROOT })) };
-    let other_owner = unsafe { crate::ComArc::<IUnknown>::from_raw_owned(shared_owner(ComRaw { object: other.cast(), vtable: &ROOT })) };
+    let source_owner = unsafe { crate::ComArc::<IUnknown>::from_raw(shared_owner(ComRaw { object: source.cast(), vtable: &ROOT })) };
+    let other_owner = unsafe { crate::ComArc::<IUnknown>::from_raw(shared_owner(ComRaw { object: other.cast(), vtable: &ROOT })) };
     let weak = source_owner.downgrade();
     assert_eq!(weak.as_raw().control, source);
     unsafe {
@@ -235,7 +235,7 @@ fn final_shared_weak_frees_the_expired_allocation_on_another_thread() {
     // SAFETY: the selected table, counter and allocator match this exact
     // initialized storage. The payload contains only worker-safe state.
     let owner = unsafe {
-        crate::ComArc::<WorkerShared>::from_raw_owned(shared_owner(ComRaw {
+        crate::ComArc::<WorkerShared>::from_raw(shared_owner(ComRaw {
             object: object.cast(),
             vtable: &WORKER_TABLE,
         }))
@@ -301,7 +301,7 @@ fn final_strong_drops_value_before_final_weak_frees_storage() {
     let (control, observations) = allocation();
     unsafe {
         (*control).weak_retain();
-        (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::ComWeak::from_raw_owned(crate::NcSharedWeakRaw { control });
+        (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = Some(crate::ComWeak::from_raw(crate::NcSharedWeakRaw { control }));
         (*control).weak_retain(); // External weak reference survives destruction.
         assert_eq!((*control).retain(), 2);
         assert_eq!(NcSharedLifetimeState::release(present(control)), 1);
@@ -325,7 +325,7 @@ fn final_strong_frees_after_destructor_releases_its_sole_weak() {
     // exactly one newly retained weak into it before consuming the strong owner.
     unsafe {
         (*control).weak_retain();
-        (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::ComWeak::from_raw_owned(crate::NcSharedWeakRaw { control });
+        (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = Some(crate::ComWeak::from_raw(crate::NcSharedWeakRaw { control }));
         assert_eq!((*control).weak_count.load(Ordering::Relaxed), 2);
         assert_eq!(NcSharedLifetimeState::release(present(control)), 0);
     }
@@ -343,7 +343,7 @@ fn expired_query_retains_a_second_weak_owner() {
     // adopt one explicit weak before consuming that strong owner.
     let source = unsafe {
         (*control).weak_retain();
-        let source = crate::ComWeak::<IUnknown>::from_raw_owned(crate::NcSharedWeakRaw { control }).unwrap();
+        let source = crate::ComWeak::<IUnknown>::from_raw(crate::NcSharedWeakRaw { control });
         NcSharedLifetimeState::release(present(control));
         source
     };
@@ -352,6 +352,13 @@ fn expired_query_retains_a_second_weak_owner() {
     // SAFETY: source retains the genuine shared header through both loads.
     assert_eq!(unsafe { (*control).strong_count.load(Ordering::Relaxed) }, 0);
     assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, 1);
+
+    let same = core::mem::ManuallyDrop::new(source.query::<IUnknown>().unwrap());
+    assert!(source.same_object(&*same));
+    // SAFETY: source anchors the header and the same-exact view owns one extra credit.
+    assert_eq!(unsafe { (*control).strong_count.load(Ordering::Relaxed) }, 0);
+    assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, 2);
+    drop(core::mem::ManuallyDrop::into_inner(same));
 
     // Delay automatic drop until the additional count is confirmed. If query
     // omitted its retain, a failed check can unwind with only source releasing.
@@ -432,7 +439,7 @@ fn consuming_selection_keeps_or_releases_the_existing_credit() {
 /// Output rejection and borrowed acquisition balance weak counts without promotion.
 #[test]
 fn checked_weak_transport_balances_tokens_before_and_after_destruction() {
-    use crate::{ComValue, NcSharedWeakRaw, ValueBudget, ComWeak};
+    use crate::{ComValue, NcSharedWeakLender, NcSharedWeakRaw, ValueBudget, ComWeak};
     let (control, observed) = allocation();
     // SAFETY: this fixture owns the initial strong reference and retains one
     // explicit weak owner across both iterations and final value destruction.
@@ -447,19 +454,20 @@ fn checked_weak_transport_balances_tokens_before_and_after_destruction() {
         }
         // SAFETY: transfer the additional weak token with intentionally wrong T.
         assert_eq!(
-            unsafe { ComWeak::<crate::INcBytesAbi>::__nc_from_raw_owned_checked(NcSharedWeakRaw { control: control.cast() }) }.unwrap_err(),
+            unsafe { ComWeak::<crate::INcBytesAbi>::try_from_raw(NcSharedWeakRaw { control: control.cast() }) }.unwrap_err(),
             crate::NC_E_NOINTERFACE
         );
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before);
         // SAFETY: the source lends a live header; acquisition adds only one weak owner.
-        let acquired = unsafe { ComWeak::<IUnknown>::decode_value(&NcSharedWeakRaw { control: control.cast() }, &mut ValueBudget::default()) }.unwrap();
+        let lender = unsafe { NcSharedWeakLender::<IUnknown>::from_raw(NcSharedWeakRaw { control }) }.unwrap();
+        let acquired = unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::default()) }.unwrap();
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before + 1);
         assert_eq!(unsafe { (*control).strong_count.load(Ordering::Relaxed) }, if expired { 0 } else { 1 });
         drop(acquired);
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before);
         // A rejected conversion neither acquires nor releases the caller's token.
         assert_eq!(
-            unsafe { ComWeak::<IUnknown>::decode_value(&NcSharedWeakRaw { control: control.cast() }, &mut ValueBudget::new(0, 0, 0)) }.unwrap_err(),
+            unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::new(0, 0, 0)) }.unwrap_err(),
             crate::NC_E_OUT_OF_RANGE
         );
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before);
@@ -492,7 +500,7 @@ fn borrowed_box_queries_share_identity_and_preserve_the_owner() {
     let (control, observed) = boxed_allocation_with_type_info(&BOX_PROJECTION_CLASS);
     // SAFETY: this fixture transfers the initialized sole owner with its exact root table.
     let mut owner = unsafe {
-        crate::ComBox::<IUnknown>::from_raw_owned(ComRaw {
+        crate::ComBox::<IUnknown>::from_raw(ComRaw {
             object: control.cast(),
             vtable: &BOX_ROOT,
         })
@@ -558,8 +566,8 @@ fn root_identity_is_independent_of_ownership() {
     let (shared, shared_observed) = allocation();
     let (boxed, boxed_observed) = boxed_allocation();
     let pair = ComRaw { object: shared.cast(), vtable: &ROOT };
-    let owner = unsafe { crate::ComArc::<IUnknown>::from_raw_owned(shared_owner(pair)) };
-    let boxed = unsafe { crate::ComBox::<IUnknown>::from_raw_owned(ComRaw { object: boxed.cast(), vtable: &ROOT }) };
+    let owner = unsafe { crate::ComArc::<IUnknown>::from_raw(shared_owner(pair)) };
+    let boxed = unsafe { crate::ComBox::<IUnknown>::from_raw(ComRaw { object: boxed.cast(), vtable: &ROOT }) };
     assert_eq!(owner.as_raw().vtable, boxed.as_raw().vtable);
     drop((owner, boxed));
     for observed in [shared_observed, boxed_observed] {
@@ -714,7 +722,7 @@ fn shared_counter_exhaustion_cannot_unwind_to_its_caller() {
             header.weak_retain();
             let count = if promotion { &header.strong_count } else { &header.weak_count };
             count.store(isize::MAX as usize, Ordering::Relaxed);
-            crate::ComWeak::<IUnknown>::from_raw_owned(crate::NcSharedWeakRaw { control }).unwrap()
+            crate::ComWeak::<IUnknown>::from_raw(crate::NcSharedWeakRaw { control })
         };
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if promotion {
@@ -785,7 +793,7 @@ fn failed_promotion_rollback_destroys_the_final_owner() {
         let (control, observed) = allocation();
         unsafe {
             (*control).weak_retain();
-            (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = crate::ComWeak::from_raw_owned(crate::NcSharedWeakRaw { control });
+            (*control.cast::<Allocation>()).value.assume_init_mut().self_weak = Some(crate::ComWeak::from_raw(crate::NcSharedWeakRaw { control }));
             (*control).weak_retain();
             RELEASE_OWNER_AFTER_PROMOTION.with(|release| release.set(true));
             let expected = if requested.iid == crate::IID_IUNKNOWN {

@@ -75,7 +75,7 @@ unsafe impl ComObject for BytesObject {
     const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
     const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, (&raw const BYTES_VTABLE).cast()];
 
-    unsafe fn borrow_abi_ref<'a>(object: *mut c_void) -> Result<&'a Self, NcStatus> {
+    unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: the matched method table and live loan establish our storage.
         unsafe { __ComSharedInner::<Self>::borrow_ref(object) }
     }
@@ -87,7 +87,7 @@ unsafe impl ComObject for StringObject {
     const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
     const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, (&raw const STRING_VTABLE).cast(), (&raw const STRING_BYTES_VTABLE).cast()];
 
-    unsafe fn borrow_abi_ref<'a>(object: *mut c_void) -> Result<&'a Self, NcStatus> {
+    unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: the matched method table and live loan establish our storage.
         unsafe { __ComSharedInner::<Self>::borrow_ref(object) }
     }
@@ -408,7 +408,10 @@ static STRING_BYTES_VTABLE: INcBytesVTable = INcBytesVTable {
 
 /// Writes the immutable byte vector's length to an ABI output slot.
 unsafe extern "C" fn bytes_len(this: *mut c_void, out: *mut u64) -> NcStatus {
-    if this.is_null() || out.is_null() {
+    let Some(this) = core::ptr::NonNull::new(this) else {
+        return NC_E_POINTER;
+    };
+    if out.is_null() {
         return NC_E_POINTER;
     }
     // SAFETY: `this` was checked non-null and is the allocation paired with the bytes table.
@@ -423,7 +426,10 @@ unsafe extern "C" fn bytes_len(this: *mut c_void, out: *mut u64) -> NcStatus {
 
 /// Writes one checked element of a byte object to an ABI output slot.
 unsafe extern "C" fn bytes_byte_at(this: *mut c_void, index: u64, out: *mut u8) -> NcStatus {
-    if this.is_null() || out.is_null() {
+    let Some(this) = core::ptr::NonNull::new(this) else {
+        return NC_E_POINTER;
+    };
+    if out.is_null() {
         return NC_E_POINTER;
     }
     // SAFETY: `this` was checked non-null and is the allocation paired with the bytes table.
@@ -444,9 +450,9 @@ unsafe extern "C" fn bytes_byte_at(this: *mut c_void, index: u64, out: *mut u8) 
 
 /// Copies a checked byte-object range into caller-owned ABI memory.
 unsafe extern "C" fn bytes_copy_to(this: *mut c_void, offset: u64, len: u64, out: *mut u8) -> NcStatus {
-    if this.is_null() {
+    let Some(this) = core::ptr::NonNull::new(this) else {
         return NC_E_POINTER;
-    }
+    };
     // SAFETY: `this` was checked non-null and is the allocation paired with the bytes table.
     let storage = match unsafe { BytesObject::borrow_abi_ref(this) } {
         Ok(storage) => storage,
@@ -457,7 +463,10 @@ unsafe extern "C" fn bytes_copy_to(this: *mut c_void, offset: u64, len: u64, out
 
 /// Writes the UTF-8 storage length through the primary string interface.
 unsafe extern "C" fn string_byte_len(this: *mut c_void, out: *mut u64) -> NcStatus {
-    if this.is_null() || out.is_null() {
+    let Some(this) = core::ptr::NonNull::new(this) else {
+        return NC_E_POINTER;
+    };
+    if out.is_null() {
         return NC_E_POINTER;
     }
     // SAFETY: `this` was checked non-null and is the allocation paired with the string table.
@@ -472,7 +481,10 @@ unsafe extern "C" fn string_byte_len(this: *mut c_void, out: *mut u64) -> NcStat
 
 /// Reads one UTF-8 byte through the primary string interface.
 unsafe extern "C" fn string_byte_at(this: *mut c_void, index: u64, out: *mut u8) -> NcStatus {
-    if this.is_null() || out.is_null() {
+    let Some(this) = core::ptr::NonNull::new(this) else {
+        return NC_E_POINTER;
+    };
+    if out.is_null() {
         return NC_E_POINTER;
     }
     // SAFETY: `this` was checked non-null and is the allocation paired with the string table.
@@ -485,9 +497,9 @@ unsafe extern "C" fn string_byte_at(this: *mut c_void, index: u64, out: *mut u8)
 
 /// Copies a UTF-8 byte range through the primary string interface.
 unsafe extern "C" fn string_copy_to(this: *mut c_void, offset: u64, len: u64, out: *mut u8) -> NcStatus {
-    if this.is_null() {
+    let Some(this) = core::ptr::NonNull::new(this) else {
         return NC_E_POINTER;
-    }
+    };
     // SAFETY: `this` was checked non-null and is the allocation paired with the string table.
     let storage = match unsafe { StringObject::borrow_abi_ref(this) } {
         Ok(storage) => storage,
@@ -498,7 +510,10 @@ unsafe extern "C" fn string_copy_to(this: *mut c_void, offset: u64, len: u64, ou
 
 /// Writes the UTF-8 storage length through its byte-sequence projection.
 unsafe extern "C" fn string_bytes_len(this: *mut c_void, out: *mut u64) -> NcStatus {
-    if this.is_null() || out.is_null() {
+    let Some(this) = core::ptr::NonNull::new(this) else {
+        return NC_E_POINTER;
+    };
+    if out.is_null() {
         return NC_E_POINTER;
     }
     // SAFETY: `this` was checked non-null and is the allocation paired with the bytes table for a
@@ -514,7 +529,10 @@ unsafe extern "C" fn string_bytes_len(this: *mut c_void, out: *mut u64) -> NcSta
 
 /// Reads one UTF-8 byte through the byte-sequence projection.
 unsafe extern "C" fn string_bytes_byte_at(this: *mut c_void, index: u64, out: *mut u8) -> NcStatus {
-    if this.is_null() || out.is_null() {
+    let Some(this) = core::ptr::NonNull::new(this) else {
+        return NC_E_POINTER;
+    };
+    if out.is_null() {
         return NC_E_POINTER;
     }
     // SAFETY: `this` was checked non-null and is the allocation paired with the bytes table for a
@@ -528,9 +546,9 @@ unsafe extern "C" fn string_bytes_byte_at(this: *mut c_void, index: u64, out: *m
 
 /// Copies UTF-8 bytes through the string object's byte-sequence projection.
 unsafe extern "C" fn string_bytes_copy_to(this: *mut c_void, offset: u64, len: u64, out: *mut u8) -> NcStatus {
-    if this.is_null() {
+    let Some(this) = core::ptr::NonNull::new(this) else {
         return NC_E_POINTER;
-    }
+    };
     // SAFETY: `this` was checked non-null and is the allocation paired with the bytes table for a
     // string object.
     let storage = match unsafe { StringObject::borrow_abi_ref(this) } {

@@ -913,7 +913,7 @@ mod tests {
         let raw = interface.as_raw();
         assert_eq!(core::mem::size_of_val(&raw), 2 * core::mem::size_of::<usize>());
         // SAFETY: this scope and the generated table share the exact provider type.
-        let lease = unsafe { ScopedComProvider::<Encoder<'_>>::borrow_mut(raw.object) }.unwrap();
+        let lease = unsafe { ScopedComProvider::<Encoder<'_>>::borrow_mut(core::ptr::NonNull::new(raw.object).unwrap()) }.unwrap();
         assert_eq!(interface.serialize_u32(7), Err(neocogi_com_sdk::NC_E_BUSY));
         drop(lease);
         interface.serialize_u32(7).unwrap();

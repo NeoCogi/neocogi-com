@@ -225,13 +225,7 @@ mod tests {
                 };
                 assert_eq!(malformed.__nc_complete(IProbe::INTERFACE_ID).unwrap_err(), NC_E_POINTER);
                 let typed = || NcRawSharedOwner { view: view.cast() };
-                assert_eq!(ComArc::<IProbe>::__nc_from_raw_owned_checked(typed()).unwrap_err(), NC_E_POINTER);
-                let optional = ComArc::<IProbe>::__nc_from_raw_optional_owned_checked(typed());
-                if mask == 0 {
-                    assert!(optional.unwrap().is_none());
-                } else {
-                    assert_eq!(optional.unwrap_err(), NC_E_POINTER);
-                }
+                assert_eq!(ComArc::<IProbe>::try_from_raw(typed()).unwrap_err(), NC_E_POINTER);
             }
         }
     }
@@ -268,7 +262,7 @@ mod tests {
                         .__nc_complete(IProbe::INTERFACE_ID)
                         .map(NcRawSharedOwner::cast::<IProbe>)
                     } else {
-                        ComArc::<IProbe>::__nc_from_raw_owned_checked(owner).map(ComArc::into_raw)
+                        ComArc::<IProbe>::try_from_raw(owner).map(ComArc::into_raw)
                     }
                 };
                 if let Some(error) = expected {

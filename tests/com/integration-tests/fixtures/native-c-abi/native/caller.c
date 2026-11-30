@@ -715,7 +715,6 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, NcGuid kind,
     NcPersistenceContext *context = NULL;
     NcRawSharedOwner restored = {0};
     NcStatus outcome = NC_E_INVALID_ARG;
-    *output = (NcRawSharedOwner){0};
     const NcPersistenceApi *api = host->persistence;
     if (api->size != sizeof(*api) || api->create_context(&context) != NC_OK || !context)
         goto done;
@@ -739,12 +738,11 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, NcGuid kind,
     root = (NcRawSharedOwner){0};
     if (count != 0) goto done;
 
-    /* A malformed document clears the output before the successful retry. */
+    /* A malformed document leaves output untouched before the successful retry. */
     NcRawSharedOwner rejected = { { document.bytes, root_table } };
     if (api->restore_object_tree(context, document.bytes, 1, limits, &rejected) != NC_E_INVALID_ARG ||
-        rejected.view.object || rejected.view.vtable) goto done;
-    if (api->restore_object_tree(context, document.bytes, document.len, limits, &restored) != NC_OK ||
-        !restored.view.object || !restored.view.vtable) goto done;
+        rejected.view.object != document.bytes || rejected.view.vtable != root_table) goto done;
+    if (api->restore_object_tree(context, document.bytes, document.len, limits, &restored) != NC_OK) goto done;
     *output = restored;
     restored = (NcRawSharedOwner){0};
     outcome = NC_OK;
@@ -972,7 +970,8 @@ int32_t nc_c_exercise_callable_slots(NativeCapability receiver, NcStatus pointer
     int32_t value;
     if (table->load(object, 0, &output) != 0 || !output.view.object || !output.view.vtable) return 1;
     NativeValueOwner other = output;
-    if (table->find(object, 1, &other) != 0 || other.view.object || other.view.vtable) return 2;
+    if (table->find(object, 1, &other) != NC_S_ABSENT ||
+        other.view.object != output.view.object || other.view.vtable != output.view.vtable) return 2;
     other = output;
     if (table->load(object, 2, &other) != dropped ||
         other.view.object != output.view.object || other.view.vtable != output.view.vtable) return 3;
@@ -1018,7 +1017,8 @@ int32_t nc_c_exercise_boxed_loan_slots(NativeCapability receiver, NativeBoxedAct
     if (table->child_mut(root.object, &edit) != 0 || !edit.object || !edit.vtable) return 4;
     /* The shared child loan has ended. Transfer this reborrow for the call. */
     if (receiver.vtable->invalidate_borrowed(receiver.object, edit) != 0) return 5;
-    if (edit.vtable->find(edit.object, &value) != 0 || value.view.object || value.view.vtable) return 6;
+    value = (NativeValueOwner){0};
+    if (edit.vtable->find(edit.object, &value) != NC_S_ABSENT || value.view.object || value.view.vtable) return 6;
 
     NativeVisitState visitor = {thread, thread(), 0, 0};
     if (table->visit_child(root.object, &visitor, visit_native_boxed_actions) != 0 ||
@@ -1051,22 +1051,21 @@ NcStatus nc_c_absent_required_boxed_result(void *object, NativeBoxedActions *out
 
 /* Rust allocates the owned value and supplies its valid lifecycle callbacks. */
 extern NativeValueOwner nc_rust_stale_optional_value(void);
+extern NcStatus nc_rust_write_value_from_raw(NativeValueOwner, NativeValueOwner *);
 
 /* Replace only the owning result slot in a real shared receiver's exact vtable.
  * The modes distinguish absence, bad shape, call failure and stale metadata. */
 NcStatus nc_c_adverse_optional_result(void *object, uint32_t mode, NativeValueOwner *out) {
     (void)object;
+    if (mode == 0) return NC_S_ABSENT;
     if (mode == 2) return -14; /* NC_E_DROPPED, without touching output. */
-    if (mode == 3) {
-        *out = nc_rust_stale_optional_value();
-        return 0;
-    }
+    if (mode == 3)
+        return nc_rust_write_value_from_raw(nc_rust_stale_optional_value(), out);
     /* A malformed result transfers no owner, and its non-null word is unreadable. */
     NativeValueOwner result = {0};
     if (mode == 1) result.view.object = (void *)(uintptr_t)1;
     if (mode == 4) result.view.vtable = (const INativeValueVTable *)(uintptr_t)1;
-    *out = result;
-    return 0;
+    return nc_rust_write_value_from_raw(result, out);
 }
 
 /* Fails missing or duplicate delivery and rejects a half-null delivered pair. */

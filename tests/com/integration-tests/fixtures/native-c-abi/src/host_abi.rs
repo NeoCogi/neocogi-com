@@ -24,7 +24,7 @@ unavailable!(messenger(info: *const NcDebugMessengerCreateInfo, out: *mut u64));
 unavailable!(context(out: *mut *mut NcPersistenceContext));
 unavailable!(factory(context: *mut NcPersistenceContext, id: NcGuid, factory: &ComArc<persistence::IPersistenceFactoryAbi>));
 unavailable!(save_object_tree(object: &ComArc<IUnknown>, limits: NcPersistenceLimits, write: Option<NcPersistenceWriteBytes>, data: *mut c_void));
-unavailable!(restore_object_tree(context: *const NcPersistenceContext, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut NcRawSharedOwner<IUnknown>));
+unavailable!(restore_object_tree(context: *const NcPersistenceContext, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut ComArc<IUnknown>));
 
 /// Counts discovery on both independent supplied tables.
 static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
@@ -254,10 +254,10 @@ fn rust_completes_native_c_factory_results() {
         let bootstrap_owner = bootstrap(&HOST).__nc_complete(*expected).unwrap();
         let lender = nc_c_factory_lender();
         assert_eq!(bootstrap_owner.view, lender.view);
-        drop(ComArc::<IUnknown>::from_raw_owned(bootstrap_owner));
+        drop(ComArc::<IUnknown>::from_raw(bootstrap_owner));
         let acquired = nc_c_native_acquire(NcPluginRegistration::new(0), *expected).__nc_complete(*expected).unwrap();
         assert_eq!(acquired.view, nc_c_factory_lender().view);
-        let owner = ComArc::<IUnknown>::from_raw_owned(acquired);
+        let owner = ComArc::<IUnknown>::from_raw(acquired);
         let weak = owner.downgrade();
         let promoted = weak.upgrade().unwrap().unwrap();
         assert_eq!(promoted.as_raw().object, owner.as_raw().object);

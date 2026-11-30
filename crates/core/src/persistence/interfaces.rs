@@ -10,9 +10,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    55u8, 225u8, 183u8, 41u8, 5u8, 168u8, 111u8, 156u8, 243u8, 133u8, 168u8, 62u8, 65u8,
-    55u8, 179u8, 92u8, 159u8, 80u8, 239u8, 130u8, 55u8, 121u8, 38u8, 134u8, 7u8, 190u8,
-    76u8, 109u8, 226u8, 28u8, 241u8, 245u8,
+    18u8, 234u8, 106u8, 188u8, 107u8, 254u8, 250u8, 139u8, 155u8, 26u8, 153u8, 227u8,
+    106u8, 6u8, 249u8, 80u8, 228u8, 132u8, 82u8, 184u8, 250u8, 64u8, 83u8, 185u8, 19u8,
+    149u8, 83u8, 165u8, 182u8, 22u8, 146u8, 167u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.persistence";
@@ -77,7 +77,7 @@ pub struct IObjectChildrenVTable {
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
-    ///On success, `out` receives `crate :: NcRawSharedOwner < crate :: IUnknown >` for `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
+    ///On success, `out` receives `crate :: ComArc < crate :: IUnknown >` for `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
@@ -85,7 +85,7 @@ pub struct IObjectChildrenVTable {
     pub get: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcRawSharedOwner<crate::IUnknown>,
+        __nc_out: *mut crate::ComArc<crate::IUnknown>,
     ) -> crate::NcStatus,
 }
 unsafe impl crate::ComInterface for IObjectChildrenAbi {
@@ -186,7 +186,7 @@ const _: () = {
         ) -> ::core::result::Result<crate::ComArc<crate::IUnknown>, crate::NcStatus> {
             let __nc_arg_0 = crate::encode_inline(&__nc_arg_0)?;
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
-                crate::NcRawSharedOwner<crate::IUnknown>,
+                crate::ComArc<crate::IUnknown>,
             >::uninit();
             let __nc_this_1 = self.__nc_pointer.as_raw();
             let __nc_status_1 = unsafe {
@@ -196,11 +196,7 @@ const _: () = {
             if __nc_status_1.is_err() {
                 return ::core::result::Result::Err(__nc_status_1);
             }
-            let __nc_result_1 = (unsafe {
-                <crate::ComArc<
-                    crate::IUnknown,
-                >>::__nc_from_raw_owned_checked(__nc_out_1.assume_init())
-            })?;
+            let __nc_result_1 = unsafe { __nc_out_1.assume_init() };
             ::core::result::Result::Ok(__nc_result_1)
         }
     }
@@ -208,7 +204,7 @@ const _: () = {
 impl IObjectChildrenAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xB3&F\x9Bp\xA3\xEE8\x88\xE037\xF5]#\xE8\x9035\x1A\x05Qn\xB3\x94\xEAn\x83\xC9\x12\x02S",
+        b"l\x0E\xC9\x95\x80\xF7G\x17\xB7\xD4\xE6\x96OHWj^b\x0B\x1B\x81>n\0\xBBtp\xFD?\xC9zM",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -272,9 +268,9 @@ impl IObjectChildrenAbi {
 impl IObjectChildrenAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        204u8, 243u8, 13u8, 44u8, 0u8, 238u8, 238u8, 176u8, 101u8, 1u8, 30u8, 32u8, 44u8,
-        157u8, 5u8, 189u8, 19u8, 215u8, 103u8, 80u8, 45u8, 246u8, 181u8, 104u8, 216u8,
-        55u8, 136u8, 77u8, 108u8, 195u8, 54u8, 50u8,
+        212u8, 7u8, 100u8, 25u8, 162u8, 27u8, 100u8, 16u8, 222u8, 188u8, 228u8, 234u8,
+        26u8, 233u8, 234u8, 218u8, 50u8, 35u8, 227u8, 185u8, 14u8, 114u8, 164u8, 52u8,
+        123u8, 226u8, 61u8, 131u8, 245u8, 50u8, 84u8, 204u8,
     ];
 }
 /// Supplies data for an owned object tree. The application keeps the complete saved view stable throughout a synchronous save, including during reentry.
@@ -373,14 +369,14 @@ pub struct IPersistableVTable {
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
-    ///On success, `out` receives `crate :: NcRawSharedOwner < crate :: INcBytesAbi >` for `crate :: ComArc < crate :: INcBytesAbi >`. The caller receives one shared owner and releases it when finished.
+    ///On success, `out` receives `crate :: ComArc < crate :: INcBytesAbi >` for `crate :: ComArc < crate :: INcBytesAbi >`. The caller receives one shared owner and releases it when finished.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
     )]
     pub save_state: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_out: *mut crate::NcRawSharedOwner<crate::INcBytesAbi>,
+        __nc_out: *mut crate::ComArc<crate::INcBytesAbi>,
     ) -> crate::NcStatus,
     /// Returns the number of owned persistent children; parent links are excluded.
     /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
@@ -418,7 +414,7 @@ pub struct IPersistableVTable {
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
-    ///On success, `out` receives `crate :: NcRawSharedOwner < crate :: IUnknown >` for `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
+    ///On success, `out` receives `crate :: ComArc < crate :: IUnknown >` for `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
@@ -426,7 +422,7 @@ pub struct IPersistableVTable {
     pub child: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_out: *mut crate::NcRawSharedOwner<crate::IUnknown>,
+        __nc_out: *mut crate::ComArc<crate::IUnknown>,
     ) -> crate::NcStatus,
 }
 unsafe impl crate::ComInterface for IPersistableAbi {
@@ -554,7 +550,7 @@ const _: () = {
             &self,
         ) -> ::core::result::Result<crate::ComArc<crate::INcBytesAbi>, crate::NcStatus> {
             let mut __nc_out_2 = ::core::mem::MaybeUninit::<
-                crate::NcRawSharedOwner<crate::INcBytesAbi>,
+                crate::ComArc<crate::INcBytesAbi>,
             >::uninit();
             let __nc_this_2 = self.__nc_pointer.as_raw();
             let __nc_status_2 = unsafe {
@@ -564,11 +560,7 @@ const _: () = {
             if __nc_status_2.is_err() {
                 return ::core::result::Result::Err(__nc_status_2);
             }
-            let __nc_result_2 = (unsafe {
-                <crate::ComArc<
-                    crate::INcBytesAbi,
-                >>::__nc_from_raw_owned_checked(__nc_out_2.assume_init())
-            })?;
+            let __nc_result_2 = unsafe { __nc_out_2.assume_init() };
             ::core::result::Result::Ok(__nc_result_2)
         }
         /// Returns the number of owned persistent children; parent links are excluded.
@@ -617,7 +609,7 @@ const _: () = {
         ) -> ::core::result::Result<crate::ComArc<crate::IUnknown>, crate::NcStatus> {
             let __nc_arg_0 = crate::encode_inline(&__nc_arg_0)?;
             let mut __nc_out_4 = ::core::mem::MaybeUninit::<
-                crate::NcRawSharedOwner<crate::IUnknown>,
+                crate::ComArc<crate::IUnknown>,
             >::uninit();
             let __nc_this_4 = self.__nc_pointer.as_raw();
             let __nc_status_4 = unsafe {
@@ -627,11 +619,7 @@ const _: () = {
             if __nc_status_4.is_err() {
                 return ::core::result::Result::Err(__nc_status_4);
             }
-            let __nc_result_4 = (unsafe {
-                <crate::ComArc<
-                    crate::IUnknown,
-                >>::__nc_from_raw_owned_checked(__nc_out_4.assume_init())
-            })?;
+            let __nc_result_4 = unsafe { __nc_out_4.assume_init() };
             ::core::result::Result::Ok(__nc_result_4)
         }
     }
@@ -639,7 +627,7 @@ const _: () = {
 impl IPersistableAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xDF~\xA7E\xF9%\x85\x96\xE1c\xC8\xC9;\xA8\xD6o\xA2\x16\x97\x01b\x03\xAA\x08\x9E\xB9\x7Fm\xF7\xDAQ\xDD",
+        b"j/\x9B\xD0\xFBr\xDE\x03\x1A\x07d\x98\xF6\x86\x9E\x8E\xAF\x7F4\xD5\xC38\xE7\x87\xECZP\x7FE\xF4\x93G",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 5usize] = [
@@ -745,9 +733,9 @@ impl IPersistableAbi {
 impl IPersistableAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        21u8, 206u8, 108u8, 145u8, 110u8, 101u8, 79u8, 234u8, 153u8, 94u8, 72u8, 184u8,
-        228u8, 217u8, 35u8, 71u8, 159u8, 82u8, 211u8, 203u8, 25u8, 104u8, 122u8, 159u8,
-        0u8, 182u8, 203u8, 164u8, 114u8, 4u8, 220u8, 14u8,
+        33u8, 133u8, 22u8, 203u8, 195u8, 174u8, 159u8, 189u8, 24u8, 168u8, 84u8, 161u8,
+        90u8, 175u8, 134u8, 56u8, 12u8, 129u8, 231u8, 130u8, 99u8, 174u8, 177u8, 160u8,
+        165u8, 83u8, 60u8, 237u8, 10u8, 111u8, 169u8, 91u8,
     ];
 }
 /// A provider bound to the runtime services required by its construction recipe.
@@ -830,7 +818,7 @@ pub struct IPersistenceFactoryVTable {
     ///- `state` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
     ///- `children` uses ABI storage `crate :: ComRaw < self :: IObjectChildrenAbi >` for `:: core :: option :: Option < crate :: ComRef < '_ , self :: IObjectChildrenAbi > >`. Both-null denotes absence. A present pair lends live shared access through the call.
     ///
-    ///On success, `out` receives `crate :: NcRawSharedOwner < crate :: IUnknown >` for `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
+    ///On success, `out` receives `crate :: ComArc < crate :: IUnknown >` for `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
@@ -842,7 +830,7 @@ pub struct IPersistenceFactoryVTable {
         __nc_arg_1_0_len: ::core::primitive::u64,
         __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         __nc_arg_2_0: crate::ComRaw<self::IObjectChildrenAbi>,
-        __nc_out: *mut crate::NcRawSharedOwner<crate::IUnknown>,
+        __nc_out: *mut crate::ComArc<crate::IUnknown>,
     ) -> crate::NcStatus,
 }
 unsafe impl crate::ComInterface for IPersistenceFactoryAbi {
@@ -980,7 +968,7 @@ const _: () = {
             let __nc_arg_0_0 = crate::encode_inline(&__nc_arg_0_0)?;
             let __nc_arg_1_0 = crate::EncodedInput::new(__nc_arg_1_0)?;
             let mut __nc_out_1 = ::core::mem::MaybeUninit::<
-                crate::NcRawSharedOwner<crate::IUnknown>,
+                crate::ComArc<crate::IUnknown>,
             >::uninit();
             let __nc_this_1 = self.__nc_pointer.as_raw();
             let __nc_status_1 = unsafe {
@@ -1001,11 +989,7 @@ const _: () = {
             if __nc_status_1.is_err() {
                 return ::core::result::Result::Err(__nc_status_1);
             }
-            let __nc_result_1 = (unsafe {
-                <crate::ComArc<
-                    crate::IUnknown,
-                >>::__nc_from_raw_owned_checked(__nc_out_1.assume_init())
-            })?;
+            let __nc_result_1 = unsafe { __nc_out_1.assume_init() };
             ::core::result::Result::Ok(__nc_result_1)
         }
     }
@@ -1013,7 +997,7 @@ const _: () = {
 impl IPersistenceFactoryAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xC8\x11\xE0v\xE6S\xB0\x92\x06^Ma\xCE\x168\xFA@O\\\xAE\x90\x0E\xE1\x80e\xEBL\x8DrT\x9Ev",
+        b"O\x9E\x9B\x86\x18\xF2\xD8Z:%Is>\x1C\xD7\t5\xAE\x96\x9C\xAF\xC2G\xDAPz\xB8J\xA32.M",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -1122,8 +1106,8 @@ impl IPersistenceFactoryAbi {
 impl IPersistenceFactoryAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        185u8, 249u8, 135u8, 79u8, 43u8, 35u8, 145u8, 221u8, 69u8, 73u8, 45u8, 213u8,
-        226u8, 170u8, 30u8, 200u8, 124u8, 4u8, 77u8, 86u8, 106u8, 180u8, 107u8, 54u8,
-        22u8, 111u8, 50u8, 119u8, 178u8, 131u8, 254u8, 102u8,
+        40u8, 221u8, 122u8, 10u8, 151u8, 139u8, 51u8, 186u8, 100u8, 61u8, 168u8, 224u8,
+        161u8, 145u8, 89u8, 182u8, 228u8, 34u8, 141u8, 211u8, 117u8, 166u8, 154u8, 136u8,
+        253u8, 168u8, 64u8, 151u8, 143u8, 6u8, 154u8, 60u8,
     ];
 }

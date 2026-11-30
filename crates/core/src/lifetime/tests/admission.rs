@@ -47,7 +47,7 @@ fn boxed_owner_identity_rejection_destroys_and_frees_once() {
         let (control, observed) = boxed_allocation_with_type_info(class);
         let raw = ComRaw::<T> { object: control.cast(), vtable: table };
         // SAFETY: tables and complete boxed storage remain readable. This transfers the sole owner.
-        assert_eq!(unsafe { crate::ComBox::<T>::__nc_from_raw_owned_checked(raw) }.unwrap_err(), expected);
+        assert_eq!(unsafe { crate::ComBox::<T>::try_from_raw(raw) }.unwrap_err(), expected);
         assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
         assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
     }
@@ -70,7 +70,7 @@ fn boxed_owner_adoption_uses_the_canonical_table_and_destroys_once() {
     let raw = ComRaw::<IUnknown> { object: control.cast(), vtable: &copied };
     // SAFETY: the copied table matches this genuine boxed allocation. Both
     // independent identity authorities are readable through checked adoption.
-    let owner = unsafe { crate::ComBox::<IUnknown>::__nc_from_raw_owned_checked(raw) }.unwrap();
+    let owner = unsafe { crate::ComBox::<IUnknown>::try_from_raw(raw) }.unwrap();
     assert_eq!(owner.as_raw().object, control.cast());
     assert_eq!(owner.as_raw().vtable, &BOX_ROOT as *const _);
     drop(owner);
@@ -86,7 +86,7 @@ fn shared_identity_rejection_frees_the_final_expired_weak() {
         (*control).weak_retain();
         NcSharedLifetimeState::release(super::present(control));
         assert_eq!(
-            ComWeak::<crate::INcBytesAbi>::__nc_from_raw_owned_checked(NcSharedWeakRaw { control }).unwrap_err(),
+            ComWeak::<crate::INcBytesAbi>::try_from_raw(NcSharedWeakRaw { control }).unwrap_err(),
             NC_E_NOINTERFACE
         );
     }
@@ -110,10 +110,7 @@ fn absent_and_half_null_boxed_owner_shapes_never_read_either_pointer() {
     ] {
         // SAFETY: malformed non-present shapes explicitly transfer nothing.
         // The initialized records are readable; their components are never read.
-        assert_eq!(
-            unsafe { crate::ComBox::<IUnknown>::__nc_from_raw_owned_checked(raw) }.unwrap_err(),
-            NC_E_POINTER
-        );
+        assert_eq!(unsafe { crate::ComBox::<IUnknown>::try_from_raw(raw) }.unwrap_err(), NC_E_POINTER);
     }
 }
 
@@ -125,13 +122,13 @@ fn optional_mutable_loan_checks_presence_before_interface_metadata() {
     let table = core::ptr::NonNull::<IUnknownVTable>::dangling().as_ptr();
     // SAFETY: null supplies absence and neither half-null value supplies a loan.
     unsafe {
-        assert!(matches!(Loan::__nc_from_raw_optional_borrowed_checked(ComRaw::null()), Ok(None)));
+        assert!(matches!(Loan::try_from_optional_raw(ComRaw::null()), Ok(None)));
         assert!(matches!(
-            Loan::__nc_from_raw_optional_borrowed_checked(ComRaw { object, vtable: core::ptr::null() }),
+            Loan::try_from_optional_raw(ComRaw { object, vtable: core::ptr::null() }),
             Err(NC_E_POINTER)
         ));
         assert!(matches!(
-            Loan::__nc_from_raw_optional_borrowed_checked(ComRaw {
+            Loan::try_from_optional_raw(ComRaw {
                 object: core::ptr::null_mut(),
                 vtable: table
             }),

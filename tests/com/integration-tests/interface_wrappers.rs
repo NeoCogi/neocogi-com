@@ -126,7 +126,7 @@ fn shared_identity_queries_preserve_the_exact_adapter_view() {
     transfer.view.vtable = &ALTERNATE_DERIVED;
     // SAFETY: The exact static adapter calls this live shared allocation and
     // carries its original strong credit. Its exact identity is in the catalog.
-    let owner = unsafe { ComArc::<IDerivedAbi>::__nc_from_raw_owned_checked(transfer) }.unwrap();
+    let owner = unsafe { ComArc::<IDerivedAbi>::try_from_raw(transfer) }.unwrap();
     let original = owner.as_raw();
     assert_ne!(original.vtable, canonical_view.vtable);
     assert_eq!(owner.value(), Ok(97));

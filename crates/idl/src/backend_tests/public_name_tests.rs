@@ -194,7 +194,7 @@ fn plugin_export_spelling_is_legal_with_dynamic_feature_off_and_on() {
                 assert_eq!(unsafe {{ neocogi_com_sdk::raw::validate_interface(raw.view) }}, Err(neocogi_com_sdk::NC_E_NOINTERFACE));
                 // SAFETY: the checked adopter verifies Root before constructing
                 // its typed owner and releases a rejected transfer.
-                let owner = unsafe {{ neocogi_com_sdk::ComArc::<RootAbi>::__nc_from_raw_owned_checked(raw.cast()) }}.unwrap();
+                let owner = unsafe {{ neocogi_com_sdk::ComArc::<RootAbi>::try_from_raw(raw.cast()) }}.unwrap();
                 assert_eq!(owner.value(), Ok(73));
             }}
         "#

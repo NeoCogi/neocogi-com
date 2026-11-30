@@ -85,7 +85,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
             // an exclusive target through each mutable slot.
             unsafe impl #impl_generics #nc::ComExclusiveObject for #object_type #where_clause {
                 unsafe fn borrow_abi_mut<'a>(
-                    #object_pointer: *mut ::core::ffi::c_void,
+                    #object_pointer: ::core::ptr::NonNull<::core::ffi::c_void>,
                 ) -> ::core::result::Result<&'a mut Self, #nc::NcStatus> {
                     // SAFETY: the caller grants live, exclusive access to this allocation.
                     unsafe { <#storage>::borrow_mut(#object_pointer) }
@@ -139,7 +139,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
             };
 
             unsafe fn borrow_abi_ref<'a>(
-                #object_pointer: *mut ::core::ffi::c_void,
+                #object_pointer: ::core::ptr::NonNull<::core::ffi::c_void>,
             ) -> ::core::result::Result<&'a Self, #nc::NcStatus> {
                 // SAFETY: caller retains the exact storage allocated by our constructor.
                 unsafe { <#storage>::borrow_ref(#object_pointer) }

@@ -156,7 +156,8 @@ complete document returns its own status after that one call.
 
 An unregistered serialization provider returns `NC_E_NOT_FOUND`. Root acquisition
 and named-format selection errors propagate. Restore checks the input-byte budget
-and clears its output before selection. It selects and fully decodes before any
+before selection. Success writes the admitted root once and failure leaves the
+output untouched. It selects and fully decodes before any
 recipe callback. Codec errors during restore map to `NC_E_INVALID_ARG`. An earlier
 codec failure takes precedence over an object limit. An admitted count exceeding
 the object budget takes precedence over unread child bytes and recipe failures.

@@ -81,7 +81,7 @@ unsafe extern "C" fn call_receiver(
     bad: *mut u8,
     bad_written: *mut u64,
     scenario: u8,
-    out: *mut NcRawSharedOwner<IDerivedCounterAbi>,
+    out: *mut ComArc<IDerivedCounterAbi>,
 ) -> NcStatus {
     assert_eq!((good_len, bad_len), (1, 1));
     // SAFETY: The paired stack adapter and all prepared outputs are live.
@@ -93,8 +93,7 @@ unsafe extern "C" fn call_receiver(
         bad_written.write(1);
     }
     if scenario == 2 {
-        unsafe { out.write(NcRawSharedOwner::null()) };
-        return NC_OK;
+        return neocogi_com_sdk::NC_S_ABSENT;
     }
     let object = Box::into_raw(Box::new(Returned {
         header: NcSharedLifetimeState::new(&CLASS),
@@ -102,7 +101,7 @@ unsafe extern "C" fn call_receiver(
     }));
     // SAFETY: The fixture allocated, initialized and selected this exact backing.
     let result = unsafe {
-        ComArc::<IDerivedCounterAbi>::from_raw_owned(NcRawSharedOwner {
+        ComArc::<IDerivedCounterAbi>::from_raw(NcRawSharedOwner {
             view: ComRaw {
                 object: object.cast(),
                 vtable: &RESULT_TABLE,
@@ -110,13 +109,18 @@ unsafe extern "C" fn call_receiver(
         })
     };
     *receiver.returned.borrow_mut() = Some(result.downgrade());
-    let mut transfer = result.into_raw();
-    if scenario == 1 {
-        // The status still transfers the genuine counted object. Its readable
-        // table prefix has the same IID and a wrong ABI signature.
+    let result = if scenario == 1 {
+        let mut transfer = result.into_raw();
         transfer.view.vtable = &STALE_TABLE;
-    }
-    unsafe { out.write(transfer) };
+        // SAFETY: A raw provider proposal transfers its genuine owner even on rejection.
+        match unsafe { ComArc::try_from_raw(transfer) } {
+            Ok(owner) => owner,
+            Err(status) => return status,
+        }
+    } else {
+        result
+    };
+    unsafe { out.write(result) };
     NC_OK
 }
 
@@ -132,7 +136,7 @@ unsafe extern "C" fn call_result(
     _: *mut u8,
     _: *mut u64,
     _: u8,
-    _: *mut NcRawSharedOwner<IDerivedCounterAbi>,
+    _: *mut ComArc<IDerivedCounterAbi>,
 ) -> NcStatus {
     NC_E_CLOSED
 }
@@ -178,7 +182,7 @@ fn header_free_receiver_survives_rejected_result_and_late_output_failure() {
         };
         // SAFETY: the stack adapter lends the exact pair for this scope.
         let borrowed = unsafe {
-            ComRef::<IDerivedCounterAbi>::from_raw_borrowed(ComRaw {
+            ComRef::<IDerivedCounterAbi>::from_raw(ComRaw {
                 object: core::ptr::from_ref(&receiver).cast_mut().cast(),
                 vtable: &RECEIVER_TABLE,
             })

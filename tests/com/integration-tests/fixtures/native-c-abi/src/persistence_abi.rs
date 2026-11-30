@@ -1,6 +1,6 @@
 //! Plain C calls the linked host's actual persistence service table.
 
-use core::{cell::Cell, ptr};
+use core::{cell::Cell, mem::MaybeUninit};
 use std::rc::Rc;
 use neocogi_com_sdk::{
     ComArc, ComBytesExt, ComRef, INcBytesAbi, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_OK, NcBytes, NcCopyFromBufferOffset, NcGuid, NcHostApi,
@@ -104,7 +104,7 @@ unsafe extern "C" {
         root: NcRawSharedOwner<IUnknown>,
         expected: *const u8,
         expected_len: usize,
-        output: *mut NcRawSharedOwner<IUnknown>,
+        output: *mut ComArc<IUnknown>,
     ) -> NcStatus;
 }
 
@@ -138,7 +138,7 @@ fn plain_c_saves_and_restores_through_the_linked_host() {
         }],
     })
     .unwrap();
-    let mut restored = NcRawSharedOwner::null();
+    let mut restored = MaybeUninit::uninit();
     // SAFETY: The linked host owns the table. C consumes the two original
     // owners and uses the document bytes and writable output synchronously.
     let result = unsafe {
@@ -149,7 +149,7 @@ fn plain_c_saves_and_restores_through_the_linked_host() {
             root.into_raw(),
             expected.as_ptr(),
             expected.len(),
-            ptr::from_mut(&mut restored),
+            restored.as_mut_ptr(),
         )
     };
     assert_eq!(result, NC_OK);
@@ -157,7 +157,7 @@ fn plain_c_saves_and_restores_through_the_linked_host() {
     assert_eq!(observations.nodes_restored.get(), 2);
     assert_eq!(observations.nodes_dropped.get(), 2);
     // SAFETY: The successful C call transfers the original complete host result.
-    let root = unsafe { ComArc::<IUnknown>::__nc_from_raw_owned_checked(restored) }.unwrap();
+    let root = unsafe { restored.assume_init() };
     let node = root.query::<IPersistableAbi>().unwrap();
     assert_eq!(node.save_state().unwrap().to_vec().unwrap(), [23]);
     let leaf = node.child(0).unwrap().query::<IPersistableAbi>().unwrap();

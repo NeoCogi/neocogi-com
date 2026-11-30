@@ -327,7 +327,7 @@ fn plugin_implementation_items_have_private_lexical_ownership() {
                                 assert_eq!(unsafe {{ neocogi_com_sdk::raw::validate_interface(raw.view) }}, Err(neocogi_com_sdk::NC_E_NOINTERFACE));
                                 // SAFETY: the live transferred owner is releasable; checked
                                 // adoption proves the actual factory contract before use.
-                                let acquired = unsafe {{ neocogi_com_sdk::ComArc::<IRootAbi>::__nc_from_raw_owned_checked(raw.cast()) }}.unwrap();
+                                let acquired = unsafe {{ neocogi_com_sdk::ComArc::<IRootAbi>::try_from_raw(raw.cast()) }}.unwrap();
                                 assert_eq!(acquired.value().unwrap(), 73);
                             }}
                             assert_eq!(root.query::<IRootAbi>().unwrap().value().unwrap(), 73);

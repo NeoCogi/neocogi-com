@@ -72,7 +72,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// thread if the interface allows transfer. The provider's catalog contains
     /// the exact tables for every declared base and canonical `IUnknown`.
     /// Both addresses must be non-null.
-    pub unsafe fn from_raw_owned(raw: ComRaw<T>) -> Self {
+    pub unsafe fn from_raw(raw: ComRaw<T>) -> Self {
         Self {
             raw: unsafe { NonNullComRaw::from_present(raw) },
         }
@@ -82,13 +82,13 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     ///
     /// # Safety
     /// The non-null pair transfers the sole owner and satisfies the backing,
-    /// exact callable table, and signed access obligations of `from_raw_owned`.
+    /// exact callable table, and signed access obligations of `from_raw`.
     #[doc(hidden)]
     pub unsafe fn __nc_from_non_null_parts(object: NonNull<c_void>, vtable: NonNull<T::VTable>) -> Self {
         Self { raw: NonNullComRaw { object, vtable } }
     }
 
-    /// Checks a transferred boxed argument or result and adopts its canonical interface table.
+    /// Checks a raw boxed owner and selects its canonical interface table.
     /// Validates the supplied identity independently before selecting the table;
     /// copied equivalent tables are accepted without retaining another reference.
     /// `boxed_adoption_uses_canonical_table` and `canonical_rejection_keeps_boxed_cleanup`
@@ -100,9 +100,9 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// boxed header supplies the catalog and cleanup even if the incoming
     /// interface is rejected. All dependent loans have ended. The producer
     /// meets the catalog, accepted interface and signed permission obligations
-    /// of [`Self::from_raw_owned`].
+    /// of [`Self::from_raw`].
     #[doc(hidden)]
-    pub unsafe fn __nc_from_raw_owned_checked(raw: ComRaw<T>) -> Result<Self, NcStatus> {
+    pub unsafe fn try_from_raw(raw: ComRaw<T>) -> Result<Self, NcStatus> {
         let raw = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
         // The producer supplies boxed backing. Check the supplied table before
         // catalog lookup so the canonical table cannot mask a bad incoming identity.

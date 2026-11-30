@@ -328,7 +328,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             Some(quote! {
                 // SAFETY: the declared input transfers a sole live boxed owner
                 // with its threading capability and no outstanding loans.
-                let #ident = unsafe { <#ty>::__nc_from_raw_owned_checked(#ident) };
+                let #ident = unsafe { <#ty>::try_from_raw(#ident) };
             })
         });
         let arg_conversions = method.args.iter().map(|arg| match &arg.kind {
@@ -405,10 +405,10 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 let ident = &arg.binding;
                 let interface_ty = interface_ty.as_ref();
                 let (loan, decode) = match access {
-                    InterfaceBorrow::Shared => (quote! { ComRef }, quote! { __nc_from_raw_borrowed_checked }),
-                    InterfaceBorrow::OptionalShared => (quote! { ComRef }, quote! { __nc_from_raw_optional_borrowed_checked }),
-                    InterfaceBorrow::Mutable => (quote! { ComMut }, quote! { __nc_from_raw_borrowed_checked }),
-                    InterfaceBorrow::OptionalMutable => (quote! { ComMut }, quote! { __nc_from_raw_optional_borrowed_checked }),
+                    InterfaceBorrow::Shared => (quote! { ComRef }, quote! { try_from_raw }),
+                    InterfaceBorrow::OptionalShared => (quote! { ComRef }, quote! { try_from_optional_raw }),
+                    InterfaceBorrow::Mutable => (quote! { ComMut }, quote! { try_from_raw }),
+                    InterfaceBorrow::OptionalMutable => (quote! { ComMut }, quote! { try_from_optional_raw }),
                 };
                 let checked = quote! {
                     match unsafe {
@@ -445,15 +445,16 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 scoped_result::raw_parameters(nc, interface_ty, &scoped_context, &scoped_callback)
             }
         };
+        let receiver_admission = quote! {
+            let ::core::option::Option::Some(#this_local) = ::core::ptr::NonNull::new(#this_local) else {
+                return #nc::NC_E_POINTER;
+            };
+        };
         let pointer_check = match &method.ok.kind {
-            AbiReturnKind::ScopedLoan { .. } => scoped_result::pointer_check(nc, &this_local, &scoped_callback),
-            AbiReturnKind::Void => quote! {
-                if #this_local.is_null() {
-                    return #nc::NC_E_POINTER;
-                }
-            },
+            AbiReturnKind::ScopedLoan { .. } => scoped_result::callback_check(nc, &scoped_callback),
+            AbiReturnKind::Void => quote! {},
             AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
-                if #this_local.is_null() || #output_local.is_null() {
+                if #output_local.is_null() {
                     return #nc::NC_E_POINTER;
                 }
             },
@@ -495,17 +496,25 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             },
             AbiReturnKind::ComArc { optional, .. } => {
                 let transfer = if *optional {
-                    quote! { #value_local.map(|#value_local| #value_local.into_raw()).unwrap_or_default() }
+                    quote! {
+                        match #value_local {
+                            ::core::option::Option::Some(#value_local) => {
+                                unsafe { #output_local.write(#value_local); }
+                                #nc::NC_OK
+                            }
+                            ::core::option::Option::None => #nc::NC_S_ABSENT,
+                        }
+                    }
                 } else {
-                    quote! { #value_local.into_raw() }
+                    quote! {
+                        unsafe { #output_local.write(#value_local); }
+                        #nc::NC_OK
+                    }
                 };
                 quote! {
                     ::core::result::Result::Ok(#value_local) => {
-                        // A present result transfers one owned reference. The
-                        // optional shared owner uses the all-null record for absence.
                         #(#buffer_publication)*
-                        unsafe { *#output_local = #transfer; }
-                        #nc::NC_OK
+                        #transfer
                     }
                 }
             },
@@ -578,6 +587,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 #out_param
             ) -> #nc::NcStatus {
                 #(#owner_adoptions)*
+                #receiver_admission
                 #pointer_check
                 #(#arg_conversions)*
                 // SAFETY: The paired table identifies the storage. The caller
@@ -894,13 +904,15 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                 AbiReturnKind::Plain => quote! {
                     (unsafe { #nc::decode_inline::<#rust_ret>(#output_local.assume_init_ref()) })?
                 },
-                AbiReturnKind::ComArc { optional: true, interface_ty, .. } => {
-                    quote! {
-                        (unsafe { #nc::ComArc::<#interface_ty>::__nc_from_raw_optional_owned_checked(#output_local.assume_init()) })?
+                AbiReturnKind::ComArc { optional: true, .. } => quote! {
+                    if #status_local == #nc::NC_S_ABSENT {
+                        ::core::option::Option::None
+                    } else {
+                        ::core::option::Option::Some(unsafe { #output_local.assume_init() })
                     }
-                }
+                },
                 AbiReturnKind::ComArc { optional: false, .. } => quote! {
-                    (unsafe { <#rust_ret>::__nc_from_raw_owned_checked(#output_local.assume_init()) })?
+                    unsafe { #output_local.assume_init() }
                 },
                 AbiReturnKind::BorrowedLoan { interface_ty, mutable, optional } => {
                     // Borrow.exclusive_source_suspends_lender in proof/ComProof/Borrow.lean
@@ -911,9 +923,9 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                         quote! { ComRef }
                     };
                     let decode = if *optional {
-                        quote! { __nc_from_raw_optional_borrowed_checked }
+                        quote! { try_from_optional_raw }
                     } else {
-                        quote! { __nc_from_raw_borrowed_checked }
+                        quote! { try_from_raw }
                     };
                     quote! {
                         // SAFETY: native success lends the exact interface
@@ -944,8 +956,8 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
             ((*#this_local.vtable).#method_ident)(#this_local.object, #(#arg_names,)* #output_argument)
         };
         if #status_local.is_err() { return ::core::result::Result::Err(#status_local); }
-        // ABI success promises initialized output. Acquire owned results before
-        // validating mutable buffers so a buffer error cannot leak that result.
+        // Status selects which result storage is active. Take any transferred
+        // owner before checking buffers so a later error drops that owner.
         let #result_local = #success;
         #(#buffer_acquisition)*
         // Publish only after all converted outputs, including the result, validated.

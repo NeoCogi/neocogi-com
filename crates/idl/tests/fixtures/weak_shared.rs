@@ -67,7 +67,7 @@ mod tests {
     }
     /// All nested handles name the same allocation with no strong reference.
     fn references(one: &ComWeak<CounterAbi>) -> References {
-        References { one: one.clone(), many: vec![one.clone()], fixed: [one.clone(), one.clone()] ,
+        References { one: one.clone(), many: vec![one.clone()], fixed: [one.clone(), one.clone()], valid: true,
         }
     }
     /// Creates an IDL implementation whose interface can be observed across strong owners.
@@ -159,17 +159,16 @@ mod tests {
     fn malformed_borrowed_tokens_fail_before_store_mutation() {
         let (_local, weak, _) = counter();
         let mut store = store(&weak);
-        let facts = references(&weak);
-        let encoded = NcValueRef::new(&facts).unwrap();
-        // SAFETY: copy initialized C wire storage while its backing remains alive.
-        let mut raw = unsafe { encoded.as_ptr().read() };
-        raw.one = NcSharedWeakRaw::null();
-        // SAFETY: the record and every other field retain valid backing storage.
-        assert_eq!(store.capture(unsafe { NcValueRef::from_raw(&raw) }.unwrap()), Err(NC_E_POINTER));
+        assert_eq!(
+            unsafe { NcSharedWeakLender::<CounterAbi>::from_raw(NcSharedWeakRaw::null()) }.err().unwrap(),
+            NC_E_POINTER,
+        );
         let unrelated = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
         let wrong = unrelated.downgrade();
-        raw.one = wrong.as_raw();
-        assert_eq!(store.capture(unsafe { NcValueRef::from_raw(&raw) }.unwrap()), Err(NC_E_NOINTERFACE));
+        assert_eq!(
+            unsafe { NcSharedWeakLender::<CounterAbi>::from_raw(wrong.as_raw()) }.err().unwrap(),
+            NC_E_NOINTERFACE,
+        );
         assert!(store.get().unwrap().same_object(&weak));
     }
 
@@ -201,7 +200,7 @@ mod tests {
         }
     }
 
-    /// An earlier exact field is acquired before a later array leaf fails.
+    /// An earlier exact field is acquired before a later bool fails.
     /// Its temporary weak count must be gone when the last real observer drops.
     #[test]
     fn later_weak_field_rejection_releases_earlier_counts() {
@@ -212,13 +211,10 @@ mod tests {
         let encoded = NcValueRef::new(&facts).unwrap();
         // SAFETY: the encoded record and its referenced storage remain live.
         let mut raw = unsafe { encoded.as_ptr().read() };
-        let unrelated = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
-        let wrong = unrelated.downgrade();
-        raw.fixed.elements[1] = wrong.as_raw();
-        // SAFETY: each present field borrows a genuine shared weak token.
-        // The last fixed field deliberately fails exact interface lookup.
+        raw.valid = 7;
+        // SAFETY: Every weak member is admitted. The trailing raw bool must be checked.
         let code = store.capture(unsafe { NcValueRef::from_raw(&raw) }.unwrap());
-        assert_eq!(code, Err(NC_E_NOINTERFACE));
+        assert_eq!(code, Err(NC_E_INVALID_ARG));
         assert!(store.get().unwrap().same_object(&stored));
         drop(encoded);
         drop(facts);
@@ -233,10 +229,15 @@ mod tests {
     /// Checked acquisition releases a present expired result rejected by identity.
     #[test]
     fn wrong_expired_weak_result_releases_its_final_count() {
-        unsafe extern "C" fn wrong_result(_: *mut core::ffi::c_void, out: *mut NcSharedWeakRaw) -> NcStatus {
-            // SAFETY: the generated caller provides a required writable slot.
-            unsafe { out.write(WEAK_RESULT.replace(NcSharedWeakRaw::null())); }
-            NC_OK
+        unsafe extern "C" fn wrong_result(_: *mut core::ffi::c_void, out: *mut ComWeak<CounterAbi>) -> NcStatus {
+            let proposal = WEAK_RESULT.replace(NcSharedWeakRaw::null());
+            match unsafe { ComWeak::try_from_raw(proposal) } {
+                Ok(owner) => {
+                    unsafe { out.write(owner) };
+                    NC_OK
+                }
+                Err(status) => status,
+            }
         }
 
         let (_local, weak, _) = counter();
@@ -250,7 +251,7 @@ mod tests {
         let raw = owner.into_raw();
         // SAFETY: genuine Store backing with a readable equivalent table.
         // The test callback transfers the wrong expired shared interface token.
-        let malformed = unsafe { ComBox::<StoreAbi>::from_raw_owned(ComRaw { object: raw.object, vtable: &table }) };
+        let malformed = unsafe { ComBox::<StoreAbi>::from_raw(ComRaw { object: raw.object, vtable: &table }) };
         let token = weak.into_raw();
         WEAK_RESULT.set(token);
         WATCH_FREE.set(token.control.cast());
@@ -271,7 +272,7 @@ mod tests {
             capacity: u64,
             flags: *mut u8,
             written: *mut u64,
-            out: *mut NcSharedWeakRaw,
+            out: *mut ComWeak<CounterAbi>,
         ) -> NcStatus {
             // SAFETY: the active Store loan and separate prepared slots are unchanged.
             let status = unsafe { (StoreVtblFor::<StoreObject>::VTABLE.take_with_flags)(this, offset, capacity, flags, written, out) };
@@ -297,7 +298,7 @@ mod tests {
             let mut raw = store.as_com_mut().as_raw();
             raw.vtable = &table;
             // SAFETY: store and the local exact table stay live during this exclusive call.
-            let mut caller = unsafe { ComMut::<StoreAbi>::__nc_from_raw_borrowed_checked(raw) }.unwrap();
+            let mut caller = unsafe { ComMut::<StoreAbi>::try_from_raw(raw) }.unwrap();
             let mut flags = NcOutputBuffer::new();
             WATCH_FREE.set(address);
             assert_eq!(caller.take_with_flags(flags.output(0, 1)).unwrap_err(), NC_E_INVALID_ARG);
@@ -312,13 +313,18 @@ mod tests {
         }
     }
 
-    /// An ABI success with a null weak result is rejected by the generated wrapper.
+    /// The raw adapter rejects a null weak proposal before native publication.
     #[test]
-    fn malformed_successful_weak_result_is_checked() {
+    fn raw_null_weak_result_is_rejected_before_publication() {
         // SAFETY: this fixture supplies the required writable output record.
-        unsafe extern "C" fn null_result(_: *mut core::ffi::c_void, out: *mut NcSharedWeakRaw) -> NcStatus {
-            unsafe { *out = NcSharedWeakRaw::null(); }
-            NC_OK
+        unsafe extern "C" fn null_result(_: *mut core::ffi::c_void, out: *mut ComWeak<CounterAbi>) -> NcStatus {
+            match unsafe { ComWeak::try_from_raw(NcSharedWeakRaw::null()) } {
+                Ok(owner) => {
+                    unsafe { out.write(owner) };
+                    NC_OK
+                }
+                Err(status) => status,
+            }
         }
         let (_local, weak, _) = counter();
         let owner = store(&weak);
@@ -327,7 +333,7 @@ mod tests {
         let raw = owner.into_raw();
         // SAFETY: the table preserves Store's identity and lifecycle, changes only
         // the test output, and remains alive until the adopted sole owner drops.
-        let malformed = unsafe { ComBox::<StoreAbi>::from_raw_owned(ComRaw { object: raw.object, vtable: &table }) };
+        let malformed = unsafe { ComBox::<StoreAbi>::from_raw(ComRaw { object: raw.object, vtable: &table }) };
         assert_eq!(malformed.get().unwrap_err(), NC_E_POINTER);
         drop(malformed);
     }

@@ -100,13 +100,11 @@ unsafe extern "C" fn restore_object_tree(
     bytes: *const u8,
     len: usize,
     limits: NcPersistenceLimits,
-    out: *mut neocogi_com::NcRawSharedOwner<IUnknown>,
+    out: *mut ComArc<IUnknown>,
 ) -> NcStatus {
     if out.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: Initialize the caller's output before any validation or provider call.
-    unsafe { out.write(neocogi_com::NcRawSharedOwner::null()) };
     if context.is_null() || (len != 0 && bytes.is_null()) {
         return NC_E_POINTER;
     }
@@ -124,8 +122,8 @@ unsafe extern "C" fn restore_object_tree(
     let registry = unsafe { &*context.cast::<FactoryRegistry>() };
     match registry.restore_object_tree_with_limits(bytes, limits.into()) {
         Ok(root) => {
-            // SAFETY: The output receives one owned COM reference, not a Rust Box.
-            unsafe { out.write(root.into_raw()) };
+            // SAFETY: The writable slot receives ownership of this admitted root.
+            unsafe { out.write(root) };
             NC_OK
         }
         Err(status) => status.normalize_error(),
@@ -139,35 +137,29 @@ mod tests {
     use super::*;
     use neocogi_com::persistence::Limits;
 
-    /// Rejects missing pointers and clears restore outputs on every failure path.
+    /// Rejects invalid arguments without modifying restore output storage.
     #[test]
     fn invalid_arguments_never_publish_a_context_or_root() {
         let limits = Limits::default().into();
         let mut context = ptr::null_mut();
-        let mut root = neocogi_com::NcRawSharedOwner {
-            view: neocogi_com::ComRaw {
-                object: ptr::dangling_mut(),
-                vtable: ptr::null(),
-            },
+        let sentinel = neocogi_com::ComRaw::<IUnknown> {
+            object: ptr::dangling_mut(),
+            vtable: ptr::null(),
         };
+        let mut root = sentinel;
+        let output = ptr::from_mut(&mut root).cast();
         // SAFETY: Null arguments deliberately exercise defensive rejection; all
         // non-null output slots and the allocated context remain valid here.
         unsafe {
             assert_eq!(create_context(ptr::null_mut()), NC_E_POINTER);
             assert_eq!(create_context(&mut context), NC_OK);
             assert!(!context.is_null());
-            assert_eq!(restore_object_tree(context, ptr::null(), 1, limits, &mut root), NC_E_POINTER);
-            assert!(root.is_null());
-            root = neocogi_com::NcRawSharedOwner {
-                view: neocogi_com::ComRaw {
-                    object: ptr::dangling_mut(),
-                    vtable: ptr::null(),
-                },
-            };
-            assert_eq!(restore_object_tree(ptr::null(), ptr::null(), 0, limits, &mut root), NC_E_POINTER);
-            assert!(root.is_null());
-            assert_eq!(restore_object_tree(context, ptr::dangling(), usize::MAX, limits, &mut root), NC_E_INVALID_ARG);
-            assert!(root.is_null());
+            assert_eq!(restore_object_tree(context, ptr::null(), 1, limits, output), NC_E_POINTER);
+            assert_eq!(root, sentinel);
+            assert_eq!(restore_object_tree(ptr::null(), ptr::null(), 0, limits, output), NC_E_POINTER);
+            assert_eq!(root, sentinel);
+            assert_eq!(restore_object_tree(context, ptr::dangling(), usize::MAX, limits, output), NC_E_INVALID_ARG);
+            assert_eq!(root, sentinel);
             destroy_context(context);
             destroy_context(ptr::null_mut());
         }

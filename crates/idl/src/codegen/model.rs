@@ -128,7 +128,7 @@ pub enum AbiReturnKind {
     },
     /// Owned interface reference transferred through an output pointer.
     ComArc {
-        /// A both-null pair represents successful absence for an optional shared owner.
+        /// A distinct success status reports absence without writing an owner.
         optional: bool,
         /// Distinguishes shared owners, unique owners, and weak control tokens.
         ownership: InterfaceOwnership,

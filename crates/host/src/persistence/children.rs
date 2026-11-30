@@ -7,7 +7,7 @@
 
 use core::ffi::c_void;
 use neocogi_com_sdk::{
-    ComArc, ComInterface, ComObject, IUnknown, IUnknownVTable, NcRawSharedOwner, NcStatus, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, __ComSharedInner,
+    ComArc, ComInterface, ComObject, IUnknown, IUnknownVTable, NcStatus, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, __ComSharedInner,
     lifetime::IUNKNOWN_VTABLE,
     persistence::{IObjectChildrenAbi, IObjectChildrenVTable},
 };
@@ -28,7 +28,7 @@ unsafe impl ComObject for Children {
     const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
     const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, (&raw const CHILDREN_VTABLE).cast()];
 
-    unsafe fn borrow_abi_ref<'a>(object: *mut c_void) -> Result<&'a Self, NcStatus> {
+    unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: the matched receiver remains live through the shared loan.
         unsafe { __ComSharedInner::<Self>::borrow_ref(object) }
     }
@@ -59,6 +59,9 @@ unsafe extern "C" fn count(this: *mut c_void, out: *mut u32) -> NcStatus {
     if out.is_null() {
         return NC_E_POINTER;
     }
+    let Some(this) = core::ptr::NonNull::new(this) else {
+        return NC_E_POINTER;
+    };
     // SAFETY: the live list loan grants shared access to the payload.
     match unsafe { Children::borrow_abi_ref(this) } {
         Ok(object) => {
@@ -74,12 +77,13 @@ unsafe extern "C" fn count(this: *mut c_void, out: *mut u32) -> NcStatus {
 ///
 /// # Safety
 /// `this` is a live list; non-null `out` accepts one interface-pointer write.
-unsafe extern "C" fn get(this: *mut c_void, index: u32, out: *mut NcRawSharedOwner<IUnknown>) -> NcStatus {
+unsafe extern "C" fn get(this: *mut c_void, index: u32, out: *mut ComArc<IUnknown>) -> NcStatus {
     if out.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: the checked destination accepts the null failure record.
-    unsafe { out.write(NcRawSharedOwner::null()) };
+    let Some(this) = core::ptr::NonNull::new(this) else {
+        return NC_E_POINTER;
+    };
     // SAFETY: the live list loan grants shared access to the payload.
     let object = match unsafe { Children::borrow_abi_ref(this) } {
         Ok(object) => object,
@@ -88,7 +92,7 @@ unsafe extern "C" fn get(this: *mut c_void, index: u32, out: *mut NcRawSharedOwn
     match object.values.get(index as usize) {
         Some(child) => {
             // SAFETY: Clone acquires a new owner and out transfers it to the caller.
-            unsafe { out.write(child.clone().into_raw()) };
+            unsafe { out.write(child.clone()) };
             NC_OK
         }
         None => NC_E_OUT_OF_RANGE,

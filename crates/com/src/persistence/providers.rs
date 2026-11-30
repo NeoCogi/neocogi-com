@@ -71,7 +71,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let __nc_dispatch_value = match unsafe {
@@ -114,9 +119,14 @@ const _: () = {
         unsafe extern "C" fn get_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            __nc_out: *mut crate::NcRawSharedOwner<crate::IUnknown>,
+            __nc_out: *mut crate::ComArc<crate::IUnknown>,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let __nc_arg_0 = match unsafe {
@@ -142,7 +152,7 @@ const _: () = {
             match __nc_result {
                 ::core::result::Result::Ok(__nc_value) => {
                     unsafe {
-                        *__nc_out = __nc_value.into_raw();
+                        __nc_out.write(__nc_value);
                     }
                     crate::NC_OK
                 }
@@ -227,7 +237,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <crate::NcGuid as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let __nc_dispatch_value = match unsafe {
@@ -271,7 +286,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let __nc_dispatch_value = match unsafe {
@@ -313,9 +333,14 @@ const _: () = {
         /// lifetime and aliasing contracts through the call and any returned loan.
         unsafe extern "C" fn save_state_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut crate::NcRawSharedOwner<crate::INcBytesAbi>,
+            __nc_out: *mut crate::ComArc<crate::INcBytesAbi>,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let __nc_dispatch_value = match unsafe {
@@ -332,7 +357,7 @@ const _: () = {
             match __nc_result {
                 ::core::result::Result::Ok(__nc_value) => {
                     unsafe {
-                        *__nc_out = __nc_value.into_raw();
+                        __nc_out.write(__nc_value);
                     }
                     crate::NC_OK
                 }
@@ -353,7 +378,12 @@ const _: () = {
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let __nc_dispatch_value = match unsafe {
@@ -396,9 +426,14 @@ const _: () = {
         unsafe extern "C" fn child_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            __nc_out: *mut crate::NcRawSharedOwner<crate::IUnknown>,
+            __nc_out: *mut crate::ComArc<crate::IUnknown>,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let __nc_arg_0 = match unsafe {
@@ -424,7 +459,7 @@ const _: () = {
             match __nc_result {
                 ::core::result::Result::Ok(__nc_value) => {
                     unsafe {
-                        *__nc_out = __nc_value.into_raw();
+                        __nc_out.write(__nc_value);
                     }
                     crate::NC_OK
                 }
@@ -521,9 +556,11 @@ const _: () = {
             __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
             __nc_arg_2: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
                 return crate::NC_E_POINTER;
-            }
+            };
             let __nc_arg_0 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0)
             } {
@@ -592,9 +629,14 @@ const _: () = {
             __nc_arg_1_0_len: ::core::primitive::u64,
             __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
             __nc_arg_2_0: crate::ComRaw<self::IObjectChildrenAbi>,
-            __nc_out: *mut crate::NcRawSharedOwner<crate::IUnknown>,
+            __nc_out: *mut crate::ComArc<crate::IUnknown>,
         ) -> crate::NcStatus {
-            if __nc_this.is_null() || __nc_out.is_null() {
+            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
+                __nc_this,
+            ) else {
+                return crate::NC_E_POINTER;
+            };
+            if __nc_out.is_null() {
                 return crate::NC_E_POINTER;
             }
             let __nc_arg_0_0 = match unsafe {
@@ -622,7 +664,7 @@ const _: () = {
             let __nc_arg_2_0 = match unsafe {
                 crate::ComRef::<
                     self::IObjectChildrenAbi,
-                >::__nc_from_raw_optional_borrowed_checked(__nc_arg_2_0)
+                >::try_from_optional_raw(__nc_arg_2_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
@@ -646,7 +688,7 @@ const _: () = {
             match __nc_result {
                 ::core::result::Result::Ok(__nc_value) => {
                     unsafe {
-                        *__nc_out = __nc_value.into_raw();
+                        __nc_out.write(__nc_value);
                     }
                     crate::NC_OK
                 }

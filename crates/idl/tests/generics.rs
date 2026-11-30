@@ -178,7 +178,7 @@ fn closed_generic_calls_cross_generated_module_boundaries() {
                 (descriptor.acquire.unwrap())(neocogi_com_host::initialize_process()).__nc_complete(descriptor.root_factory)
             }}.unwrap();
             // SAFETY: the adapter transferred the exact generated specialization.
-            let owner = unsafe {{ neocogi_com_sdk::ComArc::<producer::{contract}Abi>::__nc_from_raw_owned_checked(raw.cast()) }}.unwrap();
+            let owner = unsafe {{ neocogi_com_sdk::ComArc::<producer::{contract}Abi>::try_from_raw(raw.cast()) }}.unwrap();
             let peer = owner.query::<consumer::{contract}Abi>().unwrap();
             assert_eq!(peer.get(), Ok(7));
             peer.set(41).unwrap();
