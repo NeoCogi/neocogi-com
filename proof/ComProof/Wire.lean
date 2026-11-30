@@ -28,13 +28,13 @@ Rust return projection. `safe_wrapper_method_body` in
 `crates/idl/src/codegen/interface.rs` checks the native status before reading
 the output. The checked constructors on `ComRef` and `ComMut` in
 `crates/core/src/ptr.rs` inspect method pairs. `completeSharedResult` models
-`ComArc::__nc_from_raw_owned_checked` and its optional form. These check the
-complete shared pair before reading identity and release through its original
-allocation's common header on rejection. `ComBox::__nc_from_raw_owned_checked` in `crates/core/src/boxed.rs`
-selects canonical dispatch for both incoming owners and required boxed results.
-A moved input has no incoming status. It uses the same `adoptBoxedInput`
-decoder as an active boxed result. The caller applies its return projection
-after completing the checked result.
+`ComArc::try_from_raw` at explicit raw imports. Generated owning methods use
+`completeTypedOwner` to move an existing owner or report absence through status.
+`ComBox::try_from_raw`
+in `crates/core/src/boxed.rs` selects canonical dispatch at a raw boxed import.
+A moved raw input has no incoming status. It uses `adoptBoxedInput` to check
+the pair and select its table. The caller applies the return projection after
+completing the declared result.
 -/
 
 namespace ComProof.Wire
@@ -298,6 +298,53 @@ inductive ResultCompletion where
   | rejected (cause : Error) (cleanup : Option OwnerToken)
   deriving DecidableEq, Repr
 
+/-- Generated owning results select the live output with status. Only an
+optional shared slot has an absence outcome. -/
+inductive OwnedResultStatus : Bool → Type where
+  | failure {optional : Bool} (code : Nat) : OwnedResultStatus optional
+  | present {optional : Bool} : OwnedResultStatus optional
+  | absent : OwnedResultStatus true
+
+/-- The writer establishes the admitted owner before reporting present success.
+The generated caller reads it directly, once, into pending output custody. -/
+def completeTypedOwner {optional : Bool} (status : OwnedResultStatus optional) (read : Unit → OwnerToken) :
+    ResultCompletion :=
+  match status with
+  | .failure code => .rejected (.native code) none
+  | .absent => .accepted none
+  | .present => .accepted (some (.owned (read ())))
+
+theorem typed_owner_error_ignores_output {optional : Bool} (code : Nat) (read : Unit → OwnerToken) :
+    completeTypedOwner (.failure (optional := optional) code) read = .rejected (.native code) none := rfl
+
+theorem optional_owner_absence_ignores_output (read : Unit → OwnerToken) :
+    completeTypedOwner .absent read = .accepted none := rfl
+
+theorem optional_owner_absence_iff (status : OwnedResultStatus true) (read : Unit → OwnerToken) :
+    completeTypedOwner status read = .accepted none ↔ status = .absent := by
+  cases status <;> simp [completeTypedOwner]
+
+theorem required_owner_never_absent (status : OwnedResultStatus false) (read : Unit → OwnerToken) :
+    completeTypedOwner status read ≠ .accepted none := by
+  cases status <;> simp [completeTypedOwner]
+
+theorem typed_owner_success_preserves_transfer {optional : Bool} (owner : OwnerToken) :
+    completeTypedOwner (.present (optional := optional)) (fun () => owner) =
+      .accepted (some (.owned owner)) := rfl
+
+/-- Raw receiver ingress passes a present address to storage recovery. The
+recovery operation can separately reject a busy or otherwise unavailable borrow. -/
+def withReceiver (word : Option Nat) (recover : Nat → Except Error α) : Except Error α :=
+  match word with
+  | none => .error .requiredPairAbsent
+  | some address => recover address
+
+theorem missing_receiver_skips_storage (recover : Nat → Except Error α) :
+    withReceiver none recover = .error .requiredPairAbsent := rfl
+
+theorem present_receiver_passes_original_address (address : Nat) (recover : Nat → Except Error α) :
+    withReceiver (some address) recover = recover address := rfl
+
 /-- The caller supplies identity reads and the result of canonical boxed lookup.
 The boxed lookup assumes established boxed backing and an immutable catalog
 with one canonical table per nominal IID, including canonical `IUnknown`.
@@ -336,15 +383,16 @@ def adoptBoxedPair (tables : TableLookup) (expected : Identity) (pair : PresentP
       | .ok table => .accepted (some (.owned (.boxed { pair with tableWord := table })))
       | .error error => .rejected error (some (.boxed pair))
 
-/-- A raw boxed input or active result carries custody only when both words
-are present. This rule is independent of all other argument slots. -/
+/-- A raw boxed input carries custody only when both words are present.
+This rule is independent of all other argument slots. -/
 def adoptBoxedInput (tables : TableLookup) (expected : Identity) (raw : RawPair) :
     ResultCompletion :=
   match raw.admitRequired with
   | .error error => .rejected error none
   | .ok pair => adoptBoxedPair tables expected pair
 
-/-- Check an active returned loan or boxed transfer under its declared slot. -/
+/-- Check an active raw loan result or a boxed transfer presented to an
+explicit checked raw adapter. Generated boxed returns use `completeTypedOwner`. -/
 def completeResult (tables : TableLookup) (expected : Identity)
     {optional : Bool} (kind : ResultKind optional) (status : NativeStatus) (raw : RawPair) :
     ResultCompletion :=
@@ -356,7 +404,7 @@ def completeResult (tables : TableLookup) (expected : Identity)
         | .ok admitted => .accepted (admitted.map (Capability.borrowed access))
     | .boxedOwner => adoptBoxedInput tables expected pair
 
-/-- Generated callers return on a negative status before reading the output. -/
+/-- Checked raw completion skips the output on a negative status. -/
 theorem failed_result_ignores_output (tables : TableLookup) (expected : Identity)
     {optional : Bool} (kind : ResultKind optional) (code : Nat) (raw : RawPair) :
     completeResult tables expected kind (.failure code) raw =
@@ -461,70 +509,44 @@ def adoptSharedPair (identityAt : Nat → Option Identity) (expected : Identity)
   | .ok () => .accepted (some (.owned (.shared owner)))
   | .error error => .rejected error (some (.shared owner))
 
-/-- A raw shared result supplies custody only after shape admission. -/
+/-- A raw shared proposal supplies custody only after required pair admission. -/
 private def decodeSharedResult (identityAt : Nat → Option Identity) (expected : Identity)
-    (optional : Bool) (raw : RawPair) : ResultCompletion :=
-  match raw.admitSlot optional with
-  | .ok none => .accepted none
+    (raw : RawPair) : ResultCompletion :=
+  match raw.admitRequired with
   | .error error => .rejected error none
-  | .ok (some owner) => adoptSharedPair identityAt expected owner
+  | .ok owner => adoptSharedPair identityAt expected owner
 
-/-- Status precedes pair admission for a returned shared transfer. -/
+/-- Status precedes pair admission for a raw shared transfer. -/
 def completeSharedResult (identityAt : Nat → Option Identity) (expected : Identity)
-    (optional : Bool) (status : NativeStatus) (raw : RawPair) : ResultCompletion :=
-  readResult status (fun () => raw) (decodeSharedResult identityAt expected optional)
+    (status : NativeStatus) (raw : RawPair) : ResultCompletion :=
+  readResult status (fun () => raw) (decodeSharedResult identityAt expected)
 
 theorem failed_shared_result_ignores_output (identityAt : Nat → Option Identity) (expected : Identity)
-    (optional : Bool) (code : Nat) (raw : RawPair) :
-    completeSharedResult identityAt expected optional (.failure code) raw =
+    (code : Nat) (raw : RawPair) :
+    completeSharedResult identityAt expected (.failure code) raw =
       .rejected (.native code) none := rfl
 
-theorem malformed_shared_has_no_custody (optional : Bool) (malformed : raw.shape = .malformed) :
-    completeSharedResult identityAt expected optional .success raw =
+theorem malformed_shared_has_no_custody (malformed : raw.shape = .malformed) :
+    completeSharedResult identityAt expected .success raw =
       .rejected .malformedPair none := by
-  cases optional <;>
-    simp [completeSharedResult, readResult, decodeSharedResult, RawPair.admitSlot,
-      RawPair.admitRequired, RawPair.admitOptional, Except.map, malformed]
+  simp [completeSharedResult, readResult, decodeSharedResult, RawPair.admitRequired, malformed]
 
 theorem required_shared_null_has_no_custody (identityAt : Nat → Option Identity)
     (expected : Identity) :
-    completeSharedResult identityAt expected false .success RawPair.null =
+    completeSharedResult identityAt expected .success RawPair.null =
       .rejected .requiredPairAbsent none := rfl
 
-theorem shared_absence_iff_successful_optional_null (identityAt : Nat → Option Identity)
-    (expected : Identity) (optional : Bool) (status : NativeStatus) (raw : RawPair) :
-    completeSharedResult identityAt expected optional status raw = .accepted none ↔
-      status = .success ∧ optional = true ∧ raw = RawPair.null := by
-  cases status with
-  | failure => simp [completeSharedResult, readResult]
-  | success =>
-      simp only [true_and, eq_self]
-      rw [← admit_slot_absent_iff]
-      cases admitted : raw.admitSlot optional with
-      | error => simp [completeSharedResult, readResult, decodeSharedResult, admitted]
-      | ok input =>
-          cases input with
-          | none => simp [completeSharedResult, readResult, decodeSharedResult, admitted]
-          | some pair =>
-              cases checked : checkPresent identityAt expected pair <;>
-                simp [completeSharedResult, readResult, decodeSharedResult, admitted, adoptSharedPair, checked]
-
-/-- A complete active transfer uses the admitted pair directly. Required
-and optional slots agree whenever their raw words admit a present owner. -/
-theorem complete_admitted_shared_result (optional : Bool)
-    (admitted : raw.admitRequired = .ok owner) :
-    completeSharedResult identityAt expected optional .success raw =
+/-- A complete active transfer uses its admitted pair directly. -/
+theorem complete_admitted_shared_result (admitted : raw.admitRequired = .ok owner) :
+    completeSharedResult identityAt expected .success raw =
       adoptSharedPair identityAt expected owner := by
-  obtain rfl := required_admission_preserves_words.mp admitted
-  have shape : owner.toRaw.admitOptional = .ok (some owner) := optional_admission_roundtrip (some owner)
-  cases optional <;>
-    simp [completeSharedResult, readResult, decodeSharedResult, RawPair.admitSlot, Except.map, shape]
+  simp [completeSharedResult, readResult, decodeSharedResult, admitted]
 
-theorem rejected_shared_releases_original (optional : Bool) (owner : PresentPair)
+theorem rejected_shared_releases_original (owner : PresentPair)
     (rejected : checkPresent identityAt expected owner = .error error) :
-    completeSharedResult identityAt expected optional .success owner.toRaw =
+    completeSharedResult identityAt expected .success owner.toRaw =
       .rejected error (some (.shared owner)) := by
-  rw [complete_admitted_shared_result optional (required_admission_roundtrip owner)]
+  rw [complete_admitted_shared_result (required_admission_roundtrip owner)]
   simp [adoptSharedPair, rejected]
 
 /-- Raw required-slot validation admits the pair before reading its signed
@@ -595,7 +617,7 @@ registration selects the matching native bootstrap. -/
 def completeFactory (identityAt : Nat → Option Identity) (expected : Identity) :
     FactoryWire → ResultCompletion
   | .error code => .rejected (.native code) none
-  | .ok raw => decodeSharedResult identityAt expected false raw
+  | .ok raw => decodeSharedResult identityAt expected raw
 
 theorem factory_failure_has_no_owner (identityAt : Nat → Option Identity)
     (expected : Identity) (code : Nat) :
@@ -604,7 +626,7 @@ theorem factory_failure_has_no_owner (identityAt : Nat → Option Identity)
 theorem factory_identity_rejection_has_one_owner (owner : PresentPair)
     (rejected : checkPresent identityAt expected owner = .error error) :
     completeFactory identityAt expected (.ok owner.toRaw) = .rejected error (some (.shared owner)) :=
-  rejected_shared_releases_original false owner rejected
+  rejected_shared_releases_original owner rejected
 
 /-- Accepted host forwarding preserves both words, including a compatible
 incoming table. Erased projection occurs after forwarding. -/
@@ -616,17 +638,15 @@ theorem accepted_factory_forward_preserves_record
   | error => simp [completeFactory] at accepted
   | ok raw =>
       cases admitted : raw.admitRequired with
-      | error => simp [completeFactory, decodeSharedResult, RawPair.admitSlot, admitted, Except.map] at accepted
+      | error => simp [completeFactory, decodeSharedResult, admitted] at accepted
       | ok original =>
           cases sign : checkPresent identityAt expected original with
           | error =>
-              simp [completeFactory, decodeSharedResult, RawPair.admitSlot, admitted, Except.map,
-                adoptSharedPair, sign] at accepted
+              simp [completeFactory, decodeSharedResult, admitted, adoptSharedPair, sign] at accepted
           | ok passed =>
               cases passed
               have same : original = owner := by
-                simpa [completeFactory, decodeSharedResult, RawPair.admitSlot, admitted, Except.map,
-                  adoptSharedPair, sign] using accepted
+                simpa [completeFactory, decodeSharedResult, admitted, adoptSharedPair, sign] using accepted
               subst original
               have words := required_admission_preserves_words.mp admitted
               exact ⟨congrArg Except.ok words, (checkPresent_ok_iff _ _ _).mp sign, words ▸ accepted⟩
@@ -657,11 +677,11 @@ theorem same_pair_respects_declared_custody (tables : TableLookup) (pair : Prese
     (exactId : checkPresent tables.suppliedIdentity expected pair = .ok ()) :
     completeResult tables expected (.borrowed access : ResultKind false) .success pair.toRaw =
       .accepted (some (.borrowed access pair)) ∧
-    completeSharedResult tables.suppliedIdentity expected false .success pair.toRaw =
+    completeSharedResult tables.suppliedIdentity expected .success pair.toRaw =
       .accepted (some (.owned (.shared pair))) := by
   refine ⟨?_, ?_⟩
   · simp [completeResult, readResult, checkBorrowedPair, RawPair.admitSlot, Except.map, exactId]
-  · rw [complete_admitted_shared_result false (required_admission_roundtrip pair)]
+  · rw [complete_admitted_shared_result (required_admission_roundtrip pair)]
     simp [adoptSharedPair, exactId]
 
 /-- Canonical adoption transfers the existing boxed owner and changes only its
@@ -714,11 +734,12 @@ theorem boxed_half_null_ignores_identity_and_catalog (tables : TableLookup) (exp
     adoptBoxedInput tables expected ⟨none, some word⟩ = .rejected .malformedPair none ∧
     adoptBoxedInput tables expected ⟨some word, none⟩ = .rejected .malformedPair none := ⟨rfl, rfl⟩
 
-/-- Checks a required 1-word `NcSharedWeakRaw` return after native dispatch.
-Null transfers nothing (modeled with `.requiredPairAbsent`, matching Rust's
+/-- Checks a required 1-word `NcSharedWeakRaw` at an explicit raw adapter.
+A generated weak result uses `completeTypedOwner`. Null transfers nothing
+(modeled with `.requiredPairAbsent`, matching Rust's
 `NC_E_POINTER`); a present token rejected by `try_cast` owes one
 `NcSharedLifetimeState::weak_release`. See
-[`ComWeak::__nc_from_raw_owned_checked`](../../crates/core/src/weak.rs). -/
+[`ComWeak::try_from_raw`](../../crates/core/src/weak.rs). -/
 def completeWeakResult (checkWeak : Nat → Identity → Except Error Unit) (expected : Identity)
     (status : NativeStatus) (control : Option Nat) : ResultCompletion :=
   match status with
@@ -731,7 +752,7 @@ def completeWeakResult (checkWeak : Nat → Identity → Except Error Unit) (exp
           | .ok () => .accepted (some (.owned (.weakShared addr)))
           | .error err => .rejected err (some (.weakShared addr))
 
-/-- A failed native call carrying a weak return ignores the raw control word. -/
+/-- Failed raw completion ignores the weak control word. -/
 theorem weak_failed_result_ignores_output (checkWeak : Nat → Identity → Except Error Unit)
     (expected : Identity) (code : Nat) (control : Option Nat) :
     completeWeakResult checkWeak expected (.failure code) control =
@@ -743,7 +764,7 @@ theorem weak_null_has_no_owner (checkWeak : Nat → Identity → Except Error Un
     completeWeakResult checkWeak expected .success none =
       .rejected .requiredPairAbsent none := rfl
 
-/-- Rejecting a present weak return on identity lookup leaves one shared weak cleanup. -/
+/-- Rejecting a present raw weak token on identity lookup leaves one weak cleanup. -/
 theorem weak_identity_rejection_releases_weak {checkWeak : Nat → Identity → Except Error Unit}
     {expected : Identity} {addr : Nat} {err : Error}
     (rejected : checkWeak addr expected = .error err) :
@@ -927,7 +948,7 @@ half-null before reading table metadata. Required admission also rejects
 both-null. Rust reports `NC_E_POINTER` for each rejected shape.
 
 [`ComRaw`](../../crates/core/src/raw_handle.rs#L21),
-[`ComRef::__nc_from_raw_optional_borrowed_checked`](../../crates/core/src/ptr.rs),
+[`ComRef::try_from_optional_raw`](../../crates/core/src/ptr.rs),
 [`raw::__nc_validate_iunknown_interface`](../../crates/core/src/ptr.rs),
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs).
 -/
@@ -948,15 +969,15 @@ example : completeResult tables expected (.borrowed (optional := true) .shared) 
 declared ownership, and canonical boxed dispatch. -/
 
 /-!
-### Adopting an owned result
+### Converting a raw owner
 
 Shared rejection releases through the original common header. Boxed adoption
 checks the supplied identity before asking for the canonical table. Success
 keeps the same allocation and moves its owner to the selected table. The
 boxed error branch releases the transferred boxed owner.
 
-[`ComArc::__nc_from_raw_owned_checked`](../../crates/core/src/ptr.rs),
-[`ComBox::__nc_from_raw_owned_checked`](../../crates/core/src/boxed.rs).
+[`ComArc::try_from_raw`](../../crates/core/src/ptr.rs),
+[`ComBox::try_from_raw`](../../crates/core/src/boxed.rs).
 -/
 
 -- The same two words give different capabilities under different declarations.
@@ -980,13 +1001,13 @@ consumes its credit through the common allocation header.
 -/
 
 -- Table 32 is present and readable with a null identity pointer.
-example : completeSharedResult identityAt expected true .success (⟨11, 32⟩ : PresentPair).toRaw =
+example : completeSharedResult identityAt expected .success (⟨11, 32⟩ : PresentPair).toRaw =
     .rejected .missingIdentity (some (.shared ⟨11, 32⟩)) := rfl
 
-example : completeSharedResult identityAt expected true .success ⟨some 11, none⟩ =
+example : completeSharedResult identityAt expected .success ⟨some 11, none⟩ =
     .rejected .malformedPair none := rfl
 
-example : completeSharedResult identityAt expected false .success ⟨none, some 32⟩ =
+example : completeSharedResult identityAt expected .success ⟨none, some 32⟩ =
     .rejected .malformedPair none := rfl
 
 example : checkRequiredPair identityAt expected (⟨11, 32⟩ : PresentPair).toRaw =
@@ -1011,9 +1032,9 @@ example : completeResult tables expected (.borrowed (optional := false) .shared)
     ⟨some 11, some 31⟩ = .rejected .wrongIdentity none := rfl
 
 /-!
-### Adopting a 1-word shared weak return
+### Converting a 1-word raw weak owner
 
-[`ComWeak::__nc_from_raw_owned_checked`](../../crates/core/src/weak.rs)
+[`ComWeak::try_from_raw`](../../crates/core/src/weak.rs)
 rejects null without releasing and releases a present token once when `try_cast`
 rejects its identity, including after expiration
 ([`shared_identity_rejection_frees_the_final_expired_weak`](../../crates/core/src/lifetime/tests/admission.rs#L93)).

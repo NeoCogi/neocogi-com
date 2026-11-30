@@ -492,9 +492,9 @@ structure AdmittedLender (identityAt : Nat → Option Wire.Identity) (expected :
   pair : Wire.PresentPair
   exactIdentity : identityAt pair.tableWord = some expected
 
-/-- Admission either supplies the complete, exact pair or returns the error.
-This corresponds to NcSharedLender.admit. Admission borrows the original credit. -/
-def admitLender (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity)
+/-- `NcSharedLender::from_raw` supplies the complete, exact pair or returns
+the conversion error. The lender borrows the original credit. -/
+def lenderFromRaw (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity)
     (raw : Wire.RawPair) : Except Wire.Error (AdmittedLender identityAt expected) :=
   match checked : Wire.checkRequiredPair identityAt expected raw with
   | .error error => .error error
@@ -502,9 +502,9 @@ def admitLender (identityAt : Nat → Option Wire.Identity) (expected : Wire.Ide
 
 /-- Successful raw admission preserves both words and proves exact identity. -/
 theorem admitted_lender_keeps_words
-    (admitted : admitLender identityAt expected raw = .ok lender) :
+    (admitted : lenderFromRaw identityAt expected raw = .ok lender) :
     raw = lender.pair.toRaw ∧ identityAt lender.pair.tableWord = some expected := by
-  unfold admitLender at admitted
+  unfold lenderFromRaw at admitted
   split at admitted
   · contradiction
   · injection admitted with equal
@@ -514,9 +514,9 @@ theorem admitted_lender_keeps_words
 /-- An absent or half-null required pair supplies no admitted lender. -/
 theorem incomplete_input_cannot_supply_lender (identityAt : Nat → Option Wire.Identity)
     (expected : Wire.Identity) (word : Nat) :
-    admitLender identityAt expected Wire.RawPair.null = .error .requiredPairAbsent ∧
-    admitLender identityAt expected ⟨none, some word⟩ = .error .malformedPair ∧
-    admitLender identityAt expected ⟨some word, none⟩ = .error .malformedPair :=
+    lenderFromRaw identityAt expected Wire.RawPair.null = .error .requiredPairAbsent ∧
+    lenderFromRaw identityAt expected ⟨none, some word⟩ = .error .malformedPair ∧
+    lenderFromRaw identityAt expected ⟨some word, none⟩ = .error .malformedPair :=
   ⟨rfl, rfl, rfl⟩
 
 /-- An admitted lender takes one credit and uses the original exact pair.
@@ -629,7 +629,70 @@ theorem downgrade_retains_same_control (pair : Wire.PresentPair) (control : Nat)
   cases retained
   exact ⟨token.symm, rfl, by simp [State.weak, State.implicitWeak, Nat.add_right_comm]⟩
 
-/-- A retained catalog can answer an exact weak query after expiration.
+/-- The borrowed weak wire carries a present header and exact contract after
+raw admission. It uses the same catalog even when the value has expired. -/
+structure AdmittedWeakLender (checkWeak : Nat → Wire.Identity → Except Wire.Error Unit)
+    (expected : Wire.Identity) where
+  control : Nat
+  exact : checkWeak control expected = .ok ()
+
+/-- Validate the weak header and exact contract before establishing a lender. -/
+def weakLenderFromRaw (checkWeak : Nat → Wire.Identity → Except Wire.Error Unit)
+    (expected : Wire.Identity) (raw : Option Nat) : Except Wire.Error (AdmittedWeakLender checkWeak expected) :=
+  match raw with
+  | none => .error .requiredPairAbsent
+  | some control =>
+      match checked : checkWeak control expected with
+      | .error error => .error error
+      | .ok () => .ok ⟨control, checked⟩
+
+theorem null_weak_lender_is_rejected (checkWeak : Nat → Wire.Identity → Except Wire.Error Unit)
+    (expected : Wire.Identity) :
+    weakLenderFromRaw checkWeak expected none = .error .requiredPairAbsent := rfl
+
+theorem mismatched_weak_lender_is_rejected {address : Nat} (checked : checkWeak address expected = .error error) :
+    weakLenderFromRaw checkWeak expected (some address) = .error error := by
+  simp only [weakLenderFromRaw]
+  split <;> simp_all
+
+theorem weak_lender_from_raw_preserves_control
+    (converted : weakLenderFromRaw checkWeak expected raw = .ok lender) :
+    raw = some lender.control := by
+  cases raw with
+  | none => simp [weakLenderFromRaw] at converted
+  | some address =>
+      simp only [weakLenderFromRaw] at converted
+      split at converted
+      · contradiction
+      · cases converted
+        rfl
+
+/-- Decoding an admitted weak lender acquires only one weak credit, with
+an unchanged strong count and the admitted exact control identity. -/
+theorem admitted_weak_lender_retains_once
+    (lender : AdmittedWeakLender checkWeak expected)
+    (retained : Step limit before .retainWeak after) :
+    checkWeak lender.control expected = .ok () ∧
+      after.strong = before.strong ∧ after.weak = before.weak + 1 := by
+  cases retained
+  exact ⟨lender.exact, rfl, by simp [State.weak, State.implicitWeak, Nat.add_right_comm]⟩
+
+/-- Full signed identity equality lets a weak query reuse its exact source
+evidence and control address. -/
+def selectExactWeak (source : AdmittedWeakLender checkWeak sourceIdentity)
+    (same : sourceIdentity = requestedIdentity) : AdmittedWeakLender checkWeak requestedIdentity :=
+  ⟨source.control, same ▸ source.exact⟩
+
+theorem expired_exact_weak_query_preserves_control
+    (source : AdmittedWeakLender checkWeak sourceIdentity) (same : sourceIdentity = requestedIdentity)
+    (expired : before.strong = 0) (retained : Step limit before .retainWeak after) :
+    (selectExactWeak source same).control = source.control ∧ after.strong = 0 ∧
+      after.weak = before.weak + 1 := by
+  obtain ⟨_, strong, weak⟩ := admitted_weak_lender_retains_once source retained
+  exact ⟨rfl, strong.trans expired, weak⟩
+
+/-- A retained catalog can answer a query for a different signed interface
+after expiration.
 The query acquires a weak credit for the same address while strong remains zero. -/
 theorem expired_weak_query_retains_control {control : Nat} (catalog : Wire.SharedCatalog identityAt)
     (found : catalog.lookup control expected = .ok table)
@@ -871,9 +934,10 @@ example : Trace 2 State.initial [.retainStrong, .releaseStrong] State.initial :=
 /-!
 ## Selecting an interface on an expired weak token
 
-`ComWeak::query` checks the requested identity through metadata retained
-by the source weak. Its successful `weak_retain` maps to `Step.retainWeak`
-even at strong zero. The returned token holds the same control address and
+`ComWeak::query` reuses the source identity on full signed equality. Other
+queries check the catalog retained by the source weak. A successful
+`weak_retain` maps to `Step.retainWeak` even at strong zero. The returned token
+holds the same control address and
 one separate count. The source and selected types can both observe expiration.
 Assume that the source was issued for a Shared interface and the target is
 its allocation's canonical Local IUnknown. The same weakening premise

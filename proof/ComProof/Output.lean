@@ -8,12 +8,14 @@ borrowed destinations. On native success with a count that fits, the reported
 active prefix is initialized. For a converted buffer, the codec supplies a
 checked outcome for each index in that prefix. Identity-wire checks succeed.
 
-The model uses [Wire](Wire.lean) for boxed, strong shared, and weak shared
-result adoption. Successful status-only and decoded copied results supply
-`.accepted none` and no cleanup obligation. Copied-result decoding itself happens before this group
-model. NCIDL requires a checked `Result` for writable buffers and excludes
-borrowed and scoped returns with buffers. Raw storage and provider lifetime
-are premises. Rust tests check the actual outputs and owner destruction.
+The model uses [Wire](Wire.lean) for typed boxed, strong shared, and weak shared
+result transfers. Successful status-only and decoded copied results supply
+`.accepted none` and no cleanup obligation. Copied-result decoding happens
+before this group model. NCIDL requires a checked `Result` for writable buffers
+and excludes borrowed and scoped returns with buffers. The provider contract
+supplies an initialized owner on present success and performs no owner write
+on failure or absence. The model proves when the caller reads and settles that
+owner. Rust and C tests check the actual storage and owner destruction.
 
 ## Rust correspondence
 
@@ -21,16 +23,15 @@ are premises. Rust tests check the actual outputs and owner destruction.
 checks the reported count against capacity before decoding. The proofs
 `acquirePrefix_ok_iff` and `acquirePrefix_agree` describe the validated prefix.
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs)
-generates the following order for the two-output boxed return. Here `words`
-and `flags` are the exclusive prepared output guards.
+generates the following order for the two-output boxed return. `owned_return`
+is a `MaybeUninit<ComBox<IItemAbi>>`. `words` and `flags` are the exclusive
+prepared output guards.
 
 ```rust,ignore
 if status.is_err() {
     return Err(status);
 }
-let returned = unsafe {
-    ComBox::<IItemAbi>::__nc_from_raw_owned_checked(raw_return.assume_init())
-}?;
+let returned = unsafe { owned_return.assume_init() };
 unsafe {
     words.convert_output()?;
     flags.convert_output()?;
@@ -196,9 +197,9 @@ theorem complete_native_failure (tables : Wire.TableLookup) (expected : Wire.Ide
 
 /-- A failed shared status ignores the pair and all writable outputs. -/
 theorem complete_native_shared_failure (identityAt : Nat → Option Wire.Identity)
-    (expected : Wire.Identity) (optional : Bool) (code : Nat)
+    (expected : Wire.Identity) (code : Nat)
     (raw : Wire.RawPair) (prefixes : List Prefix) :
-    complete (Wire.completeSharedResult identityAt expected optional (.failure code) raw) prefixes =
+    complete (Wire.completeSharedResult identityAt expected (.failure code) raw) prefixes =
       .failure (.result (.native code)) none := rfl
 
 /-- A late buffer failure publishes no prefix and preserves the original
@@ -267,13 +268,12 @@ assert_eq!(return_drops.load(SeqCst), 1);
 assert_eq!(input_drops.load(SeqCst), 0);
 ```
 
-The Lean examples use symbolic status 1 for the boolean rejection. In the
-boxed lookup, 20 is the selected canonical table and 30 the supplied table.
+The Lean examples use symbolic error 1 for the boolean rejection. The provider
+already supplied an exact boxed owner with table 20.
 -/
 
 private def exchangeResult : Wire.ResultCompletion :=
-  Wire.completeResult
-    ⟨fun _ => some ⟨7, 9⟩, fun _ _ => .ok 20⟩ ⟨7, 9⟩ .boxedOwner .success ⟨some 11, some 30⟩
+  Wire.completeTypedOwner (.present (optional := false)) (fun () => .boxed ⟨11, 20⟩)
 
 private def shortPrefix : Prefix := ⟨2, 1, fun _ => .ok ()⟩
 private def invalidFlag : Prefix := { shortPrefix with check := fun _ => .error 1 }
@@ -292,8 +292,7 @@ Late conversion settles that original credit and publishes no prefix.
 -/
 
 private def sharedReturn : Wire.ResultCompletion :=
-  Wire.completeSharedResult (fun _ => some ⟨7, 9⟩) ⟨7, 9⟩ false .success
-    (⟨11, 20⟩ : Wire.PresentPair).toRaw
+  Wire.completeTypedOwner (.present (optional := false)) (fun () => .shared ⟨11, 20⟩)
 
 example : complete sharedReturn [shortPrefix, shortPrefix] =
     .success (some (.owned (.shared ⟨11, 20⟩))) [1, 1] := rfl
@@ -301,18 +300,24 @@ example : complete sharedReturn [shortPrefix, shortPrefix] =
 example : complete sharedReturn [shortPrefix, invalidFlag] =
     .failure (.element 1) (some (.shared ⟨11, 20⟩)) := rfl
 
+/-- Optional absence leaves the owner unread and still checks companion
+outputs. A bad prefix therefore rejects the call with zero owner cleanup. -/
+theorem absent_owner_still_checks_outputs (read : Unit → Wire.OwnerToken) :
+    complete (Wire.completeTypedOwner .absent read) [shortPrefix, invalidFlag] =
+      .failure (.element 1) none := rfl
+
 /-!
 ## Weak shared return and a late conversion error
 
 In [`adopted_weak_result_drops_on_late_output_error`](../../crates/idl/tests/fixtures/weak_shared.rs#L266),
-the generated caller adopts a valid 1-word `NcSharedWeakRaw` return before
+the generated caller reads an admitted one-word weak owner before
 validating the companion boolean output buffer. A late boolean conversion error
 leaves the output buffer unpublished and drops the adopted `ComWeak` once,
 even when the underlying allocation has already expired.
 -/
 
 private def weakReturn : Wire.ResultCompletion :=
-  Wire.completeWeakResult (fun _ _ => .ok ()) ⟨7, 9⟩ .success (some 41)
+  Wire.completeTypedOwner (.present (optional := false)) (fun () => .weakShared 41)
 
 example : complete weakReturn [shortPrefix] =
     .success (some (.owned (.weakShared 41))) [1] := rfl

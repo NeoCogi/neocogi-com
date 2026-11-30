@@ -60,14 +60,12 @@ theorem StepAt.release_decrements (step : StepAt limit key .releaseStrong before
     (after key).strong + 1 = (before key).strong :=
   local_release_decrements step.localStep
 
-/-- The declaration and reported outputs of one checked strong-result call. -/
+/-- The declaration and reported outputs of one explicitly checked raw strong transfer. -/
 structure SharedCall where
   /-- Exact identity lookup for readable table prefixes. -/
   identityAt : Nat → Option Wire.Identity
   /-- The result slot's exact interface. -/
   expected : Wire.Identity
-  /-- Whether the result slot permits canonical absence. -/
-  optional : Bool
   /-- Returned native status, checked before using the reported record. -/
   status : Wire.NativeStatus
   /-- Words supplied for the declared result. -/
@@ -82,7 +80,7 @@ structure SharedCall where
 /-- Keep the actual wire adoption and grouped completion as the decision. -/
 def SharedCall.completion (call : SharedCall) : Output.Completion :=
   Output.complete (Wire.completeSharedResult call.identityAt call.expected
-    call.optional call.status call.raw) call.prefixes
+    call.status call.raw) call.prefixes
 
 /-- Custody is established by a positive status, complete record and the
 producer's transferred-credit and common-backing premises. An arithmetic
@@ -190,7 +188,7 @@ theorem settle_late_output (ready : TransferReady call commonBacking original be
     (prefixes : call.prefixes = earlier ++ bad :: later) :
     ∃ after, TransferStep call commonBacking limit original .inFlight before .released after := by
   have failed : call.completion = .failure error (some (.shared original)) := by
-    rw [SharedCall.completion, ready.success, Wire.complete_admitted_shared_result _ ready.admitted, prefixes]
+    rw [SharedCall.completion, ready.success, Wire.complete_admitted_shared_result ready.admitted, prefixes]
     exact Output.late_output_owes_original_shared_release original exactId validEarlier badCheck later
   exact settle_rejected_transfer ready failed
 
@@ -561,7 +559,7 @@ private def sharedBacking (key : Nat) : Prop := key = 7 ∨ key = 8
 private def shortPrefix : Output.Prefix := ⟨2, 1, fun _ => .ok ()⟩
 private def badPrefix : Output.Prefix := ⟨2, 1, fun _ => .error 7⟩
 private def call : SharedCall :=
-  ⟨tableIdentity, identity, false, .success, original.toRaw, [shortPrefix, badPrefix],
+  ⟨tableIdentity, identity, .success, original.toRaw, [shortPrefix, badPrefix],
     fun record _ => record = original⟩
 
 /-- The second allocation may hold its own pending promotion concurrently. -/
@@ -626,15 +624,15 @@ example : wrongIdentityCall.completion = .failure (.result .wrongIdentity) (some
 
 private def failedCall : SharedCall := { call with status := .failure 5 }
 private def incompleteCall : SharedCall := { call with raw := { call.raw with tableWord := none } }
-private def absentCall : SharedCall := { call with optional := true, raw := Wire.RawPair.null, prefixes := [] }
+private def nullCall : SharedCall := { call with raw := Wire.RawPair.null, prefixes := [] }
 
 example : failedCall.completion = .failure (.result (.native 5)) none ∧
-    incompleteCall.completion = .failure (.result .malformedPair) none ∧ absentCall.completion = .success none [] :=
+    incompleteCall.completion = .failure (.result .malformedPair) none ∧ nullCall.completion = .failure (.result .requiredPairAbsent) none :=
   ⟨rfl, rfl, rfl⟩
 
 example : ¬ TransferReady failedCall sharedBacking original before := fun admitted => by cases admitted.success
 example : ¬ TransferReady incompleteCall sharedBacking original before := fun ready => by cases ready.admitted
-example : ¬ TransferReady absentCall sharedBacking original before := fun ready => by cases ready.admitted
+example : ¬ TransferReady nullCall sharedBacking original before := fun ready => by cases ready.admitted
 
 /-!
 ## Interleaved promotions borrowing one weak token
