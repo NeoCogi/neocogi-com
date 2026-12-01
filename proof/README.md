@@ -121,8 +121,12 @@ valid pointer provenance, exact layout and callback threading. The shared
 model checks transitions at their abstract linearization points and proves
 shared-handle transfer weakening (`canTransferShared_weakens`) separately from
 aggregate allocation counts. It leaves Rust atomic ordering and allocator
-behavior to implementation validation. The rollback proof covers the anchor up
-to the implicit weak decrement. Rust borrows the actual weak token until
+behavior to implementation validation. The [Miri ordering tests](../crates/core/src/lifetime/tests/ordering.rs)
+check that final strong cleanup observes a retiring owner's payload write and
+that final weak cleanup observes the destructor's allocation-only write.
+Their Relaxed count polls order the test's two decrements without supplying
+an independent acquire. The rollback proof covers the anchor up to the
+implicit weak decrement. Rust borrows the actual weak token until
 `ComWeak::upgrade(&self)` returns.
 
 `SharedCustody.lean` applies count transitions at canonical object and control

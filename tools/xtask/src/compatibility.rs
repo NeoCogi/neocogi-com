@@ -662,7 +662,11 @@ fn safety(runner: &Runner) -> Result<Value> {
             ),
             (
                 words(&["-p", "neocogi-com", "--lib", "--features", "std"]),
-                vec!["abi::array_tests::array_signature_matches_known_sha256_and_distinguishes_shapes"],
+                vec![
+                    "abi::array_tests::array_signature_matches_known_sha256_and_distinguishes_shapes",
+                    "lifetime::tests::ordering::final_strong_release_observes_peer_write",
+                    "lifetime::tests::ordering::final_weak_release_observes_destructor_write",
+                ],
             ),
             (
                 words(&["-p", "neocogi-com", "--test", "array_values", "--features", "std"]),
