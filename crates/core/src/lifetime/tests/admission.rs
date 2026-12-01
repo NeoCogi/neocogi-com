@@ -122,16 +122,16 @@ fn optional_mutable_loan_checks_presence_before_interface_metadata() {
     let table = core::ptr::NonNull::<IUnknownVTable>::dangling().as_ptr();
     // SAFETY: null supplies absence and neither half-null value supplies a loan.
     unsafe {
-        assert!(matches!(Loan::try_from_optional_raw(ComRaw::null()), Ok(None)));
+        assert!(matches!(Loan::try_from_optional_raw(crate::ValueOption::from_option(None)), Ok(None)));
         assert!(matches!(
-            Loan::try_from_optional_raw(ComRaw { object, vtable: core::ptr::null() }),
+            Loan::try_from_optional_raw(crate::ValueOption::from_option(Some(ComRaw { object, vtable: core::ptr::null() }))),
             Err(NC_E_POINTER)
         ));
         assert!(matches!(
-            Loan::try_from_optional_raw(ComRaw {
+            Loan::try_from_optional_raw(crate::ValueOption::from_option(Some(ComRaw {
                 object: core::ptr::null_mut(),
                 vtable: table
-            }),
+            }))),
             Err(NC_E_POINTER)
         ));
     }

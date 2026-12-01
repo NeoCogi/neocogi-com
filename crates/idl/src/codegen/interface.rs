@@ -481,7 +481,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             },
             AbiReturnKind::BorrowedLoan { optional, .. } => {
                 let pair = if *optional {
-                    quote! { #value_local.as_ref().map(|#value_local| #value_local.as_raw()).unwrap_or_default() }
+                    quote! { #nc::ValueOption::from_option(#value_local.as_ref().map(|#value_local| #value_local.as_raw())) }
                 } else {
                     quote! { #value_local.as_raw() }
                 };
@@ -495,26 +495,16 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 }
             },
             AbiReturnKind::ComArc { optional, .. } => {
-                let transfer = if *optional {
-                    quote! {
-                        match #value_local {
-                            ::core::option::Option::Some(#value_local) => {
-                                unsafe { #output_local.write(#value_local); }
-                                #nc::NC_OK
-                            }
-                            ::core::option::Option::None => #nc::NC_S_ABSENT,
-                        }
-                    }
+                let owner = if *optional {
+                    quote! { #nc::ValueOption::from_option(#value_local) }
                 } else {
-                    quote! {
-                        unsafe { #output_local.write(#value_local); }
-                        #nc::NC_OK
-                    }
+                    quote! { #value_local }
                 };
                 quote! {
                     ::core::result::Result::Ok(#value_local) => {
                         #(#buffer_publication)*
-                        #transfer
+                        unsafe { #output_local.write(#owner); }
+                        #nc::NC_OK
                     }
                 }
             },
@@ -869,7 +859,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
         }
     });
     let arg_preparations = method.args.iter().filter_map(|arg| safe_arg_preparation(nc, arg));
-    let arg_names = method.args.iter().flat_map(safe_vtable_call_args).collect::<Vec<_>>();
+    let arg_names = method.args.iter().flat_map(|arg| safe_vtable_call_args(nc, arg)).collect::<Vec<_>>();
     let buffer_acquisition = method
         .args
         .iter()
@@ -905,11 +895,9 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                     (unsafe { #nc::decode_inline::<#rust_ret>(#output_local.assume_init_ref()) })?
                 },
                 AbiReturnKind::ComArc { optional: true, .. } => quote! {
-                    if #status_local == #nc::NC_S_ABSENT {
-                        ::core::option::Option::None
-                    } else {
-                        ::core::option::Option::Some(unsafe { #output_local.assume_init() })
-                    }
+                    // SAFETY: Successful status initializes the tagged slot.
+                    // Only tag one transfers the provider's admitted typed owner.
+                    (unsafe { #output_local.assume_init().into_option() })?
                 },
                 AbiReturnKind::ComArc { optional: false, .. } => quote! {
                     unsafe { #output_local.assume_init() }
@@ -956,7 +944,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
             ((*#this_local.vtable).#method_ident)(#this_local.object, #(#arg_names,)* #output_argument)
         };
         if #status_local.is_err() { return ::core::result::Result::Err(#status_local); }
-        // Status selects which result storage is active. Take any transferred
+        // Success initializes the declared result slot. Take any transferred
         // owner before checking buffers so a later error drops that owner.
         let #result_local = #success;
         #(#buffer_acquisition)*
@@ -1225,7 +1213,7 @@ fn safe_arg_preparation(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> 
 }
 
 /// Emits the raw values passed for one source-level safe argument.
-fn safe_vtable_call_args(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
+fn safe_vtable_call_args(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.binding;
     match &arg.kind {
         AbiArgKind::ComBox { .. } => vec![quote! { #ident.into_raw() }],
@@ -1235,7 +1223,7 @@ fn safe_vtable_call_args(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2
             access: InterfaceBorrow::OptionalShared | InterfaceBorrow::OptionalMutable,
             ..
         } => {
-            vec![quote! { #ident.as_ref().map(|#ident| #ident.as_raw()).unwrap_or_default() }]
+            vec![quote! { #nc::ValueOption::from_option(#ident.as_ref().map(|#ident| #ident.as_raw())) }]
         }
         AbiArgKind::ComRef { .. } => vec![quote! { #ident.as_raw() }],
         AbiArgKind::CopyFromBufferOffset { .. } => vec![quote! { #ident.offset() }, quote! { #ident.len() }, quote! { #ident.as_ptr() }],

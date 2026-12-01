@@ -1876,8 +1876,8 @@ fn fingerprint_modules(entries: &[ModuleEntry]) -> Result<Vec<ContractDigests>, 
 /// This compiler/build-time encoding revision is independent of runtime and
 /// the native ABI version. Documentation checks use this same prefix;
 /// changing source provenance or Cargo name mangling must not change its bytes.
-/// Revision 17 lowers boxed inputs to by-value raw interface pairs.
-pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v20\0";
+/// Revision 21 lowers optional COM slots to tagged payloads.
+pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v21\0";
 
 /// Encodes the native contract and its Rust-only projection in canonical order.
 fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, ContractDigests)]) -> Result<ContractDigests, ResolutionError> {
@@ -2185,25 +2185,25 @@ enum TypeTag {
     BorrowedMut = 17,
     /// A required, shared-only interface input.
     SharedLoan = 18,
-    /// A nullable, shared-only interface input.
+    /// A tagged optional, shared-only interface input.
     OptionalSharedLoan = 19,
     /// A required, mutable interface input.
     MutableLoan = 20,
-    /// A nullable shared-owner out record.
+    /// A tagged optional shared-owner out record.
     OptionalSharedOwner = 21,
-    /// A nullable shared loan delivered by synchronous continuation.
+    /// A tagged optional shared loan delivered by synchronous continuation.
     ScopedLoan = 22,
     /// A required shared result borrowed from the receiver.
     SharedLoanOut = 23,
-    /// A nullable shared result borrowed from the receiver.
+    /// A tagged optional shared result borrowed from the receiver.
     OptionalSharedLoanOut = 24,
     /// A required whole-value exclusive result borrowed from the receiver.
     MutableLoanOut = 25,
-    /// A nullable whole-value exclusive result borrowed from the receiver.
+    /// A tagged optional whole-value exclusive result borrowed from the receiver.
     OptionalMutableLoanOut = 26,
-    /// A nullable whole-value exclusive input loan.
+    /// A tagged optional whole-value exclusive input loan.
     OptionalMutableLoan = 27,
-    /// A nullable whole-value exclusive loan delivered by synchronous continuation.
+    /// A tagged optional whole-value exclusive loan delivered by synchronous continuation.
     ScopedMutableLoan = 28,
 }
 

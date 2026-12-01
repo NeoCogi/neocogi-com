@@ -7,9 +7,9 @@ Historical draft numbers do not define additional supported COM baselines.
 ## 0.5.0-wip-alpha.1 (development)
 
 - Move admitted shared, boxed and weak owners directly in generated result
-  slots. Encode optional shared absence with `NC_S_ABSENT`. Admit receiver
+  slots. Use one tagged layout for optional owners and loans. Admit receiver
   addresses once and carry admitted weak lenders through borrowed values.
-  This ABI v4 draft uses marker `NCAW` and IDL encoding v20.
+  This ABI v4 draft uses marker `NCAX` and IDL encoding v21.
 
 - Borrow admitted shared owners for persistence registration and save. Save
   acquires only the active frame's persistence projection. Shared value fields

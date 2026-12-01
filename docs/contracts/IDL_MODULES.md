@@ -300,7 +300,7 @@ interface Catalog {
 ```
 
 Shared `&I` and exclusive `&mut I` lower to `ComRef` and `ComMut` in
-generated Rust. Optional loans admit a both-null pair. An ordinary borrowed
+generated Rust. Optional loans carry a tagged object/table payload. Tag zero means absence and tag one selects a complete exact pair. An ordinary borrowed
 return carries the borrow of its receiver after native return. A mutable
 receiver that returns a shared loan still stays mutably borrowed. A shared
 receiver cannot issue an ordinary mutable return. Generated providers use
@@ -324,8 +324,8 @@ enough. A scoped visitor can borrow from a provider-local box during synchronous
 delivery. A borrowed result requires a method without writable output buffers.
 
 A required `ComArc<I>` result transfers one admitted strong owner. An optional
-result writes the owner on present success and returns `NC_S_ABSENT` with an
-untouched owner slot for successful absence. A boxed result transfers the sole
+result writes a tagged slot on success. Only tag one carries the admitted
+owner. A boxed result transfers the sole
 admitted owner. A borrowed result transfers no ownership. Its raw pair is checked
 for shape and exact identity before forming the loan.
 
@@ -351,7 +351,7 @@ slot, and bare unit inputs remain excluded. The
 [recursive value contract](RECURSIVE_VALUE_CONTRACT.md) defines conversion and budgets.
 
 Templates and concrete declarations share the explicit binary declaration
-encoder under `neocogi-idl:module-abi:v20`. The former separate template string
+encoder under `neocogi-idl:module-abi:v21`. The former separate template string
 encoding and its Debug-formatted policy values are removed. Both paths encode
 parameter positions, resolved free identities, member order, authored enum
 assignment presence, and declaration policies. Regenerate bindings and rebuild
@@ -374,7 +374,7 @@ followed by its element type. Base slots retain the explicit bound/free grammar
 described above.
 
 Interfaces have no implementation-role discriminator in their canonical encoding.
-Canonical encoding v20 covers ordinary value and callable-interface contracts,
+Canonical encoding v21 covers ordinary value and callable-interface contracts,
 including the allocation operations carried by `ComArc<I>` wires. A
 `ComBox<I>` input remains a two-word pair passed by value. Rebuild contracts,
 providers and hosts together, including built-in persistence bindings. Nominal IDs, the native ABI version, source-graph
@@ -802,7 +802,7 @@ enter generated contract data. Malformed attribute syntax and duplicate explicit
 UUID overrides remain errors.
 
 Generated nominal IDs and signatures change: rebuild contracts, providers and
-hosts together. Compiler encoding v20 records the versionless contract with
+hosts together. Compiler encoding v21 records the versionless contract with
 two-word shared transfer and lender records. COM discovery uses ABI v2 for SDK 0.3.0,
 ABI v3 for SDK 0.4.0, and ABI v4 on
 this development branch.
@@ -1221,14 +1221,14 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | --- | --- | --- |
 | `&self` receiver | The thunk forms `&T` from the live target. The provider can mutate a guarded field. | Original `object` address and selected method slot. The caller keeps the lender live. |
 | `&mut self` receiver | The thunk forms `&mut T` under a sole owner or admitted exclusive loan. | Original `object` address and selected mutable method slot. Other projections cannot overlap this writer. |
-| `&I` or `Option<&I>` input | `ComRef` grants read access for the call. | Two-word pair. Both-null is allowed only for optional access. |
-| `&mut I` or `Option<&mut I>` input | `ComMut` grants a writer for the call. | Two-word pair. Receiver and arguments jointly obey the alias rules for the target. |
+| `&I` or `Option<&I>` input | `ComRef` grants read access for the call. | Required uses the pair directly. Optional uses a presence tag around the pair. |
+| `&mut I` or `Option<&mut I>` input | `ComMut` grants a writer for the call. | Required uses the pair directly. Optional uses a presence tag around the pair. Receiver and arguments jointly obey the alias rules. |
 | `ComBox<I>` input or result | One sole owner moves after its dependent loans end. | Two-word pair. Dispatch consumes an input and success transfers a result. |
-| `ComArc<I>` result | One independent strong owner. | Admitted `ComArc` on present success. `NC_S_ABSENT` leaves the out slot untouched. |
+| `ComArc<I>` or `Option<ComArc<I>>` result | One independent strong owner when present. | Required returns the admitted owner. Optional uses a presence tag around the typed owner. |
 | Shared field in a checked borrowed aggregate | A lender permits retention during decode. | `NcSharedLender` with both words present and exact identity before any typed wire read. Decode acquires one owner. |
 | `ComWeak<I>` result or weak field in a checked borrowed aggregate | A weak owner holds shared bookkeeping. Calling the target needs a successful promotion. | One non-null header word. A direct result transfers `ComWeak`; a borrowed aggregate carries `NcSharedWeakLender`. |
-| Receiver-bound `&I` or `&mut I` result | Actual lender stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Two-word outcome pair with the declared optionality. The result borrows its target. |
-| `#[scoped]` `Option<&I>` or `Option<&mut I>` result | A real lender, such as a field guard, stays live through the visitor and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Synchronous visitor receives the pair once on success, including absence. Failure makes no delivery. |
+| Receiver-bound `&I` or `&mut I` result | Actual lender stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Required uses the pair directly. Optional uses a presence tag around the pair. The result borrows its target. |
+| `#[scoped]` `Option<&I>` or `Option<&mut I>` result | A real lender, such as a field guard, stays live through the visitor and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Synchronous visitor receives the tagged loan once on success, including absence. Failure makes no delivery. |
 
 A shared provider grants shared whole-value access, including for inherited
 methods. It may use a `Cell` or `RefCell` for local field mutation, and an atomic,

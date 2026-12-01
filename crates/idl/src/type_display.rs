@@ -198,6 +198,6 @@ mod tests {
             "proof::spelling::Wrapper<neocogi::lang::Option<[[proof::base::Atom; 2]; 3]>>"
         );
         assert_eq!(module.declaration(name).unwrap().id.to_string(), "99c3e9a6-76a7-59be-9cb3-22193fca168b");
-        assert_eq!(module.fingerprint_hex(), "a7c2c3313399be8e3fe103478e40ffa8060bb8c360c59e30bb4968192af73068");
+        assert_eq!(module.fingerprint_hex(), "df246ac72e115e24d71ef7c9cd27872484e3b1dbbfc94b64372e60799f12d6c9");
     }
 }

@@ -344,14 +344,14 @@ pub enum ParameterPassing {
     InputBuffer,
     /// A fresh writable element buffer.
     OutputBuffer,
-    /// A read-only interface loan. Only optional inputs accept both-null.
+    /// A read-only interface loan. Optional inputs use a tagged slot.
     SharedLoan {
-        /// Both-null denotes absence.
+        /// Whether the slot carries a presence tag.
         optional: bool,
     },
     /// A whole-value exclusive loan for the call.
     MutableLoan {
-        /// Both-null denotes absence.
+        /// Whether the slot carries a presence tag.
         optional: bool,
     },
     /// An exclusive owner moved through a by-value raw interface pair.
@@ -367,7 +367,7 @@ pub enum ReturnPassing {
     Copied,
     /// One shared owner transferred as a two-word record.
     SharedOwner {
-        /// All-null denotes a successful absence.
+        /// Whether success writes a presence tag around the typed owner.
         optional: bool,
     },
     /// One exclusive owner transferred in an ordinary out-pair.
@@ -378,7 +378,7 @@ pub enum ReturnPassing {
     BorrowedLoan {
         /// The result grants whole-value exclusive access.
         mutable: bool,
-        /// Both-null denotes absence.
+        /// Whether the slot carries a presence tag.
         optional: bool,
     },
     /// An optional loan delivered only within a synchronous continuation.

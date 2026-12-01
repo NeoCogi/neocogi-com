@@ -65,7 +65,7 @@ together; do not combine COM Rust types from different package versions. ABI
 family 2, core generation 19, IDL encoding v14 and NCB-v1 bytes retain their
 independent authorities in that published release. The development ABI persistence input contract
 uses the [current native ABI](../abi.md#abi-identities-and-versions)
-alongside IDL v20 callable slot signatures and the existing NCB-v1 format.
+alongside IDL v21 callable slot signatures and the existing NCB-v1 format.
 
 Merge the candidate to master and push for native CI before publication. Publish
 only after every required job for that exact commit passes. Historical prototype

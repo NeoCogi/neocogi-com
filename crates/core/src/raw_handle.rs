@@ -10,8 +10,8 @@ use crate::ComInterface;
 
 /// Two-word C ABI record for an object address and an interface dispatch table.
 ///
-/// The canonical absent value has both fields null. A half-null pair is
-/// malformed. A present value has both fields non-null. The producer of a
+/// A present loan or owner requires both fields non-null. Optional loans carry
+/// this record inside a tagged slot. The producer of a
 /// present pair supplies the matching live object and readable table for the
 /// declaring slot. Presence alone establishes neither validity nor authority.
 /// Copying the record acquires no strong credit. Public fields support foreign
@@ -33,14 +33,14 @@ impl<T: ComInterface + ?Sized> Clone for ComRaw<T> {
     }
 }
 impl<T: ComInterface + ?Sized> ComRaw<T> {
-    /// Constructs the canonical absent pair used by optional inputs and failed outputs.
+    /// Constructs a raw record with both words null.
     pub const fn null() -> Self {
         Self {
             object: core::ptr::null_mut(),
             vtable: core::ptr::null(),
         }
     }
-    /// Reports canonical absence; a half-null malformed pair returns false.
+    /// Reports whether both raw words are null.
     pub const fn is_null(self) -> bool {
         self.object.is_null() && self.vtable.is_null()
     }
@@ -61,7 +61,7 @@ impl<T: ComInterface + ?Sized> ComRaw<T> {
     }
 }
 impl<T: ComInterface + ?Sized> Default for ComRaw<T> {
-    /// Defaults to absence, never to an owned object.
+    /// Defaults to two null words.
     fn default() -> Self {
         Self::null()
     }
@@ -82,7 +82,7 @@ impl<T: ComInterface + ?Sized> Eq for ComRaw<T> {}
 
 /// C transfer of one strong owner, independently of its selected method table.
 ///
-/// Both pointers null denote absence. A partial record transfers no owner.
+/// An incomplete record transfers no owner.
 /// A complete record transfers exactly one credit on a common shared header at
 /// the original object address. The declared slot and producer supply this authority.
 ///
@@ -113,7 +113,7 @@ impl<T: ComInterface + ?Sized> NcRawSharedOwner<T> {
         Self { view: ComRaw::null() }
     }
 
-    /// Checks only the complete optional absence shape.
+    /// Reports whether both raw words are null.
     pub const fn is_null(&self) -> bool {
         self.view.is_null()
     }

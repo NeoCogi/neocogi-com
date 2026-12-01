@@ -347,13 +347,65 @@ unsafe impl ComValue for bool {
 // SAFETY: boolean wire bytes do not borrow any source storage.
 unsafe impl ComInlineValue for bool {}
 
-/// Raw optional storage reads its payload only when the validated tag is present.
+/// C-layout optional slot for raw loans, moved owners, and copied wire values.
+///
+/// The discriminant selects the active payload. The carrier has no destructor.
+/// A present owner is moved exactly once through the declared transfer.
 #[repr(C)]
-pub struct ValueOption<W: Copy> {
+pub struct ValueOption<W> {
     /// Zero denotes absent; one denotes the initialized payload.
     pub present: u8,
     /// Absent values do not require an initialized payload.
     pub payload: core::mem::MaybeUninit<W>,
+}
+impl<W> ValueOption<W> {
+    /// Encodes absence without initializing a payload or moves a present value into the slot.
+    pub fn from_option(value: Option<W>) -> Self {
+        match value {
+            None => Self {
+                present: 0,
+                payload: core::mem::MaybeUninit::uninit(),
+            },
+            Some(value) => Self {
+                present: 1,
+                payload: core::mem::MaybeUninit::new(value),
+            },
+        }
+    }
+
+    /// Moves the initialized arm out after checking the discriminant.
+    ///
+    /// # Safety
+    /// Tag one supplies an initialized, valid W. Its ownership or lending
+    /// authority follows the declaring slot. Other tags transfer no payload.
+    pub unsafe fn into_option(self) -> Result<Option<W>, NcStatus> {
+        if self.is_present()? {
+            Ok(Some(unsafe { self.payload.assume_init() }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Lends the active value after checking the discriminant.
+    ///
+    /// # Safety
+    /// Tag one supplies an initialized W valid to borrow for this call.
+    unsafe fn as_option(&self) -> Result<Option<&W>, NcStatus> {
+        if self.is_present()? {
+            Ok(Some(unsafe { self.payload.assume_init_ref() }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Validates the only two supported tag values without reading the payload.
+    fn is_present(&self) -> Result<bool, NcStatus> {
+        match self.present {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(NC_E_INVALID_TAG),
+        }
+    }
 }
 impl<W: Copy> Copy for ValueOption<W> {}
 impl<W: Copy> Clone for ValueOption<W> {
@@ -369,64 +421,34 @@ unsafe impl<T: ComValue> ComValue for Option<T> {
     type KeepAlive = Option<T::KeepAlive>;
     fn encode_value(&self, budget: &mut ValueBudget) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus> {
         budget.value(|budget| match self {
-            None => Ok((
-                ValueOption {
-                    present: 0,
-                    payload: core::mem::MaybeUninit::uninit(),
-                },
-                None,
-            )),
+            None => Ok((ValueOption::from_option(None), None)),
             Some(value) => {
                 let (wire, storage) = value.encode_value(budget)?;
-                Ok((
-                    ValueOption {
-                        present: 1,
-                        payload: core::mem::MaybeUninit::new(wire),
-                    },
-                    Some(storage),
-                ))
+                Ok((ValueOption::from_option(Some(wire)), Some(storage)))
             }
         })
     }
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
-        budget.value(|budget| match wire.present {
-            0 => Ok(None),
-            // SAFETY: the validated present tag selects the initialized raw payload.
-            1 => unsafe { T::decode_value(wire.payload.assume_init_ref(), budget) }.map(Some),
-            _ => Err(NC_E_INVALID_TAG),
+        budget.value(|budget| {
+            unsafe { wire.as_option() }?
+                .map(|payload| unsafe { T::decode_value(payload, budget) })
+                .transpose()
         })
     }
     /// Converts the selected optional payload after the complete bound was checked.
     unsafe fn encode_prechecked(&self) -> Result<(Self::AbiRepr, Self::KeepAlive), NcStatus> {
         match self {
-            None => Ok((
-                ValueOption {
-                    present: 0,
-                    payload: core::mem::MaybeUninit::uninit(),
-                },
-                None,
-            )),
+            None => Ok((ValueOption::from_option(None), None)),
             Some(value) => {
                 // SAFETY: the enclosing bound includes the present child's maximum cost.
                 let (wire, storage) = unsafe { value.encode_prechecked() }?;
-                Ok((
-                    ValueOption {
-                        present: 1,
-                        payload: core::mem::MaybeUninit::new(wire),
-                    },
-                    Some(storage),
-                ))
+                Ok((ValueOption::from_option(Some(wire)), Some(storage)))
             }
         }
     }
     /// Validates presence before inspecting the prechecked optional payload.
     unsafe fn decode_prechecked(wire: &Self::AbiRepr) -> Result<Self, NcStatus> {
-        match wire.present {
-            0 => Ok(None),
-            // SAFETY: the tag selects initialized storage and the child bound fits.
-            1 => unsafe { T::decode_prechecked(wire.payload.assume_init_ref()) }.map(Some),
-            _ => Err(NC_E_INVALID_TAG),
-        }
+        unsafe { wire.as_option() }?.map(|payload| unsafe { T::decode_prechecked(payload) }).transpose()
     }
 }
 

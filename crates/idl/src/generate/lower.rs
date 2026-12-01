@@ -116,9 +116,13 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
                 }
                 _ => unreachable!("filtered interface loans"),
             };
+            let abi_ty = match access {
+                InterfaceBorrow::OptionalShared | InterfaceBorrow::OptionalMutable => syn::parse_quote!(#nc::ValueOption<#nc::ComRaw<#interface>>),
+                InterfaceBorrow::Shared | InterfaceBorrow::Mutable => syn::parse_quote!(#nc::ComRaw<#interface>),
+            };
             (
                 rust_type(rust_ty)?,
-                syn::parse_quote!(#nc::ComRaw<#interface>),
+                abi_ty,
                 AbiArgKind::ComRef {
                     interface_ty: Box::new(interface),
                     access,
@@ -188,7 +192,11 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
             } else {
                 loan
             };
-            let abi_ty = syn::parse_quote!(#nc::ComRaw<#interface_ty>);
+            let abi_ty = if optional {
+                syn::parse_quote!(#nc::ValueOption<#nc::ComRaw<#interface_ty>>)
+            } else {
+                syn::parse_quote!(#nc::ComRaw<#interface_ty>)
+            };
             let interface_ty = Box::new(interface_ty);
             let kind = if matches!(passing, ReturnPassing::ScopedLoan { .. }) {
                 AbiReturnKind::ScopedLoan { interface_ty, mutable }
@@ -210,9 +218,12 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
     } else {
         owner.clone()
     };
-    // A successful owning slot transfers the typed owner directly. Optional
-    // shared absence is selected by its status before output storage is read.
-    let abi_ty = rust_type(owner)?;
+    // A present owning slot transfers the typed owner directly.
+    let abi_ty = if optional {
+        syn::parse_quote!(#nc::ValueOption<#owner>)
+    } else {
+        rust_type(owner)?
+    };
     Ok(AbiReturn {
         rust_ty: rust_type(rust_ty)?,
         abi_ty,

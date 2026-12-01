@@ -453,13 +453,14 @@ mod persistence_abi;
 #[cfg(test)]
 mod callable_slots {
     use super::*;
-    use core::ffi::c_void;
+    use core::{ffi::c_void, mem::MaybeUninit};
     use std::{
         cell::{Cell, RefCell},
         panic::{AssertUnwindSafe, catch_unwind},
     };
     use neocogi_com_sdk::{
         ComBox, ComInterface, ComMut, ComRaw, ComValue, NcScopedResultCallback, NC_E_BUSY, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_POINTER,
+        NC_OK, ValueOption,
     };
 
     /// Real generated provider with a replaceable field and a stable lender.
@@ -577,22 +578,16 @@ mod callable_slots {
 
     unsafe extern "C" {
         fn nc_c_copied_choice(object: *mut c_void, mode: u32, out: *mut <NativeChoice as ComValue>::AbiRepr) -> NcStatus;
-        fn nc_c_exercise_callable_slots(
-            source: ComRaw<INativeCapabilityAbi>,
-            pointer: NcStatus,
-            dropped: NcStatus,
-            thread: extern "C" fn() -> *const c_void,
-        ) -> i32;
+        fn nc_c_matches_callable_slot_layout(size: usize, align: usize, tag_offset: usize, payload_offset: usize) -> core::ffi::c_int;
+        fn nc_c_exercise_callable_slots(source: ComRaw<INativeCapabilityAbi>, thread: extern "C" fn() -> *const c_void) -> i32;
         fn nc_c_exercise_boxed_loan_slots(
             source: ComRaw<INativeCapabilityAbi>,
             root: ComRaw<INativeBoxedActionsAbi>,
-            pointer: NcStatus,
-            dropped: NcStatus,
             thread: extern "C" fn() -> *const c_void,
         ) -> i32;
         fn nc_c_move_boxed_child(root: ComRaw<INativeBoxedActionsAbi>, child: ComRaw<INativeBoxedActionsAbi>) -> NcStatus;
         fn nc_c_absent_required_boxed_result(object: *mut c_void, out: *mut ComRaw<INativeBoxedActionsAbi>) -> NcStatus;
-        fn nc_c_adverse_optional_result(object: *mut c_void, mode: u32, out: *mut ComArc<INativeValueAbi>) -> NcStatus;
+        fn nc_c_adverse_optional_result(object: *mut c_void, mode: u32, out: *mut ValueOption<ComArc<INativeValueAbi>>) -> NcStatus;
         fn nc_c_adverse_scoped_result(object: *mut c_void, mode: u32, context: *mut c_void, visit: Option<NcScopedResultCallback<INativeValueAbi>>)
         -> NcStatus;
     }
@@ -616,31 +611,51 @@ mod callable_slots {
         ..INativeValueVtblFor::<NativeValue>::VTABLE
     };
 
-    unsafe extern "C" fn adverse_borrowed_result(object: *mut c_void, mode: u32, out: *mut ComRaw<INativeValueAbi>) -> NcStatus {
-        if mode == 3 || mode == 4 {
-            // SAFETY: This table belongs to Capability. Its stable field's
-            // provider outlives this receiver, and out is separate writable storage.
-            let receiver = unsafe { <Capability as neocogi_com_sdk::ComObject>::borrow_abi_ref(core::ptr::NonNull::new(object).unwrap()) }.unwrap();
-            let backing = receiver.stable.as_raw();
-            unsafe {
-                out.write(ComRaw {
-                    object: if mode == 3 { backing.object } else { core::ptr::null_mut() },
-                    vtable: &WRONG_BORROWED_TABLE,
-                });
-            }
-            neocogi_com_sdk::NC_OK
-        } else {
-            if mode == 2 {
-                return NC_E_DROPPED;
-            }
-            let pair = ComRaw {
-                object: if mode == 1 { object } else { core::ptr::null_mut() },
-                vtable: core::ptr::null(),
-            };
-            // SAFETY: This borrowed output has room for exactly one pair.
-            unsafe { out.write(pair) };
-            neocogi_com_sdk::NC_OK
+    /// Uses the live exact lender but independently controls the tagged output.
+    unsafe extern "C" fn adverse_borrowed_result(object: *mut c_void, mode: u32, out: *mut ValueOption<ComRaw<INativeValueAbi>>) -> NcStatus {
+        if mode == 2 {
+            return NC_E_DROPPED;
         }
+        // SAFETY: This replacement table belongs to a live Capability receiver.
+        let backing = unsafe { nc_rust_optional_lender(object) };
+        let (present, pair) = match mode {
+            0 => (0, ComRaw { vtable: &WRONG_BORROWED_TABLE, ..backing }),
+            1 => (1, ComRaw { vtable: core::ptr::null(), ..backing }),
+            3 => (1, ComRaw { vtable: &WRONG_BORROWED_TABLE, ..backing }),
+            4 => (1, ComRaw { object: core::ptr::null_mut(), ..backing }),
+            5 => (2, ComRaw { vtable: &WRONG_BORROWED_TABLE, ..backing }),
+            6 => (1, backing),
+            _ => (1, ComRaw::null()),
+        };
+        // SAFETY: The caller provides one aligned writable tagged out slot. The
+        // backing field keeps exact present loans live for the receiver borrow.
+        unsafe { out.write(ValueOption { present, payload: MaybeUninit::new(pair) }) };
+        if mode == 0 || mode == 6 { NcStatus::from_code(1) } else { NC_OK }
+    }
+
+    /// Lends the exact stable field used by C for its tagged fixture responses.
+    ///
+    /// # Safety
+    ///
+    /// C calls this only with the live Capability receiver, without keeping the
+    /// raw pair beyond that receiver's borrow. The pair transfers no ownership.
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn nc_rust_optional_lender(object: *mut c_void) -> ComRaw<INativeValueAbi> {
+        // SAFETY: The fixture's independently authored table uses Capability storage.
+        let receiver = unsafe { <Capability as neocogi_com_sdk::ComObject>::borrow_abi_ref(core::ptr::NonNull::new(object).unwrap()) }.unwrap();
+        receiver.stable.as_raw()
+    }
+
+    /// Copies one live shared owner from the stable field for the C result.
+    ///
+    /// # Safety
+    ///
+    /// C supplies the live Capability receiver and must settle the transfer.
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn nc_rust_owned_optional_value(object: *mut c_void) -> neocogi_com_sdk::NcRawSharedOwner<INativeValueAbi> {
+        // SAFETY: The fixture's independently authored table uses Capability storage.
+        let receiver = unsafe { <Capability as neocogi_com_sdk::ComObject>::borrow_abi_ref(core::ptr::NonNull::new(object).unwrap()) }.unwrap();
+        receiver.stable.clone().into_raw()
     }
 
     #[com_object(INativeValue)]
@@ -681,13 +696,18 @@ mod callable_slots {
     #[unsafe(no_mangle)]
     unsafe extern "C" fn nc_rust_write_value_from_raw(
         raw: neocogi_com_sdk::NcRawSharedOwner<INativeValueAbi>,
-        out: *mut ComArc<INativeValueAbi>,
+        out: *mut ValueOption<ComArc<INativeValueAbi>>,
     ) -> NcStatus {
         match unsafe { neocogi_com_sdk::testing::try_shared_from_raw(raw) } {
             Ok(owner) => {
                 // SAFETY: The C adapter forwards the generated caller's writable slot.
-                unsafe { out.write(owner) };
-                neocogi_com_sdk::NC_OK
+                unsafe {
+                    out.write(ValueOption {
+                        present: 1,
+                        payload: MaybeUninit::new(owner),
+                    })
+                };
+                NC_OK
             }
             Err(status) => status,
         }
@@ -733,22 +753,38 @@ mod callable_slots {
         ComBox::new(BoxedActions { value: None, child: Some(child) })
     }
 
+    /// Compares the Rust specialization against each independently authored equivalent C layout.
+    fn check_c_optional_layout<T>() {
+        use core::mem::{align_of, offset_of, size_of};
+
+        type Wire<T> = ValueOption<T>;
+        // SAFETY: The C checker receives plain size and offset values.
+        assert_eq!(
+            unsafe {
+                nc_c_matches_callable_slot_layout(
+                    size_of::<Wire<T>>(),
+                    align_of::<Wire<T>>(),
+                    offset_of!(Wire<T>, present),
+                    offset_of!(Wire<T>, payload),
+                )
+            },
+            1
+        );
+    }
+
     #[test]
     fn native_c_consumes_owned_optional_and_scoped_slots() {
+        check_c_optional_layout::<ComRaw<INativeValueAbi>>();
+        check_c_optional_layout::<ComArc<INativeValueAbi>>();
+        check_c_optional_layout::<ComRaw<INativeBoxedActionsAbi>>();
         let receiver = capability();
         let mut root = boxed_actions(receiver.find(0).unwrap());
         let loan = root.as_com_mut();
         // SAFETY: the C fixture borrows the live shared and exclusive receivers,
         // calls the exact slots, and uses each child only within its lending borrow.
-        assert_eq!(
-            unsafe { nc_c_exercise_boxed_loan_slots(receiver.as_raw(), loan.as_raw(), NC_E_POINTER, NC_E_DROPPED, native_thread) },
-            0
-        );
+        assert_eq!(unsafe { nc_c_exercise_boxed_loan_slots(receiver.as_raw(), loan.as_raw(), native_thread) }, 0);
         // SAFETY: The exact receiver and all its lenders outlive the C call.
-        assert_eq!(
-            unsafe { nc_c_exercise_callable_slots(receiver.as_raw(), NC_E_POINTER, NC_E_DROPPED, native_thread) },
-            0
-        );
+        assert_eq!(unsafe { nc_c_exercise_callable_slots(receiver.as_raw(), native_thread) }, 0);
         assert!(receiver.find(0).is_none());
 
         let value = ComArc::new(NativeValue { value: 73 });
@@ -793,6 +829,20 @@ mod callable_slots {
         }
         assert!(receiver.find(4).is_none());
         assert_eq!(receiver.load(4).unwrap_err(), NC_E_POINTER);
+        assert!(receiver.find(5).is_none());
+        assert_eq!(receiver.load(5).unwrap_err(), NC_E_INVALID_TAG);
+        assert_eq!(receiver.stable(5).unwrap_err(), NC_E_INVALID_TAG);
+        assert_eq!(receiver.stable(7).unwrap_err(), NC_E_POINTER);
+        assert!(catch_unwind(AssertUnwindSafe(|| receiver.direct_loan(5))).is_err());
+        assert_eq!(receiver.find(6).unwrap().value(), Ok(42));
+        let owner = receiver.load(6).unwrap().unwrap();
+        let loan = receiver.stable(6).unwrap().unwrap();
+        assert_eq!(receiver.direct_loan(6).unwrap().as_raw(), loan.as_raw());
+        assert_eq!(owner.as_raw(), loan.as_raw());
+        assert_eq!(loan.value(), Ok(42));
+        // SAFETY: into_raw transfers the one returned credit. The two
+        // receiver fields and the boxed test child still own the allocation.
+        assert_eq!(unsafe { neocogi_com_sdk::testing::release_shared(owner.into_raw()) }, 3);
         OWNED_REJECTIONS.with(|count| count.set(0));
         assert_eq!(receiver.load(3).unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
         assert_eq!(OWNED_REJECTIONS.with(Cell::get), 1);
@@ -826,8 +876,13 @@ mod callable_slots {
             (3, NC_E_INVALID_ARG),
             (4, NC_E_INVALID_ARG),
             (5, NC_E_INVALID_ARG),
+            (6, NC_E_INVALID_TAG),
         ] {
             assert_eq!(INativeCapabilityAbi::with_observed(receiver.as_com_ref(), mode, visit), Err(expected));
         }
+        assert_eq!(
+            INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 7, |loan| loan.value()),
+            Ok(Some(Ok(42)))
+        );
     }
 }

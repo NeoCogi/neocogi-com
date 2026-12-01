@@ -628,7 +628,7 @@ const _: () = {
             __nc_arg_1_0_offset: ::core::primitive::u64,
             __nc_arg_1_0_len: ::core::primitive::u64,
             __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
-            __nc_arg_2_0: crate::ComRaw<self::IObjectChildrenAbi>,
+            __nc_arg_2_0: crate::ValueOption<crate::ComRaw<self::IObjectChildrenAbi>>,
             __nc_out: *mut crate::ComArc<crate::IUnknown>,
         ) -> crate::NcStatus {
             let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(

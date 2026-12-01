@@ -15,8 +15,8 @@ revision. The plugin descriptor and host bundle both carry `abi_magic` followed
 by `abi_version`. Initialize them with `NC_COM_ABI_MAGIC` and
 `NC_COM_ABI_VERSION`. The runtime checks the marker and version before using
 provider metadata. The generated adapter checks the same fields before using
-host tables or acquiring factories. Use the `NCAW` marker, IDL fingerprint
-encoding v20 and inspection schema 14 for this cutover. The numeric native ABI
+host tables or acquiring factories. Use the `NCAX` marker, IDL fingerprint
+encoding v21 and inspection schema 14 for this cutover. The numeric native ABI
 remains 4. Exact IID and signature checks still apply.
 
 Keep the `RegisteredPlugin` returned by load or static registration and call
@@ -78,7 +78,9 @@ and exact identity at their respective adapters. Checkout fixtures use
 The `test-support` Cargo feature makes those adapters available to integration
 tests that compile the SDK as a dependency.
 Generated methods and host restore move admitted owners directly. An optional
-shared result can return `NC_S_ABSENT` and leave its owner output slot untouched.
+shared result writes a tag on success. Tag zero leaves its payload unread and
+tag one transfers the typed owner. Optional borrowed inputs, ordinary outputs
+and scoped callback arguments use the same tagged record with a raw pair.
 Factory bootstrap uses `NcRawSharedOwner`.
 Shared fields in borrowed aggregate wires use `NcSharedLender` from an exact
 owner. The fixtures can also check explicitly authored `NcRawSharedLender`

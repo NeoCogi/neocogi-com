@@ -284,14 +284,14 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             "borrowed_mut",
             "exclusive target access across all projections for the call",
             "lends exclusive target access and transfers no ownership",
-            "Both-null denotes successful absence",
+            "Tag zero denotes successful absence",
         ),
         (
             "ExclusiveLoansVTable",
             "scoped_mut",
             "shared target access for the call",
             "lends exclusive target access for the complete callback",
-            "Both-null denotes successful absence",
+            "Tag zero denotes successful absence",
         ),
     ] {
         let slot = file

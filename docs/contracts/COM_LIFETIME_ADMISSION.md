@@ -24,8 +24,9 @@ receiver rejects the proposed method table's identity.
 Wrong-policy tokens violate the producer contract. Do not classify them using
 metadata or function addresses. A null required record or a partial record
 returns `NC_E_POINTER` without dereferencing its pointers or changing ownership.
-An optional slot treats two null words as absence without reading pointees or
-changing ownership. Successful typed handles keep both pointer words
+An optional slot uses tag zero for absence. Tag zero and unknown tags skip
+the payload. Tag one requires a complete loan pair or a typed owner.
+Successful typed handles keep both pointer words
 non-null through cloning, reborrowing and encoding. At a checked raw boundary,
 admit the pair once and use the admitted pair for exact identity and the slot's
 ownership operation. The shape check establishes only which words are present.
@@ -52,7 +53,8 @@ A boxed input transfers its pair by value at dispatch. The thunk settles every
 genuine transfer before any early return. Adopted boxes drop on rejection.
 `ComBox::from_raw` requires the caller to establish both words, exact
 identity, boxed backing and custody. It preserves those words directly.
-In checked optional slots, only both-null is canonical absence.
+In checked optional slots, tag zero denotes absence before any payload access.
+A selected raw pair with either word null is rejected.
 [By-value boxed arguments](../abi.md#by-value-boxed-arguments)
 
 ## Destruction and weak retention

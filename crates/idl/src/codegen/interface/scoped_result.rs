@@ -24,11 +24,11 @@ pub(super) fn callback_check(nc: &Path, callback: &Ident) -> TokenStream {
     }
 }
 
-/// Delivers the caller's pair or canonical absence while the receiver guard lives.
+/// Delivers a tagged optional loan while the receiver guard lives.
 pub(super) fn success_arm(nc: &Path, value: &Ident, context: &Ident, callback: &Ident, raw: &Ident) -> TokenStream {
     quote! {
         ::core::result::Result::Ok(#value) => {
-            let #raw = #value.map_or_else(#nc::ComRaw::null, |#value| #value.as_raw());
+            let #raw = #nc::ValueOption::from_option(#value.as_ref().map(|#value| #value.as_raw()));
             // SAFETY: The caller supplies the callback and opaque context. The
             // provider's lender and the receiver guard cover its complete use.
             unsafe { #callback(#context, #raw) };
@@ -71,7 +71,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         quote! { #binding: #ty }
     });
     let preparation = method.args.iter().filter_map(|argument| safe_arg_preparation(nc, argument)).collect::<Vec<_>>();
-    let wire_arguments = method.args.iter().flat_map(safe_vtable_call_args);
+    let wire_arguments = method.args.iter().flat_map(|arg| safe_vtable_call_args(nc, arg));
     let docs = &method.doc_attrs;
     let moves = method
         .args

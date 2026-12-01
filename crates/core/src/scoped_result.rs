@@ -2,18 +2,18 @@
 
 use core::{cell::Cell, ffi::c_void, ptr};
 
-use crate::{ComInterface, ComMut, ComRaw, ComRef, NC_E_INVALID_ARG, NcStatus};
+use crate::{ComInterface, ComMut, ComRaw, ComRef, NC_E_INVALID_ARG, NcStatus, ValueOption};
 
 /// C continuation for delivery of a call-scoped interface loan.
 ///
 /// The provider passes the caller's context unchanged and invokes the callback
-/// on the calling thread before returning. Both-null denotes absence. A present
+/// on the calling thread before returning. Tag zero denotes absence. A present
 /// pair must remain live under its declared access and threading capability for
 /// the complete callback. The declared slot supplies its own permission.
 /// Workers using permitted loans must finish before the callback returns.
 /// The callback must not unwind.
 #[doc(hidden)]
-pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, loan: ComRaw<I>);
+pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, loan: ValueOption<ComRaw<I>>);
 
 /// Invokes a scoped getter and returns the Rust visitor's output if it saw a loan.
 ///
@@ -139,7 +139,7 @@ impl<F, R> VisitorState<F, R> {
     ///
     /// The context is the shared-derived pointer to this invocation's live state.
     /// The raw pair and calling thread satisfy the enclosing invocation contract.
-    unsafe extern "C" fn receive<I>(context: *mut c_void, raw: ComRaw<I>)
+    unsafe extern "C" fn receive<I>(context: *mut c_void, raw: ValueOption<ComRaw<I>>)
     where
         I: ComInterface,
         F: for<'loan> FnOnce(ComRef<'loan, I>) -> R,
@@ -155,7 +155,7 @@ impl<F, R> VisitorState<F, R> {
 
     /// Exclusive entry selects the mutable validator while sharing the same
     /// one-delivery state machine and lifetime-independent visitor result.
-    unsafe extern "C" fn receive_mut<I>(context: *mut c_void, raw: ComRaw<I>)
+    unsafe extern "C" fn receive_mut<I>(context: *mut c_void, raw: ValueOption<ComRaw<I>>)
     where
         I: ComInterface,
         F: for<'loan> FnOnce(ComMut<'loan, I>) -> R,

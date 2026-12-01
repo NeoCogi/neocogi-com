@@ -29,9 +29,9 @@ pub const NC_COM_ABI_VERSION: u32 = 4;
 /// Fixed marker before the version in native plugin descriptors and host APIs.
 ///
 /// This identifies the header family before the reader consults the version.
-/// NCAW admits generated slots that transfer already admitted owners.
+/// NCAX admits the tagged optional COM slot layout.
 /// It rejects previous layouts before reading their descriptor or host tails.
-pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_4157;
+pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_4158;
 
 /// Stable identity for one COM interface ABI contract.
 ///
@@ -140,7 +140,7 @@ pub enum NcAbiPassing {
         /// Threading capability preserved by ownership transfer.
         mode: NcAbiThreadingMode,
     },
-    /// Null or a borrowed COM interface valid for the current call.
+    /// Tagged optional borrowed COM interface valid for the current call.
     OptionalComRef {
         /// Threading capability of a present borrowed pointer.
         mode: NcAbiThreadingMode,
@@ -150,7 +150,7 @@ pub enum NcAbiPassing {
         /// Threading capability of the mutable lender.
         mode: NcAbiThreadingMode,
     },
-    /// Shared ownership transfer or canonical absence in the same out pair.
+    /// Tagged optional shared ownership transfer.
     OptionalComArcOut {
         /// Threading capability of a transferred owner.
         mode: NcAbiThreadingMode,
@@ -350,7 +350,7 @@ pub const NC_ABI_PASSING_COM_REF: u32 = 0x05;
 pub const NC_ABI_PASSING_COM_ARC_OUT: u32 = 0x06;
 /// Call-scoped pointer to a recursively lowered raw value representation.
 pub const NC_ABI_PASSING_BORROWED_VALUE: u32 = 0x07;
-/// Nullable borrowed interface input; distinct from a required capability.
+/// Tagged optional borrowed interface input.
 pub const NC_ABI_PASSING_OPTIONAL_COM_REF: u32 = 0x08;
 // Passing tag 0x09 is reserved for the retired writable boxed input slot.
 /// Exclusive owner output transferred through an out slot.
@@ -362,9 +362,9 @@ pub const NC_ABI_PASSING_COM_WEAK_OUT: u32 = 0x0d;
 pub const NC_ABI_PASSING_OUTPUT_BUFFER: u32 = 0x0c;
 /// Required mutable live interface loan for the duration of the call.
 pub const NC_ABI_PASSING_COM_MUT: u32 = 0x0e;
-/// Shared owner written on present success, with status-selected absence.
+/// Tagged optional shared owner output.
 pub const NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT: u32 = 0x0f;
-/// Nullable shared loan delivered once, synchronously, through a continuation.
+/// Tagged optional shared loan delivered once through a synchronous continuation.
 pub const NC_ABI_PASSING_SCOPED_COM_REF_OUT: u32 = 0x10;
 
 /// Required shared target loan tied to the receiver borrow.
