@@ -50,7 +50,6 @@ inductive Action where
   | borrow (event : Event)
   | transfer (destination : Nat)
   | destroy
-  deriving DecidableEq, Repr
 
 /-- Moves and drops change the holder or consume ownership, unlike an event
 inside the borrow tree. -/

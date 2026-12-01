@@ -188,37 +188,54 @@ theorem complete_first_buffer_error {result : Option Wire.Capability}
 
 /-- A negative native status skips the typed owner slot and every buffer. -/
 theorem complete_native_owner_error (slot : Wire.OwnerSlot) (status : Int32)
-    (negative : status.toInt = .negSucc code) (read : Unit → slot.Payload) (prefixes : List Prefix) :
+    (negative : status.toInt = .negSucc code) (read : Unit → slot.ResultWire) (prefixes : List Prefix) :
     complete (Wire.completeNativeOwner slot status read) prefixes =
       .failure (.result (.native (code + 1))) none := by
   rw [Wire.typed_owner_error_ignores_output slot status negative]
   rfl
 
-/-- Optional shared absence leaves the owner unread and still completes buffers. -/
-theorem complete_native_owner_absent (read : Unit → Wire.PresentPair) (prefixes : List Prefix) :
-    complete (Wire.completeNativeOwner (.shared true) 1 read) prefixes =
-      complete (.accepted none) prefixes := rfl
+/-- The zero tag leaves the typed owner unread and still completes buffers. -/
+theorem complete_native_owner_absent (status : Int32)
+    (success : Wire.classifyNativeStatus status = .success)
+    (read : Unit → Wire.PresentPair) (prefixes : List Prefix) :
+    complete (Wire.completeNativeOwner (.shared true) status (fun () => ⟨0, read⟩)) prefixes =
+      complete (.accepted none) prefixes := by
+  rw [Wire.optional_owner_absence_ignores_payload status success]
+
+/-- An invalid tag makes the result fail before any companion buffer commits
+and establishes no cleanup obligation. -/
+theorem complete_native_owner_invalid_tag (status : Int32)
+    (success : Wire.classifyNativeStatus status = .success) (wire : Wire.Tagged Wire.PresentPair)
+    (nonzero : wire.tag ≠ 0) (notPresent : wire.tag ≠ 1) (prefixes : List Prefix) :
+    complete (Wire.completeNativeOwner (.shared true) status (fun () => wire)) prefixes =
+      .failure (.result .invalidTag) none := by
+  rw [Wire.optional_owner_invalid_tag status success wire nonzero notPresent]
+  rfl
 
 /-- The first failing buffer leaves the original typed owner as the exact
 cleanup obligation, for any declared owning slot. -/
 theorem complete_native_owner_first_error {slot : Wire.OwnerSlot} {status : Int32}
-    (present : Wire.classifyOwnerStatus slot status = .present) (owner : slot.Payload)
+    {read : Unit → slot.ResultWire} {owner : slot.Payload}
+    (success : Wire.classifyNativeStatus status = .success)
+    (selected : slot.select (read ()) = .ok (some owner))
     {earlier : List Prefix} {bad : Prefix} {error : Error}
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
     (badCheck : acquirePrefix bad = .error error) (later : List Prefix) :
-    complete (Wire.completeNativeOwner slot status (fun () => owner)) (earlier ++ bad :: later) =
+    complete (Wire.completeNativeOwner slot status read) (earlier ++ bad :: later) =
       .failure error (some (slot.token owner)) := by
-  rw [Wire.typed_owner_success_preserves_transfer present]
+  rw [Wire.typed_owner_success_preserves_transfer success selected]
   exact complete_first_buffer_error validEarlier badCheck later
 
 /-- A present typed owner and valid companion buffers publish the exact
 owner and the checked prefix counts. -/
 theorem complete_native_owner_success {slot : Wire.OwnerSlot} {status : Int32}
-    (present : Wire.classifyOwnerStatus slot status = .present) (owner : slot.Payload)
+    {read : Unit → slot.ResultWire} {owner : slot.Payload}
+    (success : Wire.classifyNativeStatus status = .success)
+    (selected : slot.select (read ()) = .ok (some owner))
     (valid : ∀ buffer ∈ prefixes, buffer.Valid) :
-    complete (Wire.completeNativeOwner slot status (fun () => owner)) prefixes =
+    complete (Wire.completeNativeOwner slot status read) prefixes =
       .success (some (.owned (slot.token owner))) (prefixes.map Prefix.written) :=
-  complete_success_iff.mpr ⟨Wire.typed_owner_success_preserves_transfer present owner, valid, rfl⟩
+  complete_success_iff.mpr ⟨Wire.typed_owner_success_preserves_transfer success selected, valid, rfl⟩
 
 /-- The acquired owner becomes the caller's result on success or the exact
     drop obligation on error. -/
@@ -308,11 +325,11 @@ example : complete sharedReturn [shortPrefix, invalidFlag] =
     .failure (.element 1) (some (.shared ⟨11, 20⟩)) := rfl
 
 example (read : Unit → Wire.PresentPair) :
-    complete (Wire.completeNativeOwner (.shared true) 1 read) [shortPrefix] =
+    complete (Wire.completeNativeOwner (.shared true) 1 (fun () => ⟨0, read⟩)) [shortPrefix] =
       .success none [1] := rfl
 
 example (read : Unit → Wire.PresentPair) :
-    complete (Wire.completeNativeOwner (.shared true) 1 read) [shortPrefix, invalidFlag] =
+    complete (Wire.completeNativeOwner (.shared true) 1 (fun () => ⟨0, read⟩)) [shortPrefix, invalidFlag] =
       .failure (.element 1) none := rfl
 
 /-!

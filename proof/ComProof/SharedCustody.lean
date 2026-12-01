@@ -206,21 +206,21 @@ theorem settle_rejected_factory_transfer (ready : FactoryTransferReady call comm
   let release := StepAt.ofLocal (Shared.Step.releaseStrong (limit := limit) ready.counted)
   exact ⟨_, ⟨ready, ⟨error, rejected⟩, release⟩, release.release_decrements, release.frame⟩
 
-/-- A generated method returns a typed strong owner or leaves the slot inactive.
-The result reader supplies the exact pair selected by the provider. -/
+/-- A generated method returns a typed strong owner. A successful optional
+slot selects its owner by tag. Failure leaves the entire slot inactive. -/
 structure TypedSharedCall where
   /-- Whether the declared shared slot permits absence. -/
   optional : Bool
   /-- Native status returned by dispatch. -/
   status : Int32
-  /-- The exact admitted pair in the output, available on present success. -/
-  read : Unit → Wire.PresentPair
+  /-- The declared result slot, available after successful native status. -/
+  read : Unit → (Wire.OwnerSlot.shared optional).ResultWire
   /-- Companion outputs in caller acquisition order. -/
   prefixes : List Output.Prefix
   /-- The producer declares the credit moved by this call's active slot. -/
   transfers : Wire.PresentPair → Shared.State → Prop
 
-/-- Status selects the typed owner before the caller checks companion buffers. -/
+/-- Status and any optional tag select the typed owner before companion buffers. -/
 def TypedSharedCall.readResult (call : TypedSharedCall) : Wire.ResultCompletion :=
   Wire.completeNativeOwner (.shared call.optional) call.status call.read
 
@@ -232,7 +232,7 @@ def TypedSharedCall.completion (call : TypedSharedCall) : Output.Completion :=
 producer supplies the signed view and shared backing at the original object. -/
 structure TypedTransferReady (call : TypedSharedCall) (commonBacking : Nat → Prop)
     (original : Wire.PresentPair) (before : World) : Prop where
-  /-- Status makes the slot active and the typed read supplies this exact pair. -/
+  /-- The active result selects this exact pair. -/
   admitted : call.readResult = .accepted (some (.owned (.shared original)))
   /-- The producer moves this invocation's credit on the original allocation. -/
   credit : call.transfers original (before original.objectWord)
@@ -787,7 +787,7 @@ identify the returned credit.
 private def typedOriginal : Wire.PresentPair := ⟨7, 11⟩
 
 private def typedCall : TypedSharedCall :=
-  ⟨true, 0, fun () => typedOriginal, [shortPrefix, badPrefix], fun pair _ => pair = typedOriginal⟩
+  ⟨true, 1, fun () => .present typedOriginal, [shortPrefix, badPrefix], fun pair _ => pair = typedOriginal⟩
 
 private theorem typed_ready : TypedTransferReady typedCall sharedBacking typedOriginal (world 1) :=
   ⟨rfl, rfl, by decide, Or.inl rfl⟩
@@ -810,18 +810,21 @@ example : typedSuccess.completion = .success (some (.owned (.shared typedOrigina
     TypedTransferStep typedSuccess sharedBacking 4 typedOriginal .inFlight (world 1) .published (world 1) :=
   publish_typed_output ⟨rfl, rfl, typed_ready.counted, typed_ready.backing⟩ shortPrefix_valid
 
-/-- The same bad buffer on absence and a negative status from provider-side
-raw rejection both leave the typed caller without an owner to settle. -/
-example :
-    let absent := { typedCall with status := 1 }
+/-- Absence still checks the bad buffer. An invalid tag or negative status
+skips buffers and leaves the typed caller without an owner to settle. -/
+example (inactive : Unit → Wire.PresentPair) :
+    let absent := { typedCall with read := fun () => ⟨0, inactive⟩ }
+    let invalid := { typedCall with read := fun () => ⟨2, inactive⟩ }
     let failed := { typedCall with status := -5 }
-    absent.completion = .failure (.element 7) none ∧ failed.completion = .failure (.result (.native 5)) none ∧
+    absent.completion = .failure (.element 7) none ∧
+      invalid.completion = .failure (.result .invalidTag) none ∧
+      failed.completion = .failure (.result (.native 5)) none ∧
       (∀ next, ¬ TypedTransferStep absent sharedBacking 4 typedOriginal .inFlight (world 1) .released next) ∧
+      (∀ next, ¬ TypedTransferStep invalid sharedBacking 4 typedOriginal .inFlight (world 1) .released next) ∧
       (∀ next, ¬ TypedTransferStep failed sharedBacking 4 typedOriginal .inFlight (world 1) .released next) := by
-  refine ⟨rfl, rfl, ?_, ?_⟩
-  · intro next
-    exact no_untransferred_settlement (fun ready => by cases ready.admitted)
-  · intro next
+  refine ⟨rfl, rfl, rfl, ?_, ?_, ?_⟩
+  all_goals
+    intro next
     exact no_untransferred_settlement (fun ready => by cases ready.admitted)
 
 /-!

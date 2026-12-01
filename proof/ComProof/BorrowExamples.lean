@@ -584,7 +584,7 @@ example : ¬ LoanOrigin sameAllocationContext guardedSharedRoot safeMode .shared
   cases scope
 
 example : (Wire.replayVisitor sharedTableIdentity sharedIdentity .unvisited
-    [.attempt deliveredPair.toRaw, .finish, .attempt deliveredPair.toRaw]).map (Wire.completeVisitor .success) =
+    [.attempt (.present deliveredPair.toRaw), .finish, .attempt (.present deliveredPair.toRaw)]).map (Wire.completeVisitor .success) =
       some (.error .visitorCardinality) := rfl
 
 private def firstVisiting : State := observed guardedSharedVisit sameAllocationGrant .visiting
@@ -605,12 +605,12 @@ private theorem finishFirst : Step sameAllocationContext .shared guardedSharedRo
 validation and the original visit can still end before status completion. -/
 example : ∃ last, Trace sameAllocationContext .shared guardedSharedRoot safeMode State.start
     [.issue .visitor (.result sameAllocationGrant),
-      .noLoan sameAllocationGrant.invocation sameAllocationSlot ⟨some 10, none⟩,
+      .noLoan sameAllocationGrant.invocation sameAllocationSlot (.present ⟨some 10, none⟩),
       .finishResult sameAllocationGrant] last ∧
     last.loans = .idle ∧
     Wire.completeVisitor .success (last.progress sameAllocationGrant.invocation) = .error .visitorCardinality := by
   have duplicate : Step sameAllocationContext .shared guardedSharedRoot safeMode firstVisiting
-      (.noLoan sameAllocationGrant.invocation sameAllocationSlot ⟨some 10, none⟩) firstDuplicate :=
+      (.noLoan sameAllocationGrant.invocation sameAllocationSlot (.present ⟨some 10, none⟩)) firstDuplicate :=
     .noLoan rfl rfl rfl rfl (by intro same; cases same)
   exact ⟨_, .next (.next (.next .refl enterFirst) duplicate) (.finish .endRead rfl), rfl, rfl⟩
 
@@ -639,17 +639,16 @@ example : ∃ last, Trace sameAllocationContext .shared guardedSharedRoot safeMo
   exact ⟨_, .next (.next (.next (.next .refl enterFirst) finishFirst)
     (.enter placement (fun _ => ⟨rfl, rfl, rfl, within_self _⟩) rfl)) (.finish .endRead rfl), rfl, rfl, rfl⟩
 
-/-- Absence and malformed first pairs consume first-entry authority. -/
-example (raw : Wire.RawPair) (absentOrMalformed : raw = Wire.RawPair.null ∨ raw = ⟨none, some 41⟩) :
+/-- An absent tag, invalid tag or malformed selected pair consumes first-entry authority. -/
+example (inactive : Unit → Wire.RawPair) (wire : Wire.Tagged Wire.RawPair)
+    (noLoan : wire = ⟨0, inactive⟩ ∨ wire = ⟨2, inactive⟩ ∨ wire = .present ⟨none, some 41⟩) :
     ∃ next, Step sameAllocationContext .shared guardedSharedRoot safeMode State.start
-      (.noLoan sameAllocationGrant.invocation sameAllocationSlot raw) next ∧
+      (.noLoan sameAllocationGrant.invocation sameAllocationSlot wire) next ∧
     next.loans = .idle ∧
     ∀ after, ¬ Step sameAllocationContext .shared guardedSharedRoot safeMode next
       (.issue .visitor (.result sameAllocationGrant)) after := by
-  rcases absentOrMalformed with rfl | rfl
-  · exact ⟨_, .noLoan rfl rfl rfl rfl (by intro same; cases same), rfl,
-      fun _ entry => by cases entry.enter_fresh⟩
-  · exact ⟨_, .noLoan rfl rfl rfl rfl (by intro same; cases same), rfl,
+  rcases noLoan with rfl | rfl | rfl <;>
+    exact ⟨_, .noLoan rfl rfl rfl rfl (by intro same; cases same), rfl,
       fun _ entry => by cases entry.enter_fresh⟩
 
 /-- A table for an unrelated IID or a stale signature cannot install the

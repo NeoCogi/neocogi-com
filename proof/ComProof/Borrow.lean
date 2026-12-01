@@ -198,8 +198,7 @@ def CheckedResults.Admits (context : CheckedResults) (grant : ResultGrant)
   context.slots grant.slot = some (grant.declaration delivery) ∧
     context.granted grant delivery ∧
     grant.pair.objectWord = grant.lenderObject ∧
-    (Wire.checkBorrowedPair context.identityAt grant.identity true grant.pair.toRaw =
-      .ok (some grant.pair)) ∧
+    Wire.checkRequiredPair context.identityAt grant.identity grant.pair.toRaw = .ok grant.pair ∧
     context.invokedSlot grant.invocation = some grant.slot
 
 /-- Source recorded on the issue event and on the installed edge. -/
@@ -353,10 +352,9 @@ inductive Event where
   | issue (scope : Scope) (source : LoanSource)
   | finish (scope : Scope)
   /-- A callback attempt that supplies no new loan. -/
-  | noLoan (invocation : Nat) (slot : SlotId) (raw : Wire.RawPair)
+  | noLoan (invocation : Nat) (slot : SlotId) (wire : Wire.Tagged Wire.RawPair)
   /-- Return from precisely the installed scoped result. -/
   | finishResult (grant : ResultGrant)
-  deriving DecidableEq, Repr
 
 /-- A result visitor can finish only against its own invocation and grant. -/
 def Loan.finishEvent (loan : Loan) : Event :=
@@ -563,14 +561,14 @@ inductive Step (context : CheckedResults) (access : Access) (place : Place) (mod
   | enter : LoanStep context access place mode before (.issue .visitor (.result grant)) after →
       grant.fitsRoot access place mode →
       Wire.advanceVisitor context.identityAt grant.identity (progress grant.invocation)
-        (.attempt grant.pair.toRaw) = some .visiting →
+        (.attempt (.present grant.pair.toRaw)) = some .visiting →
       Step context access place mode ⟨before, progress⟩ (.issue .visitor (.result grant))
         ⟨after, progress.record grant.invocation .visiting⟩
   | noLoan : context.invokedSlot invocation = some slot →
       context.slots slot = some declaration → declaration.delivery = .visitor →
-      Wire.advanceVisitor context.identityAt declaration.identity (progress invocation) (.attempt raw) =
+      Wire.advanceVisitor context.identityAt declaration.identity (progress invocation) (.attempt wire) =
         some next → next ≠ .visiting →
-      Step context access place mode ⟨loans, progress⟩ (.noLoan invocation slot raw)
+      Step context access place mode ⟨loans, progress⟩ (.noLoan invocation slot wire)
         ⟨loans, progress.record invocation next⟩
   | finish : LoanStep context access place mode before (.finishResult grant) after →
       Wire.advanceVisitor context.identityAt grant.identity (progress grant.invocation) .finish =
