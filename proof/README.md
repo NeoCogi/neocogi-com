@@ -93,16 +93,25 @@ name the same object and have separate authority roots. The provider supplies
 the live grant and available root access. One trace can retain a Shared guard
 as the parent of a selected Local facet and its visitor. Root checks preserve
 the actual guard's access, place and signed mode. A guarded exclusive child
-of a shared receiver likewise gets its own root after guard admission.
-The writer exclusion theorem applies to one tree. Cross-root aliasing, native
-lender liveness, and Rust's lexical worker scopes remain implementation premises.
+of a shared receiver uses the guard tree after guard admission.
+The guarded child fixture holds a Local parent guard, projects its boxed
+child, and gives the visitor an ordinary reborrow of the child loan. The
+Lean trace keeps both edges live through the visitor and the joined worker.
+A different child place or a different object occupying the same place
+cannot stand in for the live projection. The writer exclusion theorem
+applies to one tree. Cross-root aliasing, native lender liveness, and Rust's
+lexical worker scopes remain implementation premises.
 
 `Borrow.Step` uses the Wire first-entry transition to install a visitor edge.
 Its invocation progress survives removal of that edge. A duplicate or failing
 status can reject the call later, after the admitted visitor and its worker ran.
 Native invocations have distinct keys. The trace follows the authority tree
 of the lender and keeps that invocation's progress throughout the call.
-Native callback nesting follows the call stack.
+Native callback nesting follows the call stack. The generated ordinary
+caller publishes one loan on present success and supplies its modeled result
+issue once per invocation. Failure and absence supply no loan. Further use
+of the published loan can reborrow it. Only scoped entry uses the modeled
+invocation ledger.
 
 The boxed proof assumes every valid route to the value derives from its sole
 owner or a genuine reborrow. The transition system tracks that contractual

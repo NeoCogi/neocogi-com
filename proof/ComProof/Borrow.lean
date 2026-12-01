@@ -22,8 +22,8 @@ interface. Rust reads the marker's Send and Sync traits. Native providers owe
 the same guarantees for their signed interfaces. A reborrow keeps the same
 signature. Selecting another facet uses its signature, checked against the
 source. An ABI result identifies its checked invocation, exact slot and actual lender.
-Receiver-bound results reserve the receiver. An independently admitted visitor
-uses the actual lender as its tree root.
+Receiver-bound results reserve the receiver. An independent visit starts in
+the actual guard tree and borrows the selected lender there.
 
 `Valid`, `Step.preserves`, and `Trace.preserves` check that every modeled step
 maintains the permission tree. `Within`, `within_self`, `within_trans`, and
@@ -166,6 +166,8 @@ structure ResultGrant where
   pair : Wire.PresentPair
   /-- Signed mode at the independent guard, before any facet selection. -/
   lenderMode : Threading
+  /-- Actual root place for an independent guarded result. -/
+  guard : Place
   deriving DecidableEq, Repr
 
 /-- The declaration the grant must satisfy exactly. -/
@@ -204,6 +206,8 @@ def CheckedResults.Admits (context : CheckedResults) (grant : ResultGrant)
 inductive LoanSource where
   | reborrow
   | facetSelection
+  /-- Ordinary projection of an independently guarded child. -/
+  | guardProjection (grant : ResultGrant)
   | result (grant : ResultGrant)
   deriving DecidableEq, Repr
 
@@ -229,6 +233,11 @@ inductive LoanOrigin (context : CheckedResults) : Place → Threading → Access
       (samePlace : grant.lender = grant.receiver → grant.receiverMode.WeakensTo grant.mode) :
       LoanOrigin context grant.receiver grant.receiverMode grant.receiverAccess grant.lender grant.access
         ⟨delivery.scope, grant.mode, .result grant⟩
+  | guardProjection {grant : ResultGrant} (admitted : context.Admits grant .visitor)
+      (independent : grant.receiver.rootId ≠ grant.lender.rootId)
+      (nested : Within grant.guard grant.lender) (descendant : grant.lender ≠ grant.guard) :
+      LoanOrigin context grant.guard grant.lenderMode grant.lenderAccess grant.lender grant.access
+        ⟨.ordinary, grant.mode, .guardProjection grant⟩
   | lenderVisitor {grant : ResultGrant} (admitted : context.Admits grant .visitor)
       (independent : grant.receiver.rootId ≠ grant.lender.rootId) :
       LoanOrigin context grant.lender grant.mode grant.access grant.lender grant.access
@@ -238,7 +247,7 @@ inductive LoanOrigin (context : CheckedResults) : Place → Threading → Access
 theorem LoanOrigin.within (origin : LoanOrigin context place mode taken target access loan) : Within place target := by
   cases origin with
   | reborrow | select | lenderVisitor => exact within_self _
-  | receiverResult _ nested _ => exact nested
+  | receiverResult _ nested _ | guardProjection _ _ nested _ => exact nested
 
 /-- Same-place loans cannot strengthen the actual tree lender's mode. -/
 theorem LoanOrigin.same_place (origin : LoanOrigin context place mode taken target access loan)
@@ -246,6 +255,7 @@ theorem LoanOrigin.same_place (origin : LoanOrigin context place mode taken targ
   cases origin with
   | reborrow | lenderVisitor => exact Threading.weakens_refl _
   | select bounded => exact bounded
+  | guardProjection _ _ _ descendant => exact False.elim (descendant same)
   | receiverResult _ _ bounded => exact bounded same
 
 /-- An installed result edge recovers its exact declaration and that call's
@@ -257,6 +267,17 @@ theorem LoanOrigin.result_admitted
   cases origin with
   | receiverResult admitted _ _ => exact ⟨rfl, rfl, rfl, _, rfl, admitted⟩
   | lenderVisitor admitted _ => exact ⟨rfl, rfl, rfl, .visitor, rfl, admitted⟩
+
+/-- Independent delivery starts at the selected lender, not at a sibling
+place or at the unrelated call receiver. -/
+theorem LoanOrigin.independent_source
+    (origin : LoanOrigin context place mode taken target access ⟨scope, loanMode, .result grant⟩)
+    (independent : grant.receiver.rootId ≠ grant.lender.rootId) : place = grant.lender := by
+  cases origin with
+  | receiverResult _ nested _ =>
+      obtain ⟨fields, atChild⟩ := nested
+      exact False.elim (independent (congrArg Place.rootId atChild).symm)
+  | lenderVisitor => rfl
 
 /-- Worker admission uses the same mode that nested reborrows will inherit. -/
 def Loan.permits (loan : Loan) (access : Access) : Prop :=
@@ -343,12 +364,17 @@ def Loan.finishEvent (loan : Loan) : Event :=
   | .visitor, .result grant => .finishResult grant
   | scope, _ => .finish scope
 
-/-- An independent visitor can nest through an actual same-place selection.
-The origin checks the selected lender's place and mode at the new edge. -/
+/-- An independent visitor can nest in the ordinary loan chain carrying its
+guarded lender. The result origin checks the actual place, access and mode at
+the final edge. Worker and visitor loans confer no independent entry. -/
 def Event.canNest (parent : Loan) : Event → Prop
   | .issue .visitor (.result grant) =>
       grant.receiver.rootId ≠ grant.lender.rootId →
-        parent.source = .facetSelection
+        parent.scope = .ordinary ∧
+          match parent.source with
+          | .reborrow | .facetSelection => True
+          | .guardProjection selected => selected.lenderObject = grant.lenderObject
+          | .result _ => False
   | _ => True
 
 /-- The admission required by a result issue, independent of edge placement. -/
@@ -361,7 +387,7 @@ private theorem LoanOrigin.event_admission
     (origin : LoanOrigin context place mode taken target access ⟨scope, loanMode, source⟩) :
     (Event.issue scope source).resultAdmission context := by
   cases origin with
-  | reborrow | select => exact trivial
+  | reborrow | select | guardProjection => exact trivial
   | receiverResult admitted _ _ => exact ⟨_, rfl, admitted⟩
   | lenderVisitor admitted _ => exact ⟨.visitor, rfl, admitted⟩
 
@@ -516,10 +542,13 @@ def State.start : State := ⟨.idle, fun _ => .unvisited⟩
 def ResultGrant.fitsRoot (grant : ResultGrant) (access : Access) (place : Place)
     (mode : Threading) : Prop :=
   grant.receiver.rootId ≠ grant.lender.rootId →
-    grant.lenderAccess = access ∧ grant.lender = place ∧ grant.lenderMode = mode
+    grant.lenderAccess = access ∧ grant.guard = place ∧ grant.lenderMode = mode ∧
+      Within grant.guard grant.lender
 
-/-- A plain loan step leaves callback progress alone. Lexical visitor reborrows
-can use this form; declared ABI result visitors use the callback rules. -/
+/-- A plain loan step leaves callback progress alone. An ordinary result issue
+stands for one successful acquisition from the checked native call. The
+caller supplies that event once per invocation, while later reborrows are
+separate events. Only scoped result entry uses the modeled invocation ledger. -/
 def Event.isPlain : Event → Prop
   | .issue .visitor (.result _) | .finishResult _ | .noLoan .. => False
   | _ => True

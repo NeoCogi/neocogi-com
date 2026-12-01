@@ -733,35 +733,43 @@ fn boxed_transfer_and_sharing_follow_independent_provider_evidence() {
 }
 
 #[com_object(IGuardedCell)]
-/// The local provider protects its replaceable child with a field-level borrow.
+/// The local provider borrows the state that owns its replaceable child.
 struct GuardedCell {
-    child: RefCell<Option<ComBox<ITransferCellAbi>>>,
+    state: RefCell<GuardedState>,
+}
+
+/// The guarded parent state and the separately allocated child it owns.
+struct GuardedState {
+    child: Option<ComBox<ITransferCellAbi>>,
 }
 
 impl IGuardedCell for GuardedCell {
     fn replace(&self, child: ComBox<ITransferCellAbi>) -> Result<(), NcStatus> {
-        let Ok(mut field) = self.child.try_borrow_mut() else {
+        let Ok(mut field) = self.state.try_borrow_mut() else {
             return Err(NC_E_BUSY);
         };
-        let old = field.replace(child);
+        let old = field.child.replace(child);
         drop(field);
         drop(old);
         Ok(())
     }
 
     fn child_mut<R>(&self, lend: impl for<'loan> FnOnce(Result<Option<ComMut<'loan, ITransferCellAbi>>, NcStatus>) -> R) -> R {
-        match self.child.try_borrow_mut() {
-            Ok(mut field) => lend(Ok(field.as_mut().map(ComBox::as_com_mut))),
+        match self.state.try_borrow_mut() {
+            Ok(mut field) => {
+                let mut child = field.child.as_mut().map(ComBox::as_com_mut);
+                lend(Ok(child.as_mut().map(ComMut::as_com_mut)))
+            }
             Err(_) => lend(Err(NC_E_BUSY)),
         }
     }
 }
 
-/// Only the visitor has the mutable loan. Its worker joins before the guard
-/// ends, and a reentrant replacement drops the incoming owner.
+/// The visitor reborrows the guarded child. Its worker joins before the parent
+/// guard ends, and a reentrant replacement drops the incoming owner.
 #[test]
 fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
-    let provider = ::neocogi_com_sdk::ComArc::<IGuardedCellAbi>::new(GuardedCell { child: RefCell::new(None) });
+    let provider = ::neocogi_com_sdk::ComArc::<IGuardedCellAbi>::new(GuardedCell { state: RefCell::new(GuardedState { child: None }) });
     assert_eq!(IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |_| ()), Ok(None));
 
     let first = value();
@@ -796,8 +804,13 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
     .unwrap();
     assert_eq!(IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |loan| loan.value()), Ok(Some(Ok(84))));
     assert_eq!(drops.load(Ordering::SeqCst), 0);
-    drop(provider);
+    let replacement = value();
+    let replacement_drops = replacement.drops.clone();
+    provider.replace(ComBox::new(replacement)).unwrap();
     assert_eq!(drops.load(Ordering::SeqCst), 1);
+    assert_eq!(replacement_drops.load(Ordering::SeqCst), 0);
+    drop(provider);
+    assert_eq!(replacement_drops.load(Ordering::SeqCst), 1);
 }
 
 #[com_object(interfaces(ISameAllocationLender, ISharedRead))]

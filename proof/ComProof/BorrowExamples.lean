@@ -43,7 +43,7 @@ private def fixtures (slots : List (SlotId × ResultSlot))
 private def fieldGrant (call : Nat) (slot : SlotId) (receiverAccess : Access)
     (receiverMode : Threading) (access : Access) (mode : Threading) : ResultGrant :=
   ⟨call, slot, root, receiverAccess, receiverMode, 10, field, 11, access, access, mode,
-    ⟨7 + slot.declaringInterface, slot.ordinal⟩, ⟨11, 100 + 32 * slot.declaringInterface + slot.ordinal⟩, mode⟩
+    ⟨7 + slot.declaringInterface, slot.ordinal⟩, ⟨11, 100 + 32 * slot.declaringInterface + slot.ordinal⟩, mode, root⟩
 
 /-- Checked field results keep their receiver's authority tree. -/
 private theorem fieldOrigin {context : CheckedResults} {call slot receiverAccess receiverMode access mode delivery}
@@ -215,7 +215,7 @@ example : lenderAccess .exclusive storedRead = none := rfl
 private def movedSlot : SlotId := ⟨1, 3⟩
 private def movedRoot : Place := Place.root 1
 private def movedGrant : ResultGrant :=
-  ⟨2, movedSlot, root, .shared, localMode, 10, movedRoot, 12, .exclusive, .shared, safeMode, ⟨8, 3⟩, ⟨12, 201⟩, safeMode⟩
+  ⟨2, movedSlot, root, .shared, localMode, 10, movedRoot, 12, .exclusive, .shared, safeMode, ⟨8, 3⟩, ⟨12, 201⟩, safeMode, movedRoot⟩
 private def movedContext : CheckedResults := fixtures
   [(movedSlot, movedGrant.declaration .visitor)] [(movedGrant, .visitor)]
 private def movedVisit : Tree := .reading movedRoot ⟨.visitor, safeMode, .result movedGrant⟩ .idle .idle
@@ -232,7 +232,7 @@ theorem provider_local_loan_ends_before_moved_input_drops :
         (.borrow (.finishResult movedGrant)) (.owned 0 movedFinished) ∧
     Boxed.Step movedContext safeMode movedRoot (.owned 0 movedFinished) .destroy .destroyed := by
   refine ⟨.borrow (.enter (.readIdle (.lenderVisitor (grant := movedGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩
-    (by decide)) trivial) (fun _ => ⟨rfl, rfl, rfl⟩) rfl), ?_, .borrow (.finish .endRead rfl), .destroy⟩
+    (by decide)) trivial) (fun _ => ⟨rfl, rfl, rfl, within_self _⟩) rfl), ?_, .borrow (.finish .endRead rfl), .destroy⟩
   intro earlyDrop
   have idle := Boxed.owner_action_requires_idle earlyDrop rfl
   cases idle
@@ -245,8 +245,11 @@ target is an exclusive loan of a Send-only child while the receiver stays shared
 
 ```rust
 fn child_mut<R>(&self, lend: impl for<'loan> FnOnce(Result<Option<ComMut<'loan, ITransferCellAbi>>, NcStatus>) -> R) -> R {
-    match self.child.try_borrow_mut() {
-        Ok(mut field) => lend(Ok(field.as_mut().map(ComBox::as_com_mut))),
+    match self.state.try_borrow_mut() {
+        Ok(mut field) => {
+            let mut child = field.child.as_mut().map(ComBox::as_com_mut);
+            lend(Ok(child.as_mut().map(ComMut::as_com_mut)))
+        }
         Err(_) => lend(Err(NC_E_BUSY)),
     }
 }
@@ -267,51 +270,150 @@ let visited = IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut loan| 
 assert_eq!(visited, Some(()));
 ```
 
-`GuardedCell::child_mut` takes `&self` and holds a `RefCell` guard during
-synchronous delivery. The visitor trace starts after `try_borrow_mut` succeeds.
-Its exclusive root denotes the slot access granted by the guard. The provider
-receiver stays shared and on its calling thread. The trace starts the worker
-with the child's `Send` evidence, joins it, then finishes the visitor. Worker
-completion is a premise. `.finish .ordinary` cannot end the visitor edge.
+`GuardedCell::child_mut` takes `&self` and holds a Local `RefMut` of the
+parent state. It projects the boxed child and reborrows the resulting
+Send-only `ComMut` for delivery. The guard and the ordinary child loan stay
+on the calling thread. A worker reborrows the visitor loan and joins before
+the continuation returns. A reentrant replacement is busy until the Rust
+guard ends.
 -/
 
 private def guardedSlot : SlotId := ⟨2, 1⟩
 private def guardRoot : Place := Place.root 2
+private def guardChild : Place := guardRoot.descend [0]
+private def guardSibling : Place := guardRoot.descend [1]
 private def guardGrant : ResultGrant :=
-  ⟨3, guardedSlot, root, .shared, localMode, 10, guardRoot, 11, .exclusive, .exclusive, sendMode,
-    ⟨9, 4⟩, ⟨11, 202⟩, sendMode⟩
+  ⟨3, guardedSlot, root, .shared, localMode, 10, guardChild, 11, .exclusive, .exclusive, sendMode,
+    ⟨9, 4⟩, ⟨11, 202⟩, localMode, guardRoot⟩
+private def siblingGrant : ResultGrant :=
+  { guardGrant with invocation := 30, lender := guardSibling, lenderObject := 12, pair := ⟨12, 202⟩ }
+private def replacedGrant : ResultGrant := { siblingGrant with invocation := 31, lender := guardChild }
 private def guardContext : CheckedResults := fixtures
-  [(guardedSlot, guardGrant.declaration .visitor)] [(guardGrant, .visitor)]
-private def guardVisit : Loan := ⟨.visitor, sendMode, .result guardGrant⟩
+  [(guardedSlot, guardGrant.declaration .visitor)]
+  [(guardGrant, .visitor), (siblingGrant, .visitor), (replacedGrant, .visitor)]
 
-/-- The visitor and worker reserve the actual Send-only guard's tree. -/
-private def visitor : Tree := .writing guardRoot .exclusive guardVisit .idle
-private def worker : Tree := .writing guardRoot .exclusive ⟨.worker, sendMode, .reborrow⟩ .idle
-private def running : Tree := .writing guardRoot .exclusive guardVisit worker
+/-- The outer projection and ordinary reborrow remain active during delivery. -/
+private def projectGuard (grant : ResultGrant) (child : Tree) : Tree :=
+  .writing grant.lender .exclusive ⟨.ordinary, sendMode, .guardProjection grant⟩ child
 
-private theorem issueVisitor :
-    LoanStep guardContext .exclusive guardRoot sendMode .idle (.issue .visitor (.result guardGrant)) visitor :=
-  .writeIdle (.lenderVisitor (grant := guardGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩ (by decide)) trivial
+private def guardReborrow (child : Tree) : Tree :=
+  .writing guardChild .exclusive ⟨.ordinary, sendMode, .reborrow⟩ child
 
-private theorem issueWorker :
-    LoanStep guardContext .exclusive guardRoot sendMode visitor (.issue .worker .reborrow) running :=
-  .inWriter (.writeIdle .reborrow rfl) trivial
+private def guardVisit (child : Tree) : Tree :=
+  .writing guardChild .exclusive ⟨.visitor, sendMode, .result guardGrant⟩ child
 
-example : ¬ LoanStep guardContext .exclusive guardRoot sendMode running (.finishResult guardGrant) .idle := by
-  intro endVisit
-  have idle := (ending_exclusive endVisit).1
+private def guardWorker : Tree :=
+  .writing guardChild .exclusive ⟨.worker, sendMode, .reborrow⟩ .idle
+
+private theorem projectChild {grant : ResultGrant} (admitted : guardContext.Admits grant .visitor)
+    (independent : grant.receiver.rootId ≠ grant.lender.rootId)
+    (guard : grant.guard = guardRoot) (mode : grant.lenderMode = localMode)
+    (access : grant.lenderAccess = .exclusive) (loanAccess : grant.access = .exclusive)
+    (loanMode : grant.mode = sendMode) (nested : Within grant.guard grant.lender)
+    (descendant : grant.lender ≠ grant.guard) :
+    LoanStep guardContext .exclusive guardRoot localMode .idle
+      (.issue .ordinary (.guardProjection grant)) (projectGuard grant .idle) := by
+  have origin := LoanOrigin.guardProjection admitted independent nested descendant
+  rw [guard, mode, access, loanAccess, loanMode] at origin
+  exact .writeIdle origin trivial
+
+private theorem installGuardVisit :
+    LoanStep guardContext .exclusive guardRoot localMode (projectGuard guardGrant (guardReborrow .idle))
+      (.issue .visitor (.result guardGrant)) (projectGuard guardGrant (guardReborrow (guardVisit .idle))) :=
+  .inWriter (.inWriter (.writeIdle (.lenderVisitor (grant := guardGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩
+    (by decide)) trivial) (fun _ => ⟨rfl, trivial⟩)) (fun _ => ⟨rfl, rfl⟩)
+
+example : ∃ last, Trace guardContext .exclusive guardRoot localMode State.start
+    [.issue .ordinary (.guardProjection guardGrant), .issue .ordinary .reborrow,
+      .issue .visitor (.result guardGrant), .issue .worker .reborrow, .finish .worker,
+      .finishResult guardGrant, .finish .ordinary, .finish .ordinary] last ∧
+      last.loans = .idle ∧ Wire.completeVisitor .success (last.progress guardGrant.invocation) = .ok .visited := by
+  have project := projectChild (grant := guardGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩
+    (by decide) rfl rfl rfl rfl rfl ⟨[0], rfl⟩ (by decide)
+  have enter : Step guardContext .exclusive guardRoot localMode
+      { State.start with loans := projectGuard guardGrant (guardReborrow .idle) }
+      (.issue .visitor (.result guardGrant))
+      (observed (projectGuard guardGrant (guardReborrow (guardVisit .idle))) guardGrant .visiting) :=
+    .enter installGuardVisit (fun _ => ⟨rfl, rfl, rfl, ⟨[0], rfl⟩⟩) rfl
+  have spawn : LoanStep guardContext .exclusive guardRoot localMode
+      (projectGuard guardGrant (guardReborrow (guardVisit .idle))) (.issue .worker .reborrow)
+      (projectGuard guardGrant (guardReborrow (guardVisit guardWorker))) :=
+    .inWriter (.inWriter (.inWriter (.writeIdle .reborrow rfl) trivial) trivial) trivial
+  let finished := (observed .idle guardGrant .visiting).progress.record guardGrant.invocation
+    (.finished (.ok .visited))
+  refine ⟨⟨.idle, finished⟩, ?_, rfl, rfl⟩
+  exact .next (.next (.next (.next (.next (.next (.next
+    (.next .refl (.plain project trivial)) (.plain (.inWriter (.writeIdle (.reborrow (scope := .ordinary)) trivial) trivial) trivial))
+    enter) (.plain spawn trivial)) (.plain (.inWriter (.inWriter (.inWriter .endWrite trivial) trivial) trivial) trivial))
+    (.finish (.inWriter (.inWriter .endWrite trivial) trivial) rfl))
+    (.plain (.inWriter .endWrite trivial) trivial)) (.plain .endWrite trivial)
+
+example :
+    ¬ LoanStep guardContext .exclusive guardRoot localMode
+      (projectGuard guardGrant (guardReborrow (guardVisit .idle))) (.finish .ordinary) .idle := by
+  intro early
+  have idle := (ending_exclusive early).1
   cases idle
 
-example : ¬ LoanStep guardContext .exclusive guardRoot sendMode visitor (.finish .ordinary) .idle := by
-  intro releaseLoan
-  have wrongScope := (ending_exclusive releaseLoan).2
-  cases wrongScope
+example :
+    ¬ LoanStep guardContext .exclusive guardChild sendMode (guardReborrow (guardVisit .idle))
+      (.finish .ordinary) .idle := by
+  intro early
+  have idle := (ending_exclusive early).1
+  cases idle
 
-example : Trace guardContext .exclusive guardRoot sendMode State.start
-    [.issue .visitor (.result guardGrant), .issue .worker .reborrow, .finish .worker, .finishResult guardGrant]
-    ⟨.idle, (observed visitor guardGrant .visiting).progress.record guardGrant.invocation (.finished (.ok .visited))⟩ :=
-  .next (.next (.next (.next .refl (.enter issueVisitor (fun _ => ⟨rfl, rfl, rfl⟩) rfl))
-    (.plain issueWorker trivial)) (.plain (.inWriter .endWrite trivial) trivial)) (.finish .endWrite rfl)
+example :
+    ¬ LoanStep guardContext .exclusive guardChild sendMode (guardVisit guardWorker)
+      (.finishResult guardGrant) .idle := by
+  intro early
+  have idle := (ending_exclusive early).1
+  cases idle
+
+/-- The alternate grants produce valid projections in their own traces. -/
+example : Valid guardContext .exclusive guardRoot localMode (projectGuard siblingGrant .idle) ∧
+    Valid guardContext .exclusive guardRoot localMode (projectGuard replacedGrant .idle) :=
+  ⟨(projectChild (grant := siblingGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩ (by decide)
+    rfl rfl rfl rfl rfl ⟨[1], rfl⟩ (by decide)).preserves .idle,
+   (projectChild (grant := replacedGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩ (by decide)
+    rfl rfl rfl rfl rfl ⟨[0], rfl⟩ (by decide)).preserves .idle⟩
+
+/-- Another place in the same tree cannot stand in for the admitted guard. -/
+example (before after : State) :
+    ¬ Step guardContext .exclusive guardSibling localMode before
+      (.issue .visitor (.result guardGrant)) after := by
+  intro step
+  have rootIsGuard := (step.independent_issue_root (by decide)).2.1
+  exact (by decide : guardRoot ≠ guardSibling) rootIsGuard
+
+/-- Both sibling and original grants are valid, but the active exclusive
+projection of the sibling cannot deliver a loan of the original child. -/
+example (after : Tree) :
+    ¬ LoanStep guardContext .exclusive guardRoot localMode (projectGuard siblingGrant .idle)
+      (.issue .visitor (.result guardGrant)) after := by
+  intro step
+  cases step with
+  | inWriter nested _ =>
+      cases nested with
+      | readIdle origin _ | writeIdle origin _ =>
+          exact (by decide : guardSibling ≠ guardChild) (origin.independent_source (by decide))
+
+/-- The path and signed interface alone cannot substitute a replacement for
+the object covered by the live projection. -/
+example (after : Tree) :
+    ¬ LoanStep guardContext .exclusive guardRoot localMode (projectGuard replacedGrant .idle)
+      (.issue .visitor (.result guardGrant)) after := by
+  intro step
+  cases step with
+  | inWriter _ compatible =>
+      have same := (compatible (by decide)).2
+      change 12 = 11 at same
+      cases same
+
+example (loanMode : Threading) :
+    ¬ (Event.issue .visitor (.result guardGrant)).canNest ⟨.worker, loanMode, .reborrow⟩ := by
+  intro nested
+  have same := (nested (by decide)).1
+  cases same
 
 /-!
 ## Shared visitors and independent workers
@@ -390,7 +492,7 @@ private def guardedSharedRoot : Place := Place.root 3
 private def sharedIdentity : Wire.Identity := ⟨7, 9⟩
 private def sameAllocationGrant : ResultGrant :=
   ⟨12, sameAllocationSlot, root, .shared, localMode, 10, guardedSharedRoot, 10, .shared, .shared, safeMode,
-    sharedIdentity, ⟨10, 41⟩, safeMode⟩
+    sharedIdentity, ⟨10, 41⟩, safeMode, guardedSharedRoot⟩
 private def secondAllocationGrant : ResultGrant := { sameAllocationGrant with invocation := 13 }
 private def sharedTableIdentity (table : Nat) : Option Wire.Identity :=
   match table with
@@ -432,7 +534,7 @@ example : Trace sameAllocationContext .shared guardedSharedRoot safeMode State.s
   have issueWorker : LoanStep sameAllocationContext .shared guardedSharedRoot safeMode guardedSharedVisit
       (.issue .worker .reborrow) guardedSharedRunning :=
     .inReader (.readIdle .reborrow rfl) trivial
-  exact .next (.next (.next (.next .refl (.enter issueGuardedSharedVisit (fun _ => ⟨rfl, rfl, rfl⟩) rfl))
+  exact .next (.next (.next (.next .refl (.enter issueGuardedSharedVisit (fun _ => ⟨rfl, rfl, rfl, within_self _⟩) rfl))
     (.plain issueWorker trivial)) (.plain (.inReader .endRead trivial) trivial)) (.finish .endRead rfl)
 
 example : ¬ LoanStep sameAllocationContext .shared guardedSharedRoot safeMode guardedSharedRunning
@@ -493,7 +595,7 @@ private def firstDuplicate : State :=
 
 private theorem enterFirst : Step sameAllocationContext .shared guardedSharedRoot safeMode State.start
     (.issue .visitor (.result sameAllocationGrant)) firstVisiting :=
-  .enter issueGuardedSharedVisit (fun _ => ⟨rfl, rfl, rfl⟩) rfl
+  .enter issueGuardedSharedVisit (fun _ => ⟨rfl, rfl, rfl, within_self _⟩) rfl
 
 private theorem finishFirst : Step sameAllocationContext .shared guardedSharedRoot safeMode firstVisiting
     (.finishResult sameAllocationGrant) firstFinished :=
@@ -535,7 +637,7 @@ example : ∃ last, Trace sameAllocationContext .shared guardedSharedRoot safeMo
     .readIdle (.lenderVisitor (grant := secondAllocationGrant)
       ⟨rfl, ⟨Or.inr rfl, rfl⟩, rfl, rfl, rfl⟩ (by decide)) trivial
   exact ⟨_, .next (.next (.next (.next .refl enterFirst) finishFirst)
-    (.enter placement (fun _ => ⟨rfl, rfl, rfl⟩) rfl)) (.finish .endRead rfl), rfl, rfl, rfl⟩
+    (.enter placement (fun _ => ⟨rfl, rfl, rfl, within_self _⟩) rfl)) (.finish .endRead rfl), rfl, rfl, rfl⟩
 
 /-- Absence and malformed first pairs consume first-entry authority. -/
 example (raw : Wire.RawPair) (absentOrMalformed : raw = Wire.RawPair.null ∨ raw = ⟨none, some 41⟩) :
@@ -595,7 +697,7 @@ private theorem enterLocalFacet :
     Step localGuardContext .shared guardedSharedRoot safeMode { State.start with loans := selectedGuard }
       (.issue .visitor (.result localGrant)) (observed visitingSelectedGuard localGrant .visiting) :=
   .enter (.inReader (.readIdle (.lenderVisitor (grant := localGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩ (by decide))
-    trivial) (fun _ => rfl)) (fun _ => ⟨rfl, rfl, rfl⟩) rfl
+    trivial) (fun _ => ⟨rfl, trivial⟩)) (fun _ => ⟨rfl, rfl, rfl, within_self _⟩) rfl
 
 example : ∃ last, Trace localGuardContext .shared guardedSharedRoot safeMode State.start
     [.issue .ordinary .facetSelection, .issue .visitor (.result localGrant),
@@ -885,15 +987,17 @@ and caller in `tests/com/integration-tests/exclusive_com.rs`.
 ```rust
 let mut derived = owner.as_com_mut();
 let read = derived.child_read().unwrap();
-assert_eq!(read.value(), Ok(42));
+std::thread::scope(|scope| scope.spawn(move || assert_eq!(read.value(), Ok(42))).join().unwrap());
 
-let written = IExclusiveLenderAbi::with_child_visit(derived.as_com_mut(), |mut child| child.set(73));
+let written = IExclusiveLenderAbi::with_child_visit(derived.as_com_mut(), |mut child| {
+    std::thread::scope(|scope| scope.spawn(move || child.set(73)).join().unwrap())
+});
 assert_eq!(written, Ok(Some(Ok(()))));
 ```
 
 Both routes use the same exclusive receiver authority and project the same
-child path. The ordinary loan enters the tree after checked acquisition and ends after
-its last use. The visitor's reborrow ends at callback completion.
+child path. Both results reborrow for a worker that joins before the
+ordinary result or the scoped continuation can finish.
 Rust's generated bindings establish the physical prefix and tie the
 ordinary loan to the receiver. The compiler probes also reject calling
 `loan.reset()` before the last use of the read loan and returning the
@@ -920,21 +1024,39 @@ example : ¬ LoanStep inheritedContext .exclusive root localMode inheritedRunnin
   have idle := (ending_exclusive finish).1
   cases idle
 
+private def inheritedReadLoan : Loan := ⟨.ordinary, safeMode, .result inheritedRead⟩
+private def inheritedReadTree : Tree := .writing field .shared inheritedReadLoan .idle
+private def inheritedReadRunning : Tree :=
+  .writing field .shared inheritedReadLoan (.reading field ⟨.worker, safeMode, .reborrow⟩ .idle .idle)
+
 example : Trace inheritedContext .exclusive root localMode State.start
-    [.issue .ordinary (.result inheritedRead), .finish .ordinary,
-      .issue .visitor (.result inheritedVisit), .issue .worker .reborrow,
+    [.issue .ordinary (.result inheritedRead), .issue .worker .reborrow, .finish .worker,
+      .finish .ordinary, .issue .visitor (.result inheritedVisit), .issue .worker .reborrow,
       .finish .worker, .finishResult inheritedVisit]
     ⟨.idle, (observed inheritedVisitTree inheritedVisit .visiting).progress.record inheritedVisit.invocation
       (.finished (.ok .visited))⟩ := by
+  have read : LoanStep inheritedContext .exclusive root localMode .idle
+      (.issue .ordinary (.result inheritedRead)) inheritedReadTree :=
+    .writeIdle (fieldOrigin (delivery := .ordinary) ⟨rfl, rfl, rfl, rfl, rfl⟩) trivial
+  have spawnRead : LoanStep inheritedContext .exclusive root localMode inheritedReadTree
+      (.issue .worker .reborrow) inheritedReadRunning :=
+    .inWriter (.readIdle .reborrow rfl) trivial
+  have joinRead : LoanStep inheritedContext .exclusive root localMode inheritedReadRunning
+      (.finish .worker) inheritedReadTree :=
+    .inWriter .endRead trivial
+  have endRead : LoanStep inheritedContext .exclusive root localMode inheritedReadTree (.finish .ordinary) .idle :=
+    .endWrite
   have enter : LoanStep inheritedContext .exclusive root localMode .idle
       (.issue .visitor (.result inheritedVisit)) inheritedVisitTree :=
     .writeIdle (fieldOrigin (delivery := .visitor) ⟨rfl, rfl, rfl, rfl, rfl⟩) trivial
   have spawn : LoanStep inheritedContext .exclusive root localMode inheritedVisitTree
       (.issue .worker .reborrow) inheritedRunning :=
     .inWriter (.writeIdle .reborrow rfl) trivial
-  exact .next (.next (.next (.next (.next
-    (.next .refl (.plain (.writeIdle (fieldOrigin (delivery := .ordinary) ⟨rfl, rfl, rfl, rfl, rfl⟩)
-      trivial) trivial)) (.plain .endWrite trivial)) (.enter enter (fun independent => False.elim (independent rfl))
-      rfl)) (.plain spawn trivial)) (.plain (.inWriter .endWrite trivial) trivial)) (.finish .endWrite rfl)
+  have start := Trace.next (Trace.refl (state := State.start)) (Step.plain read trivial)
+  have ordinary := Trace.next (Trace.next (Trace.next start (.plain spawnRead trivial))
+    (.plain joinRead trivial)) (.plain endRead trivial)
+  exact .next (.next (.next
+    (.next ordinary (.enter enter (fun independent => False.elim (independent rfl)) rfl))
+    (.plain spawn trivial)) (.plain (.inWriter .endWrite trivial) trivial)) (.finish .endWrite rfl)
 
 end ComProof.BorrowExamples
