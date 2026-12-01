@@ -25,6 +25,18 @@ including modules absent from the aggregate's explicit public imports.
 The native Linux, macOS, and Windows jobs run the Rust probes independently.
 The [proof boundary](#proof-boundary) describes the manual correspondence.
 
+## Run the F# examples
+
+The [F# constraints script](ABI_V4_CONSTRAINTS.fsx) gives concrete executable
+traces and pairs Rust examples with their F# constraints in the comments.
+The script uses modeled addresses and IDs. The Lean theorems prove the
+stated properties of the Lean model, and the native tests exercise Rust.
+From the repository root, run it with the .NET SDK.
+
+```sh
+dotnet fsi --warnaserror+ --exec proof/ABI_V4_CONSTRAINTS.fsx
+```
+
 ## Find the proof from the Rust code
 
 The links below identify the Rust operations that correspond to the model.
