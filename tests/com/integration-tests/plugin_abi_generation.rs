@@ -67,6 +67,7 @@ fn retired_host_prefixes_are_rejected_before_authored_acquisition() {
         [0x4e43_4155, 4], // NCAU took nullable persistence lenders by value.
         [0x4e43_4156, 4], // NCAV preceded typed generated owner results.
         [0x4e43_4157, 4], // NCAW preceded tagged optional interface slots.
+        [0x4e43_4158, 4], // NCAX used a tagged optional persistence children slot.
         [NC_COM_ABI_MAGIC, 5],
         [NC_COM_ABI_MAGIC, 24],
     ] {

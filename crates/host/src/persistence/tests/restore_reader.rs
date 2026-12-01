@@ -182,18 +182,16 @@ impl IPersistenceFactory for Recipe {
         if version == u32::MAX { Err(NC_E_INVALID_ARG) } else { Ok(()) }
     }
 
-    fn restore(&self, version: u32, _: NcCopyFromBufferOffset<'_, u8>, children: Option<ComRef<'_, IObjectChildrenAbi>>) -> Result<ComArc<IUnknown>, NcStatus> {
+    fn restore(&self, version: u32, _: NcCopyFromBufferOffset<'_, u8>, children: ComRef<'_, IObjectChildrenAbi>) -> Result<ComArc<IUnknown>, NcStatus> {
         event('b', version);
         if version == u32::MAX - 1 {
             return Err(NC_E_BUSY);
         }
-        if let Some(children) = children {
-            let count = children.count()?;
-            assert_ne!(count, 0);
-            if version == 10 && count == 2 {
-                for (index, id) in [(0, 11), (1, 12)] {
-                    assert_eq!(children.get(index)?.query::<IObjectChildrenAbi>()?.count()?, id);
-                }
+        let count = children.count()?;
+        if version == DEPTH {
+            assert_eq!(count, 2);
+            for (index, id) in [(0, 11), (1, 12)] {
+                assert_eq!(children.get(index)?.query::<IObjectChildrenAbi>()?.count()?, id);
             }
         }
         Ok(ComArc::new(Owner(version)))
@@ -272,11 +270,11 @@ pub(super) fn exercise() {
     );
 
     let mut branch = b"NCB\x01".to_vec();
-    for (version, children) in [(10, 2), (11, 0), (12, 2), (13, 0), (u32::MAX, 0)] {
+    for (version, children) in [(DEPTH, 2), (11, 0), (12, 2), (13, 0), (u32::MAX, 0)] {
         record(&mut branch, version, children);
     }
     let last_version = branch.len() - 13; // Revision and the one-byte state and child sequences.
-    let preflight = [10, 11, 12, 13];
+    let preflight = [DEPTH, 11, 12, 13];
     call(&branch, limits.into(), NC_E_INVALID_ARG);
     assert!(take_events().into_iter().eq(preflight.into_iter().chain([u32::MAX]).map(|id| ('v', id))));
     branch[last_version..][..4].copy_from_slice(&(u32::MAX - 1).to_le_bytes());

@@ -6,6 +6,10 @@ Historical draft numbers do not define additional supported COM baselines.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Lend a required child list to persistence factories, with zero entries for a
+  leaf. Borrow the build frame's child owners directly and remove heap allocation
+  of the list adapter. The ABI v4 draft marker is `NCAY`.
+
 - Move admitted shared, boxed and weak owners directly in generated result
   slots. Use one tagged layout for optional owners and loans. Admit receiver
   addresses once and carry admitted weak lenders through borrowed values.

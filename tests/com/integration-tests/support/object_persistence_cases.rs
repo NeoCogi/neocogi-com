@@ -66,8 +66,6 @@ struct Counts {
     live: AtomicUsize,
     /// Factory destructors observed after registry ownership has been released.
     factories_dropped: AtomicUsize,
-    /// Stops allocation probing at a parent entry after this many builds.
-    stop_after_children: Option<usize>,
 }
 
 /// Concrete persistent object; private runtime instrumentation is not serialized.
@@ -161,26 +159,14 @@ impl IPersistenceFactory for Factory {
         Ok(())
     }
     /// The simulated runtime failure occurs after children exist, testing cleanup.
-    fn restore(
-        &self,
-        version: u32,
-        state: NcCopyFromBufferOffset<'_, u8>,
-        children: Option<ComRef<'_, IObjectChildrenAbi>>,
-    ) -> Result<ComArc<IUnknown>, NcStatus> {
-        if children.is_some() && self.counts.stop_after_children == Some(self.counts.created.load(Ordering::Relaxed)) {
-            return Err(NC_E_INVALID_ARG);
-        }
-        let count = children.as_ref().map_or(Ok(0), |list| list.count())?;
-        assert_eq!(children.is_none(), count == 0);
+    fn restore(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: ComRef<'_, IObjectChildrenAbi>) -> Result<ComArc<IUnknown>, NcStatus> {
+        let count = children.count()?;
         self.validate(version, state, count)?;
         let state = decode(version, state)?;
         if state.label == "runtime failure" {
             return Err(NC_E_INVALID_ARG);
         }
-        let children = match children {
-            Some(list) => (0..count).map(|index| list.get(index)).collect::<Result<Vec<_>, _>>()?,
-            None => Vec::new(),
-        };
+        let children = (0..count).map(|index| children.get(index)).collect::<Result<Vec<_>, _>>()?;
         self.counts.created.fetch_add(1, Ordering::Relaxed);
         self.counts.live.fetch_add(1, Ordering::Relaxed);
         Ok(ComArc::<IUnknown>::new(Object {

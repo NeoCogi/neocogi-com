@@ -691,6 +691,81 @@ int32_t nc_c_exercise_registration(const NcPluginApi *api, const NcPluginDescrip
     return api->acquire_factory_plugin(SIZE_MAX, found.factory.interface).status == range_error;
 }
 
+/* The required restore input is a bare pair passed by value. */
+typedef struct IPersistenceFactoryVTable {
+    IUnknownVTable unknown;
+    NcStatus (*validate)(void *, uint32_t, uint64_t, uint64_t, const uint8_t *, uint32_t);
+    NcStatus (*restore)(void *, uint32_t, uint64_t, uint64_t, const uint8_t *, NcRawInterface, NcRawSharedOwner *);
+} IPersistenceFactoryVTable;
+
+typedef struct IObjectChildrenVTable {
+    IUnknownVTable unknown;
+    NcStatus (*count)(void *, uint32_t *);
+    NcStatus (*get)(void *, uint32_t, NcRawSharedOwner *);
+} IObjectChildrenVTable;
+
+typedef struct EmptyChildren {
+    unsigned count_calls, get_calls;
+} EmptyChildren;
+
+static NcStatus empty_children_count(void *object, uint32_t *out) {
+    EmptyChildren *children = object;
+    ++children->count_calls;
+    *out = 0;
+    return NC_OK;
+}
+
+static NcStatus empty_children_get(void *object, uint32_t index, NcRawSharedOwner *out) {
+    EmptyChildren *children = object;
+    if (index != 0 || !out) return NC_E_INVALID_ARG;
+    ++children->get_calls;
+    return NC_E_OUT_OF_RANGE;
+}
+
+int32_t nc_c_call_persistence_restore(NcRawInterface factory, const NcInterfaceId *children_id, NcRawSharedOwner *output) {
+    const IPersistenceFactoryVTable *table = (const IPersistenceFactoryVTable *)factory.vtable;
+    const uint8_t state[] = {42};
+    EmptyChildren children = {0};
+    const IObjectChildrenVTable empty = { { children_id }, empty_children_count, empty_children_get };
+
+    uint8_t different_digest[32];
+    memcpy(different_digest, *children_id->abi_signature.digest, sizeof(different_digest));
+    different_digest[0] ^= 1;
+    NcInterfaceId wrong_signature = *children_id;
+    wrong_signature.abi_signature.digest = (const uint8_t (*)[32])&different_digest;
+    const IObjectChildrenVTable wrong_interface = { { table->unknown.interface_id }, empty_children_count, empty_children_get };
+    const IObjectChildrenVTable wrong_signature_table = { { &wrong_signature }, empty_children_count, empty_children_get };
+    const struct {
+        NcRawInterface loan;
+        NcStatus expected;
+    } rejections[] = {
+        { { NULL, NULL }, NC_E_POINTER },
+        { { NULL, &empty.unknown }, NC_E_POINTER },
+        { { &children, NULL }, NC_E_POINTER },
+        { { &children, &wrong_interface.unknown }, NC_E_NOINTERFACE },
+        { { &children, &wrong_signature_table.unknown }, NC_E_ABI_VERSION },
+    };
+    for (size_t i = 0; i < sizeof(rejections) / sizeof(rejections[0]); ++i) {
+        NcRawSharedOwner rejected = { { &children, NULL } };
+        NcStatus status = table->restore(factory.object, 1, 0, sizeof(state), state, rejections[i].loan, &rejected);
+        if (status >= NC_OK) nc_test_shared_release(rejected);
+        if (status != rejections[i].expected || rejected.view.object != &children || rejected.view.vtable)
+            return 0;
+    }
+    if (children.count_calls || children.get_calls) return 0;
+
+    NcRawInterface loan = { &children, &empty.unknown };
+    NcRawSharedOwner restored = {0};
+    if (table->restore(factory.object, 1, 0, sizeof(state), state, loan, &restored) != NC_OK)
+        return 0;
+    if (children.count_calls != 1 || children.get_calls != 1 || !restored.view.object || !restored.view.vtable) {
+        nc_test_shared_release(restored);
+        return 0;
+    }
+    *output = restored;
+    return 1;
+}
+
 typedef struct NcSavedDocument {
     uint8_t bytes[1024];
     size_t len;

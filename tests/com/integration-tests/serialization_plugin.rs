@@ -155,10 +155,9 @@ impl neocogi_com_sdk::persistence::IPersistenceFactory for PersistenceFactory {
         &self,
         version: u32,
         state: NcCopyFromBufferOffset<'_, u8>,
-        children: Option<neocogi_com_sdk::ComRef<'_, neocogi_com_sdk::persistence::IObjectChildrenAbi>>,
+        children: neocogi_com_sdk::ComRef<'_, neocogi_com_sdk::persistence::IObjectChildrenAbi>,
     ) -> Result<neocogi_com_sdk::ComArc<neocogi_com_sdk::IUnknown>, neocogi_com_sdk::NcStatus> {
-        assert!(children.is_none());
-        self.validate(version, state, 0)?;
+        self.validate(version, state, children.count()?)?;
         Ok(::neocogi_com_sdk::ComArc::new(Persistent))
     }
 }

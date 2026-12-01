@@ -208,14 +208,8 @@ impl IPersistenceFactory for Factory {
             Err(neocogi_com_sdk::NC_E_INVALID_ARG)
         }
     }
-    fn restore(
-        &self,
-        version: u32,
-        state: NcCopyFromBufferOffset<'_, u8>,
-        children: Option<ComRef<'_, IObjectChildrenAbi>>,
-    ) -> Result<ComArc<IUnknown>, NcStatus> {
-        assert!(children.is_none());
-        self.validate(version, state, 0)?;
+    fn restore(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: ComRef<'_, IObjectChildrenAbi>) -> Result<ComArc<IUnknown>, NcStatus> {
+        self.validate(version, state, children.count()?)?;
         Ok(ComArc::new(Value::new(version)))
     }
 }

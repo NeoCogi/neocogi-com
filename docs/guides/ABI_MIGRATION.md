@@ -15,7 +15,7 @@ revision. The plugin descriptor and host bundle both carry `abi_magic` followed
 by `abi_version`. Initialize them with `NC_COM_ABI_MAGIC` and
 `NC_COM_ABI_VERSION`. The runtime checks the marker and version before using
 provider metadata. The generated adapter checks the same fields before using
-host tables or acquiring factories. Use the `NCAX` marker, IDL fingerprint
+host tables or acquiring factories. Use the `NCAY` marker, IDL fingerprint
 encoding v21 and inspection schema 14 for this cutover. The numeric native ABI
 remains 4. Exact IID and signature checks still apply.
 

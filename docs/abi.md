@@ -12,9 +12,9 @@ version.
 Published SDK 0.4.0 uses [ABI v3/core 21](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md).
 Published SDK 0.3.0 uses [ABI v2/core 19](https://github.com/NeoCogi/neocogi-com/blob/v0.3.0/docs/abi-v2.md).
 The [ABI v1 specification](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md)
-is available at its release tag. The `NCAX` marker identifies this ABI v4
-cutover and rejects earlier layouts, including `NCAW`, `NCAV`, `NCAU`, `NCAO`, `NCAF` and `NCAB`, before their
-descriptor or host table tails are read.
+is available at its release tag. The `NCAY` marker identifies this ABI v4
+cutover and rejects earlier layouts, including `NCAX`, `NCAW`, `NCAV`, `NCAU`,
+`NCAO`, `NCAF` and `NCAB`, before reading descriptor or host table tails.
 
 The persistence service borrows shared-owned roots and factories. Construction
 and declared ownership establish the matching lifetime header. Serialization
@@ -869,10 +869,10 @@ The accessor and native export return metadata without registration or acquisiti
 The stable getter takes a pointer to one descriptor-pointer output slot and
 returns `NcStatus`. The descriptor starts with C fields `uint32_t abi_magic`
 and `uint32_t abi_version` at byte offsets 0 and 4. The consumer reads the
-version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e434158`).
+version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e434159`).
 The version must equal `NC_COM_ABI_VERSION` before the consumer reads the
 complete immutable descriptor. Static registration checks the same header.
-The `NCAX` marker admits this ABI v4 draft. Earlier `NCAW`, `NCAV`, `NCAU`, `NCAO`, `NCAF`, `NCAB`, `NCOM` and
+The `NCAY` marker admits this ABI v4 draft. Earlier `NCAX`, `NCAW`, `NCAV`, `NCAU`, `NCAO`, `NCAF`, `NCAB`, `NCOM` and
 unmarked layouts are rejected before reading the complete descriptor or host
 table. The getter name and both descriptor field offsets remain fixed.
 
@@ -1253,11 +1253,16 @@ first failing operation's status, including codec failures.
 success it writes the admitted root owner. On failure the output remains
 untouched. The object's count and ownership depth limits return
 `NC_E_OUT_OF_RANGE`. Refused host storage for decoded state, child records,
-constructed child owners, or the immutable child list returns
-`NC_E_OUT_OF_MEMORY`. Restore maps codec failures to `NC_E_INVALID_ARG`,
+pending build frames or constructed child owners returns `NC_E_OUT_OF_MEMORY`.
+Restore maps codec failures to `NC_E_INVALID_ARG`,
 including failures originating in the codec's own allocation.
 Recipe validation begins after accepting the complete document and finishes
 before constructing any object. The same live context can retry after a failure.
+Each `IPersistenceFactory::restore` call receives a required two-word
+`IObjectChildren` loan. The host lends an immutable adapter over the build
+frame's ordered child owners for the duration of the call. A leaf receives a
+live list with count zero, and its `get` returns `NC_E_OUT_OF_RANGE`. A successful
+`get` gives the factory an independent child owner.
 
 Saving opens the writer before reading object state, copies the state in
 bounded chunks, and preserves the originating save status. The saved NCB-v1

@@ -95,9 +95,9 @@ the active traversal path. The Rust SDK takes `&ComArc<IUnknown>`. The
 save root and the registration factory each point to an admitted exact shared
 owner borrowed for the entire call. The caller establishes shape, identity
 and live shared backing before calling the slot. A persistence factory
-receives `None` for a leaf. A parent borrows the
-nonempty `IObjectChildren` list during `restore` and can keep independently
-owned references returned by `get`.
+borrows a required `IObjectChildren` list during `restore`. A leaf's list
+has count zero. The factory can keep independently owned references
+returned by `get`.
 
 The save operation produces one document. A synchronous byte callback
 copies the completed document into caller-owned storage; failure publishes no
@@ -128,9 +128,12 @@ into flat records with an explicit parent stack. Decoded state uses fallible
 vector growth with at most 4 KiB of eager capacity. After a successful finish,
 the host releases the source and orders records for parent-first preflight.
 It then uses the same ordered records to build children before their parents
-with a separate explicit stack. Refused host storage for state, records,
-pending parents, constructed child owners, or the immutable child list returns
-`NC_E_OUT_OF_MEMORY`. Decode failures discard the source without calling its
+with a separate explicit stack. Every factory receives a live required
+`IObjectChildren` loan backed by the build frame's child owners. The stack
+adapter serves both empty and nonempty lists. Its `get` returns an independent
+child owner when the index is in range. Refused host storage for state, records,
+pending parents or constructed child owners returns `NC_E_OUT_OF_MEMORY`.
+Decode failures discard the source without calling its
 diagnostic method. A reconstruction failure releases partial owners from the
 deepest active frame outward. The same context can retry after either failure.
 The selected format owns its input copy and binary limits for the document and

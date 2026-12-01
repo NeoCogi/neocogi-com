@@ -21,7 +21,11 @@ macro_rules! provider {
             }
             /// Out-of-range errors remain ordinary errors after exact negotiation.
             fn get(&self, index: u32) -> Result<ComArc<IUnknown>, NcStatus> {
-                if index < self.0 { Ok(ComArc::new(Self(0))) } else { Err(NC_E_OUT_OF_RANGE) }
+                if index < self.0 {
+                    Ok(ComArc::new(Self(0)))
+                } else {
+                    Err(NC_E_OUT_OF_RANGE)
+                }
             }
         }
         impl $api::IPersistable for $name {
@@ -54,20 +58,17 @@ macro_rules! provider {
                 }
                 Ok(())
             }
-            /// Dispatches both presence states through the borrowed peer contract.
+            /// Dispatches empty and nonempty lists through the required loan.
             fn restore(
                 &self,
                 version: u32,
                 state: NcCopyFromBufferOffset<'_, u8>,
-                children: Option<ComRef<'_, $api::IObjectChildrenAbi>>,
+                children: ComRef<'_, $api::IObjectChildrenAbi>,
             ) -> Result<ComArc<IUnknown>, NcStatus> {
-                let count = children.as_ref().map_or(Ok(0), |list| list.count())?;
+                let count = children.count()?;
                 self.validate(version, state, count)?;
-                if let Some(list) = children {
-                    if count == 0 {
-                        return Err(NC_E_INVALID_ARG);
-                    }
-                    drop(list.get(0)?);
+                if count != 0 {
+                    drop(children.get(0)?);
                 }
                 Ok(ComArc::new(Self(0)))
             }
@@ -95,10 +96,10 @@ macro_rules! exercise {
         assert_eq!(factory.validate(7, NcCopyFromBufferOffset::new(0, STATE), 0), Ok(()));
         assert_eq!(factory.validate(8, NcCopyFromBufferOffset::new(0, STATE), 0), Err(NC_E_INVALID_ARG));
         let input = NcCopyFromBufferOffset::new(0, STATE);
-        assert_eq!(factory.restore(7, input, Some(children.as_com_ref())).unwrap_err(), NC_E_INVALID_ARG);
-        assert_eq!(children.count(), Ok(0), "rejected optional loan leaves the owner live");
+        assert_eq!(factory.restore(8, input, children.as_com_ref()).unwrap_err(), NC_E_INVALID_ARG);
+        assert_eq!(children.count(), Ok(0), "a failed restore leaves the lender live");
         let one = ComArc::<IUnknown>::new($provider(1)).query::<$api::IObjectChildrenAbi>().unwrap();
-        for list in [None, Some(one.as_com_ref())] {
+        for list in [children.as_com_ref(), one.as_com_ref()] {
             let restored = factory.restore(7, input, list).unwrap();
             assert_eq!(restored.query::<$api::IPersistableAbi>().unwrap().schema_version().unwrap(), 7);
         }

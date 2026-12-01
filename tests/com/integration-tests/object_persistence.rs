@@ -163,58 +163,16 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
     let small = record(&"s".repeat(733), vec![]);
     let large = record(&"l".repeat(6001), vec![]);
     let parent = record("parent", (0..siblings).map(|_| record("leaf", vec![])).collect());
-    let nested = record("outer", vec![record("middle", vec![record("leaf", vec![])])]);
-    // The host unit test checks the actual payload's layout against this
-    // transparent vector mirror inside the same shared storage type.
-    let list_layout = Layout::new::<neocogi_com_sdk::__ComSharedInner<Vec<ComArc<IUnknown>>>>();
-    let list_ordinal = |node: &SavedObject, built| {
-        let counts = Arc::new(Counts {
-            stop_after_children: Some(built),
-            ..Counts::default()
-        });
-        let factory = ComArc::new(Factory { counts: counts.clone() });
-        let mut registry = FactoryRegistry::new(&runtime).unwrap();
-        registry.register(KIND, factory).unwrap();
-        let bytes = binary::to_vec(node).unwrap();
-
-        // Many shared payloads now use the same allocation layout. Stop at
-        // the target parent recipe before its work so the list is the last
-        // matching request. The denial pass uses the normal recipe.
-        let probe = allocation_probe::Probe::matching(list_layout, None);
-        let result = registry.restore_object_tree(&bytes);
-        let report = probe.finish();
-        assert_eq!(result.err(), Some(NC_E_INVALID_ARG));
-        assert_eq!(counts.created.load(Ordering::Relaxed), built);
-        assert_eq!(counts.live.load(Ordering::Relaxed), 0);
-        assert!(report.attempts > 0);
-        report.attempts
-    };
-    let parent_list = list_ordinal(&parent, siblings);
-    let nested_list = list_ordinal(&nested, 2);
-    for (record, layout, ordinal, expected_created, expected_status) in [
-        (&small, Layout::array::<u8>(small.state.len()).unwrap(), 1, 0, NC_E_OUT_OF_MEMORY),
-        (&large, Layout::array::<u8>(4096).unwrap(), 1, 0, NC_E_OUT_OF_MEMORY),
-        (&large, Layout::array::<u8>(8192).unwrap(), 1, 0, NC_E_OUT_OF_MEMORY),
-        (&parent, initial_vec_layout::<DecodeParent>(), 1, 0, NC_E_OUT_OF_MEMORY),
-        (&parent, initial_vec_layout::<RestoreRecord>(), 1, 0, NC_E_OUT_OF_MEMORY),
-        (&parent, initial_vec_layout::<BuildParent>(), 1, 0, NC_E_OUT_OF_MEMORY),
-        (
-            &parent,
-            Layout::array::<ComArc<IUnknown>>(next_capacity).unwrap(),
-            1,
-            siblings,
-            NC_E_OUT_OF_MEMORY,
-        ),
-        (&parent, list_layout, parent_list, siblings, NC_E_OUT_OF_MEMORY),
-        (&nested, list_layout, nested_list, 2, NC_E_OUT_OF_MEMORY),
+    for (record, layout, expected_created, expected_status) in [
+        (&small, Layout::array::<u8>(small.state.len()).unwrap(), 0, NC_E_OUT_OF_MEMORY),
+        (&large, Layout::array::<u8>(4096).unwrap(), 0, NC_E_OUT_OF_MEMORY),
+        (&large, Layout::array::<u8>(8192).unwrap(), 0, NC_E_OUT_OF_MEMORY),
+        (&parent, initial_vec_layout::<DecodeParent>(), 0, NC_E_OUT_OF_MEMORY),
+        (&parent, initial_vec_layout::<RestoreRecord>(), 0, NC_E_OUT_OF_MEMORY),
+        (&parent, initial_vec_layout::<BuildParent>(), 0, NC_E_OUT_OF_MEMORY),
+        (&parent, Layout::array::<ComArc<IUnknown>>(next_capacity).unwrap(), siblings, NC_E_OUT_OF_MEMORY),
         // The format's own input copy refusal keeps its codec-error translation.
-        (
-            &small,
-            Layout::array::<u8>(binary::to_vec(&small).unwrap().len()).unwrap(),
-            1,
-            0,
-            NC_E_INVALID_ARG,
-        ),
+        (&small, Layout::array::<u8>(binary::to_vec(&small).unwrap().len()).unwrap(), 0, NC_E_INVALID_ARG),
     ] {
         let bytes = binary::to_vec(record).unwrap();
         let counts = Arc::new(Counts::default());
@@ -231,7 +189,7 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
             vtable: core::ptr::dangling(),
         };
         let mut rejected = sentinel;
-        let probe = allocation_probe::Probe::matching(layout, Some(ordinal));
+        let probe = allocation_probe::Probe::matching(layout, Some(1));
         // SAFETY: Context, input and exclusive output live for this synchronous call.
         let status = unsafe {
             (api.restore_object_tree)(
@@ -243,10 +201,10 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
             )
         };
         let report = probe.finish();
-        assert_eq!(report.denied, 1, "{layout:?}, request {ordinal}");
-        assert_eq!(status, expected_status, "{layout:?}, request {ordinal}");
+        assert_eq!(report.denied, 1, "{layout:?}");
+        assert_eq!(status, expected_status, "{layout:?}");
         assert_eq!(rejected, sentinel);
-        assert_eq!(counts.created.load(Ordering::Relaxed), expected_created, "{layout:?}, request {ordinal}");
+        assert_eq!(counts.created.load(Ordering::Relaxed), expected_created, "{layout:?}");
         assert_eq!(counts.live.load(Ordering::Relaxed), 0);
         if layout == initial_vec_layout::<BuildParent>() {
             assert_eq!(counts.validated.load(Ordering::Relaxed), siblings + 1);

@@ -29,9 +29,9 @@ pub const NC_COM_ABI_VERSION: u32 = 4;
 /// Fixed marker before the version in native plugin descriptors and host APIs.
 ///
 /// This identifies the header family before the reader consults the version.
-/// NCAX admits the tagged optional COM slot layout.
+/// NCAY admits the required persistence children slot.
 /// It rejects previous layouts before reading their descriptor or host tails.
-pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_4158;
+pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_4159;
 
 /// Stable identity for one COM interface ABI contract.
 ///

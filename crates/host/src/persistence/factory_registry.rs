@@ -91,15 +91,11 @@ impl<'a> BuildFrame<'a> {
     }
 
     fn complete(self, registry: &FactoryRegistry) -> Result<ComArc<IUnknown>, NcStatus> {
-        let children = if self.children.is_empty() {
-            None
-        } else {
-            Some(super::children::create(self.children)?)
-        };
+        let children = super::children::Children { values: &self.children };
         registry.factories.get(&self.node.type_id).ok_or(NC_E_NOT_FOUND)?.restore(
             self.node.schema_version,
             NcCopyFromBufferOffset::new(0, &self.node.state),
-            children.as_ref().map(ComArc::as_com_ref),
+            children.as_com_ref(),
         )
     }
 }

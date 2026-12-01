@@ -3,8 +3,8 @@
 use core::{cell::Cell, mem::MaybeUninit};
 use std::rc::Rc;
 use neocogi_com_sdk::{
-    ComArc, ComBytesExt, ComRef, INcBytesAbi, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_OK, NcBytes, NcCopyFromBufferOffset, NcGuid, NcHostApi,
-    NcRawSharedOwner, NcStatus, com_object, guid_from_qualified_name,
+    ComArc, ComBytesExt, ComInterface, ComRaw, ComRef, INcBytesAbi, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_OK, NcBytes, NcCopyFromBufferOffset,
+    NcGuid, NcHostApi, NcRawSharedOwner, NcStatus, com_object, guid_from_qualified_name,
     persistence::{IObjectChildrenAbi, IPersistable, IPersistableAbi, IPersistenceFactory, IPersistenceFactoryAbi, SavedObject},
 };
 
@@ -17,6 +17,7 @@ struct Observations {
     nodes_dropped: Cell<u32>,
     factories_dropped: Cell<u32>,
     nodes_restored: Cell<u32>,
+    restore_calls: Cell<u32>,
 }
 
 /// Minimal persistent node with one state byte and at most one child.
@@ -77,15 +78,18 @@ impl IPersistenceFactory for Factory {
         }
     }
 
-    fn restore(
-        &self,
-        version: u32,
-        state: NcCopyFromBufferOffset<'_, u8>,
-        children: Option<ComRef<'_, IObjectChildrenAbi>>,
-    ) -> Result<ComArc<IUnknown>, NcStatus> {
-        let child_count = children.as_ref().map_or(Ok(0), |list| list.count())?;
+    fn restore(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: ComRef<'_, IObjectChildrenAbi>) -> Result<ComArc<IUnknown>, NcStatus> {
+        self.0.restore_calls.set(self.0.restore_calls.get() + 1);
+        let child_count = children.count()?;
         self.validate(version, state, child_count)?;
-        let child = children.map(|list| list.get(0)).transpose()?;
+        let child = if child_count == 0 {
+            if children.get(0).err() != Some(NC_E_OUT_OF_RANGE) {
+                return Err(NC_E_INVALID_ARG);
+            }
+            None
+        } else {
+            Some(children.get(0)?)
+        };
         self.0.nodes_restored.set(self.0.nodes_restored.get() + 1);
         Ok(ComArc::new(Node {
             state: state.as_slice()[0],
@@ -96,6 +100,13 @@ impl IPersistenceFactory for Factory {
 }
 
 unsafe extern "C" {
+    /// Calls the generated restore slot with an independent C stack loan.
+    fn nc_c_call_persistence_restore(
+        factory: ComRaw<IPersistenceFactoryAbi>,
+        children_id: *const neocogi_com_sdk::NcInterfaceId,
+        output: *mut ComArc<IUnknown>,
+    ) -> i32;
+
     /// Moves the two existing owners to C and transfers a restored root on success.
     fn nc_c_exercise_persistence(
         host: *const NcHostApi,
@@ -106,6 +117,24 @@ unsafe extern "C" {
         expected_len: usize,
         output: *mut ComArc<IUnknown>,
     ) -> NcStatus;
+}
+
+/// The native factory slot accepts a bare borrowed pair and rejects invalid pairs before dispatch.
+#[test]
+fn plain_c_calls_required_restore_children_slot() {
+    let observations = Rc::new(Observations::default());
+    let factory = ComArc::<IPersistenceFactoryAbi>::new(Factory(Rc::clone(&observations)));
+    let mut output = MaybeUninit::uninit();
+    // SAFETY: The factory lends its live table. The child identity is static and
+    // C keeps its list live synchronously and initializes output on success.
+    let passed = unsafe { nc_c_call_persistence_restore(factory.as_raw(), &IObjectChildrenAbi::INTERFACE_ID, output.as_mut_ptr()) };
+    assert_eq!(passed, 1);
+    assert_eq!(observations.restore_calls.get(), 1);
+    // SAFETY: C succeeded and forwarded the generated slot's root owner.
+    let root = unsafe { output.assume_init() };
+    let node = root.query::<IPersistableAbi>().unwrap();
+    assert_eq!(node.child_count().unwrap(), 0);
+    assert_eq!(node.save_state().unwrap().to_vec().unwrap(), [42]);
 }
 
 /// C lends live pairs to the host, then consumes and forwards the restored ownership.

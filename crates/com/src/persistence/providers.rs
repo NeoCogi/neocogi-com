@@ -610,10 +610,9 @@ const _: () = {
                 ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
             }
         }
-        /// Returns a fully initialized object; a present list contains already constructed children.
-        /// Leaves have no child list.
+        /// Returns a fully initialized object. The child list is live for this call and empty for a leaf.
         /// Failure must release resources acquired by this call and publish no root.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:30:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:29:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// Scoped delivery completes before its provider-side lender ends.
@@ -628,7 +627,7 @@ const _: () = {
             __nc_arg_1_0_offset: ::core::primitive::u64,
             __nc_arg_1_0_len: ::core::primitive::u64,
             __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
-            __nc_arg_2_0: crate::ValueOption<crate::ComRaw<self::IObjectChildrenAbi>>,
+            __nc_arg_2_0: crate::ComRaw<self::IObjectChildrenAbi>,
             __nc_out: *mut crate::ComArc<crate::IUnknown>,
         ) -> crate::NcStatus {
             let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
@@ -662,9 +661,7 @@ const _: () = {
                 __nc_arg_1_0_values.as_slice(),
             );
             let __nc_arg_2_0 = match unsafe {
-                crate::ComRef::<
-                    self::IObjectChildrenAbi,
-                >::try_from_optional_raw(__nc_arg_2_0)
+                crate::ComRef::<self::IObjectChildrenAbi>::try_from_raw(__nc_arg_2_0)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
