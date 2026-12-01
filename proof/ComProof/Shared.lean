@@ -667,39 +667,11 @@ theorem weak_lender_from_raw_preserves_control
       · cases converted
         rfl
 
-/-- Decoding an admitted weak lender acquires only one weak credit, with
-an unchanged strong count and the admitted exact control identity. -/
-theorem admitted_weak_lender_retains_once
-    (lender : AdmittedWeakLender checkWeak expected)
-    (retained : Step limit before .retainWeak after) :
-    checkWeak lender.control expected = .ok () ∧
-      after.strong = before.strong ∧ after.weak = before.weak + 1 := by
+/-- A local weak retain leaves the strong count and implicit weak unchanged. -/
+theorem retain_weak_counts (retained : Step limit before .retainWeak after) :
+    after.strong = before.strong ∧ after.weak = before.weak + 1 := by
   cases retained
-  exact ⟨lender.exact, rfl, by simp [State.weak, State.implicitWeak, Nat.add_right_comm]⟩
-
-/-- Full signed identity equality lets a weak query reuse its exact source
-evidence and control address. -/
-def selectExactWeak (source : AdmittedWeakLender checkWeak sourceIdentity)
-    (same : sourceIdentity = requestedIdentity) : AdmittedWeakLender checkWeak requestedIdentity :=
-  ⟨source.control, same ▸ source.exact⟩
-
-theorem expired_exact_weak_query_preserves_control
-    (source : AdmittedWeakLender checkWeak sourceIdentity) (same : sourceIdentity = requestedIdentity)
-    (expired : before.strong = 0) (retained : Step limit before .retainWeak after) :
-    (selectExactWeak source same).control = source.control ∧ after.strong = 0 ∧
-      after.weak = before.weak + 1 := by
-  obtain ⟨_, strong, weak⟩ := admitted_weak_lender_retains_once source retained
-  exact ⟨rfl, strong.trans expired, weak⟩
-
-/-- A retained catalog can answer a query for a different signed interface
-after expiration.
-The query acquires a weak credit for the same address while strong remains zero. -/
-theorem expired_weak_query_retains_control {control : Nat} (catalog : Wire.SharedCatalog identityAt)
-    (found : catalog.lookup control expected = .ok table)
-    (expired : before.strong = 0) (retained : Step limit before .retainWeak after) :
-    identityAt table = some expected ∧ after.strong = 0 ∧ after.weak = before.weak + 1 := by
-  cases retained
-  exact ⟨catalog.exactTable found, expired, by simp [State.weak, State.implicitWeak, Nat.add_right_comm]⟩
+  exact ⟨rfl, by simp [State.weak, State.implicitWeak, Nat.add_right_comm]⟩
 
 /-!
 ## Observing expiration after promotion

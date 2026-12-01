@@ -60,6 +60,100 @@ theorem StepAt.release_decrements (step : StepAt limit key .releaseStrong before
     (after key).strong + 1 = (before key).strong :=
   local_release_decrements step.localStep
 
+/-- Acquire a weak token after the preceding fallible check. A successful
+typed operation borrows a genuine explicit token at this control through
+its check and any retain. Counter exhaustion is outside normal completion. -/
+inductive WeakAcquisition (limit control : Nat) (checked : Except Wire.Error Unit)
+    (before : World) : Except Wire.Error Nat → World → Prop where
+  /-- Failed preflight leaves the count world untouched. -/
+  | rejected (failed : checked = .error error) (liveToken : 0 < (before control).weakOwners) :
+      WeakAcquisition limit control checked before (.error error) before
+  /-- Retain and return a weak credit on the source control. -/
+  | acquired (passed : checked = .ok ()) (liveToken : 0 < (before control).weakOwners)
+      (retained : StepAt limit control .retainWeak before after) :
+      WeakAcquisition limit control checked before (.ok control) after
+
+/-- A successful acquisition returns the retained control and frames all
+other allocations for this count step. -/
+theorem WeakAcquisition.acquired_effect {control : Nat}
+    (acquisition : WeakAcquisition limit control checked before (.ok owner) after) :
+    owner = control ∧ (after control).strong = (before control).strong ∧
+      (after control).weak = (before control).weak + 1 ∧
+      ∀ other, other ≠ control → after other = before other := by
+  cases acquisition with
+  | acquired _ _ retained =>
+      obtain ⟨strong, weak⟩ := Shared.retain_weak_counts retained.localStep
+      exact ⟨rfl, strong, weak, retained.frame⟩
+
+/-- A rejected preflight returns its original error and changes no counts. -/
+theorem WeakAcquisition.rejected_effect {control : Nat}
+    (acquisition : WeakAcquisition limit control checked before (.error error) after) :
+    checked = .error error ∧ after = before := by
+  cases acquisition with
+  | rejected failed _ => exact ⟨failed, rfl⟩
+
+/-- Both typed outcomes require the source token to stay live. -/
+theorem WeakAcquisition.source_retained {control : Nat}
+    (acquisition : WeakAcquisition limit control checked before result after) :
+    0 < (before control).weakOwners := by
+  cases acquisition <;> assumption
+
+/-- A copied-value decode checks its depth and value budget before retaining
+the already admitted exact weak lender. -/
+abbrev DecodeWeak (limit : Nat) (lender : Shared.AdmittedWeakLender checkWeak expected)
+    (budget : Except Wire.Error Unit) (before : World) :=
+  WeakAcquisition limit lender.control budget before
+
+/-- The fixture can check a raw lender before exercising the typed decoder.
+A rejected borrowed proposal transfers no credit and never reaches the decoder. -/
+def decodeFixtureWeak (limit : Nat) (checkWeak : Nat → Wire.Identity → Except Wire.Error Unit)
+    (expected : Wire.Identity) (raw : Option Nat) (budget : Except Wire.Error Unit)
+    (before : World) (result : Except Wire.Error Nat) (after : World) : Prop :=
+  match Shared.weakLenderFromRaw checkWeak expected raw with
+  | .error error => result = .error error ∧ after = before
+  | .ok lender => DecodeWeak limit lender budget before result after
+
+/-- Query reuses the source signature on full identity equality. Otherwise
+the immutable catalog checks the requested identity at the same control. -/
+def checkWeakQuery (source : Shared.AdmittedWeakLender checkWeak sourceIdentity)
+    (catalog : Wire.SharedCatalog identityAt) (requested : Wire.Identity) : Except Wire.Error Unit :=
+  if requested = sourceIdentity then .ok ()
+  else (catalog.lookup source.control requested).map (fun _ => ())
+
+/-- Query retains bookkeeping on the source control without promoting it. -/
+abbrev QueryWeak (limit : Nat) (source : Shared.AdmittedWeakLender checkWeak sourceIdentity)
+    (catalog : Wire.SharedCatalog identityAt) (requested : Wire.Identity) (before : World) :=
+  WeakAcquisition limit source.control (checkWeakQuery source catalog requested) before
+
+/-- A successful query either reuses the exact source signature or selected
+a table with the requested signature at the source control. -/
+theorem QueryWeak.exact_identity
+    {checkWeak : Nat → Wire.Identity → Except Wire.Error Unit}
+    {source : Shared.AdmittedWeakLender checkWeak sourceIdentity}
+    {identityAt : Nat → Option Wire.Identity} {catalog : Wire.SharedCatalog identityAt}
+    (query : QueryWeak limit source catalog requested before (.ok owner) after) :
+    (requested = sourceIdentity ∧ checkWeak source.control requested = .ok ()) ∨
+      ∃ table, catalog.lookup source.control requested = .ok table ∧ identityAt table = some requested := by
+  by_cases same : requested = sourceIdentity
+  · subst requested
+    exact .inl ⟨rfl, source.exact⟩
+  · cases query with
+    | acquired passed _ _ =>
+        cases choice : catalog.lookup source.control requested with
+        | error => simp [checkWeakQuery, same, choice, Except.map] at passed
+        | ok table => exact .inr ⟨table, rfl, catalog.exactTable choice⟩
+
+/-- An expired weak source can acquire another token at the same address
+while the strong count remains zero. -/
+theorem expired_weak_query_preserves_control
+    (query : QueryWeak limit source catalog requested before (.ok owner) after)
+    (expired : (before source.control).strong = 0) :
+    owner = source.control ∧ (after source.control).strong = 0 ∧
+      (after source.control).weak = (before source.control).weak + 1 ∧
+      ∀ other, other ≠ source.control → after other = before other := by
+  obtain ⟨same, strong, weak, frame⟩ := query.acquired_effect
+  exact ⟨same, strong.trans expired, weak, frame⟩
+
 /-- A factory call with a status-selected raw shared owner. -/
 structure FactoryCall where
   /-- Exact identity lookup for readable table prefixes. -/
@@ -729,6 +823,77 @@ example :
     exact no_untransferred_settlement (fun ready => by cases ready.admitted)
   · intro next
     exact no_untransferred_settlement (fun ready => by cases ready.admitted)
+
+/-!
+## Weak decode and query at the admitted control
+
+Both retained allocations start expired with the same count. The borrowed
+lender denotes 7. A retain at 8 cannot justify a successful decode at 7.
+-/
+
+private def expiredPair : World := fun _ => ⟨0, 0, 1, .destroyed⟩
+
+private def checkWeak (control : Nat) (requested : Wire.Identity) : Except Wire.Error Unit :=
+  if (control = 7 ∨ control = 8) ∧ requested = identity then .ok () else .error .wrongIdentity
+
+private def weakLender : Shared.AdmittedWeakLender checkWeak identity := ⟨7, rfl⟩
+
+private def weakRetainedAt (control : Nat) : World :=
+  update expiredPair control ⟨0, 0, 2, .destroyed⟩
+
+private theorem weak_retains_at_source : StepAt 4 7 .retainWeak expiredPair (weakRetainedAt 7) :=
+  StepAt.ofLocal (.retainWeak (.inr (by decide)) (by decide))
+
+example : DecodeWeak 4 weakLender (.ok ()) expiredPair (.ok 7) (weakRetainedAt 7) :=
+  .acquired rfl (by decide) weak_retains_at_source
+
+example (result : Nat) : ¬ DecodeWeak 4 weakLender (.ok ()) expiredPair (.ok result) (weakRetainedAt 8) := by
+  intro decoded
+  have count := decoded.acquired_effect.2.2.1
+  change 1 = 2 at count
+  cases count
+
+example : DecodeWeak 4 weakLender (.error .budgetOutOfRange) expiredPair (.error .budgetOutOfRange) expiredPair :=
+  .rejected rfl (by decide)
+
+example : decodeFixtureWeak 4 checkWeak identity none (.ok ()) expiredPair (.error .requiredPairAbsent) expiredPair ∧
+    decodeFixtureWeak 4 checkWeak ⟨9, 9⟩ (some 7) (.ok ()) expiredPair (.error .wrongIdentity) expiredPair :=
+  ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
+
+example (result : Nat) :
+    ¬ decodeFixtureWeak 4 checkWeak identity (some 7) (.ok ()) expiredPair (.ok result) (weakRetainedAt 8) := by
+  intro decoded
+  have typed : DecodeWeak 4 weakLender (.ok ()) expiredPair (.ok result) (weakRetainedAt 8) := decoded
+  have count := typed.acquired_effect.2.2.1
+  change 1 = 2 at count
+  cases count
+
+private def alternateIdentity : Wire.Identity := ⟨1, 3⟩
+private def alternateTable (table : Nat) : Option Wire.Identity :=
+  if table = 11 then some alternateIdentity else none
+private def weakQueryLookup (control : Nat) (requested : Wire.Identity) : Except Wire.Error Nat :=
+  if control = 7 ∧ requested = alternateIdentity then .ok 11 else .error .wrongIdentity
+private def weakQueryCatalog : Wire.SharedCatalog alternateTable :=
+  ⟨weakQueryLookup, by
+    intro control requested table found
+    unfold weakQueryLookup at found
+    split at found
+    · rename_i exactRequest
+      obtain rfl : 11 = table := Except.ok.inj found
+      simp [alternateTable, exactRequest.2]
+    · cases found⟩
+
+example : QueryWeak 4 weakLender weakQueryCatalog identity expiredPair (.ok 7) (weakRetainedAt 7) ∧
+    QueryWeak 4 weakLender weakQueryCatalog alternateIdentity expiredPair (.ok 7) (weakRetainedAt 7) :=
+  ⟨.acquired rfl (by decide) weak_retains_at_source, .acquired rfl (by decide) weak_retains_at_source⟩
+
+example : QueryWeak 4 weakLender weakQueryCatalog ⟨9, 9⟩ expiredPair (.error .wrongIdentity) expiredPair :=
+  .rejected rfl (by decide)
+
+/-- A signed source label cannot authorize a lookup after the last token departs. -/
+example : ¬ QueryWeak 4 weakLender weakQueryCatalog ⟨9, 9⟩
+    (fun _ => ⟨0, 0, 0, .destroyed⟩) (.error .wrongIdentity) after :=
+  fun query => (by decide : ¬ 0 < 0) query.source_retained
 
 /-!
 ## Interleaved promotions borrowing one weak token
