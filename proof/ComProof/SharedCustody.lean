@@ -60,43 +60,57 @@ theorem StepAt.release_decrements (step : StepAt limit key .releaseStrong before
     (after key).strong + 1 = (before key).strong :=
   local_release_decrements step.localStep
 
-/-- The declaration and reported outputs of one explicitly checked raw strong transfer. -/
-structure SharedCall where
+/-- A factory call with a status-selected raw shared owner. -/
+structure FactoryCall where
   /-- Exact identity lookup for readable table prefixes. -/
   identityAt : Nat → Option Wire.Identity
-  /-- The result slot's exact interface. -/
+  /-- The factory's expected signed interface. -/
   expected : Wire.Identity
-  /-- Returned native status, checked before using the reported record. -/
-  status : Wire.NativeStatus
-  /-- Words supplied for the declared result. -/
-  raw : Wire.RawPair
-  /-- Output prefixes in caller validation order. -/
-  prefixes : List Output.Prefix
-  /-- Ownership premise supplied by this call's declared producer. A valid
-  transfer accounts for an existing credit in the selected allocation's
-  snapshot, before the caller adopts it. -/
+  /-- Native status selecting the result union arm. -/
+  status : Int32
+  /-- The raw owner words, read only when the owner arm is active. -/
+  read : Unit → Wire.RawPair
+  /-- The provider declares the credit moved by the active owner arm. -/
   transfers : Wire.PresentPair → Shared.State → Prop
 
-/-- Keep the actual wire adoption and grouped completion as the decision. -/
-def SharedCall.completion (call : SharedCall) : Output.Completion :=
-  Output.complete (Wire.completeSharedResult call.identityAt call.expected
-    call.status call.raw) call.prefixes
+/-- Select the factory's owner arm and check the exact transferred pair. -/
+def FactoryCall.completion (call : FactoryCall) : Wire.ResultCompletion :=
+  Wire.completeNativeFactory call.identityAt call.expected call.status call.read
 
-/-- Custody is established by a successful status, complete record and the
-producer's transferred-credit and common-backing premises. An arithmetic
-owner count alone cannot construct this witness. -/
-structure TransferReady (call : SharedCall) (commonBacking : Nat → Prop)
+/-- The producer supplies an already counted credit for the active raw owner,
+including a complete transfer whose signed interface is rejected. -/
+structure FactoryTransferReady (call : FactoryCall) (commonBacking : Nat → Prop)
     (original : Wire.PresentPair) (before : World) : Prop where
-  /-- The status authorizes inspection of the result. -/
-  success : call.status = .success
-  /-- Admission binds the original pair to the invocation's reported words. -/
-  admitted : call.raw.admitRequired = .ok original
-  /-- This invocation transfers its already-counted credit. -/
+  /-- The nonnegative status selects the union's owner arm. -/
+  active : ∃ code : Nat, call.status.toInt = .ofNat code
+  /-- Required pair admission binds the original pair to the reported words. -/
+  admitted : (call.read ()).admitRequired = .ok original
+  /-- This invocation transfers its already counted credit. -/
   credit : call.transfers original (before original.objectWord)
-  /-- The selected snapshot includes an ordinary owner for the incoming credit. -/
+  /-- The selected snapshot includes an ordinary owner for this transfer. -/
   counted : 0 < (before original.objectWord).owners
   /-- The producer supplies a genuine shared header at the original address. -/
   backing : commonBacking original.objectWord
+
+/-- Settlement of the genuine owner carried by a rejected factory arm. -/
+structure FactoryRejection (call : FactoryCall) (commonBacking : Nat → Prop) (limit : Nat)
+    (original : Wire.PresentPair) (before after : World) : Prop where
+  /-- The active raw arm supplied a genuine credit. -/
+  transfer : FactoryTransferReady call commonBacking original before
+  /-- Actual wire rejection named this original owner for cleanup. -/
+  rejected : ∃ error, call.completion = .rejected error (some (.shared original))
+  /-- Rejection consumes that credit through the selected allocation. -/
+  release : StepAt limit original.objectWord .releaseStrong before after
+
+/-- A rejected complete factory transfer owes one release on the original
+allocation. The frame ends at the count step, before destructor effects. -/
+theorem settle_rejected_factory_transfer (ready : FactoryTransferReady call commonBacking original before)
+    (rejected : call.completion = .rejected error (some (.shared original))) :
+    ∃ after, FactoryRejection call commonBacking limit original before after ∧
+      (after original.objectWord).strong + 1 = (before original.objectWord).strong ∧
+      ∀ other, other ≠ original.objectWord → after other = before other := by
+  let release := StepAt.ofLocal (Shared.Step.releaseStrong (limit := limit) ready.counted)
+  exact ⟨_, ⟨ready, ⟨error, rejected⟩, release⟩, release.release_decrements, release.frame⟩
 
 /-- A generated method returns a typed strong owner or leaves the slot inactive.
 The result reader supplies the exact pair selected by the provider. -/
@@ -142,25 +156,17 @@ inductive Settlement where
 
 /-- Factory admission carries the original typed view and that invocation's
 genuine transfer into erased completion. -/
-structure FactoryOwnerReady (call : SharedCall) (commonBacking : Nat → Prop)
+structure FactoryOwnerReady (call : FactoryCall) (commonBacking : Nat → Prop)
     (original : Wire.PresentPair) (before : World) : Prop where
   /-- The producer supplies a declared and counted transfer at this pair. -/
-  transfer : TransferReady call commonBacking original before
-  /-- Factory completion has checked the exact incoming signed view. -/
-  exactIdentity : call.identityAt original.tableWord = some call.expected
-
-/-- Carry exact factory completion and the original transfer into selection. -/
-theorem FactoryOwnerReady.ofCompletion
-    (ready : TransferReady call commonBacking original before)
-    (accepted : Wire.completeFactory call.identityAt call.expected (.ok call.raw) =
-      .accepted (some (.owned (.shared original)))) :
-    FactoryOwnerReady call commonBacking original before :=
-  ⟨ready, (Wire.accepted_factory_forward_preserves_record accepted).2.1⟩
+  transfer : FactoryTransferReady call commonBacking original before
+  /-- Factory completion selected the active union arm and accepted this pair. -/
+  accepted : call.completion = .accepted (some (.owned (.shared original)))
 
 /-- Erased completion selects directly from the admitted pair. It may change
 the table while keeping the credit and allocation fixed. Failure consumes
 that same credit through the common header. -/
-inductive FactoryProjectionStep (call : SharedCall) (commonBacking : Nat → Prop)
+inductive FactoryProjectionStep (call : FactoryCall) (commonBacking : Nat → Prop)
     (catalog : Wire.SharedCatalog call.identityAt) (expected : Wire.Identity) (limit : Nat)
     (original : Wire.PresentPair) (before : World) : Settlement → Settlement → World → Prop where
   | publish (ready : FactoryOwnerReady call commonBacking original before)
@@ -207,35 +213,10 @@ inductive TransferStep (completion : Output.Completion) (custody : World → Pro
       (step : StepAt limit original.objectWord .releaseStrong before after) :
       TransferStep completion custody limit original .inFlight before .released after
 
-/-- A checked raw transfer obtains its custody from raw admission. -/
-abbrev RawTransferStep (call : SharedCall) (commonBacking : Nat → Prop) (limit : Nat)
-    (original : Wire.PresentPair) :=
-  TransferStep call.completion (TransferReady call commonBacking original) limit original
-
 /-- A generated typed transfer obtains its custody from the active typed slot. -/
 abbrev TypedTransferStep (call : TypedSharedCall) (commonBacking : Nat → Prop) (limit : Nat)
     (original : Wire.PresentPair) :=
   TransferStep call.completion (TypedTransferReady call commonBacking original) limit original
-
-/-- A failure with the original cleanup token discharges the declared credit
-already counted in the selected allocation. -/
-theorem settle_rejected_transfer (ready : TransferReady call commonBacking original before)
-    (failed : call.completion = .failure error (some (.shared original))) :
-    ∃ after, RawTransferStep call commonBacking limit original .inFlight before .released after :=
-  ⟨_, .reject ready failed (StepAt.ofLocal (.releaseStrong ready.counted))⟩
-
-/-- A late buffer error leaves only the original record's cleanup obligation.
-This connects the existing output theorem to an allocation-specific release. -/
-theorem settle_late_output (ready : TransferReady call commonBacking original before)
-    (exactId : Wire.checkPresent call.identityAt call.expected original = .ok ())
-    (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
-    (badCheck : Output.acquirePrefix bad = .error error)
-    (prefixes : call.prefixes = earlier ++ bad :: later) :
-    ∃ after, RawTransferStep call commonBacking limit original .inFlight before .released after := by
-  have failed : call.completion = .failure error (some (.shared original)) := by
-    rw [SharedCall.completion, ready.success, Wire.complete_admitted_shared_result ready.admitted, prefixes]
-    exact Output.late_output_owes_original_shared_release original exactId validEarlier badCheck later
-  exact settle_rejected_transfer ready failed
 
 /-- A first bad buffer leaves the complete group unpublished. Release the
 typed owner using the credit and object address from the active slot. -/
@@ -650,8 +631,8 @@ private theorem shortPrefix_valid : ∀ buffer ∈ [shortPrefix], buffer.Valid :
   rcases List.mem_singleton.mp member with rfl
   exact ⟨by decide, fun _ _ => rfl⟩
 
-private def call : SharedCall :=
-  ⟨tableIdentity, identity, .success, original.toRaw, [shortPrefix, badPrefix],
+private def factory : FactoryCall :=
+  ⟨tableIdentity, identity, 1, fun () => original.toRaw,
     fun record _ => record = original⟩
 
 /-- The second allocation may hold its own pending promotion concurrently. -/
@@ -659,72 +640,48 @@ private def world (owners : Nat) : World :=
   fun key => if key = 7 then ⟨owners, 0, 1, .live⟩ else
     if key = 8 then ⟨1, 1, 1, .live⟩ else Shared.State.initial
 
-private theorem ready (nonzero : 0 < owners) : TransferReady call sharedBacking original (world owners) :=
-  ⟨rfl, rfl, rfl, nonzero, Or.inl rfl⟩
+private theorem factory_ready (nonzero : 0 < owners) :
+    FactoryTransferReady factory sharedBacking original (world owners) :=
+  ⟨⟨1, rfl⟩, rfl, rfl, nonzero, Or.inl rfl⟩
+
+example : FactoryOwnerReady factory sharedBacking original (world 1) :=
+  ⟨factory_ready (by decide), rfl⟩
+
+example : ¬ FactoryRejection factory sharedBacking 4 original (world 1) after := by
+  intro settlement
+  obtain ⟨_, rejected⟩ := settlement.rejected
+  cases rejected
+
+private def wrongIdentityFactory : FactoryCall := { factory with expected := ⟨3, 2⟩ }
+
+example : ∃ after,
+    FactoryRejection wrongIdentityFactory sharedBacking 4 original (world 1) after ∧
+    (after 7).strong + 1 = (world 1 7).strong ∧ after 8 = world 1 8 := by
+  have ready : FactoryTransferReady wrongIdentityFactory sharedBacking original (world 1) :=
+    ⟨⟨1, rfl⟩, rfl, rfl, by decide, Or.inl rfl⟩
+  obtain ⟨after, release, strong, frame⟩ :=
+    settle_rejected_factory_transfer (limit := 4) ready (error := .wrongIdentity) rfl
+  exact ⟨after, release, strong, frame 8 (by decide)⟩
 
 private def expiredWorld : World := update (world 1) 7 ⟨0, 0, 1, .destroyed⟩
-private def lastRelease : World := update (world 1) 7 ⟨0, 0, 1, .destroying false⟩
 
-example : RawTransferStep call sharedBacking 4 original .inFlight (world 1) .released lastRelease ∧
-    (lastRelease 7).phase = .destroying false ∧ lastRelease 8 = world 1 8 := by
-  have admitted := ready (owners := 1) (by decide)
-  exact ⟨.reject admitted rfl (StepAt.ofLocal (.releaseStrong admitted.counted)), rfl, rfl⟩
+private def failedFactory : FactoryCall := { factory with status := -5 }
+private def incompleteFactory : FactoryCall :=
+  { factory with read := fun () => { original.toRaw with tableWord := none } }
+private def nullFactory : FactoryCall := { factory with read := fun () => Wire.RawPair.null }
 
-/-- Genuine backing and a positive count on key 8 do not license releasing it. -/
-example (settled : RawTransferStep call sharedBacking 4 original .inFlight (world 1) .released after) :
-    ¬ StepAt 4 8 .releaseStrong (world 1) after := by
-  intro wrongKey
-  have framed := settled.released_effect.2 8 (by decide)
-  have decrease := wrongKey.release_decrements
-  rw [framed] at decrease
-  omega
+example : failedFactory.completion = .rejected (.native 5) none ∧
+    incompleteFactory.completion = .rejected .malformedPair none ∧
+    nullFactory.completion = .rejected .requiredPairAbsent none := ⟨rfl, rfl, rfl⟩
 
-private def stillOwned : World := update (world 2) 7 ⟨1, 0, 1, .live⟩
-
-example : RawTransferStep call sharedBacking 4 original .inFlight (world 2) .released stillOwned ∧
-    (stillOwned 7).owners = 1 ∧
-    ∀ after, ¬ RawTransferStep call sharedBacking 4 original .released stillOwned .released after := by
-  have admitted := ready (owners := 2) (by decide)
-  exact ⟨.reject admitted rfl (StepAt.ofLocal (.releaseStrong admitted.counted)), rfl,
-    fun _ => no_repeat_settlement (by decide)⟩
-
-private def successfulCall : SharedCall := { call with prefixes := [shortPrefix] }
-
-example : RawTransferStep successfulCall sharedBacking 4 original .inFlight (world 1) .published (world 1) := by
-  have admitted := ready (owners := 1) (by decide)
-  exact .publish ⟨admitted.success, admitted.admitted, admitted.credit, admitted.counted, admitted.backing⟩ rfl
-
-/-- Even an exact successful result and a producer declaration cannot
-publish a strong owner in a snapshot with no ordinary credit. -/
-example : ¬ RawTransferStep successfulCall sharedBacking 4 original .inFlight expiredWorld .published expiredWorld := by
-  apply no_untransferred_settlement
-  intro admitted
-  have owner := admitted.counted
-  change 0 < 0 at owner
-  omega
-
-example : ¬ TransferReady { successfulCall with transfers := fun _ _ => False } sharedBacking original (world 1) :=
-  fun admitted => admitted.credit
-
-private def wrongIdentityCall : SharedCall := { call with expected := ⟨3, 2⟩ }
-
-example : wrongIdentityCall.completion = .failure (.result .wrongIdentity) (some (.shared original)) ∧
-    RawTransferStep wrongIdentityCall sharedBacking 4 original .inFlight (world 1) .released lastRelease := by
-  have admitted := ready (owners := 1) (by decide)
-  exact ⟨rfl, .reject ⟨admitted.success, admitted.admitted, admitted.credit, admitted.counted, admitted.backing⟩ rfl
-    (StepAt.ofLocal (.releaseStrong admitted.counted))⟩
-
-private def failedCall : SharedCall := { call with status := .failure 5 }
-private def incompleteCall : SharedCall := { call with raw := { call.raw with tableWord := none } }
-private def nullCall : SharedCall := { call with raw := Wire.RawPair.null, prefixes := [] }
-
-example : failedCall.completion = .failure (.result (.native 5)) none ∧
-    incompleteCall.completion = .failure (.result .malformedPair) none ∧ nullCall.completion = .failure (.result .requiredPairAbsent) none :=
-  ⟨rfl, rfl, rfl⟩
-
-example : ¬ TransferReady failedCall sharedBacking original before := fun admitted => by cases admitted.success
-example : ¬ TransferReady incompleteCall sharedBacking original before := fun ready => by cases ready.admitted
-example : ¬ TransferReady nullCall sharedBacking original before := fun ready => by cases ready.admitted
+example : ¬ FactoryTransferReady failedFactory sharedBacking original before := by
+  rintro ⟨⟨code, active⟩, _⟩
+  change Int.negSucc 4 = Int.ofNat code at active
+  cases active
+example : ¬ FactoryTransferReady incompleteFactory sharedBacking original before :=
+  fun ready => by cases ready.admitted
+example : ¬ FactoryTransferReady nullFactory sharedBacking original before :=
+  fun ready => by cases ready.admitted
 
 /-!
 The generated fixture dispatches through a separate receiver. The typed

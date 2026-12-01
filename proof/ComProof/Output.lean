@@ -186,32 +186,39 @@ theorem complete_first_buffer_error {result : Option Wire.Capability}
     complete (.accepted result) (earlier ++ bad :: later) = .failure error (ownerOf result) := by
   simp [complete, firstBufferError_append validEarlier badCheck later]
 
-/-- Native failure ignores both raw result words and every supplied buffer. -/
-theorem complete_native_failure (tables : Wire.TableLookup) (expected : Wire.Identity)
-    {optional : Bool} (kind : Wire.ResultKind optional) (code : Nat)
-    (raw : Wire.RawPair) (prefixes : List Prefix) :
-    complete (Wire.completeResult tables expected kind (.failure code) raw) prefixes =
-      .failure (.result (.native code)) none := by
-  rw [Wire.failed_result_ignores_output]
+/-- A negative native status skips the typed owner slot and every buffer. -/
+theorem complete_native_owner_error (slot : Wire.OwnerSlot) (status : Int32)
+    (negative : status.toInt = .negSucc code) (read : Unit → slot.Payload) (prefixes : List Prefix) :
+    complete (Wire.completeNativeOwner slot status read) prefixes =
+      .failure (.result (.native (code + 1))) none := by
+  rw [Wire.typed_owner_error_ignores_output slot status negative]
   rfl
 
-/-- A failed shared status ignores the pair and all writable outputs. -/
-theorem complete_native_shared_failure (identityAt : Nat → Option Wire.Identity)
-    (expected : Wire.Identity) (code : Nat)
-    (raw : Wire.RawPair) (prefixes : List Prefix) :
-    complete (Wire.completeSharedResult identityAt expected (.failure code) raw) prefixes =
-      .failure (.result (.native code)) none := rfl
+/-- Optional shared absence leaves the owner unread and still completes buffers. -/
+theorem complete_native_owner_absent (read : Unit → Wire.PresentPair) (prefixes : List Prefix) :
+    complete (Wire.completeNativeOwner (.shared true) 1 read) prefixes =
+      complete (.accepted none) prefixes := rfl
 
-/-- A late buffer failure publishes no prefix and preserves the original
-pair as the obligation to release one credit on its original allocation. -/
-theorem late_output_owes_original_shared_release (owner : Wire.PresentPair)
-    (checked : Wire.checkPresent identityAt expected owner = .ok ())
+/-- The first failing buffer leaves the original typed owner as the exact
+cleanup obligation, for any declared owning slot. -/
+theorem complete_native_owner_first_error {slot : Wire.OwnerSlot} {status : Int32}
+    (present : Wire.classifyOwnerStatus slot status = .present) (owner : slot.Payload)
+    {earlier : List Prefix} {bad : Prefix} {error : Error}
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
     (badCheck : acquirePrefix bad = .error error) (later : List Prefix) :
-    complete (Wire.adoptSharedPair identityAt expected owner)
-      (earlier ++ bad :: later) = .failure error (some (.shared owner)) := by
-  simpa [Wire.adoptSharedPair, checked, ownerOf] using
-    complete_first_buffer_error (result := some (.owned (.shared owner))) validEarlier badCheck later
+    complete (Wire.completeNativeOwner slot status (fun () => owner)) (earlier ++ bad :: later) =
+      .failure error (some (slot.token owner)) := by
+  rw [Wire.typed_owner_success_preserves_transfer present]
+  exact complete_first_buffer_error validEarlier badCheck later
+
+/-- A present typed owner and valid companion buffers publish the exact
+owner and the checked prefix counts. -/
+theorem complete_native_owner_success {slot : Wire.OwnerSlot} {status : Int32}
+    (present : Wire.classifyOwnerStatus slot status = .present) (owner : slot.Payload)
+    (valid : ∀ buffer ∈ prefixes, buffer.Valid) :
+    complete (Wire.completeNativeOwner slot status (fun () => owner)) prefixes =
+      .success (some (.owned (slot.token owner))) (prefixes.map Prefix.written) :=
+  complete_success_iff.mpr ⟨Wire.typed_owner_success_preserves_transfer present owner, valid, rfl⟩
 
 /-- The acquired owner becomes the caller's result on success or the exact
     drop obligation on error. -/
@@ -300,9 +307,11 @@ example : complete sharedReturn [shortPrefix, shortPrefix] =
 example : complete sharedReturn [shortPrefix, invalidFlag] =
     .failure (.element 1) (some (.shared ⟨11, 20⟩)) := rfl
 
-/-- Optional absence leaves the owner unread and still checks companion
-outputs. A bad prefix therefore rejects the call with zero owner cleanup. -/
-theorem absent_owner_still_checks_outputs (read : Unit → Wire.PresentPair) :
+example (read : Unit → Wire.PresentPair) :
+    complete (Wire.completeNativeOwner (.shared true) 1 read) [shortPrefix] =
+      .success none [1] := rfl
+
+example (read : Unit → Wire.PresentPair) :
     complete (Wire.completeNativeOwner (.shared true) 1 read) [shortPrefix, invalidFlag] =
       .failure (.element 1) none := rfl
 
