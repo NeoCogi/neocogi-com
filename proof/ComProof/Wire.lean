@@ -221,6 +221,17 @@ theorem exact_pair_preserves_words_and_identity
           subst original
           exact ⟨required_admission_preserves_words.mp admitted, (checkPresent_ok_iff _ _ _).mp signed⟩
 
+/-- A typed lender arrives as the same direct exact pair. -/
+theorem checkRequiredPair_ok_iff (pair : PresentPair) :
+    checkRequiredPair identityAt expected pair.toRaw = .ok pair ↔
+      identityAt pair.tableWord = some expected := by
+  constructor
+  · intro checked
+    exact (exact_pair_preserves_words_and_identity checked).2
+  · intro exactId
+    have signed := (checkPresent_ok_iff identityAt expected pair).mpr exactId
+    simp [checkRequiredPair, signed, Except.map]
+
 /-- The required and optional native forms of a declared loan. The tag belongs
 only to an optional slot. -/
 inductive BorrowedSlot where
@@ -285,13 +296,13 @@ theorem encoder_never_selects_incomplete_pair (inactive : Unit → RawPair)
 
 /-- Optional raw admission recovers a lawfully encoded, exact loan. -/
 theorem optional_admission_roundtrip (inactive : Unit → RawPair) (input : Option PresentPair)
-    (signed : ∀ pair ∈ input, checkPresent identityAt expected pair = .ok ()) :
+    (signed : ∀ pair ∈ input, identityAt pair.tableWord = some expected) :
     checkBorrowedPair identityAt expected (.optional (encodeOptional inactive input)) = .ok input := by
   cases input with
   | none => rfl
   | some pair =>
-      have exactId := signed pair rfl
-      simp [encodeOptional, checkBorrowedPair, BorrowedSlot.select, checkRequiredPair, exactId, Except.map]
+      have checked := (checkRequiredPair_ok_iff pair).mpr (signed pair rfl)
+      simp [encodeOptional, checkBorrowedPair, BorrowedSlot.select, checked, Except.map]
 
 /-- A checked ordinary or scoped loan keeps the selected exact pair. The
 provider still supplies the actual live lender and the declared access. -/
