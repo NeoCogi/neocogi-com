@@ -777,11 +777,14 @@ writable output. Its ABI shape is one non-null common-header pointer.
 The return descriptor identifies the exact interface and signed threading.
 ABI v4 reserves the retired boxed observer code `0x0b`.
 
-`NcSharedWeakRaw` is available for explicit raw import. The checked raw constructor
-rejects null, a missing interface, or a stale revision. Rejection
-releases a present transferred weak credit through its original header.
-A successfully validated expired token remains usable as a weak reference.
-Only promotion can acquire a strong owner, and strong zero is terminal.
+`ComWeak::from_raw` takes ownership of one valid `NcSharedWeakRaw` token.
+Its unsafe contract requires a non-null shared header and the declared signed
+interface. For fixtures, the `test-support` feature exposes
+`neocogi_com_sdk::testing::try_weak_from_raw`. This helper rejects null, a
+missing interface or a stale revision. Rejection of a present token releases
+its transferred weak reference through the original header. An expired token
+can still hold a weak reference. Promotion returns absence once strong reaches
+zero.
 
 Borrowed aggregate fields carry typed `NcSharedLender` and
 `NcSharedWeakLender` for strong and weak values. The producer establishes

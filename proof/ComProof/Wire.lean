@@ -609,9 +609,10 @@ theorem factory_identity_rejection_has_one_owner (owner : PresentPair)
     completeFactory identityAt expected (.ok owner.toRaw) = .rejected error (some (.shared owner)) :=
   rejected_shared_releases_original owner rejected
 
-/-- Accepted host forwarding preserves both words, including a compatible
-incoming table. Erased projection occurs after forwarding. -/
-theorem accepted_factory_forward_preserves_record
+/-- A successful checked raw factory import preserves both words and proves
+the exact signed identity. Checking the same modeled record again gives the
+same result. `SharedCustody.BoundRoot.acquire` models typed host forwarding. -/
+theorem accepted_raw_factory_record_rechecks
     (accepted : completeFactory identityAt expected wire = .accepted (some (.owned (.shared owner)))) :
     wire = .ok owner.toRaw ∧ identityAt owner.tableWord = some expected ∧
       completeFactory identityAt expected (.ok owner.toRaw) = .accepted (some (.owned (.shared owner))) := by
