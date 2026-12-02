@@ -135,11 +135,16 @@ field. Generated Rust methods take `ComMut<'_, I>` by value. Passing a named
 and lets the caller use `arg` after the call. The proof tracks access to the
 lender. Rust tracks whether the named local has moved.
 The implementation can share a mutable input between a local worker and the
-callback. That worker must join before the method returns. An ordinary getter
-called inside the callback can lend its receiver’s child. Its argument
-reservations end when the getter returns. The child remains available
-through its last use inside the callback. The generated Rust examples exercise
-both calls and rustc rejects capturing the input or returning the child.
+callback. That worker must join before the method returns. The same Rust steps
+describe the implementation and its callback. They use the borrows visible to
+the code running each step. An ordinary getter can lend its receiver’s child
+from either place. Its argument reservations end when the getter returns. Its
+receiver reservation stays live through the child’s last use. For example, the
+implementation can call `self.0.child()` and pass that borrow to the scoped
+continuation. After the callback returns, ending the getter result releases
+its receiver reservation. The generated Rust examples exercise these calls.
+The compiler controls reject capturing a reserved input or returning a scoped
+child from the callback.
 An implementation can also pass its own borrowed argument to another scoped
 method. The inner method reserves that argument for its fresh invocation. The
 modeled forwarding path passes the exact object and table from its callback to
@@ -149,8 +154,9 @@ The caller uses that view while both methods are active. The outer callback
 returns first, then the inner callback and method return, then the outer method
 releases its arguments and receiver. Each implementation can name its own
 private edges. A separately invoked getter needs its own source. An implementation
-can also make scoped calls before and after delivering absence. The outer user
-closure runs only on a present delivery.
+can make scoped calls before and after delivering absence, or before deciding
+to return an error. Its normal return requires that its own private borrows have
+ended. The outer user closure runs only on a present delivery.
 
 For an ordinary getter, the invoking Rust binding chooses how to project the
 native status. Two bindings can invoke the same signed slot and observe the
@@ -171,10 +177,11 @@ The checked replay relation in [Wire](ComProof/Wire.lean) deliberately explores
 invalid deliveries. Its duplicate error persists across every later observation,
 including the first callback’s return. The single-tree checked traces in
 [Borrow examples](ComProof/BorrowExamples.lean) use that relation. Generated
-trusted calls use `NormalReturn`. A refusal carries zero ABI deliveries.
-Success carries exactly one, including two-null absence. A present result
-requires the implementation’s matching grant and its live reservation through
-callback return. The generated Rust continuation has one fresh completion
+trusted calls use `NormalReturn`. A refusal carries zero ABI deliveries for
+that invocation. Calls already completed by its implementation retain their
+own history. Success carries exactly one delivery, including two-null absence.
+A present result requires the implementation’s matching grant and its live
+reservation through callback return. The generated Rust continuation has one fresh completion
 permission per invocation. The Rust compiler probes exercise that construction.
 Rust and handwritten native implementations supply synchronous execution and the
 no-unwind boundary. Worker completion and physical aliasing across independent

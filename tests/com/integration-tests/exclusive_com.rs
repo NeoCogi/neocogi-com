@@ -930,6 +930,90 @@ fn implementation_forwards_its_argument_and_delivers_while_the_inner_callback_is
     assert!(delivery.try_borrow_mut().is_ok());
 }
 
+/// Refuses after reading the argument directly or through another scoped method.
+#[com_object(ISharedRelay)]
+struct RefusingRelay {
+    /// Optional inner relay whose continuation reads the view before refusal.
+    inner: Option<ComArc<ISharedRelayAbi>>,
+    /// The input read performed before the implementation reports its error.
+    observed: Rc<Cell<Option<u32>>>,
+}
+
+impl ISharedRelay for RefusingRelay {
+    fn relay_read<R>(&self, input: ComRef<'_, IValueAbi>, deliver: impl for<'b> FnOnce(Result<Option<ComRef<'b, IValueAbi>>, NcStatus>) -> R) -> R {
+        if let Some(inner) = &self.inner {
+            let _ = ISharedRelayAbi::with_relay_read(inner.as_com_ref(), input, |view| self.observed.set(view.value().ok()));
+        } else {
+            self.observed.set(input.value().ok());
+        }
+        deliver(Err(NC_E_BUSY))
+    }
+}
+
+#[test]
+fn scoped_refusal_keeps_inner_execution_and_releases_the_argument() {
+    /// Counts native deliveries, including absence, which does not run the Rust closure.
+    unsafe extern "C" fn count_delivery(context: *mut c_void, _: neocogi_com_sdk::ComRaw<IValueAbi>) {
+        // SAFETY: Both calls supply exclusive access to the counter for this callback.
+        unsafe { *context.cast::<usize>() += 1 };
+    }
+
+    for inner_success in [false, true] {
+        let observed = Rc::new(Cell::new(None));
+        let inner = inner_success.then(|| ComArc::<ISharedRelayAbi>::new(Relay::default()));
+        let refusing = ComArc::<ISharedRelayAbi>::new(RefusingRelay { inner, observed: observed.clone() });
+        let relay = if inner_success { refusing } else { ComArc::new(ForwardingRelay(refusing)) };
+
+        let mut input = copied_value_owner(value());
+        let outer_callback_ran = Cell::new(false);
+        assert_eq!(
+            ISharedRelayAbi::with_relay_read(relay.as_com_ref(), input.as_com_ref(), |_| outer_callback_ran.set(true)),
+            Err(NC_E_BUSY)
+        );
+        assert_eq!(observed.replace(None), Some(42));
+        assert!(!outer_callback_ran.get());
+
+        let receiver = relay.as_com_ref();
+        let argument = input.as_com_ref();
+        let raw = receiver.as_raw();
+        let mut deliveries = 0usize;
+        // SAFETY: Both handles supply the live signed borrows for the generated slot.
+        // The counter remains exclusively available throughout its synchronous call.
+        let status = unsafe { ((*raw.vtable).relay_read)(raw.object, argument.as_raw(), core::ptr::from_mut(&mut deliveries).cast(), count_delivery) };
+        assert_eq!(status, NC_E_BUSY);
+        assert_eq!(deliveries, 0);
+        assert_eq!(observed.get(), Some(42));
+        assert_eq!(input.set(57), Ok(()));
+        assert_eq!(input.value(), Ok(57));
+    }
+}
+
+/// Obtains the scoped result through an ordinary getter on an owned receiver.
+#[com_object(ISharedRelay)]
+struct OrdinaryGetterRelay(ComBox<IContainerAbi>);
+
+impl ISharedRelay for OrdinaryGetterRelay {
+    fn relay_read<R>(&self, _input: ComRef<'_, IValueAbi>, deliver: impl for<'b> FnOnce(Result<Option<ComRef<'b, IValueAbi>>, NcStatus>) -> R) -> R {
+        let child = self.0.child();
+        deliver(Ok(child))
+    }
+}
+
+#[test]
+fn scoped_implementation_delivers_an_ordinary_getter_result() {
+    let input = copied_value_owner(value());
+    let child = copied_value_owner(value());
+    let expected = child.as_raw();
+    let relay = ComArc::<ISharedRelayAbi>::new(OrdinaryGetterRelay(ComBox::new(Container { child: Some(child) })));
+    for _ in 0..2 {
+        let result = ISharedRelayAbi::with_relay_read(relay.as_com_ref(), input.as_com_ref(), |view| {
+            assert_eq!(view.as_raw(), expected);
+            view.value()
+        });
+        assert_eq!(result, Ok(Some(Ok(42))));
+    }
+}
+
 #[test]
 fn relay_preserves_live_ordinary_scoped_and_worker_ancestry() {
     let relay = ComArc::<IMutableRelayAbi>::new(Relay::default());

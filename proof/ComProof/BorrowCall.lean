@@ -25,7 +25,7 @@ inductive Origin where
   | reservation (call : Nat)
   | argument (call : Nat)
   | implementationBorrow (call : Nat) (scope : Scope)
-  /-- A nested implementation receives its result privately until it chooses to lend it. -/
+  /-- A result belongs to the Rust scope that invoked the method. -/
   | result (grant : ResultGrant) (delivery : ResultDelivery) (recipient : Option Nat := none)
   deriving BEq, DecidableEq, Repr
 
@@ -40,15 +40,16 @@ structure Edge where
 structure Frame where
   edges : List Edge
   next : Nat
-  /-- An invocation is issued once; completion never restores its first delivery. -/
+  /-- Invocations are issued once, including calls that return without a result. -/
   issued : List Nat := []
+  /-- Invocations that lent a present result, including completed inner calls. -/
   delivered : List Nat := []
   deriving BEq, DecidableEq, Repr, Inhabited
 
 def Frame.find (f : Frame) (key : Nat) : Option Edge := f.edges.find? (·.key == key)
 
-/-- Implementation borrows and callback results received by an implementation
-belong to that invocation. A top-level caller can use its own delivered result. -/
+/-- Receiver and argument reservations, local reborrows, and results held
+privately by a Rust implementation belong to that invocation. -/
 def Edge.implementationCall (edge : Edge) : Option Nat :=
   match edge.origin with
   | .argument id | .reservation id | .implementationBorrow id _ => some id
@@ -59,7 +60,7 @@ def Edge.implementationCall (edge : Edge) : Option Nat :=
 def Edge.visibleTo (actor : Option Nat) (edge : Edge) : Bool :=
   edge.implementationCall.isNone || edge.implementationCall == actor
 
-/-- Reborrows taken by a supplier's callback stay private to that supplier. -/
+/-- A reborrow taken by an implementation belongs to that invocation. -/
 private def borrowOrigin (actor : Option Nat) (scope : Scope) : Origin :=
   match actor with
   | some id => .implementationBorrow id scope
@@ -103,9 +104,11 @@ theorem finish_needs_no_dependents (done : Frame.finish f key origin = some afte
   · simp [dependent, guard] at done
     contradiction
 
+/-- Reborrow a lender visible to the acting Rust scope, checking access and
+signed worker permissions. -/
 def Frame.reborrow (f : Frame) (key : Nat) (scope : Scope) (taken : Access) (actor : Option Nat := none) : Option Frame := do
   let source ← f.find key
-  guard (f.available source taken && (scope != .worker || canSend source.view.mode taken))
+  guard (source.visibleTo actor && f.available source taken && (scope != .worker || canSend source.view.mode taken))
   return f.install { source.view with access := taken } (borrowOrigin actor scope) [(key, some taken)]
 
 /-- Rust spelling chosen by the invoking binding for the same signed native slot. -/
@@ -239,8 +242,12 @@ def releaseArguments (f : Frame) (call : Call) : Option Frame :=
 def endReceiver (f : Frame) (call : Call) : Option Frame :=
   f.finish call.reservation (.reservation call.selection.grant.invocation)
 
+/-- Release the invocation's parameters and receiver, then check that its own
+Rust result borrows and reborrows have ended. The caller retains its live edges. -/
 def returnFrom (f : Frame) (call : Call) : Option Frame := do
-  endReceiver (← releaseArguments f call) call
+  let released ← endReceiver (← releaseArguments f call) call
+  guard (!(released.edges.any fun edge => edge.implementationCall == some call.selection.grant.invocation))
+  return released
 
 /-- End an ordinary result at its last use and release the receiver it borrowed.
 The first dependency installed for every result is its invocation's receiver. -/
@@ -252,21 +259,6 @@ def endOrdinary (f : Frame) (key : Nat) (actor : Option Nat := none) : Option Fr
   let closed ← f.finish key edge.origin
   closed.finish receiver (.reservation grant.invocation)
 
-/-- Scoped implementations may hold their own reborrows across delivery, e.g.
-a worker reading an argument which the user callback can also read. -/
-inductive LocalEvent where
-  | borrow (key : Nat) (scope : Scope) (access : Access)
-  | finish (key : Nat) (scope : Scope)
-
-def localSteps (call : Call) (f : Frame) (steps : List LocalEvent) : Option Frame :=
-  steps.foldlM (fun frame step => match step with
-    | .borrow key scope access => do
-        let edge ← frame.find key
-        guard (edge.implementationCall == some call.selection.grant.invocation &&
-          frame.available edge access && (scope != .worker || canSend edge.view.mode access))
-        return frame.install { edge.view with access } (.implementationBorrow call.selection.grant.invocation scope) [(key, some access)]
-    | .finish key scope => frame.finish key (.implementationBorrow call.selection.grant.invocation scope)) f
-
 /-- Observation by the invoking Rust binding after an ordinary native slot
 returns without a borrow. Failure retains its native status code. -/
 inductive EmptyOutcome where
@@ -277,86 +269,85 @@ def ordinaryOutcome (call : Call) : Wire.NativeStatus → Option EmptyOutcome
   | .success => if call.selection.grant.optional then some .absent else none
   | .failure code => some (if call.selection.projection == .fallible then .error code else .panic code)
 
-/-- An ordinary getter can return absence or a Rust error to the callback. -/
+/-- An ordinary getter can return absence or an error to its Rust caller. -/
 def EmptyOutcome.normal : EmptyOutcome → Bool
   | .absent | .error _ => true
   | .panic _ => false
 
 mutual
-/-- Rust callback code executes with the authority of the code that invoked the
-method. A nested implementation's callback may use its own private borrows. -/
-inductive CallbackBody (context : Context) : Option Nat → Frame → Frame → Prop where
-  | done : CallbackBody context actor f f
-  | reborrow (visible : (f.find key).any (Edge.visibleTo actor))
-      (step : f.reborrow key scope access actor = some next) (rest : CallbackBody context actor next last) :
-      CallbackBody context actor f last
-  | finish (step : f.finish key (borrowOrigin actor scope) = some next) (rest : CallbackBody context actor next last) :
-      CallbackBody context actor f last
+/-- Rust statements run under the authority of the acting scope. A native
+implementation acts as its own invocation, and a callback acts for the Rust
+code that invoked the method. Both may use their own private edges. -/
+inductive RustSteps (context : Context) : Option Nat → Frame → Frame → Prop where
+  | done : RustSteps context actor f f
+  | reborrow (step : f.reborrow key scope access actor = some next) (rest : RustSteps context actor next last) :
+      RustSteps context actor f last
+  | finish (step : f.finish key (borrowOrigin actor scope) = some next) (rest : RustSteps context actor next last) :
+      RustSteps context actor f last
   /-- The getter's result survives native return until its last use. -/
   | ordinaryPresent (began : beginCallFrom actor context f invocation = some (call, reserved))
       (ordinary : call.selection.delivery = .ordinary)
       (entered : Deliver context call reserved live)
       (returned : releaseArguments live call = some ready)
-      (rest : CallbackBody context actor ready last) : CallbackBody context actor f last
+      (rest : RustSteps context actor ready last) : RustSteps context actor f last
   | endOrdinary (ended : ComProof.Borrow.Call.endOrdinary f key actor = some next)
-      (rest : CallbackBody context actor next last) : CallbackBody context actor f last
+      (rest : RustSteps context actor next last) : RustSteps context actor f last
   | ordinaryEmpty (began : beginCallFrom actor context f invocation = some (call, reserved))
       (ordinary : call.selection.delivery = .ordinary)
       (empty : (ordinaryOutcome call status).any EmptyOutcome.normal = true)
-      (ended : returnFrom reserved call = some next) (rest : CallbackBody context actor next last) :
-      CallbackBody context actor f last
-  /-- The native slot has returned the negative status. A local Rust catch around
-  the direct binding consumes its panic before the enclosing C callback returns. -/
+      (ended : returnFrom reserved call = some next) (rest : RustSteps context actor next last) :
+      RustSteps context actor f last
+  /-- The native slot has returned the negative status. A local Rust catch
+  around the direct binding consumes its panic within the current Rust scope. -/
   | caughtDirectError (began : beginCallFrom actor context f invocation = some (call, reserved))
       (ordinary : call.selection.delivery = .ordinary) (panic : ordinaryOutcome call status = some (.panic code))
       (unwind : context.unwindEnabled = true)
-      (ended : returnFrom reserved call = some next) (rest : CallbackBody context actor next last) :
-      CallbackBody context actor f last
+      (ended : returnFrom reserved call = some next) (rest : RustSteps context actor next last) :
+      RustSteps context actor f last
   | nested (began : beginCallFrom actor context f invocation = some (call, reserved))
-      (returned : NormalReturn context [] call reserved events status next) (rest : CallbackBody context actor next last) :
-      CallbackBody context actor f last
+      (returned : NormalReturn context [] call reserved events status next) (rest : RustSteps context actor next last) :
+      RustSteps context actor f last
 
 /-- A forwarding implementation captures its own continuation when starting the
 inner call. Each pending continuation receives the inner callback's exact pair
 through its live result edge. Only the final recipient runs the user body. -/
 inductive Resume (context : Context) : List Call → Call → Nat → Frame → Frame → Prop where
-  | user (body : CallbackBody context call.invokedBy f after) : Resume context [] call key f after
+  | user (body : RustSteps context call.invokedBy f after) : Resume context [] call key f after
   | give (source : outer.selection.lender = key) (samePair : outer.selection.grant.pair = inner.selection.grant.pair)
       (entered : Deliver context outer f live) (callback : Resume context rest outer f.next live busy)
       (closed : busy.finish f.next (.result outer.selection.grant .callback outer.invokedBy) = some after) :
       Resume context (outer :: rest) inner key f after
 
-/-- An implementation can reborrow or call another scoped method before or
-after delivery. Each nested method returns before the next statement starts. -/
-inductive ImplementationSteps (context : Context) : Call → Frame → Frame → Prop where
-  | done : ImplementationSteps context call f f
-  | locals (ran : localSteps call f steps = some next) (rest : ImplementationSteps context call next after) :
-      ImplementationSteps context call f after
-  | scoped (began : beginCallFrom (some call.selection.grant.invocation) context f invocation = some (inner, reserved))
-      (returned : NormalReturn context [] inner reserved events status next)
-      (rest : ImplementationSteps context call next after) : ImplementationSteps context call f after
-
-/-- A successful scoped call runs its continuation exactly once. On delegation,
-the outer method returns only after the nested callback and method have ended. -/
+/-- A scoped method may run Rust statements before returning an error, with
+zero deliveries to its continuation. On success it delivers exactly once and
+may run more statements after the continuation returns. On delegation, the
+inner callback and method finish before the outer method can return. -/
 inductive NormalReturn (context : Context) : List Call → Call → Frame → List (Option Wire.PresentPair) → Wire.NativeStatus → Frame → Prop where
-  | refuse (callbackSlot : call.selection.delivery = .callback) (unused : call.selection.grant.invocation ∉ f.delivered)
-      (ended : returnFrom f call = some after) :
+  | refuse (callbackSlot : call.selection.delivery = .callback)
+      (body : RustSteps context (some call.selection.grant.invocation) f joined)
+      (unused : call.selection.grant.invocation ∉ joined.delivered)
+      (ended : returnFrom joined call = some after) :
       NormalReturn context pending call f [] (.failure code) after
   | absent (optional : call.selection.grant.optional = true) (callbackSlot : call.selection.delivery = .callback)
-      (beforeDelivery : ImplementationSteps context call f prepared) (unused : call.selection.grant.invocation ∉ prepared.delivered)
-      (afterDelivery : ImplementationSteps context call prepared joined) (ended : returnFrom joined call = some after) :
+      (beforeDelivery : RustSteps context (some call.selection.grant.invocation) f prepared)
+      (unused : call.selection.grant.invocation ∉ prepared.delivered)
+      (afterDelivery : RustSteps context (some call.selection.grant.invocation) prepared joined)
+      (ended : returnFrom joined call = some after) :
       NormalReturn context pending call f [none] .success after
   | present (callbackSlot : call.selection.delivery = .callback)
-      (beforeDelivery : ImplementationSteps context call f prepared) (entered : Deliver context call prepared running)
+      (beforeDelivery : RustSteps context (some call.selection.grant.invocation) f prepared)
+      (entered : Deliver context call prepared running)
       (callback : Resume context pending call prepared.next running busy)
       (closed : busy.finish prepared.next (.result call.selection.grant .callback call.invokedBy) = some finished)
-      (afterDelivery : ImplementationSteps context call finished joined) (ended : returnFrom joined call = some after) :
+      (afterDelivery : RustSteps context (some call.selection.grant.invocation) finished joined)
+      (ended : returnFrom joined call = some after) :
       NormalReturn context pending call f [some call.selection.grant.pair] .success after
   | forward (callbackSlot : call.selection.delivery = .callback)
-      (beforeCall : ImplementationSteps context call f prepared)
+      (beforeCall : RustSteps context (some call.selection.grant.invocation) f prepared)
       (began : beginCallFrom (some call.selection.grant.invocation) context prepared invocation = some (inner, reserved))
       (returned : NormalReturn context (call :: pending) inner reserved [some inner.selection.grant.pair] .success next)
-      (afterCall : ImplementationSteps context call next joined) (ended : returnFrom joined call = some after) :
+      (afterCall : RustSteps context (some call.selection.grant.invocation) next joined)
+      (ended : returnFrom joined call = some after) :
       NormalReturn context pending call f [some call.selection.grant.pair] .success after
 end
 
@@ -440,14 +431,14 @@ example : (do
     let s := make 0 0 1 .exclusive .shared .shared (root 1 .exclusive).view .callback
     let c := contextFor s s.grant.lenderObject
     let (call, reserved) ← beginCall c start 0
-    let working ← reserved.reborrow call.reservation .worker .exclusive
+    let working ← reserved.reborrow call.reservation .worker .exclusive (some 0)
     let live ← installResult c call working
-    let joined ← live.finish 4 (.reborrow .worker)
+    let joined ← live.finish 4 (.implementationBorrow 0 .worker)
     return (live.uses call.reservation == [.exclusive] &&
-      (live.reborrow call.reservation .ordinary .shared).isNone &&
-      (live.reborrow call.reservation .ordinary .exclusive).isNone &&
+      (live.reborrow call.reservation .ordinary .shared (some 0)).isNone &&
+      (live.reborrow call.reservation .ordinary .exclusive (some 0)).isNone &&
       (returnFrom joined call).isNone &&
-      (joined.reborrow call.reservation .ordinary .shared).isSome)) = some true := rfl
+      (joined.reborrow call.reservation .ordinary .shared (some 0)).isSome)) = some true := rfl
 
 private def mutableChild : Selection := make 1 0 0 .exclusive .exclusive .exclusive
   ⟨(Place.root 0).descend [0], 51, both, .exclusive⟩ .ordinary
@@ -496,7 +487,7 @@ example : ∃ after, NormalReturn scopedCtx [] scopedCall reserved [some guarded
 example : ∃ after, NormalReturn scopedCtx [] scopedCall reserved [none] .success after :=
   ⟨_, .absent rfl rfl .done (by decide) .done rfl⟩
 example : ∃ after, NormalReturn scopedCtx [] scopedCall reserved [] (.failure 7) after :=
-  ⟨_, .refuse rfl (by decide) rfl⟩
+  ⟨_, .refuse rfl .done (by decide) rfl⟩
 
 /-- Native refusal and absence still require the invoked declaring slot.
 The absence arm needs no live implementation source or readable returned table. -/
@@ -585,9 +576,9 @@ returning the outer callback. The caller can borrow the original lender again af
 example : ∃ after, Completed nestedContext 20 start [some inspectContainer.grant.pair] .success after ∧
     (after.reborrow 1 .ordinary .exclusive).isSome := by
   let joined := ((childLive.reborrow 7 .worker .shared).get!.finish 8 (.reborrow .worker)).get!
-  have body : CallbackBody nestedContext none containerLive (endOrdinary joined 7).get! := by
+  have body : RustSteps nestedContext none containerLive (endOrdinary joined 7).get! := by
     exact .ordinaryPresent (invocation := 21) (call := innerCall) (reserved := innerReserved) rfl rfl childDelivered rfl
-      (.reborrow (key := 7) (scope := .worker) (access := .shared) rfl rfl
+      (.reborrow (key := 7) (scope := .worker) (access := .shared) rfl
         (.finish (key := 8) (scope := .worker) rfl (.endOrdinary (key := 7) rfl .done)))
   exact ⟨_, ⟨outerCall, outerReserved, rfl, .present rfl .done outerDelivered (.user body) rfl .done rfl⟩, rfl⟩
 
@@ -650,8 +641,8 @@ example :
     ∃ after, Completed ctx 22 start [some s.grant.pair] .success after ∧
       (after.reborrow 1 .ordinary .exclusive).isSome := by
   dsimp only
-  refine ⟨_, ⟨_, _, rfl, .present rfl (.locals (steps := [.borrow 4 .worker .shared]) rfl .done)
-    ⟨⟨rfl, ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩ (.user .done) rfl (.locals (steps := [.finish 5 .worker]) rfl .done) rfl⟩, rfl⟩
+  refine ⟨_, ⟨_, _, rfl, .present rfl (.reborrow (key := 4) (scope := .worker) (access := .shared) rfl .done)
+    ⟨⟨rfl, ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩ (.user .done) rfl (.finish (key := 5) (scope := .worker) rfl .done) rfl⟩, rfl⟩
 
 /-- Both implementations implement the same scoped relay. The outer receives
 source 1 as argument 4. It starts reader 5 before delegating. The inner
@@ -677,7 +668,7 @@ private def relayContext : Context where
 private def forwardCall : Call := ⟨forwardOuter, 3, [(1, 4)], none⟩
 private def receivingCall : Call := ⟨forwardInner, 6, [(4, 7)], some 30⟩
 private def forwardReserved := ((beginCall relayContext start 30).map Prod.snd).get!
-private def readerLive := (localSteps forwardCall forwardReserved [.borrow 4 .worker .shared]).get!
+private def readerLive := (forwardReserved.reborrow 4 .worker .shared (some 30)).get!
 private def receivingReserved := ((beginCallFrom (some 30) relayContext readerLive 31).map Prod.snd).get!
 private def receivingLive := (installResult relayContext receivingCall receivingReserved).get!
 private def forwardedLive := (installResult relayContext forwardCall receivingLive).get!
@@ -693,11 +684,11 @@ Closing the outer result precedes inner callback return and both method exits. -
 example : ∃ after, Completed relayContext 30 start [some forwardInner.grant.pair] .success after ∧
     after.edges = start.edges ∧ after.issued = [31, 30] ∧ after.delivered = [30, 31] := by
   exact ⟨_, ⟨forwardCall, forwardReserved, rfl, .forward rfl
-    (.locals (steps := [.borrow 4 .worker .shared]) rfl .done) (inner := receivingCall) (invocation := 31) rfl
+    (.reborrow (key := 4) (scope := .worker) (access := .shared) rfl .done) (inner := receivingCall) (invocation := 31) rfl
     (.present rfl .done received (.give rfl rfl forwarded (.user
-      (.reborrow (key := 9) (scope := .ordinary) (access := .shared) rfl rfl
+      (.reborrow (key := 9) (scope := .ordinary) (access := .shared) rfl
         (.finish (key := 10) (scope := .ordinary) rfl .done))) rfl) rfl .done rfl)
-    (.locals (steps := [.finish 5 .worker]) rfl .done) rfl⟩, rfl, rfl, rfl⟩
+    (.finish (key := 5) (scope := .worker) rfl .done) rfl⟩, rfl, rfl, rfl⟩
 
 /-- Only the supplying implementation can pass argument 4 or use inner result
 8. Both method returns and closing the inner result are blocked during the
@@ -710,20 +701,131 @@ example : beginCall relayContext forwardReserved 31 = none ∧
     (returnFrom forwardedLive receivingCall).isNone ∧ (returnFrom forwardedLive forwardCall).isNone :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- A nested method supplies its argument to the invoking implementation's
+local callback, which finishes reading before that method returns. -/
+private theorem readInnerRelay : RustSteps relayContext (some 30) forwardReserved
+    { forwardReserved with next := 9, issued := [31, 30], delivered := [31] } := by
+  exact .nested (invocation := 31) rfl
+    (.present rfl .done ⟨⟨rfl, ⟨by decide, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
+      (.user (.reborrow (key := 7) (scope := .ordinary) (access := .shared) rfl
+        (.finish (key := 8) (scope := .ordinary) rfl .done))) rfl .done rfl) .done
+
+/-- The inner implementation reads its argument and refuses. The outer method
+propagates the same error without delivering and ends both argument borrows. -/
+example : ∃ after, Completed relayContext 30 start [] (.failure 11) after ∧
+    after.edges = start.edges ∧ after.issued = [31, 30] ∧ after.delivered = [] ∧
+    (after.reborrow 1 .ordinary .exclusive).isSome := by
+  exact ⟨_, ⟨forwardCall, forwardReserved, rfl, .refuse rfl
+    (.nested (invocation := 31) rfl
+      (.refuse (code := 11) rfl
+        (.reborrow (key := 6) (scope := .ordinary) (access := .shared) rfl
+          (.finish (key := 7) (scope := .ordinary) rfl .done)) (by decide) rfl) .done)
+    (by decide) rfl⟩, rfl, rfl, rfl, rfl⟩
+
+/-- The inner method delivers successfully and finishes before the outer method
+refuses. Its delivery stays in the history. The outer call makes no ABI delivery. -/
+example : ∃ after, Completed relayContext 30 start [] (.failure 11) after ∧
+    after.edges = start.edges ∧ after.issued = [31, 30] ∧ after.delivered = [31] ∧
+    (after.reborrow 1 .ordinary .exclusive).isSome := by
+  exact ⟨_, ⟨forwardCall, forwardReserved, rfl, .refuse rfl readInnerRelay (by decide) rfl⟩,
+    rfl, rfl, rfl, rfl⟩
+
 /-- The implementation can read the inner method's result both before and after
 delivering absence. Neither read enters the absent outer user closure. -/
 example : ∃ after, Completed relayContext 30 start [none] .success after ∧
     after.edges = start.edges ∧ after.issued = [32, 31, 30] ∧ after.delivered = [32, 31] := by
-  exact ⟨_, ⟨forwardCall, forwardReserved, rfl, .absent rfl rfl
-    (.scoped (invocation := 31) rfl
-      (.present rfl .done ⟨⟨rfl, ⟨by decide, rfl⟩, rfl, rfl, rfl⟩, rfl⟩ (.user (.reborrow (key := 7) (scope := .ordinary) (access := .shared) rfl rfl
-        (.finish (key := 8) (scope := .ordinary) rfl .done))) rfl .done rfl) .done)
-    (by decide)
-    (.scoped (invocation := 32) rfl
+  exact ⟨_, ⟨forwardCall, forwardReserved, rfl, .absent rfl rfl readInnerRelay (by decide)
+    (.nested (invocation := 32) rfl
       (.present rfl .done ⟨⟨rfl, ⟨by decide, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
-        (.user (.reborrow (key := 11) (scope := .ordinary) (access := .shared) rfl rfl
+        (.user (.reborrow (key := 11) (scope := .ordinary) (access := .shared) rfl
           (.finish (key := 12) (scope := .ordinary) rfl .done))) rfl .done rfl) .done)
     rfl⟩, rfl, rfl, rfl⟩
+
+/-- An ordinary getter invoked within a nested implementation cannot take
+the enclosing implementation's argument as an independent lender. -/
+example : (do
+    let stolen := { hiddenArgument with grant.lenderAccess := .shared }
+    let context := contextFor stolen 11
+    let (call, reserved) ← beginCallFrom (some 31) context receivingReserved 23
+    return ((reserved.reborrow 4 .ordinary .shared (some 31)).isNone &&
+      (installResult context call reserved).isNone)) = some true := rfl
+
+private def getterChild : View := ⟨(Place.root 2).descend [0], 42, both, .shared⟩
+private def ordinaryGetter : Selection :=
+  { make 26 2 2 .shared .shared .shared getterChild .ordinary with
+    grant.lenderAccess := .shared, grant.optional := true, grant.pair := ⟨42, 43⟩ }
+
+private def getterSupplier : Selection :=
+  { make 25 0 6 .shared .shared .shared getterChild .callback with
+    arguments := [some 1], grant.lenderAccess := .shared, grant.pair := ordinaryGetter.grant.pair }
+
+private def getterContext : Context where
+  selected id := if id == 25 then some getterSupplier else if id == 26 then some ordinaryGetter else none
+  parameters slot := if slot == getterSupplier.grant.slot then [⟨.shared, false⟩] else []
+  fieldAt edge place := if edge.view.place == Place.root 2 && place == getterChild.place then some 42 else none
+  results := {
+    slots := fun slot => if slot == getterSupplier.grant.slot then some (getterSupplier.grant.declaration .callback)
+      else if slot == ordinaryGetter.grant.slot then some (ordinaryGetter.grant.declaration .ordinary) else none
+    invokedSlot := fun id => if id == 25 then some getterSupplier.grant.slot else if id == 26 then some ordinaryGetter.grant.slot else none
+    granted := fun g d => (g = getterSupplier.grant ∧ d = .callback) ∨ (g = ordinaryGetter.grant ∧ d = .ordinary)
+    identityAt := fun table => if table == 43 then some signature else none }
+
+private def supplierCall : Call := ⟨getterSupplier, 3, [(1, 4)], none⟩
+private def getterCall : Call := ⟨ordinaryGetter, 5, [], some 25⟩
+private def supplierReserved := ((beginCall getterContext start 25).map Prod.snd).get!
+private def getterReserved := ((beginCallFrom (some 25) getterContext supplierReserved 26).map Prod.snd).get!
+private def getterLive := (installResult getterContext getterCall getterReserved).get!
+private def supplierLive := (installResult getterContext supplierCall getterLive).get!
+
+private theorem getterDelivered : Deliver getterContext getterCall getterReserved getterLive :=
+  ⟨⟨rfl, Or.inr ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
+private theorem supplierDelivered : Deliver getterContext supplierCall getterLive supplierLive :=
+  ⟨⟨rfl, Or.inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
+
+/-- `OrdinaryGetterRelay::relay_read` lends the exact pair obtained from the
+ordinary getter. The caller reads it before the implementation closes the
+getter result and releases its receiver. -/
+example : ∃ after, Completed getterContext 25 start [some ordinaryGetter.grant.pair] .success after ∧
+    after.edges = start.edges ∧ after.issued = [26, 25] ∧ after.delivered = [25, 26] ∧
+    (moveOwner after 2).isSome := by
+  exact ⟨_, ⟨supplierCall, supplierReserved, rfl, .present rfl
+    (.ordinaryPresent (invocation := 26) rfl rfl getterDelivered rfl .done)
+    supplierDelivered (.user (.reborrow (key := 7) (scope := .ordinary) (access := .shared) rfl
+      (.finish (key := 8) (scope := .ordinary) rfl .done))) rfl
+    (.endOrdinary (key := 6) rfl .done) rfl⟩, rfl, rfl, rfl, rfl⟩
+
+/-- The getter retains its receiver and cannot end while the scoped callback
+depends on its result. The caller cannot use or end the private getter result. -/
+example : (endReceiver getterLive getterCall).isNone ∧
+    (moveOwner getterLive 2).isNone ∧
+    (endOrdinary supplierLive 6 (some 25)).isNone ∧
+    (endOrdinary getterLive 6).isNone ∧
+    (getterLive.reborrow 6 .ordinary .shared).isNone :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Ending the getter first releases the receiver and removes the outer
+delivery's required source. -/
+example : (do
+    let ended ← endOrdinary getterLive 6 (some 25)
+    return ((ended.find 5).isNone && (moveOwner ended 2).isSome &&
+      (installResult getterContext supplierCall ended).isNone)) = some true := rfl
+
+/-- Releasing the outer receiver and argument alone cannot end a getter result
+or a worker that borrows a separate source. The implementation must end both
+kinds of private edge before it returns. -/
+example : (do
+    let worker ← supplierReserved.reborrow 2 .worker .shared (some 25)
+    let _ ← endReceiver (← releaseArguments getterLive supplierCall) supplierCall
+    let _ ← endReceiver (← releaseArguments worker supplierCall) supplierCall
+    return ((returnFrom getterLive supplierCall).isNone &&
+      (returnFrom worker supplierCall).isNone)) = some true := rfl
+
+/-- Another callee can finish while the invoking implementation retains
+its getter result. The recipient still has authority to end that result. -/
+example : (do
+    let (callee, entered) ← beginCallFrom (some 25) scopedCtx getterLive 5
+    let returned ← returnFrom entered callee
+    return (returned.edges == getterLive.edges && (endOrdinary returned 6 (some 25)).isSome)) = some true := rfl
 
 /-- A second Rust binding invokes the same receiver and native getter slot. -/
 private def checkedChild : Selection :=
