@@ -1,4 +1,4 @@
-# Typed lifetime contracts
+# Raw COM pointer conversions and ownership
 
 ABI v4 keeps a three-word shared header for every shared allocation, a one-word
 boxed metadata prefix and four-word `NcObjectTypeInfo`. Shared owner and lender records carry the object and selected method table. Rebuild hosts and
@@ -15,8 +15,8 @@ receiver rejects the proposed method table's identity.
 | Operation | Producer or lender proof | Checked behavior |
 | --- | --- | --- |
 | Shared owner transfer | A complete `NcRawSharedOwner` transfers one strong reference on the original common shared header. | Check pair shape and exact method identity. Adopt one transferred credit on success and release a complete rejected record through its original header. |
-| Retainable shared borrow | `NcRawSharedLender` lends the live source and coherent shared backing throughout acquisition. | Admit shape and exact identity before publishing an `NcSharedLender`. Rejection leaves the count unchanged. Acquiring from the admitted lender adds one independent owner. |
-| Shared raw weak | `NcSharedWeakRaw.control: *mut NcSharedLifetimeState` points to retained shared backing. | Check presence and exact interface. Failed owned adoption releases one shared weak. Admit an exact borrowed token as `NcSharedWeakLender` before typed decode. |
+| Retainable shared borrow | `NcRawSharedLender` lends the live source and coherent shared backing throughout acquisition. | Check both pointer words and the exact interface before constructing an `NcSharedLender`. Rejection leaves the count unchanged. Acquiring from the typed lender adds one independent owner. |
+| Shared raw weak | `NcSharedWeakRaw.control: *mut NcSharedLifetimeState` points to retained shared backing. | Check presence and exact interface. Failed owned adoption releases one shared weak. Wrap a checked borrowed token in `NcSharedWeakLender` before typed decode. |
 | Boxed owner transfer | The complete pair transfers a genuine boxed allocation with a readable table. | Check pair shape and both incoming and canonical identity. Release a complete rejected transfer through boxed allocation metadata. |
 | Checked raw borrow import | The live lender grants the requested access if identity matches. | Check shape and exact signed interface. The table selects dispatch within the lifetime of that borrow. Acceptance and rejection both leave ownership untouched. |
 | Typed handle or matched callback | Construction, an existing owner or the unsafe matched native contract. | Operate on the declared backing directly. |
@@ -28,8 +28,8 @@ Generated borrows and optional shared results carry the typed contract across
 the call. An optional pair is either two nulls or a complete typed pair.
 Successful typed handles keep both pointer words
 non-null through cloning, reborrowing and encoding. At a checked raw boundary,
-admit the pair once and use the admitted pair for exact identity and the slot's
-ownership operation. The shape check establishes only which words are present.
+check both words once, then use the non-null pair for the exact identity check
+and the ownership operation. The shape check establishes only which words are present.
 
 ## Interface validation is independent
 
@@ -44,6 +44,37 @@ which table accompanied that owner.
 
 ### Checked boxed transfers
 
+> [!CAUTION]
+> **🛑 Never pass a fabricated pair to an unchecked owner constructor or a vtable slot that requires a valid owner.**
+> Either missing pointer violates `ComBox::from_raw`'s safety contract.
+> Even two non-null pointers can dangle, and copying a live owner's addresses
+> cannot create a second owner. Using such a pair as an owner can cause
+> **undefined behavior**, including a double free. Move the `ComBox` into the
+> generated method. The example below calls the checked converter directly.
+
+`ComBox::new` constructs an owner whose private object and vtable fields are both
+`NonNull`. Moving the box into a generated method transfers those same two
+addresses through `into_raw`. A half-null pair can be written directly as a
+`ComRaw` because each of its pointer fields can be set independently. For example,
+this code deliberately changes a copy of a valid owner's raw view:
+
+```rust
+use neocogi_com::{ComBox, IUnknown, NC_E_POINTER};
+
+fn check_incomplete_raw_pair(owner: &ComBox<IUnknown>) {
+    let mut raw = owner.as_raw();
+    raw.object = core::ptr::null_mut();
+    // SAFETY: An incomplete pair transfers no owner. The check reads neither pointee.
+    let result = unsafe { ComBox::try_from_raw(raw) };
+    assert_eq!(result.err(), Some(NC_E_POINTER));
+}
+```
+
+The original owner still holds its object and table. The checked conversion returns
+an error before constructing a second box. `ComBox::from_raw` requires an already
+valid, uniquely owned transfer. Calling it on this example would violate its
+safety contract. The generated safe caller always starts with a real box.
+
 A checked boxed owner validates the incoming table's exact identity and the
 allocation's canonical catalog separately, then caches the canonical table.
 Equivalent copied tables with the same identity are allowed. A matching
@@ -53,6 +84,11 @@ A boxed input transfers its pair by value at dispatch. The thunk settles every
 genuine transfer before any early return. Adopted boxes drop on rejection.
 `ComBox::from_raw` requires the caller to establish both words, exact
 identity, boxed backing and custody. It preserves those words directly.
+Generated method tables live in the provider's image, which must stay loaded
+while the box can call them. An unsafe producer that supplies its own table
+to `from_raw` must keep that table live too. For example, returning such a
+box with a pointer to a function-local table leaves a dangling vtable when
+the function returns.
 [By-value boxed arguments](../abi.md#by-value-boxed-arguments)
 
 ## Destruction and weak retention

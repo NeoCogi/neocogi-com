@@ -10,12 +10,12 @@ containing declaration. `ComArc<I>` explicitly stores an owned COM capability;
 spells owned method results, while `&I` remains a call-scoped borrowed input.
 `String` means text data; use `ComArc<INcString>` for an owned COM string object.
 `ComWeak<I>` retains shared lifetime bookkeeping without keeping the value
-alive. A generated direct result transfers the admitted weak owner.
+alive. A generated direct result transfers the typed weak owner.
 Borrowed aggregates carry `NcSharedWeakLender`. Raw token import checks
 presence and the exact interface before establishing that lender. Decoding
-takes one independent weak credit without promotion. Expired admitted
+takes one independent weak credit without promotion. Expired typed
 tokens remain valid transport values.
-See the [lifetime admission contract](COM_LIFETIME_ADMISSION.md) for the backing rule.
+See the [raw pointer conversions and ownership](COM_RAW_CONVERSIONS.md) for the backing rule.
 Weak fields have distinct design metadata and do not
 acquire copied-buffer or persistence capability. See [development ABI](../abi.md#shared-weak-result-and-value-transport).
 
@@ -37,8 +37,10 @@ Every boundary conversion follows the same rules:
   before reading the selected payload. Inactive payloads are never read.
 * Records, arrays, options, and sequence elements recursively use these rules.
 * Strings validate UTF-8 before acquiring owned text.
-* Shared COM fields carry an admitted complete pair with the exact signed
-  interface. Decoding acquires one reference before the producer's borrow expires.
+* A `ComArc<I>` field carries a live object/table pair for exactly `I`.
+  A `ComWeak<I>` field carries one retained control pointer for `I`, even after
+  the target expires. Decoding acquires one strong or weak reference,
+  respectively, while the producer's borrow is live.
 
 Root `Result<()>` remains a status-only method result with no output slot. A
 named unit-containing result has real checked output storage. Bare unit method
@@ -176,10 +178,11 @@ encoding and decoding have their separately defined symmetric structural limits.
 
 Raw callers must supply initialized, aligned, readable, live active storage and
 valid COM headers. A checked decoder cannot prove arbitrary address readability.
-Every active shared field has already passed shape and identity admission
-before a typed read of its enclosing record or element. Its source borrow covers
-acquisition, and the selected table, catalog and provider code remain live for
-every acquired owner.
+Before a typed read, each active strong field supplies its exact object/table
+pair and each active weak field supplies its control pointer. The source borrow
+covers acquisition. The selected table, catalog and method code stay live for
+each acquired strong owner. A weak reference keeps the control and its cleanup
+code live through final weak release. Decoding a weak field never upgrades it.
 These obligations do not require a boolean byte or enum tag already to be valid;
 the decoder checks those contents before constructing restricted Rust values.
 The decoder must not inspect an optional or enum payload before validating that
@@ -287,7 +290,7 @@ is involved in these static Rust trait implementations.
 | Payload enum | Recursively supported | Ordinal tag plus the active typed payload |
 | Fieldless enum, bit set | Validates declared tags/bits | Declared raw integer, preserving unknown values for later validation |
 | `Guid`, `Status` | Supported | Canonical 16-byte UUID sequence / raw signed 32-bit status |
-| `ComArc<I>` | Retain one credit from the admitted `NcSharedLender` | Neither trait: no automatic object reconstruction contract |
+| `ComArc<I>` | Retain one credit from the typed `NcSharedLender` | Neither trait: no automatic object reconstruction contract |
 
 These capabilities are separate from copied-position eligibility. `Node<String>`
 is valid through `&Node<String>` and has both persistence traits, but cannot be

@@ -78,8 +78,8 @@ the already-typed borrow under its declared contract. Checkout fixtures use
 `neocogi_com_sdk::testing` for standalone raw checks and counter observations.
 The `test-support` Cargo feature makes those adapters available to integration
 tests that compile the SDK as a dependency.
-Generated methods and host restore move admitted owners directly. An optional
-shared result writes either the admitted owner's two words or two null words.
+Generated methods and host restore return typed owners directly. An optional
+shared result writes either the owner's two words or two null words.
 Optional borrowed inputs, ordinary outputs, and scoped callback arguments use
 the same encodings for a borrow. Factory bootstrap uses a checked
 `NcRawSharedOwner` proposal.

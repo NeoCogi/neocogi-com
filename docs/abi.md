@@ -30,7 +30,7 @@ session failures carry the originating status.
 ## ABI identities and versions
 
 The public C-shaped definitions in [core](../crates/core/src/lib.rs) own the
-layouts. Admission reads only supported prefixes before borrowing complete
+layouts. The loader reads only supported prefixes before borrowing complete
 records or invoking callbacks; it does not authenticate trusted native code.
 Opening an image may still execute its initializers and descriptor getter.
 
@@ -125,16 +125,16 @@ initialized words before reading either pointee.
 Presence establishes the shape of the two words. The declared slot and its
 producer or lender supply live storage, a readable table, signed permissions
 and any ownership credit. Copying the pair copies the addresses only. The
-exact identity check reads the common table prefix after shape admission. A
+exact identity check reads the common table prefix after checking both pointer words. A
 null identity pointer returns `NC_E_POINTER`, a wrong IID returns
 `NC_E_NOINTERFACE`, and a different digest returns `NC_E_ABI_VERSION`.
 Trusted first-base dispatch can use a physical prefix of a table that
 advertises the derived interface's identity.
 
-An admitted required slot can only carry both non-null words of its exact
+A required typed slot can only carry both non-null words of its exact
 interface. An existing typed owner already supplies this pair. A raw import
-must complete admission before invoking such a slot. Either missing word
-returns `NC_E_POINTER` at that import. The admitted call uses the existing
+must establish the exact interface before invoking such a slot. Either missing word
+returns `NC_E_POINTER` at that import. The typed call uses the existing
 owner or lender directly. Persistence inputs and shared value fields use
 this contract.
 
@@ -145,7 +145,7 @@ complete exact pair before the call.
 
 ### Directional interface slots
 
-Generated owning results write an admitted `ComArc<I>`, `ComBox<I>`, or
+Generated owning results write a typed `ComArc<I>`, `ComBox<I>`, or
 `ComWeak<I>` into the writable out slot. The native layout is the owner's
 two-word pair for shared and boxed results, and one shared control pointer
 for weak results. The written value carries the declared exact contract and
@@ -174,8 +174,8 @@ identity belongs to the allocation's catalog.
 A typed shared owner lends `NcSharedLender` directly as a two-word C record
 with both fields present. The fixture adapters can check an explicitly authored
 `NcRawSharedLender` before using it as a shared field.
-The producer keeps its shared backing live through the call. Decoding an
-admitted shared field acquires one independent owner of the original pair.
+The producer keeps its shared backing live through the call. Decoding a
+typed shared field acquires one independent owner of the original pair.
 
 A shared or mutable input lends a live object/table pair for the call. A
 mutable pair grants exclusive access to the target across all its projections.
@@ -244,7 +244,7 @@ Rust source/generated-name change. C layouts, vtable slots, exact IID/signatures
 canonical IDL encoding and NCB-v1 bytes were unchanged by that rename.
 Regenerate Rust bindings with the matching SDK.
 
-Admission checks the native ABI before dispatch. Interface signatures also
+The loader checks the native ABI before dispatch. Interface signatures also
 check each particular callable contract. See the
 [storage rationale](contracts/COM_INTERFACE_STORAGE.md) for the
 object/table design and its measurement boundaries.
@@ -407,7 +407,7 @@ Checked adoption validates presence and exact interface identity. An owner
 rejected after transfer is released through its declared policy. Shared weak
 tokens retain their own shared storage and code until their final release. The
 preconditions for each boundary are in the
-[lifetime contract](contracts/COM_LIFETIME_ADMISSION.md).
+[lifetime contract](contracts/COM_RAW_CONVERSIONS.md).
 
 A shared `ComWeak<T>` owns one weak reference and occupies one pointer word.
 Cloning changes only weak ownership. Promotion acquires a strong owner before
@@ -470,7 +470,7 @@ borrow. Exclusive lending suspends the owner's conflicting use for the borrow's
 whole lifetime. Once the last borrow ends, the owner can move or be destroyed.
 The ordinary boxed path requires no runtime borrow counter. Native callers
 must uphold the same liveness, aliasing and provenance contract. Stack format
-adapters retain their separate admission guard.
+adapters retain their separate borrow guard.
 
 ## Drop and weak storage
 
@@ -488,6 +488,15 @@ storage retains its implicit weak reference through destruction so weak-to-self
 fields can release safely. Final weak release frees storage exactly once.
 
 ## By-value boxed arguments
+
+> [!CAUTION]
+> **🛑 Calling a raw vtable slot bypasses Rust's ownership and lifetime checks.**
+> Application code should move the `ComBox<I>` into the generated Rust method.
+> The ABI test deliberately passes a half-null `ComRaw<I>` straight to a slot
+> whose current contract checks boxed inputs before reading either pointer.
+> Passing the same pair to `ComBox::from_raw` or a slot
+> requiring a complete owner can cause **undefined behavior**. A non-null pair
+> copied from `as_raw()` also carries no ownership to transfer.
 
 A required `ComBox<I>` input moves one exclusive owner. The native argument is
 the two-word `NcRawInterface` (`ComRaw<I>` in Rust), passed by value. A declared
@@ -510,7 +519,7 @@ fn insert(&mut self, child: ComBox<IWidgetAbi>, slot: u32) -> Result<(), NcStatu
 The caller wrapper holds its local owners during preparation and transfers them
 at native dispatch. Preparation failure drops those locals. On entry, the thunk
 settles every boxed transfer before any early status, then checks the receiver
-and result destinations, checks arguments in declaration order, and admits the
+and result destinations, checks arguments in declaration order, and borrows the
 receiver. A complete pair supplies one genuine boxed owner. Checked
 adoption validates the incoming IID/signature and uses the allocation's canonical
 table. A complete transfer rejected on identity is consumed through boxed
@@ -523,7 +532,7 @@ and code, honor the declared thread capabilities, and end borrows that depend
 on a moved owner before dispatch. This includes a receiver borrow derived from
 an owner being moved. Safe Rust enforces these obligations at generated calls.
 
-After admission, the provider may drop, store, forward, or return the box through
+Once it has the box, the provider may drop, store, forward, or return the box through
 a declared owned output. Status describes the operation. An owner stored before
 an error stays stored, and a provider-local owner drops when its scope ends.
 A caller that needs continued access can keep the owner and pass a borrow or
@@ -696,7 +705,7 @@ Old element contents need not be initialized; the provider must never read them.
 On success, `written <= capacity`, and every active field in that prefix is
 initialized. Padding, inactive payloads, and the tail are never inspected.
 On error no prefix is published. Raw bytes may have been modified and must be
-ignored. An entered thunk initializes `written` to zero as it admits the buffer.
+ignored. An entered thunk initializes `written` to zero when it checks the buffer.
 An earlier rejection can occur before that initialization. The caller uses
 the count as a published prefix only after success. Pointer checks cannot prove arbitrary
 memory validity.
@@ -718,20 +727,20 @@ results use only native allocation; `NcOutput::from_slots` also permits
 allocation-free `MaybeUninit<T>` storage with the identity proof. No Rust writer,
 Vec, allocator ownership, or native enum representation crosses the boundary.
 
-Every output is admitted and all needed caller capacity is reserved before any
+Each output is checked and all needed caller capacity is reserved before any
 owning argument is transferred. Provider thunks settle boxed inputs on entry,
-then validate writable storage and admit output shapes before invoking the
+then validate the writable storage and output shapes before invoking the
 implementation. Converted output buffers prepay the whole capacity's finite
 maximum byte/value/depth cost. Copied inputs and copied scalar or aggregate
 returns use ordinary actual-value accounting. Prepared buffer completion uses
-reserved storage and the admitted conversion budget.
+reserved storage and the prepaid conversion budget.
 
 Thunks publish counts only after implementation success and result encoding.
 Callers check counts, validate restricted fields into their reserved native
 storage, acquire *every* output, then publish the complete group. Any failed call
 leaves no new native results, even if an earlier output had already validated.
 Malformed buffer elements and counts yield checked validation errors. Providers
-admit any raw owner proposal before writing a typed result. Provider-side
+validate any proposed raw owner before writing a typed result. Provider-side
 mutations and ownership transfers follow the implementation.
 
 Readable input buffers remain `NcCopyFromBufferOffset<'_, T>`. A transformation
@@ -741,19 +750,19 @@ its encoded/decoded output guards have been removed.
 
 ## Shared weak result and value transport
 
-Generated `ComWeak<I>` results move one admitted weak owner through the
+Generated `ComWeak<I>` results move one typed weak owner through the
 writable output. Its ABI shape is one non-null common-header pointer.
 `NC_ABI_PASSING_COM_WEAK_OUT` (`0x0d`) identifies this passing mode.
 The return descriptor identifies the exact interface and signed threading.
 ABI v4 reserves the retired boxed observer code `0x0b`.
 
-`NcSharedWeakRaw` is available for explicit raw import. Checked owned
-admission rejects null, a missing interface, or a stale revision. Rejection
+`NcSharedWeakRaw` is available for explicit raw import. The checked raw constructor
+rejects null, a missing interface, or a stale revision. Rejection
 releases a present transferred weak credit through its original header.
-A successfully admitted expired token remains usable as a weak reference.
+A successfully validated expired token remains usable as a weak reference.
 Only promotion can acquire a strong owner, and strong zero is terminal.
 
-Borrowed aggregate fields carry admitted `NcSharedLender` and
+Borrowed aggregate fields carry typed `NcSharedLender` and
 `NcSharedWeakLender` for strong and weak values. The producer establishes
 each complete exact field before any typed read of the aggregate. The
 original lender keeps the backing live through acquisition. Decoding
@@ -882,7 +891,7 @@ and `uint32_t abi_version` at byte offsets 0 and 4. The consumer reads the
 version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e43415a`).
 The version must equal `NC_COM_ABI_VERSION` before the consumer reads the
 complete immutable descriptor. Static registration checks the same header.
-The `NCAZ` marker admits this ABI v4 draft. Earlier `NCAY`, `NCAX`, `NCAW`, `NCAV`, `NCAU`, `NCAO`, `NCAF`, `NCAB`, `NCOM` and
+The `NCAZ` marker identifies this ABI v4 draft. Earlier `NCAY`, `NCAX`, `NCAW`, `NCAV`, `NCAU`, `NCAO`, `NCAF`, `NCAB`, `NCOM` and
 unmarked layouts are rejected before reading the complete descriptor or host
 table. The getter name and both descriptor field offsets remain fixed.
 
@@ -945,7 +954,7 @@ storage; scalar shape checks are not arbitrary-pointer validation.
 ## Unified C table
 
 The implementation exposes `neocogi_com_host::initialize_runtime()` as its safe
-Rust entry, returning an admitted `RuntimeHandle` from its existing singleton without
+Rust entry, returning a validated `RuntimeHandle` from its existing singleton without
 provider calls. It owns unsafe adoption of the complete static graph; safe
 startup never promotes a raw record returned by an arbitrary module. The separate
 `initialize_process()` lends the immutable C description for ABI bootstrap:
@@ -966,7 +975,7 @@ requires those guarantees for the entire process lifetime.
 
 The three tables are `NcPluginApi` for plugin operations, `NcDebugApi` for
 diagnostics, and `NcPersistenceApi` for caller-owned persistence contexts. The
-safe handle stores private references after admission. Handle copies can cross
+safe handle stores private references after checking the host API. Handle copies can cross
 threads. Host callbacks must support concurrent calls, and caller-owned
 persistence contexts keep their thread-local and exclusive-borrow restrictions.
 
@@ -1033,7 +1042,7 @@ nongeneric `fn main(runtime: RuntimeHandle)`, preserving normal `()`/`ExitCode`/
 returns, `?`, cfg and lint scopes. Explicit `neocogi_com = path, neocogi_com_host = path`
 arguments support renamed dependencies. It adds no executor.
 The selected path must expose `initialize_runtime() -> RuntimeHandle`; safe forwarding
-modules can return existing admitted access. A raw record is a compile-time type
+modules can return a previously validated handle. A raw record is a compile-time type
 error. An inconsistent canonical graph is an internal host error at initialization.
 
 The [factory walkthrough](COM.md) executes generated typed registration,
@@ -1176,7 +1185,7 @@ raw argument statuses. The host takes its stderr lock after the debug callback.
 The regression suites check complete lookup/enumeration agreement, dependency
 ordering, failed publication, duplicate registration, owned copies, borrowed
 views across catalog growth, null/empty/undersized buffers and untouched spare
-slots. They also verify that metadata does not invoke bootstrap, that admission
+slots. They also verify that metadata does not invoke bootstrap, that loading
 checks the native ABI before borrowing layouts, and that independent
 C layouts match the combined table and plugin record.
 Native-library tests cover getter provenance across native imports, identity
@@ -1212,19 +1221,19 @@ into a caller-owned error before releasing the session.
 borrowed shared-owned `IPersistenceFactory` objects with one retained owner,
 saves shared-owned `IPersistable` trees with `save_object_tree`, and returns an
 owned exact `IUnknown` from `restore_object_tree`. Registration and save
-receive a pointer to an admitted `NcRawSharedOwner` record, expressed as
+receive a pointer to a complete, exact `NcRawSharedOwner` record, expressed as
 `&ComArc<IPersistenceFactoryAbi>` and `&ComArc<IUnknown>` in Rust. The record
 must be readable, aligned, unchanged and backed by the caller's live credit
 through the synchronous call and its callbacks. The caller establishes
 both pointer words and the exact declared identity before calling either
 slot. The factory table, catalog and provider code stay live for the
-registry's retained factory. Restore writes an admitted `ComArc<IUnknown>`
+registry's retained factory. Restore writes a typed `ComArc<IUnknown>`
 using the same two-word C layout. Contexts do not
 populate or replace the global plugin catalog. Mutation/destruction requires
 exclusive access; restore takes a shared borrow. `NcPersistenceLimits` carries
 binary and object-tree budgets explicitly.
 
-Table presence and successful host admission establish supported operation
+Table presence and successful host API validation establish supported operation
 layouts, not an available serialization provider. The caller still owes the
 host API's complete backing and lifetime guarantees. Host initialization, empty
 context creation and recipe registration do not require a codec or populate the catalog.
@@ -1236,7 +1245,7 @@ provider still defaults to NCB; JSON-default tests challenge persistence's
 independence from default selection. There is no implicit registration, loading
 or embedded fallback. The provider root and selected format remain retained
 through codec use and restoration's recipe callbacks. Restore counts the root
-and charges each admitted child count during decoding. The host rejects an
+and charges each accepted child count during decoding. The host rejects an
 impossible object count or depth before reading the children or reserving their
 record storage. Child-record storage grows as children complete. Saving produces
 an independent host-owned byte vector; its later delivery callback does not
@@ -1244,7 +1253,7 @@ retain the codec objects. Provider and delivery callbacks run outside catalog lo
 
 A missing provider returns `NC_E_NOT_FOUND`. Root projection and named-format
 selection errors propagate. `save_object_tree` checks the sink, charges one
-object slot and checks the depth while borrowing the caller's admitted root.
+object slot and checks the depth while borrowing the caller's typed root.
 It selects the codec and opens the writer before querying the root's persistence
 interface. The active frame retains that exact projection once.
 The application supplies a stable view of the complete tree through the
@@ -1260,7 +1269,7 @@ nonzero count requires room for its immediate element. The saver returns the
 first failing operation's status, including codec failures.
 
 `restore_object_tree` checks the input byte bound before codec selection. On
-success it writes the admitted root owner. On failure the output remains
+success it writes the typed root owner. On failure the output remains
 untouched. The object's count and ownership depth limits return
 `NC_E_OUT_OF_RANGE`. Refused host storage for decoded state, child records,
 pending build frames or constructed child owners returns `NC_E_OUT_OF_MEMORY`.
@@ -1289,7 +1298,7 @@ limits, asset offsets, and cross-document validation boundaries.
 
 `NcDebugApi` separately owns callback messenger creation/destruction. At most
 64 messengers are live; callbacks execute outside runtime catalog locks. Final
-destruction prevents new entry and waits for admitted callbacks to finish.
+destruction prevents new entry and waits for active callbacks to finish.
 Callbacks may run concurrently on any thread and must not destroy a messenger.
 Callback data is call-scoped. Its lifecycle does not belong in the
 plugin operation table or a persistence context; see [debug ABI](../crates/core/src/runtime_abi/debug.rs).
@@ -1382,7 +1391,7 @@ cargo xtask msrv
 That suite checks all COM/IDL/inspector targets and features, library tests,
 normative ABI snippets, inspector binary tests, and the facade/core feature
 variants. It also discovers and executes exact required semantic cases and then
-the complete interface-wrapper and provider-threading targets, capability admission,
+the complete interface-wrapper and provider-threading targets, capability checks,
 checked values, output buffers/completion and generated unit values. Parser
 qualification additionally requires exact receiver-lifetime, unsupported-annotation,
 type/integer syntax rejection and multipart source-diagnostic cases before running
@@ -1555,7 +1564,7 @@ An ordinary runtime build must produce its host
 rlib; no COM runtime shared library is deployed. One temporary shared target
 cache avoids retaining one copy per package and is removed after verification. The gate also builds a fresh consumer
 with `build.rs`, generates an interface and executes its checked COM call. Runtime
-and native admission follow the [current version table](#abi-identities-and-versions).
+and native compatibility checks follow the [current version table](#abi-identities-and-versions).
 No-default and alloc-only facade checks cover the portable feature boundary. CI runs this same gate.
 
 The unpublished `neocogi-com-tests` package at `tests/com` owns integration

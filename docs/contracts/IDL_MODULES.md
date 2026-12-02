@@ -324,9 +324,9 @@ lifetime. It can be a field of the receiver or other storage that lives long
 enough. A scoped callback can borrow from a provider-local box during synchronous
 delivery. A borrowed result requires a method without writable output buffers.
 
-A required `ComArc<I>` result transfers one admitted strong owner. An optional
-result writes two null words or the complete pair of the admitted owner.
-A boxed result transfers the sole admitted owner. A borrowed result transfers
+A required `ComArc<I>` result transfers one strong owner. An optional
+result writes two null words or the complete pair of the typed owner.
+A boxed result transfers the sole owner. A borrowed result transfers
 no ownership. Its producer supplies the established typed borrow.
 
 Generated callers can fail during preparation, dispatch or completion. Direct
@@ -1220,11 +1220,11 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | NCIDL declaration | Rust authority | Native wire and custody |
 | --- | --- | --- |
 | `&self` receiver | The thunk forms `&T` from the live target. The provider can mutate a guarded field. | Original `object` address and selected method slot. The caller keeps the lender live. |
-| `&mut self` receiver | The thunk forms `&mut T` under a sole owner or admitted exclusive borrow. | Original `object` address and selected mutable method slot. Other projections cannot overlap this writer. |
+| `&mut self` receiver | The thunk forms `&mut T` under a sole owner or live exclusive borrow. | Original `object` address and selected mutable method slot. Other projections cannot overlap this writer. |
 | `&I` or `Option<&I>` input | `ComRef` grants read access for the call. | Required uses the pair directly. Optional reserves two null words for absence. |
 | `&mut I` or `Option<&mut I>` input | `ComMut` grants a writer for the call. | Required uses the pair directly. Optional reserves two null words for absence. Receiver and arguments jointly obey the alias rules. |
 | `ComBox<I>` input or result | One sole owner moves after its dependent borrows end. | Two-word pair. Dispatch consumes an input and success transfers a result. |
-| `ComArc<I>` or `Option<ComArc<I>>` result | One independent strong owner when present. | Required returns the admitted owner. Optional reserves two null words for absence. |
+| `ComArc<I>` or `Option<ComArc<I>>` result | One independent strong owner when present. | Required returns the typed owner. Optional reserves two null words for absence. |
 | Shared field in a checked borrowed aggregate | A lender permits retention during decode. | `NcSharedLender` with both words present and exact identity before any typed wire read. Decode acquires one owner. |
 | `ComWeak<I>` result or weak field in a checked borrowed aggregate | A weak owner holds shared bookkeeping. Calling the target needs a successful promotion. | One non-null header word. A direct result transfers `ComWeak`; a borrowed aggregate carries `NcSharedWeakLender`. |
 | Receiver-bound `&I` or `&mut I` result | Actual lender stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Required uses the pair directly. Optional reserves two null words for absence. The result borrows its target. |
@@ -1236,7 +1236,7 @@ methods. It may use a `Cell` or `RefCell` for local field mutation, and an atomi
 These remain provider-side Rust choices. The interface declares the borrow and
 its lifetime, and `Result` lets a provider report a guard conflict such as
 `NC_E_BUSY`. A provider allowing synchronous reentry avoids blocking on a guard
-held by the outer call. It can use a fallible admission path, or end its guard
+held by the outer call. It can use a fallible borrow, or end its guard
 before calling out when the result does not depend on that guard. A guarded
 borrow uses `#[scoped]` if the guard can live only through synchronous delivery.
 

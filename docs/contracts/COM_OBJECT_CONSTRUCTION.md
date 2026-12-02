@@ -80,5 +80,5 @@ Typed storage keeps the private payload aligned and includes a
 `MaybeUninit<T>` slot so storage release cannot drop the value twice. Only the
 provider's generated thunks recover its stored Rust type for dispatch.
 
-See the [typed lifetime contracts](COM_LIFETIME_ADMISSION.md) and
+See the [typed lifetime contracts](COM_RAW_CONVERSIONS.md) and
 [ABI specification](../abi.md) for raw ownership, reborrowing and interfaces.

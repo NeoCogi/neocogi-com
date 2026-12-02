@@ -129,7 +129,7 @@ Checked boxed-owner adoption validates the incoming table's exact identity
 and canonical allocation membership separately, then caches the canonical table.
 A boxed input moves its pair by value. The thunk drops its adopted owners on
 early rejection. The unchecked unsafe raw constructor preserves the matched
-pair supplied by its caller. See [checked boxed transfers](COM_LIFETIME_ADMISSION.md#checked-boxed-transfers).
+pair supplied by its caller. See [checked boxed transfers](COM_RAW_CONVERSIONS.md#checked-boxed-transfers).
 
 A first-parent wrapper borrows the physical prefix of its derived vtable for
 method lookup and retains the derived pair. An owned projection selects the exact
@@ -142,7 +142,7 @@ while the boxed lender remains live. Shared typed lookup uses the corresponding
 shared state's metadata. Both share one private IID/full-digest search; callers
 decide whether to retain, move or borrow a handle. These trusted operations do not
 rediscover policy. Raw ABI inputs already guarantee their declared policy; checked adoption/decoding
-validates presence and exact interfaces before creating typed owners. See [lifetime admission](COM_LIFETIME_ADMISSION.md) for unsafe proofs,
+validates presence and exact interfaces before creating typed owners. See [raw pointer conversions](COM_RAW_CONVERSIONS.md) for unsafe proofs,
 owned rejection cleanup, borrowed acquisition and the two raw identity authorities.
 Local shared promotion returns one Rust result, acquiring a strong owner before
 lookup and releasing it on failure; no foreign callback result is being rechecked.
