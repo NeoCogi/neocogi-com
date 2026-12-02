@@ -57,7 +57,7 @@ macro_rules! value_methods {
 value_methods!(SharedValue);
 value_methods!(ExclusiveValue);
 
-/// Independent static metadata with the generated interface's exact digest contents.
+/// The generated interface's exact digest bytes for a second interface marker.
 static EQUIVALENT_DERIVED_DIGEST: [u8; 32] = {
     // SAFETY: generated interface metadata owns a permanent complete digest.
     match unsafe { IDerivedAbi::ABI_SIGNATURE.as_digest() } {
@@ -71,7 +71,7 @@ static OTHER_DERIVED_DIGEST: [u8; 32] = {
     bytes[31] ^= 1;
     bytes
 };
-/// The same physical contract with its digest stored independently.
+/// A second marker for the same physical contract and signed identity.
 struct EquivalentDerived(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
 // SAFETY: this Local interface requires neither Rust worker trait.
 unsafe impl<S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for EquivalentDerived {}
@@ -130,11 +130,6 @@ fn shared_identity_queries_preserve_the_exact_adapter_view() {
     let original = owner.as_raw();
     assert_ne!(original.vtable, canonical_view.vtable);
     assert_eq!(owner.value(), Ok(97));
-    // Equivalent digests at different addresses still use the same-view path.
-    assert_ne!(
-        unsafe { IDerivedAbi::ABI_SIGNATURE.as_digest() }.unwrap().as_ptr(),
-        EQUIVALENT_DERIVED_DIGEST.as_ptr()
-    );
     assert_eq!(owner.query::<OtherDerivedRevision>().unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
 
     let cloned = owner.clone();

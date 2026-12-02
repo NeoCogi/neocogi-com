@@ -342,8 +342,9 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
 }
 impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
     /// Validates an incoming borrowed contract before exposing typed methods.
-    /// `borrowed_result_has_no_owned_effect` in `proof/ComProof/Wire.lean`
-    /// describes validation that leaves ownership with the lender.
+    /// In `proof/ComProof/Wire.lean`, `Wire.checkRequiredPair` checks the two
+    /// words and the signed interface. `exact_pair_preserves_words_and_identity`
+    /// proves that a successful import keeps the supplied pair.
     ///
     /// # Safety
     /// A present pair has a readable common prefix. Its lender keeps the value,

@@ -646,8 +646,9 @@ Named borrowed inputs use `NcValueRef<'_, T>`; passing tag
 validates/acquires retained contents. The receiver's Rust declaration uses the
 anonymous call lifetime for borrowed COM/value/buffer wrappers. Static application
 data does not make temporary encoded arrays static. Retain acquired owners,
-never the borrowed pointers. Optional COM borrowing has a distinct passing descriptor and uses the same
-core `ValueOption` carrier used by Rust value conversion.
+never the borrowed pointers. An optional borrowed interface argument occupies
+two pointer words as specified under [directional interface slots](#directional-interface-slots).
+The `ValueOption` carrier represents an optional copied value.
 
 One shared conversion budget bounds temporary/acquired storage to 8 MiB,
 one million visited values and depth 64. Allocation is fallible. Recursive

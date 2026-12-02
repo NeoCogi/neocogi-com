@@ -603,10 +603,13 @@ theorem last_release_races_with_promotion :
 
 The Rust fixture installs an explicit weak token inside the value and retains
 another for inspecting the header after destruction. It exercises both a
-missing interface and an incorrect signature for a supported interface.
+missing interface and an incorrect signature for a supported interface. Its
+local `upgrade` helper supplies the interface selector to the count operation.
+The assertion runs inside the test's unsafe block while the external weak
+handle keeps the control pointer live.
 
 ```rust
-assert_eq!(NcSharedLifetimeState::upgrade(control, &requested).unwrap_err(), expected);
+assert_eq!(upgrade(control, &requested).unwrap_err(), expected);
 assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
 assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
 ```
