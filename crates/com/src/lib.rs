@@ -187,7 +187,7 @@ pub use neocogi_com::{ValueSequenceKeepAlive, encode_value_buffer, decode_value_
 
 #[doc(hidden)]
 pub use neocogi_com::{EncodedInput, DecodedInput};
-pub use neocogi_com::{NcOutput, NcOutputWriter, PreparedOutput};
+pub use neocogi_com::{AcquiredOutput, NcOutput, NcOutputWriter, PreparedOutput};
 #[cfg(feature = "alloc")]
 pub use neocogi_com::NcOutputBuffer;
 

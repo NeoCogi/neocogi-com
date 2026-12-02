@@ -38,8 +38,7 @@ fn raw_output_initializes_only_reported_prefix_and_reuses_capacity() {
         // SAFETY: prepared storage and its distinct count remain live for this call.
         assert_eq!(unsafe { flags(prepared.as_mut_ptr(), prepared.capacity(), prepared.written_ptr()) }, NC_OK);
         // SAFETY: the provider initialized exactly the reported prefix.
-        unsafe { prepared.convert_output() }.unwrap();
-        prepared.publish();
+        unsafe { prepared.convert_output() }.unwrap().publish();
         assert_eq!(probe.finish().attempts, 0, "round {round}");
         assert_eq!(buffer.as_slice(), &[true, false]);
         let probe = Probe::start(Some(0));
@@ -56,9 +55,8 @@ fn seeded_flags() -> NcOutputBuffer<bool> {
     // SAFETY: the primitive supplies live wire/count storage; flags initializes its prefix.
     unsafe {
         assert_eq!(flags(prepared.as_mut_ptr(), prepared.capacity(), prepared.written_ptr()), NC_OK);
-        prepared.convert_output().unwrap();
+        prepared.convert_output().unwrap().publish();
     }
-    prepared.publish();
     buffer
 }
 
@@ -81,9 +79,8 @@ fn output_view_acquisition_discards_previous_results_without_allocation() {
         // SAFETY: prepared grants exactly the wire/count region needed by flags.
         unsafe {
             assert_eq!(flags(prepared.as_mut_ptr(), prepared.capacity(), prepared.written_ptr()), NC_OK);
-            prepared.convert_output().unwrap();
+            prepared.convert_output().unwrap().publish();
         }
-        prepared.publish();
         assert_eq!(probe.finish().attempts, 0);
         assert_eq!(buffer.as_slice(), &[true, false]);
     }
@@ -140,9 +137,8 @@ fn direct_numeric_output_has_no_wire_allocation_and_retains_its_native_pointer()
     }
     unsafe {
         *prepared.written_ptr() = written;
-        prepared.convert_output().unwrap();
+        prepared.convert_output().unwrap().publish();
     }
-    prepared.publish();
     assert_eq!(probe.finish().attempts, 0);
     assert_eq!(buffer.as_slice(), &[4, 5]);
     assert_eq!(buffer.as_slice().as_ptr(), pointer);
@@ -167,13 +163,12 @@ fn bad_later_enum_or_nested_bool_discards_the_entire_result() {
             *prepared.written_ptr() = 2;
         }
         assert_eq!(
-            unsafe { prepared.convert_output() },
-            Err(match malformed_tag {
+            unsafe { prepared.convert_output() }.err(),
+            Some(match malformed_tag {
                 true => NC_E_INVALID_TAG,
                 false => NC_E_INVALID_ARG,
             })
         );
-        drop(prepared);
         assert!(buffer.is_empty());
     }
 }
@@ -191,9 +186,8 @@ fn acquired_first_output_is_discarded_when_a_later_output_fails() {
         b.as_mut_ptr().write(7);
         *b.written_ptr() = 1;
     }
-    unsafe { a.convert_output() }.unwrap();
-    assert_eq!(unsafe { b.convert_output() }, Err(NC_E_INVALID_ARG));
-    drop((a, b));
+    let _acquired = unsafe { a.convert_output() }.unwrap();
+    assert_eq!(unsafe { b.convert_output() }.err(), Some(NC_E_INVALID_ARG));
     assert!(first.is_empty() && second.is_empty());
 }
 
@@ -230,11 +224,31 @@ fn count_shape_capacity_and_budget_fail_without_exposing_output() {
     unsafe {
         *prepared.written_ptr() = 2;
     }
-    assert_eq!(unsafe { prepared.convert_output() }, Err(NC_E_OUT_OF_RANGE));
-    drop(prepared);
+    assert_eq!(unsafe { prepared.convert_output() }.err(), Some(NC_E_OUT_OF_RANGE));
     assert!(buffer.is_empty());
-    let mut prepared = buffer.output(0, 0).prepare().unwrap();
-    unsafe { prepared.convert_output() }.unwrap();
-    prepared.publish();
+    let prepared = buffer.output(0, 0).prepare().unwrap();
+    unsafe { prepared.convert_output() }.unwrap().publish();
     assert!(buffer.is_empty());
+}
+
+/// Publication cannot rely on a guard destructor. Safe Rust can forget the guard.
+#[test]
+fn forgotten_acquisition_leaves_both_wire_layouts_empty() {
+    fn check<T: ComInlineValue>(value: T) {
+        let mut buffer = NcOutputBuffer::from_vec(vec![value]);
+        let allocation = buffer.as_ptr();
+        let wire = encode_inline(&value).unwrap();
+        let mut prepared = buffer.output(0, 1).prepare().unwrap();
+        // SAFETY: a valid encoded element initializes the entire reported prefix.
+        let acquired = unsafe {
+            prepared.as_mut_ptr().write(wire);
+            *prepared.written_ptr() = 1;
+            prepared.convert_output().unwrap()
+        };
+        core::mem::forget(acquired);
+        assert!(buffer.is_empty());
+        assert_eq!(buffer.as_ptr(), allocation);
+    }
+    check(true);
+    check(37u32);
 }

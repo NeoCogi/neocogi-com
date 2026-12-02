@@ -183,9 +183,8 @@ pub(super) fn seeded_output<T: ComInlineValue>(value: T) -> NcOutputBuffer<T> {
     unsafe {
         prepared.as_mut_ptr().write(wire);
         *prepared.written_ptr() = 1;
-        prepared.convert_output().unwrap();
+        prepared.convert_output().unwrap().publish();
     }
-    prepared.publish();
     buffer
 }
 

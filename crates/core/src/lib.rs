@@ -64,7 +64,7 @@ mod weak;
 pub use weak::{ComWeak, NcSharedWeakLender, NcSharedWeakRaw};
 mod output;
 mod value_buffer;
-pub use output::{NcOutput, NcOutputWriter, PreparedOutput};
+pub use output::{AcquiredOutput, NcOutput, NcOutputWriter, PreparedOutput};
 #[cfg(feature = "alloc")]
 pub use output::NcOutputBuffer;
 #[doc(hidden)]

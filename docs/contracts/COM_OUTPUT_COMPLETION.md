@@ -58,9 +58,14 @@ sequenceDiagram
     C->>C: Publish all results together
 ```
 
-Local caller completion follows `Unacquired -> Acquired -> Published`. A guard
-that drops before publication clears native results or the stack/forwarded count.
-A malformed later output therefore discards an earlier successful acquisition.
+A prepared output lends its wire storage to the call. After success,
+`PreparedOutput::convert_output(self)` checks the reported count and validates
+the initialized prefix. It returns an `AcquiredOutput` that alone can
+`publish(self)`. Generated wrappers acquire all outputs before publishing any,
+including when the returned optional owner is absent. Converted elements
+occupy spare native capacity. The visible length or forwarded count stays
+zero through errors, unwinding, and dropping or forgetting an acquired guard.
+A retry prepares a fresh output using the same destination and allocation.
 Only the reported prefix is read; unused capacity can remain uninitialized.
 The provider may have modified raw bytes on failure, but neither safe callers nor
 raw callers may interpret those bytes as results after a failed status.

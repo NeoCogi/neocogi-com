@@ -1971,7 +1971,7 @@ const _: () = {
                     ::core::primitive::u32,
                 >(__nc_out_15.assume_init_ref())
             })?;
-            (unsafe { __nc_arg_0.convert_output() })?;
+            let __nc_arg_0 = (unsafe { __nc_arg_0.convert_output() })?;
             __nc_arg_0.publish();
             ::core::result::Result::Ok(__nc_result_15)
         }
@@ -3008,7 +3008,7 @@ const _: () = {
                     ::core::primitive::u32,
                 >(__nc_out_1.assume_init_ref())
             })?;
-            (unsafe { __nc_arg_0.convert_output() })?;
+            let __nc_arg_0 = (unsafe { __nc_arg_0.convert_output() })?;
             __nc_arg_0.publish();
             ::core::result::Result::Ok(__nc_result_1)
         }
@@ -3050,7 +3050,7 @@ const _: () = {
                     ::core::primitive::u32,
                 >(__nc_out_2.assume_init_ref())
             })?;
-            (unsafe { __nc_arg_0_0.convert_output() })?;
+            let __nc_arg_0_0 = (unsafe { __nc_arg_0_0.convert_output() })?;
             __nc_arg_0_0.publish();
             ::core::result::Result::Ok(__nc_result_2)
         }
@@ -3784,7 +3784,7 @@ const _: () = {
                     ::core::primitive::u64,
                 >(__nc_out_1.assume_init_ref())
             })?;
-            (unsafe { __nc_arg_0.convert_output() })?;
+            let __nc_arg_0 = (unsafe { __nc_arg_0.convert_output() })?;
             __nc_arg_0.publish();
             ::core::result::Result::Ok(__nc_result_1)
         }

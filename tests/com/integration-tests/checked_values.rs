@@ -193,9 +193,8 @@ fn writable_identity_buffers_retain_the_original_allocation() {
     }
     unsafe {
         *prepared.written_ptr() = written;
-        prepared.convert_output().unwrap();
+        prepared.convert_output().unwrap().publish();
     }
-    prepared.publish();
     assert_eq!(count, 2);
     // SAFETY: only this successfully published prefix was initialized.
     assert_eq!(unsafe { slots[1].assume_init() }, 8);

@@ -863,7 +863,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
             Some(quote! {
                 // SAFETY: successful raw providers initialize their reported
                 // prefix; acquisition checks bounds and every restricted field.
-                (unsafe { #ident.convert_output() })?;
+                let #ident = (unsafe { #ident.convert_output() })?;
             })
         })
         .collect::<Vec<_>>();

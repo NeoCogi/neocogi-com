@@ -157,7 +157,7 @@ pub struct NcOutputBuffer<T: ComInlineValue> {
     /// Only fully acquired, published native results may be observed through this field.
     values: Vec<T>,
     /// Converted slots have capacity but no readable element length outside a call.
-    wires: Vec<MaybeUninit<T::AbiRepr>>,
+    wires: Vec<T::AbiRepr>,
 }
 
 #[cfg(feature = "alloc")]
@@ -267,25 +267,38 @@ enum OutputTarget<'a, T: ComInlineValue> {
     },
 }
 
-/// Local completion state: an unwritten or invalid result is never published.
-enum Publication {
-    /// No complete native acquisition exists; failure may have produced a private prefix.
-    Unacquired,
-    /// All local elements validated; Drop still clears them if another output fails.
-    Acquired,
-    /// Every output in the call has validated and may now remain visible.
-    Published,
-}
-
-/// Prepared call output, with all fallible allocation before provider entry.
+/// Prepared output with writable wire storage and a private count for one ABI call.
+///
+/// Only a successfully converted output can publish its prefix.
+///
+/// ```compile_fail,E0599
+/// use neocogi_com::PreparedOutput;
+/// fn publish_before_conversion(output: PreparedOutput<'_, u32>) { output.publish(); }
+/// ```
+///
+/// ```compile_fail,E0382
+/// use neocogi_com::PreparedOutput;
+/// unsafe fn convert_twice(output: PreparedOutput<'_, u32>) {
+///     let _first = unsafe { output.convert_output() };
+///     let _second = unsafe { output.convert_output() };
+/// }
+/// ```
 #[doc(hidden)]
 pub struct PreparedOutput<'a, T: ComInlineValue> {
-    /// Exclusive output argument and its retained capacity.
+    /// Exclusive destination, still visibly empty.
     output: NcOutput<'a, T>,
-    /// Provider-reported prefix, checked before any raw slot is read.
+    /// Provider-reported prefix, checked before reading the wire.
     written: u64,
-    /// Controls whether unwinding/rejection discards native acquisition.
-    publication: Publication,
+}
+
+/// A validated prefix awaiting successful acquisition of its sibling outputs.
+/// Dropping or forgetting this guard leaves the destination's length at zero.
+#[doc(hidden)]
+pub struct AcquiredOutput<'a, T: ComInlineValue> {
+    /// Retains exclusive access to the initialized prefix until publication.
+    target: OutputTarget<'a, T>,
+    /// Checked number of native elements ready for publication.
+    count: usize,
 }
 
 impl<'a, T: ComInlineValue> NcOutput<'a, T> {
@@ -323,24 +336,11 @@ impl<'a, T: ComInlineValue> NcOutput<'a, T> {
             }
             OutputTarget::Direct { .. } | OutputTarget::Forward { .. } => {}
         }
-        Ok(PreparedOutput {
-            output: self,
-            written: 0,
-            publication: Publication::Unacquired,
-        })
-    }
-    /// Makes failed/private results unavailable while retaining their storage.
-    fn clear_results(&mut self) {
-        match &mut self.target {
-            #[cfg(feature = "alloc")]
-            OutputTarget::Buffer(buffer) => buffer.values.clear(),
-            OutputTarget::Direct { count, .. } => **count = 0,
-            OutputTarget::Forward { count, .. } => **count = 0,
-        }
+        Ok(PreparedOutput { output: self, written: 0 })
     }
 }
 
-impl<T: ComInlineValue> PreparedOutput<'_, T> {
+impl<'a, T: ComInlineValue> PreparedOutput<'a, T> {
     /// Preserves the getter's logical source offset.
     pub fn offset(&self) -> u64 {
         self.output.offset
@@ -373,37 +373,26 @@ impl<T: ComInlineValue> PreparedOutput<'_, T> {
     /// Call after provider success with valid storage. A fitting reported
     /// count requires an initialized active prefix. The codec checks restricted
     /// contents before constructing native values.
-    pub unsafe fn convert_output(&mut self) -> Result<(), NcStatus> {
-        match self.publication {
-            Publication::Unacquired => self.output.clear_results(),
-            Publication::Acquired | Publication::Published => return Err(crate::NC_E_INVALID_ARG),
-        }
+    pub unsafe fn convert_output(mut self) -> Result<AcquiredOutput<'a, T>, NcStatus> {
         let count = usize::try_from(self.written).map_err(|_| NC_E_OUT_OF_RANGE)?;
         if count > self.output.capacity {
             return Err(NC_E_OUT_OF_RANGE);
         }
         match &mut self.output.target {
             #[cfg(feature = "alloc")]
-            OutputTarget::Buffer(buffer) => match T::BORROW_ABI_REPR {
-                true => {
-                    // SAFETY: the provider initialized the checked prefix, and
-                    // the codec proves unrestricted bits and identical layout.
-                    unsafe {
-                        buffer.values.set_len(count);
+            OutputTarget::Buffer(buffer) => {
+                if !T::BORROW_ABI_REPR {
+                    let native = &mut buffer.values.spare_capacity_mut()[..count];
+                    let wires = &buffer.wires.spare_capacity_mut()[..count];
+                    for (slot, wire) in native.iter_mut().zip(wires) {
+                        // SAFETY: the provider initialized the reported wire prefix.
+                        // The native prefix stays outside the vector's length even
+                        // if decoding fails, unwinds, or a sibling output is rejected.
+                        let wire = unsafe { wire.assume_init_ref() };
+                        slot.write(unsafe { T::decode_prechecked(wire) }?);
                     }
                 }
-                false => {
-                    for index in 0..count {
-                        // SAFETY: read only initialized active fields of the
-                        // reported prefix, after whole-capacity admission.
-                        // The provider writes reserved slots; Vec length stays zero
-                        // until acquisition/publication, so borrow capacity by pointer.
-                        let wire = unsafe { (&*buffer.wires.as_ptr().add(index)).assume_init_ref() };
-                        let value = unsafe { T::decode_prechecked(wire) }?;
-                        buffer.values.push(value);
-                    }
-                }
-            },
+            }
             // Identity-only slots need no conversion. Count publication still
             // waits until every output in the generated call has validated.
             OutputTarget::Direct { .. } => {}
@@ -418,35 +407,22 @@ impl<T: ComInlineValue> PreparedOutput<'_, T> {
                 }
             }
         }
-        self.publication = Publication::Acquired;
-        Ok(())
-    }
-    /// Publishes this acquisition only after the generated wrapper validates all outputs.
-    ///
-    /// # Panics
-    /// Publication requires a complete successful acquisition, never a partial prefix.
-    pub fn publish(mut self) {
-        match self.publication {
-            Publication::Acquired => {
-                match &mut self.output.target {
-                    OutputTarget::Direct { count, .. } => **count = self.written as usize,
-                    OutputTarget::Forward { count, .. } => **count = self.written,
-                    #[cfg(feature = "alloc")]
-                    OutputTarget::Buffer(_) => {}
-                }
-                self.publication = Publication::Published;
-            }
-            Publication::Unacquired | Publication::Published => panic!("output was not completely acquired"),
-        }
+        Ok(AcquiredOutput { target: self.output.target, count })
     }
 }
 
-impl<T: ComInlineValue> Drop for PreparedOutput<'_, T> {
-    /// Every rejected, malformed, or unwinding call makes its complete output unavailable.
-    fn drop(&mut self) {
-        match self.publication {
-            Publication::Unacquired | Publication::Acquired => self.output.clear_results(),
-            Publication::Published => {}
+impl<T: ComInlineValue> AcquiredOutput<'_, T> {
+    /// Exposes the validated prefix. Generated callers first acquire every output.
+    pub fn publish(self) {
+        match self.target {
+            #[cfg(feature = "alloc")]
+            OutputTarget::Buffer(buffer) => {
+                // SAFETY: acquisition checked the count against reserved capacity.
+                // Each slot contains a decoded T or was written by an identity codec.
+                unsafe { buffer.values.set_len(self.count) };
+            }
+            OutputTarget::Direct { count, .. } => *count = self.count,
+            OutputTarget::Forward { count, .. } => *count = self.count as u64,
         }
     }
 }
@@ -470,9 +446,8 @@ mod tests {
         }
         unsafe {
             *prepared.written_ptr() = written;
-            prepared.convert_output().unwrap();
+            prepared.convert_output().unwrap().publish();
         }
-        prepared.publish();
         assert_eq!(count, 2);
         // SAFETY: complete successful acquisition published exactly these slots.
         assert_eq!(unsafe { slots.map(|slot| slot.assume_init()) }, [10, 20]);
