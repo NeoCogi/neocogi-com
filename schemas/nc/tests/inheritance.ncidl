@@ -36,7 +36,7 @@ interface IToggle: IButton {
 }
 
 #[id("cdd59aae-c8a3-57cb-a507-36da69d84fda")]
-/// A fixture for forwarding an established required loan to its provider.
+/// A fixture for forwarding an established required borrow to its provider.
 interface PairInputsIAcceptPair {
     /// Reports whether the provider received the expected object and table.
     fn accept(&self, value: &IUnknown) -> Result<bool>;

@@ -29,7 +29,7 @@ pub const NC_COM_ABI_VERSION: u32 = 4;
 /// Fixed marker before the version in native plugin descriptors and host APIs.
 ///
 /// This identifies the header family before the reader consults the version.
-/// NCAZ admits the typed loan contract and two-word optional interface slots.
+/// NCAZ admits typed interface borrows and two-word optional interface slots.
 /// It rejects previous layouts before reading their descriptor or host tails.
 pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_415a;
 
@@ -145,7 +145,7 @@ pub enum NcAbiPassing {
         /// Threading capability of a present borrowed pointer.
         mode: NcAbiThreadingMode,
     },
-    /// Required live interface loan allowing mutable receiver calls.
+    /// Required live interface borrow allowing mutable receiver calls.
     ComMut {
         /// Threading capability of the mutable lender.
         mode: NcAbiThreadingMode,
@@ -155,39 +155,39 @@ pub enum NcAbiPassing {
         /// Threading capability of a transferred owner.
         mode: NcAbiThreadingMode,
     },
-    /// Optional live shared loan delivered to a synchronous continuation.
+    /// Optional live shared borrow delivered to a synchronous callback.
     ScopedComRefOut {
-        /// Threading capability of a present loan during delivery.
+        /// Threading capability of a present borrow during delivery.
         mode: NcAbiThreadingMode,
     },
-    /// Required shared target loan tied to the receiver borrow.
+    /// Required shared target borrow tied to the receiver borrow.
     ComRefOut {
-        /// Threading capability of the loan.
+        /// Threading capability of the borrow.
         mode: NcAbiThreadingMode,
     },
-    /// Optional shared target loan tied to the receiver borrow.
+    /// Optional shared target borrow tied to the receiver borrow.
     OptionalComRefOut {
-        /// Threading capability of the loan.
+        /// Threading capability of the borrow.
         mode: NcAbiThreadingMode,
     },
-    /// Required exclusive target loan tied to the receiver borrow.
+    /// Required exclusive target borrow tied to the receiver borrow.
     ComMutOut {
-        /// Threading capability of the loan.
+        /// Threading capability of the borrow.
         mode: NcAbiThreadingMode,
     },
-    /// Optional exclusive target loan tied to the receiver borrow.
+    /// Optional exclusive target borrow tied to the receiver borrow.
     OptionalComMutOut {
-        /// Threading capability of the loan.
+        /// Threading capability of the borrow.
         mode: NcAbiThreadingMode,
     },
-    /// Optional exclusive target loan supplied for the call.
+    /// Optional exclusive target borrow supplied for the call.
     OptionalComMut {
-        /// Threading capability of the loan.
+        /// Threading capability of the borrow.
         mode: NcAbiThreadingMode,
     },
-    /// Optional exclusive target loan delivered synchronously.
+    /// Optional exclusive target borrow delivered to a synchronous callback.
     ScopedComMutOut {
-        /// Threading capability of the loan.
+        /// Threading capability of the borrow.
         mode: NcAbiThreadingMode,
     },
     /// Pointer to one recursively lowered raw value record, borrowed for this call.
@@ -227,9 +227,9 @@ pub enum NcAbiThreadingMode {
     /// Positively guarantees that calls and final release may occur from any
     /// thread, including concurrent calls through aliases.
     Shared,
-    /// Permits transferring a unique owner or an exclusive target loan.
+    /// Permits transferring a unique owner or an exclusive target borrow.
     SendOnly,
-    /// Permits using shared target loans across threads.
+    /// Permits using shared target borrows across threads.
     SyncOnly,
 }
 
@@ -360,24 +360,24 @@ pub const NC_ABI_PASSING_COM_BOX_OUT: u32 = 0x0a;
 pub const NC_ABI_PASSING_COM_WEAK_OUT: u32 = 0x0d;
 /// One-way copied result capacity with a separate initialized-prefix count.
 pub const NC_ABI_PASSING_OUTPUT_BUFFER: u32 = 0x0c;
-/// Required mutable live interface loan for the duration of the call.
+/// Required mutable live interface borrow for the duration of the call.
 pub const NC_ABI_PASSING_COM_MUT: u32 = 0x0e;
 /// Optional shared owner output.
 pub const NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT: u32 = 0x0f;
-/// Optional shared loan delivered once through a synchronous continuation.
+/// Optional shared borrow delivered once through a synchronous callback.
 pub const NC_ABI_PASSING_SCOPED_COM_REF_OUT: u32 = 0x10;
 
-/// Required shared target loan tied to the receiver borrow.
+/// Required shared target borrow tied to the receiver borrow.
 pub const NC_ABI_PASSING_COM_REF_OUT: u32 = 0x11;
-/// Optional shared target loan tied to the receiver borrow.
+/// Optional shared target borrow tied to the receiver borrow.
 pub const NC_ABI_PASSING_OPTIONAL_COM_REF_OUT: u32 = 0x12;
-/// Required exclusive target loan tied to the receiver borrow.
+/// Required exclusive target borrow tied to the receiver borrow.
 pub const NC_ABI_PASSING_COM_MUT_OUT: u32 = 0x13;
-/// Optional exclusive target loan tied to the receiver borrow.
+/// Optional exclusive target borrow tied to the receiver borrow.
 pub const NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT: u32 = 0x14;
-/// Optional exclusive target loan supplied for the call.
+/// Optional exclusive target borrow supplied for the call.
 pub const NC_ABI_PASSING_OPTIONAL_COM_MUT: u32 = 0x15;
-/// Optional exclusive target loan delivered synchronously.
+/// Optional exclusive target borrow delivered to a synchronous callback.
 pub const NC_ABI_PASSING_SCOPED_COM_MUT_OUT: u32 = 0x16;
 /// Exclusive owner input transferred as a by-value raw object/table pair.
 pub const NC_ABI_PASSING_COM_BOX_IN: u32 = 0x17;
@@ -386,7 +386,7 @@ pub const NC_ABI_PASSING_COM_BOX_IN: u32 = 0x17;
 pub const NC_ABI_THREADING_THREAD_LOCAL: u32 = 0x00;
 /// C-stable threading value permitting cross-thread calls and final release.
 pub const NC_ABI_THREADING_THREAD_SAFE: u32 = 0x01;
-/// C-stable threading value allowing transfer of unique owners and exclusive loans.
+/// C-stable threading value allowing transfer of unique owners and exclusive borrows.
 pub const NC_ABI_THREADING_THREAD_SEND: u32 = 0x02;
 /// C-stable threading value allowing shared target access across threads.
 pub const NC_ABI_THREADING_THREAD_SYNC: u32 = 0x03;

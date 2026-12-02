@@ -76,7 +76,7 @@ unsafe impl ComObject for BytesObject {
     const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, (&raw const BYTES_VTABLE).cast()];
 
     unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
-        // SAFETY: the matched method table and live loan establish our storage.
+        // SAFETY: the matched method table and live borrow establish our storage.
         unsafe { __ComSharedInner::<Self>::borrow_ref(object) }
     }
 }
@@ -88,7 +88,7 @@ unsafe impl ComObject for StringObject {
     const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, (&raw const STRING_VTABLE).cast(), (&raw const STRING_BYTES_VTABLE).cast()];
 
     unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
-        // SAFETY: the matched method table and live loan establish our storage.
+        // SAFETY: the matched method table and live borrow establish our storage.
         unsafe { __ComSharedInner::<Self>::borrow_ref(object) }
     }
 }

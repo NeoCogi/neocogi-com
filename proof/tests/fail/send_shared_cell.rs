@@ -1,4 +1,4 @@
-//! Sending an exclusive loan to a Cell does not imply its shared loans can move.
+//! Sending an exclusive borrow to a Cell does not imply its shared borrows can move.
 
 use std::cell::Cell;
 

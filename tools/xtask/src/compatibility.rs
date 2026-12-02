@@ -718,7 +718,7 @@ fn safety(runner: &Runner) -> Result<Value> {
             let mut required = vec![sentinel];
             if name == "exclusive_com" {
                 required.extend([
-                    "thread_safe_owner_and_scoped_loans_preserve_lifetime",
+                    "thread_safe_owner_and_scoped_borrows_preserve_lifetime",
                     "boxed_transfer_and_sharing_follow_independent_provider_evidence",
                     "scoped_mutable_result_holds_field_guard_through_joined_worker",
                 ]);

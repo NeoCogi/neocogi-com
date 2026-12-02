@@ -52,7 +52,7 @@ unsafe extern "C" fn count(this: *mut c_void, out: *mut u32) -> NcStatus {
     let Some(this) = core::ptr::NonNull::new(this) else {
         return NC_E_POINTER;
     };
-    // SAFETY: the live list loan grants shared access to the adapter and slice.
+    // SAFETY: the live list borrow grants shared access to the adapter and slice.
     let object = unsafe { this.cast::<Children<'_>>().as_ref() };
     let Ok(count) = u32::try_from(object.values.len()) else {
         return NC_E_OUT_OF_RANGE;
@@ -74,7 +74,7 @@ unsafe extern "C" fn get(this: *mut c_void, index: u32, out: *mut ComArc<IUnknow
     let Some(this) = core::ptr::NonNull::new(this) else {
         return NC_E_POINTER;
     };
-    // SAFETY: the live list loan grants shared access to the adapter and slice.
+    // SAFETY: the live list borrow grants shared access to the adapter and slice.
     let object = unsafe { this.cast::<Children<'_>>().as_ref() };
     match object.values.get(index as usize) {
         Some(child) => {

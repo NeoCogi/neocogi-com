@@ -100,7 +100,7 @@ impl IPersistenceFactory for Factory {
 }
 
 unsafe extern "C" {
-    /// Calls the generated restore slot with an independent C stack loan.
+    /// Calls the generated restore slot with an independent C stack borrow.
     fn nc_c_call_persistence_restore(
         factory: ComRaw<IPersistenceFactoryAbi>,
         children_id: *const neocogi_com_sdk::NcInterfaceId,

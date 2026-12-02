@@ -78,7 +78,7 @@ fn main() -> Result<(), NcStatus> {
 
     let future_kind = NodeKind::from_raw(99);
     let future_parent = Element::create_element(NodeKind::Body, vec![Element::create_element(future_kind, Vec::new())]);
-    let future_child = future_parent.first_child().expect("the loan is present regardless of its kind");
+    let future_child = future_parent.first_child().expect("the borrow is present regardless of its kind");
     assert_eq!(future_child.kind(), Err(NC_E_INVALID_TAG));
     println!("future node kind {} is known? {}", future_kind.raw(), future_kind.is_known());
 

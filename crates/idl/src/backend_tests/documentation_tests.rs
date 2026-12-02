@@ -188,10 +188,10 @@ fn definition_docs(attributes: &[syn::Attribute]) -> String {
     docs.text.join("\n")
 }
 
-/// Both scoped caller projections document the effect of a visitor panic on
+/// Both scoped caller projections document the effect of a callback panic on
 /// their own public generated helper.
 #[test]
-fn scoped_caller_projections_document_the_visitor_panic_boundary() {
+fn scoped_caller_projections_document_the_callback_panic_boundary() {
     /// The printed helpers live inside a private binding scope.
     #[derive(Default)]
     struct Methods<'a>(Vec<&'a syn::ImplItemFn>);
@@ -220,7 +220,7 @@ fn scoped_caller_projections_document_the_visitor_panic_boundary() {
         let docs = definition_docs(&method.attrs);
         let lines = docs.lines().map(str::trim).collect::<Vec<_>>();
         assert!(lines.windows(3).any(|lines| lines == ["", "# Panics", ""]), "{docs}");
-        assert!(docs.contains("An uncaught panic in the visitor terminates the process"), "{docs}");
+        assert!(docs.contains("An uncaught panic in the Rust callback terminates the process"), "{docs}");
         assert!(docs.contains("non-unwinding C callback boundary"), "{docs}");
     }
 }
@@ -272,8 +272,8 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         .find(|field| field.ident.as_ref().is_some_and(|ident| ident == "borrow"))
         .unwrap();
     assert!(definition_docs(&raw_borrow.attrs).contains("exact interface with live shared access through the call"));
-    assert!(generated.contains("is a required shared loan"));
-    for (table, method, receiver, loan, presence) in [
+    assert!(generated.contains("is a required shared borrow"));
+    for (table, method, receiver, borrow, presence) in [
         (
             "ShapesVTable",
             "borrowed",
@@ -306,11 +306,14 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             .unwrap();
         let docs = definition_docs(&slot.attrs);
         let (_, safety) = docs.split_once("# Safety").unwrap();
-        for contract in [receiver, loan, presence, "must jointly obey their borrowing and threading rules"] {
+        for contract in [receiver, borrow, presence, "must jointly obey their borrowing and threading rules"] {
             assert!(safety.contains(contract), "{method}: {contract}: {docs}");
         }
         if method != "scoped_mut" {
-            assert!(safety.contains("Keep the receiver borrow active until the returned loan's last use"), "{docs}");
+            assert!(
+                safety.contains("Keep the receiver borrow active until the last use of the returned reference"),
+                "{docs}"
+            );
         }
     }
     for (method, parameters) in [

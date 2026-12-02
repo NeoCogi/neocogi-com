@@ -1,4 +1,4 @@
-//! Unique boxed owners and receiver-bound loans through generated ABI calls.
+//! Unique boxed owners and receiver-bound borrows through generated ABI calls.
 #[allow(unused_imports, unused_macros)]
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
@@ -109,7 +109,7 @@ fn copied_value_owner(state: Value) -> ComBox<IValueAbi> {
     owner
 }
 
-/// Box loans expose the pair required for method dispatch.
+/// Box borrows expose the pair required for method dispatch.
 #[test]
 fn borrowed_box_is_one_two_word_dispatch_view() {
     let owner = ComBox::<IValueAbi>::new(value());
@@ -121,20 +121,20 @@ fn borrowed_box_is_one_two_word_dispatch_view() {
 /// A borrowed worker runs only inside the owner's scope; a later owning
 /// handoff can move that same value independently and destroy it on the worker.
 #[test]
-fn thread_safe_owner_and_scoped_loans_preserve_lifetime() {
+fn thread_safe_owner_and_scoped_borrows_preserve_lifetime() {
     let state = value();
     let drops = state.drops.clone();
     let mut owner = ComBox::<IValueAbi>::new(state);
     std::thread::scope(|scope| {
-        let loan = owner.as_com_ref();
-        let first = scope.spawn(move || loan.value());
-        let second = scope.spawn(move || loan.value());
+        let borrow = owner.as_com_ref();
+        let first = scope.spawn(move || borrow.value());
+        let second = scope.spawn(move || borrow.value());
         assert_eq!(first.join().unwrap(), Ok(42));
         assert_eq!(second.join().unwrap(), Ok(42));
     });
     std::thread::scope(|scope| {
-        let mut loan = owner.as_com_mut();
-        scope.spawn(move || loan.set(53)).join().unwrap().unwrap();
+        let mut borrow = owner.as_com_mut();
+        scope.spawn(move || borrow.set(53)).join().unwrap().unwrap();
     });
     assert_eq!(owner.value(), Ok(53));
     assert_eq!(drops.load(Ordering::SeqCst), 0);
@@ -174,7 +174,7 @@ impl IContainer for Container {
         self.child = Some(child);
         self.child.as_ref().map(ComBox::as_com_ref)
     }
-    fn visit_input<R>(&self, child: ComBox<IValueAbi>, lend: impl for<'loan> FnOnce(Option<ComRef<'loan, IValueAbi>>) -> R) -> R {
+    fn visit_input<R>(&self, child: ComBox<IValueAbi>, lend: impl for<'borrow> FnOnce(Option<ComRef<'borrow, IValueAbi>>) -> R) -> R {
         lend(Some(child.as_com_ref()))
     }
     /// The returned child keeps this receiver borrowed after native return.
@@ -210,8 +210,8 @@ fn abi_container_transfer_and_removal_preserve_exclusive_ownership() {
     assert!(first.same_object(second));
     let mut child = container.child_mut().unwrap();
     std::thread::scope(|scope| {
-        let mut loan = child.as_com_mut();
-        scope.spawn(move || loan.set(57)).join().unwrap().unwrap();
+        let mut borrow = child.as_com_mut();
+        scope.spawn(move || borrow.set(57)).join().unwrap().unwrap();
     });
     assert_eq!(child.value(), Ok(57));
     assert_eq!(container.child_read().unwrap().value(), Ok(57));
@@ -221,9 +221,9 @@ fn abi_container_transfer_and_removal_preserve_exclusive_ownership() {
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 
-/// Copies of the same child loan use one signed interface and retain its lifetime.
+/// Copies of the same child borrow use one signed interface and retain its lifetime.
 #[test]
-fn copied_child_loan_retains_identity() {
+fn copied_child_borrow_retains_identity() {
     let child = ComBox::<IValueAbi>::new(value());
     let mut owner = ComBox::<IContainerAbi>::new(Container { child: Some(child) });
     let first = owner.child().unwrap();
@@ -258,7 +258,7 @@ impl IExclusiveLender for DerivedLender {
         Some(self.child.as_com_ref())
     }
 
-    fn child_visit<R>(&mut self, lend: impl for<'loan> FnOnce(Result<Option<ComMut<'loan, IValueAbi>>, NcStatus>) -> R) -> R {
+    fn child_visit<R>(&mut self, lend: impl for<'borrow> FnOnce(Result<Option<ComMut<'borrow, IValueAbi>>, NcStatus>) -> R) -> R {
         lend(Ok(Some(self.child.as_com_mut())))
     }
 }
@@ -269,9 +269,9 @@ impl IDerivedExclusiveLender for DerivedLender {
     }
 }
 
-/// The declaring marker consumes a reborrow of the derived loan through its base prefix.
+/// The declaring marker consumes a reborrow of the derived borrow through its base prefix.
 #[test]
-fn derived_mutable_loan_uses_inherited_ordinary_and_scoped_lenders() {
+fn derived_mutable_borrow_uses_inherited_ordinary_and_scoped_lenders() {
     let child = ComBox::<IValueAbi>::new(value());
     let mut owner = ComBox::<IDerivedExclusiveLenderAbi>::new(DerivedLender { child });
     let mut derived = owner.as_com_mut();
@@ -294,9 +294,9 @@ fn derived_mutable_loan_uses_inherited_ordinary_and_scoped_lenders() {
     assert_eq!(base.child_read().unwrap().value(), Ok(0));
 }
 
-/// A status-only move and ordinary or scoped loans use the same transfer.
+/// A status-only move and ordinary or scoped borrows use the same transfer.
 #[test]
-fn moved_inputs_support_receiver_and_scoped_loans() {
+fn moved_inputs_support_receiver_and_scoped_borrows() {
     let mut container = ComBox::<IContainerAbi>::new(Container { child: None });
     let first = value();
     let first_drops = first.drops.clone();
@@ -309,21 +309,21 @@ fn moved_inputs_support_receiver_and_scoped_loans() {
     let next_drops = next.drops.clone();
     let child = ComBox::<IValueAbi>::new(next);
     let identity = child.as_raw();
-    let loan = container.store_and_read(child).unwrap();
-    assert_eq!(loan.as_raw(), identity);
-    assert_eq!(loan.value(), Ok(42));
+    let borrow = container.store_and_read(child).unwrap();
+    assert_eq!(borrow.as_raw(), identity);
+    assert_eq!(borrow.value(), Ok(42));
     assert_eq!(first_drops.load(Ordering::SeqCst), 1);
     assert_eq!(next_drops.load(Ordering::SeqCst), 0);
 
     // The scoped visit borrows a local owner only until its continuation ends.
-    // See provider_local_loan_ends_before_moved_input_drops in proof/ComProof/BorrowExamples.lean.
+    // See provider_local_borrow_ends_before_moved_input_drops in proof/ComProof/BorrowExamples.lean.
     let local = value();
     let local_drops = local.drops.clone();
     let child = ComBox::<IValueAbi>::new(local);
     assert_eq!(
-        IContainerAbi::with_visit_input(container.as_com_ref(), child, |loan| {
+        IContainerAbi::with_visit_input(container.as_com_ref(), child, |borrow| {
             assert_eq!(local_drops.load(Ordering::SeqCst), 0);
-            loan.value().unwrap()
+            borrow.value().unwrap()
         }),
         Some(42)
     );
@@ -717,8 +717,8 @@ impl ILocalLock for LocalLock {
 fn boxed_transfer_and_sharing_follow_independent_provider_evidence() {
     let mut owner = ComBox::<ITransferCellAbi>::new(TransferCell(std::cell::Cell::new(7)));
     std::thread::scope(|scope| {
-        let mut loan = owner.as_com_mut();
-        scope.spawn(move || loan.set(42)).join().unwrap().unwrap();
+        let mut borrow = owner.as_com_mut();
+        scope.spawn(move || borrow.set(42)).join().unwrap().unwrap();
     });
     assert_eq!(std::thread::spawn(move || owner.value()).join().unwrap(), Ok(42));
 
@@ -754,7 +754,7 @@ impl IGuardedCell for GuardedCell {
         Ok(())
     }
 
-    fn child_mut<R>(&self, lend: impl for<'loan> FnOnce(Result<Option<ComMut<'loan, ITransferCellAbi>>, NcStatus>) -> R) -> R {
+    fn child_mut<R>(&self, lend: impl for<'borrow> FnOnce(Result<Option<ComMut<'borrow, ITransferCellAbi>>, NcStatus>) -> R) -> R {
         match self.state.try_borrow_mut() {
             Ok(mut field) => {
                 let mut child = field.child.as_mut().map(ComBox::as_com_mut);
@@ -765,7 +765,7 @@ impl IGuardedCell for GuardedCell {
     }
 }
 
-/// The visitor reborrows the guarded child. Its worker joins before the parent
+/// The callback reborrows the guarded child. Its worker joins before the parent
 /// guard ends, and a reentrant replacement drops the incoming owner.
 #[test]
 fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
@@ -777,8 +777,8 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
     let mut child = ComBox::<IValueAbi>::new(first);
     let initiator = std::thread::current().id();
     std::thread::scope(|scope| {
-        let mut loan = child.query_mut::<ITransferCellAbi>().unwrap();
-        scope.spawn(move || loan.set(43)).join().unwrap().unwrap();
+        let mut borrow = child.query_mut::<ITransferCellAbi>().unwrap();
+        scope.spawn(move || borrow.set(43)).join().unwrap().unwrap();
     });
     let child = child.query::<ITransferCellAbi>().unwrap();
     let first = child.as_raw();
@@ -787,22 +787,22 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
     let second = value();
     let rejected_drops = second.drops.clone();
     let second = ComBox::<ITransferCellAbi>::new(second);
-    IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut loan| {
+    IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut borrow| {
         assert_eq!(std::thread::current().id(), initiator);
-        assert_eq!(loan.as_raw(), first);
-        assert_eq!(loan.value(), Ok(43));
+        assert_eq!(borrow.as_raw(), first);
+        assert_eq!(borrow.value(), Ok(43));
         assert_eq!(provider.replace(second), Err(NC_E_BUSY));
         assert_eq!(rejected_drops.load(Ordering::SeqCst), 1);
         assert!(matches!(IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |_| ()), Err(NC_E_BUSY)));
         std::thread::scope(|scope| {
-            let mut loan = loan.as_com_mut();
-            scope.spawn(move || loan.set(84)).join().unwrap().unwrap();
+            let mut borrow = borrow.as_com_mut();
+            scope.spawn(move || borrow.set(84)).join().unwrap().unwrap();
         });
-        assert_eq!(loan.value(), Ok(84));
+        assert_eq!(borrow.value(), Ok(84));
     })
     .unwrap()
     .unwrap();
-    assert_eq!(IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |loan| loan.value()), Ok(Some(Ok(84))));
+    assert_eq!(IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |borrow| borrow.value()), Ok(Some(Ok(84))));
     assert_eq!(drops.load(Ordering::SeqCst), 0);
     let replacement = value();
     let replacement_drops = replacement.drops.clone();
@@ -824,7 +824,7 @@ impl ISharedRead for SameAllocation {
     }
 }
 impl ISameAllocationLender for SameAllocation {
-    fn lend<R>(&self, visit: impl for<'loan> FnOnce(Option<ComRef<'loan, ISharedReadAbi>>) -> R) -> R {
+    fn lend<R>(&self, visit: impl for<'borrow> FnOnce(Option<ComRef<'borrow, ISharedReadAbi>>) -> R) -> R {
         let owner = self.owner.lock().unwrap();
         visit(owner.as_ref().map(ComArc::as_com_ref))
     }
@@ -842,17 +842,17 @@ fn local_receiver_lends_an_independently_owned_facet_of_its_allocation() {
     let invoking_thread = std::thread::current().id();
     let raw_local = local.as_raw();
     assert_eq!(
-        ISameAllocationLenderAbi::with_lend(local.as_com_ref(), |loan| {
+        ISameAllocationLenderAbi::with_lend(local.as_com_ref(), |borrow| {
             assert_eq!(std::thread::current().id(), invoking_thread);
-            let raw_loan = loan.as_raw();
-            assert_eq!(raw_loan, exact_shared);
-            assert_eq!(raw_loan.object, raw_local.object);
-            assert_ne!(raw_loan.vtable.cast::<c_void>(), raw_local.vtable.cast::<c_void>());
+            let raw_borrow = borrow.as_raw();
+            assert_eq!(raw_borrow, exact_shared);
+            assert_eq!(raw_borrow.object, raw_local.object);
+            assert_ne!(raw_borrow.vtable.cast::<c_void>(), raw_local.vtable.cast::<c_void>());
             std::thread::scope(|scope| {
                 scope
                     .spawn(move || {
                         assert_ne!(std::thread::current().id(), invoking_thread);
-                        loan.value().unwrap()
+                        borrow.value().unwrap()
                     })
                     .join()
                     .unwrap()

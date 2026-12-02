@@ -1282,7 +1282,7 @@ fn validate_methods(
             continue;
         }
         let (message, label) = match method.return_passing() {
-            Some(ReturnPassing::BorrowedLoan { .. } | ReturnPassing::ScopedLoan { .. }) => {
+            Some(ReturnPassing::BorrowedResult { .. } | ReturnPassing::ScopedBorrow { .. }) => {
                 ("a borrowed result cannot accompany writable buffers", "unsupported borrowed result")
             }
             _ if method.return_projection == ReturnProjection::Direct => ("writable output buffers require an explicit Result", "declare a Result return"),
@@ -1424,7 +1424,7 @@ fn validate_field_type(ty: &IdlType, entries: &[ModuleEntry], context: &str, spa
     }
 }
 
-/// Checks an explicit owner or loan target without treating it as stored data.
+/// Checks an explicit owner or borrowed interface without treating it as stored data.
 fn validate_object_target(ty: &IdlType, entries: &[ModuleEntry], context: &str, span: &SourceSpan) -> Result<(), ResolutionError> {
     if let IdlType::Named(name) = ty {
         if builtin_object(name).is_some() {
@@ -1668,10 +1668,10 @@ fn validate_parameter(
     let payload = parameter.payload();
     let span = type_span(ty).unwrap_or(&parameter.span);
     match parameter.passing() {
-        Some(ParameterPassing::SharedLoan { optional: true } | ParameterPassing::MutableLoan { .. } | ParameterPassing::ConsumingBox) => {
+        Some(ParameterPassing::SharedBorrow { optional: true } | ParameterPassing::MutableBorrow { .. } | ParameterPassing::ConsumingBox) => {
             validate_object_target(payload, entries, context, span)
         }
-        Some(ParameterPassing::SharedLoan { optional: false } | ParameterPassing::BorrowedText) => Ok(()),
+        Some(ParameterPassing::SharedBorrow { optional: false } | ParameterPassing::BorrowedText) => Ok(()),
         Some(ParameterPassing::BorrowedValue) => validate_live_array_lengths(payload, entries, values_with_empty_arrays, context, span),
         Some(ParameterPassing::InputBuffer | ParameterPassing::OutputBuffer) => {
             validate_value_type(payload, entries, values, values_with_empty_arrays, context, span)
@@ -1715,17 +1715,17 @@ fn validate_parameter(
     }
 }
 
-/// Diagnoses an authored visitor whose result has an incompatible shape.
+/// Diagnoses an incompatible result shape for a scoped callback.
 pub(crate) fn scoped_result_shape_error(method: &Method, context: &str) -> ResolutionError {
     source_error(
         "EIDL062",
         &method.span,
         format!("{context}: #[scoped] requires Option<&I> or Option<&mut I>, optionally wrapped in Result"),
-        "a visitor needs an optional interface loan",
+        "a scoped callback needs an optional borrowed interface",
     )
 }
 
-/// Validates result payload and distinguishes receiver-bound and visitor loans.
+/// Validates result payload and distinguishes receiver-bound borrows from scoped callbacks.
 fn validate_result(
     method: &Method,
     entries: &[ModuleEntry],
@@ -1736,15 +1736,15 @@ fn validate_result(
     let ty = &method.output;
     let passing = method.return_passing();
     let span = type_span(ty).unwrap_or(&method.span);
-    if method.is_scoped() && !matches!(passing, Some(ReturnPassing::ScopedLoan { .. })) {
+    if method.is_scoped() && !matches!(passing, Some(ReturnPassing::ScopedBorrow { .. })) {
         return Err(scoped_result_shape_error(method, context));
     }
-    if matches!(passing, Some(ReturnPassing::BorrowedLoan { mutable: true, .. })) && method.receiver != crate::Receiver::Mutable {
+    if matches!(passing, Some(ReturnPassing::BorrowedResult { mutable: true, .. })) && method.receiver != crate::Receiver::Mutable {
         return Err(source_error(
             "EIDL062",
             span,
             format!("{context}: a receiver-bound mutable result requires &mut self"),
-            "borrow the receiver exclusively for the returned loan",
+            "borrow the receiver exclusively for the returned reference",
         ));
     }
     if method.return_projection == ReturnProjection::Direct
@@ -1754,15 +1754,15 @@ fn validate_result(
                 ReturnPassing::Unit
                     | ReturnPassing::Copied
                     | ReturnPassing::SharedOwner { optional: true }
-                    | ReturnPassing::BorrowedLoan { .. }
-                    | ReturnPassing::ScopedLoan { .. }
+                    | ReturnPassing::BorrowedResult { .. }
+                    | ReturnPassing::ScopedBorrow { .. }
             )
         )
     {
         return Err(source_error(
             "EIDL062",
             span,
-            format!("{context}: a direct return must be unit, a copied value, an interface loan, or Option<ComArc<I>>"),
+            format!("{context}: a direct return must be unit, a copied value, a borrowed interface, or Option<ComArc<I>>"),
             "wrap other supported results in Result",
         ));
     }
@@ -1773,8 +1773,8 @@ fn validate_result(
             ReturnPassing::SharedOwner { .. }
             | ReturnPassing::BoxOwner
             | ReturnPassing::SharedObserver
-            | ReturnPassing::BorrowedLoan { .. }
-            | ReturnPassing::ScopedLoan { .. },
+            | ReturnPassing::BorrowedResult { .. }
+            | ReturnPassing::ScopedBorrow { .. },
         ) => validate_object_target(method.return_payload(), entries, context, span),
         None => {
             let (message, label) = match ty {
@@ -2102,7 +2102,7 @@ fn encode_methods(
     encoder.u32(u32_len(methods.len(), &entries[scope.module].name, "method count")?);
     for method in methods {
         // Uninstantiated templates have no directional passing yet. The
-        // authored annotation still distinguishes their continuation contract.
+        // authored annotation still distinguishes their callback contract.
         encoder.tag(u8::from(method.scoped));
         encoder.text(&method.name, &entries[scope.module].name)?;
         encoder.tag(match method.receiver {
@@ -2113,10 +2113,10 @@ fn encode_methods(
         for parameter in &method.parameters {
             encoder.text(&parameter.name, &entries[scope.module].name)?;
             let passing = match parameter.passing() {
-                Some(ParameterPassing::SharedLoan { optional: false }) => Some(TypeTag::SharedLoan),
-                Some(ParameterPassing::SharedLoan { optional: true }) => Some(TypeTag::OptionalSharedLoan),
-                Some(ParameterPassing::MutableLoan { optional: false }) => Some(TypeTag::MutableLoan),
-                Some(ParameterPassing::MutableLoan { optional: true }) => Some(TypeTag::OptionalMutableLoan),
+                Some(ParameterPassing::SharedBorrow { optional: false }) => Some(TypeTag::SharedBorrow),
+                Some(ParameterPassing::SharedBorrow { optional: true }) => Some(TypeTag::OptionalSharedBorrow),
+                Some(ParameterPassing::MutableBorrow { optional: false }) => Some(TypeTag::MutableBorrow),
+                Some(ParameterPassing::MutableBorrow { optional: true }) => Some(TypeTag::OptionalMutableBorrow),
                 _ => None,
             };
             if let Some(passing) = passing {
@@ -2128,12 +2128,12 @@ fn encode_methods(
         }
         let passing = match method.return_passing() {
             Some(ReturnPassing::SharedOwner { optional: true }) => Some(TypeTag::OptionalSharedOwner),
-            Some(ReturnPassing::BorrowedLoan { mutable: false, optional: false }) => Some(TypeTag::SharedLoanOut),
-            Some(ReturnPassing::BorrowedLoan { mutable: false, optional: true }) => Some(TypeTag::OptionalSharedLoanOut),
-            Some(ReturnPassing::BorrowedLoan { mutable: true, optional: false }) => Some(TypeTag::MutableLoanOut),
-            Some(ReturnPassing::BorrowedLoan { mutable: true, optional: true }) => Some(TypeTag::OptionalMutableLoanOut),
-            Some(ReturnPassing::ScopedLoan { mutable: false }) => Some(TypeTag::ScopedLoan),
-            Some(ReturnPassing::ScopedLoan { mutable: true }) => Some(TypeTag::ScopedMutableLoan),
+            Some(ReturnPassing::BorrowedResult { mutable: false, optional: false }) => Some(TypeTag::SharedBorrowOut),
+            Some(ReturnPassing::BorrowedResult { mutable: false, optional: true }) => Some(TypeTag::OptionalSharedBorrowOut),
+            Some(ReturnPassing::BorrowedResult { mutable: true, optional: false }) => Some(TypeTag::MutableBorrowOut),
+            Some(ReturnPassing::BorrowedResult { mutable: true, optional: true }) => Some(TypeTag::OptionalMutableBorrowOut),
+            Some(ReturnPassing::ScopedBorrow { mutable: false }) => Some(TypeTag::ScopedBorrow),
+            Some(ReturnPassing::ScopedBorrow { mutable: true }) => Some(TypeTag::ScopedMutableBorrow),
             _ => None,
         };
         if let Some(passing) = passing {
@@ -2184,27 +2184,27 @@ enum TypeTag {
     /// An unresolved mutable borrow in an open type expression.
     BorrowedMut = 17,
     /// A required, shared-only interface input.
-    SharedLoan = 18,
+    SharedBorrow = 18,
     /// An optional, shared-only interface input.
-    OptionalSharedLoan = 19,
+    OptionalSharedBorrow = 19,
     /// A required, mutable interface input.
-    MutableLoan = 20,
+    MutableBorrow = 20,
     /// An optional shared-owner out record.
     OptionalSharedOwner = 21,
-    /// An optional shared loan delivered by synchronous continuation.
-    ScopedLoan = 22,
+    /// An optional shared borrow delivered by a synchronous callback.
+    ScopedBorrow = 22,
     /// A required shared result borrowed from the receiver.
-    SharedLoanOut = 23,
+    SharedBorrowOut = 23,
     /// An optional shared result borrowed from the receiver.
-    OptionalSharedLoanOut = 24,
+    OptionalSharedBorrowOut = 24,
     /// A required whole-value exclusive result borrowed from the receiver.
-    MutableLoanOut = 25,
+    MutableBorrowOut = 25,
     /// An optional whole-value exclusive result borrowed from the receiver.
-    OptionalMutableLoanOut = 26,
-    /// An optional whole-value exclusive input loan.
-    OptionalMutableLoan = 27,
-    /// An optional whole-value exclusive loan delivered by synchronous continuation.
-    ScopedMutableLoan = 28,
+    OptionalMutableBorrowOut = 26,
+    /// An optional whole-value exclusive input borrow.
+    OptionalMutableBorrow = 27,
+    /// An optional whole-value exclusive borrow delivered by a synchronous callback.
+    ScopedMutableBorrow = 28,
 }
 
 /// Encodes one recursively structured ABI type.

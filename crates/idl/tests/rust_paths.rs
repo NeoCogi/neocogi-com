@@ -77,7 +77,7 @@ fn rust_locations_only_change_import_paths() {
     ] {
         let wording = generated
             .lines()
-            .find(|line| line.contains("- `source` is a required shared loan"))
+            .find(|line| line.contains("- `source` is a required shared borrow"))
             .expect("borrow documentation");
         assert!(wording.contains(&format!("`{supplying_abi}`")), "{wording}");
     }

@@ -466,9 +466,9 @@ mod callable_slots {
     /// Real generated provider with a replaceable field and a stable lender.
     #[com_object(INativeCapability)]
     struct Capability {
-        /// The field is borrowed until the visitor returns.
+        /// The field is borrowed until the callback returns.
         value: RefCell<Option<ComArc<INativeValueAbi>>>,
-        /// Direct loans from this owner survive the call while the receiver lives.
+        /// Direct borrows from this owner survive the call while the receiver lives.
         stable: ComArc<INativeValueAbi>,
     }
 
@@ -485,7 +485,7 @@ mod callable_slots {
             }
         }
 
-        fn observed<R>(&self, mode: u32, lend: impl for<'loan> FnOnce(Result<Option<ComRef<'loan, INativeValueAbi>>, NcStatus>) -> R) -> R {
+        fn observed<R>(&self, mode: u32, lend: impl for<'borrow> FnOnce(Result<Option<ComRef<'borrow, INativeValueAbi>>, NcStatus>) -> R) -> R {
             match mode {
                 0 => match self.value.try_borrow() {
                     Ok(field) => lend(Ok(field.as_ref().map(ComArc::as_com_ref))),
@@ -496,8 +496,8 @@ mod callable_slots {
             }
         }
 
-        fn read(&self, loan: Option<ComRef<'_, INativeValueAbi>>) -> Result<i32, NcStatus> {
-            Ok(loan.map(|value| value.value()).transpose()?.unwrap_or(-1))
+        fn read(&self, borrow: Option<ComRef<'_, INativeValueAbi>>) -> Result<i32, NcStatus> {
+            Ok(borrow.map(|value| value.value()).transpose()?.unwrap_or(-1))
         }
 
         fn invalidate(&self) -> Result<(), NcStatus> {
@@ -528,7 +528,7 @@ mod callable_slots {
     struct BoxedActions {
         /// The advertised optional value.
         value: Option<ComArc<INativeValueAbi>>,
-        /// The exposed child loan depends on this owner.
+        /// The exposed child borrow depends on this owner.
         child: Option<ComBox<INativeBoxedActionsAbi>>,
     }
 
@@ -549,7 +549,7 @@ mod callable_slots {
             self.child.as_mut().map(ComBox::as_com_mut).ok_or(NC_E_DROPPED)
         }
 
-        fn visit_child<R>(&mut self, lend: impl for<'loan> FnOnce(Option<ComMut<'loan, INativeBoxedActionsAbi>>) -> R) -> R {
+        fn visit_child<R>(&mut self, lend: impl for<'borrow> FnOnce(Option<ComMut<'borrow, INativeBoxedActionsAbi>>) -> R) -> R {
             lend(self.child.as_mut().map(ComBox::as_com_mut))
         }
 
@@ -566,10 +566,10 @@ mod callable_slots {
     fn guarded_visit_rejects_only_replacement_of_the_borrowed_field() {
         let receiver = capability();
         let alias = receiver.clone();
-        let observed = INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 0, |loan| {
+        let observed = INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 0, |borrow| {
             assert_eq!(alias.invalidate(), Err(NC_E_BUSY));
             assert_eq!(alias.stable(0).unwrap().unwrap().value(), Ok(42));
-            loan.value().unwrap()
+            borrow.value().unwrap()
         });
         assert_eq!(observed, Ok(Some(42)));
         alias.invalidate().unwrap();
@@ -580,15 +580,19 @@ mod callable_slots {
         fn nc_c_copied_choice(object: *mut c_void, mode: u32, out: *mut <NativeChoice as ComValue>::AbiRepr) -> NcStatus;
         fn nc_c_matches_callable_slot_layout(size: usize, align: usize, object_offset: usize, table_offset: usize) -> core::ffi::c_int;
         fn nc_c_exercise_callable_slots(source: ComRaw<INativeCapabilityAbi>, thread: extern "C" fn() -> *const c_void) -> i32;
-        fn nc_c_exercise_boxed_loan_slots(
+        fn nc_c_exercise_boxed_borrow_slots(
             source: ComRaw<INativeCapabilityAbi>,
             root: ComRaw<INativeBoxedActionsAbi>,
             thread: extern "C" fn() -> *const c_void,
         ) -> i32;
         fn nc_c_move_boxed_child(root: ComRaw<INativeBoxedActionsAbi>, child: ComRaw<INativeBoxedActionsAbi>) -> NcStatus;
         fn nc_c_adverse_optional_result(object: *mut c_void, mode: u32, out: *mut NcRawSharedOwner<INativeValueAbi>) -> NcStatus;
-        fn nc_c_adverse_scoped_result(object: *mut c_void, mode: u32, context: *mut c_void, visit: Option<NcScopedResultCallback<INativeValueAbi>>)
-        -> NcStatus;
+        fn nc_c_adverse_scoped_result(
+            object: *mut c_void,
+            mode: u32,
+            context: *mut c_void,
+            callback: Option<NcScopedResultCallback<INativeValueAbi>>,
+        ) -> NcStatus;
     }
 
     thread_local! {
@@ -606,15 +610,15 @@ mod callable_slots {
         if mode == 2 {
             return NC_E_DROPPED;
         }
-        let loan = if mode == 6 {
+        let borrow = if mode == 6 {
             // SAFETY: This table is paired with a live Capability receiver.
             unsafe { nc_rust_optional_lender(object) }
         } else {
             ComRaw::null()
         };
         // SAFETY: The caller provides aligned writable pair storage. The stable
-        // field keeps the present loan live for the full receiver borrow.
-        unsafe { out.write(loan) };
+        // field keeps the present borrow live for the full receiver borrow.
+        unsafe { out.write(borrow) };
         NcStatus::from_code(1)
     }
 
@@ -720,7 +724,7 @@ mod callable_slots {
         })
     }
 
-    /// Gives the native caller one child whose value can be invalidated through a returned loan.
+    /// Gives the native caller one child whose value can be invalidated through a returned borrow.
     fn boxed_actions(value: ComArc<INativeValueAbi>) -> ComBox<INativeBoxedActionsAbi> {
         let child = ComBox::new(BoxedActions { value: Some(value), child: None });
         ComBox::new(BoxedActions { value: None, child: Some(child) })
@@ -730,21 +734,27 @@ mod callable_slots {
     fn native_c_consumes_owned_optional_and_scoped_slots() {
         use core::mem::{align_of, offset_of, size_of};
 
-        type Loan = ComRaw<INativeValueAbi>;
+        type Borrow = ComRaw<INativeValueAbi>;
         type Owner = NcRawSharedOwner<INativeValueAbi>;
-        let object_offset = offset_of!(Loan, object);
-        let table_offset = offset_of!(Loan, vtable);
-        assert_eq!(size_of::<Owner>(), size_of::<Loan>());
-        assert_eq!(align_of::<Owner>(), align_of::<Loan>());
+        let object_offset = offset_of!(Borrow, object);
+        let table_offset = offset_of!(Borrow, vtable);
+        assert_eq!(size_of::<Owner>(), size_of::<Borrow>());
+        assert_eq!(align_of::<Owner>(), align_of::<Borrow>());
         assert_eq!(offset_of!(Owner, view), 0);
         // SAFETY: The C checker receives plain size and offset values.
-        assert_eq!(unsafe { nc_c_matches_callable_slot_layout(size_of::<Loan>(), align_of::<Loan>(), object_offset, table_offset) }, 1);
+        assert_eq!(
+            unsafe { nc_c_matches_callable_slot_layout(size_of::<Borrow>(), align_of::<Borrow>(), object_offset, table_offset) },
+            1
+        );
         let receiver = capability();
         let mut root = boxed_actions(receiver.find(0).unwrap());
-        let loan = root.as_com_mut();
+        let borrow = root.as_com_mut();
         // SAFETY: the C fixture borrows the live shared and exclusive receivers,
         // calls the exact slots, and uses each child only within its lending borrow.
-        assert_eq!(unsafe { nc_c_exercise_boxed_loan_slots(receiver.as_raw(), loan.as_raw(), native_thread) }, 0);
+        assert_eq!(
+            unsafe { nc_c_exercise_boxed_borrow_slots(receiver.as_raw(), borrow.as_raw(), native_thread) },
+            0
+        );
         // SAFETY: The exact receiver and all its lenders outlive the C call.
         assert_eq!(unsafe { nc_c_exercise_callable_slots(receiver.as_raw(), native_thread) }, 0);
         assert!(receiver.find(0).is_none());
@@ -781,10 +791,10 @@ mod callable_slots {
         assert!(catch_unwind(AssertUnwindSafe(|| receiver.direct_loan(2))).is_err());
         assert_eq!(receiver.find(6).unwrap().value(), Ok(42));
         let owner = receiver.load(6).unwrap().unwrap();
-        let loan = receiver.stable(6).unwrap().unwrap();
-        assert_eq!(receiver.direct_loan(6).unwrap().as_raw(), loan.as_raw());
-        assert_eq!(owner.as_raw(), loan.as_raw());
-        assert_eq!(loan.value(), Ok(42));
+        let borrow = receiver.stable(6).unwrap().unwrap();
+        assert_eq!(receiver.direct_loan(6).unwrap().as_raw(), borrow.as_raw());
+        assert_eq!(owner.as_raw(), borrow.as_raw());
+        assert_eq!(borrow.value(), Ok(42));
         // SAFETY: into_raw transfers the one returned credit. The two
         // receiver fields still own the allocation.
         assert_eq!(unsafe { neocogi_com_sdk::testing::release_shared(owner.into_raw()) }, 2);
@@ -808,22 +818,28 @@ mod callable_slots {
 
         assert_eq!(receiver.find(0).map(|owner| owner.value()), None);
         assert!(receiver.read(None).is_ok());
-        fn visit(_: ComRef<'_, INativeValueAbi>) {
-            panic!("a delivery without a present loan must skip the Rust visitor");
+        fn unexpected_callback(_: ComRef<'_, INativeValueAbi>) {
+            panic!("a delivery without a present borrow must skip the Rust callback");
         }
-        assert_eq!(INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 0, visit), Ok(None::<()>));
+        assert_eq!(
+            INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 0, unexpected_callback),
+            Ok(None::<()>)
+        );
         for (mode, expected) in [(2, NC_E_DROPPED), (3, NC_E_INVALID_ARG), (4, NC_E_INVALID_ARG), (5, NC_E_INVALID_ARG)] {
-            assert_eq!(INativeCapabilityAbi::with_observed(receiver.as_com_ref(), mode, visit), Err(expected));
+            assert_eq!(
+                INativeCapabilityAbi::with_observed(receiver.as_com_ref(), mode, unexpected_callback),
+                Err(expected)
+            );
         }
         let mut visits = 0;
-        let duplicate = INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 1, |loan| {
+        let duplicate = INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 1, |borrow| {
             visits += 1;
-            loan.value()
+            borrow.value()
         });
         assert_eq!(duplicate, Err(NC_E_INVALID_ARG));
         assert_eq!(visits, 1);
         assert_eq!(
-            INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 7, |loan| loan.value()),
+            INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 7, |borrow| borrow.value()),
             Ok(Some(Ok(42)))
         );
     }

@@ -48,10 +48,10 @@ impl IMeasured for DynamicExampleObject {
 
 impl ExampleObject for DynamicExampleObject {
     /// Keeps the caption field borrowed while the caller uses its lender.
-    fn caption<R>(&self, lend: impl for<'loan> FnOnce(Result<Option<ComRef<'loan, INcStringAbi>>, NcStatus>) -> R) -> R {
+    fn caption<R>(&self, callback: impl for<'borrow> FnOnce(Result<Option<ComRef<'borrow, INcStringAbi>>, NcStatus>) -> R) -> R {
         match self.caption.try_borrow() {
-            Ok(field) => lend(Ok(field.as_ref().map(ComArc::as_com_ref))),
-            Err(_) => lend(Err(NC_E_BUSY)),
+            Ok(field) => callback(Ok(field.as_ref().map(ComArc::as_com_ref))),
+            Err(_) => callback(Err(NC_E_BUSY)),
         }
     }
 

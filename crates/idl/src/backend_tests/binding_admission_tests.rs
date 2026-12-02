@@ -227,7 +227,7 @@ fn imported_declaration_identity_rejects_stale_and_nominal_facades() {
 
 /// Specialization preserves the imported Option declaration's two wire uses.
 #[test]
-fn imported_generic_options_keep_value_and_loan_slots_distinct() {
+fn imported_generic_options_keep_value_and_borrow_slots_distinct() {
     let value = r#"
         extern neocogi.lang;
         use neocogi.lang::Option;
@@ -368,7 +368,7 @@ fn imported_declaration_requires_the_signed_threading_mode() {
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
 }
 
-/// Imported loan slots check the marker's actual Rust traits against the declaration.
+/// Imported borrow slots check the marker's actual Rust traits against the declaration.
 #[test]
 fn imported_declaration_requires_exact_rust_auto_traits() {
     let base = r#"
@@ -531,10 +531,10 @@ fn native_compatible_projection_changes_reach_transitive_rust_imports() {
     }
 }
 
-/// Independent bindings exercise scoped dispatch through live first-base loans.
-/// Unrelated or secondary projections, unborrowed sources and escaping loans fail.
+/// Independent bindings exercise scoped dispatch through live first-base borrows.
+/// Unrelated or secondary projections, unborrowed sources and escaping borrows fail.
 #[test]
-fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_visitor() {
+fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_callback() {
     let contract = "
         interface Loan { fn value(&self) -> Result<u32>; }
         interface Base {
@@ -565,17 +565,17 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_visitor() {
         }
         #[com_object(Derived)] pub struct Probe(std::rc::Rc<RefCell<ComArc<LoanAbi>>>);
         impl Base for Probe {
-            fn tooltip<R>(&self, visible: bool, lend: impl for<'a> FnOnce(Option<ComRef<'a, LoanAbi>>) -> R) -> R {
+            fn tooltip<R>(&self, visible: bool, callback: impl for<'a> FnOnce(Option<ComRef<'a, LoanAbi>>) -> R) -> R {
                 match self.0.try_borrow() {
-                    Ok(tip) => lend(visible.then(|| tip.as_com_ref())),
-                    Err(_) => lend(None),
+                    Ok(tip) => callback(visible.then(|| tip.as_com_ref())),
+                    Err(_) => callback(None),
                 }
             }
-            fn checked<R>(&self, state: u32, lend: impl for<'a> FnOnce(Result<Option<ComRef<'a, LoanAbi>>, NcStatus>) -> R) -> R {
-                if state == 2 { return lend(Err(NC_E_CLOSED)); }
+            fn checked<R>(&self, state: u32, callback: impl for<'a> FnOnce(Result<Option<ComRef<'a, LoanAbi>>, NcStatus>) -> R) -> R {
+                if state == 2 { return callback(Err(NC_E_CLOSED)); }
                 match self.0.try_borrow() {
-                    Ok(tip) => lend(Ok((state == 1).then(|| tip.as_com_ref()))),
-                    Err(_) => lend(Err(NC_E_BUSY)),
+                    Ok(tip) => callback(Ok((state == 1).then(|| tip.as_com_ref()))),
+                    Err(_) => callback(Err(NC_E_BUSY)),
                 }
             }
             fn update(&self) -> Result<(), NcStatus> {
@@ -659,7 +659,7 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_visitor() {
         ),
         (
             "pub fn escape(source: ComRef<'_, BaseAbi>) -> Option<ComRef<'static, LoanAbi>> {
-             BaseAbi::with_tooltip(source, true, |loan| loan)
+             BaseAbi::with_tooltip(source, true, |borrow| borrow)
          }",
             "lifetime may not live long enough",
         ),

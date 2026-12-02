@@ -15,12 +15,12 @@ allocating provider still has to implement both effects with valid pointers.
 
 `ComBox` in `crates/core/src/boxed.rs` is the sole owner. For an ordinary safe
 caller, `as_com_ref`, `as_com_mut`, `query_ref`, and `query_mut` tie the returned
-loan to the owner. The borrow checker prevents moving it into `into_raw`, a
-consuming `query` or `upcast`, or `drop` while a dependent loan is still in use.
+reference to the owner. The borrow checker prevents moving it into `into_raw`, a
+consuming `query` or `upcast`, or `drop` while a dependent borrow is still in use.
 
 The COM test
 `abi_container_transfer_and_removal_preserve_exclusive_ownership` in
-`tests/com/integration-tests/exclusive_com.rs` exercises loan use after native
+`tests/com/integration-tests/exclusive_com.rs` uses the returned reference after native
 return and checks destruction when the container removes the child.
 
 The signed interface determines the `Send` and `Sync` implementations of
@@ -36,9 +36,9 @@ namespace ComProof.Boxed
 
 open Borrow
 
-/-- One live owner with its loans, or a terminal allocation identity. -/
+/-- One live owner with its borrows, or a terminal allocation identity. -/
 inductive State where
-  | owned (holder : Nat) (borrows : Borrow.State)
+  | owned (holder : Nat) (borrowState : Borrow.State)
   | destroyed
 
 /-- Idle owner with no observed callback entries. -/
@@ -57,7 +57,7 @@ def Action.changesOwner : Action → Bool
   | .borrow _ => false
   | .transfer _ | .destroy => true
 
-/-- Ownership cannot be transferred or consumed while a loan is outstanding.
+/-- Ownership cannot be transferred or consumed while a borrow is outstanding.
 A move across threads requires Send evidence from this Rust owning handle.
 A same-thread move needs only an idle tree. -/
 inductive Step (context : CheckedResults) (ownerMode : Threading) (root : Place) :
@@ -69,12 +69,12 @@ inductive Step (context : CheckedResults) (ownerMode : Threading) (root : Place)
         (.owned destination ⟨.idle, progress⟩)
   | destroy : Step context ownerMode root (.owned holder ⟨.idle, progress⟩) .destroy .destroyed
 
-/-- Moves and drops require that all owner-dependent loans end, including
-read-only loans of separately allocated child fields. The `.idle` check is a
+/-- Moves and drops require that all owner-dependent borrows end, including
+read-only borrows of separately allocated child fields. The `.idle` check is a
 premise of the model's move and destroy rules. The Rust implementation uses
 consuming ownership and borrowed types, with no per-owner borrow counter. -/
-theorem owner_action_requires_idle (step : Step context ownerMode root (.owned holder borrows) action next)
-    (ownerAction : action.changesOwner = true) : borrows.loans = .idle := by
+theorem owner_action_requires_idle (step : Step context ownerMode root (.owned holder borrowState) action next)
+    (ownerAction : action.changesOwner = true) : borrowState.borrows = .idle := by
   cases step with
   | borrow => cases ownerAction
   | transfer => rfl
@@ -98,14 +98,14 @@ inductive Reachable (context : CheckedResults) (ownerMode : Threading) (root : P
   | next : Reachable context ownerMode root creator before → Step context ownerMode root before action after →
       Reachable context ownerMode root creator after
 
-/-- Every reachable boxed allocation retains valid authority and loan modes.
-Transfers and destruction require an idle tree. Raw callers establish loan
+/-- Every reachable boxed allocation retains valid authority and borrow modes.
+Transfers and destruction require an idle tree. Raw callers establish borrow
 provenance before the transition. -/
-theorem reachable_loans_valid
+theorem reachable_borrows_valid
     (reach : Reachable context ownerMode root creator state) :
     match state with
     | .destroyed => True
-    | .owned _ borrows => Valid context .exclusive root ownerMode borrows.loans := by
+    | .owned _ borrowState => Valid context .exclusive root ownerMode borrowState.borrows := by
   induction reach with
   | publish => exact .idle
   | next _ step ih =>
@@ -116,10 +116,10 @@ theorem reachable_loans_valid
 
 /-- Every reachable whole-value writer excludes all other usable claims. -/
 theorem reachable_writer_is_alone
-    (reach : Reachable context ownerMode root creator (.owned holder borrows))
-    (writer : (.exclusive, target) ∈ claims .exclusive root borrows.loans) :
-    claims .exclusive root borrows.loans = [(.exclusive, target)] :=
-  writer_is_only_claim (reachable_loans_valid reach) writer
+    (reach : Reachable context ownerMode root creator (.owned holder borrowState))
+    (writer : (.exclusive, target) ∈ claims .exclusive root borrowState.borrows) :
+    claims .exclusive root borrowState.borrows = [(.exclusive, target)] :=
+  writer_is_only_claim (reachable_borrows_valid reach) writer
 
 /-- During a thunk's rejected entry, an admitted box or an original boxed
 rejection token still owes one drop. The producer supplies genuine transfer
@@ -168,12 +168,12 @@ theorem malformed_moved_input_preserves_other_cleanup
               rejectedEntryOwner]⟩
 
 /-!
-## Dropping a box after its loan ends
+## Dropping a box after its borrow ends
 
 `owner_action_requires_idle` applies both to destroying a box and moving it
 into a generated COM call. The standard Rust probe
 [`ancestor_move.rs`](../tests/fail/ancestor_move.rs) checks the same rule
-for a receiver-bound child loan:
+for a receiver-bound child borrow:
 
 ```rust,compile_fail
 fn discard_ancestor() {
@@ -186,8 +186,8 @@ fn discard_ancestor() {
 
 The generated bindings are checked by
 [`interface_wrappers_cannot_replace_pointer_pair`](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L135).
-Its active-loan case moves the box into the status-only `store` call before
-the loan's last use:
+Its active-borrow case moves the box into the status-only `store` call before
+the borrow's last use:
 
 ```rust,compile_fail
 fn accept(parent: &mut ComBox<IContainerAbi>, input: ComBox<IValueAbi>) {
@@ -197,21 +197,21 @@ fn accept(parent: &mut ComBox<IContainerAbi>, input: ComBox<IValueAbi>) {
 }
 ```
 
-With a COM owner, loan completion likewise makes destruction available:
+With a COM owner, borrow completion likewise makes destruction available:
 
 ```rust
 use neocogi_com::{ComBox, IUnknown};
 
 fn read_then_drop(owner: ComBox<IUnknown>) {
-    let loan = owner.as_com_ref();
-    assert!(loan.as_raw().is_present());
-    drop(owner); // Allowed after the last use of loan.
+    let borrow = owner.as_com_ref();
+    assert!(borrow.as_raw().is_present());
+    drop(owner); // Allowed after the last use of borrow.
 }
 ```
 
 The Lean checks reject destruction and same-thread transfer with the reader
 still in the tree. The successful trace starts at publication and then issues
-and ends a loan before destruction. The destroy transition represents the
+and ends a borrow before destruction. The destroy transition represents the
 provider's destructor and deallocation as one logical event.
 -/
 
@@ -220,21 +220,21 @@ private def root : Place := Place.root 0
 private def localThread : Threading := ⟨false, false⟩
 private def liveReader : Tree := .reading root ⟨.ordinary, localThread, .reborrow⟩ .idle .idle
 
-example : ¬ Step CheckedResults.empty localThread root (.owned 0 { Borrow.State.start with loans := liveReader }) .destroy .destroyed := by
+example : ¬ Step CheckedResults.empty localThread root (.owned 0 { Borrow.State.start with borrows := liveReader }) .destroy .destroyed := by
   intro destroy
   have idle := owner_action_requires_idle destroy (by decide)
   contradiction
 
-example : ¬ Step CheckedResults.empty localThread root (.owned 0 { Borrow.State.start with loans := liveReader }) (.transfer 0) (.ownedStart 0) := by
+example : ¬ Step CheckedResults.empty localThread root (.owned 0 { Borrow.State.start with borrows := liveReader }) (.transfer 0) (.ownedStart 0) := by
   intro transfer
   have idle := owner_action_requires_idle transfer (by decide)
   contradiction
 
 example : Reachable CheckedResults.empty localThread root 0 .destroyed := by
   have issue : Step CheckedResults.empty localThread root (.ownedStart 0)
-      (.borrow (.issue .ordinary .reborrow)) (.owned 0 { Borrow.State.start with loans := liveReader }) :=
+      (.borrow (.issue .ordinary .reborrow)) (.owned 0 { Borrow.State.start with borrows := liveReader }) :=
     .borrow (.plain (.readIdle .reborrow trivial) trivial)
-  have finish : Step CheckedResults.empty localThread root (.owned 0 { Borrow.State.start with loans := liveReader })
+  have finish : Step CheckedResults.empty localThread root (.owned 0 { Borrow.State.start with borrows := liveReader })
       (.borrow (.finish .ordinary)) (.ownedStart 0) :=
     .borrow (.plain .endRead trivial)
   exact .next (.next (.next .publish issue) finish) .destroy
@@ -256,8 +256,8 @@ let shared: ComBox<CombinedAbi> = ComBox::new(Provider {
     drops: drops.clone(),
 });
 {
-    let loan = shared.as_com_ref();
-    let view: &LocalWrapper = &*loan;
+    let borrow = shared.as_com_ref();
+    let view: &LocalWrapper = &*borrow;
     assert_eq!(view.value(), Ok(42));
 }
 let local: ComBox<LocalAbi> = shared.upcast();
@@ -266,7 +266,7 @@ assert_eq!(local.value(), Ok(42));
 ```
 
 The examples below check the signed weakening bound as represented by `Threading.WeakensTo`. The earlier idle-tree theorem requires dependent
-loans to end before consuming the owner. The Rust fixtures check exact tables,
+borrows to end before consuming the owner. The Rust fixtures check exact tables,
 failed-query recovery, and a move to a worker followed by narrowing and
 destruction on that worker.
 -/
@@ -278,7 +278,7 @@ example : sharedThread.WeakensTo localThread := by simp [Threading.WeakensTo, sh
 example : ¬ localThread.WeakensTo sharedThread := by simp [Threading.WeakensTo, localThread, sharedThread]
 
 /-!
-## Worker loans at the owner's place
+## Worker borrows at the owner's place
 
 The generated COM probes in
 `tests/com/integration-tests/interface_wrapper_type_checks.rs` exercise
@@ -291,7 +291,7 @@ fn transfer(owner: &mut ComBox<IContainerAbi>) {
 ```
 
 A direct mutable reborrow keeps the Local interface, which also rules out
-starting a joined worker with that loan.
+starting a joined worker with that borrow.
 
 ```rust,compile_fail
 fn transfer(owner: &mut ComBox<IContainerAbi>) {
@@ -303,41 +303,41 @@ fn transfer(owner: &mut ComBox<IContainerAbi>) {
 ```
 -/
 
-example : ¬ LoanOrigin CheckedResults.empty root localThread .exclusive root .exclusive ⟨.ordinary, sharedThread, .facetSelection⟩ := by
+example : ¬ BorrowOrigin CheckedResults.empty root localThread .exclusive root .exclusive ⟨.ordinary, sharedThread, .facetSelection⟩ := by
   intro origin
   have bounded := origin.same_place rfl
   simp [Threading.WeakensTo, localThread, sharedThread] at bounded
 
-/-- Every proposed worker mode is rejected for a local owner's direct mutable loan. -/
+/-- Every proposed worker mode is rejected for a local owner's direct mutable borrow. -/
 example (context : CheckedResults) (workerMode : Threading) :
     ¬ Step context localThread root (.ownedStart 0) (.borrow (.issue .worker .reborrow))
-      (.owned 0 { Borrow.State.start with loans := .writing root .exclusive ⟨.worker, workerMode, .reborrow⟩ .idle }) := by
+      (.owned 0 { Borrow.State.start with borrows := .writing root .exclusive ⟨.worker, workerMode, .reborrow⟩ .idle }) := by
   intro step
   cases step with
   | borrow borrowStep =>
       have allowed := writing_worker_checks_returned_permission (borrowStep.preserves .idle)
       simp [canSend, localThread] at allowed
 
-/-- Send by itself does not authorize a shared loan on a worker. -/
+/-- Send by itself does not authorize a shared borrow on a worker. -/
 example (context : CheckedResults) (workerMode : Threading) :
     ¬ Step context ⟨true, false⟩ root (.ownedStart 0) (.borrow (.issue .worker .reborrow))
-      (.owned 0 { Borrow.State.start with loans := .reading root ⟨.worker, workerMode, .reborrow⟩ .idle .idle }) := by
+      (.owned 0 { Borrow.State.start with borrows := .reading root ⟨.worker, workerMode, .reborrow⟩ .idle .idle }) := by
   intro step
   cases step with
   | borrow borrowStep =>
       have allowed := read_worker_requires_sync (borrowStep.preserves .idle)
       cases allowed
 
-/-- Sync alone authorizes the direct read loan while the owner stays in place. -/
+/-- Sync alone authorizes the direct read borrow while the owner stays in place. -/
 example (context : CheckedResults) :
     Step context ⟨false, true⟩ root (.ownedStart 0) (.borrow (.issue .worker .reborrow))
-      (.owned 0 { Borrow.State.start with loans := .reading root ⟨.worker, ⟨false, true⟩, .reborrow⟩ .idle .idle }) :=
+      (.owned 0 { Borrow.State.start with borrows := .reading root ⟨.worker, ⟨false, true⟩, .reborrow⟩ .idle .idle }) :=
   .borrow (.plain (.readIdle .reborrow rfl) trivial)
 
 /-!
 ## Forwarding a moved owner
 
-`owner_action_requires_idle` establishes the move's loan precondition.
+`owner_action_requires_idle` establishes the move's borrow precondition.
 The same-thread transfer keeps the modeled holder. Provider custody is
 exercised in [`forwarded_owners_drop_or_remain_stored_after_error`](../../tests/com/integration-tests/exclusive_com.rs), where
 `ForwardPair::offer` takes both owners in declaration order and moves them into

@@ -19,12 +19,12 @@ COMPILE_TIMEOUT_SECONDS = 60
 RUN_TIMEOUT_SECONDS = 30
 REQUIRED_FAILURES = (
     "ancestor_move.rs",
-    "detached_loan.rs",
+    "detached_borrow.rs",
     "outer_scope.rs",
-    "overlapping_exclusive_loans.rs",
+    "overlapping_exclusive_borrows.rs",
     "read_mutably_borrowed_source.rs",
-    "return_guard_loan.rs",
-    "return_visitor_loan.rs",
+    "return_guard_borrow.rs",
+    "return_callback_borrow.rs",
     "send_shared_cell.rs",
     "send_sync_only_owner.rs",
 )

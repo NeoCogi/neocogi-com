@@ -149,15 +149,15 @@ impl fmt::Debug for RegisteredPlugin {
 }
 
 /// Stack context that transfers a Rust `FnOnce` result through a C callback.
-struct PluginDescriptorVisitContext<F, R> {
-    /// Visitor stored in an option so a repeated callback can be rejected.
-    visitor: Option<F>,
-    /// Value produced synchronously by the visitor on success.
+struct PluginDescriptorCallbackContext<F, R> {
+    /// Rust callback consumed on first entry so repeated calls can be rejected.
+    callback: Option<F>,
+    /// Value produced synchronously by the callback on success.
     result: Option<R>,
 }
 
-/// Adapts the inspection ABI's plugin-descriptor visitor to a Rust closure.
-unsafe extern "C" fn visit_plugin_descriptor<F, R>(plugin: *const NcPluginDescriptor, user_data: *mut core::ffi::c_void) -> NcStatus
+/// Adapts the inspection ABI's plugin-descriptor callback to a Rust closure.
+unsafe extern "C" fn receive_plugin_descriptor<F, R>(plugin: *const NcPluginDescriptor, user_data: *mut core::ffi::c_void) -> NcStatus
 where
     F: FnOnce(&NcPluginDescriptor) -> Result<R, NcStatus>,
 {
@@ -167,13 +167,13 @@ where
     // SAFETY: `user_data` points to the live stack context supplied by
     // `with_plugin_library_descriptor`, and the runtime invokes this callback
     // synchronously before that call returns.
-    let context = unsafe { &mut *user_data.cast::<PluginDescriptorVisitContext<F, R>>() };
-    let Some(visitor) = context.visitor.take() else {
+    let context = unsafe { &mut *user_data.cast::<PluginDescriptorCallbackContext<F, R>>() };
+    let Some(callback) = context.callback.take() else {
         return NC_E_INVALID_ARG;
     };
     // SAFETY: The runtime guarantees a validated plugin-descriptor graph for the
     // duration of this callback.
-    match visitor(unsafe { &*plugin }) {
+    match callback(unsafe { &*plugin }) {
         Ok(result) => {
             context.result = Some(result);
             NC_OK
@@ -183,39 +183,39 @@ where
 }
 
 impl RuntimeHandle {
-    /// Opens a trusted plugin library and visits its validated plugin descriptor.
+    /// Opens a trusted plugin library and supplies its validated descriptor to a callback.
     ///
     /// This operation does not register the plugin, construct objects, or
     /// follow its declared plugin dependencies. The descriptor and every
-    /// pointer reachable from it are borrowed only for `visitor`; copy any
-    /// metadata needed after this method returns. A successfully opened module
+    /// pointer reachable from it are borrowed for the duration of the callback.
+    /// Copy any metadata needed after this method returns. A successfully opened module
     /// remains pinned until process exit, including when later inspection or
-    /// `visitor` fails.
+    /// `callback` fails.
     ///
     /// # Errors
     ///
     /// Returns a loader or descriptor-validation status, or the error returned
-    /// by `visitor`. A path that cannot be represented as UTF-8 returns
+    /// by `callback`. A path that cannot be represented as UTF-8 returns
     /// [`NC_E_INVALID_ARG`].
     ///
     /// # Safety
     ///
     /// `path` must identify trusted code. Opening a dynamic library may execute
-    /// arbitrary platform loader code. `visitor` must not panic because Rust
+    /// arbitrary platform loader code. `callback` must not panic because Rust
     /// panics cannot unwind through the C callback boundary.
-    pub unsafe fn with_plugin_library_descriptor<R, F>(&self, path: impl AsRef<Path>, visitor: F) -> Result<R, NcStatus>
+    pub unsafe fn with_plugin_library_descriptor<R, F>(&self, path: impl AsRef<Path>, callback: F) -> Result<R, NcStatus>
     where
         F: FnOnce(&NcPluginDescriptor) -> Result<R, NcStatus>,
     {
         let path = path.as_ref().to_str().ok_or(NC_E_INVALID_ARG)?;
-        let mut context = PluginDescriptorVisitContext { visitor: Some(visitor), result: None };
+        let mut context = PluginDescriptorCallbackContext { callback: Some(callback), result: None };
         // SAFETY: The caller accepted the trusted-library requirement. The
         // stack context stays live for the runtime's synchronous callback.
         let status = unsafe {
             (self.runtime_api().inspect_plugin_library_utf8)(
                 path.as_ptr(),
                 path.len(),
-                Some(visit_plugin_descriptor::<F, R>),
+                Some(receive_plugin_descriptor::<F, R>),
                 core::ptr::from_mut(&mut context).cast(),
             )
         };

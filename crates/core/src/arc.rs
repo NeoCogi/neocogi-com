@@ -11,9 +11,9 @@
 //! | `ComBox`, `ComMut` | Send | Sync |
 //! | `ComRef` | Sync | Sync |
 //!
-//! `proof/ComProof/Borrow.lean` models the authority of the loans.
+//! `proof/ComProof/Borrow.lean` models the authority of the borrows.
 //! `read_worker_requires_sync` and `writing_worker_checks_returned_permission`
-//! describe the evidence behind the loan thread bounds.
+//! describe the evidence behind the borrow thread bounds.
 //!
 //! [`ComArc::query`] acquires another reference of the exact selected interface.
 //! The new handle may have weaker permissions and the original retains its type.
@@ -86,7 +86,7 @@ impl<T: ComInterface + ?Sized> NonNullComRaw<T> {
 /// A copy borrows the original owner and acquires no ownership credit.
 #[repr(transparent)]
 pub struct NcSharedLender<T: ComInterface + ?Sized> {
-    /// Both addresses are non-null and stay live under the caller's loan.
+    /// Both addresses are non-null and stay live under the caller's borrow.
     pub(crate) raw: NonNullComRaw<T>,
 }
 
@@ -180,19 +180,19 @@ unsafe impl<T: ComInterface + ?Sized + Sync> Sync for ComRef<'_, T> {}
 
 /// Exclusive target access borrowed from a live COM lender.
 ///
-/// The signed interface determines worker permissions. The loan holds exclusive
+/// The signed interface determines worker permissions. The borrow holds exclusive
 /// authority for its lifetime and can make shorter shared or exclusive reborrows.
 /// `exclusive_source_suspends_lender` in `proof/ComProof/Borrow.lean` also
 /// applies when an exclusive receiver lends a read-only result.
 pub struct ComMut<'a, T: ComInterface + ?Sized> {
     /// Present pair borrowed for the declared lifetime.
     raw: NonNullComRaw<T>,
-    /// Binds the loan to the lender's mutable borrow.
+    /// Keeps the exclusive reference within the lender's mutable borrow.
     _interface: PhantomData<&'a mut T>,
 }
 
-// SAFETY: transferring the exclusive loan requires lender Send. Sharing the
-// loan only permits shared method access and requires lender Sync.
+// SAFETY: transferring the exclusive borrow requires lender Send. Sharing the
+// borrow only permits shared method access and requires lender Sync.
 unsafe impl<T: ComInterface + ?Sized + Send> Send for ComMut<'_, T> {}
 unsafe impl<T: ComInterface + ?Sized + Sync> Sync for ComMut<'_, T> {}
 
@@ -214,7 +214,7 @@ impl<T: crate::ComRustInterface> core::ops::Deref for ComRef<'_, T> {
 }
 impl<T: crate::ComRustInterface> core::ops::Deref for ComMut<'_, T> {
     type Target = T::Wrapper;
-    /// Lends shared method access while the mutable loan is shared-borrowed.
+    /// Reborrows the mutable interface as a shared method view.
     fn deref(&self) -> &Self::Target {
         // SAFETY: The lender keeps the matching object and table alive.
         T::__nc_wrapper_ref(unsafe { crate::ComInterfacePointer::borrow_pair(&self.raw) })
@@ -274,7 +274,7 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
         NcRawSharedLender { view: self.as_raw() }
     }
 
-    /// Encodes an admitted wire loan of this owner without acquiring a credit.
+    /// Encodes a borrowed ABI view of this owner without acquiring a credit.
     pub(crate) fn as_lender(&self) -> NcSharedLender<T> {
         NcSharedLender { raw: self.raw }
     }
@@ -351,7 +351,7 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
     pub unsafe fn try_from_raw(raw: ComRaw<T>) -> Result<Self, NcStatus> {
         let raw = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
         unsafe { raw::validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }?;
-        // SAFETY: exact validation and the actual lender establish the loan.
+        // SAFETY: exact validation and the actual lender establish the borrow.
         Ok(unsafe { Self::from_present_borrowed(raw) })
     }
 
@@ -363,22 +363,22 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
     /// satisfies T's signed shared access and worker permissions.
     pub unsafe fn from_raw(raw: ComRaw<T>) -> Self {
         let raw = unsafe { NonNullComRaw::from_present(raw) };
-        // SAFETY: the raw caller establishes the exact shared loan.
+        // SAFETY: the raw caller establishes the exact shared borrow.
         unsafe { Self::from_present_borrowed(raw) }
     }
 
-    /// Wraps an optional shared loan from an admitted ABI slot.
+    /// Wraps an optional shared borrow from an admitted ABI slot.
     ///
     /// # Safety
     /// Absence is two null words. A present pair satisfies the exact interface,
     /// lender lifetime, and shared access obligations of [`Self::from_raw`].
     #[doc(hidden)]
     pub unsafe fn from_optional_raw(raw: ComRaw<T>) -> Option<Self> {
-        // SAFETY: The slot supplies absence or one established shared loan.
+        // SAFETY: The slot supplies absence or one established shared borrow.
         unsafe { NonNullComRaw::from_optional(raw) }.map(|raw| unsafe { Self::from_present_borrowed(raw) })
     }
 
-    /// Wraps an established loan whose pair is already present.
+    /// Wraps an established borrow whose pair is already present.
     ///
     /// # Safety
     /// The lender grants the exact shared access and signed permissions
@@ -404,20 +404,20 @@ impl<'a, T: ComInterface + ?Sized> From<&'a ComArc<T>> for ComRef<'a, T> {
     }
 }
 impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
-    /// Validates a raw mutable loan before exposing typed methods.
+    /// Validates a raw mutable borrow before exposing typed methods.
     ///
     /// # Safety
     /// A present pair has a readable common prefix. An exact match grants an
-    /// exclusive loan for 'a and satisfies T's signed permissions.
+    /// exclusive borrow for 'a and satisfies T's signed permissions.
     #[doc(hidden)]
     pub unsafe fn try_from_raw(raw: ComRaw<T>) -> Result<Self, NcStatus> {
         let raw = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
         unsafe { raw::validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }?;
-        // SAFETY: exact validation and the actual lender establish the loan.
+        // SAFETY: exact validation and the actual lender establish the borrow.
         Ok(unsafe { Self::from_present_borrowed(raw) })
     }
 
-    /// Wraps an established exclusive loan from a present pair.
+    /// Wraps an established exclusive borrow from a present pair.
     ///
     /// # Safety
     /// Both words are non-null. The pair implements T and grants exclusive target
@@ -428,18 +428,18 @@ impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
         unsafe { Self::from_present_borrowed(NonNullComRaw::from_present(raw)) }
     }
 
-    /// Wraps an optional exclusive loan from an admitted ABI slot.
+    /// Wraps an optional exclusive borrow from an admitted ABI slot.
     ///
     /// # Safety
     /// Absence is two null words. A present pair satisfies the exact interface,
     /// lender lifetime, and exclusive access obligations of [`Self::from_raw`].
     #[doc(hidden)]
     pub unsafe fn from_optional_raw(raw: ComRaw<T>) -> Option<Self> {
-        // SAFETY: The slot supplies absence or one established exclusive loan.
+        // SAFETY: The slot supplies absence or one established exclusive borrow.
         unsafe { NonNullComRaw::from_optional(raw) }.map(|raw| unsafe { Self::from_present_borrowed(raw) })
     }
 
-    /// Wraps an established loan whose pair is already present.
+    /// Wraps an established borrow whose pair is already present.
     ///
     /// # Safety
     /// The lender grants the exact exclusive access and signed permissions
@@ -559,7 +559,7 @@ mod tests {
     use crate::{IUnknown, IUnknownVTable, lifetime::IUNKNOWN_VTABLE};
 
     /// Incomplete owners and lenders carry no credit, even when their non-null
-    /// word is unreadable. A stack dispatch loan never reads a shared header.
+    /// word is unreadable. A stack dispatch borrow never reads a shared header.
     #[test]
     fn nullable_slots_and_header_free_borrows() {
         // SAFETY: Two null words denote absence for every admitted optional slot.
@@ -580,7 +580,7 @@ mod tests {
             },
         ] {
             // SAFETY: A partial record transfers no reference and validates shape
-            // before reading any pointer. This applies to loans and owners alike.
+            // before reading any pointer. This applies to borrows and owners alike.
             unsafe {
                 assert_eq!(ComRef::<IUnknown>::try_from_raw(view).unwrap_err(), NC_E_POINTER);
                 assert_eq!(
@@ -601,7 +601,7 @@ mod tests {
         // only through this scope. The object is smaller than a header.
         let borrow = unsafe { ComRef::try_from_raw(view) }.unwrap();
         assert_eq!(borrow.as_raw(), view);
-        // SAFETY: The same live stack lender also grants the optional read loan.
+        // SAFETY: The same live stack lender also grants the optional read borrow.
         assert_eq!(unsafe { ComRef::from_optional_raw(view) }.unwrap().as_raw(), view);
         let missing = IUnknownVTable { interface_id: core::ptr::null() };
         // SAFETY: The stack pair and missing identity prefix are both readable.
@@ -613,8 +613,8 @@ mod tests {
             object: core::ptr::from_mut(&mut storage).cast(),
             vtable: &IUNKNOWN_VTABLE,
         };
-        // SAFETY: The stack storage grants each loan exclusive access until
-        // that loan's last use. The exact dispatch table stays live for both.
+        // SAFETY: The stack storage grants each borrow exclusive access until
+        // that borrow's last use. The exact dispatch table stays live for both.
         assert_eq!(unsafe { ComMut::from_raw(view) }.as_raw(), view);
         assert_eq!(unsafe { ComMut::from_optional_raw(view) }.unwrap().as_raw(), view);
     }

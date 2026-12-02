@@ -274,7 +274,7 @@ mod tests {
             written: *mut u64,
             out: *mut ComWeak<CounterAbi>,
         ) -> NcStatus {
-            // SAFETY: the active Store loan and separate prepared slots are unchanged.
+            // SAFETY: the active Store borrow and separate prepared slots are unchanged.
             let status = unsafe { (StoreVtblFor::<StoreObject>::VTABLE.take_with_flags)(this, offset, capacity, flags, written, out) };
             assert_eq!(status, NC_OK);
             // SAFETY: success initialized one byte and the reported count.

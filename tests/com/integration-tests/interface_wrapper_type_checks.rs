@@ -72,9 +72,9 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         fn calls(owner: &mut super::ComBox<IDerivedAbi>) {
             let _ = owner.value();
             let _ = owner.close();
-            let mut loan = owner.as_com_mut();
-            let _ = loan.as_com_ref().value();
-            let _ = loan.close();
+            let mut borrow = owner.as_com_mut();
+            let _ = borrow.as_com_ref().value();
+            let _ = borrow.close();
         }
         fn joined(owner: &mut super::ComBox<super::boxed::IContainerAbi>) {
             let mut child=owner.child_mut().unwrap();
@@ -84,21 +84,21 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             });
             child.set(4).unwrap();
         }
-        fn shared_visitor_worker(
+        fn shared_callback_worker(
             provider: &super::ComBox<super::boxed::IContainerAbi>,
             input: super::ComBox<super::boxed::IValueAbi>,
         ) {
-            let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |loan| {
-                std::thread::scope(|inner| inner.spawn(move || loan.value()).join().unwrap())
+            let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |borrow| {
+                std::thread::scope(|inner| inner.spawn(move || borrow.value()).join().unwrap())
             });
         }
         fn valid_swap(a: &mut super::ComArc<IDerivedAbi>, b: &mut super::ComArc<IDerivedAbi>) { std::mem::swap(a,b); }
-        fn inherited_lender(mut loan: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
-            let read = loan.child_read().unwrap();
+        fn inherited_lender(mut borrow: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
+            let read = borrow.child_read().unwrap();
             let _ = read.value();
-            let _ = loan.reset();
-            let _ = super::boxed::IExclusiveLenderAbi::with_child_visit(loan.as_com_mut(), |mut child| child.set(3));
-            let _ = loan.child_read();
+            let _ = borrow.reset();
+            let _ = super::boxed::IExclusiveLenderAbi::with_child_visit(borrow.as_com_mut(), |mut child| child.set(3));
+            let _ = borrow.child_read();
         }
         fn shared<T: ?Sized+Send+Sync>() {}
         fn reference_proof() { shared::<ISharedWrapper>(); }
@@ -131,7 +131,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     for (label, body, diagnostic) in [
         // See Boxed.lean, owner_action_requires_idle.
         (
-            "active input loan prevents the owner moving",
+            "active input borrow prevents the owner moving",
             "fn accept(parent: &mut super::ComBox<super::boxed::IContainerAbi>, input: super::ComBox<super::boxed::IValueAbi>) {
                 let view = input.as_com_ref();
                 parent.store(input);
@@ -140,18 +140,18 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "E0505",
         ),
         (
-            "write through shared loan",
-            "fn write(owner: &super::ComBox<super::boxed::IValueAbi>) { let mut loan = owner.as_com_ref(); let _ = loan.set(7); }",
+            "write through shared borrow",
+            "fn write(owner: &super::ComBox<super::boxed::IValueAbi>) { let mut borrow = owner.as_com_ref(); let _ = borrow.set(7); }",
             "E0596",
         ),
         (
-            "generic retain through shared loan",
-            "fn retain(loan: super::ComRef<'_, IDerivedAbi>) { let _ = loan.try_add_ref(); }",
+            "generic retain through shared borrow",
+            "fn retain(borrow: super::ComRef<'_, IDerivedAbi>) { let _ = borrow.try_add_ref(); }",
             "E0599",
         ),
         (
-            "generic downgrade through shared loan",
-            "fn observe(loan: super::ComRef<'_, IDerivedAbi>) { let _ = loan.downgrade(); }",
+            "generic downgrade through shared borrow",
+            "fn observe(borrow: super::ComRef<'_, IDerivedAbi>) { let _ = borrow.downgrade(); }",
             "E0599",
         ),
         (
@@ -160,12 +160,12 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "E0599",
         ),
         (
-            "copy of mutable loan",
-            "fn copy(loan: super::ComMut<'_, IDerivedAbi>) { let first = loan; let second = loan; let _ = (first,second); }",
+            "copy of mutable borrow",
+            "fn copy(borrow: super::ComMut<'_, IDerivedAbi>) { let first = borrow; let second = borrow; let _ = (first,second); }",
             "E0382",
         ),
         (
-            "a second mutable loan from the same lender",
+            "a second mutable borrow from the same lender",
             "fn lend(owner: &mut super::ComBox<IDerivedAbi>) { let a = owner.as_com_mut(); let b = owner.as_com_mut(); let _ = (a,b); }",
             "E0499",
         ),
@@ -180,7 +180,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "E0502",
         ),
         (
-            "a Local facet loan from a Shared lender cannot enter a joined worker",
+            "a Local facet borrow from a Shared lender cannot enter a joined worker",
             "fn transfer(owner: &super::ComBox<ISharedAbi>) { let local = owner.query_ref::<neocogi_com_sdk::IUnknown>().unwrap(); std::thread::scope(|scope| { scope.spawn(move || local.as_raw().is_present()); }); }",
             "E0277",
         ),
@@ -196,19 +196,19 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         ),
         (
             "send-only target cannot transfer a shared read",
-            "fn transfer(owner: &super::ComBox<super::boxed::ITransferCellAbi>) { let loan = owner.as_com_ref(); std::thread::scope(|scope| { scope.spawn(move || loan.value()); }); }",
+            "fn transfer(owner: &super::ComBox<super::boxed::ITransferCellAbi>) { let borrow = owner.as_com_ref(); std::thread::scope(|scope| { scope.spawn(move || borrow.value()); }); }",
             "E0277",
         ),
         (
             "ordinary child result from a Shared parent retains Send-only read permissions",
-            "fn transfer(owner: &super::ComBox<super::boxed::ISharedParentAbi>) { let loan = owner.child(); std::thread::scope(|scope| { scope.spawn(move || loan.value()); }); }",
+            "fn transfer(owner: &super::ComBox<super::boxed::ISharedParentAbi>) { let borrow = owner.child(); std::thread::scope(|scope| { scope.spawn(move || borrow.value()); }); }",
             "E0277",
         ),
         (
             "Local owner cannot select a Shared mutable facet",
             r#"
             fn transfer(owner: &mut super::ComBox<super::boxed::IContainerAbi>) {
-                let _loan = owner.query_mut::<super::boxed::IValueAbi>();
+                let _borrow = owner.query_mut::<super::boxed::IValueAbi>();
             }
             "#,
             "E0277",
@@ -239,8 +239,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "E0277",
         ),
         (
-            "active loan prohibits a consuming upcast",
-            "fn project(owner: super::ComBox<IDerivedAbi>) { let loan = owner.as_com_ref(); let _ = owner.upcast::<IValueAbi>(); let _ = loan.value(); }",
+            "active borrow prohibits a consuming upcast",
+            "fn project(owner: super::ComBox<IDerivedAbi>) { let borrow = owner.as_com_ref(); let _ = owner.upcast::<IValueAbi>(); let _ = borrow.value(); }",
             "E0505",
         ),
     ] {
@@ -287,13 +287,13 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
 
     let output = check(
         "fn escape(provider: &super::ComBox<super::boxed::IContainerAbi>, input: super::ComBox<super::boxed::IValueAbi>) {
-            let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |loan| loan);
+            let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |borrow| borrow);
          }",
     );
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && error.contains("lifetime may not live long enough"), "{error}");
 
-    // Only the enclosing worker scope differs from the successful shared visitor probe.
+    // Only the enclosing worker scope differs from the successful shared callback probe.
     let output = check(
         r#"
         fn escape(
@@ -301,8 +301,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             input: super::ComBox<super::boxed::IValueAbi>,
         ) {
             std::thread::scope(|outer| {
-                let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |loan| {
-                    outer.spawn(move || loan.value()).join().unwrap()
+                let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |borrow| {
+                    outer.spawn(move || borrow.value()).join().unwrap()
                 });
             });
         }
@@ -310,7 +310,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     );
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        !output.status.success() && error.contains("error[E0521]") && error.contains("outer.spawn(move || loan.value())"),
+        !output.status.success() && error.contains("error[E0521]") && error.contains("outer.spawn(move || borrow.value())"),
         "{error}"
     );
 
@@ -320,8 +320,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         r#"
         fn escape(provider: &super::ComArc<super::boxed::IGuardedCellAbi>) {
             std::thread::scope(|scope| {
-                let _ = super::boxed::IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut loan| {
-                    scope.spawn(move || loan.set(7)).join().unwrap()
+                let _ = super::boxed::IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut borrow| {
+                    scope.spawn(move || borrow.set(7)).join().unwrap()
                 });
             });
         }
@@ -329,13 +329,13 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     );
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        !output.status.success() && error.contains("error[E0521]") && error.contains("scope.spawn(move || loan.set(7))"),
+        !output.status.success() && error.contains("error[E0521]") && error.contains("scope.spawn(move || borrow.set(7))"),
         "{error}"
     );
 
     let output = check(
         "fn escape(provider: &super::ComArc<super::boxed::IGuardedCellAbi>) {
-            let _ = super::boxed::IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |loan| loan);
+            let _ = super::boxed::IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |borrow| borrow);
          }",
     );
     let error = String::from_utf8_lossy(&output.stderr);
@@ -344,18 +344,18 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     for (body, diagnostic, expression) in [
         (
             r#"
-            fn conflict(mut loan: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
-                let read = loan.child_read().unwrap();
-                let _ = loan.reset();
+            fn conflict(mut borrow: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
+                let read = borrow.child_read().unwrap();
+                let _ = borrow.reset();
                 let _ = read.value();
             }
             "#,
             "error[E0499]",
-            "let _ = loan.reset();",
+            "let _ = borrow.reset();",
         ),
         (
             r#"
-            fn send_shared_loan(receiver: &neocogi_com_sdk::ComArc<super::boxed::IChildFacetsAbi>) {
+            fn send_shared_borrow(receiver: &neocogi_com_sdk::ComArc<super::boxed::IChildFacetsAbi>) {
                 let transfer = receiver.transfer_child();
                 std::thread::scope(|scope| scope.spawn(move || transfer.value()).join().unwrap());
             }
@@ -365,8 +365,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         ),
         (
             r#"
-            fn escape(mut loan: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
-                let _ = super::boxed::IExclusiveLenderAbi::with_child_visit(loan.as_com_mut(), |child| child);
+            fn escape(mut borrow: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
+                let _ = super::boxed::IExclusiveLenderAbi::with_child_visit(borrow.as_com_mut(), |child| child);
             }
             "#,
             "lifetime may not live long enough",

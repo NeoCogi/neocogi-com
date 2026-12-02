@@ -1,9 +1,9 @@
 //! Exclusive COM ownership and borrowing of its live target.
 //!
 //! `proof/ComProof/Boxed.lean` models `ComBox` as the sole owner.
-//! `owner_action_requires_idle` describes the loan restriction on consuming
+//! `owner_action_requires_idle` describes the borrow restriction on consuming
 //! `query`, `upcast`, `into_raw`, and `Drop`. `destroyed_is_terminal` describes the target
-//! after provider-local destruction. `Borrow.lean` describes the loans made by
+//! after provider-local destruction. `Borrow.lean` describes the borrows made by
 //! `as_com_ref`, `as_com_mut`, `query_ref`, and `query_mut`.
 
 use core::{
@@ -66,7 +66,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// # Safety
     /// The present raw pair transfers one unique initialized owner, with common
     /// boxed storage and exact T identity. The value has no outstanding
-    /// access loans, and its provider stays loaded until its owner is released.
+    /// borrows, and its provider stays loaded until its owner is released.
     /// Every advertised interface honors its signed threading declaration, which
     /// covers inherited and queried access and permits destruction on another
     /// thread if the interface allows transfer. The provider's catalog contains
@@ -98,7 +98,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// A complete pair transfers the sole genuine boxed owner and supplies a
     /// readable table prefix and any present identity and digest. The original
     /// boxed header supplies the catalog and cleanup even if the incoming
-    /// interface is rejected. All dependent loans have ended. The producer
+    /// interface is rejected. All dependent borrows have ended. The producer
     /// meets the catalog, accepted interface and signed permission obligations
     /// of [`Self::from_raw`].
     #[doc(hidden)]
@@ -238,7 +238,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
 
 impl<T: ComInterface + ?Sized> Drop for ComBox<T> {
     fn drop(&mut self) {
-        // SAFETY: Drop consumes the sole owner after its loans have ended.
+        // SAFETY: Drop consumes the sole owner after its borrows have ended.
         unsafe { NcBoxedLifetimeState::release(self.raw.object.cast()) };
     }
 }

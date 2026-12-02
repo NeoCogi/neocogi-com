@@ -37,7 +37,7 @@ fn main() {
     #[cfg(feature = "inspect")]
     {
         print_inspection();
-        check_loan_metadata();
+        check_borrow_metadata();
     }
 }
 
@@ -57,9 +57,9 @@ fn print_inspection() {
     }
 }
 
-/// Both compiled descriptor formats must describe each authored loan.
+/// Both compiled descriptor formats must describe each authored borrow.
 #[cfg(feature = "inspect")]
-fn check_loan_metadata() {
+fn check_borrow_metadata() {
     use neocogi_com_sdk::idl_metadata::{MethodType, ReturnProjection, ValueType};
     use neocogi_com_sdk::{
         NcAbiPassingDescriptor, NcAbiReceiver, NcAbiTypeDescriptor, NcInterfaceDescriptor, NC_ABI_PASSING_COM_MUT, NC_ABI_PASSING_COM_MUT_OUT,
@@ -73,7 +73,7 @@ fn check_loan_metadata() {
         NC_ABI_THREADING_THREAD_SEND,
         NcAbiTypeDescriptor::from_interface(ITransferLoanAbi::INTERFACE_ID),
     );
-    let loan = ValueType::Object("test.projection.ILoan");
+    let borrow = ValueType::Object("test.projection.ILoan");
     let transfer = ValueType::Object("test.projection.ITransferLoan");
     assert_eq!(ILoanMethodsAbi::THREADING.as_raw(), NC_ABI_THREADING_THREAD_SAFE);
     // Native descriptors keep own slots. Rust inspection lists the inherited
@@ -83,9 +83,9 @@ fn check_loan_metadata() {
             "loan_optional_mut",
             NcAbiReceiver::Mutable,
             ReturnProjection::Fallible,
-            Some((NC_ABI_PASSING_OPTIONAL_COM_MUT, MethodType::OptionalMutableBorrowedInterface(loan))),
+            Some((NC_ABI_PASSING_OPTIONAL_COM_MUT, MethodType::OptionalMutableBorrowedInterface(borrow))),
             NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT,
-            MethodType::OptionalMutableBorrowedInterfaceResult(loan),
+            MethodType::OptionalMutableBorrowedInterfaceResult(borrow),
             sync_slot,
         ),
         (
@@ -94,34 +94,34 @@ fn check_loan_metadata() {
             ReturnProjection::Direct,
             None,
             NC_ABI_PASSING_COM_REF_OUT,
-            MethodType::BorrowedInterfaceResult(loan),
+            MethodType::BorrowedInterfaceResult(borrow),
             sync_slot,
         ),
         (
             "loan_find",
             NcAbiReceiver::Shared,
             ReturnProjection::Direct,
-            Some((NC_ABI_PASSING_COM_REF, MethodType::Borrowed(loan))),
+            Some((NC_ABI_PASSING_COM_REF, MethodType::Borrowed(borrow))),
             NC_ABI_PASSING_OPTIONAL_COM_REF_OUT,
-            MethodType::OptionalBorrowedInterfaceResult(loan),
+            MethodType::OptionalBorrowedInterfaceResult(borrow),
             sync_slot,
         ),
         (
             "loan_write",
             NcAbiReceiver::Mutable,
             ReturnProjection::Direct,
-            Some((NC_ABI_PASSING_COM_MUT, MethodType::MutableBorrowedInterface(loan))),
+            Some((NC_ABI_PASSING_COM_MUT, MethodType::MutableBorrowedInterface(borrow))),
             NC_ABI_PASSING_COM_MUT_OUT,
-            MethodType::MutableBorrowedInterfaceResult(loan),
+            MethodType::MutableBorrowedInterfaceResult(borrow),
             sync_slot,
         ),
         (
             "loan_visit",
             NcAbiReceiver::Shared,
             ReturnProjection::Direct,
-            Some((NC_ABI_PASSING_OPTIONAL_COM_REF, MethodType::OptionalBorrowedInterface(loan))),
+            Some((NC_ABI_PASSING_OPTIONAL_COM_REF, MethodType::OptionalBorrowedInterface(borrow))),
             NC_ABI_PASSING_SCOPED_COM_REF_OUT,
-            MethodType::ScopedBorrowedInterface(loan),
+            MethodType::ScopedBorrowedInterface(borrow),
             sync_slot,
         ),
         (
@@ -130,7 +130,7 @@ fn check_loan_metadata() {
             ReturnProjection::Fallible,
             None,
             NC_ABI_PASSING_SCOPED_COM_MUT_OUT,
-            MethodType::ScopedMutableBorrowedInterface(loan),
+            MethodType::ScopedMutableBorrowedInterface(borrow),
             sync_slot,
         ),
         (

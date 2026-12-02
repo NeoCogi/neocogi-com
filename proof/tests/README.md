@@ -1,4 +1,4 @@
-# Rust ownership and loan probes
+# Rust ownership and borrow probes
 
 Run the probes from the repository root.
 
@@ -25,7 +25,7 @@ waits for it to drain before releasing the diagnostic files. This uses Windows 1
 or Server 2016 and later, as required by the standard supported Windows Rust
 toolchains. The existing native CI jobs run the proof probes and process tests.
 
-`pass.rs` exercises receiver-bound boxed child loans, a visit under a field
+`pass.rs` exercises receiver-bound references to boxed children, a callback under a field
 guard, joined worker scopes, and separate transfer and sharing requirements.
 Each `fail/` case marks the source line and diagnostic expected from rustc.
 The runner verifies the required case inventory before starting a compiler.

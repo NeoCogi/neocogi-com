@@ -78,10 +78,10 @@ authority and `into_raw()` transfers the strong owner.
 | --- | --- | --- | --- |
 | `ComArc<I>`, `ComWeak<I>` | Shared strong or weak | Both | Both |
 | `ComBox<I>` | Sole owner | Send | Sync |
-| `ComRef<'a, I>` | Shared loan | Sync | Sync |
-| `ComMut<'a, I>` | Exclusive loan | Send | Sync |
+| `ComRef<'a, I>` | Shared borrow | Sync | Sync |
+| `ComMut<'a, I>` | Exclusive borrow | Send | Sync |
 
-The signed interface supplies each handle's Rust bounds. A loan also needs a
+The signed interface supplies each handle's Rust bounds. A borrow also needs a
 live lender that grants the declared access for its lifetime. Selecting a
 different interface can preserve or weaken the source's thread permissions.
 

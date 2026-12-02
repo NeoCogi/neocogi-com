@@ -43,7 +43,7 @@ interface IExclusiveLender {
 
 /// A derived receiver can call the first base through its physical prefix.
 interface IDerivedExclusiveLender: IExclusiveLender {
-    /// Mutates the owner after any child loan ends.
+    /// Mutates the owner after any child borrow ends.
     fn reset(&mut self) -> Result<()>;
 }
 
@@ -55,7 +55,7 @@ interface IPair {
 }
 
 #[threading(send)]
-/// A target movable under an owner or exclusive loan, but not a shared loan.
+/// A target movable under an owner or exclusive borrow, but not a shared borrow.
 interface ITransferCell {
     fn value(&self) -> Result<u32>;
     fn set(&mut self, value: u32) -> Result<()>;

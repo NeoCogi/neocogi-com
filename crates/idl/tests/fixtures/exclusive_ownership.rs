@@ -83,12 +83,12 @@ mod exclusive_tests {
         assert_eq!(child.value(), Ok(42));
         assert_eq!(COPIED_CALLS.load(std::sync::atomic::Ordering::SeqCst), copied_calls + 1);
         parent.insert(child).unwrap();
-        let loan = parent.child().unwrap();
-        assert_eq!(loan.as_raw(), canonical);
-        assert_eq!(loan.value(), Ok(42));
-        let mut loan = parent.child_mut().unwrap();
-        assert_eq!(loan.as_raw(), canonical);
-        loan.set(62).unwrap();
+        let borrow = parent.child().unwrap();
+        assert_eq!(borrow.as_raw(), canonical);
+        assert_eq!(borrow.value(), Ok(42));
+        let mut borrow = parent.child_mut().unwrap();
+        assert_eq!(borrow.as_raw(), canonical);
+        borrow.set(62).unwrap();
         assert_eq!(parent.child().unwrap().value(), Ok(62));
         let mut other = factory.create().unwrap();
         parent.edit(None).unwrap();

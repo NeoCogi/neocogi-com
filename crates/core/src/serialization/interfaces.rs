@@ -814,7 +814,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -834,7 +834,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -854,7 +854,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -874,7 +874,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr`.
@@ -896,7 +896,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr`.
@@ -918,7 +918,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u16 as crate :: ComValue > :: AbiRepr`.
@@ -940,7 +940,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
@@ -962,7 +962,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr`.
@@ -984,7 +984,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: i8 as crate :: ComValue > :: AbiRepr`.
@@ -1006,7 +1006,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: i16 as crate :: ComValue > :: AbiRepr`.
@@ -1028,7 +1028,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: i32 as crate :: ComValue > :: AbiRepr`.
@@ -1050,7 +1050,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: i64 as crate :: ComValue > :: AbiRepr`.
@@ -1072,7 +1072,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: f32 as crate :: ComValue > :: AbiRepr`.
@@ -1094,7 +1094,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: f64 as crate :: ComValue > :: AbiRepr`.
@@ -1116,7 +1116,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
@@ -1138,7 +1138,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. The writable buffer pointer is accompanied by `offset: u64`, `capacity: u64`, and a separate `written: *mut u64`. Old contents are not input. Only the successfully reported initialized prefix may be read; count and element storage must not alias.
     ///
@@ -1165,7 +1165,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr`.
@@ -1187,7 +1187,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `maximum` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
@@ -1211,7 +1211,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
     ///
@@ -1237,7 +1237,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -1257,7 +1257,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
@@ -1279,7 +1279,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -1299,7 +1299,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
@@ -1321,7 +1321,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -1341,7 +1341,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
@@ -1370,7 +1370,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `status` uses ABI storage `< crate :: NcStatus as crate :: ComValue > :: AbiRepr` for `crate :: NcStatus`. Passed by value.
     ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
     ///
@@ -1396,7 +1396,7 @@ pub struct IDeserializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -1471,7 +1471,7 @@ const _: () = {
         identity as __nc_arg_1_0_written, identity as __nc_this, identity as __nc_status,
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_callback,
+        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
         identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
@@ -2811,7 +2811,7 @@ pub struct ISerializationDiagnosticsVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< self :: DiagnosticInfo as crate :: ComValue > :: AbiRepr`.
@@ -2833,7 +2833,7 @@ pub struct ISerializationDiagnosticsVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. The writable buffer pointer is accompanied by `offset: u64`, `capacity: u64`, and a separate `written: *mut u64`. Old contents are not input. Only the successfully reported initialized prefix may be read; count and element storage must not alias.
     ///
@@ -2860,7 +2860,7 @@ pub struct ISerializationDiagnosticsVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. The writable buffer pointer is accompanied by `offset: u64`, `capacity: u64`, and a separate `written: *mut u64`. Old contents are not input. Only the successfully reported initialized prefix may be read; count and element storage must not alias.
     ///
@@ -2932,7 +2932,7 @@ const _: () = {
         identity as __nc_arg_0_0_written, identity as __nc_this, identity as __nc_status,
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_callback,
+        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
         identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
@@ -3198,7 +3198,7 @@ pub struct ISerializationFormatVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `max_bytes` uses ABI storage `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u64`. Passed by value.
     ///- `max_elements` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
@@ -3228,7 +3228,7 @@ pub struct ISerializationFormatVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `input` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
     ///- `max_bytes` uses ABI storage `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u64`. Passed by value.
@@ -3327,7 +3327,7 @@ const _: () = {
         identity as __nc_arg_4_written, identity as __nc_this, identity as __nc_status,
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_callback,
+        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
         identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
@@ -3620,7 +3620,7 @@ pub struct ISerializationOutputVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr`.
@@ -3642,7 +3642,7 @@ pub struct ISerializationOutputVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. The writable buffer pointer is accompanied by `offset: u64`, `capacity: u64`, and a separate `written: *mut u64`. Old contents are not input. Only the successfully reported initialized prefix may be read; count and element storage must not alias.
     ///
@@ -3710,7 +3710,7 @@ const _: () = {
         identity as __nc_arg_0_written, identity as __nc_this, identity as __nc_status,
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_callback,
+        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
         identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
@@ -3905,7 +3905,7 @@ pub struct ISerializationPluginVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `crate :: ComArc < self :: ISerializationFormatAbi >` for `crate :: ComArc < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
@@ -3927,7 +3927,7 @@ pub struct ISerializationPluginVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
     ///
@@ -3994,7 +3994,7 @@ const _: () = {
         identity as __nc_arg_0_written, identity as __nc_this, identity as __nc_status,
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_callback,
+        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
         identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
@@ -4304,7 +4304,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4324,7 +4324,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `value` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4346,7 +4346,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `value` uses ABI storage `< :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u8`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4368,7 +4368,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `value` uses ABI storage `< :: core :: primitive :: u16 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u16`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4390,7 +4390,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `value` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4412,7 +4412,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `value` uses ABI storage `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u64`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4434,7 +4434,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `value` uses ABI storage `< :: core :: primitive :: i8 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: i8`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4456,7 +4456,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `value` uses ABI storage `< :: core :: primitive :: i16 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: i16`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4478,7 +4478,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `value` uses ABI storage `< :: core :: primitive :: i32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: i32`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4500,7 +4500,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `value` uses ABI storage `< :: core :: primitive :: i64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: i64`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4522,7 +4522,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `value` uses ABI storage `< :: core :: primitive :: f32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: f32`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4544,7 +4544,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `value` uses ABI storage `< :: core :: primitive :: f64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: f64`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4566,7 +4566,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `value` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
     ///
     ///On success, no output value is written.
@@ -4590,7 +4590,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `present` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4612,7 +4612,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4632,7 +4632,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `fields` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4654,7 +4654,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
     ///
     ///On success, no output value is written.
@@ -4678,7 +4678,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4698,7 +4698,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `length` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4720,7 +4720,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4740,7 +4740,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `pairs` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
     ///On success, no output value is written.
@@ -4762,7 +4762,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4782,7 +4782,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
     ///
@@ -4808,7 +4808,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4829,7 +4829,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `status` uses ABI storage `< crate :: NcStatus as crate :: ComValue > :: AbiRepr` for `crate :: NcStatus`. Passed by value.
     ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
     ///
@@ -4855,7 +4855,7 @@ pub struct ISerializerVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4972,7 +4972,7 @@ const _: () = {
         identity as __nc_arg_1_0_written, identity as __nc_this, identity as __nc_status,
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_callback,
+        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
         identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,

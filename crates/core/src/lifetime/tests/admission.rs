@@ -116,16 +116,16 @@ fn absent_and_half_null_boxed_owner_shapes_never_read_either_pointer() {
 
 /// Checked mutable imports reject incomplete pairs without touching storage.
 #[test]
-fn raw_mutable_loan_checks_presence_before_interface_metadata() {
-    type Loan<'a> = crate::ComMut<'a, IUnknown>;
+fn raw_mutable_borrow_checks_presence_before_interface_metadata() {
+    type Borrow<'a> = crate::ComMut<'a, IUnknown>;
     let object = core::ptr::NonNull::<u8>::dangling().as_ptr().cast::<c_void>();
     let table = core::ptr::NonNull::<IUnknownVTable>::dangling().as_ptr();
-    // SAFETY: These incomplete shapes supply no loan and need no readable pointees.
+    // SAFETY: These incomplete shapes supply no borrow and need no readable pointees.
     unsafe {
-        assert!(matches!(Loan::try_from_raw(ComRaw::null()), Err(NC_E_POINTER)));
-        assert!(matches!(Loan::try_from_raw(ComRaw { object, vtable: core::ptr::null() }), Err(NC_E_POINTER)));
+        assert!(matches!(Borrow::try_from_raw(ComRaw::null()), Err(NC_E_POINTER)));
+        assert!(matches!(Borrow::try_from_raw(ComRaw { object, vtable: core::ptr::null() }), Err(NC_E_POINTER)));
         assert!(matches!(
-            Loan::try_from_raw(ComRaw {
+            Borrow::try_from_raw(ComRaw {
                 object: core::ptr::null_mut(),
                 vtable: table
             }),

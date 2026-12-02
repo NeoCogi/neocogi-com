@@ -1,4 +1,4 @@
-//! A receiver-bound child loan prevents destruction of the owning ancestor.
+//! A receiver-bound child borrow prevents destruction of the owning ancestor.
 //! See `owner_action_requires_idle` in `proof/ComProof/Boxed.lean`.
 
 fn discard_ancestor() {

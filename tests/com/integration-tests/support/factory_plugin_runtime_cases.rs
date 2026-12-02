@@ -45,7 +45,7 @@ impl IMeasured for ExampleObjectImplementation {
 
 impl ExampleObject for ExampleObjectImplementation {
     /// Keeps the caption field borrowed throughout the caller's visit.
-    fn caption<R>(&self, lend: impl for<'loan> FnOnce(Result<Option<ComRef<'loan, INcStringAbi>>, NcStatus>) -> R) -> R {
+    fn caption<R>(&self, lend: impl for<'borrow> FnOnce(Result<Option<ComRef<'borrow, INcStringAbi>>, NcStatus>) -> R) -> R {
         match self.caption.try_borrow() {
             Ok(field) => lend(Ok(field.as_ref().map(ComArc::as_com_ref))),
             Err(_) => lend(Err(NC_E_BUSY)),

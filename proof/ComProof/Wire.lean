@@ -5,16 +5,16 @@ import ComProof.Access
 
 This model starts with abstract raw words, an abstract lookup of a readable
 table's interface identity, and native status. It checks which capability can
-be adopted and which cleanup follows a rejected transfer. Dispatch loans, boxed owners, shared owners, and retainable lenders all use
+be adopted and which cleanup follows a rejected transfer. Dispatch borrows, boxed owners, shared owners, and retainable lenders all use
 two words. The slot declares the backing and whether the pair transfers
-ownership or grants a loan. A matching provider, lawful lender,
+ownership or grants a borrow. A matching provider, lawful lender,
 readable backing and pinned code are premises. Layout, pointer provenance,
 provider implementation and actual deallocation are outside the model.
 
 ## Rust correspondence
 
 `NonNullComRaw` in `crates/core/src/arc.rs` carries both non-null words after
-construction or raw admission. A generated loan already carries the exact
+construction or raw admission. A generated borrow already carries the exact
 pair of its declared interface. The model represents optional typed pairs by
 `Option PresentPair`, the two valid forms of the two-word wire. Null object
 selects absence under the premise that the table is null as well. A present
@@ -117,7 +117,7 @@ inductive Error where
   | missingIdentity
   | wrongIdentity
   | requiredPairAbsent
-  | visitorCardinality
+  | callbackCardinality
   | budgetOutOfRange
   deriving DecidableEq, Repr
 
@@ -215,8 +215,8 @@ theorem optional_wire_shape (pair : Option PresentPair) :
       | some present => .present present) := by
   cases pair <;> rfl
 
-/-- Generated required and optional loans use the producer's typed pair.
-An optional loan arrives as exactly one of the two forms of `encodeOptional`. -/
+/-- Generated required and optional borrows use the producer's typed pair.
+An optional borrow arrives as exactly one of the two forms of `encodeOptional`. -/
 inductive BorrowedSlot where
   | required (pair : PresentPair)
   | optional (pair : Option PresentPair)
@@ -225,7 +225,7 @@ def BorrowedSlot.select : BorrowedSlot → Option PresentPair
   | .required pair => some pair
   | .optional pair => pair
 
-/-- The required loan writes its exact pair. The optional loan uses the two
+/-- The required borrow writes its exact pair. The optional borrow uses the two
 word absence encoding. -/
 def BorrowedSlot.toRaw : BorrowedSlot → RawPair
   | .required pair => pair.toRaw
@@ -407,7 +407,7 @@ def completeResult (access : Access) (status : NativeStatus) (read : Unit → Bo
   readResult status read fun slot =>
     .accepted (slot.select.map (Capability.borrowed access))
 
-/-- A failed ordinary result skips reading either an optional or required loan. -/
+/-- A failed ordinary result skips reading either an optional or required borrow. -/
 theorem failed_result_ignores_output (access : Access) (code : Nat) (read : Unit → BorrowedSlot) :
     completeResult access (.failure code) read = .rejected (.native code) none := rfl
 
@@ -621,7 +621,7 @@ theorem successful_factory_projection_preserves_owner (owner : PresentPair)
       selected.objectWord = owner.objectWord ∧ identityAt selected.tableWord = some expected := by
   exact ⟨by simp [completeFactoryProjection, checked], selected_view_keeps_origin owner checked⟩
 
-/-- The declaration determines whether the exact pair supplies only a loan
+/-- The declaration determines whether the exact pair supplies only a borrow
 or a transferred owner token. -/
 theorem same_pair_respects_declared_custody (tables : TableLookup) (pair : PresentPair)
     (exactId : checkPresent tables.suppliedIdentity expected pair = .ok ()) :
@@ -711,123 +711,123 @@ theorem weak_identity_rejection_releases_weak {checkWeak : Nat → Identity → 
       .rejected err (some (.weakShared addr)) := by
   simp [adoptWeakInput, rejected]
 
-/-- A callback records whether a typed pair was absent or the visitor returned.
-The callable loan belongs to the callback's live region. -/
+/-- Records whether delivery supplied no reference or ran the callback to completion.
+The reference is valid for the duration of the callback. -/
 inductive Delivery where
   | absent
-  | visited
+  | called
   deriving DecidableEq, Repr
 
 /-- Progress of synchronous scoped delivery. Rust separately stores the
-visitor's owned result. A duplicate overrides the first outcome. -/
-inductive VisitorProgress where
-  | unvisited
-  | visiting
+callback's owned result. A duplicate overrides the first outcome. -/
+inductive CallbackProgress where
+  | notCalled
+  | running
   | finished (delivery : Delivery)
   | duplicate
 
 /-- A callback attempt supplies a lawful optional pair, or the event records
-the return of its admitted visitor. -/
-inductive VisitorEvent where
+the return of its admitted callback. -/
+inductive CallbackEvent where
   | attempt (pair : Option PresentPair)
   | finish
 
-/-- First entry selects absence or starts the visit to the admitted pair.
-Later entry marks a duplicate without using its pair. A late return from
-the first visit leaves duplicate sticky. -/
-def advanceVisitor : VisitorProgress → VisitorEvent → Option VisitorProgress
-  | .unvisited, .attempt none => some (.finished .absent)
-  | .unvisited, .attempt (some _) => some .visiting
+/-- First entry either records absence or starts the callback with the admitted pair.
+A later entry marks a duplicate without using its pair. The duplicate state
+persists when the first callback returns. -/
+def advanceCallback : CallbackProgress → CallbackEvent → Option CallbackProgress
+  | .notCalled, .attempt none => some (.finished .absent)
+  | .notCalled, .attempt (some _) => some .running
   | _, .attempt _ => some .duplicate
-  | .visiting, .finish => some (.finished .visited)
+  | .running, .finish => some (.finished .called)
   | .duplicate, .finish => some .duplicate
   | _, .finish => none
 
 /-- Replay in chronological order. An out-of-order finish has no transition. -/
-def replayVisitor (progress : VisitorProgress) : List VisitorEvent → Option VisitorProgress
+def replayCallback (progress : CallbackProgress) : List CallbackEvent → Option CallbackProgress
   | [] => some progress
   | event :: rest => do
-      let next ← advanceVisitor progress event
-      replayVisitor next rest
+      let next ← advanceCallback progress event
+      replayCallback next rest
 
-/-- Native return settles the observation after the live loan has ended.
-A cardinality error cannot undo user effects from the first visitor. -/
-def completeVisitor (status : NativeStatus) (progress : VisitorProgress) :
+/-- Native return settles the observation after the live borrow has ended.
+A cardinality error cannot undo user effects from the first callback. -/
+def completeCallback (status : NativeStatus) (progress : CallbackProgress) :
     Except Error Delivery :=
   match status, progress with
   | .success, .finished delivery => .ok delivery
-  | .failure code, .unvisited => .error (.native code)
-  | _, _ => .error .visitorCardinality
+  | .failure code, .notCalled => .error (.native code)
+  | _, _ => .error .callbackCardinality
 
-/-- Entry after the first delivery never opens a loan. -/
-theorem later_delivery_skips_loan (progress : VisitorProgress)
-    (started : progress ≠ .unvisited) :
-    advanceVisitor progress (.attempt pair) = some .duplicate := by
-  cases progress <;> simp_all [advanceVisitor]
+/-- Entry after the first delivery never opens a borrow. -/
+theorem later_delivery_skips_borrow (progress : CallbackProgress)
+    (started : progress ≠ .notCalled) :
+    advanceCallback progress (.attempt pair) = some .duplicate := by
+  cases progress <;> simp_all [advanceCallback]
 
 /-- Duplicate stays terminal through every later attempt and finish. -/
-theorem replay_duplicate (events : List VisitorEvent) :
-    replayVisitor .duplicate events = some .duplicate := by
+theorem replay_duplicate (events : List CallbackEvent) :
+    replayCallback .duplicate events = some .duplicate := by
   induction events with
   | nil => rfl
-  | cons event _ ih => cases event <;> simpa [replayVisitor, advanceVisitor] using ih
+  | cons event _ ih => cases event <;> simpa [replayCallback, advanceCallback] using ih
 
-private theorem replay_finished_visited_iff (events : List VisitorEvent) (delivery : Delivery) :
-    replayVisitor (.finished delivery) events = some (.finished .visited) ↔
-      events = [] ∧ delivery = .visited := by
+private theorem replay_finished_called_iff (events : List CallbackEvent) (delivery : Delivery) :
+    replayCallback (.finished delivery) events = some (.finished .called) ↔
+      events = [] ∧ delivery = .called := by
   cases events with
-  | nil => simp [replayVisitor]
-  | cons event _ => cases event <;> simp [replayVisitor, advanceVisitor, replay_duplicate]
+  | nil => simp [replayCallback]
+  | cons event _ => cases event <;> simp [replayCallback, advanceCallback, replay_duplicate]
 
-private theorem replay_visiting_visited_iff (events : List VisitorEvent) :
-    replayVisitor .visiting events = some (.finished .visited) ↔ events = [.finish] := by
+private theorem replay_running_called_iff (events : List CallbackEvent) :
+    replayCallback .running events = some (.finished .called) ↔ events = [.finish] := by
   cases events with
-  | nil => simp [replayVisitor]
+  | nil => simp [replayCallback]
   | cons event _ =>
-      cases event <;> simp [replayVisitor, advanceVisitor, replay_duplicate, replay_finished_visited_iff]
+      cases event <;> simp [replayCallback, advanceCallback, replay_duplicate, replay_finished_called_iff]
 
-/-- Successful visitation requires a present first delivery, one finish
+/-- Successful callback completion requires a present first delivery, one finish
 and successful native status. Exact identity and the live lender are premises. -/
-theorem visitor_success_iff_one_delivery (status : NativeStatus) (events : List VisitorEvent) :
-    (replayVisitor .unvisited events).map (completeVisitor status) = some (.ok .visited) ↔
+theorem callback_success_iff_one_delivery (status : NativeStatus) (events : List CallbackEvent) :
+    (replayCallback .notCalled events).map (completeCallback status) = some (.ok .called) ↔
       status = .success ∧ ∃ pair, events = [.attempt (some pair), .finish] := by
   have accepted :
-      (replayVisitor .unvisited events).map (completeVisitor status) = some (.ok .visited) ↔
-        status = .success ∧ replayVisitor .unvisited events = some (.finished .visited) := by
-    cases status <;> cases replayVisitor .unvisited events with
+      (replayCallback .notCalled events).map (completeCallback status) = some (.ok .called) ↔
+        status = .success ∧ replayCallback .notCalled events = some (.finished .called) := by
+    cases status <;> cases replayCallback .notCalled events with
     | none => simp
-    | some progress => cases progress <;> simp [completeVisitor]
+    | some progress => cases progress <;> simp [completeCallback]
   rw [accepted]
   apply and_congr_right
   intro _
   cases events with
-  | nil => simp [replayVisitor]
+  | nil => simp [replayCallback]
   | cons event rest =>
       cases event with
-      | finish => simp [replayVisitor, advanceVisitor]
+      | finish => simp [replayCallback, advanceCallback]
       | attempt wire =>
           cases wire with
-          | none => simp [replayVisitor, advanceVisitor, replay_finished_visited_iff]
-          | some pair => simp [replayVisitor, advanceVisitor, replay_visiting_visited_iff]
+          | none => simp [replayCallback, advanceCallback, replay_finished_called_iff]
+          | some pair => simp [replayCallback, advanceCallback, replay_running_called_iff]
 
-/-- A visit uses the original signed pair supplied by the producer. -/
-theorem visitor_success_preserves_words_and_identity
+/-- The callback uses the original signed pair supplied by the producer. -/
+theorem callback_success_preserves_words_and_identity
     {identityAt : Nat → Option Identity} (status : NativeStatus)
-    (events : List VisitorEvent)
-    (exact : ∀ pair, VisitorEvent.attempt (some pair) ∈ events →
+    (events : List CallbackEvent)
+    (exact : ∀ pair, CallbackEvent.attempt (some pair) ∈ events →
       identityAt pair.tableWord = some expected)
-    (visited : (replayVisitor .unvisited events).map (completeVisitor status) = some (.ok .visited)) :
+    (called : (replayCallback .notCalled events).map (completeCallback status) = some (.ok .called)) :
     ∃ pair : PresentPair, events = [.attempt (some pair), .finish] ∧
       encodeOptional (some pair) = pair.toRaw ∧ identityAt pair.tableWord = some expected := by
-  obtain ⟨_, pair, delivery⟩ := (visitor_success_iff_one_delivery status events).mp visited
+  obtain ⟨_, pair, delivery⟩ := (callback_success_iff_one_delivery status events).mp called
   exact ⟨pair, delivery, rfl, exact pair (by simp [delivery])⟩
 
 /-- The native status is selected as the error's cause only before entry.
 Rust can emit the same status value for a native cause and a protocol cause. -/
-theorem visitor_native_cause_iff_unvisited (code : Nat) (progress : VisitorProgress) :
-    completeVisitor (.failure code) progress = .error (.native code) ↔
-      progress = .unvisited := by
-  cases progress <;> simp [completeVisitor]
+theorem callback_native_cause_iff_not_called (code : Nat) (progress : CallbackProgress) :
+    completeCallback (.failure code) progress = .error (.native code) ↔
+      progress = .notCalled := by
+  cases progress <;> simp [completeCallback]
 
 section Examples
 
@@ -980,54 +980,54 @@ example : adoptBoxedInput tables expected
     ⟨some 11, none⟩ = .rejected .malformedPair none := rfl
 
 /-- Replay the worked fixture from the same initial state as the theorem. -/
-private def replay := replayVisitor .unvisited
+private def replay := replayCallback .notCalled
 
 /-!
-## Finishing a scoped visitor
+## Finishing a scoped callback
 
-The first callback marks delivery and selects the typed loan. A duplicate
-returns before recovering another loan. The first entry can still store its
-visitor result. Later status completion rejects the duplicate.
+The first callback marks delivery and selects the typed borrow. A duplicate
+returns before recovering another borrow. The first entry can still store its
+callback result. Later status completion rejects the duplicate.
 
 ```rust
 match (state.delivery.into_inner(), status.is_ok()) {
-    (Delivery::Unvisited(_), false) => Err(status),
+    (Delivery::NotCalled(_), false) => Err(status),
     (Delivery::Once(_), true) => Ok(state.result.into_inner()),
-    (Delivery::Duplicate(_), _) | (Delivery::Once(_), false) | (Delivery::Unvisited(_), true) => Err(NC_E_INVALID_ARG),
+    (Delivery::Duplicate(_), _) | (Delivery::Once(_), false) | (Delivery::NotCalled(_), true) => Err(NC_E_INVALID_ARG),
 }
 ```
 
 The provider supplies the live lender and delivers synchronously on the
-invoking thread. The callback bounds the caller's use of the typed loan.
+invoking thread. The callback bounds the caller's use of the typed borrow.
 [`scoped_result.rs`](../../crates/core/src/scoped_result.rs),
 [`with_child_mut` fixture](../../tests/com/integration-tests/exclusive_com.rs).
 -/
 
-example : (replay [.attempt none]).map (completeVisitor .success) = some (.ok .absent) := rfl
+example : (replay [.attempt none]).map (completeCallback .success) = some (.ok .absent) := rfl
 
-example : (replay [.attempt (some firstOwner), .finish]).map (completeVisitor .success) =
-    some (.ok .visited) := rfl
+example : (replay [.attempt (some firstOwner), .finish]).map (completeCallback .success) =
+    some (.ok .called) := rfl
 
-example : (replay []).map (completeVisitor .success) = some (.error .visitorCardinality) := rfl
+example : (replay []).map (completeCallback .success) = some (.error .callbackCardinality) := rfl
 
-example : (replay [.attempt (some firstOwner)]).map (completeVisitor .success) =
-    some (.error .visitorCardinality) := rfl
+example : (replay [.attempt (some firstOwner)]).map (completeCallback .success) =
+    some (.error .callbackCardinality) := rfl
 
--- Absence consumes first-entry authority even when the visitor never runs.
+-- Absence consumes first-entry authority even when the callback never runs.
 example : replay [.attempt none] = some (.finished .absent) ∧
     replay [.attempt none, .attempt (some firstOwner)] = some .duplicate := ⟨rfl, rfl⟩
 
 -- The first callback's return keeps duplicate sticky after a reentrant attempt.
-example : replay [.attempt (some firstOwner)] = some .visiting ∧
+example : replay [.attempt (some firstOwner)] = some .running ∧
     replay [.attempt (some firstOwner), .attempt (some secondOwner)] = some .duplicate ∧
     (replay [.attempt (some firstOwner), .attempt (some secondOwner), .finish]).map
-      (completeVisitor .success) = some (.error .visitorCardinality) := ⟨rfl, rfl, rfl⟩
+      (completeCallback .success) = some (.error .callbackCardinality) := ⟨rfl, rfl, rfl⟩
 
 -- The same NC_E_INVALID_ARG can come from native status or the protocol.
-example : (replay []).map (completeVisitor (.failure 4)) = some (.error (.native 4)) := rfl
+example : (replay []).map (completeCallback (.failure 4)) = some (.error (.native 4)) := rfl
 
-example : (replay [.attempt none]).map (completeVisitor (.failure 4)) =
-    some (.error .visitorCardinality) := rfl
+example : (replay [.attempt none]).map (completeCallback (.failure 4)) =
+    some (.error .callbackCardinality) := rfl
 
 end Examples
 

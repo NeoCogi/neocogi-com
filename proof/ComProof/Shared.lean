@@ -539,7 +539,7 @@ def checkRootBudget (objects depth : Nat) : Except Wire.Error Nat :=
   | 0, _ | _, 0 => .error .budgetOutOfRange
   | remaining + 1, _ + 1 => .ok remaining
 
-/-- Save consumes an admitted root loan. Its only root-related acquisition
+/-- Save borrows an admitted root. Its only root-related acquisition
 selects the persistence facet for the active frame after the budget passes.
 The native writer opens before this lookup, as checked by the Rust fixtures. -/
 def selectSaveRoot (identityAt : Nat → Option Wire.Identity) (catalog : Wire.SharedCatalog identityAt)
@@ -843,7 +843,7 @@ theorem canTransferShared_weakens {source target : Borrow.Threading}
   exact ⟨bounded.1 allowed.1, bounded.2 allowed.2⟩
 
 /-- A transferable shared handle's trait bits also satisfy `Borrow.canSend` for
-an independently lawful borrowed worker loan. -/
+an independently lawful reference used by a worker. -/
 theorem canTransferShared_implies_canSend {mode : Borrow.Threading}
     (allowed : canTransferShared mode = true) (access : Borrow.Access) :
     Borrow.canSend mode access = true := by

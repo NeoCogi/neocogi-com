@@ -35,7 +35,7 @@ The interface supplies the public identity, threading capability, callable
 surface, and required interfaces. The implementation supplies private
 state and method bodies. Typed facade storage contains one Rust value and its
 policy-specific lifetime header. Shared storage counts strong and weak owners.
-Boxed storage has a single owner and uses Rust loans for access.
+Boxed storage has a single owner and uses Rust borrows for access.
 `ComObject` supplies the single implementation proof; the macro emits no private
 storage companion or per-provider lifecycle bodies. Static tables implement signature-checked
 `QueryInterface`; handles carry the allocation and selected table, so interfaces
@@ -55,7 +55,7 @@ objects that are not implementations of a single interface contract. All externa
 constructible component objects should instead be returned by a generated
 interface method.
 
-Mutable interface methods require an exclusive target loan. Shared providers use
+Mutable interface methods require an exclusive borrow of the target. Shared providers use
 `&self` and choose field-level synchronization for the state they need to change.
 
 ## Factory implementations and plugin roots

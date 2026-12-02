@@ -10,7 +10,7 @@ use crate::ComInterface;
 
 /// Two-word C ABI record for an object address and an interface dispatch table.
 ///
-/// A present loan or owner requires both fields non-null. Optional interface
+/// A present borrow or owner requires both fields non-null. Optional interface
 /// slots use two null words for absence. A present pair supplies the matching
 /// live object and readable exact table under the declaring slot's contract.
 /// The producer of an admitted optional slot must not supply a half-null pair.
@@ -94,14 +94,14 @@ impl<T: ComInterface + ?Sized> Eq for ComRaw<T> {}
 /// copyable::<NcRawSharedOwner<IUnknown>>();
 /// ```
 ///
-/// Dispatch loans do not carry a transferred owner:
+/// Dispatch borrows do not carry a transferred owner:
 /// ```compile_fail
 /// use neocogi_com::{ComRef, IUnknown, NcRawSharedOwner};
-/// fn owner(loan: ComRef<'_, IUnknown>) -> NcRawSharedOwner<IUnknown> { loan.as_raw() }
+/// fn owner(borrow: ComRef<'_, IUnknown>) -> NcRawSharedOwner<IUnknown> { borrow.as_raw() }
 /// ```
 /// ```compile_fail
 /// use neocogi_com::{ComMut, IUnknown, NcRawSharedOwner};
-/// fn owner(loan: ComMut<'_, IUnknown>) -> NcRawSharedOwner<IUnknown> { loan.as_raw() }
+/// fn owner(borrow: ComMut<'_, IUnknown>) -> NcRawSharedOwner<IUnknown> { borrow.as_raw() }
 /// ```
 #[repr(C)]
 pub struct NcRawSharedOwner<T: ComInterface + ?Sized> {
@@ -148,14 +148,14 @@ impl<T: ComInterface + ?Sized> core::fmt::Debug for NcRawSharedOwner<T> {
 /// Copying the record acquires nothing. The producer retains the original
 /// owner throughout the enclosing borrow and supplies its common shared backing.
 ///
-/// Dispatch loans do not grant retention:
+/// Dispatch borrows do not grant retention:
 /// ```compile_fail
 /// use neocogi_com::{ComRef, IUnknown, NcRawSharedLender};
-/// fn lender(loan: ComRef<'_, IUnknown>) -> NcRawSharedLender<IUnknown> { loan.as_raw() }
+/// fn lender(borrow: ComRef<'_, IUnknown>) -> NcRawSharedLender<IUnknown> { borrow.as_raw() }
 /// ```
 /// ```compile_fail
 /// use neocogi_com::{ComMut, IUnknown, NcRawSharedLender};
-/// fn lender(loan: ComMut<'_, IUnknown>) -> NcRawSharedLender<IUnknown> { loan.as_raw() }
+/// fn lender(borrow: ComMut<'_, IUnknown>) -> NcRawSharedLender<IUnknown> { borrow.as_raw() }
 /// ```
 #[repr(C)]
 pub struct NcRawSharedLender<T: ComInterface + ?Sized> {

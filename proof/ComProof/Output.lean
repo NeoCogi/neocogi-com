@@ -80,7 +80,7 @@ private theorem errorCode_none_iff {answer : Except ε α} :
     errorCode answer = none ↔ ∃ value, answer = .ok value := by
   cases answer <;> simp [errorCode]
 
-/-- Check capacity before visiting the reported prefix. Stop on its first error. -/
+/-- Check capacity before validating the reported prefix. Stop on its first error. -/
 def acquirePrefix (buffer : Prefix) : Except Error Nat :=
   if buffer.written ≤ buffer.capacity then
     match (List.range buffer.written).findSome? (errorCode ∘ buffer.check) with

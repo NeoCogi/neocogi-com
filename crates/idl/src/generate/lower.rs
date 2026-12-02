@@ -101,20 +101,20 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
                 AbiArgKind::BorrowedValue { value_ty: Box::new(value_ty) },
             )
         }
-        ParameterPassing::SharedLoan { .. } | ParameterPassing::MutableLoan { .. } => {
+        ParameterPassing::SharedBorrow { .. } | ParameterPassing::MutableBorrow { .. } => {
             let interface = object(graph, module, ty)?;
             let nc = &graph.support;
 
             let (access, rust_ty) = match passing {
-                ParameterPassing::SharedLoan { optional: false } => (InterfaceBorrow::Shared, quote! { #nc::ComRef<'_, #interface> }),
-                ParameterPassing::SharedLoan { optional: true } => {
+                ParameterPassing::SharedBorrow { optional: false } => (InterfaceBorrow::Shared, quote! { #nc::ComRef<'_, #interface> }),
+                ParameterPassing::SharedBorrow { optional: true } => {
                     (InterfaceBorrow::OptionalShared, quote! { ::core::option::Option<#nc::ComRef<'_, #interface>> })
                 }
-                ParameterPassing::MutableLoan { optional: false } => (InterfaceBorrow::Mutable, quote! { #nc::ComMut<'_, #interface> }),
-                ParameterPassing::MutableLoan { optional: true } => {
+                ParameterPassing::MutableBorrow { optional: false } => (InterfaceBorrow::Mutable, quote! { #nc::ComMut<'_, #interface> }),
+                ParameterPassing::MutableBorrow { optional: true } => {
                     (InterfaceBorrow::OptionalMutable, quote! { ::core::option::Option<#nc::ComMut<'_, #interface>> })
                 }
-                _ => unreachable!("filtered interface loans"),
+                _ => unreachable!("filtered interface borrows"),
             };
             (
                 rust_type(rust_ty)?,
@@ -146,7 +146,7 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
     })
 }
 
-/// Uses the bound return slot to emit exactly one transfer or loan contract.
+/// Uses the bound return slot to emit exactly one transfer or borrow contract.
 fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) -> Result<AbiReturn, GenerateError> {
     let ty = method.return_payload();
     let passing = method
@@ -172,7 +172,7 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
         ReturnPassing::SharedOwner { optional } => (InterfaceOwnership::Shared, quote! { ComArc }, optional),
         ReturnPassing::BoxOwner => (InterfaceOwnership::Exclusive, quote! { ComBox }, false),
         ReturnPassing::SharedObserver => (InterfaceOwnership::WeakShared, quote! { ComWeak }, false),
-        ReturnPassing::BorrowedLoan { mutable, .. } | ReturnPassing::ScopedLoan { mutable } => {
+        ReturnPassing::BorrowedResult { mutable, .. } | ReturnPassing::ScopedBorrow { mutable } => {
             let interface_ty = object(graph, module, ty)?;
             let nc = &graph.support;
 
@@ -181,19 +181,19 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
             } else {
                 quote! { ComRef }
             };
-            let loan = quote! { #nc::#wrapper<'_, #interface_ty> };
-            let optional = !matches!(passing, ReturnPassing::BorrowedLoan { optional: false, .. });
+            let borrow = quote! { #nc::#wrapper<'_, #interface_ty> };
+            let optional = !matches!(passing, ReturnPassing::BorrowedResult { optional: false, .. });
             let rust_ty = if optional {
-                quote! { ::core::option::Option<#loan> }
+                quote! { ::core::option::Option<#borrow> }
             } else {
-                loan
+                borrow
             };
             let abi_ty = syn::parse_quote!(#nc::ComRaw<#interface_ty>);
             let interface_ty = Box::new(interface_ty);
-            let kind = if matches!(passing, ReturnPassing::ScopedLoan { .. }) {
-                AbiReturnKind::ScopedLoan { interface_ty, mutable }
+            let kind = if matches!(passing, ReturnPassing::ScopedBorrow { .. }) {
+                AbiReturnKind::ScopedBorrow { interface_ty, mutable }
             } else {
-                AbiReturnKind::BorrowedLoan { interface_ty, mutable, optional }
+                AbiReturnKind::BorrowedResult { interface_ty, mutable, optional }
             };
             return Ok(AbiReturn {
                 rust_ty: rust_type(rust_ty)?,

@@ -71,10 +71,10 @@ fn parameter_type(graph: &Generation<'_>, module: &ResolvedModule, parameter: &c
         .ok_or_else(|| GenerateError::new("input slot lacks its resolved passing rule"))?;
     let kind = match passing {
         ParameterPassing::Copied => "Value",
-        ParameterPassing::BorrowedValue | ParameterPassing::BorrowedText | ParameterPassing::SharedLoan { optional: false } => "Borrowed",
-        ParameterPassing::SharedLoan { optional: true } => "OptionalBorrowedInterface",
-        ParameterPassing::MutableLoan { optional: false } => "MutableBorrowedInterface",
-        ParameterPassing::MutableLoan { optional: true } => "OptionalMutableBorrowedInterface",
+        ParameterPassing::BorrowedValue | ParameterPassing::BorrowedText | ParameterPassing::SharedBorrow { optional: false } => "Borrowed",
+        ParameterPassing::SharedBorrow { optional: true } => "OptionalBorrowedInterface",
+        ParameterPassing::MutableBorrow { optional: false } => "MutableBorrowedInterface",
+        ParameterPassing::MutableBorrow { optional: true } => "OptionalMutableBorrowedInterface",
         ParameterPassing::InputBuffer => "InputBuffer",
         ParameterPassing::OutputBuffer => "OutputBuffer",
         ParameterPassing::ConsumingBox => return exclusive_type(graph, module, ty),
@@ -90,12 +90,12 @@ fn return_type(graph: &Generation<'_>, module: &ResolvedModule, method: &Method)
     let kind = match passing {
         ReturnPassing::Unit | ReturnPassing::Copied | ReturnPassing::SharedOwner { optional: false } | ReturnPassing::SharedObserver => "Value",
         ReturnPassing::SharedOwner { optional: true } => "OptionalOwnedInterface",
-        ReturnPassing::BorrowedLoan { mutable: false, optional: false } => "BorrowedInterfaceResult",
-        ReturnPassing::BorrowedLoan { mutable: false, optional: true } => "OptionalBorrowedInterfaceResult",
-        ReturnPassing::BorrowedLoan { mutable: true, optional: false } => "MutableBorrowedInterfaceResult",
-        ReturnPassing::BorrowedLoan { mutable: true, optional: true } => "OptionalMutableBorrowedInterfaceResult",
-        ReturnPassing::ScopedLoan { mutable: false } => "ScopedBorrowedInterface",
-        ReturnPassing::ScopedLoan { mutable: true } => "ScopedMutableBorrowedInterface",
+        ReturnPassing::BorrowedResult { mutable: false, optional: false } => "BorrowedInterfaceResult",
+        ReturnPassing::BorrowedResult { mutable: false, optional: true } => "OptionalBorrowedInterfaceResult",
+        ReturnPassing::BorrowedResult { mutable: true, optional: false } => "MutableBorrowedInterfaceResult",
+        ReturnPassing::BorrowedResult { mutable: true, optional: true } => "OptionalMutableBorrowedInterfaceResult",
+        ReturnPassing::ScopedBorrow { mutable: false } => "ScopedBorrowedInterface",
+        ReturnPassing::ScopedBorrow { mutable: true } => "ScopedMutableBorrowedInterface",
         ReturnPassing::BoxOwner => return exclusive_type(graph, module, method.return_payload()),
     };
     let ty = match passing {

@@ -68,7 +68,7 @@ interface INativeCapability {
     fn direct_loan(&self, mode: u32) -> Option<&INativeValue>;
 }
 
-/// Required loans from a unique receiver, with optional scoped mutation.
+/// Required borrows from a unique receiver, with optional scoped mutation.
 interface INativeBoxedActions {
     fn find(&self) -> Option<ComArc<INativeValue>>;
     fn invalidate(&mut self);

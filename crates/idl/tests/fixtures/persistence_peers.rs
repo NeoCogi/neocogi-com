@@ -58,7 +58,7 @@ macro_rules! provider {
                 }
                 Ok(())
             }
-            /// Dispatches empty and nonempty lists through the required loan.
+            /// Dispatches empty and nonempty lists through the required borrow.
             fn restore(
                 &self,
                 version: u32,

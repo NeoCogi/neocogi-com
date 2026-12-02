@@ -339,7 +339,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
     let output = invoke(
         "check",
         r#"
-        fn cannot_send_local_base_of_shared_loan(owner: &ComBox<CombinedAbi>) {
+        fn cannot_send_local_base_of_shared_borrow(owner: &ComBox<CombinedAbi>) {
             let combined = owner.as_com_ref();
             let base: &LocalWrapper = &combined;
             assert_eq!(base.value(), Ok(42));
@@ -423,15 +423,15 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         use neocogi_com::serialization::{IDeserializer, ScopedDeserializer};
         use neocogi_com::serialization::scope::ScopedComProvider;
         fn wrong_thread<T: IDeserializer>(owner: &mut ScopedComProvider<T>) {
-            let loan = ScopedDeserializer::lend(owner);
-            std::thread::scope(|scope| scope.spawn(move || loan.as_raw().is_present()).join().unwrap());
+            let borrow = ScopedDeserializer::lend(owner);
+            std::thread::scope(|scope| scope.spawn(move || borrow.as_raw().is_present()).join().unwrap());
         }
         fn main() {}
     "#,
     );
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        !output.status.success() && error.contains("E0277") && error.contains("IDeserializerAbi") && error.contains("move || loan.as_raw()"),
+        !output.status.success() && error.contains("E0277") && error.contains("IDeserializerAbi") && error.contains("move || borrow.as_raw()"),
         "{error}"
     );
 

@@ -94,7 +94,7 @@ pub(super) fn method(input: ParseStream<'_>, attributes: &[Attribute]) -> syn::R
     ))
 }
 
-/// Accepts a bare visitor annotation on a method and keeps it out of Rust docs.
+/// Accepts a bare scoped callback annotation on a method and keeps it out of Rust docs.
 fn method_attributes(attributes: &[Attribute]) -> syn::Result<(Vec<String>, bool)> {
     let mut docs = Vec::new();
     let mut scoped = false;

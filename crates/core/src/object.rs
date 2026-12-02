@@ -40,8 +40,8 @@ pub struct IUnknown {
 /// C-compatible vtable for [`IUnknown`].
 ///
 /// This table describes the selected method view. The declared ABI slot
-/// supplies any ownership authority independently. Callers must keep the selected table, metadata and provider code available
-/// for their entire loan or owner lifetime.
+/// supplies any ownership authority independently. Callers must keep the selected
+/// table, metadata and provider code available for as long as the borrow or owner lives.
 #[repr(C)]
 pub struct IUnknownVTable {
     /// Identity of the actual interface selected by this vtable, including its
@@ -82,7 +82,7 @@ unsafe impl Sync for IUnknownVTable {}
 ///   matching readable table. Storage, immutable table and identity, and
 ///   provider code stay valid throughout the access granted by the slot. A
 ///   [`crate::ComRef`] or [`crate::ComMut`] carries a live shared or exclusive
-///   target loan from its lender and can refer to caller-owned storage.
+///   target borrow from its lender and can refer to caller-owned storage.
 /// - Checked raw admission tests the pointer words before reading the table.
 ///   An exact identity check precedes typed ABI argument or result dispatch.
 ///   An inherited Rust view may use a physically compatible base table prefix;

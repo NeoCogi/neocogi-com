@@ -18,7 +18,7 @@ fn methods<'a>(graph: &'a ResolvedModules, name: &str) -> &'a [Method] {
     &interface.methods
 }
 
-/// A visitor's fixed outer result must be a bundled option of a possible loan.
+/// A scoped callback requires the bundled option of a possible borrowed interface.
 #[test]
 fn unused_scoped_templates_reject_impossible_result_shapes() {
     for (prefix, result) in [
@@ -76,7 +76,7 @@ fn scoped_templates_defer_bound_parameters_and_interface_targets() {
             .unwrap();
         assert_eq!(
             methods(&graph, &declaration.name)[0].return_passing(),
-            Some(ReturnPassing::ScopedLoan { mutable })
+            Some(ReturnPassing::ScopedBorrow { mutable })
         );
     }
     let scalar = "interface IVisitor<T> { #[scoped] fn get(&self) -> Option<T>; } struct Use { visitor: ComArc<IVisitor<u32>> }";
@@ -107,16 +107,28 @@ fn standard_optional_root_uses_directional_passing() {
         struct Stored { owner: Option<ComArc<INcString>> }",
     )
     .unwrap();
-    let [receive, echo, child, loan, required, required_edit, optional_edit, visit, visit_edit, cursor] = methods(&graph, "ISource") else {
+    let [
+        receive,
+        echo,
+        child,
+        borrowed,
+        required,
+        required_edit,
+        optional_edit,
+        visit,
+        visit_edit,
+        cursor,
+    ] = methods(&graph, "ISource")
+    else {
         panic!("method count")
     };
     assert_eq!(
         receive.parameters.iter().map(|parameter| parameter.passing().unwrap()).collect::<Vec<_>>(),
         [
-            ParameterPassing::SharedLoan { optional: false },
-            ParameterPassing::MutableLoan { optional: false },
-            ParameterPassing::SharedLoan { optional: true },
-            ParameterPassing::MutableLoan { optional: true },
+            ParameterPassing::SharedBorrow { optional: false },
+            ParameterPassing::MutableBorrow { optional: false },
+            ParameterPassing::SharedBorrow { optional: true },
+            ParameterPassing::MutableBorrow { optional: true },
             ParameterPassing::BorrowedText,
         ]
     );
@@ -132,23 +144,23 @@ fn standard_optional_root_uses_directional_passing() {
         (ReturnPassing::SharedOwner { optional: true }, ReturnProjection::Direct)
     );
     assert_eq!(
-        (loan.return_passing().unwrap(), loan.return_projection),
-        (ReturnPassing::BorrowedLoan { mutable: false, optional: true }, ReturnProjection::Fallible)
+        (borrowed.return_passing().unwrap(), borrowed.return_projection),
+        (ReturnPassing::BorrowedResult { mutable: false, optional: true }, ReturnProjection::Fallible)
     );
     assert_eq!(
         required.return_passing().unwrap(),
-        ReturnPassing::BorrowedLoan { mutable: false, optional: false }
+        ReturnPassing::BorrowedResult { mutable: false, optional: false }
     );
     assert_eq!(
         required_edit.return_passing().unwrap(),
-        ReturnPassing::BorrowedLoan { mutable: true, optional: false }
+        ReturnPassing::BorrowedResult { mutable: true, optional: false }
     );
     assert_eq!(
         optional_edit.return_passing().unwrap(),
-        ReturnPassing::BorrowedLoan { mutable: true, optional: true }
+        ReturnPassing::BorrowedResult { mutable: true, optional: true }
     );
-    assert_eq!(visit.return_passing().unwrap(), ReturnPassing::ScopedLoan { mutable: false });
-    assert_eq!(visit_edit.return_passing().unwrap(), ReturnPassing::ScopedLoan { mutable: true });
+    assert_eq!(visit.return_passing().unwrap(), ReturnPassing::ScopedBorrow { mutable: false });
+    assert_eq!(visit_edit.return_passing().unwrap(), ReturnPassing::ScopedBorrow { mutable: true });
     assert_eq!(
         (cursor.return_passing().unwrap(), cursor.return_projection),
         (ReturnPassing::Copied, ReturnProjection::Direct)
@@ -201,7 +213,7 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
     assert_eq!(lookup.len(), 3);
     for expected in [
         ReturnPassing::SharedOwner { optional: true },
-        ReturnPassing::BorrowedLoan { mutable: false, optional: true },
+        ReturnPassing::BorrowedResult { mutable: false, optional: true },
         ReturnPassing::Copied,
     ] {
         let index = lookup.iter().position(|passing| *passing == expected).unwrap();
@@ -288,9 +300,9 @@ fn imported_writable_buffer_admission_identifies_the_template_and_request() {
     assert_eq!(interface.methods[0].parameters[0].passing(), Some(ParameterPassing::OutputBuffer));
 }
 
-/// A retained generic argument cannot carry the bundled optional-loan wrapper.
+/// A retained generic argument cannot carry the bundled optional borrow wrapper.
 #[test]
-fn wrapped_generic_loans_report_the_argument_using_bound_option_identity() {
+fn wrapped_generic_borrows_report_the_argument_using_bound_option_identity() {
     for (import, argument) in [
         ("", "ComArc<ILookup<Option<&INcString>>>"),
         ("use neocogi.lang::Option;", "Phantom<Option<&ILoan>>"),
@@ -324,7 +336,7 @@ fn wrapped_generic_loans_report_the_argument_using_bound_option_identity() {
 
 /// Imported templates still resolve the bundled option after transitive substitution.
 #[test]
-fn transitive_specialization_keeps_optional_loan_slots() {
+fn transitive_specialization_keeps_optional_borrow_slots() {
     let leaf = parse_module(
         Path::new("proof/leaf.ncidl"),
         "use neocogi.lang::Option;
@@ -353,8 +365,11 @@ fn transitive_specialization_keeps_optional_loan_slots() {
         .find(|decl| decl.specialization.as_ref().is_some_and(|origin| origin.template.segments == ["ILookup"]))
         .unwrap();
     let method = &methods(&graph, &instance.name)[0];
-    assert_eq!(method.parameters[0].passing().unwrap(), ParameterPassing::MutableLoan { optional: true });
-    assert_eq!(method.return_passing().unwrap(), ReturnPassing::BorrowedLoan { mutable: true, optional: true });
+    assert_eq!(method.parameters[0].passing().unwrap(), ParameterPassing::MutableBorrow { optional: true });
+    assert_eq!(
+        method.return_passing().unwrap(),
+        ReturnPassing::BorrowedResult { mutable: true, optional: true }
+    );
 }
 
 /// Every inherited guarantee survives and each mode has a distinct native digest.
@@ -418,7 +433,7 @@ fn scoped_getter_coexists_with_inherited_with_prefix_method() {
     .unwrap();
     assert_eq!(
         methods(&graph, "IDerived")[0].return_passing().unwrap(),
-        ReturnPassing::ScopedLoan { mutable: false }
+        ReturnPassing::ScopedBorrow { mutable: false }
     );
 }
 

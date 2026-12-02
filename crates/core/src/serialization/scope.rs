@@ -1,6 +1,6 @@
 //! Call-scoped exclusive format objects for borrowed or fixed-capacity storage.
 //!
-//! These adapters implement ordinary COM calls through lifetime-bound loans. A capability cannot outlive its lender.
+//! These adapters lend the interface for ordinary COM calls for the lifetime of the borrow.
 //! Owned format objects use the facade's ordinary COM allocation/lifetime path.
 
 use core::{

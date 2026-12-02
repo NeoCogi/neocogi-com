@@ -257,7 +257,7 @@ mod pair_inputs {
     };
 
     #[com_object(IAcceptPair)]
-    /// Observes which loan reached the typed provider.
+    /// Observes which borrow reached the typed provider.
     struct Receiver {
         /// Pair supplied by the test's separate live lender.
         expected: ComRaw<IUnknown>,
@@ -272,7 +272,7 @@ mod pair_inputs {
     }
 
     #[test]
-    fn required_loan_preserves_the_supplied_pair_through_dispatch() {
+    fn required_borrow_preserves_the_supplied_pair_through_dispatch() {
         let lender = ComArc::<IUnknown>::new(Toggle::default());
         let calls = Rc::new(Cell::new(0));
         let receiver = ComArc::<IAcceptPairAbi>::new(Receiver {

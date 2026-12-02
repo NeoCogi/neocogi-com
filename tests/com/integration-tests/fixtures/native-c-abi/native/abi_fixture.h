@@ -73,7 +73,7 @@ typedef struct NcRawSharedOwner {
 } NcRawSharedOwner;
 
 typedef struct NcRawSharedLender {
-    /* The source keeps its strong credit live during the loan. */
+    /* The source keeps its strong credit live during the borrow. */
     NcRawInterface view;
 } NcRawSharedLender;
 

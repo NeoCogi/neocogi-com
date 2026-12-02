@@ -29,10 +29,10 @@ impl NcSharedWeakRaw {
     }
 }
 
-/// Call-scoped native loan of an admitted exact weak token.
+/// Call-scoped native borrow of an admitted exact weak token.
 #[repr(transparent)]
 pub struct NcSharedWeakLender<T: ComInterface + ?Sized> {
-    /// Present shared bookkeeping retained by the caller's weak loan.
+    /// Present shared bookkeeping retained by the caller's weak borrow.
     pub(crate) control: NonNull<NcSharedLifetimeState>,
     /// Exact interface and signed access capability established at admission.
     pub(crate) marker: PhantomData<fn(*const T) -> *const T>,
@@ -44,7 +44,7 @@ impl<T: ComInterface + ?Sized> Clone for NcSharedWeakLender<T> {
     }
 }
 impl<T: ComInterface + ?Sized> NcSharedWeakLender<T> {
-    /// Acquires one weak credit from the already admitted loan.
+    /// Acquires one weak credit from the already admitted borrow.
     ///
     /// # Safety
     /// The original weak lender keeps this header and exact interface live.
@@ -112,7 +112,7 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
     pub fn as_raw(&self) -> NcSharedWeakRaw {
         NcSharedWeakRaw { control: self.control.as_ptr() }
     }
-    /// Encodes an admitted wire loan without acquiring a credit.
+    /// Encodes a borrowed ABI view of this token without acquiring a credit.
     pub(crate) fn as_lender(&self) -> NcSharedWeakLender<T> {
         NcSharedWeakLender {
             control: self.control,

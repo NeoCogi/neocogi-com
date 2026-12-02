@@ -84,12 +84,12 @@ impl IObjectChildren for EmptyChildren {
 
 let owner: ComBox<IObjectChildrenAbi> = ComBox::new(EmptyChildren);
 assert_eq!(owner.count().unwrap(), 0);
-let loan = owner.as_com_ref();
-assert_eq!(loan.count().unwrap(), 0);
+let borrow = owner.as_com_ref();
+assert_eq!(borrow.count().unwrap(), 0);
 drop(owner);
 ```
 
-Owners and loans use one generated `IFooWrapper` method view. A live owner's
+Owners and borrows use one generated `IFooWrapper` method view. A live owner's
 `as_com_ref()` lends shared access. A unique box's `as_com_mut()` lends
 exclusive access to the target.
 Both use `pointer.method()` without an interface-specific trait import.
@@ -164,8 +164,8 @@ These values remain usable independently of subsequent catalog lookups.
 - Checked methods use `Result<T, NcStatus>`. Unit uses a status-only native slot.
 - Whole-value mutation requires an exclusive receiver. Shared receivers can use Rust interior mutability.
 - Use fixed-width ABI values and generated records/enums.
-- Use `ComRef<'_, IFooAbi>` for shared loans, `ComMut<'_, IFooAbi>` for mutable
-  loans, and `ComArc<IFooAbi>` for shared-owner returns.
+- Use `ComRef<'_, IFooAbi>` for shared borrows, `ComMut<'_, IFooAbi>` for mutable
+  borrows, and `ComArc<IFooAbi>` for shared-owner returns.
 - Use bounded copy views for call-scoped buffers and COM objects such as
   `INcStringAbi` or `INcBytesAbi` for owned variable-size data.
 - Never expose Rust trait objects, `String`, `Vec<T>`, slices, arbitrary
@@ -177,7 +177,7 @@ These values remain usable independently of subsequent catalog lookups.
 Objects are thread-local by default. NCIDL supports send-only, sync-only
 and combined evidence. The generated provider must satisfy the matching
 Rust trait bounds. Shared ownership crosses threads only with both
-guarantees. Read loans require Sync to cross threads.
+guarantees. Shared references require `Sync` to cross threads.
 
 ## IDL implementation and factory plugin
 
@@ -283,11 +283,11 @@ producer must honor its threading promise. Plugin dependency IDs affect
 load order but never trigger path discovery or recursive loading.
 
 Offline inspection uses the unsafe
-`runtime.with_plugin_library_descriptor(path, visitor)` method.
-The path must identify trusted code, and the visitor must not panic across its
-C callback boundary. It borrows the
-validated `NcPluginDescriptor` only for the callback and does not mutate
-the process registry. The inspection artifact records the exact factory IID
+`runtime.with_plugin_library_descriptor(path, callback)` method.
+The path must identify trusted code. The callback must return without unwinding
+across the ABI. It borrows the validated `NcPluginDescriptor` for the duration of
+the call. Inspection is read-only with respect to the process registry.
+The inspection artifact records the exact factory IID
 and signed signature and the plugin's hard dependencies.
 The [sample plugin](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/com-plugin/README.md) demonstrates both
 linkage modes with ordinary Cargo.

@@ -261,7 +261,7 @@ pub struct Method {
     pub output: IdlType,
     /// How the generated Rust method exposes the status.
     pub return_projection: ReturnProjection,
-    /// An explicitly scoped visitor, as opposed to a receiver-bound result.
+    /// An explicitly scoped callback result.
     pub(crate) scoped: bool,
     /// Native passing selected once for an admitted closed method result.
     pub(crate) return_passing: Option<ReturnPassing>,
@@ -313,7 +313,7 @@ impl Parameter {
 }
 
 impl Method {
-    /// Reports whether the source declares visitor delivery with `#[scoped]`.
+    /// Reports whether the source declares callback delivery with `#[scoped]`.
     pub const fn is_scoped(&self) -> bool {
         self.scoped
     }
@@ -344,13 +344,13 @@ pub enum ParameterPassing {
     InputBuffer,
     /// A fresh writable element buffer.
     OutputBuffer,
-    /// A read-only interface loan.
-    SharedLoan {
+    /// A shared interface borrow.
+    SharedBorrow {
         /// Whether two null pointer words denote absence.
         optional: bool,
     },
-    /// A whole-value exclusive loan for the call.
-    MutableLoan {
+    /// An exclusive borrow of the whole target for the call.
+    MutableBorrow {
         /// Whether two null pointer words denote absence.
         optional: bool,
     },
@@ -375,15 +375,15 @@ pub enum ReturnPassing {
     /// One retained shared weak control token.
     SharedObserver,
     /// A borrowed out-pair lasting for the source receiver's borrow.
-    BorrowedLoan {
+    BorrowedResult {
         /// The result grants whole-value exclusive access.
         mutable: bool,
         /// Whether two null pointer words denote absence.
         optional: bool,
     },
-    /// An optional loan delivered only within a synchronous continuation.
-    ScopedLoan {
-        /// The visitor receives whole-value exclusive access.
+    /// An optional interface borrow delivered by a synchronous callback.
+    ScopedBorrow {
+        /// The callback receives exclusive access to the whole target.
         mutable: bool,
     },
 }
@@ -455,7 +455,7 @@ pub enum IdlType {
     /// One exclusive owner transferred by a factory or into a container.
     /// It cannot be copied into an ordinary struct or enum field.
     ComBox(Box<IdlType>),
-    /// A read loan resolved according to its callable position.
+    /// A shared borrow resolved according to its callable position.
     Borrowed(
         /// Borrowed referent type.
         Box<IdlType>,

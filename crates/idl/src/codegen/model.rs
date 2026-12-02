@@ -81,7 +81,7 @@ pub enum AbiArgKind {
     },
 }
 
-/// The live interface loan permitted by an input slot.
+/// The live interface borrow permitted by an input slot.
 #[derive(Clone, Copy)]
 pub enum InterfaceBorrow {
     /// Required shared access.
@@ -110,8 +110,8 @@ pub enum AbiReturnKind {
     Void,
     /// ABI-safe value returned through an output pointer.
     Plain,
-    /// Receiver-bound interface loan issued without ownership transfer.
-    BorrowedLoan {
+    /// Receiver-bound interface borrow issued without ownership transfer.
+    BorrowedResult {
         /// Exact interface marker of the borrowed result.
         interface_ty: Box<Type>,
         /// Whether the lender supplies an exclusive reborrow.
@@ -119,9 +119,9 @@ pub enum AbiReturnKind {
         /// Whether a two-null pair denotes absence.
         optional: bool,
     },
-    /// Optional interface loan delivered while its lender is active.
-    ScopedLoan {
-        /// Exact generated interface marker lent to the scoped visitor.
+    /// Optional interface borrow delivered while its lender is active.
+    ScopedBorrow {
+        /// Exact generated interface marker passed to the scoped callback.
         interface_ty: Box<Type>,
         /// Whether the delivered child has exclusive access.
         mutable: bool,

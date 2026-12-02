@@ -36,12 +36,12 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         struct Use { lookup: ComArc<ILookup<&mut IItem>> }
     "#;
     let expected = [
-        ReturnPassing::BorrowedLoan { mutable: false, optional: false },
-        ReturnPassing::BorrowedLoan { mutable: false, optional: true },
-        ReturnPassing::BorrowedLoan { mutable: true, optional: false },
-        ReturnPassing::BorrowedLoan { mutable: true, optional: true },
-        ReturnPassing::ScopedLoan { mutable: false },
-        ReturnPassing::ScopedLoan { mutable: true },
+        ReturnPassing::BorrowedResult { mutable: false, optional: false },
+        ReturnPassing::BorrowedResult { mutable: false, optional: true },
+        ReturnPassing::BorrowedResult { mutable: true, optional: false },
+        ReturnPassing::BorrowedResult { mutable: true, optional: true },
+        ReturnPassing::ScopedBorrow { mutable: false },
+        ReturnPassing::ScopedBorrow { mutable: true },
     ];
     for (import, name) in [
         ("", "Option"),
@@ -74,10 +74,10 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
                 .map(|input| input.passing())
                 .collect::<Vec<_>>(),
             [
-                Some(ParameterPassing::SharedLoan { optional: false }),
-                Some(ParameterPassing::SharedLoan { optional: true }),
-                Some(ParameterPassing::MutableLoan { optional: false }),
-                Some(ParameterPassing::MutableLoan { optional: true }),
+                Some(ParameterPassing::SharedBorrow { optional: false }),
+                Some(ParameterPassing::SharedBorrow { optional: true }),
+                Some(ParameterPassing::MutableBorrow { optional: false }),
+                Some(ParameterPassing::MutableBorrow { optional: true }),
             ]
         );
 
@@ -89,8 +89,8 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         assert_eq!(template.methods[0].return_passing(), None);
         let specialization = module.declarations().iter().find(|declaration| declaration.specialization.is_some()).unwrap();
         let lookup = &methods(module, &specialization.name)[0];
-        assert_eq!(lookup.parameters[0].passing(), Some(ParameterPassing::MutableLoan { optional: true }));
-        assert_eq!(lookup.return_passing(), Some(ReturnPassing::BorrowedLoan { mutable: true, optional: true }));
+        assert_eq!(lookup.parameters[0].passing(), Some(ParameterPassing::MutableBorrow { optional: true }));
+        assert_eq!(lookup.return_passing(), Some(ReturnPassing::BorrowedResult { mutable: true, optional: true }));
     }
 
     let local = graph(

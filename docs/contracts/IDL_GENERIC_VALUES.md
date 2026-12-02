@@ -17,7 +17,7 @@ all consumers.
 | `&Slice<T>` or `&[T]` | Readable call-scoped buffer | Elements must support recursively checked copied transport |
 | `&mut Slice<T>` or `&mut [T]` | Fresh output-only call-scoped storage | Checked wire encoding writes directly; the caller validates only the reported prefix. Old values are not input. |
 | `Array<T, N>` or `[T; N]` | Inline fixed-length collection | Copied fields when `T` is recursively copied. Live copied slots and buffers also require positive lengths throughout the reachable value. |
-| `Option<T>` | An ordinary enum from `neocogi.lang` | Ordinary value positions follow the generic enum rules. Method-root interface loans and optional shared-owner results use the optional call-slot contract. |
+| `Option<T>` | An ordinary enum from `neocogi.lang` | Ordinary value positions follow the generic enum rules. Method-root interface borrows and optional shared-owner results use the optional call-slot contract. |
 
 `N` is a nonnegative integer literal fitting u32. This does not introduce user
 const parameters or arbitrary const expressions. `Array<T, N>` and `[T; N]`
@@ -106,7 +106,7 @@ interface input or a scoped result. For example, declare a method parameter as
 `Option<T>` or a result as `Result<Option<T>>`, then specialize `T` with `&I`.
 Passing the whole `Option<&I>` as a generic value argument takes the ordinary
 enum path, which requires an owned payload even in phantom arguments. The
-[interface loan contract](IDL_MODULES.md#interface-loans-and-return-projections)
+[interface borrow contract](IDL_MODULES.md#interface-borrows-and-return-projections)
 defines how the provider lends the value.
 
 Generated concrete names retain the deterministic specialization suffix.

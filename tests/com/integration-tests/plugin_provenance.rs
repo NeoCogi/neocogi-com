@@ -35,7 +35,7 @@ fn native_plugin_origin_is_atomic_idempotent_and_process_pinned() {
 
     let runtime = crate::host_runtime();
     let id = guid_from_qualified_name("nc.tests.provenance");
-    // Unregistered inspection borrows a validated descriptor, returns visitor
+    // Unregistered inspection borrows a validated descriptor, returns callback
     // results/errors synchronously, and permits reentrant metadata reads.
     assert_eq!(
         unsafe {

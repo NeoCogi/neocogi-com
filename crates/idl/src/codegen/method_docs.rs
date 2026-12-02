@@ -16,13 +16,13 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
     let method_ident = &method.ident;
     let arg_docs = method.args.iter().flat_map(raw_vtable_arg_docs);
     let status_doc = match &method.ok.kind {
-        AbiReturnKind::ScopedLoan { .. } => quote! {
-            #[doc = "Success delivers exactly one loan or canonical absence to the continuation. A negative status requires zero deliveries."]
+        AbiReturnKind::ScopedBorrow { .. } => quote! {
+            #[doc = "On success the caller's callback receives a borrowed interface or two null words exactly once. A negative status requires zero calls."]
         },
         AbiReturnKind::Void => quote! {
             #[doc = "Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer."]
         },
-        AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful."]
         },
     };
@@ -31,11 +31,11 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
         AbiReceiver::Mutable => "The caller must have exclusive target access across all projections for the call.",
     };
     let result_safety = match &method.ok.kind {
-        AbiReturnKind::ScopedLoan { .. } => quote! {
-            #[doc = "The callback must be non-null and accept the caller's context. Delivery is synchronous on the calling thread. The callback must finish all uses of the loan before returning and must never unwind."]
+        AbiReturnKind::ScopedBorrow { .. } => quote! {
+            #[doc = "The callback must be non-null and accept the caller's context. Delivery is synchronous on the calling thread. The callback must finish all uses of the borrowed interface before returning and must never unwind."]
         },
         AbiReturnKind::Void => quote! {},
-        AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "`out` must be valid writable storage that satisfies the call's aliasing rules."]
         },
     };
@@ -52,7 +52,7 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
         #[doc = ""]
         #[doc = "`this` must be the live allocation address paired with this table."]
         #[doc = #receiver_access]
-        #[doc = "The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets."]
+        #[doc = "The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets."]
         #result_safety
         #(#arg_docs)*
         #[doc = ""]
@@ -69,15 +69,19 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
     let native = arg.rust_ty.to_token_stream();
     let contract = match &arg.kind {
         AbiArgKind::ComBox { .. } => {
-            "The by-value pair transfers the sole boxed owner on entry regardless of status. End all dependent loans before dispatch and supply readable metadata for that allocation."
+            "The by-value pair transfers the sole boxed owner on entry regardless of status. End all dependent borrows before dispatch and supply readable metadata for that allocation."
         }
         AbiArgKind::BorrowedValue { .. } => "The pointed-to checked representation is borrowed; the receiver acquires owned fields before retaining data.",
         AbiArgKind::Plain => "Passed by value.",
         AbiArgKind::ComRef { access, .. } => match access {
             InterfaceBorrow::Shared => "Supply two non-null pointers to the exact interface with live shared access through the call.",
-            InterfaceBorrow::OptionalShared => "Supply two null pointers for absence or two non-null pointers to the exact interface with live shared access through the call.",
+            InterfaceBorrow::OptionalShared => {
+                "Supply two null pointers for absence or two non-null pointers to the exact interface with live shared access through the call."
+            }
             InterfaceBorrow::Mutable => "Supply two non-null pointers to the exact interface with exclusive target access through the call.",
-            InterfaceBorrow::OptionalMutable => "Supply two null pointers for absence or two non-null pointers to the exact interface with exclusive target access through the call.",
+            InterfaceBorrow::OptionalMutable => {
+                "Supply two null pointers for absence or two non-null pointers to the exact interface with exclusive target access through the call."
+            }
         },
         AbiArgKind::CopyFromBufferOffset { .. } => "The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.",
         AbiArgKind::OutputBuffer { .. } => {
@@ -103,10 +107,12 @@ fn returned_ownership(ownership: InterfaceOwnership) -> &'static str {
 /// Generates output-slot documentation for one lowered return value.
 fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
     match &ok.kind {
-        AbiReturnKind::ScopedLoan { mutable, .. } => {
-            let access = loan_access(*mutable);
+        AbiReturnKind::ScopedBorrow { mutable, .. } => {
+            let access = borrow_access(*mutable);
             vec![literal_doc(
-                format!("Two null pointers denote successful absence. A present pair has two non-null pointers to the exact interface and lends {access} for the complete callback without transferring ownership."),
+                format!(
+                    "Two null pointers denote successful absence. A present pair has two non-null pointers to the exact interface and lends {access} for the complete callback without transferring ownership."
+                ),
                 ok.rust_ty.span(),
             )]
         }
@@ -122,8 +128,8 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
                 ok.rust_ty.span(),
             )]
         }
-        AbiReturnKind::BorrowedLoan { mutable, optional, .. } => {
-            let access = loan_access(*mutable);
+        AbiReturnKind::BorrowedResult { mutable, optional, .. } => {
+            let access = borrow_access(*mutable);
             let presence = if *optional {
                 "Two null pointers denote successful absence."
             } else {
@@ -131,7 +137,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
             };
             vec![literal_doc(
                 format!(
-                    "A present pair supplies the exact interface and lends {access} without transferring ownership. Keep the receiver borrow active until the returned loan's last use. {presence}"
+                    "A present pair supplies the exact interface and lends {access} without transferring ownership. Keep the receiver borrow active until the last use of the returned reference. {presence}"
                 ),
                 ok.rust_ty.span(),
             )]
@@ -153,7 +159,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
 }
 
 /// Describes the target access carried by a borrowed result pair.
-fn loan_access(mutable: bool) -> &'static str {
+fn borrow_access(mutable: bool) -> &'static str {
     if mutable { "exclusive target access" } else { "shared target access" }
 }
 
@@ -162,11 +168,11 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
     let method_ident = &method.ident;
     let arg_docs = method.args.iter().flat_map(|arg| safe_arg_docs(arg, nc));
     let wrapper_doc = match &method.ok.kind {
-        AbiReturnKind::ScopedLoan { .. } => unreachable!("scoped marker helpers have their own docs"),
+        AbiReturnKind::ScopedBorrow { .. } => unreachable!("scoped marker helpers have their own docs"),
         AbiReturnKind::Void => quote! {
             #[doc = "This safe wrapper invokes the status-only raw vtable function."]
         },
-        AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful."]
         },
     };
@@ -225,15 +231,15 @@ pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path) -> Vec<proc_macro2::To
         }
         AbiArgKind::ComRef { interface_ty, access, .. } => {
             let interface_ty = interface_ty.as_ref();
-            let loan = match access {
-                InterfaceBorrow::Shared => "a required shared loan",
-                InterfaceBorrow::OptionalShared => "an optional shared loan",
-                InterfaceBorrow::Mutable => "a required mutable loan",
-                InterfaceBorrow::OptionalMutable => "an optional mutable loan",
+            let borrow = match access {
+                InterfaceBorrow::Shared => "a required shared borrow",
+                InterfaceBorrow::OptionalShared => "an optional shared borrow",
+                InterfaceBorrow::Mutable => "a required mutable borrow",
+                InterfaceBorrow::OptionalMutable => "an optional mutable borrow",
             };
             vec![literal_doc(
                 format!(
-                    "- `{ident}` is {loan} of the `{interface_ty}` interface for the call.",
+                    "- `{ident}` is {borrow} of the `{interface_ty}` interface for the call.",
                     interface_ty = interface_ty.to_token_stream()
                 ),
                 ident.span(),
@@ -266,7 +272,7 @@ pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path) -> Vec<proc_macro2::To
 /// Describes status-only, copied, or transferred successful return values.
 fn safe_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
     match &ok.kind {
-        AbiReturnKind::ScopedLoan { .. } => unreachable!("scoped marker helpers have their own docs"),
+        AbiReturnKind::ScopedBorrow { .. } => unreachable!("scoped marker helpers have their own docs"),
         AbiReturnKind::Void => {
             vec![quote! {
                 #[doc = "On success, returns `()`."]
@@ -279,8 +285,8 @@ fn safe_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
                 ok.rust_ty.span(),
             )]
         }
-        AbiReturnKind::BorrowedLoan { mutable, optional, .. } => {
-            let access = loan_access(*mutable);
+        AbiReturnKind::BorrowedResult { mutable, optional, .. } => {
+            let access = borrow_access(*mutable);
             let presence = if *optional { " Returns `None` for successful absence." } else { "" };
             vec![literal_doc(
                 format!("The returned view lends {access} for the lifetime of the receiver borrow.{presence}"),

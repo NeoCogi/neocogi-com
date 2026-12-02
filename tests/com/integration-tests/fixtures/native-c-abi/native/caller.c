@@ -713,9 +713,9 @@ int32_t nc_c_call_persistence_restore(NcRawInterface factory, const NcInterfaceI
     EmptyChildren children = {0};
     const IObjectChildrenVTable empty = { { children_id }, empty_children_count, empty_children_get };
 
-    NcRawInterface loan = { &children, &empty.unknown };
+    NcRawInterface borrow = { &children, &empty.unknown };
     NcRawSharedOwner restored = {0};
-    if (table->restore(factory.object, 1, 0, sizeof(state), state, loan, &restored) != NC_OK)
+    if (table->restore(factory.object, 1, 0, sizeof(state), state, borrow, &restored) != NC_OK)
         return 0;
     if (children.count_calls != 1 || children.get_calls != 1 || !restored.view.object || !restored.view.vtable) {
         nc_test_shared_release(restored);
@@ -924,49 +924,49 @@ int nc_c_exercise_split_lifetimes(const NcInterfaceId *rust_root, size_t rust_si
 }
 
 /* Optional interface slots use the present pair's layout and reserve two nulls. */
-typedef INativeValueAbi NativeOptionalValueLoan;
+typedef INativeValueAbi NativeOptionalValueBorrow;
 typedef NativeValueOwner NativeOptionalValueOwner;
-typedef void (*NativeValueVisit)(void *context, NativeOptionalValueLoan loan);
+typedef void (*NativeValueCallback)(void *context, NativeOptionalValueBorrow borrow);
 typedef struct NativeCapability NativeCapability;
 typedef struct NativeBoxedActionsTable NativeBoxedActionsTable;
 typedef struct NativeBoxedActions {
     void *object;
     const NativeBoxedActionsTable *vtable;
 } NativeBoxedActions;
-typedef NativeBoxedActions NativeOptionalBoxedLoan;
-typedef void (*NativeBoxedVisit)(void *context, NativeOptionalBoxedLoan loan);
+typedef NativeBoxedActions NativeOptionalBoxedBorrow;
+typedef void (*NativeBoxedCallback)(void *context, NativeOptionalBoxedBorrow borrow);
 struct NativeBoxedActionsTable {
     IUnknownVTable unknown;
     NcStatus (*find)(void *, NativeOptionalValueOwner *);
     NcStatus (*invalidate)(void *);
     NcStatus (*child)(void *, NativeBoxedActions *);
     NcStatus (*child_mut)(void *, NativeBoxedActions *);
-    NcStatus (*visit_child)(void *, void *, NativeBoxedVisit);
+    NcStatus (*visit_child)(void *, void *, NativeBoxedCallback);
     NcStatus (*replace_child)(void *, NativeBoxedActions, uint32_t);
 };
 typedef struct NativeCapabilityTable {
     IUnknownVTable unknown;
     NcStatus (*find)(void *, uint32_t, NativeOptionalValueOwner *);
     NcStatus (*load)(void *, uint32_t, NativeOptionalValueOwner *);
-    NcStatus (*observed)(void *, uint32_t, void *, NativeValueVisit);
-    NcStatus (*read)(void *, NativeOptionalValueLoan, int32_t *);
+    NcStatus (*observed)(void *, uint32_t, void *, NativeValueCallback);
+    NcStatus (*read)(void *, NativeOptionalValueBorrow, int32_t *);
     NcStatus (*invalidate)(void *);
     NcStatus (*invalidate_borrowed)(void *, NativeBoxedActions);
-    NcStatus (*stable)(void *, uint32_t, NativeOptionalValueLoan *);
-    NcStatus (*direct_loan)(void *, uint32_t, NativeOptionalValueLoan *);
+    NcStatus (*stable)(void *, uint32_t, NativeOptionalValueBorrow *);
+    NcStatus (*direct_loan)(void *, uint32_t, NativeOptionalValueBorrow *);
 } NativeCapabilityTable;
 struct NativeCapability {
     void *object;
     const NativeCapabilityTable *vtable;
 };
 
-/* Check the object and table offsets for both loan and owner records. */
+/* Check the object and table offsets for both borrow and owner records. */
 int nc_c_matches_callable_slot_layout(size_t size, size_t alignment, size_t object_offset, size_t table_offset) {
 #define MATCH_PAIR_LAYOUT(Type) \
     (size == sizeof(Type) && alignment == _Alignof(Type) && \
      object_offset == offsetof(Type, object) && table_offset == offsetof(Type, vtable))
-    return MATCH_PAIR_LAYOUT(NativeOptionalValueLoan) &&
-        MATCH_PAIR_LAYOUT(NativeOptionalBoxedLoan) &&
+    return MATCH_PAIR_LAYOUT(NativeOptionalValueBorrow) &&
+        MATCH_PAIR_LAYOUT(NativeOptionalBoxedBorrow) &&
         size == sizeof(NativeOptionalValueOwner) && alignment == _Alignof(NativeOptionalValueOwner) &&
         object_offset == offsetof(NativeOptionalValueOwner, view.object) &&
         table_offset == offsetof(NativeOptionalValueOwner, view.vtable);
@@ -975,43 +975,43 @@ int nc_c_matches_callable_slot_layout(size_t size, size_t alignment, size_t obje
 
 /* The Rust harness supplies a portable thread-local address probe. */
 typedef const void *(*NativeThreadProbe)(void);
-typedef struct NativeVisitState {
+typedef struct NativeCallbackState {
     NativeThreadProbe thread;
     const void *initiating_thread;
     unsigned calls;
     int32_t value;
-} NativeVisitState;
+} NativeCallbackState;
 
-static int record_native_visit(NativeVisitState *state) {
+static int record_native_callback(NativeCallbackState *state) {
     if (state->thread() != state->initiating_thread) return 0;
     state->calls++;
     return 1;
 }
 
-/* The producer supplies either the exact live loan or two null words. */
-static void visit_native_value(void *context, NativeOptionalValueLoan loan) {
-    NativeVisitState *state = context;
-    if (!record_native_visit(state)) return;
-    if (!loan.object) {
+/* The producer supplies either the exact live borrow or two null words. */
+static void on_native_value(void *context, NativeOptionalValueBorrow borrow) {
+    NativeCallbackState *state = context;
+    if (!record_native_callback(state)) return;
+    if (!borrow.object) {
         state->value = -1;
-    } else if (loan.vtable->value(loan.object, &state->value) != NC_OK) {
+    } else if (borrow.vtable->value(borrow.object, &state->value) != NC_OK) {
         state->value = -2;
     }
 }
 
-/* Use the exclusive result only inside the visit. The pair owns nothing. */
-static void visit_native_boxed_actions(void *context, NativeOptionalBoxedLoan loan) {
-    NativeVisitState *state = context;
-    if (!record_native_visit(state)) return;
-    state->value = loan.object ? loan.vtable->invalidate(loan.object) : -1;
+/* Use the exclusive result only inside the callback. The pair owns nothing. */
+static void on_native_boxed_actions(void *context, NativeOptionalBoxedBorrow borrow) {
+    NativeCallbackState *state = context;
+    if (!record_native_callback(state)) return;
+    state->value = borrow.object ? borrow.vtable->invalidate(borrow.object) : -1;
 }
 
 int32_t nc_c_exercise_callable_slots(NativeCapability receiver, NativeThreadProbe thread) {
     const NativeCapabilityTable *table = receiver.vtable;
     void *object = receiver.object;
     NativeOptionalValueOwner output = {0};
-    NativeOptionalValueLoan absent = {NULL, NULL};
-    NativeVisitState visitor = {thread, thread(), 0, 0};
+    NativeOptionalValueBorrow absent = {NULL, NULL};
+    NativeCallbackState callback_state = {thread, thread(), 0, 0};
     int32_t value;
     if (table->load(object, 0, &output) != NC_OK || !output.view.object || !output.view.vtable) return 1;
     /* The sentinel pair owns no credit of its own. */
@@ -1022,31 +1022,31 @@ int32_t nc_c_exercise_callable_slots(NativeCapability receiver, NativeThreadProb
         other.view.object != output.view.object || other.view.vtable != output.view.vtable) return 3;
     if (table->read(object, absent, &value) != NC_OK || value != -1) return 4;
     if (table->read(object, output.view, &value) != NC_OK || value != 42) return 6;
-    if (table->observed(object, 0, &visitor, visit_native_value) != NC_OK ||
-        visitor.calls != 1 || visitor.value != 42) return 7;
-    if (table->observed(object, 1, &visitor, visit_native_value) != NC_OK ||
-        visitor.calls != 2 || visitor.value != -1) return 8;
-    if (table->observed(object, 2, &visitor, visit_native_value) != NC_E_DROPPED || visitor.calls != 2) return 9;
+    if (table->observed(object, 0, &callback_state, on_native_value) != NC_OK ||
+        callback_state.calls != 1 || callback_state.value != 42) return 7;
+    if (table->observed(object, 1, &callback_state, on_native_value) != NC_OK ||
+        callback_state.calls != 2 || callback_state.value != -1) return 8;
+    if (table->observed(object, 2, &callback_state, on_native_value) != NC_E_DROPPED || callback_state.calls != 2) return 9;
     if (table->observed(object, 0, NULL, NULL) != NC_E_POINTER) return 10;
     if (table->invalidate(object) != NC_OK) return 11;
     INativeValueAbi owned = output.view;
     if (owned.vtable->value(owned.object, &value) != NC_OK || value != 42) return 12;
-    NativeOptionalValueLoan loan = {0};
-    if (table->stable(object, 0, &loan) != NC_OK ||
-        loan.object != owned.object || loan.vtable != owned.vtable) return 13;
+    NativeOptionalValueBorrow borrow = {0};
+    if (table->stable(object, 0, &borrow) != NC_OK ||
+        borrow.object != owned.object || borrow.vtable != owned.vtable) return 13;
     /* The source remains live after the slot returns. This pair owns nothing. */
-    if (loan.vtable->value(loan.object, &value) != NC_OK || value != 42) return 14;
-    NativeOptionalValueLoan other_loan = loan;
-    if (table->stable(object, 2, &other_loan) != NC_E_DROPPED ||
-        other_loan.object != loan.object || other_loan.vtable != loan.vtable) return 15;
-    if (table->stable(object, 1, &other_loan) != NC_OK || other_loan.object || other_loan.vtable) return 16;
+    if (borrow.vtable->value(borrow.object, &value) != NC_OK || value != 42) return 14;
+    NativeOptionalValueBorrow other_borrow = borrow;
+    if (table->stable(object, 2, &other_borrow) != NC_E_DROPPED ||
+        other_borrow.object != borrow.object || other_borrow.vtable != borrow.vtable) return 15;
+    if (table->stable(object, 1, &other_borrow) != NC_OK || other_borrow.object || other_borrow.vtable) return 16;
     if (nc_test_shared_release((NcRawSharedOwner){ { owned.object, &owned.vtable->unknown } }) != 1) return 17;
     return 0;
 }
 
 /* Exercise independent C dispatch through two receiver-bound out pairs and a
- * two-word callback slot. Each exclusive loan ends before the next root call. */
-int32_t nc_c_exercise_boxed_loan_slots(NativeCapability receiver, NativeBoxedActions root,
+ * two-word callback slot. Each exclusive borrow ends before the next root call. */
+int32_t nc_c_exercise_boxed_borrow_slots(NativeCapability receiver, NativeBoxedActions root,
                                      NativeThreadProbe thread) {
     const NativeBoxedActionsTable *table = root.vtable;
     NativeBoxedActions read = {0};
@@ -1061,14 +1061,14 @@ int32_t nc_c_exercise_boxed_loan_slots(NativeCapability receiver, NativeBoxedAct
 
     NativeBoxedActions edit = {0};
     if (table->child_mut(root.object, &edit) != NC_OK || !edit.object || !edit.vtable) return 4;
-    /* The shared child loan has ended. Transfer this reborrow for the call. */
+    /* The shared child borrow has ended. Transfer this reborrow for the call. */
     if (receiver.vtable->invalidate_borrowed(receiver.object, edit) != NC_OK) return 5;
     value.view = owned;
     if (edit.vtable->find(edit.object, &value) != NC_OK || value.view.object || value.view.vtable) return 6;
 
-    NativeVisitState visitor = {thread, thread(), 0, 0};
-    if (table->visit_child(root.object, &visitor, visit_native_boxed_actions) != NC_OK ||
-        visitor.calls != 1 || visitor.value != NC_OK) return 7;
+    NativeCallbackState callback_state = {thread, thread(), 0, 0};
+    if (table->visit_child(root.object, &callback_state, on_native_boxed_actions) != NC_OK ||
+        callback_state.calls != 1 || callback_state.value != NC_OK) return 7;
     if (table->child_mut(root.object, NULL) != NC_E_POINTER) return 8;
 
     /* The child is a leaf. Its failed slot never writes an out pair. */
@@ -1077,8 +1077,8 @@ int32_t nc_c_exercise_boxed_loan_slots(NativeCapability receiver, NativeBoxedAct
     if (read.vtable->child(read.object, &unchanged) != NC_E_DROPPED ||
         unchanged.object != root.object || unchanged.vtable != root.vtable) return 10;
     if (table->child_mut(root.object, &edit) != NC_OK) return 11;
-    if (edit.vtable->visit_child(edit.object, &visitor, visit_native_boxed_actions) != NC_OK ||
-        visitor.calls != 2 || visitor.value != -1) return 12;
+    if (edit.vtable->visit_child(edit.object, &callback_state, on_native_boxed_actions) != NC_OK ||
+        callback_state.calls != 2 || callback_state.value != -1) return 12;
     return 0;
 }
 
@@ -1114,15 +1114,15 @@ NcStatus nc_c_adverse_optional_result(void *object, uint32_t mode, NativeOptiona
 }
 
 /* Exercise presence and the synchronous delivery count independently. */
-NcStatus nc_c_adverse_scoped_result(void *object, uint32_t mode, void *context, NativeValueVisit visit) {
-    NativeOptionalValueLoan absent = {0};
+NcStatus nc_c_adverse_scoped_result(void *object, uint32_t mode, void *context, NativeValueCallback callback) {
+    NativeOptionalValueBorrow absent = {0};
     switch (mode) {
-        case 1: visit(context, nc_rust_optional_lender(object)); visit(context, absent); return NC_OK;
+        case 1: callback(context, nc_rust_optional_lender(object)); callback(context, absent); return NC_OK;
         case 2: return NC_E_DROPPED;
-        case 3: visit(context, absent); visit(context, absent); return NC_OK;
-        case 4: visit(context, absent); return NC_E_DROPPED;
+        case 3: callback(context, absent); callback(context, absent); return NC_OK;
+        case 4: callback(context, absent); return NC_E_DROPPED;
         case 5: return NC_OK;
-        case 7: visit(context, nc_rust_optional_lender(object)); return INT32_C(1);
-        default: visit(context, absent); return INT32_C(1);
+        case 7: callback(context, nc_rust_optional_lender(object)); return INT32_C(1);
+        default: callback(context, absent); return INT32_C(1);
     }
 }

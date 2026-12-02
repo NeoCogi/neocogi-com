@@ -17,7 +17,7 @@ const _: () = {
         identity as __nc_arg_0_written, identity as __nc_this, identity as __nc_status,
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_callback,
+        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
         identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
@@ -66,7 +66,7 @@ const _: () = {
         /// # Safety
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
+        /// lifetime and aliasing contracts through the call and any returned reference.
         unsafe extern "C" fn count_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -115,7 +115,7 @@ const _: () = {
         /// # Safety
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
+        /// lifetime and aliasing contracts through the call and any returned reference.
         unsafe extern "C" fn get_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -176,7 +176,7 @@ const _: () = {
         identity as __nc_arg_0_written, identity as __nc_this, identity as __nc_status,
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_callback,
+        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
         identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
@@ -232,7 +232,7 @@ const _: () = {
         /// # Safety
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
+        /// lifetime and aliasing contracts through the call and any returned reference.
         unsafe extern "C" fn type_id_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <crate::NcGuid as crate::ComValue>::AbiRepr,
@@ -281,7 +281,7 @@ const _: () = {
         /// # Safety
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
+        /// lifetime and aliasing contracts through the call and any returned reference.
         unsafe extern "C" fn schema_version_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -330,7 +330,7 @@ const _: () = {
         /// # Safety
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
+        /// lifetime and aliasing contracts through the call and any returned reference.
         unsafe extern "C" fn save_state_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut crate::ComArc<crate::INcBytesAbi>,
@@ -373,7 +373,7 @@ const _: () = {
         /// # Safety
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
+        /// lifetime and aliasing contracts through the call and any returned reference.
         unsafe extern "C" fn child_count_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -422,7 +422,7 @@ const _: () = {
         /// # Safety
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
+        /// lifetime and aliasing contracts through the call and any returned reference.
         unsafe extern "C" fn child_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -498,7 +498,7 @@ const _: () = {
         identity as __nc_arg_2_0_written, identity as __nc_this, identity as __nc_status,
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_callback,
+        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
         identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
@@ -547,7 +547,7 @@ const _: () = {
         /// # Safety
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
+        /// lifetime and aliasing contracts through the call and any returned reference.
         unsafe extern "C" fn validate_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -620,7 +620,7 @@ const _: () = {
         /// # Safety
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned loan.
+        /// lifetime and aliasing contracts through the call and any returned reference.
         unsafe extern "C" fn restore_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,

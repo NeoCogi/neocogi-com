@@ -18,7 +18,7 @@ fn call_owned_and_borrowed(
     let owned_value = owned.value()?;
     owned.set_value(owned_value)?;
 
-    // Both loans use the same wrapper hierarchy and handle method lookup.
+    // Both borrows use the same wrapper hierarchy and handle method lookup.
     let borrowed_value = borrowed.as_com_ref().value()?;
     borrowed.set_value(borrowed_value)?;
     // The final call covers checked borrowed arguments and owned COM returns.

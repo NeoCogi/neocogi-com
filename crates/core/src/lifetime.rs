@@ -74,7 +74,7 @@ impl NcSharedLifetimeState {
 /// C allocation prefix for a boxed owner, at offset zero of its storage.
 ///
 /// Immutable metadata locates the exact interface catalog and provider cleanup.
-/// The sole owner and its live loans carry value-access and destruction authority.
+/// The sole owner and its live borrows carry value-access and destruction authority.
 #[repr(C)]
 pub struct NcBoxedLifetimeState {
     /// Exact provider metadata, retained through synchronous cleanup.
@@ -93,7 +93,7 @@ impl NcBoxedLifetimeState {
     ///
     /// # Safety
     /// A nonnull pointer transfers the sole owner of this exact boxed allocation.
-    /// All loans have ended, and the allocating provider remains loaded through
+    /// All borrows have ended, and the allocating provider remains loaded through
     /// both callbacks. The raw pointer avoids protecting a reference across free.
     pub(crate) unsafe fn release(control: NonNull<Self>) {
         let control = control.as_ptr();
@@ -263,7 +263,7 @@ impl NcSharedLifetimeState {
 ///
 /// # Safety
 /// A nonnull pointer identifies genuine, initialized boxed storage with matching
-/// metadata and tables retained by an owner or live loan through the call.
+/// metadata and tables retained by an owner or live borrow through the call.
 /// Construction or the declared ABI slot supplies boxed backing.
 pub(crate) unsafe fn try_box_cast(control: NonNull<NcBoxedLifetimeState>, requested: &NcInterfaceId) -> Result<NonNull<IUnknownVTable>, NcStatus> {
     // SAFETY: the caller supplies the live boxed prefix.

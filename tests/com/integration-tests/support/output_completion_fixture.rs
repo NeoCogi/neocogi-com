@@ -107,7 +107,7 @@ impl IComplete for Receiver {
         &self,
         item: ComBox<IItemAbi>,
         flags: NcCopyFromBufferOffset<'_, bool>,
-        lend: impl for<'loan> FnOnce(Option<ComRef<'loan, IItemAbi>>) -> R,
+        lend: impl for<'borrow> FnOnce(Option<ComRef<'borrow, IItemAbi>>) -> R,
     ) -> R {
         self.calls.fetch_add(1, SeqCst);
         lend(flags.as_slice().first().copied().unwrap_or(false).then(|| item.as_com_ref()))
@@ -154,9 +154,9 @@ fn scoped_preparation_failure_settles_the_moved_owner_locally() {
     let (receiver, calls) = receiver();
     let ([first, second], drops) = items();
     let visits = AtomicUsize::new(0);
-    let visit = |loan: ComRef<'_, IItemAbi>| {
+    let visit = |borrow: ComRef<'_, IItemAbi>| {
         visits.fetch_add(1, SeqCst);
-        loan.value().unwrap()
+        borrow.value().unwrap()
     };
     let flags = NcCopyFromBufferOffset::new(0, &[true]);
     let probe = Probe::start(Some(0));

@@ -1,4 +1,4 @@
-//! Two workers in one scope cannot hold separate exclusive loans to one target.
+//! Two workers in one scope cannot hold separate exclusive borrows to one target.
 
 fn edit_twice(value: &mut u32) {
     std::thread::scope(|scope| {

@@ -58,7 +58,7 @@ fn main(runtime: RuntimeHandle) {
     let alias = object.clone();
     let caption = ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| {
         // An independent owner can call the provider, but it cannot replace the
-        // caption while the visited field is shared-borrowed.
+        // caption while the callback holds a shared borrow of the field.
         assert_eq!(alias.set_caption(Some(second.as_com_ref())), Err(NC_E_BUSY));
         assert_eq!(alias.extent(), Ok(Extent { width: 20, height: 10 }));
         caption.to_string().unwrap()

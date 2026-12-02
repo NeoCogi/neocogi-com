@@ -89,7 +89,7 @@ struct Instance {
 }
 
 impl Expansion {
-    /// Rejects impossible visitor result shapes while leaving target checking
+    /// Rejects impossible scoped callback result shapes while leaving target checking
     /// and parameter-dependent shapes to the closed method validator.
     fn validate_scoped_template_methods(&self, declaration: &Declaration) -> Result<(), ResolutionError> {
         let DeclarationKind::Interface(interface) = &declaration.kind else {
@@ -197,9 +197,9 @@ impl Expansion {
                 IdlType::Borrowed(_) | IdlType::BorrowedMut(_) => {
                     let mutable = matches!(method.output, IdlType::BorrowedMut(_));
                     Some(if method.is_scoped() && optional {
-                        ReturnPassing::ScopedLoan { mutable }
+                        ReturnPassing::ScopedBorrow { mutable }
                     } else {
-                        ReturnPassing::BorrowedLoan { mutable, optional }
+                        ReturnPassing::BorrowedResult { mutable, optional }
                     })
                 }
                 _ => None,
@@ -240,7 +240,7 @@ impl Expansion {
     }
 
     /// Explains the method slot spelling before an argument application becomes a stored enum.
-    fn reject_optional_loan_argument(&self, name: &NamedType) -> Result<(), ResolutionError> {
+    fn reject_optional_borrow_argument(&self, name: &NamedType) -> Result<(), ResolutionError> {
         let Some(IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = self.standard_option_payload(name) else {
             return Ok(());
         };
@@ -252,8 +252,8 @@ impl Expansion {
         }
         Err(ResolutionError {
             diagnostics: vec![
-                Diagnostic::new("EIDL102", "an optional interface loan cannot be used as a generic value argument")
-                    .primary(&name.span, "optional loan wrapped here")
+                Diagnostic::new("EIDL102", "an optional interface borrow cannot be used as a generic value argument")
+                    .primary(&name.span, "optional borrow wrapped here")
                     .note("put the bundled Option<T> at the method input or result root and specialize T with &I or &mut I")
                     .note("use Option<ComArc<I>> when the value needs to store an owned interface reference"),
             ],
@@ -267,19 +267,19 @@ impl Expansion {
             IdlType::Scalar(_) | IdlType::Named(_) | IdlType::Array { .. } => ParameterPassing::Copied,
             IdlType::Slice(_) => ParameterPassing::InputBuffer,
             IdlType::OutputSlice(_) => ParameterPassing::OutputBuffer,
-            IdlType::Borrowed(_) if optional => ParameterPassing::SharedLoan { optional },
+            IdlType::Borrowed(_) if optional => ParameterPassing::SharedBorrow { optional },
             IdlType::Borrowed(target) => match target.as_ref() {
                 IdlType::Named(name) if name.is_str() => ParameterPassing::BorrowedText,
                 IdlType::Named(name) => {
                     if self.is_interface_target(name)? {
-                        ParameterPassing::SharedLoan { optional: false }
+                        ParameterPassing::SharedBorrow { optional: false }
                     } else {
                         ParameterPassing::BorrowedValue
                     }
                 }
                 _ => return Ok(None),
             },
-            IdlType::BorrowedMut(_) => ParameterPassing::MutableLoan { optional },
+            IdlType::BorrowedMut(_) => ParameterPassing::MutableBorrow { optional },
             IdlType::ComBox(_) => ParameterPassing::ConsumingBox,
             _ => return Ok(None),
         };
@@ -393,7 +393,7 @@ impl Expansion {
         match ty {
             IdlType::Named(name) => {
                 if matches!(name.binding, Binding::Application { .. }) {
-                    self.reject_optional_loan_argument(name)?;
+                    self.reject_optional_borrow_argument(name)?;
                     let request = self.budget.copy_named(name, at.child(), span)?;
                     let closed = self.instantiate(target, request, depth + 1, at.child())?;
                     self.budget.key(closed.binding.projection().expect("materialized argument"), span)?;

@@ -48,7 +48,7 @@
 //! [`ComRef`] lends shared target access. [`ComMut`] lends exclusive target access
 //! for mutable receiver methods. A [`ComWeak`] promotes to shared ownership
 //! while the value remains alive. A boxed target is accessed through the sole
-//! owner or its live loans.
+//! owner or its live borrows.
 //!
 //! Generated callers use the same `handle.method()` syntax for owned and borrowed
 //! handles, including inherited methods. Querying a projection compares its

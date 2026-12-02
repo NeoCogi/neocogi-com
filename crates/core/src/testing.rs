@@ -2,7 +2,7 @@
 //!
 //! These helpers require the same genuine backing and live metadata as the
 //! native contracts they exercise. Production entry points accept their
-//! declared owners or loans directly.
+//! declared owners or borrows directly.
 
 use core::{marker::PhantomData, ptr::NonNull};
 use crate::{
@@ -41,19 +41,19 @@ pub unsafe fn try_weak_from_raw<T: ComInterface + ?Sized>(owner: NcSharedWeakRaw
     Ok(unsafe { ComWeak::from_present_owned(control) })
 }
 
-/// Validates a two-word shared loan without acquiring a strong credit.
+/// Validates a two-word shared borrow without acquiring a strong credit.
 ///
 /// # Safety
 /// A complete record lends genuine shared backing and a readable table and
 /// identity. The producer supplies the exact signed view on success and keeps
-/// its backing and provider live through all owners acquired from the loan.
+/// its backing and provider live through all owners acquired from the borrow.
 pub unsafe fn shared_lender_from_raw<T: ComInterface + ?Sized>(lender: NcRawSharedLender<T>) -> Result<NcSharedLender<T>, NcStatus> {
     let raw = NonNullComRaw::new(lender.view).ok_or(NC_E_POINTER)?;
     unsafe { validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }?;
     Ok(NcSharedLender { raw })
 }
 
-/// Validates a weak loan without retaining or promoting it.
+/// Validates a weak borrow without retaining or promoting it.
 ///
 /// # Safety
 /// A present pointer lends genuine shared weak backing through acquisition.
@@ -65,7 +65,7 @@ pub unsafe fn weak_lender_from_raw<T: ComInterface + ?Sized>(lender: NcSharedWea
     Ok(NcSharedWeakLender { control, marker: PhantomData })
 }
 
-/// Acquires one independent owner through an already established raw loan.
+/// Acquires one independent owner through an already established raw borrow.
 ///
 /// # Safety
 /// Both words are present and lend the exact signed T interface and live

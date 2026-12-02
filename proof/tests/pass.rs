@@ -1,4 +1,4 @@
-//! Rust reference behavior for the proposed boxed ownership and loan contract.
+//! Rust reference behavior for the proposed boxed ownership and borrow contract.
 
 use std::{
     cell::{Cell, RefCell},
@@ -30,8 +30,8 @@ fn receiver_bound_child() {
     let child = panel.child_mut().unwrap();
     thread::scope(|scope| {
         // The scope waits even when its join handle is discarded.
-        let worker_loan = &mut *child;
-        scope.spawn(move || *worker_loan += 1);
+        let worker_borrow = &mut *child;
+        scope.spawn(move || *worker_borrow += 1);
     });
     *child += 1;
     assert_eq!(panel.child(), Some(&5));
@@ -53,13 +53,13 @@ struct GuardedPanel {
 }
 
 impl GuardedPanel {
-    fn with_child<R>(&self, visit: impl for<'loan> FnOnce(&'loan mut u32) -> R) -> R {
+    fn with_child<R>(&self, callback: impl for<'borrow> FnOnce(&'borrow mut u32) -> R) -> R {
         let mut child = self.child.borrow_mut();
-        visit(&mut child)
+        callback(&mut child)
     }
 }
 
-fn visitor_holds_field_guard() {
+fn callback_holds_field_guard() {
     let panel = GuardedPanel {
         _thread_local: Rc::new(()),
         child: RefCell::new(Box::new(4)),
@@ -103,7 +103,7 @@ fn sharing_requires_sync() {
 
 fn main() {
     receiver_bound_child();
-    visitor_holds_field_guard();
+    callback_holds_field_guard();
     transfer_requires_send();
     sharing_requires_sync();
 }

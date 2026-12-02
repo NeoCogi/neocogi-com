@@ -83,8 +83,8 @@ Use `Method::is_scoped()` to read the authored delivery annotation.
 `Method::return_passing()` and `Parameter::passing()` return the normalized
 slot rules for validated closed methods. Parsed declarations and retained open
 templates return `None` from those passing queries. For example, a resolved
-`Option<&IItem>` exposes its loan payload in `Method::output` and its nullability
-in `ReturnPassing::BorrowedLoan`. `ReturnProjection` describes whether Rust
+`Option<&IItem>` exposes its borrowed type in `Method::output` and its nullability
+in `ReturnPassing::BorrowedResult`. `ReturnProjection` describes whether Rust
 exposes the call status separately.
 
 Generated copied-value layout proofs use shallow sequential constant statements.
@@ -286,7 +286,7 @@ nil UUID with `EIDL074` and the canonical `IUnknown` UUID with `EIDL075`.
 Every owned COM object supplies the canonical `IUnknown` contract. Nominal
 value IDs follow a separate policy and may still explicitly use nil.
 
-### Interface loans and return projections
+### Interface borrows and return projections
 
 ```rust,ignore
 interface Catalog {
@@ -300,37 +300,37 @@ interface Catalog {
 ```
 
 Shared `&I` and exclusive `&mut I` lower to `ComRef` and `ComMut` in
-generated Rust. Optional loans carry two null words for absence or the complete
+generated Rust. Optional borrows carry two null words for absence or the complete
 declared object/table pair. An ordinary borrowed
 return carries the borrow of its receiver after native return. A mutable
-receiver that returns a shared loan still stays mutably borrowed. A shared
+receiver that returns a shared borrow still stays mutably borrowed. A shared
 receiver cannot issue an ordinary mutable return. Generated providers use
 the authored access of receivers, including inherited methods.
 
-A `#[scoped]` method delivers an optional loan through a synchronous
-visitor. The generated Rust provider invokes a higher-ranked continuation
-while its lender is active. The declaring marker's `with_...` helper
-requires the proper live receiver loan and passes the returned view to the
-visitor. First-base prefix witnesses preserve the original physical view.
-The visitor result cannot carry the loan beyond the callback.
+A `#[scoped]` method lets a caller use a borrowed value in a synchronous
+Rust callback. The provider calls a lifetime-generic `FnOnce` while the value
+and any guard are live. The declaring marker's `with_...` helper accepts
+the appropriate receiver borrow and passes the `ComRef` or `ComMut` to the
+caller's callback. First-base prefix witnesses preserve the original physical
+view. The callback's return value cannot contain the borrow it receives.
 Open interface templates check the outer result shape even when unused.
 A bound template parameter can supply the result or the payload of the
 bundled `Option` after substitution. The closed method checks the resulting
 interface target and access rules.
-Receiver-bound and scoped loan results can accompany boxed inputs. The
+Receiver-bound and scoped borrowed results can accompany boxed inputs. The
 receiver borrow bounds use of an ordinary result. The actual lender keeps the
 target live and supplies the signed access and threading permissions for that
 lifetime. It can be a field of the receiver or other storage that lives long
-enough. A scoped visitor can borrow from a provider-local box during synchronous
+enough. A scoped callback can borrow from a provider-local box during synchronous
 delivery. A borrowed result requires a method without writable output buffers.
 
 A required `ComArc<I>` result transfers one admitted strong owner. An optional
 result writes two null words or the complete pair of the admitted owner.
 A boxed result transfers the sole admitted owner. A borrowed result transfers
-no ownership. Its producer supplies the established typed loan.
+no ownership. Its producer supplies the established typed borrow.
 
 Generated callers can fail during preparation, dispatch or completion. Direct
-optional owned and visitor results project those failures as absence. Direct
+optional owned and scoped results project those failures as absence. Direct
 ordinary borrowed and copied results panic on a checked failure. Optional
 absence on a borrowed result is a successful native value. A checked `Result`
 returns the failure. A direct unit method uses a status-only slot and discards
@@ -704,12 +704,12 @@ is shared by ordinary borrowed-message methods and typed stream delivery.
 In ordinary tagged value positions, the bundled `Option<T>` follows enum rules.
 Copied payloads allow copied arguments/results, and owned payloads require
 borrowing the complete enum. Root interface results follow their declared owner
-or scoped loan transfer contract.
+or scoped borrow transfer contract.
 A method can borrow an entire tagged value with `&Option<ComArc<I>>`.
 Decoding it into an owned value retains a present capability. At a method root,
 the bundled `Option<&I>` instead describes an optional interface input or a
 borrowed result. An explicit scoped method delivers within its callback. To specialize such a slot, declare `Option<T>` at its root and
-supply `&I` as the argument. See [interface loans](#interface-loans-and-return-projections)
+supply `&I` as the argument. See [interface borrows](#interface-borrows-and-return-projections)
 and [generic value ownership](IDL_GENERIC_VALUES.md#copied-and-owned-optional-values).
 Regenerate contracts and rebuild consumers after signature changes; contract
 crates remain ordinary Rust dependencies without shared-library artifacts.
@@ -918,11 +918,11 @@ Changing an ABI-significant member sequence still changes the fingerprint.
   not grant mutable access to an object or retained collection. See
   [directional copied output](COM_OUTPUT_BUFFERS.md).
 - Every call returns `NcStatus` at the ABI. Direct and fallible unit calls have
-  no output slot. Scoped borrowed results deliver through a continuation.
+  no output slot. Scoped borrowed results use a synchronous callback.
   Other results initialize an output slot on success.
 - The bundled `neocogi.lang` `Option<T>` follows ordinary enum rules in value
   positions. At method roots it can declare optional COM slots, as described
-  in [interface loans and return projections](#interface-loans-and-return-projections).
+  in [interface borrows and return projections](#interface-borrows-and-return-projections).
 - `usize`, `isize`, arbitrary Rust references and layouts are not IDL wire types.
   `Vec`, `Slice`, `Array`, and `ComArc` are explicit IDL constructors with checked
   lowering; Rust container layouts never become their foreign representation.
@@ -1220,15 +1220,15 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | NCIDL declaration | Rust authority | Native wire and custody |
 | --- | --- | --- |
 | `&self` receiver | The thunk forms `&T` from the live target. The provider can mutate a guarded field. | Original `object` address and selected method slot. The caller keeps the lender live. |
-| `&mut self` receiver | The thunk forms `&mut T` under a sole owner or admitted exclusive loan. | Original `object` address and selected mutable method slot. Other projections cannot overlap this writer. |
+| `&mut self` receiver | The thunk forms `&mut T` under a sole owner or admitted exclusive borrow. | Original `object` address and selected mutable method slot. Other projections cannot overlap this writer. |
 | `&I` or `Option<&I>` input | `ComRef` grants read access for the call. | Required uses the pair directly. Optional reserves two null words for absence. |
 | `&mut I` or `Option<&mut I>` input | `ComMut` grants a writer for the call. | Required uses the pair directly. Optional reserves two null words for absence. Receiver and arguments jointly obey the alias rules. |
-| `ComBox<I>` input or result | One sole owner moves after its dependent loans end. | Two-word pair. Dispatch consumes an input and success transfers a result. |
+| `ComBox<I>` input or result | One sole owner moves after its dependent borrows end. | Two-word pair. Dispatch consumes an input and success transfers a result. |
 | `ComArc<I>` or `Option<ComArc<I>>` result | One independent strong owner when present. | Required returns the admitted owner. Optional reserves two null words for absence. |
 | Shared field in a checked borrowed aggregate | A lender permits retention during decode. | `NcSharedLender` with both words present and exact identity before any typed wire read. Decode acquires one owner. |
 | `ComWeak<I>` result or weak field in a checked borrowed aggregate | A weak owner holds shared bookkeeping. Calling the target needs a successful promotion. | One non-null header word. A direct result transfers `ComWeak`; a borrowed aggregate carries `NcSharedWeakLender`. |
 | Receiver-bound `&I` or `&mut I` result | Actual lender stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Required uses the pair directly. Optional reserves two null words for absence. The result borrows its target. |
-| `#[scoped]` `Option<&I>` or `Option<&mut I>` result | A real lender, such as a field guard, stays live through the visitor and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Synchronous visitor receives the optional pair once on success, including absence. Failure makes no delivery. |
+| `#[scoped]` `Option<&I>` or `Option<&mut I>` result | A real lender, such as a field guard, stays live through the callback and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Synchronous callback receives the optional pair once on success, including absence. Failure makes no delivery. |
 
 A shared provider grants shared whole-value access, including for inherited
 methods. It may use a `Cell` or `RefCell` for local field mutation, and an atomic,
@@ -1238,13 +1238,13 @@ its lifetime, and `Result` lets a provider report a guard conflict such as
 `NC_E_BUSY`. A provider allowing synchronous reentry avoids blocking on a guard
 held by the outer call. It can use a fallible admission path, or end its guard
 before calling out when the result does not depend on that guard. A guarded
-loan uses `#[scoped]` if the guard can live only through synchronous delivery.
+borrow uses `#[scoped]` if the guard can live only through synchronous delivery.
 
 `ComArc` and `ComWeak` can cross a thread only with both signed `Send` and
 `Sync`. `ComBox` and `ComMut` require `Send` to transfer and `Sync` for shared
 access. `ComRef` requires `Sync` for either. Exact same-object selection cannot
 strengthen the source's signed permissions. An independent field lender can
-supply its own permissions for a result. [ABI threading and loans](../abi.md#threading-capabilities)
+supply its own permissions for a result. [ABI threading and borrows](../abi.md#threading-capabilities)
 
 ## Implementation and plugin publication
 

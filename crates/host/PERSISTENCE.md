@@ -129,7 +129,7 @@ vector growth with at most 4 KiB of eager capacity. After a successful finish,
 the host releases the source and orders records for parent-first preflight.
 It then uses the same ordered records to build children before their parents
 with a separate explicit stack. Every factory receives a live required
-`IObjectChildren` loan backed by the build frame's child owners. The stack
+`IObjectChildren` borrow backed by the build frame's child owners. The stack
 adapter serves both empty and nonempty lists. Its `get` returns an independent
 child owner when the index is in range. Refused host storage for state, records,
 pending parents or constructed child owners returns `NC_E_OUT_OF_MEMORY`.

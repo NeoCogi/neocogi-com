@@ -1,7 +1,7 @@
-//! A worker scope cannot outlive the visit that issued a loan.
+//! A worker that uses a callback reference must be scoped inside that callback.
 
-fn with_child<R>(visit: impl for<'loan> FnOnce(&'loan mut u32) -> R) -> R {
-    visit(&mut 42)
+fn with_child<R>(callback: impl for<'borrow> FnOnce(&'borrow mut u32) -> R) -> R {
+    callback(&mut 42)
 }
 
 fn start_in_outer_scope() {

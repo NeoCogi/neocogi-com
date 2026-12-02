@@ -338,7 +338,7 @@ types for semantic distinctions that the IDL cannot express.
 
 `Option<T>` comes from the bundled [ordinary IDL enum](stdlib/neocogi/lang.ncidl).
 It follows lexical lookup and normal specialization in values. Method-root
-optional interface slots use the [two-word optional call contract](../../docs/contracts/IDL_MODULES.md#interface-loans-and-return-projections). See the
+optional interface slots use the [two-word optional call contract](../../docs/contracts/IDL_MODULES.md#interface-borrows-and-return-projections). See the
 [generic value guide](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/IDL_GENERIC_VALUES.md) and
 [compiled example](examples/generic_values.ncidl) for collection constructors,
 borrowed optional COM capabilities, and the remaining explicit limitations.

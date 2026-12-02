@@ -312,8 +312,8 @@ impl Service for Source {{ fn read(&self) -> Result<Fixed, NcStatus> {{ Ok(Fixed
 #[com_object(Client)] struct Controller {{ source: neocogi_com_sdk::ComArc<ServiceAbi> }}
 impl Common for Controller {{
     fn common(&self) -> Result<u32, NcStatus> {{ Ok(11) }}
-    fn observe<R>(&self, lend: impl for<'a> FnOnce(Option<ComRef<'a, ServiceAbi>>) -> R) -> R {{
-        lend(Some(self.source.as_com_ref()))
+    fn observe<R>(&self, callback: impl for<'a> FnOnce(Option<ComRef<'a, ServiceAbi>>) -> R) -> R {{
+        callback(Some(self.source.as_com_ref()))
     }}
 }}
 impl Tail for Controller {{ fn tail(&self) -> Result<u32, NcStatus> {{ Ok(29) }} }}

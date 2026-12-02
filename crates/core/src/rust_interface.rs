@@ -48,7 +48,7 @@ pub unsafe trait ComRustInterface: ComInterface + Sized {
 ///
 /// The IID selects a witness. The associated marker supplies exact Rust type
 /// equality, independently of a native interface's nominal UUID. Generated
-/// scoped helpers keep the actual live loan and use only this table prefix.
+/// scoped helpers keep the actual live borrow and use only this table prefix.
 ///
 /// # Safety
 /// `Base` must be this marker or an ancestor reached solely through first-base

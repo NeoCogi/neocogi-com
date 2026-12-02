@@ -51,7 +51,7 @@ pub struct IObjectChildrenVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
@@ -73,7 +73,7 @@ pub struct IObjectChildrenVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
@@ -134,7 +134,7 @@ const _: () = {
         identity as __nc_arg_0_written, identity as __nc_this, identity as __nc_status,
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_callback,
+        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
         identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
@@ -322,7 +322,7 @@ pub struct IPersistableVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< crate :: NcGuid as crate :: ComValue > :: AbiRepr`.
@@ -344,7 +344,7 @@ pub struct IPersistableVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
@@ -366,7 +366,7 @@ pub struct IPersistableVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `crate :: ComArc < crate :: INcBytesAbi >` for `crate :: ComArc < crate :: INcBytesAbi >`. The caller receives one shared owner and releases it when finished.
@@ -388,7 +388,7 @@ pub struct IPersistableVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
@@ -410,7 +410,7 @@ pub struct IPersistableVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///
@@ -471,7 +471,7 @@ const _: () = {
         identity as __nc_arg_0_written, identity as __nc_this, identity as __nc_status,
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_callback,
+        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
         identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
@@ -781,7 +781,7 @@ pub struct IPersistenceFactoryVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `version` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///- `state` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
     ///- `child_count` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
@@ -810,7 +810,7 @@ pub struct IPersistenceFactoryVTable {
     ///
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have shared target access for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding loans of those targets.
+    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `version` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///- `state` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
@@ -896,7 +896,7 @@ const _: () = {
         identity as __nc_arg_2_0_written, identity as __nc_this, identity as __nc_status,
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_callback,
+        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
         identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
         identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
         identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
@@ -951,7 +951,7 @@ const _: () = {
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `version` is passed by value as `:: core :: primitive :: u32`.
         ///- `state` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
-        ///- `children` is a required shared loan of the `self :: IObjectChildrenAbi` interface for the call.
+        ///- `children` is a required shared borrow of the `self :: IObjectChildrenAbi` interface for the call.
         ///
         ///On success, returns `crate :: ComArc < crate :: IUnknown >`. The caller receives one shared owner and releases it when finished.
         pub fn restore(

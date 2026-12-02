@@ -53,7 +53,7 @@ enum Case {
     OwnedEmpty,
     /// The callback adapter visits one admitted descriptor exactly once.
     CallbackSuccess,
-    /// The callback adapter reports a loader error without calling the visitor.
+    /// The callback adapter reports a loader error without calling the callback.
     CallbackMissing,
     /// Required loading registers the ID and original relative provenance.
     LiveSuccess,
@@ -412,7 +412,7 @@ pub(super) fn child() {
         Case::CallbackSuccess | Case::CallbackMissing => {
             let runtime = runtime();
             let mut calls = 0;
-            // SAFETY: independently built trusted provider. The visitor does not panic.
+            // SAFETY: independently built trusted provider. The callback does not panic.
             let result = unsafe {
                 runtime.with_plugin_library_descriptor(&path, |description| {
                     calls += 1;

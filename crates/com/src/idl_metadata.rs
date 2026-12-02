@@ -102,25 +102,25 @@ pub enum MethodType {
     ExclusiveObject(&'static str),
     /// Call-scoped view of data or an interface, without escaping ownership.
     Borrowed(ValueType),
-    /// Optional read-only interface loan in an input slot.
+    /// Optional read-only interface borrow in an input slot.
     OptionalBorrowedInterface(ValueType),
-    /// Live interface loan permitting mutable dispatch in an input slot.
+    /// Live interface borrow permitting mutable dispatch in an input slot.
     MutableBorrowedInterface(ValueType),
-    /// Optional mutable interface loan in an input slot.
+    /// Optional mutable interface borrow in an input slot.
     OptionalMutableBorrowedInterface(ValueType),
-    /// Shared target loan tied to the receiver borrow.
+    /// Shared target borrow tied to the receiver borrow.
     BorrowedInterfaceResult(ValueType),
-    /// Optional shared target loan tied to the receiver borrow.
+    /// Optional shared target borrow tied to the receiver borrow.
     OptionalBorrowedInterfaceResult(ValueType),
-    /// Exclusive target loan tied to the receiver borrow.
+    /// Exclusive target borrow tied to the receiver borrow.
     MutableBorrowedInterfaceResult(ValueType),
-    /// Optional exclusive target loan tied to the receiver borrow.
+    /// Optional exclusive target borrow tied to the receiver borrow.
     OptionalMutableBorrowedInterfaceResult(ValueType),
     /// Optional transfer of one shared owner with two-null absence.
     OptionalOwnedInterface(ValueType),
-    /// Optional read-only interface loan delivered through a synchronous visitor.
+    /// Optional read-only interface borrow delivered through a synchronous callback.
     ScopedBorrowedInterface(ValueType),
-    /// Optional exclusive target loan delivered through a synchronous visitor.
+    /// Optional exclusive target borrow delivered through a synchronous callback.
     ScopedMutableBorrowedInterface(ValueType),
     /// Read-only caller-provided element sequence.
     InputBuffer(ValueType),

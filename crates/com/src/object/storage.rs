@@ -77,7 +77,7 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
     /// its lender and supplies shared target access for the returned lifetime.
     pub unsafe fn borrow_ref<'a>(object: NonNull<c_void>) -> Result<&'a T, NcStatus> {
         let storage = object.cast::<Self>();
-        // SAFETY: the caller's live shared loan covers the initialized value.
+        // SAFETY: the caller's live shared borrow covers the initialized value.
         // Project the field before constructing a reference.
         Ok(unsafe { (*storage.as_ptr()).value.assume_init_ref() })
     }
@@ -155,7 +155,7 @@ impl<T: ComObject> __ComBoxedInner<T> {
     /// supplies exclusive target access and retains the lender for the lifetime.
     pub unsafe fn borrow_mut<'a>(object: NonNull<c_void>) -> Result<&'a mut T, NcStatus> {
         let storage = object.cast::<Self>();
-        // SAFETY: the exclusive loan authorizes a reference to this value slot.
+        // SAFETY: the exclusive borrow authorizes a reference to this value slot.
         // The metadata prefix is independent of the value borrow.
         Ok(unsafe { (*storage.as_ptr()).value.assume_init_mut() })
     }
@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(offset_of!(__ComBoxedInner<Aligned>, value), 64);
     }
 
-    /// Projected loans use the same live value slot through provider cleanup.
+    /// Projected borrows use the same live value slot through provider cleanup.
     #[cfg(feature = "std")]
     #[test]
     fn boxed_target_reborrows_and_cleanup_share_one_allocation() {
@@ -217,7 +217,7 @@ mod tests {
         }
 
         // SAFETY: both tables use this exact layout. Cell is Send, and every
-        // projected loan comes from the sole owner.
+        // projected borrow comes from the sole owner.
         unsafe impl ComObject for Value {
             const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
             const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, &SEND_TABLE];
@@ -251,7 +251,7 @@ mod tests {
             });
         });
         let read = owner.as_com_ref();
-        // SAFETY: the owner's read loan keeps the same exact value live.
+        // SAFETY: the owner's read borrow keeps the same exact value live.
         assert_eq!(
             unsafe { Value::borrow_abi_ref(NonNull::new(read.as_raw().object).unwrap()) }
                 .unwrap()

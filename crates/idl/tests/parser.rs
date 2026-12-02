@@ -828,7 +828,7 @@ fn rejects_constructor_attributes() {
     assert!(error.to_string().contains("only documentation attributes"));
 }
 
-/// Visitor syntax belongs to a method, and it bears no arguments or repetition.
+/// The scoped callback annotation applies once per method and takes no arguments.
 #[test]
 fn admits_only_bare_scoped_method_annotations() {
     let path = Path::new("proof/scoped.ncidl");
