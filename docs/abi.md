@@ -9,6 +9,13 @@ explicit maintainer direction. Rebuild hosts, providers and generated consumers
 from the same source revision. Hosts and plugins require a matching header and
 version.
 
+This is an ABI between Rust binaries. The host can be built with Rust compiler
+version X and the provider with version Y. X and Y may match or differ. The C
+calling convention and documented C layouts define the boundary on a matching
+target. The parties use the same SDK revision and generated contracts and
+uphold the types, lifetimes, and ownership declared by those contracts.
+Each compiler keeps its private Rust layouts inside its binary.
+
 Published SDK 0.4.0 uses [ABI v3/core 21](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md).
 Published SDK 0.3.0 uses [ABI v2/core 19](https://github.com/NeoCogi/neocogi-com/blob/v0.3.0/docs/abi-v2.md).
 The [ABI v1 specification](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md)
@@ -1307,11 +1314,12 @@ See the [native guide](guides/COM_NATIVE.md).
 
 ## Independent-build compatibility
 
-The interoperability contract is a matching target C ABI, native ABI version,
-and exact generated contract signatures. Independently selected
-Rust compilers, optimization, LTO and panic settings must not leak private Rust
-layout or allocator ownership across that boundary. This does not promise that
-old contract revisions or different architectures are interchangeable.
+The Rust compiler versions on the two sides can be selected independently.
+The interoperability contract is a matching target C ABI, the current native
+ABI marker and version, and exact generated signatures from the same SDK
+revision. Only the documented C calling conventions and layouts cross the
+boundary. Allocation and cleanup stay with the allocating provider.
+Optimization, LTO and panic settings can differ under those same rules.
 
 The unpublished Rust [`xtask`](../tools/xtask/README.md) owns the independent
 build and execution policy using installed Rustup toolchains and the platform's
