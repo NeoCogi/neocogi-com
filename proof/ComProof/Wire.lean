@@ -633,26 +633,6 @@ theorem accepted_raw_factory_record_rechecks
               have words := try_into_present_preserves_words.mp converted
               exact ⟨congrArg Except.ok words, (checkPresent_ok_iff _ _ _).mp sign, words ▸ accepted⟩
 
-/-- A fallible dynamic projection moves the original owner into the selected view or
-returns its one original cleanup. It acquires no strong credit. -/
-def completeDynamicProjection (identityAt : Nat → Option Identity) (tables : InterfaceTables identityAt)
-    (expected : Identity) (owner : PresentPair) : ResultCompletion :=
-  match selectSharedView identityAt tables expected owner with
-  | .ok view => .accepted (some (.owned (.shared view)))
-  | .error error => .rejected error (some (.shared owner))
-
-theorem failed_dynamic_projection_releases_original (owner : PresentPair)
-    (failed : selectSharedView identityAt tables expected owner = .error error) :
-    completeDynamicProjection identityAt tables expected owner =
-      .rejected error (some (.shared owner)) := by
-  simp [completeDynamicProjection, failed]
-
-theorem successful_dynamic_projection_preserves_owner (owner : PresentPair)
-    (checked : selectSharedView identityAt tables expected owner = .ok selected) :
-    completeDynamicProjection identityAt tables expected owner = .accepted (some (.owned (.shared selected))) ∧
-      selected.objectWord = owner.objectWord ∧ identityAt selected.tableWord = some expected := by
-  exact ⟨by simp [completeDynamicProjection, checked], selected_view_keeps_origin owner checked⟩
-
 /-- The declaration determines whether the exact pair supplies only a borrow
 or a transferred owner token. -/
 theorem same_pair_respects_declared_custody (identityAt : Nat → Option Identity) (pair : PresentPair)

@@ -153,7 +153,9 @@ borrow across delegation and join it after the inner method returns.
 The caller uses that view while both methods are active. The outer callback
 returns first, then the inner callback and method return, then the outer method
 releases its arguments and receiver. Each implementation can name its own
-private edges. A separately invoked getter needs its own source. An implementation
+private edges. A borrow held by the caller’s callback stays in that Rust scope.
+Passing it to another method supplies that method’s own receiver or argument
+reservation. A separately invoked getter needs its own source. An implementation
 can make scoped calls before and after delivering absence, or before deciding
 to return an error. Its normal return requires that its own private borrows have
 ended. The outer user closure runs only on a present delivery.

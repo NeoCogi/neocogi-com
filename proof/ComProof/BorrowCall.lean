@@ -56,9 +56,12 @@ def Edge.implementationCall (edge : Edge) : Option Nat :=
   | .result _ _ recipient => recipient
   | .owner | .reborrow _ => none
 
-/-- A Rust caller may also use edges held privately by its own implementation. -/
+/-- Owner roots denote available lenders supplied by the example. Borrow and
+result edges belong to the Rust scope that received them. -/
 def Edge.visibleTo (actor : Option Nat) (edge : Edge) : Bool :=
-  edge.implementationCall.isNone || edge.implementationCall == actor
+  match edge.origin with
+  | .owner => true
+  | _ => edge.implementationCall == actor
 
 /-- A reborrow taken by an implementation belongs to that invocation. -/
 private def borrowOrigin (actor : Option Nat) (scope : Scope) : Origin :=
@@ -207,9 +210,8 @@ def installResult (context : Context) (call : Call) (f : Frame) : Option Frame :
   guard (reserved.origin == .reservation g.invocation)
   let sharedEdge := s.receiver == s.lender
   let source ← if sharedEdge then some reserved else f.find ((call.arguments.lookup s.lender).getD s.lender)
-  -- A grant from an independent source cannot expose another invocation's
-  -- private argument, receiver, or worker to this implementation.
-  guard (source.implementationCall.all (· == g.invocation) && source.view.access == g.lenderAccess && source.view.mode == g.lenderMode &&
+  -- A signed grant also needs the source in the supplying implementation's scope.
+  guard (source.visibleTo (some g.invocation) && source.view.access == g.lenderAccess && source.view.mode == g.lenderMode &&
     f.available source s.taken && permitsAccess s.taken g.access)
   let samePlace := source.view.place == g.lender
   if samePlace then
@@ -510,8 +512,8 @@ example :
     ∃ after, Completed noPair 5 start [none] .success after := by
   exact ⟨_, ⟨scopedCall, reserved, rfl, .absent rfl rfl .done (by decide) .done rfl⟩⟩
 
-/-- Receiver and lender are shared borrows of sibling fields of the same owner;
-one edge's place and object cannot substitute for the other. -/
+/-- The caller borrows two sibling fields, uses one as the receiver and passes
+the other as the argument. The implementation lends that argument. -/
 example :
     let owner := root 0 .exclusive
     let sibling (key object : Nat) := { (root key .shared) with
@@ -522,10 +524,12 @@ example :
     let f := { start with edges := [owner, left, right] }
     let s := make 8 1 2 .shared .shared .shared right.view .callback
     let g := { s.grant with receiver := left.view.place, receiverObject := 51, lenderAccess := .shared }
-    let s := { s with grant := g }
+    let s := { s with grant := g, arguments := [some 2] }
+    let context := { contextFor s g.lenderObject with parameters := fun _ => [⟨.shared, false⟩] }
     (do
-      let (call, live) ← opened s f
-      let result ← live.find 4
+      let (call, reserved) ← beginCall context f 8
+      let live ← installResult context call reserved
+      let result ← live.find 5
       return (result.origin == .result g .callback && result.view.object == 42 &&
         (moveOwner live 0).isNone && (returnFrom live call).isNone &&
         (live.finish 2 (.reborrow .ordinary)).isNone)) = some true := rfl
@@ -568,6 +572,15 @@ private theorem outerDelivered : Deliver nestedContext outerCall outerReserved c
   ⟨⟨rfl, Or.inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
 private theorem childDelivered : Deliver nestedContext innerCall innerReserved childLive :=
   ⟨⟨rfl, Or.inr ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
+
+/-- An unrelated nested method receives only its receiver. The caller's result
+remains in its own scope. The nested implementation cannot read that result. -/
+example : (do
+    let inner := make 27 2 2 .shared .shared .shared (root 2 .shared).view .callback
+    let (call, reserved) ← beginCall (contextFor inner inner.grant.lenderObject) containerLive 27
+    guard ((returnFrom reserved call).isSome)
+    return ((reserved.reborrow 5 .ordinary .shared).isSome &&
+      (reserved.reborrow 5 .worker .shared (some 27)).isNone)) = some true := rfl
 
 set_option maxHeartbeats 1000000 in
 /-- A worker reads the ordinary child after the inner method returns. Its

@@ -237,12 +237,6 @@ module Wire =
     let completeNativeFactory identityAt expected status read =
         readResult (classifyNativeStatus status) read (trySharedFromRaw identityAt expected)
 
-    /// A fallible dynamic projection changes the selected table or releases the original credit.
-    let completeDynamicProjection lookup expected (owner: PresentPair) =
-        match selectSharedView lookup expected owner with
-        | Ok pair -> acceptOwner (Shared pair)
-        | Error error -> Rejected (error, Some (Shared owner))
-
     /// Summary of one completed scoped delivery.
     [<RequireQualifiedAccess>]
     type Delivery = Absent | Called
@@ -706,8 +700,12 @@ module BorrowCall =
         | Result (_, _, recipient) -> recipient
         | Owner | Reborrow _ -> None
 
-    // The implementation acting as the caller may also lend its own private edges.
-    let private visibleTo actor edge = (implementationCall edge).IsNone || implementationCall edge = actor
+    // Owner roots stand for available lenders. A borrow or returned reference
+    // belongs to its Rust scope, including a top-level caller (actor = None).
+    let private visibleTo actor edge =
+        match edge.Origin with
+        | Owner -> true
+        | _ -> implementationCall edge = actor
 
     let private borrowOrigin actor scope =
         match actor with
@@ -799,7 +797,7 @@ module BorrowCall =
         | Some reserved, Some source
             when reserved.Origin = Reservation g.Invocation && context.Selected g.Invocation = Some s
                  && not (Set.contains g.Invocation frame.Delivered) && matchesGrant context.Results g s.Delivery
-                 && Option.forall ((=) g.Invocation) (implementationCall source)
+                 && visibleTo (Some g.Invocation) source
                  && source.View.Mode = g.LenderMode && source.View.Access = g.LenderAccess
                  && available frame source s.Taken && permits s.Taken g.Access ->
             let actual =
@@ -1562,9 +1560,11 @@ module WireExamples =
         check "raw exact weak carries its control"
             (Wire.tryWeakFromRaw (fun control expected -> if control = 7n && expected = identity then Ok () else unread ())
                 identity { ControlWord = 7n } = Wire.Accepted (Some (Wire.Owned (Wire.WeakShared 7n))))
-        // Rust in crates/core/src/factory_result.rs (complete_present).
+        // Rust in crates/core/src/factory_result.rs (try_into_raw_owner).
         //     if self.status.is_err() { return Err(self.status); }
         //     let owner = ManuallyDrop::into_inner(unsafe { self.payload.owner });
+        //     let pair = NonNullComRaw::new(owner.view).ok_or(crate::NC_E_POINTER)?;
+        //     unsafe { raw::check_shared_transfer(pair.object, pair.vtable, &expected) }?;
         // F# constraint (Lean Wire.completeNativeFactory). A negative status
         // skips the owner arm. Positive status 1 selects a required transfer.
         // A complete stale transfer still owes its original strong release.
@@ -1576,11 +1576,6 @@ module WireExamples =
         check "complete factory rejection owes original pair"
             (Wire.completeNativeFactory identityAt identity 1 (fun () -> Wire.toRaw stalePair) =
               Wire.Rejected (Wire.WrongIdentity, Some (Wire.Shared stalePair)))
-        check "dynamic projection selects another table at the same address"
-            (Wire.completeDynamicProjection lookup identity alternate = sharedResult)
-        check "dynamic projection rejection names original transfer"
-            (Wire.completeDynamicProjection lookup stale alternate = Wire.Rejected (Wire.StaleDigest, Some (Wire.Shared alternate)))
-
         // Rust in tests/com/integration-tests/borrowed_calls.rs, scenario 0.
         //     let mut good = NcOutputBuffer::new();
         //     let mut bad = NcOutputBuffer::new();
@@ -2198,10 +2193,14 @@ module BorrowExamples =
                 View = { field with Place = descend (root 0UL) [key]; Object = address }
                 Origin = BorrowCall.Reborrow Scope.Ordinary; Depends = [(0UL, Some Access.Shared)] }
         let siblings = { baseFrame with Edges = baseFrame.Edges |> Map.add 1UL (sibling 1UL 51n) |> Map.add 2UL (sibling 2UL 42n) }
-        let s = make 6UL 1UL 2UL Access.Shared Access.Shared Access.Shared siblings.Edges[2UL].View Delivery.Callback siblings
-        let call, visiting = openCall s siblings
+        let ctx, s = make 6UL 1UL 2UL Access.Shared Access.Shared Access.Shared siblings.Edges[2UL].View Delivery.Callback siblings
+        // with_relay_read(receiver, lender, callback) passes the second field as an argument.
+        let s = { s with Arguments = [Some 2UL] }
+        let ctx = { ctx with Selected = fun _ -> Some s
+                             Parameters = fun _ -> [{ Access = Access.Shared; Optional = false }] }
+        let call, visiting = openCall (ctx, s) siblings
         require "siblings preserve the signed pair and both stable dependencies"
-            (visiting.Edges[4UL].Origin = BorrowCall.Result (call.Selection.Grant, Delivery.Callback, None)
+            (visiting.Edges[5UL].Origin = BorrowCall.Result (call.Selection.Grant, Delivery.Callback, None)
              && call.Selection.Grant.Pair = pair 42n 42n && BorrowCall.finish 2UL (BorrowCall.Reborrow Scope.Ordinary) visiting = None)
 
 
@@ -2227,6 +2226,16 @@ module BorrowExamples =
                   elif source.View.Place = container.Place && place = descend container.Place [0UL] then Some 42n
                   else None } : BorrowCall.Context
         let _, during = openCall (withOuter [outer], outer) baseFrame
+        let _, unrelated = make 27UL 2UL 2UL Access.Shared Access.Shared Access.Shared baseFrame.Edges[2UL].View Delivery.Callback baseFrame
+        let refuseInsideCallback steps =
+            let outcome = present [BorrowCall.Nested (27UL, -11, BorrowCall.Refusal steps)]
+            BorrowCall.runCall (withOuter [outer; unrelated]) 20UL 0 outcome baseFrame
+        // A caller can use container in its callback. An unrelated method that
+        // receives no such argument cannot read that caller's variable.
+        require "an unrelated implementation may refuse inside the outer callback"
+            (refuseInsideCallback [] |> Option.isSome)
+        require "the caller's callback borrow remains private even on inner refusal"
+            (refuseInsideCallback [BorrowCall.BorrowFrom (5UL, Scope.Worker, Access.Shared); BorrowCall.EndReborrow (7UL, Scope.Worker)] = None)
         let child = { container with Place = descend container.Place [0UL]; Object = 42n }
         let _, inner = make 21UL 5UL 5UL Access.Shared Access.Shared Access.Shared child Delivery.Ordinary during
         let inner = { inner with Grant = { inner.Grant with Identity = identity 5 10uy; Pair = pair 42n 43n; Optional = true } }
