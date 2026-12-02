@@ -501,6 +501,10 @@ int nc_c_exercise_weak(NcRawSharedOwner owned, const NcInterfaceId *requested) {
     NcInterfaceId stale = *requested;
     stale.abi_signature.digest = NULL;
     NcRawSharedOwner promoted = owned;
+    if (nc_test_weak_upgrade(weak, requested, NULL) != NC_E_POINTER ||
+        nc_test_weak_upgrade((NcSharedWeakRaw){0}, requested, &promoted) != NC_E_POINTER ||
+        promoted.view.object || promoted.view.vtable) return 0;
+    promoted = owned;
     if (nc_test_weak_upgrade(weak, NULL, &promoted) != NC_E_POINTER ||
         promoted.view.object || promoted.view.vtable) return 0;
     promoted = owned;

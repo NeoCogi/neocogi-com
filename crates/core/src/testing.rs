@@ -91,6 +91,37 @@ pub unsafe fn select_shared(source: NcRawSharedLender<IUnknown>, expected: &NcIn
     })
 }
 
+/// Selects the canonical `IUnknown` and acquires one weak credit from a strong borrow.
+///
+/// # Safety
+/// A complete record lends genuine shared backing and keeps its immutable
+/// tables and implementation live through acquisition and use of the weak token.
+pub unsafe fn downgrade_shared(source: NcRawSharedLender<IUnknown>) -> Result<NcSharedWeakRaw, NcStatus> {
+    let view = unsafe { select_shared(source, &IUnknown::INTERFACE_ID) }?;
+    let control = view.object.cast::<NcSharedLifetimeState>();
+    // SAFETY: The caller's strong borrow keeps the selected allocation live.
+    unsafe { (*control).weak_retain() };
+    Ok(NcSharedWeakRaw { control })
+}
+
+/// Promotes a weak borrow and transfers one strong credit with the requested table.
+/// Terminal expiration returns absence before selection. A failed lookup rolls
+/// back the strong credit through the original allocation.
+/// The raw pair carries the runtime-requested interface. `IUnknown` here gives
+/// the common table prefix. Adopting an `IUnknown` owner requires its exact view.
+///
+/// # Safety
+/// A nonnull token lends genuine shared weak backing. Its immutable tables
+/// and implementation remain live through acquisition and use of the result.
+/// The caller may select the requested signed interface, whose identity and
+/// digest remain readable during selection.
+pub unsafe fn upgrade_weak(source: NcSharedWeakRaw, requested: &NcInterfaceId) -> Result<Option<NcRawSharedOwner<IUnknown>>, NcStatus> {
+    let control = NonNull::new(source.control).ok_or(NC_E_POINTER)?;
+    // SAFETY: The lender keeps the control live. Selection uses immutable metadata.
+    let promoted = unsafe { NcSharedLifetimeState::upgrade(control, |header| header.try_cast(requested)) }?;
+    Ok(promoted.map(|view| NcRawSharedOwner { view: view.as_raw() }))
+}
+
 /// Checks a complete pair against a runtime identity without dispatching.
 ///
 /// # Safety

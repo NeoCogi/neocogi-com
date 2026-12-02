@@ -5,8 +5,8 @@ use core::{alloc::Layout, ptr};
 
 use neocogi_com_sdk::testing;
 use neocogi_com_sdk::{
-    ComArc, ComValue, ComWeak, IUnknown, IUnknownVTable, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NcInterfaceId,
-    NcRawSharedLender, NcRawSharedOwner, NcSharedWeakLender, NcSharedWeakRaw, NcStatus, ValueBudget,
+    ComValue, ComWeak, IUnknown, IUnknownVTable, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NcInterfaceId, NcRawSharedLender,
+    NcRawSharedOwner, NcSharedWeakRaw, NcStatus, ValueBudget,
     lifetime::{NcObjectTypeInfo, NcSharedLifetimeState},
 };
 
@@ -123,14 +123,11 @@ unsafe extern "C" fn nc_test_shared_downgrade(lender: NcRawSharedLender<IUnknown
         return NC_E_POINTER;
     }
     unsafe { out.write(NcSharedWeakRaw::null()) };
-    let view = match unsafe { testing::select_shared(lender, &IUnknown::INTERFACE_ID) } {
-        Ok(view) => view,
+    let weak = match unsafe { testing::downgrade_shared(lender) } {
+        Ok(weak) => weak,
         Err(status) => return status,
     };
-    // The C side keeps its original credit. The exact root pair lends a
-    // temporary typed owner for downgrade.
-    let owner = unsafe { testing::clone_shared_from_raw::<IUnknown>(NcRawSharedLender { view }) };
-    unsafe { out.write(owner.downgrade().into_raw()) };
+    unsafe { out.write(weak) };
     NC_OK
 }
 
@@ -145,7 +142,10 @@ unsafe extern "C" fn nc_test_weak_clone(source: NcSharedWeakRaw, out: *mut NcSha
         return NC_E_POINTER;
     }
     unsafe { out.write(NcSharedWeakRaw::null()) };
-    match unsafe { decode_weak(&source) } {
+    // The C source lends the backing for both the identity check and weak retain.
+    let cloned =
+        unsafe { testing::weak_lender_from_raw(source) }.and_then(|lender| unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::default()) });
+    match cloned {
         Ok(weak) => {
             unsafe { out.write(weak.into_raw()) };
             NC_OK
@@ -181,33 +181,13 @@ unsafe extern "C" fn nc_test_weak_upgrade(source: NcSharedWeakRaw, requested: *c
     let Some(requested) = (unsafe { requested.as_ref() }) else {
         return NC_E_POINTER;
     };
-    let weak = match unsafe { decode_weak(&source) } {
-        Ok(weak) => weak,
-        Err(status) => return status,
-    };
-    let owner = match weak.upgrade() {
+    let owner = match unsafe { testing::upgrade_weak(source, requested) } {
         Ok(Some(owner)) => owner,
         Ok(None) => return NC_E_DROPPED,
         Err(status) => return status,
     };
-    // A failed exact selection drops the temporary strong owner. Success
-    // transfers the same credit with the requested canonical table.
-    let view = match unsafe { testing::select_shared(owner.as_raw_lender(), requested) } {
-        Ok(view) => view,
-        Err(status) => return status,
-    };
-    let mut owner = owner.into_raw();
-    owner.view = view;
     unsafe { out.write(owner) };
     NC_OK
 }
 
-/// Borrows the C token through the shared weak wire codec and acquires one credit.
-///
-/// # Safety
-/// A present token keeps genuine shared backing and the implementation's IUnknown vtable
-/// live for this call.
-unsafe fn decode_weak(source: &NcSharedWeakRaw) -> Result<ComWeak<IUnknown>, NcStatus> {
-    let lender = unsafe { testing::weak_lender_from_raw(*source) }?;
-    unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::default()) }
-}
+mod tests;
