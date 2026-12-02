@@ -127,7 +127,7 @@ impl IDeserializer for Reader {
         }
         match &self.bytes[self.offset..] {
             [] => Ok(()),
-            [0xff] => Err(NC_E_OUT_OF_MEMORY), // controlled provider failure after a complete root
+            [0xff] => Err(NC_E_OUT_OF_MEMORY), // controlled plugin failure after a complete root
             _ => Err(NC_E_INVALID_ARG),
         }
     }

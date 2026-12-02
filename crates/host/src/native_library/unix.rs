@@ -2,7 +2,7 @@
 //!
 //! Paths and symbols are converted to NUL-terminated byte strings before the
 //! platform calls. Successful handles remain pinned for the process lifetime;
-//! dropping the wrapper does not unload provider code or static descriptors.
+//! dropping the wrapper does not unload implementation code or static descriptors.
 
 use core::ffi::{c_char, c_int, c_void};
 use std::ffi::{CStr, CString};

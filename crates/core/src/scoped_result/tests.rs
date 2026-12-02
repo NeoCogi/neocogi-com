@@ -9,7 +9,7 @@ use crate::{IUnknown, IUnknownVTable, NC_E_BUSY, NC_OK};
 static SCOPED: IUnknownVTable = IUnknownVTable { interface_id: &IUnknown::INTERFACE_ID };
 
 /// Shared callback view of the stack lender used by the protocol tests.
-fn view(lender: &scope::ScopedComProvider<u8>) -> ComRaw<IUnknown> {
+fn view(lender: &scope::ScopedComObject<u8>) -> ComRaw<IUnknown> {
     ComRaw {
         object: ptr::from_ref(lender).cast_mut().cast(),
         vtable: &SCOPED,
@@ -17,7 +17,7 @@ fn view(lender: &scope::ScopedComProvider<u8>) -> ComRaw<IUnknown> {
 }
 
 /// Tests one native outcome and optional delivery without adopting an owner.
-fn deliver(lender: Option<&scope::ScopedComProvider<u8>>, status: NcStatus, calls: &Cell<usize>) -> Result<Option<ComRaw<IUnknown>>, NcStatus> {
+fn deliver(lender: Option<&scope::ScopedComObject<u8>>, status: NcStatus, calls: &Cell<usize>) -> Result<Option<ComRaw<IUnknown>>, NcStatus> {
     assert!(status.is_ok());
     let raw = lender.map_or_else(ComRaw::null, view);
     // SAFETY: The stand-in supplies a live exact borrow or the absent pair on
@@ -39,7 +39,7 @@ fn deliver(lender: Option<&scope::ScopedComProvider<u8>>, status: NcStatus, call
 /// Some and None complete successfully, including a nonzero success status.
 #[test]
 fn present_and_absent_deliveries_are_distinct() {
-    let lender = scope::ScopedComProvider::new(31u8);
+    let lender = scope::ScopedComObject::new(31u8);
     let calls = Cell::new(0);
     assert_eq!(deliver(Some(&lender), NcStatus::from_code(1), &calls), Ok(Some(view(&lender))));
     assert_eq!(deliver(None, NC_OK, &calls), Ok(None));
@@ -49,7 +49,7 @@ fn present_and_absent_deliveries_are_distinct() {
 /// The exclusive callback borrows the exact present pair and supports absence.
 #[test]
 fn exclusive_callback_preserves_the_optional_pair() {
-    let mut lender = scope::ScopedComProvider::new(31u8);
+    let mut lender = scope::ScopedComObject::new(31u8);
     let raw = ComRaw {
         object: ptr::from_mut(&mut lender).cast(),
         vtable: &SCOPED,
@@ -82,7 +82,7 @@ fn exclusive_callback_preserves_the_optional_pair() {
 /// Returning an application Result preserves it as caller-owned data.
 #[test]
 fn callback_result_is_independent_of_native_status() {
-    let lender = scope::ScopedComProvider::new(31u8);
+    let lender = scope::ScopedComObject::new(31u8);
     // SAFETY: The callback uses a live exact scoped pair on the invoking thread.
     let result = unsafe {
         __nc_with_scoped_result::<IUnknown, _>(
@@ -139,11 +139,11 @@ fn unused_callback_drops_after_native_return() {
     }
 }
 
-/// Nested calls have independent caller-owned output and opaque provider
+/// Nested calls have independent caller-owned output and opaque implementation
 /// completions. User results survive until after both native calls return.
 #[test]
 fn nested_calls_keep_independent_results() {
-    let lender = scope::ScopedComProvider::new(31u8);
+    let lender = scope::ScopedComObject::new(31u8);
     let in_call = Cell::new(false);
     let drops = Cell::new(0);
     // SAFETY: each success calls its own context with a shared borrow of the live lender.
@@ -153,7 +153,7 @@ fn nested_calls_keep_independent_results() {
                 __nc_with_scoped_result::<IUnknown, _>(
                     |_| DropProbe { in_call: &in_call, drops: &drops },
                     |context, callback| {
-                        __nc_scoped_provider(|call| {
+                        __nc_scoped_implementation(|call| {
                             callback(context, view(&lender));
                             call.finish(NC_OK)
                         })
@@ -161,7 +161,7 @@ fn nested_calls_keep_independent_results() {
                 )
             },
             |context, callback| {
-                __nc_scoped_provider(|call| {
+                __nc_scoped_implementation(|call| {
                     in_call.set(true);
                     callback(context, view(&lender));
                     assert_eq!(drops.get(), 0);
@@ -180,7 +180,7 @@ fn nested_calls_keep_independent_results() {
 /// Either its unused closure or its produced result must still drop once.
 #[test]
 fn local_invoker_unwind_drops_the_live_value() {
-    let lender = scope::ScopedComProvider::new(31u8);
+    let lender = scope::ScopedComObject::new(31u8);
     for delivered in [false, true] {
         let drops = Cell::new(0);
         let in_call = Cell::new(false);
@@ -212,7 +212,7 @@ fn panicking_callback_stops_at_the_c_boundary() {
     const CHILD: &str = "NC_SCOPED_CALLBACK_PANIC_CHILD";
     if std::env::var_os(CHILD).is_some() {
         let _ = std::panic::catch_unwind(|| {
-            let lender = scope::ScopedComProvider::new(31u8);
+            let lender = scope::ScopedComObject::new(31u8);
             // SAFETY: The native invocation synchronously delivers its single live borrow.
             unsafe {
                 __nc_with_scoped_result::<IUnknown, ()>(

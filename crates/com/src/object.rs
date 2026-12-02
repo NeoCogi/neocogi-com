@@ -17,11 +17,11 @@ use neocogi_com::NcStatus;
 /// agree for every instance. Shared storage permits only shared value access.
 /// Every advertised interface fulfills its own signed threading minimum.
 /// Shared and boxed owners carry the mode of their selected interface. The supplied mode covers inherited and
-/// same-object dispatch, retain, release, promotion and provider cleanup where
+/// same-object dispatch, retain, release, promotion and implementation cleanup where
 /// applicable. A transferable handle can put destruction or deallocation on a
 /// different thread, including deallocation after the final weak release.
 pub unsafe trait ComObject: Sized + 'static {
-    /// The allocating provider's `IUnknown` vtable, also stored in `VTABLES[0]`.
+    /// The allocating module's `IUnknown` vtable, also stored in `VTABLES[0]`.
     const UNKNOWN_VTABLE: &'static crate::IUnknownVTable;
     /// Immutable exact tables for this storage. Slot zero holds IUnknown.
     const VTABLES: &'static [*const crate::IUnknownVTable];
@@ -30,7 +30,7 @@ pub unsafe trait ComObject: Sized + 'static {
     ///
     /// # Safety
     /// The receiver must address the exact matching initialized storage.
-    /// The caller must retain the provider and grant shared target access for
+    /// The caller must retain the implementation and grant shared target access for
     /// the requested lifetime.
     unsafe fn borrow_abi_ref<'a>(object: NonNull<c_void>) -> Result<&'a Self, NcStatus>;
 }
@@ -45,7 +45,7 @@ pub unsafe trait ComExclusiveObject: ComObject {
     ///
     /// # Safety
     /// The receiver must address the exact matching initialized storage.
-    /// The caller must retain the provider and grant exclusive target access
+    /// The caller must retain the implementation and grant exclusive target access
     /// for the requested lifetime.
     unsafe fn borrow_abi_mut<'a>(object: NonNull<c_void>) -> Result<&'a mut Self, NcStatus>;
 }

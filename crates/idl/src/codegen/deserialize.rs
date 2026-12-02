@@ -1,7 +1,7 @@
 //! Generates direct typed construction through COM deserializer sessions.
 //!
-//! Record fields are selected by their authored names. A positional provider
-//! supplies them in order; a named provider can look them up independently.
+//! Record fields are selected by their authored names. A positional implementation
+//! supplies them in order; a named implementation can look them up independently.
 //! Enums probe names and ordinals before acquiring their concrete payload.
 
 use proc_macro2::TokenStream;

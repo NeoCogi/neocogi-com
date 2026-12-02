@@ -1,4 +1,4 @@
-//! Builds peer-owned bindings, independently of host and provider A.
+//! Builds peer-owned bindings, independently of host and plugin A.
 #[path = "../../../../../examples/schemas/build.rs"]
 mod example_build;
 fn main() { example_build::generate("../../../../../examples/schemas", "nc_registry_peer::contracts"); }

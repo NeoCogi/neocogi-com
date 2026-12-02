@@ -6,7 +6,7 @@ extern crate self as fixture_ui_object_ordinary_interface;
 test_contracts::ui_object_ordinary_interface!();
 
 #[com_object(IObject)]
-/// The same object macro supports services and construction providers.
+/// The same object macro supports services and construction implementations.
 struct Object;
 
 impl IObject for Object {}

@@ -296,7 +296,7 @@ mod tests {
         ) -> i32;
     }
 
-    /// C sees a fixed wire record even though the Rust provider uses a native enum.
+    /// C sees a fixed wire record even though the Rust implementation uses a native enum.
     #[test]
     fn native_c_validates_copied_enum_tags_and_boolean_payloads() {
         let choice = ComArc::<INativeChoiceAbi>::new(Choice);
@@ -454,7 +454,7 @@ mod callable_slots {
         NC_OK, NcRawSharedOwner,
     };
 
-    /// Real generated provider with a replaceable field and a stable lender.
+    /// Real generated implementation with a replaceable field and a stable lender.
     #[com_object(INativeCapability)]
     struct Capability {
         /// The field is borrowed until the callback returns.
@@ -768,7 +768,7 @@ mod callable_slots {
         let mut raw = receiver.into_raw();
         raw.view.vtable = &FOREIGN;
         // SAFETY: The shared allocation transfers one reference. This exact
-        // table uses the same lifecycle functions and provider storage.
+        // table uses the same lifecycle functions and implementation storage.
         let receiver = unsafe { ComArc::<INativeCapabilityAbi>::from_raw(raw) };
         assert!(receiver.find(0).is_none());
         assert!(receiver.load(0).unwrap().is_none());

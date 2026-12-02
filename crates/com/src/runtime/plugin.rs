@@ -20,7 +20,7 @@ use super::{RuntimeHandle, read_utf8_view, read_vec, status_to_result};
 /// identifies static registration or the first successful dynamic load.
 /// Text, paths and dependency GUIDs are owned copies; the factory signature view
 /// remains backed by process-lived contract storage. This is a runtime output,
-/// unlike the provider-authored [`NcPluginDescriptor`] registration input.
+/// unlike the plugin-authored [`NcPluginDescriptor`] registration input.
 /// Reading it does not acquire a factory, and changing it does not alter the catalog.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PluginInfo {
@@ -34,7 +34,7 @@ pub struct PluginInfo {
     pub origin: PluginOrigin,
     /// Exact signed interface contract of the plugin's single factory.
     pub factory: FactoryInfo,
-    /// Hard provider GUIDs in declared order, copied from registration storage.
+    /// Hard implementation GUIDs in declared order, copied from registration storage.
     pub dependencies: Vec<NcGuid>,
 }
 
@@ -59,7 +59,7 @@ pub struct FactoryInfo {
 
 /// Copyable access to one registered plugin on its issuing host.
 ///
-/// Registration pins the provider's metadata and code under the host contract.
+/// Registration pins the implementation's metadata and code under the host contract.
 /// Copying this handle acquires no COM reference. Each factory acquisition
 /// runs the registered bootstrap and returns a separately owned reference.
 ///
@@ -100,7 +100,7 @@ impl RegisteredPlugin {
     }
 
     /// Checks the signed interface on the issuing host once. Binding never invokes
-    /// the provider. Every subsequent acquisition runs its bootstrap independently.
+    /// the plugin. Every subsequent acquisition runs its bootstrap independently.
     pub fn bind_root<T: ComInterface>(&self) -> Result<BoundRoot<T>, NcStatus> {
         Ok(BoundRoot {
             binding: self.bind(T::INTERFACE_ID)?,
@@ -133,7 +133,7 @@ impl RegisteredPlugin {
 }
 
 /// Access to the exact root interface `T` on the host which issued the binding.
-/// The host keeps provider code pinned. Each acquisition transfers its own credit.
+/// The host keeps implementation code pinned. Each acquisition transfers its own credit.
 /// Callers may share this binding between threads, including for local interfaces.
 /// Each returned owner follows `T`'s threading contract on its acquiring thread.
 pub struct BoundRoot<T: ComInterface> {
@@ -144,7 +144,7 @@ pub struct BoundRoot<T: ComInterface> {
 }
 
 impl<T: ComInterface> BoundRoot<T> {
-    /// Calls the bound provider without looking up its registration or identity again.
+    /// Calls the bound implementation without looking up its registration or identity again.
     pub fn acquire(&self) -> Result<ComArc<T>, NcStatus> {
         // SAFETY: The bound callback transfers exactly T on a nonnegative status.
         unsafe { (self.binding.acquire)(self.binding.context).__nc_complete_typed::<T>() }

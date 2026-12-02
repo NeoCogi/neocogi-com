@@ -102,7 +102,7 @@ fn persistence_round_trip(runtime: &neocogi_com_sdk::RuntimeHandle) {
         children: vec![],
     })
     .unwrap();
-    assert_eq!(bytes, expected, "the loaded provider preserves NCB-v1 bytes");
+    assert_eq!(bytes, expected, "the loaded implementation preserves NCB-v1 bytes");
     let mut registry = FactoryRegistry::new(runtime).unwrap();
     registry.register(PERSISTENT_KIND, ::neocogi_com_sdk::ComArc::new(PersistenceFactory)).unwrap();
     let restored = registry.restore_object_tree(&bytes).unwrap();

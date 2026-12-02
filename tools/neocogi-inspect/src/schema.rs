@@ -40,7 +40,7 @@ pub(crate) struct InspectionArtifact {
     pub(crate) target: ArtifactTarget,
     /// Native ABI version that the inspected plugin advertised.
     pub(crate) abi_version: u32,
-    /// Deployable provider identity and its hard dependencies.
+    /// Deployable plugin identity and its hard dependencies.
     pub(crate) plugin: ArtifactPlugin,
     /// Exact root factory identity and signature.
     pub(crate) factory: ArtifactFactory,
@@ -248,7 +248,7 @@ fn validate_signature(value: &str, path: &str) -> Result<(), ArtifactValidationE
     Ok(())
 }
 
-/// Rejects nil, repeated, and self-referential provider requirements.
+/// Rejects nil, repeated, and self-referential plugin requirements.
 fn validate_dependencies(plugin_id: NcGuid, values: &[String]) -> Result<(), ArtifactValidationError> {
     let mut dependencies = BTreeSet::new();
     for (index, dependency) in values.iter().enumerate() {
@@ -267,7 +267,7 @@ fn validate_dependencies(plugin_id: NcGuid, values: &[String]) -> Result<(), Art
     Ok(())
 }
 
-/// Confirms that a plugin name and its derived UUID identify the same provider.
+/// Confirms that a plugin name and its derived UUID identify the same plugin.
 fn validate_named_guid(id: NcGuid, name: &str, path: &str) -> Result<(), ArtifactValidationError> {
     validate_qualified_name(name, &format!("{path}.name"))?;
     if id.is_nil() {

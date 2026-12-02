@@ -52,7 +52,7 @@ impl PluginRegistry {
             };
         }
         // A repeated descriptor has already returned above: count only new
-        // dynamic providers, never load attempts or statically registered plugins.
+        // dynamic plugins, never load attempts or statically registered plugins.
         if matches!(plugin.origin, PluginOrigin::Dynamic { .. }) && self.dynamic_count() >= NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS {
             return Err(NC_E_OUT_OF_RANGE);
         }
@@ -90,11 +90,11 @@ mod tests {
         acquire: Some(acquire_stub),
     };
 
-    /// Fixed process-lived names model independent loaded providers without
+    /// Fixed process-lived names model independent loaded plugins without
     /// leaking per-test allocations. Four decimal digits cover the capacity.
     static CAPACITY_NAMES: [[u8; 30]; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS] = {
         assert!(NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS <= 10_000);
-        let mut names = [*b"nc.tests.capacity.provider0000"; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS];
+        let mut names = [*b"nc.tests.capacity.moduleid0000"; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS];
         let mut index = 0;
         while index < names.len() {
             let mut number = index;
@@ -146,7 +146,7 @@ mod tests {
         assert_eq!(first.registration.index(), 0);
         assert_eq!(unsafe { runtime.register_plugin_descriptor(&PLUGIN) }, Ok(first));
         // The first static origin also survives a later dynamic encounter of
-        // the same descriptor without reserving any dynamic-provider slot.
+        // the same descriptor without reserving any dynamic-plugin slot.
         let repeat = unsafe { prepare_factory_plugin(&PLUGIN, PluginOrigin::Dynamic { path: "later-dynamic-path".into() }) }.unwrap();
         assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(repeat), Ok(first));
         let catalog = runtime.read_catalog();
@@ -172,7 +172,7 @@ mod tests {
         assert_eq!(runtime.read_catalog().len(), 0);
     }
 
-    /// A missing provider must leave both plugin and name indexes unchanged.
+    /// A missing plugin must leave both plugin and name indexes unchanged.
     #[test]
     fn missing_dependency_does_not_publish_partial_registration() {
         static DEPENDENCIES: [NcPluginDependencyDescriptor; 1] = [NcPluginDependencyDescriptor {
@@ -200,11 +200,11 @@ mod tests {
         unsafe { prepare_factory_plugin(description, PluginOrigin::Dynamic { path: std::path::PathBuf::from(name) }) }.unwrap()
     }
 
-    /// Capacity bounds distinct dynamic providers. Repeats preserve their first
-    /// origin even at capacity; static providers need no dynamic slot. Identity
+    /// Capacity bounds distinct dynamic plugins. Repeats preserve their first
+    /// origin even at capacity; static plugins need no dynamic slot. Identity
     /// conflicts remain errors and every rejected publication leaves the count fixed.
     #[test]
-    fn dynamic_capacity_counts_unique_providers_and_preserves_first_origin() {
+    fn dynamic_capacity_counts_unique_plugins_and_preserves_first_origin() {
         let runtime = RuntimeState::new();
         let descriptions = capacity_plugins();
         let first = runtime
@@ -233,8 +233,8 @@ mod tests {
             ..PLUGIN
         };
         static CONFLICT: NcPluginDescriptor = NcPluginDescriptor {
-            plugin_id: guid_from_qualified_name("nc.tests.capacity.provider0000"),
-            qualified_name: NcStaticUtf8::from_static("nc.tests.capacity.provider0000"),
+            plugin_id: guid_from_qualified_name("nc.tests.capacity.moduleid0000"),
+            qualified_name: NcStaticUtf8::from_static("nc.tests.capacity.moduleid0000"),
             ..PLUGIN
         };
         let overflow = dynamic_fixture(&OVERFLOW);
@@ -247,6 +247,6 @@ mod tests {
         assert_eq!(catalog.dynamic_count(), NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS);
         assert!(!catalog.contains_plugin(overflow_id));
         assert!(matches!(&catalog.find(id).unwrap().1.origin,
-            PluginOrigin::Dynamic { path, .. } if path == std::path::Path::new("nc.tests.capacity.provider0000")));
+            PluginOrigin::Dynamic { path, .. } if path == std::path::Path::new("nc.tests.capacity.moduleid0000")));
     }
 }

@@ -7,11 +7,11 @@ use neocogi_com_sdk::persistence::{IPersistenceFactoryAbi, Limits, RestoreDocume
 /// An explicit set of context-bound factories selected by the application.
 #[derive(Default)]
 pub(crate) struct FactoryRegistry {
-    /// Recipe identity maps to one provider; replacement is never implicit.
+    /// Recipe identity maps to one factory; replacement is never implicit.
     factories: BTreeMap<[u8; 16], ComArc<IPersistenceFactoryAbi>>,
 }
 impl FactoryRegistry {
-    /// Creates an empty loader with no dynamically discovered providers.
+    /// Creates an empty loader with no dynamically discovered factories.
     pub(crate) fn new() -> Self {
         Self::default()
     }
@@ -32,7 +32,7 @@ impl FactoryRegistry {
         let source = codec.format.deserializer(bytes).map_err(|_| NC_E_INVALID_ARG)?;
         let document = RestoreDocument::decode(source, limits)?;
         // The exclusive reader has finished and dropped. The format and its
-        // provider remain live through both factory passes.
+        // plugin remain live through both factory passes.
         // Complete preflight must succeed before the first constructor runs.
         for record in document.records() {
             self.validate(record)?;
@@ -41,7 +41,7 @@ impl FactoryRegistry {
     }
     /// Preflight traverses the complete tree, including children of known parents.
     fn validate(&self, record: &RestoreNode) -> Result<(), NcStatus> {
-        // Providers inspect immutable initialization state; they must not publish
+        // Factories inspect immutable initialization state; they must not publish
         // resources during validation. Their constructor validates again on direct use.
         let factory = self.factories.get(&record.type_id).ok_or(NC_E_NOT_FOUND)?;
         factory.validate(record.schema_version, NcCopyFromBufferOffset::new(0, &record.state), record.child_count)

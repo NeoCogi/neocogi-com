@@ -1,4 +1,4 @@
-//! Conversion from raw pointers using real references and provider-local cleanup.
+//! Conversion from raw pointers using real references and implementation-local cleanup.
 use super::*;
 use crate::{ComRaw, NcSharedWeakRaw, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_POINTER};
 
@@ -7,7 +7,7 @@ use crate::{ComRaw, NcSharedWeakRaw, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_PO
 static UNLISTED_BOX_TABLE: IUnknownVTable = IUnknownVTable {
     interface_id: &AlternateInterface::INTERFACE_ID,
 };
-/// A readable matching-provider revision differing only in its final digest byte.
+/// A readable matching-implementation revision differing only in its final digest byte.
 static STALE_UNKNOWN_BYTES: [u8; 32] = {
     // SAFETY: the intrinsic IUnknown digest is permanent initialized metadata.
     let mut bytes = unsafe { *IUnknown::ABI_SIGNATURE.as_digest().unwrap() };

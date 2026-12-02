@@ -1,11 +1,11 @@
-//! Nested provider routes acquisition through its supplied host tables.
+//! Nested plugin routes acquisition through its supplied host tables.
 extern crate self as linked_host_a;
 /// Independently generated shared contract bindings.
 pub mod contracts {
     include!(env!("LINKED_HOST_BINDINGS"));
 }
 use neocogi_com_sdk::{ComArc, NC_E_NOT_FOUND, NcPluginDescriptor, NcStaticUtf8, NcStatus, RegisteredPlugin, RuntimeHandle, com_object, guid_from_qualified_name};
-/// Hard provider identity; B must already be registered before A is loaded.
+/// Hard plugin identity; B must already be registered before A is loaded.
 const B_ID: neocogi_com_sdk::NcGuid = guid_from_qualified_name("nc.tests.linked_host.b");
 #[com_object(contracts::ICounter)]
 /// Service retains the registration for its hard dependency.

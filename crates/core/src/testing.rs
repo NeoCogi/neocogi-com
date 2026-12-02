@@ -30,7 +30,7 @@ pub unsafe fn try_shared_from_raw<T: ComInterface + ?Sized>(owner: NcRawSharedOw
 /// a present token's weak credit through the original allocation.
 ///
 /// # Safety
-/// A present token transfers genuine weak backing and the provider obligations
+/// A present token transfers genuine weak backing and the implementation obligations
 /// of [`ComWeak::from_raw`], including readable metadata even on rejection.
 pub unsafe fn try_weak_from_raw<T: ComInterface + ?Sized>(owner: NcSharedWeakRaw) -> Result<ComWeak<T>, NcStatus> {
     let control = NonNull::new(owner.control).ok_or(NC_E_POINTER)?;
@@ -46,7 +46,7 @@ pub unsafe fn try_weak_from_raw<T: ComInterface + ?Sized>(owner: NcSharedWeakRaw
 /// # Safety
 /// A complete record lends genuine shared backing and a readable table and
 /// identity. The producer supplies the exact signed view on success and keeps
-/// its backing and provider live through all owners acquired from the borrow.
+/// its backing and implementation live through all owners acquired from the borrow.
 pub unsafe fn shared_lender_from_raw<T: ComInterface + ?Sized>(lender: NcRawSharedLender<T>) -> Result<NcSharedLender<T>, NcStatus> {
     let raw = NonNullComRaw::new(lender.view).ok_or(NC_E_POINTER)?;
     unsafe { validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }?;
@@ -57,7 +57,7 @@ pub unsafe fn shared_lender_from_raw<T: ComInterface + ?Sized>(lender: NcRawShar
 ///
 /// # Safety
 /// A present pointer lends genuine shared weak backing through acquisition.
-/// Its table array and provider remain live through any acquired tokens or strong
+/// Its table array and implementation remain live through any acquired tokens or strong
 /// owners. The exact interface supplies the required signed permissions.
 pub unsafe fn weak_lender_from_raw<T: ComInterface + ?Sized>(lender: NcSharedWeakRaw) -> Result<NcSharedWeakLender<T>, NcStatus> {
     let control = NonNull::new(lender.control).ok_or(NC_E_POINTER)?;
@@ -70,7 +70,7 @@ pub unsafe fn weak_lender_from_raw<T: ComInterface + ?Sized>(lender: NcSharedWea
 /// # Safety
 /// Both words are present and lend the exact signed T interface and live
 /// shared backing through the operation. The resulting owner may retain the
-/// selected table and provider under that interface's signed permissions.
+/// selected table and implementation under that interface's signed permissions.
 pub unsafe fn clone_shared_from_raw<T: ComInterface + ?Sized>(lender: NcRawSharedLender<T>) -> ComArc<T> {
     let raw = unsafe { NonNullComRaw::from_present(lender.view) };
     unsafe { NcSharedLender { raw }.retain() }

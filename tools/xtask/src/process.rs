@@ -254,7 +254,7 @@ mod windows_tests {
             )?;
             // Match the failing fixture: a nested target inherited from the
             // temporary source tree, not the outer checkout's output directory.
-            let target = source.join("tmp/provider-target");
+            let target = source.join("tmp/implementation-target");
             runner.env.insert("CARGO_TARGET_DIR".into(), target.clone().into_os_string());
             runner.cargo("stable", &["build", "--offline"])?;
             assert!(target.join("debug/native_link_path.dll").is_file());

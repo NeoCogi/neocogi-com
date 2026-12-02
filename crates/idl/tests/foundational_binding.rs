@@ -209,12 +209,12 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
                 r#"
         extern crate self as binding_peers;
         pub mod ext; pub mod mid; pub mod leaf;
-        #[neocogi_com_sdk::com_object(leaf::IChild)] struct Provider;
-        impl leaf::IChild for Provider {{}}
-        impl mid::Fact for Provider {{
+        #[neocogi_com_sdk::com_object(leaf::IChild)] struct Implementation;
+        impl leaf::IChild for Implementation {{}}
+        impl mid::Fact for Implementation {{
             fn value(&self) -> Result<mid::{boxed},neocogi_com_sdk::NcStatus> {{ Ok(mid::{boxed} {{ nested:mid::{inner} {{ value:91 }} }}) }}
         }}
-        impl mid::IBase for Provider {{
+        impl mid::IBase for Implementation {{
             fn get(&self) -> Result<mid::{boxed}, neocogi_com_sdk::NcStatus> {{ Ok(mid::{boxed} {{ nested:mid::{inner} {{ value:73 }} }}) }}
         }}
         #[neocogi_com_sdk::com_object(interfaces(mid::Fact), ownership=exclusive)] struct Snapshot;
@@ -225,7 +225,7 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
             let values = leaf::IChildAbi::IDL_INTERFACE.values;
             assert_eq!(values.len(),2);
             for value in values {{ assert!(value.rust_type.starts_with("binding_peers::{metadata_owner}::"),"{{}}",value.rust_type); }}
-            assert_eq!(::neocogi_com_sdk::ComArc::<leaf::IChildAbi>::new(Provider).get().unwrap().nested.value,73);
+            assert_eq!(::neocogi_com_sdk::ComArc::<leaf::IChildAbi>::new(Implementation).get().unwrap().nested.value,73);
             assert_eq!(::neocogi_com_sdk::ComBox::<mid::FactAbi>::new(Snapshot).value().unwrap().nested.value,91);
             assert_eq!(leaf::IChildAbi::IDL_INTERFACE.methods.len(),2);
         }}

@@ -123,7 +123,7 @@ fn printed_object_bindings_keep_storage_and_support_names_private() {
     }
     generated += r#"
         #[test]
-        fn printed_providers_execute_real_calls() {
+        fn printed_implementations_execute_real_calls() {
             let shared = ::neocogi_com_sdk::ComArc::<IValueAbi>::new(Shared { value: 73, _state: () });
             assert_eq!(shared.value(), ::core::result::Result::Ok(73));
             let exclusive = neocogi_com_sdk::ComBox::<neocogi_com_sdk::IUnknown>::new(Exclusive { value: 91, _state: () });

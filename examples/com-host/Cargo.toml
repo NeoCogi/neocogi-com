@@ -7,7 +7,7 @@ publish = false
 
 [features]
 default = []
-# Static and dynamic provider selection share the same host-owned runtime.
+# Static and dynamic implementation selection share the same host-owned runtime.
 monolith = ["dep:neocogi-example-com-plugin"]
 
 [dependencies]

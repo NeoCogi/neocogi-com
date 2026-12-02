@@ -21,7 +21,7 @@ pub(super) fn success_arm(nc: &Path, value: &Ident, context: &Ident, abi_callbac
         ::core::result::Result::Ok(#value) => {
             let #raw = #value.as_ref().map(|#value| #value.as_raw()).unwrap_or_default();
             // SAFETY: The caller supplies the ABI callback and opaque context. The
-            // provider's lender and the receiver guard cover its complete use.
+            // implementation's lender and the receiver guard cover its complete use.
             unsafe { #abi_callback(#context, #raw) };
             #nc::NC_OK
         },
@@ -74,7 +74,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         let #pair = #source.as_raw();
         let #table = #pair.vtable.cast::<<Self as #nc::ComInterface>::VTable>();
         // SAFETY: The live receiver, proven first-base prefix and prepared inputs
-        // last through this synchronous call. The provider borrows the receiver and
+        // last through this synchronous call. The implementation borrows the receiver and
         // lends its result through the ABI callback on the calling thread.
         unsafe {
             #nc::#runtime_helper::<#interface_ty, #result>(
@@ -113,8 +113,8 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
     };
     Some(quote! {
         #(#docs)*
-        /// Invokes the Rust callback once when the provider supplies a borrowed interface.
-        /// The provider keeps the actual lender alive through the entire callback.
+        /// Invokes the Rust callback once when the implementation supplies a borrowed interface.
+        /// The implementation keeps the actual lender alive through the entire callback.
         /// The callback's return value is independent of that borrow.
         #[doc = #status_doc]
         ///

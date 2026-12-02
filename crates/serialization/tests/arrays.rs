@@ -2,7 +2,7 @@
 #![cfg(feature = "alloc")]
 use std::cell::Cell;
 use neocogi_com_sdk::{ComDeserialize, ComSerialize, NcStatus, NC_E_INVALID_ARG};
-use neocogi_com_sdk::serialization::{Deserializer, ScopedDeserializer, scope::ScopedComProvider};
+use neocogi_com_sdk::serialization::{Deserializer, ScopedDeserializer, scope::ScopedComObject};
 use neocogi_com_serialization::ncb;
 #[path = "support/array_source.rs"]
 mod array_source;
@@ -48,7 +48,7 @@ struct Output {
 
 /// Calls a real scoped COM vtable, then recovers its observations after borrowing.
 fn decode<T: ComDeserialize>(bytes: Vec<u8>, stage: Stage) -> (Result<T, NcStatus>, FaultSource) {
-    let mut scoped = ScopedComProvider::new(FaultSource::new(bytes, stage));
+    let mut scoped = ScopedComObject::new(FaultSource::new(bytes, stage));
     let result = {
         let interface = ScopedDeserializer::<FaultSource>::lend(&mut scoped);
         Deserializer::new(interface).deserialize()
@@ -77,7 +77,7 @@ fn wrong_array_count_rejects_before_any_child_acquisition() {
     );
     assert!(ncb::from_slice::<[(); 0]>(b"NCB\x01\0\0\0\0").is_ok());
     assert!(ncb::from_slice::<[(); 0]>(b"NCB\x01\x01\0\0\0").is_err());
-    // Provider admission precedes typed shape checks and child side effects.
+    // Implementation admission precedes typed shape checks and child side effects.
     OWNERS.with(|owners| owners.set((0, 0)));
     let limits = neocogi_com_sdk::serialization::Limits { elements: 1, ..Default::default() };
     assert_eq!(
@@ -112,19 +112,19 @@ fn completed_array_and_record_drop_owners_on_each_late_failure() {
 }
 
 #[test]
-fn empty_arrays_still_execute_provider_completion_and_begin_errors_win() {
+fn empty_arrays_still_execute_implementation_completion_and_begin_errors_win() {
     for stage in [Stage::Begin, Stage::End, Stage::Leave, Stage::Finish] {
         let (result, source) = decode::<[Acquired; 0]>(ncb::to_vec(&[(); 0]).unwrap(), stage);
         assert!(matches!(result, Err(status) if status == stage.status()));
         assert_eq!(source.units, 0);
     }
-    // A provider failure before count return takes precedence over fixed shape.
+    // An implementation failure before count return takes precedence over fixed shape.
     let (result, source) = decode::<[Acquired; 3]>(ncb::to_vec(&[(); 0]).unwrap(), Stage::Begin);
     assert!(matches!(result, Err(status) if status == Stage::Begin.status()));
     assert_eq!(source.units, 0);
 }
 
-/// Defaulting permits construction before the provider checks remaining fields.
+/// Defaulting permits construction before the implementation checks remaining fields.
 #[derive(Debug, Default, PartialEq, ComDeserialize)]
 #[com_deserialize(default)]
 struct Settings {
@@ -133,7 +133,7 @@ struct Settings {
 }
 
 #[test]
-fn provider_record_completion_precedes_the_facade_count_check() {
+fn implementation_record_completion_precedes_the_facade_count_check() {
     #[derive(ComSerialize)]
     struct Empty {}
     let bytes = ncb::to_vec(&Empty {}).unwrap();
@@ -147,7 +147,7 @@ fn provider_record_completion_precedes_the_facade_count_check() {
     assert_eq!(result, Err(NC_E_INVALID_ARG));
     assert_eq!(source.record_calls, ["end_record", "remainder failure", "generic failure"]);
 
-    // A real positional provider also rejects a record with unconsumed children.
+    // A real positional implementation also rejects a record with unconsumed children.
     struct Skipped;
     impl ComDeserialize for Skipped {
         fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {

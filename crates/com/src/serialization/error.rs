@@ -3,14 +3,14 @@ use super::ISerializationDiagnosticsAbi;
 use crate::{ComInterface, NcOutput, NcStatus};
 use crate::__alloc::string::{String, ToString};
 
-/// A failed document operation with its provider's preserved first diagnostic.
+/// A failed document operation with its implementation's preserved first diagnostic.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
     /// Original operation status; diagnostic-query failures never replace it.
     pub status: NcStatus,
     /// Human-readable format, syntax or typed-schema failure.
     pub message: String,
-    /// Logical field/index path rooted at `$`, when supplied by the provider.
+    /// Logical field/index path rooted at `$`, when supplied by the implementation.
     pub path: String,
     /// Zero-based format cursor or offending source byte, when known.
     pub byte_offset: Option<u64>,
@@ -32,7 +32,7 @@ impl Error {
         }
     }
     /// Copies immutable details while the caller still retains the failed session.
-    /// Provider details describe this operation only if their status agrees.
+    /// Implementation details describe this operation only if their status agrees.
     pub fn capture<I: ComInterface>(status: NcStatus, source: &crate::ComBox<I>) -> Self {
         let mut result = Self::from(status);
         let Ok(details) = source.query_ref::<ISerializationDiagnosticsAbi>() else {

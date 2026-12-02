@@ -11,17 +11,17 @@ Published 0.3.0 uses ABI v2/core generation 19.
 Core defines statuses, GUIDs, exact signatures, typed metadata, raw object/table pairs
 and vtables, `IUnknown`, `ComArc`, `ComRef` and `ComMut`. `ComInterface` owns identity and
 the minimum threading promise. Any closed interface can be a plugin root. The
-provider's typed Rust acquisition function supplies its exact contract and
+implementation's typed Rust acquisition function supplies its exact contract and
 initializes private object state without separate bootstrap or role traits.
 
-Common-lifetime providers choose `NcSharedLifetimeState` or
+Common-lifetime implementations choose `NcSharedLifetimeState` or
 `NcBoxedLifetimeState`. Shared allocations count strong and weak
 references. A boxed allocation starts with its metadata pointer and
 has one owner. Construction and the ABI slot identify the backing.
 The four-word type information contains exact tables and cleanup
 callbacks. When a checked conversion rejects a complete transferred owner,
 the receiver releases it through its original allocation. The allocating
-provider performs cleanup.
+implementation performs cleanup.
 
 Consumers generate Rust bindings and fixed signatures from shared IDL sources
 in their own crates. They can instead import bindings exposed by an existing
@@ -35,14 +35,14 @@ Plugin descriptor ABI v4 publishes plugin identity/version, hard dependencies,
 the signed root factory IID and signature, and one acquisition bootstrap.
 The authored Rust function takes the host-supplied `RuntimeHandle`. Its raw C
 adapter takes the host API pointer and returns `NcFactoryResult` by value.
-Binding verifies the registered root before provider code runs. Each successful
+Binding verifies the registered root before implementation code runs. Each successful
 bound acquisition transfers one factory owner, using the supplied host. The consumer
 checks status before taking the original object/table pair. An erased acquisition
-moves the same strong reference to the provider's `IUnknown` vtable at index zero.
-`NcPluginDescriptor` is the provider-authored registration input, returned by
+moves the same strong reference to the implementation's `IUnknown` vtable at index zero.
+`NcPluginDescriptor` is the plugin-authored registration input, returned by
 `nc_get_plugin_descriptor`. `NcPluginInfo` is the runtime's borrowed view of the
 registered entry, including the issuing table's catalog index and first origin.
-The provider's metadata and code remain live for the runtime's lifetime.
+The implementation's metadata and code remain live for the runtime's lifetime.
 
 Runtime discovery supplies three tables: complete plugin operations, debug,
 and persistence. See [runtime ABI v4](../../docs/abi.md#runtime-and-global-registry) for descriptor
@@ -146,9 +146,9 @@ These types have different ownership and conversion rules:
 | `NcUtf8View` | Public `data: *const u8`, `len: usize`, and `EMPTY`; no conversion methods | Runtime-owned bytes with an externally specified lifetime. The facade copies inspection text into owned strings. |
 | `NcAbiDigest` | `unsafe as_digest<'a>(self) -> Option<&'a [u8; 32]>` | One nullable pointer to a fixed digest. `from_static` requires a static 32-byte array; `EMPTY` explicitly represents absence. |
 | `NcCopyFromBufferOffset<'a, T>` | `as_slice(&self) -> &'a [T]` | Holds an actual Rust slice. The logical offset does not slice or shift its storage. |
-| `NcOutputWriter<'a, T>` | `push`, `extend_from_slice`, `forward` | Provider writes fresh copied wire slots and never reads old contents. |
+| `NcOutputWriter<'a, T>` | `push`, `extend_from_slice`, `forward` | Implementation writes fresh copied wire slots and never reads old contents. |
 | `NcOutputBuffer<T>` / `NcOutput<'a, T>` | `output(offset, capacity)`; published `as_slice()` | Caller owns reusable result storage; only the successful initialized prefix is observable. |
-| `INcStringAbi` / `INcBytesAbi` | Raw length, indexed-byte, and bulk-copy vtable operations | A COM reference retains the provider. Safe allocating conversions live in the facade. |
+| `INcStringAbi` / `INcBytesAbi` | Raw length, indexed-byte, and bulk-copy vtable operations | A COM reference retains the implementation. Safe allocating conversions live in the facade. |
 
 `NcStaticUtf8` uses a `u32` byte count. An empty view returns an empty slice/text
 even with a null pointer; a nonempty null view returns `NC_E_POINTER`. Invalid
@@ -176,7 +176,7 @@ See the [format contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/doc
 The facade derives `ComSerialize` and `ComDeserialize` for owned records and
 enums, including recursive vectors and named/tuple payloads. NCB writes fields in
 declaration order and enum ordinals without names. This is value
-serialization; opting a live object into persistence remains its provider's job.
+serialization; opting a live object into persistence remains its implementation's job.
 
 The separate `neocogi-com-serialization` implementation crate supplies NCB
 through its `ncb` module; core contains only format interfaces and typed values.
@@ -202,10 +202,10 @@ advertised element count or Rust element size. Capacity grows only as typed
 elements are successfully decoded, so malformed counts cannot force a large
 eager allocation before the first element is checked.
 
-Built-in persistence contracts live in `persistence`: provider traits, interface
+Built-in persistence contracts live in `persistence`: implementation traits, interface
 markers, wrappers and metadata require neither allocation nor a runtime. With
 `alloc`, the module also provides the portable `SavedObject` schema and limits.
-The COM facade re-exports these contracts and supplies concrete-provider thunks.
+The COM facade re-exports these contracts and supplies concrete-implementation thunks.
 
 The canonical IDL is `schemas/neocogi/com/persistence/objects.ncidl`. Its built-in
 bindings are checked in because core cannot depend on its own IDL compiler.
@@ -215,7 +215,7 @@ Changes to common canonical encoding must refresh these bindings even when the
 persistence IDL and physical layouts are unchanged: their exact signatures include
 the common grammar. Run the freshness test again without the update variable,
 then `cargo test -p neocogi-tooling-tests --test persistence_peers`. That regression generates
-the current NCIDL and exercises all three interfaces against checked-in providers
+the current NCIDL and exercises all three interfaces against checked-in implementations
 in both directions through real COM calls. The normal macro and IDL CI suites
 include both checks.
 
@@ -272,7 +272,7 @@ The encoder and decoder apply the same `ncb::Limits` policy. For the built-in
 and derived codec pairs, encoding a valid value successfully produces a document
 that the matching decoder accepts under the same limits. Custom serializer and
 deserializer implementations must describe the same schema and consume all its
-members. Format/schema validation and provider acquisition remain separate checks.
+members. Format/schema validation and implementation acquisition remain separate checks.
 
 - `bytes` bounds the complete encoding, including the NCB marker, lengths, and tags.
 - `elements` bounds immediate sequence elements, record fields, or map pairs in
@@ -304,13 +304,13 @@ the actual inner value; it does not validate that value or cover child records.
 
 `Vec<u8>` always remains a collection: each byte consumes a value and an element
 of that collection. In particular, `SavedObject.state` receives this accounting
-even though its bytes may themselves encode provider initialization. A separate
+even though its bytes may themselves encode implementation initialization. A separate
 opaque-blob type would require an explicit schema/codec operation; the current
 codec does not implicitly convert byte vectors to blobs. A byte ceiling therefore
 does not promise that every smaller document fits the other limits.
 
 
-Concrete providers select one ownership policy. Shared ownership is the default;
+Concrete implementations select one ownership policy. Shared ownership is the default;
 `#[com_object(..., ownership = exclusive)]` and
 `#[com_object(Contract, ownership = exclusive)]` select exclusive ownership.
 Shared classes use `ComArc::new`. Exclusive classes use
@@ -321,9 +321,9 @@ there are no cyclic constructors or unpublished-value promotion states. See
 [the construction contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_OBJECT_CONSTRUCTION.md).
 Factories always remain shared.
 
-An exclusive provider constructs the selected `ComBox<I>` directly. It lends
+An exclusive implementation constructs the selected `ComBox<I>` directly. It lends
 shared or exclusive interface access while its owner remains borrowed.
-Dropping the owner destroys the value and releases its storage in the provider.
+Dropping the owner destroys the value and releases its storage in the implementation.
 
 ## Lifetime failure categories
 

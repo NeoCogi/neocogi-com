@@ -72,7 +72,7 @@ pub struct NcPluginInfo {
     /// May be null when `dependency_count` is zero; otherwise readable for exactly
     /// that many records. Registration validates this process-lived array.
     pub dependencies: *const crate::NcPluginDependencyDescriptor,
-    /// Number of hard provider GUIDs in `dependencies`.
+    /// Number of plugin dependency GUIDs in `dependencies`.
     pub dependency_count: usize,
     /// Raw acquisition registration, usable with the table that issued this view.
     pub registration: NcPluginRegistration,

@@ -1,11 +1,11 @@
-//! Independently compiled provider exercising nested access to the host registry.
+//! Independently compiled implementation exercising nested access to the host registry.
 extern crate self as nc_registry_peer;
 mod contracts { include!(env!("IDL_EXAMPLE_BINDINGS")); }
 
 use neocogi_com_sdk::{ComArc, NC_E_NOT_FOUND, NcStatus, RuntimeHandle, guid_from_qualified_name};
 use contracts::ExampleFactoryAbi;
 
-/// Required provider A is admitted by the host before publishing this peer.
+/// Required plugin A is admitted by the host before publishing this peer.
 const SAMPLE: neocogi_com_sdk::NcGuid = guid_from_qualified_name("nc.examples.factory_plugin_component");
 
 /// Acquiring B publishes a marker in the supplied host and acquires A through

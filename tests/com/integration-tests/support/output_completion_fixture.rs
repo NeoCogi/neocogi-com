@@ -114,7 +114,7 @@ impl IComplete for Receiver {
     }
 }
 
-/// Constructs a provider plus observations before enabling allocation injection.
+/// Constructs an implementation plus observations before enabling allocation injection.
 fn receiver() -> (ComBox<ICompleteAbi>, Arc<AtomicUsize>) {
     let calls = Arc::new(AtomicUsize::new(0));
     let owner = ComBox::new(Receiver {
@@ -130,7 +130,7 @@ fn items() -> ([ComBox<IItemAbi>; 2], Arc<AtomicUsize>) {
     ([make(), make()], drops)
 }
 
-/// A failing provider can write numeric storage while the ordinary result stays untouched.
+/// A failing implementation can write numeric storage while the ordinary result stays untouched.
 #[test]
 fn failure_discards_prefix_but_leaves_result_slot_unwritten() {
     let (mut receiver, calls) = receiver();
@@ -191,7 +191,7 @@ pub(super) fn seeded_output<T: ComInlineValue>(value: T) -> NcOutputBuffer<T> {
 #[test]
 fn generated_preparation_failures_drop_both_owners() {
     let capacity = 2;
-    // Two caller allocations per converted output; providers allocate no scratch.
+    // Two caller allocations per converted output; implementations allocate no scratch.
     for ordinal in 1..=4 {
         let (mut receiver, calls) = receiver();
         let ([first, second], drops) = items();
@@ -293,7 +293,7 @@ fn maximum_variant_cost_is_admitted_before_dispatch_on_both_sides() {
     assert_eq!(drops.load(SeqCst), 2);
     assert_eq!(calls.load(SeqCst), 0);
 
-    // Bypass the safe caller and prove the provider enforces the same contract.
+    // Bypass the safe caller and prove the implementation enforces the same contract.
     let ([first, second], drops) = items();
     let mut wires = vec![encode_inline(&Choice::Idle).unwrap(); count];
     let raw = receiver.as_raw();
@@ -329,7 +329,7 @@ fn maximum_variant_cost_is_admitted_before_dispatch_on_both_sides() {
 }
 
 #[test]
-fn excessive_copied_result_fails_after_provider_retains_owner() {
+fn excessive_copied_result_fails_after_implementation_retains_owner() {
     let (mut receiver, calls) = receiver();
     let ([first, second], drops) = items();
     let probe = Probe::start(Some(0));
@@ -343,7 +343,7 @@ fn excessive_copied_result_fails_after_provider_retains_owner() {
     assert_eq!(drops.load(SeqCst), 2);
 }
 
-/// A foreign provider can violate content validity even after resource admission.
+/// A foreign implementation can violate content validity even after resource admission.
 /// This test consumes both owners correctly, then writes an invalid raw bool byte.
 unsafe extern "C" fn invalid_moved_output(
     _this: *mut std::ffi::c_void,

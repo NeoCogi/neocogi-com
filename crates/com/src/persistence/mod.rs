@@ -1,6 +1,6 @@
 //! Saving and restoring COM object trees through caller-owned factory registries.
 //!
-//! Providers opt in by implementing `IPersistable` and `IPersistenceFactory`.
+//! Implementations opt in by implementing `IPersistable` and `IPersistenceFactory`.
 //! The core owns their ABI identities; this module supplies the object thunks
 //! used by `com_object` without introducing a dependency back into the facade.
 //!
@@ -10,15 +10,15 @@
 //!
 //! Saving and restoring require the application to explicitly register or load
 //! `nc.serialization` in the supplied host. The host requests named `ncb`, not
-//! the provider's default format. A missing provider returns `NC_E_NOT_FOUND`;
+//! the plugin's default format. A missing plugin returns `NC_E_NOT_FOUND`;
 //! there is no implicit codec fallback. Creating a registry and registering its
 //! recipes remain independent of codec availability.
 
 pub use neocogi_com::persistence::*;
 #[rustfmt::skip]
-mod providers;
+mod implementations;
 #[doc(hidden)]
-pub use providers::*;
+pub use implementations::*;
 
 #[cfg(feature = "runtime")]
 mod runtime_api;

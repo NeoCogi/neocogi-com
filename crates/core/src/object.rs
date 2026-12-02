@@ -41,7 +41,7 @@ pub struct IUnknown {
 ///
 /// This table describes the selected method view. The declared ABI slot
 /// supplies any ownership authority independently. Callers must keep the selected
-/// table, metadata and provider code available for as long as the borrow or owner lives.
+/// table, metadata and implementation code available for as long as the borrow or owner lives.
 #[repr(C)]
 pub struct IUnknownVTable {
     /// Identity of the actual interface selected by this vtable, including its
@@ -50,7 +50,7 @@ pub struct IUnknownVTable {
     pub interface_id: *const NcInterfaceId,
 }
 
-/// The provider's built-in `IUnknown` vtable. It contains only the interface identity.
+/// The implementation's built-in `IUnknown` vtable. It contains only the interface identity.
 pub static IUNKNOWN_VTABLE: IUnknownVTable = IUnknownVTable { interface_id: &IUNKNOWN_INTERFACE_ID };
 
 // SAFETY: Vtables contain only function pointers and
@@ -80,7 +80,7 @@ unsafe impl Sync for IUnknownVTable {}
 ///   [`IUnknownVTable`] prefix and methods accepting the allocation address.
 /// - The producer of a complete `ComRaw<Self>` supplies a live object and its
 ///   matching readable table. Storage, immutable table and identity, and
-///   provider code stay valid throughout the access granted by the slot. A
+///   implementation code stay valid throughout the access granted by the slot. A
 ///   [`crate::ComRef`] or [`crate::ComMut`] carries a live shared or exclusive
 ///   target borrow from its lender and can refer to caller-owned storage.
 /// - A checked constructor such as [`crate::ComRef::try_from_raw`] checks both
@@ -123,7 +123,7 @@ pub unsafe trait ComInterface: __NcSupportedBy<Self> {
 ///
 /// Every `Send` or `Sync` guarantee of the target interface must also hold for
 /// `Source`. Generated implementations enforce this with Rust trait bounds.
-/// The source can be the concrete provider during allocation or the interface
+/// The source can be the concrete implementation during allocation or the interface
 /// already held by a caller during same-object selection.
 /// Imported NCIDL bindings check the marker's own `Send` and `Sync` traits.
 /// Manual adapters must uphold this contract for each supported source.
@@ -162,7 +162,7 @@ impl IUnknown {
     };
 }
 
-/// Finds the provider's vtable whose prefix contains the requested interface identity.
+/// Finds the implementation's vtable whose prefix contains the requested interface identity.
 ///
 /// This shared lookup has no implementation-type parameter and reads no inspection
 /// descriptors. The caller owns reference transfer, so failed lookup cannot leak a
@@ -170,7 +170,7 @@ impl IUnknown {
 /// The same selection works in constant evaluation for generated static interface tables.
 ///
 /// # Safety
-/// The provider supplies one immutable vtable per interface IID.
+/// The implementation supplies one immutable vtable per interface IID.
 /// Each table has a permanently valid, immutable IUnknownVTable prefix and a
 /// readable, immutable exact identity. Pair the returned table with its matching allocation.
 #[doc(hidden)]

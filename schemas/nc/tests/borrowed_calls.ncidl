@@ -1,7 +1,7 @@
 #[id("99919feb-3792-5ced-a2d0-1e437ab649d3")]
 /// A callable contract lent by either a stack adapter or a shared owner.
 interface ICounter {
-    /// Reports a provider-specific sentinel.
+    /// Reports an implementation-specific sentinel.
     fn value(&self) -> Result<u32>;
     /// Writes prefixes and may transfer an independent optional result.
     fn malformed_output(&self, good: &mut [bool], bad: &mut [bool], scenario: u8) -> Result<Option<ComArc<IDerivedCounter>>>;

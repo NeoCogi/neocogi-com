@@ -3,7 +3,7 @@
 //! `proof/ComProof/Boxed.lean` models `ComBox` as the sole owner.
 //! `owner_action_requires_idle` describes the borrow restriction on consuming
 //! `query`, `upcast`, `into_raw`, and `Drop`. `destroyed_is_terminal` describes the target
-//! after provider-local destruction. `Borrow.lean` describes the borrows made by
+//! after implementation-local destruction. `Borrow.lean` describes the borrows made by
 //! `as_com_ref`, `as_com_mut`, `query_ref`, and `query_mut`.
 
 use core::{
@@ -17,7 +17,7 @@ use crate::lifetime::{try_box_cast, NcBoxedLifetimeState};
 use crate::arc::NonNullComRaw;
 use crate::{__NcSupportedBy, ComInterface, ComMut, ComRaw, ComRef, ComRustInterface, IUNKNOWN_INTERFACE_ID, NC_E_POINTER, NcInterfaceId, NcStatus, raw};
 
-/// Generated bridge from a concrete exclusive provider to its SDK allocator.
+/// Generated bridge from a concrete exclusive implementation to its SDK allocator.
 #[doc(hidden)]
 pub trait __NcBoxConstructor: Sized + 'static {
     /// Publishes the exact selected interface directly from the concrete value.
@@ -30,7 +30,7 @@ pub trait __NcBoxConstructor: Sized + 'static {
 ///
 /// Shared and mutable views borrow the target for the corresponding owner
 /// borrow. Consuming interface selection moves this single owner. Drop destroys
-/// the value and frees storage synchronously in the allocating provider.
+/// the value and frees storage synchronously in the allocating module.
 /// The selected interface's signed threading declaration determines `Send` and
 /// `Sync` for the owner.
 ///
@@ -45,10 +45,10 @@ pub struct ComBox<T: ComInterface + ?Sized> {
 }
 
 impl<I: ComInterface> ComBox<I> {
-    /// Allocates an exclusive generated provider directly as the selected interface.
+    /// Allocates an exclusive generated implementation directly as the selected interface.
     ///
     /// The expected type of `ComBox<I>` selects `I`. A build rejects a target
-    /// absent from the provider's exact static table array when it instantiates this
+    /// absent from the implementation's exact static table array when it instantiates this
     /// call. The concrete Rust value must satisfy the selected threading bounds.
     pub fn new<T: __NcBoxConstructor>(value: T) -> Self
     where
@@ -61,7 +61,7 @@ impl<I: ComInterface> ComBox<I> {
 impl<T: ComInterface + ?Sized> ComBox<T> {
     /// Takes ownership of a raw boxed pair and preserves its supplied table.
     /// [`Self::try_from_raw`] checks the incoming identity and selects the
-    /// provider's vtable for this interface.
+    /// implementation's vtable for this interface.
     ///
     /// # Safety
     /// **🛑 Passing a null object or vtable to this function is undefined behavior.**
@@ -70,12 +70,12 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     ///
     /// The present raw pair transfers one unique initialized owner, with common
     /// boxed storage and exact T identity. The value has no outstanding
-    /// borrows, and its provider stays loaded until its owner is released.
+    /// borrows, and its implementation stays loaded until its owner is released.
     /// The supplied table and its method code must stay live for every use of
     /// the returned box and its borrows.
     /// Every advertised interface honors its signed threading declaration, which
     /// covers inherited and queried access and permits destruction on another
-    /// thread if the interface allows transfer. The provider supplies a vtable for every declared base and for `IUnknown`.
+    /// thread if the interface allows transfer. The implementation supplies a vtable for every declared base and for `IUnknown`.
     pub unsafe fn from_raw(raw: ComRaw<T>) -> Self {
         Self {
             raw: unsafe { NonNullComRaw::from_present(raw) },
@@ -92,10 +92,10 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
         Self { raw: NonNullComRaw { object, vtable } }
     }
 
-    /// Checks a raw boxed owner and selects the provider's vtable for its interface.
+    /// Checks a raw boxed owner and selects the implementation's vtable for its interface.
     /// Validates the supplied identity independently before selecting the table;
     /// copied equivalent tables are accepted without retaining another reference.
-    /// `try_box_from_raw_uses_provider_table` and `provider_table_rejection_keeps_boxed_cleanup`
+    /// `try_box_from_raw_uses_implementation_table` and `implementation_table_rejection_keeps_boxed_cleanup`
     /// in `proof/ComProof/Wire.lean` describe the success and cleanup decisions.
     ///
     /// # Safety
@@ -108,7 +108,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     pub unsafe fn try_from_raw(raw: ComRaw<T>) -> Result<Self, NcStatus> {
         let raw = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
         // The producer supplies boxed backing. Check the supplied table before
-        // table lookup so the provider’s own vtable cannot mask a bad incoming identity.
+        // table lookup so the implementation’s own vtable cannot mask a bad incoming identity.
         let checked =
             unsafe { raw::validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }.and_then(|()| unsafe { try_box_cast::<T>(raw.object.cast()) });
         let table = match checked {
@@ -118,7 +118,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
                 return Err(error);
             }
         };
-        // SAFETY: both tables implement T. Keep the provider's table and move the sole owner.
+        // SAFETY: both tables implement T. Keep the implementation's table and move the sole owner.
         Ok(Self {
             raw: NonNullComRaw { object: raw.object, vtable: table.cast() },
         })
@@ -158,7 +158,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     {
         // This owner already proves its exact interface contract. Resolve the
         // identity comparison during compilation: relying on LTO to fold ordinary
-        // PartialEq kept per-type comparisons in size-optimized provider code.
+        // PartialEq kept per-type comparisons in size-optimized implementation code.
         // A different revision must still take checked discovery, even for the
         // same IID. Both identities come from static unsafe ComInterface proofs.
         let identical = const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) };
@@ -181,7 +181,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// Moves the sole owner to an exact declared base or `IUnknown`.
     ///
     /// The result type selects the base. A build checks its exact ancestry when
-    /// it instantiates this call. A valid boxed provider always supplies the
+    /// it instantiates this call. A valid boxed implementation always supplies the
     /// corresponding table. The resulting owner carries the base's threading
     /// permissions. Use [`Self::query`] when the interface is discovered at run time.
     pub fn upcast<U>(self) -> ComBox<U>
@@ -204,7 +204,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
                 assert!(index < chain.len(), "upcast target is not an exact declared base");
             }
         }
-        self.query().expect("boxed provider must supply its exact base table")
+        self.query().expect("boxed implementation must supply its exact base table")
     }
 
     /// Lends shared target access through another exact interface.

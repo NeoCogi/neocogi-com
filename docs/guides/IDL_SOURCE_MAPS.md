@@ -107,7 +107,7 @@ methods, functions, fields, variants and helpers.
 | Copied struct or enum | Its declaration identifier |
 | Named field or enum alternative | Its authored field or variant identifier |
 | Integer enum or bit flag wrapper and associated constants | Its declaration and each authored member |
-| Interface method, wrapper method, raw vtable slot and complete provider thunk body | The supplying authored method identifier |
+| Interface method, wrapper method, raw vtable slot and complete implementation thunk body | The supplying authored method identifier |
 | Closed generic interface methods | The method in the generic template |
 | Closed generic roots, wrappers and wire helpers | The bound template's defining identifier, including imported and memberless templates |
 | Value `IDL_TYPE` and interface `IDL_INTERFACE`, including initializer bodies | The owning value/interface declaration identifier |
@@ -175,7 +175,7 @@ An illustrative entry:
 Here `sources[0]` is a single record such as
 `{"module":"example.widgets","path":"example/widgets/types.ncidl","location":"../../contract/idl/example/widgets/types.ncidl"}`.
 Every range in that file reuses the same index. An imported template uses its
-provider module and provider location; it does not inherit the consumer's root.
+implementation module and implementation location; it does not inherit the consumer's root.
 
 Tools should use the most specific enclosing range. The compiler exposes that
 operation directly:

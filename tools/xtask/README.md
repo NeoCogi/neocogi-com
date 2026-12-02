@@ -16,12 +16,12 @@ Maintainers publish using the dedicated [release procedure](../../docs/guides/RE
 | `cargo xtask stage-serialization DIRECTORY` | Build the min-size codec plugin and stage it under its deployed native filename |
 | `cargo xtask packages` | Eight archives, shipped tests/docs, linked host consumers, downstream COM, and the independent host/plugin tutorial on Rust 1.85 |
 | `cargo xtask abi-32` | Core and native-C tests for `NC_COM_32_BIT_TARGET`, defaulting to `i686-unknown-linux-gnu` |
-| `cargo xtask compatibility --suite linked` | Native C/ABI checks, native getter origin on Linux GNU/macOS/Windows, relocated host-owned test executables and independent providers |
-| `cargo xtask compatibility --suite cross-version` | Stable host/nightly providers and the reverse direction |
+| `cargo xtask compatibility --suite linked` | Native C/ABI checks, native getter origin on Linux GNU/macOS/Windows, relocated host-owned test executables and independent plugins |
+| `cargo xtask compatibility --suite cross-version` | Stable host/nightly implementations and the reverse direction |
 | `cargo xtask compatibility --suite build-flags` | Both cross-version rows plus release panic/LTO variations |
 | `cargo xtask compatibility --suite safety` | Miri ownership, raw-storage and compiler-budget cases |
-| `cargo xtask compatibility --suite address` | AddressSanitizer host/provider execution |
-| `cargo xtask compatibility --suite thread` | ThreadSanitizer host/provider execution |
+| `cargo xtask compatibility --suite address` | AddressSanitizer host/plugin execution |
+| `cargo xtask compatibility --suite thread` | ThreadSanitizer host/plugin execution |
 | `cargo xtask compatibility --suite sanitizers` | Both sanitizer workloads sequentially |
 
 Rustup must have the selected toolchains/components installed. Quality uses
@@ -38,7 +38,7 @@ fixture paths stay intact, while public packages disable integration discovery.
 Workspace qualification derives the expected targets from those source files,
 so disabling public discovery cannot silently remove a new or existing test.
 
-The floor/archive library phases require named imported-provider and independent
+The floor/archive library phases require named imported-implementation and independent
 SharedSources consumer execution. The latter checks legal weak/underscore IDL
 names through imports, qualified types and real COM calls across independently
 generated bindings. Existing complete library runs supply this evidence; adding

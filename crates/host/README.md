@@ -7,43 +7,41 @@ no contract-module registry, native contract descriptions, or event seeding.
 Applications use `neocogi_com_sdk::RuntimeHandle`.
 
 Version `0.5.0-wip-alpha.1` uses **provisional ABI v4**.
-Version `0.3.0` uses ABI v2/core generation 19. Deploy matching hosts and providers.
+Version `0.3.0` uses ABI v2/core generation 19. Deploy matching hosts and plugins.
 
 ## Host implementation and shared SDK
 
 A host is the final application that selects this implementation. The package
 name is `neocogi-com-host` and the Rust library path is `neocogi_com_host`.
-Interface callers and providers both use the separate `neocogi-com-sdk` SDK: callers
-call interfaces, providers implement them, and either role can occur inside a
-host or plugin. `neocogi_com_sdk::RuntimeHandle` is supplied access to this implementation's
+The `neocogi-com-sdk` crate supports both calling an interface and implementing its methods. A host or plugin can do both. `neocogi_com_sdk::RuntimeHandle` is supplied access to this implementation's
 service tables; it does not own or initialize another runtime.
 
 This package depends on the SDK with defaults disabled and `std` enabled for
 shared ownership, persistence contracts and codecs, plus core for raw service
 tables and validation. The SDK has no dependency back to the host; host-dependent
 integration tests live in the unpublished `tests/com` package.
-Providers link the SDK and receive host access during bootstrap. The final
+Plugins link the SDK and receive host access during bootstrap. The final
 application links this implementation. Host-side inspection tools can reuse its
 loader and metadata utilities without initializing the plugin catalog.
 
-See [the role and dependency guide](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/COM.md#hosts-callers-and-providers)
+See [the role and dependency guide](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/COM.md#hosts-callers-and-implementations)
 for the complete graph and startup/call sequence.
 
-A provider dynamic library exports `nc_get_plugin_descriptor`, lending an
+An implementation dynamic library exports `nc_get_plugin_descriptor`, lending an
 immutable descriptor with plugin metadata, hard dependencies, the signed root
 factory IID and signature, and bootstrap. The selected image must export the
 getter, which can be an explicit Apple reexport or Windows export forwarder.
 An ordinary native import alone does not supply the selected image's export.
 Registration validates the metadata and
 publishes one plugin atomically. Dependencies must already be registered;
-registration never invokes bootstrap or discovers provider paths.
+registration never invokes bootstrap or discovers plugin paths.
 
 `RegisteredPlugin::bind_root::<T>()` compares the requested IID and full
 signature, including its threading requirements, with the registered root.
-A signature mismatch returns `NC_E_ABI_VERSION` before provider code runs.
+A signature mismatch returns `NC_E_ABI_VERSION` before implementation code runs.
 Each `BoundRoot<T>::acquire()` uses the issuing host's pinned context. The host
 forwards the bootstrap's native status and exact selected owner unchanged.
-A handwritten provider that accepts a raw proposal must check it before returning success.
+A handwritten implementation that accepts a raw proposal must check it before returning success.
 Parameterized construction happens through typed factory methods. Different
 unconnected contract revisions may coexist in the process.
 
@@ -71,11 +69,11 @@ ordinary import dependencies beside the selected DLL. This open excludes
 application, user-added, CWD and PATH search directories, without changing global
 process policy or retrying with broader flags. Windows module reuse/redirection
 still applies. Forward targets use the native Windows loader policy, and the
-host pins the image supplying the getter address. Later provider-issued loads
+host pins the image supplying the getter address. Later plugin-issued loads
 and delay loads retain their own policy. Bare names select CWD-relative files.
 The caller's original path remains in errors and first-registration provenance.
 Native inspection accepts UTF-16 paths; SDK path adapters require UTF-8. Paths
-and ABI identities do not authenticate native code: providers and their native
+and ABI identities do not authenticate native code: implementations and their native
 dependencies must be trusted. See the
 [native loading contract](../../docs/abi.md#runtime-and-global-registry).
 
@@ -87,7 +85,7 @@ table. GUID discovery returns an optional registration. Inspection reports stati
 library path; native handles remain private. The same descriptor reuses its
 registration, while conflicting descriptors are rejected. There is no module
 ID, module registry or module-to-plugin join. The limit is 1,024 distinct dynamic
-providers, excluding static registrations and repeats, and 64 active messengers.
+implementations, excluding static registrations and repeats, and 64 active messengers.
 The plugin descriptor and host bundle use the same
 [native ABI version](../../docs/abi.md#abi-identities-and-versions).
 
@@ -95,9 +93,9 @@ The plugin descriptor and host bundle use the same
 
 Native and browser applications can link the `neocogi_com_host` Rust rlib and use
 `#[neocogi_com_sdk::com_main]` to obtain a copyable runtime handle. It supplies the
-host's tables to providers and their nested acquisitions. The host requires
+host's tables to implementations and their nested acquisitions. The host requires
 `std`. Core and the access handle retain reduced-feature support. See the
-[native build guide](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/guides/COM_NATIVE.md#linked-host-with-a-shared-provider).
+[native build guide](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/guides/COM_NATIVE.md#linked-host-with-a-shared-implementation).
 
 For linked startup, `initialize_runtime()` admits the host service graph and
 returns a safe `neocogi_com_sdk::RuntimeHandle`. It invokes no plugin, and repeated
@@ -107,7 +105,7 @@ an explicit dependency/module path.
 immutable `NcHostApi`, child tables, state and code remain process/instance-lived
 even after application main returns. The three existing C tables remain separate
 services. Callbacks execute here and reach this host's one private registry;
-nested provider acquisition forwards this canonical bundle.
+nested implementation acquisition forwards this canonical bundle.
 
 Persistence operations are available through `neocogi_com_sdk::persistence` when the
 facade's `runtime` feature is enabled. `FactoryRegistry::new(&runtime)` returns a
@@ -117,13 +115,13 @@ plugin catalog, and dropping a context releases its retained factories through
 the same runtime that allocated it.
 
 The persistence table validates inputs, captures bounded object trees, preflights
-all recipes and provider state, and constructs descendants before their parents.
+all recipes and implementation state, and constructs descendants before their parents.
 The save operation delivers the bytes once through a synchronous callback.
 The Rust facade copies them into its own allocator. No Rust vector, map, or
 allocator ownership crosses the ABI. Native and browser hosts execute the same
-implementation, while providers need only the built-in core contracts and
+implementation, while implementations need only the built-in core contracts and
 the facade's implementation helpers. See [persistence](PERSISTENCE.md) for
-limits, provider obligations, and reconstruction semantics.
+limits, implementation obligations, and reconstruction semantics.
 
 The public Rust API of `neocogi_com_host` also includes `inspect_plugin_library` and
 `plan_plugin_load_order`, used by the build and inspection tools. Inspection
@@ -143,12 +141,12 @@ Registration separately checks dependency availability, identity conflicts and
 capacity at publication. Inspection neither performs those catalog checks nor
 registers a plugin or invokes its factory. All metadata/code remains process-pinned.
 
-## Persistence provider
+## Persistence implementation
 
 Applications explicitly supply `nc.serialization` before saving or restoring an object tree.
 Register `neocogi_com_serialization::plugin_descriptor()` for static compositions,
 or load `nc-serialization` for dynamic compositions. The host uses
-the registered provider's named `ncb` factory in both directions, regardless of
-its default format. It embeds no codec or fallback. Missing providers return
+the registered implementation's named `ncb` factory in both directions, regardless of
+its default format. It embeds no codec or fallback. Missing plugins return
 `NC_E_NOT_FOUND`; selection errors propagate. See [PERSISTENCE.md](PERSISTENCE.md)
 for ownership, callback ordering, limits and error precedence.

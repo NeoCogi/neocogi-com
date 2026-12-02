@@ -166,7 +166,7 @@ pub struct MethodMetadata {
 ///
 /// Equality compares the IID and all digest bytes by value, independently of
 /// backing addresses. This Rust record is not a physical ABI descriptor or proof
-/// that handwritten metadata agrees with a provider. Physical call negotiation
+/// that handwritten metadata agrees with an implementation. Physical call negotiation
 /// continues to use the generated COM contract.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct InterfaceIdentity {

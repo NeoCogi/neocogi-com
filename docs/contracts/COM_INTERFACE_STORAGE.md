@@ -96,7 +96,7 @@ module use inherited entries without naming transitive Rust dependencies.
 
 Typed `VtblFor<Implementation>::INTERFACE_TABLE` entries carry each exact
 interface identity and the vtable implementing it for that concrete Rust type.
-The generated code checks the parent marker and provider pairing and validates
+The generated code checks the parent marker and implementation pairing and validates
 each selected entry's identity. Entries own no application value or per-object
 storage. An object macro can compose independent roots in Rust. Its const
 selection checks exact identities only across those already-deduplicated
@@ -105,8 +105,8 @@ roots and keeps the first occurrence in attribute order after
 
 Only the compact static vtable-pointer array reaches ordinary runtime
 dispatch. General discovery scans the exact identities already in those tables.
-The provider places `IUnknown` at index zero. Generated interface tables
-take that entry from their provider image during construction.
+The implementation places `IUnknown` at index zero. Generated interface tables
+take that entry from their implementation module during construction.
 Inspection retains the descriptor ancestry and associated descriptions when
 explicitly requested.
 
@@ -130,7 +130,7 @@ takes checked discovery; ancestry validation separately rejects conflicting
 inherited revisions during compilation.
 
 `ComBox::try_from_raw` checks the incoming vtable’s identity and looks up that
-interface in the provider’s table array. It keeps the provider’s listed vtable.
+interface in the implementation’s table array. It keeps the implementation’s listed vtable.
 Generated calls move each box by value and preserve the sender's selected table.
 Rust drops the owning parameters if the thunk returns before method entry.
 The unchecked raw constructor preserves the exact pair supplied by its caller.
@@ -160,8 +160,8 @@ checks ordinary dispatch and explicit descriptor inspection separately. The
 [source metadata contract](RECURSIVE_VALUE_CONTRACT.md#com-inspection-graph)
 describes the local Rust value graph and its consumers.
 
-Generated shared owners expose shared references. A shared provider may
-protect mutable fields through Rust interior mutability. Boxed providers may
+Generated shared owners expose shared references. A shared implementation may
+protect mutable fields through Rust interior mutability. Boxed implementations may
 also accept exclusive target borrows. Borrowed views derive their permissions
 from a live owner or lender.
 
@@ -188,7 +188,7 @@ stateDiagram-v2
 Promotion from a shared weak acquires a strong reference before inspecting an
 exact interface. It releases that reference on lookup failure. A boxed owner
 is the only persistent authority over its allocation and can instead issue
-scoped or receiver-bound borrows. Both headers select the provider's exact
+scoped or receiver-bound borrows. Both headers select the implementation's exact
 tables and cleanup through the same four-word metadata format. The declared
 ABI position establishes which header the native pointer refers to.
 
@@ -464,7 +464,7 @@ defines shared weak promotion and storage retention.
 
 Method views and shared strong handles take two words each. A weak handle
 takes one. Generated allocations keep the shared or boxed COM header.
-One immutable class descriptor supplies value destruction, provider-local
+One immutable class descriptor supplies value destruction, implementation-local
 storage cleanup and canonical method tables. Construction and the ABI slot
 establish the ownership policy. All facets of an allocation share the same
 common header and lifetime engine. Their identity-only prefixes select method behavior.

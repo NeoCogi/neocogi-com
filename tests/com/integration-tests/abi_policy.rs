@@ -81,7 +81,7 @@ mod external_fields {
         let (input, _storage) = Sample { pairs: [contract_pair; 2] }.encode_value(&mut Default::default()).unwrap();
         let raw = interface.as_raw();
         let mut output = core::mem::MaybeUninit::uninit();
-        // SAFETY: real checked input wire, live owned provider and writable exact output.
+        // SAFETY: real checked input wire, live owned implementation and writable exact output.
         assert_eq!(unsafe { ((*raw.vtable).echo)(raw.object, input, output.as_mut_ptr()) }, neocogi_com_sdk::NC_OK);
         let decoded = unsafe { Sample::decode_value(output.assume_init_ref(), &mut Default::default()) }.unwrap();
         let (returned, _) = decoded.pairs[0].encode_value(&mut Default::default()).unwrap();
@@ -151,7 +151,7 @@ fn idl_descriptions_separate_shape_from_construction() {
 #[test]
 fn factory_bootstrap_transfers_the_exact_typed_root() {
     let bootstrap = plugin_descriptor().acquire.unwrap();
-    // SAFETY: The linked host tables and provider are live, and the exact factory
+    // SAFETY: The linked host tables and implementation are live, and the exact factory
     // identity applies to the one reference the generated bootstrap transfers.
     let unknown = unsafe { bootstrap(neocogi_com_host::initialize_process()).try_into_raw_owner(ValueFactoryAbi::INTERFACE_ID) }.unwrap();
     // SAFETY: Successful acquisition transferred exactly one live reference.

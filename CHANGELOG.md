@@ -6,11 +6,14 @@ Historical draft numbers do not define additional supported COM baselines.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Rename the scoped storage type to `ScopedComObject` and the vtable
+  companion enum variant to `NcComInterfaceCompanion::VTableFor`.
+
 - Use WIP marker `NCBA` and IDL signature encoding v23. Rebuild hosts and
-  providers together. Generated calls move the sender's exact boxed owner
+  plugins together. Generated calls move the sender's exact boxed owner
   and require live receiver, result storage and scoped callback arguments.
   A registered plugin can bind its signed root once for repeated acquisitions.
-  The provider's `IUnknown` vtable is the first interface table. The numeric ABI stays at 4.
+  The implementation's `IUnknown` vtable is the first interface table. The numeric ABI stays at 4.
 
 - Lend a required child list to persistence factories, with zero entries for a
   leaf. Borrow the build frame's child owners directly and remove heap allocation

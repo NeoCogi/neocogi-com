@@ -81,7 +81,7 @@ impl PluginLoadError {
     }
 
     /// Returns the `NcStatus` associated with descriptor or registration failures,
-    /// including the distinct dynamic-provider capacity bound.
+    /// including the distinct dynamic-plugin capacity bound.
     pub fn status(&self) -> Option<NcStatus> {
         self.status
     }
@@ -123,11 +123,11 @@ mod tests {
         ] {
             assert_eq!(kind.to_string(), phase);
             for status in [None, Some(NC_E_ABI_VERSION)] {
-                let error = PluginLoadError::new(kind, "provider.so", status, "validation detail");
+                let error = PluginLoadError::new(kind, "plugin.so", status, "validation detail");
                 let suffix = if status.is_some() { " (NC_E_ABI_VERSION(-5))" } else { "" };
-                assert_eq!(error.to_string(), format!("{phase} while loading provider.so: validation detail{suffix}"));
+                assert_eq!(error.to_string(), format!("{phase} while loading plugin.so: validation detail{suffix}"));
                 assert_eq!(error.kind(), kind);
-                assert_eq!(error.path(), std::path::Path::new("provider.so"));
+                assert_eq!(error.path(), std::path::Path::new("plugin.so"));
                 assert_eq!(error.status(), status);
                 assert_eq!(error.message(), "validation detail");
             }

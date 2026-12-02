@@ -2,7 +2,7 @@
 //!
 //! This view groups a logical offset with an already-valid shared slice. Generated
 //! callers retain direct or converted wire storage in [`crate::EncodedInput`];
-//! providers use [`crate::DecodedInput`] to validate raw input before lending its
+//! implementations use [`crate::DecodedInput`] to validate raw input before lending its
 //! native values to an implementation. The guard remains alive throughout the call.
 //! Output uses the separate `NcOutput` and `NcOutputWriter` types.
 

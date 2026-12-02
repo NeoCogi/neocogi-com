@@ -6,7 +6,7 @@ use std::{
 };
 use flate2::read::GzDecoder;
 use crate::{
-    compatibility::{IMPORTED_INTERFACE_PROVIDER_TEST, SHARED_SOURCE_CONSUMER_TEST, require_named_execution, words},
+    compatibility::{IMPORTED_INTERFACE_IMPLEMENTATION_TEST, SHARED_SOURCE_CONSUMER_TEST, require_named_execution, words},
     process::{Result, Runner},
 };
 
@@ -318,7 +318,7 @@ fn check_walkthrough_graph(graph: &serde_json::Value, extracted: &Path, manifest
     Ok(())
 }
 
-/// Execute the documented independent host/provider using extracted SDKs only.
+/// Execute the documented independent host/plugin using extracted SDKs only.
 fn walkthrough(runner: &Runner, version: &str) -> Result<()> {
     let plugin = runner.root.join("getting-started/plugin/Cargo.toml");
     let host = runner.root.join("getting-started/host/Cargo.toml");
@@ -460,7 +460,7 @@ pub(crate) fn run(runner: &Runner, source_parent: &Path) -> Result<()> {
             let manifest = root.join(format!("{package}-{version}/Cargo.toml"));
             let output = qualify_package(&verification, &manifest)?;
             if *package == "neocogi-idl" {
-                require_named_execution(&output, IMPORTED_INTERFACE_PROVIDER_TEST)?;
+                require_named_execution(&output, IMPORTED_INTERFACE_IMPLEMENTATION_TEST)?;
                 require_named_execution(&output, SHARED_SOURCE_CONSUMER_TEST)?;
             }
             if *package == "neocogi-com-serialization" {

@@ -107,7 +107,7 @@ impl IPersistable for Object {
     }
 }
 
-/// A context-bound provider may carry runtime services without persisting them.
+/// A context-bound implementation may carry runtime services without persisting them.
 #[com_object(interfaces(IPersistenceFactory))]
 struct Factory {
     /// Observations shared with constructed objects.
@@ -186,7 +186,7 @@ fn record(label: &str, children: Vec<SavedObject>) -> SavedObject {
         children,
     }
 }
-/// Registers the one explicitly selected provider and returns per-test counters.
+/// Registers the one explicitly selected implementation and returns per-test counters.
 fn registry() -> (FactoryRegistry, Arc<Counts>) {
     let counts = Arc::new(Counts::default());
     let factory = ComArc::new(Factory { counts: counts.clone() });
@@ -356,7 +356,7 @@ mod save_object_tree_cases;
 fn host_runtime() -> neocogi_com_sdk::RuntimeHandle {
     // SAFETY: the explicit implementation owns its complete process-lived graph.
     let runtime = unsafe { neocogi_com_sdk::RuntimeHandle::try_from_host_api(neocogi_com_host::initialize_process()) }.expect("test host API is compatible");
-    // SAFETY: This standalone composition retains its static provider for process lifetime.
+    // SAFETY: This standalone composition retains its static implementation for process lifetime.
     unsafe { runtime.register_plugin_descriptor(neocogi_com_serialization::plugin_descriptor()) }.unwrap();
     runtime
 }

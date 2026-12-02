@@ -1,4 +1,4 @@
-//! Isolated processes exercise provider selection through the real host C tables.
+//! Isolated processes exercise plugin selection through the real host C tables.
 
 use std::{
     cell::Cell,
@@ -25,7 +25,7 @@ static ROOTS: AtomicUsize = AtomicUsize::new(0);
 static FORMATS: AtomicUsize = AtomicUsize::new(0);
 /// Zero succeeds; the other cases inject distinct format-selection failures.
 static FAILURE: AtomicUsize = AtomicUsize::new(0);
-/// Refuses creation of the selected provider's owning input session.
+/// Refuses creation of the selected plugin's owning input session.
 static REFUSE_SOURCE: AtomicBool = AtomicBool::new(false);
 /// Recipe callbacks must not run before format selection and complete decoding.
 static VALIDATIONS: AtomicUsize = AtomicUsize::new(0);
@@ -57,7 +57,7 @@ fn reenter_catalog(runtime: neocogi_com_sdk::RuntimeHandle) {
     unsafe { runtime.register_plugin_descriptor(marker::plugin_descriptor()) }.unwrap();
 }
 
-/// An unrelated catalog entry published reentrantly by the serialization provider.
+/// An unrelated catalog entry published reentrantly by the serialization plugin.
 mod marker {
     use super::*;
     /// Its factory is never invoked; only registration exercises the catalog lock.
@@ -67,7 +67,7 @@ mod marker {
     }
 }
 
-/// A JSON-default provider with an independently observable named NCB capability.
+/// A JSON-default plugin with an independently observable named NCB capability.
 #[neocogi_com_sdk::com_object(ISerializationPlugin)]
 struct Selection;
 impl Drop for Selection {
@@ -225,7 +225,7 @@ fn bytes() -> Vec<u8> {
     .unwrap()
 }
 
-/// Creates the caller-owned recipe context without selecting a serialization provider.
+/// Creates the caller-owned recipe context without selecting a serialization plugin.
 fn registry(runtime: &neocogi_com_sdk::RuntimeHandle) -> FactoryRegistry {
     let mut registry = FactoryRegistry::new(runtime).unwrap();
     registry.register(KIND, ComArc::new(Factory)).unwrap();
@@ -234,8 +234,8 @@ fn registry(runtime: &neocogi_com_sdk::RuntimeHandle) -> FactoryRegistry {
 
 /// Missing codec errors follow root admission and precede live getters.
 #[test]
-fn missing_provider_preserves_error_precedence() {
-    if isolated("missing_provider_preserves_error_precedence") {
+fn missing_plugin_preserves_error_precedence() {
+    if isolated("missing_plugin_preserves_error_precedence") {
         return;
     }
     let runtime = crate::initialize_runtime();
@@ -332,8 +332,8 @@ unsafe extern "C" fn receive_saved_document(data: *mut core::ffi::c_void, bytes:
 /// ABI admission and recipe registration do not require a codec. Supplying one
 /// after failed calls recovers the same context without replacing its recipes.
 #[test]
-fn provider_registration_recovers_existing_context_through_raw_api() {
-    if isolated("provider_registration_recovers_existing_context_through_raw_api") {
+fn plugin_registration_recovers_existing_context_through_raw_api() {
+    if isolated("plugin_registration_recovers_existing_context_through_raw_api") {
         return;
     }
     let host = crate::initialize_process();
@@ -377,7 +377,7 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     assert_eq!(VALIDATIONS.load(Ordering::Relaxed), 0);
     assert!(runtime.plugins().unwrap().is_empty(), "failed persistence must not register a fallback");
 
-    // SAFETY: The descriptor and all provider callbacks are linked process statics.
+    // SAFETY: The descriptor and all plugin callbacks are linked process statics.
     unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
     let mut short = Limits::default();
     short.binary.bytes = 3;
@@ -501,7 +501,7 @@ fn format_selection_errors_have_no_fallback() {
 }
 
 /// The application can save an immutable view even when its live model advances
-/// during a provider call. Both the old and new views reconstruct independently.
+/// during a plugin call. Both the old and new views reconstruct independently.
 #[test]
 fn frozen_view_restores_as_live_model_advances() {
     if isolated("frozen_view_restores_as_live_model_advances") {

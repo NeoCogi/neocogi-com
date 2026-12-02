@@ -11,7 +11,7 @@
 #ifdef NC_ORIGIN_DEPENDENCY
 EXPORT int nc_origin_anchor(void) { return 7; }
 #elif defined(NC_ORIGIN_FORWARD_ONLY)
-/* The linker supplies the export forwarding. This code imports no provider. */
+/* The linker supplies the export forwarding. This code imports no implementation. */
 int nc_origin_forward_marker(void) { return 7; }
 #else
 IMPORT int nc_origin_anchor(void);

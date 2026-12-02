@@ -185,7 +185,7 @@ fn all_projection_pairs_share_addresses_state_and_lifetime() {
 
 /// Duplicate ancestry must not create a second authority for borrowing application state.
 #[test]
-fn every_projection_uses_the_same_provider_field() {
+fn every_projection_uses_the_same_implementation_field() {
     let value = Rc::new(RefCell::new(8));
     let top = ComArc::<ITopAbi>::new(Diamond { value: value.clone(), _lifetime: () });
     let reader = top.query::<IA0Abi>().unwrap();
@@ -247,7 +247,7 @@ fn conflicting_diamond_cannot_construct_an_object() {
 #[com_object(interfaces())]
 /// An owner with no public capabilities still implements IUnknown.
 struct UnknownOnly<T: 'static> {
-    /// Generic local state must not be needed to infer the absent provider list.
+    /// Generic local state must not be needed to infer the absent implementation list.
     value: T,
 }
 
@@ -265,7 +265,7 @@ fn unknown_only_generic_owner_has_no_interface_storage() {
 #[com_object(interfaces(IA0, IB0, IA1))]
 /// Explicit roots can overlap ancestors of another explicitly listed interface.
 struct OverlappingRoots {
-    /// Shared counter proves the selected providers use this exact implementation.
+    /// Shared counter proves the selected implementations use this exact implementation.
     value: std::cell::RefCell<u32>,
 }
 impl IA0 for OverlappingRoots {
@@ -311,12 +311,12 @@ struct AlignedState {
 fn generic_aligned_state_keeps_direct_object_access_correct() {
     let value = Rc::new(RefCell::new(17));
     let marker = Rc::new(Cell::new(5));
-    let provider = Diamond {
+    let implementation = Diamond {
         value: value.clone(),
         _lifetime: AlignedState { marker: marker.clone() },
     };
-    provider._lifetime.marker.set(11);
-    let top = ComArc::<ITopAbi>::new(provider);
+    implementation._lifetime.marker.set(11);
+    let top = ComArc::<ITopAbi>::new(implementation);
     let base = top.query::<IA0Abi>().unwrap();
     let unknown = top.query::<IUnknown>().unwrap();
     // Every queried view carries the aligned allocation address unchanged.

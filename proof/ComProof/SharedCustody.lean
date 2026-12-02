@@ -297,7 +297,7 @@ structure FactoryCall where
   status : Int32
   /-- The raw owner words, read only when the owner arm is active. -/
   read : Unit → Wire.RawPair
-  /-- The provider declares the credit moved by the active owner arm. -/
+  /-- The implementation declares the credit moved by the active owner arm. -/
   transfers : Wire.PresentPair → Shared.State → Prop
 
 /-- Select the factory's owner arm and check the exact transferred pair. -/
@@ -388,7 +388,7 @@ structure Registration (identityAt : Nat → Option Wire.Identity) where
   signed : ∀ invocation, Wire.classifyNativeStatus (status invocation) = .success →
     identityAt (read invocation ()).tableWord = some root
   member : ∀ invocation, Wire.classifyNativeStatus (status invocation) = .success →
-    ∃ providerTable, tables.lookup (read invocation ()).objectWord root = .ok providerTable
+    ∃ implementationTable, tables.lookup (read invocation ()).objectWord root = .ok implementationTable
   transfers : Nat → Wire.PresentPair → Shared.State → Prop
 
 structure BoundRoot (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity) where
@@ -406,7 +406,7 @@ inductive FactoryView where
 
 /-- The host forwards the original signed status, including positive success.
 Negative status selects no owner. A generated success uses the exact incoming
-pair or selects the provider’s IUnknown vtable at index zero on that allocation for erased dispatch. -/
+pair or selects the implementation’s IUnknown vtable at index zero on that allocation for erased dispatch. -/
 def BoundRoot.acquire (b : BoundRoot identityAt expected)
     (invocation : Nat) (view : FactoryView) : Int32 × Option Wire.PresentPair :=
   let r := b.registration
@@ -429,7 +429,7 @@ inductive PublishFactory (b : BoundRoot identityAt expected)
       (once : SettleAt (b.registration.issuer, invocation) receipts .published settled) :
       PublishFactory b invocation view before receipts result before settled
 
-theorem bound_factory_returns_provider_iunknown (b : BoundRoot identityAt expected)
+theorem bound_factory_returns_implementation_iunknown (b : BoundRoot identityAt expected)
     (success : Wire.classifyNativeStatus (b.registration.status invocation) = .success) :
     let original := b.registration.read invocation ()
     b.acquire invocation .typed = (b.registration.status invocation, some original) ∧
@@ -565,7 +565,7 @@ theorem recordSlot_other (ledger : PromotionLedger) (slot : PromotionSlot) (diff
 
 /-- Each attempted promotion has a real weak lender for the named lifetime.
 Two simultaneous invocations can borrow the same explicit weak token. The
-provider supplies its immutable interface tables and genuine shared header. -/
+implementation supplies its immutable interface tables and genuine shared header. -/
 structure WeakContext where
   lendsToken : WeakAttempt → Prop
   activeEpoch : Nat → Option Nat
@@ -947,7 +947,7 @@ example : ¬ FactoryTransferReady nullFactory sharedBacking original before :=
 
 /-!
 The generated fixture dispatches through a separate receiver. The typed
-return carries the provider's selected table on key 7. Key 8 has a live
+return carries the implementation's selected table on key 7. Key 8 has a live
 owner and an unrelated pending promotion, so count arithmetic alone cannot
 identify the returned credit.
 -/
@@ -1001,14 +1001,14 @@ lender denotes 7. A retain at 8 cannot justify a successful decode at 7.
 
 private def expiredPair : World := fun _ => ⟨0, 0, 1, .destroyed⟩
 
-private def providerIdentityAt (table : Nat) : Option Wire.Identity :=
+private def implementationIdentityAt (table : Nat) : Option Wire.Identity :=
   match table with
   | 9 | 19 => some Wire.iunknown
   | 10 => some identity
   | 11 => some ⟨2, 3⟩
   | _ => none
 
-private def tables : Wire.InterfaceTables providerIdentityAt where
+private def tables : Wire.InterfaceTables implementationIdentityAt where
   iunknownVtable _ := 9
   iunknownIdentity _ := rfl
   facets control iid :=
@@ -1021,7 +1021,7 @@ private def tables : Wire.InterfaceTables providerIdentityAt where
 
 private def weakLender : Shared.WeakLender tables identity := ⟨7, 10, rfl⟩
 
-private def field : Shared.SharedLender providerIdentityAt identity := ⟨original, rfl⟩
+private def field : Shared.SharedLender implementationIdentityAt identity := ⟨original, rfl⟩
 
 /-- Both independent budget limits precede retain, even at capacity. -/
 example : DecodeStrong 1 field 0 1 (world 1) (.error .budgetOutOfRange) (world 1) ∧
@@ -1054,7 +1054,7 @@ example :
     StepAt.ofLocal (.releaseStrong (by decide)), rfl, .reject (by decide) rfl,
     StepAt.ofLocal (.releaseStrong (by decide)), rfl, rfl⟩
 
-private def rootRegistration : Registration providerIdentityAt where
+private def rootRegistration : Registration implementationIdentityAt where
   issuer := 5
   root := Wire.iunknown
   tables := tables
@@ -1064,7 +1064,7 @@ private def rootRegistration : Registration providerIdentityAt where
   member _ _ := ⟨_, tables.lookup_iunknown _⟩
   transfers _ pair _ := pair = ⟨7, 19⟩
 
-private def boundRoot : BoundRoot providerIdentityAt Wire.iunknown := ⟨rootRegistration, rfl⟩
+private def boundRoot : BoundRoot implementationIdentityAt Wire.iunknown := ⟨rootRegistration, rfl⟩
 example : bindRoot rootRegistration ⟨0, 1⟩ = .error .staleDigest ∧
     boundRoot.acquire 1 .typed = (1, some ⟨7, 19⟩) ∧
     boundRoot.acquire 3 .erased = (1, some ⟨7, 9⟩) ∧
@@ -1081,7 +1081,7 @@ example :
   cases repeated with | settle start => cases start
 
 example :
-    let alternate : Shared.SharedLender providerIdentityAt Wire.iunknown := ⟨⟨7, 19⟩, rfl⟩
+    let alternate : Shared.SharedLender implementationIdentityAt Wire.iunknown := ⟨⟨7, 19⟩, rfl⟩
     selectStrong tables alternate Wire.iunknown = .ok ⟨7, 19⟩ ∧
     selectStrong tables field Wire.iunknown = .ok ⟨7, 9⟩ := ⟨rfl, rfl⟩
 
@@ -1147,7 +1147,7 @@ private def rejectedAttempt : WeakAttempt := ⟨2, lifetime, ⟨3, 2⟩⟩
 private def weakContext : WeakContext where
   lendsToken _ := True
   activeEpoch control := if control = 7 ∨ control = 8 then some 0 else none
-  identityAt := providerIdentityAt
+  identityAt := implementationIdentityAt
   tables := tables
 
 example : ¬ weakContext.lends { attempt with lifetime := ⟨7, 1⟩ } := fun held => by cases held.2

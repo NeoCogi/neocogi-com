@@ -18,11 +18,11 @@ pub struct ComObjectInner<T, Lifetime> {
     value: MaybeUninit<T>,
 }
 
-/// Allocation layout for a shared provider.
+/// Allocation layout for a shared implementation.
 #[doc(hidden)]
 pub type __ComSharedInner<T> = ComObjectInner<T, NcSharedLifetimeState>;
 
-/// Allocation layout for a unique boxed provider.
+/// Allocation layout for a unique boxed implementation.
 #[doc(hidden)]
 pub type __ComBoxedInner<T> = ComObjectInner<T, NcBoxedLifetimeState>;
 
@@ -35,21 +35,21 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
         interface_count: T::VTABLES.len(),
     };
 
-    /// Selects the provider's vtable for interface `I`.
+    /// Selects the implementation's vtable for interface `I`.
     /// The caller instantiates this in a const block before publishing a value.
     const fn select_table<I: ComInterface>() -> (&'static NcObjectTypeInfo, NonNull<I::VTable>) {
         let class = &Self::CLASS;
         // SAFETY: CLASS was assembled from the constructor's permanent interface tables.
         let tables = unsafe { core::slice::from_raw_parts(class.interfaces, class.interface_count) };
-        // All owned allocations expose the provider's IUnknown in slot zero.
+        // All owned allocations expose the implementation's IUnknown in slot zero.
         assert!(
             unsafe { crate::__nc_find_interface(core::slice::from_ref(&tables[0]), &crate::IUnknown::INTERFACE_ID) }.is_ok(),
-            "interfaces[0] must point to the provider's IUnknown vtable"
+            "interfaces[0] must point to the implementation's IUnknown vtable"
         );
         match unsafe { crate::__nc_find_interface(tables, &I::INTERFACE_ID) } {
             // SAFETY: The matching IID and digest identify a permanent vtable for I.
             Ok(table) => (class, unsafe { NonNull::new_unchecked(table.cast::<I::VTable>().cast_mut()) }),
-            Err(_) => panic!("the provider has no vtable for the requested interface"),
+            Err(_) => panic!("the implementation has no vtable for the requested interface"),
         }
     }
 
@@ -60,7 +60,7 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
         unsafe { NonNull::new_unchecked(object) }.cast()
     }
 
-    /// Destroys T while the allocation remains available to provider cleanup.
+    /// Destroys T while the allocation remains available to implementation cleanup.
     unsafe extern "C" fn destroy_value(control: *mut c_void) {
         let storage = control.cast::<Self>();
         // SAFETY: the class descriptor selects this exact storage and all T
@@ -68,7 +68,7 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
         unsafe { (*storage).value.assume_init_drop() };
     }
 
-    /// Frees the complete allocation using the provider's exact layout.
+    /// Frees the complete allocation using the implementation's exact layout.
     unsafe extern "C" fn deallocate(control: *mut c_void) {
         // SAFETY: the allocation is returned once. MaybeUninit suppresses a
         // second T destructor after the value was destroyed.
@@ -171,7 +171,7 @@ mod tests {
     use super::*;
     use core::mem::{offset_of, size_of};
 
-    /// Both typed policies put metadata first and preserve provider alignment.
+    /// Both typed policies put metadata first and preserve implementation alignment.
     #[test]
     fn layouts_preserve_policy_prefix_and_value_alignment() {
         #[repr(align(64))]
@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(offset_of!(__ComBoxedInner<Aligned>, value), 64);
     }
 
-    /// Projected borrows use the same live value slot through provider cleanup.
+    /// Projected borrows use the same live value slot through implementation cleanup.
     #[cfg(feature = "std")]
     #[test]
     fn boxed_target_reborrows_and_cleanup_share_one_allocation() {

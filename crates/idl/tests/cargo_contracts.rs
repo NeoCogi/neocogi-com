@@ -38,7 +38,7 @@ fn colliding_display_names_build_and_call_together() {
         ("remote", long_module.as_str(), "IRemote", 0),
         ("host", "proof.host", "Host", 0),
     ];
-    let providers = &packages[..packages.len() - 1];
+    let implementations = &packages[..packages.len() - 1];
     fs::write(
         project.path().join("Cargo.toml"),
         "[workspace]\nresolver='2'\nmembers=['left','right','upper','lower','remote','host']\n",
@@ -56,7 +56,7 @@ fn colliding_display_names_build_and_call_together() {
             root.join("crates/com"),
         );
         if package == "host" {
-            for (dependency, _, _, _) in providers {
+            for (dependency, _, _, _) in implementations {
                 manifest.push_str(&format!("{dependency}={{path='../{dependency}'}}\n"));
             }
         }
@@ -98,7 +98,7 @@ fn selected_contracts_execute() {
 "#,
             );
             let mut text = String::new();
-            for (_, dependency, imported, _) in providers {
+            for (_, dependency, imported, _) in implementations {
                 text.push_str(&format!("extern {dependency};\nuse {dependency}::{imported};\n"));
             }
             text.push_str(
@@ -162,11 +162,11 @@ pub fn open() -> ComArc<IRemoteAbi> { ComArc::new(Remote) }
     );
 }
 
-/// Real Cargo packages carry free value/interface types through two provider hops
-/// and a diamond. Consumers need only the immediate provider, including when free
+/// Real Cargo packages carry free value/interface types through two implementation hops
+/// and a diamond. Consumers need only the immediate implementation, including when free
 /// types are qualified in templates and no IDL import re-exports them by name.
 #[test]
-fn imported_generics_use_typed_routes_through_direct_providers() {
+fn imported_generics_use_typed_routes_through_direct_implementations() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
     let project = tempfile::tempdir().unwrap();
     let sources = [
@@ -257,7 +257,7 @@ fn imported_generics_use_typed_routes_through_direct_providers() {
             .name
             .clone()
     };
-    let (wrapper, other, combined, reader, provider_root) = (
+    let (wrapper, other, combined, reader, implementation_root) = (
         closed("proof.left.Wrapper"),
         closed("proof.right.Other"),
         closed("proof.bridge.Combined"),
@@ -323,7 +323,7 @@ impl {reader} for Controller {{
         Ok(Fixed {{ count: source.read()?.count + extra }})
     }}
 }}
-impl {provider_root} for Controller {{}}
+impl {implementation_root} for Controller {{}}
 impl Client for Controller {{
     fn sum(&self, input: Input) -> Result<u32, NcStatus> {{
         Ok(input.value.left.fixed.count + input.value.left.value + input.value.right.fixed.count + input.value.right.value)

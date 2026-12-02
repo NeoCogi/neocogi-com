@@ -261,9 +261,9 @@ fn writable_output_methods_require_explicit_result() {
 
 #[test]
 fn imported_writable_buffer_admission_identifies_the_template_and_request() {
-    let template_path = Path::new("provider/buffers.ncidl");
+    let template_path = Path::new("implementation/buffers.ncidl");
     let request_path = Path::new("consumer/call.ncidl");
-    let request = "extern provider.buffers;\nuse provider.buffers::IBuffer;\ninterface ICall: IBuffer<Slice<bool>> {}";
+    let request = "extern implementation.buffers;\nuse implementation.buffers::IBuffer;\ninterface ICall: IBuffer<Slice<bool>> {}";
     let declared = "interface IBuffer<T> {\n    fn fill(&self, output: &mut T);\n}";
     let template = parse_module(template_path, declared).unwrap();
     resolve_modules(vec![template.clone()]).unwrap();

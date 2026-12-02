@@ -24,7 +24,7 @@ pub struct PluginInspection {
     pub qualified_name: String,
     /// Plugin release version copied out of native storage.
     pub plugin_version: String,
-    /// Identities of providers that must be registered before this plugin.
+    /// Identities of plugins that must be registered before this plugin.
     pub dependencies: Vec<NcGuid>,
     /// Exact signed interface contract of the root factory.
     pub factory: FactoryInspection,

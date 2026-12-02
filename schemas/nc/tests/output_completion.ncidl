@@ -6,7 +6,7 @@ struct Details {
 
 /// Unequal alternatives make input-only budget checks insufficient.
 enum Choice: u8 {
-    /// Cheap current value does not bound a provider's possible replacement.
+    /// Cheap current value does not bound an implementation's possible replacement.
     Idle,
     /// More expensive but still allocation-free output.
     Filled(Details),
@@ -29,7 +29,7 @@ interface IComplete {
     fn complete(&mut self, first: ComBox<IItem>, second: ComBox<IItem>, choices: &mut [Choice], flags: &mut [bool], reject: bool, deny_after_entry: bool) -> Result<Choice>;
     /// Direct numeric buffers retain their existing allocation-free identity path.
     fn direct(&mut self, first: ComBox<IItem>, values: &mut [u64]) -> Result<u32>;
-    /// An excessive actual return fails after provider entry.
+    /// An excessive actual return fails after implementation entry.
     fn excessive(&mut self, first: ComBox<IItem>) -> Result<[CountAtom; 100000]>;
     /// Replaces one owner and completes a direct and a converted output together.
     fn exchange_with_outputs(&mut self, item: ComBox<IItem>, words: &mut [u64], flags: &mut [bool]) -> Result<ComBox<IItem>>;

@@ -107,7 +107,7 @@ interface input or a scoped result. For example, declare a method parameter as
 Passing the whole `Option<&I>` as a generic value argument takes the ordinary
 enum path, which requires an owned payload even in phantom arguments. The
 [interface borrow contract](IDL_MODULES.md#interface-borrows-and-return-projections)
-defines how the provider lends the value.
+defines how the implementation lends the value.
 
 Generated concrete names retain the deterministic specialization suffix.
 Copied and owned payload enums both use their native generated Rust type.
@@ -292,9 +292,9 @@ see the [recursive value rules](RECURSIVE_VALUE_CONTRACT.md).
 A template's nongeneric references keep their lexical owner. If a bridge template
 uses `leaf::Fixed`, closing that template in a consumer keeps the original leaf
 Rust type even when the consumer depends only on bridge. Cargo generation selects
-a typed re-export route through the direct provider, including for qualified free
+a typed re-export route through the direct implementation, including for qualified free
 names without `use`, and does not duplicate the leaf declaration. The
-[Cargo dependency contract](IDL_MODULES.md#separately-distributed-source-dependencies) describes provider
+[Cargo dependency contract](IDL_MODULES.md#separately-distributed-source-dependencies) describes implementation
 selection and the generated dependency namespace. Public owner metadata and
 canonical signatures are independent of these consumer access routes.
 

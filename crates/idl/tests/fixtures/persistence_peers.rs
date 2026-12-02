@@ -1,4 +1,4 @@
-//! Identical providers use freshly generated or checked-in contracts without sharing declarations.
+//! Identical implementations use freshly generated or checked-in contracts without sharing declarations.
 #[allow(dead_code)]
 mod peer;
 use neocogi_com_sdk::{com_object, ComArc, ComRef, IUnknown, INcBytesAbi, NcBytes, NcCopyFromBufferOffset, NcGuid, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
@@ -10,7 +10,7 @@ const STATE: &[u8] = b"current persistence peer";
 const KIND: NcGuid = neocogi_com_sdk::guid_from_qualified_name("test.persistence.peers");
 
 /// Supplies the same behavior through each module's independently defined vtables.
-macro_rules! provider {
+macro_rules! implementation {
     ($name:ident, $api:ident) => {
         #[com_object(interfaces($api::IObjectChildren, $api::IPersistable, $api::IPersistenceFactory))]
         /// The copied count selects a test child list independently of the leaf recipe.
@@ -75,13 +75,13 @@ macro_rules! provider {
         }
     };
 }
-provider!(Builtin, builtin);
-provider!(Fresh, peer);
+implementation!(Builtin, builtin);
+implementation!(Fresh, peer);
 
 /// Tests both identity negotiation and real getter/buffer/borrowed-result ABI operations.
 macro_rules! exercise {
-    ($provider:ident, $api:ident) => {{
-        let root = ComArc::<IUnknown>::new($provider(0));
+    ($implementation:ident, $api:ident) => {{
+        let root = ComArc::<IUnknown>::new($implementation(0));
         let children = root.query::<$api::IObjectChildrenAbi>().unwrap();
         assert_eq!(children.count().unwrap(), 0);
         assert_eq!(children.get(0).err(), Some(NC_E_OUT_OF_RANGE));
@@ -98,7 +98,7 @@ macro_rules! exercise {
         let input = NcCopyFromBufferOffset::new(0, STATE);
         assert_eq!(factory.restore(8, input, children.as_com_ref()).unwrap_err(), NC_E_INVALID_ARG);
         assert_eq!(children.count(), Ok(0), "a failed restore leaves the lender live");
-        let one = ComArc::<IUnknown>::new($provider(1)).query::<$api::IObjectChildrenAbi>().unwrap();
+        let one = ComArc::<IUnknown>::new($implementation(1)).query::<$api::IObjectChildrenAbi>().unwrap();
         for list in [children.as_com_ref(), one.as_com_ref()] {
             let restored = factory.restore(7, input, list).unwrap();
             assert_eq!(restored.query::<$api::IPersistableAbi>().unwrap().schema_version().unwrap(), 7);
@@ -106,13 +106,13 @@ macro_rules! exercise {
     }};
 }
 
-/// Handles using freshly generated bindings must query every checked-in provider contract successfully.
+/// Handles using freshly generated bindings must query every checked-in implementation contract successfully.
 #[test]
-fn fresh_wrappers_call_builtin_providers() {
+fn fresh_wrappers_call_builtin_implementations() {
     exercise!(Builtin, peer);
 }
-/// Handles using checked-in bindings must likewise query and call providers implementing fresh declarations.
+/// Handles using checked-in bindings must likewise query and call objects built with fresh interface declarations.
 #[test]
-fn builtin_wrappers_call_fresh_providers() {
+fn builtin_wrappers_call_fresh_implementations() {
     exercise!(Fresh, builtin);
 }

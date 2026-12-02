@@ -41,7 +41,7 @@ private def fixtures (slots : List (SlotId × ResultSlot))
     fun table => (grants.find? fun entry => entry.1.pair.tableWord == table).map (fun entry => entry.1.identity),
     fun call => (grants.find? fun entry => entry.1.invocation == call).map (fun entry => entry.1.slot)⟩
 
-/-- The provider lends a selected field facet under the receiver borrow. -/
+/-- The implementation lends a selected field facet under the receiver borrow. -/
 private def fieldGrant (call : Nat) (slot : SlotId) (receiverAccess : Access)
     (receiverMode : Threading) (access : Access) (mode : Threading) : ResultGrant :=
   ⟨call, slot, root, receiverAccess, receiverMode, 10, field, 11, access, access, mode,
@@ -63,7 +63,7 @@ private def readBorrow : Borrow := ⟨.ordinary, safeMode, .result readGrant⟩
 /-!
 ## A shared result from a mutable receiver
 
-The provider owns the thread-safe child in a field. Even a read-only
+The implementation owns the thread-safe child in a field. Even a read-only
 borrow from `child_read` keeps the mutable receiver borrowed.
 
 ```rust
@@ -161,10 +161,10 @@ example : Boxed.Reachable readContext localMode root 0 .destroyed := by
 ## Borrows from moved inputs
 
 [`moved_inputs_support_receiver_and_scoped_borrows`](../../tests/com/integration-tests/exclusive_com.rs#L314)
-exercises both providers below. The ordinary result borrows stored state and
+exercises both implementations below. The ordinary result borrows stored state and
 uses its own `store_and_read` slot with the same receiver reservation as
 `child_read`. The scoped
-provider lends while its local owner lives. The higher-ranked continuation
+implementation lends while its local owner lives. The higher-ranked continuation
 ends the borrow before the local can drop. The corresponding
 [compiler checks in `interface_wrappers_cannot_replace_pointer_pair`](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L284)
 reject giving the caller a direct borrow from a local box or returning the
@@ -184,7 +184,7 @@ impl IContainer for Container {
 
 The scoped part of the fixture checks the local owner on both sides of native
 callback completion. `Boxed.owner_action_requires_idle` applies to destruction
-of the provider-local owner. Once the borrow ends the provider can keep or drop
+of the implementation-local owner. Once the borrow ends the implementation can keep or drop
 that owner independently of the caller. See also `Wire.callback_success_iff_one_delivery`
 for checked callback delivery.
 
@@ -225,8 +225,8 @@ private def movedRunning : State := observed movedCallback movedGrant .running
 private def movedFinished : State :=
   ⟨.idle, movedRunning.progress.record movedGrant.invocation (.finished .called)⟩
 
-/-- The provider's local input owner remains live until its named callback ends. -/
-theorem provider_local_borrow_ends_before_moved_input_drops :
+/-- The implementation's local input owner remains live until its named callback ends. -/
+theorem implementation_local_borrow_ends_before_moved_input_drops :
     Boxed.Step movedContext safeMode movedRoot (.ownedStart 0)
         (.borrow (.issue .callback (.result movedGrant))) (.owned 0 movedRunning) ∧
     (¬ Boxed.Step movedContext safeMode movedRoot (.owned 0 movedRunning) .destroy .destroyed) ∧
@@ -242,7 +242,7 @@ theorem provider_local_borrow_ends_before_moved_input_drops :
 /-!
 ## A callback with a joined worker
 
-The provider callback keeps the field guard alive through delivery. The
+The implementation callback keeps the field guard alive through delivery. The
 target is an exclusive borrow of a Send-only child while the receiver stays shared.
 
 ```rust
@@ -262,7 +262,7 @@ This excerpt uses the generated helper and send-only child from
 `tests/com/integration-tests/exclusive_com.rs`.
 
 ```rust
-let result = IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut borrow| {
+let result = IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |mut borrow| {
     std::thread::scope(|scope| {
         let mut worker_borrow = borrow.as_com_mut();
         scope.spawn(move || worker_borrow.set(84)).join().unwrap().unwrap();
@@ -422,7 +422,7 @@ creates the thread scope inside the callback for a worker that uses the
 reference. A worker in an enclosing scope cannot receive that reference.
 
 ```rust
-IContainerAbi::with_visit_input(provider.as_com_ref(), input, |borrow| {
+IContainerAbi::with_visit_input(implementation.as_com_ref(), input, |borrow| {
     std::thread::scope(|inner| inner.spawn(move || borrow.value()).join().unwrap())
 });
 ```
@@ -501,7 +501,7 @@ private def sharedTableIdentity (table : Nat) : Option Wire.Identity :=
   | _ => none
 private def deliveredPair : Wire.PresentPair := sameAllocationGrant.pair
 
-/-- This context records the returned pair and the provider's grant for its live guard. -/
+/-- This context records the returned pair and the implementation's grant for its live guard. -/
 private def sameAllocationContext : CheckedResults where
   slots slot := if slot = sameAllocationSlot then some (sameAllocationGrant.declaration .callback) else none
   granted grant delivery :=
@@ -858,7 +858,7 @@ fn child(&self) -> ComRef<'_, ITransferCellAbi> {
 }
 ```
 
-The provider witness starts with the boxed owner's signed `IValueAbi` and
+The implementation witness starts with the boxed owner's signed `IValueAbi` and
 supplies the borrow declared by the Send-only slot. The caller starts with that slot, so the
 caller can read locally and a joined worker needs Sync from that borrow.
 The Shared parent's mode belongs to the parent. The [compiler probe](../../tests/com/integration-tests/interface_wrapper_type_checks.rs)
@@ -976,7 +976,7 @@ example : ¬ BorrowOrigin twoFacetContext root localMode .shared field .shared
 `DerivedLender` implements the first base's ordinary and scoped methods.
 The generated ordinary method is available through the derived wrapper.
 The declaring base's scoped helper accepts a reborrow of the derived
-`ComMut` through the generated first-base witness. This is the provider
+`ComMut` through the generated first-base witness. This is the implementation
 and caller in `tests/com/integration-tests/exclusive_com.rs`.
 
 ```rust

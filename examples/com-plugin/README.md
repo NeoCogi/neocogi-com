@@ -1,6 +1,6 @@
-# One provider, dynamic or static
+# One implementation, dynamic or static
 
-The provider independently generates bindings from shared [IDL sources](../schemas/neocogi/idl_example)
+The implementation independently generates bindings from shared [IDL sources](../schemas/neocogi/idl_example)
 with private ordinary Rust state and typed factory methods. It depends on the
 COM facade, runs IDL as a build dependency, and receives runtime access from its host:
 
@@ -15,15 +15,15 @@ fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle)
 }
 ```
 
-This crate is a provider when it implements the extent interfaces and a caller
+This crate is an implementation when it implements the extent interfaces and a caller
 when it calls the host's observer or supplied services. Its normal dependency is
 the shared SDK; contract generation uses `neocogi-idl` at build time. The
-[role/dependency guide](../../docs/COM.md#hosts-callers-and-providers) explains
+[role/dependency guide](../../docs/COM.md#hosts-callers-and-implementations) explains
 why using the SDK or its `runtime` API wrappers selects no host implementation.
 
 The separate [host](../com-host) owns the runtime implementation. Its
 `#[neocogi_com_sdk::com_main]` entry receives a copyable handle and registers/acquires
-the provider. A dynamic provider uses the same host tables without importing
+the implementation. A dynamic implementation uses the same host tables without importing
 runtime symbols or embedding an implementation. Core admission and discovery use
 the [current ABI versions](../../docs/abi.md#abi-identities-and-versions).
 Deploy participants from one SDK release.
@@ -36,40 +36,40 @@ cargo build -p neocogi-example-com-host --bin neocogi-example-com
 target/debug/neocogi-example-com "$PWD/target/debug/libnc_example_com.so"
 ```
 
-Deploy the executable and provider library. No COM runtime library, native bridge,
+Deploy the executable and plugin library. No COM runtime library, native bridge,
 import library or COM loader environment is needed. macOS uses `.dylib` and Windows
 uses `.dll`; ordinary system dependencies still apply. `--release` selects
 `target/release` for both commands.
 
-On Windows, ordinary imports for the provider open search beside the selected
+On Windows, ordinary imports for the implementation open search beside the selected
 DLL and in System32, subject to Windows module reuse/redirection. Place private
-native dependencies beside the provider; CWD and PATH are not deployment search
+native dependencies beside the implementation; CWD and PATH are not deployment search
 directories. Relative paths select explicit files and are resolved once. Later
-provider-issued loads and delay loads retain their own policy. The provider and
+plugin-issued loads and delay loads retain their own policy. The implementation and
 its native dependencies must be trusted; inspection also executes loader code.
 
-For a static provider:
+For a static implementation:
 
 ```sh
 cargo run -p neocogi-example-com-host --features monolith
 ```
 
-Cargo links the provider rlib and runtime into the host. Only the executable is
+Cargo links the implementation rlib and runtime into the host. Only the executable is
 deployed. Both compositions print `factory object: 44 x 31` after checking typed
 construction, inherited/mutable calls, copied output, domain notifications,
 weak-origin promotion/expiry, persistence and final release. The host also
 receives a boxed mount, reads and edits its child through receiver-bound
-borrows, and checks that dropping the mount destroys the child in the provider.
+borrows, and checks that dropping the mount destroys the child in the implementation.
 
 The host implements a concrete observer and queues owned `ExtentNotification`
 facts with weak producer identity; UI is not involved. Its persistence adapter
 retains that observer separately from the saved dimensions and supplies it during
 restoration. The runtime-free [state schema](../com-host/support/extent_state.rs)
-is shared as source between assemblies; dynamic host code links no provider just
+is shared as source between assemblies; dynamic host code links no implementation just
 to obtain schema facts.
 
 The Rust [compatibility task](../../tools/xtask/README.md) builds the
-host and providers independently with selected compiler/panic/LTO/layout policies,
+host and plugins independently with selected compiler/panic/LTO/layout policies,
 removes targets, and executes a relocated deployment. Its independent peer B
 publishes a host-visible marker and acquires A through supplied access. The host
 also checks that a conflicting descriptor leaves the shared catalog unchanged.

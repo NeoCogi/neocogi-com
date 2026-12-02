@@ -46,7 +46,7 @@ a weak handle before using the target, and propagate method errors independently
 
 `IPair::offer(first, second)` consumes both boxed arguments. If preparation
 fails before dispatch, the caller drops them. After dispatch, an early thunk
-rejection drops both. If the provider is invoked, it receives both and can
+rejection drops both. If the implementation is invoked, it receives both and can
 drop them or store them even when it returns an error. Consuming `ComBox::query`
 has a separate failure contract that returns the unchanged original owner.
 The generated exclusive tests exercise transfer, rejection, and joined workers

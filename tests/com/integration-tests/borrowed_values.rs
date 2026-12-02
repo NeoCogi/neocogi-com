@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 extern crate self as fixture_borrowed_values;
 test_contracts::borrowed_values!();
 
-/// Mutable provider state stores the application value without shared mutation.
+/// Mutable implementation state stores the application value without shared mutation.
 #[com_object(IValueReceiver, ownership = exclusive)]
 struct Receiver {
     /// None before the first successful acquisition; subsequent calls replace it.

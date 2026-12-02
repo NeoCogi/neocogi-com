@@ -9,14 +9,14 @@ use std::collections::BTreeMap;
 /// One schema deliberately declares fields in a different order from JSON key sorting.
 #[derive(Debug, PartialEq, ComSerialize, ComDeserialize)]
 struct Settings {
-    /// Preserves numeric width through either provider.
+    /// Preserves numeric width through either implementation.
     count: u32,
     /// Contains escapes and non-ASCII text to exercise copied UTF-8.
     label: String,
     /// Is decoded through the exact bool operation.
     enabled: bool,
 }
-/// Constructs the same logical input for local and independently built providers.
+/// Constructs the same logical input for local and independently built implementations.
 fn settings() -> Settings {
     Settings {
         count: 42,
@@ -157,7 +157,7 @@ fn source_containers_require_matching_end_calls() {
     }
 }
 
-/// State for a deliberately small independent JSON provider used only by this proof.
+/// State for a deliberately small independent JSON implementation used only by this proof.
 /// Other schema shapes are rejected; the production protocol supports them explicitly.
 enum JsonWrite {
     /// No document has started.
@@ -243,7 +243,7 @@ impl JsonReader {
         self.reject()
     }
 }
-/// Validates complete borrowed text before a test provider interprets it.
+/// Validates complete borrowed text before a test implementation interprets it.
 fn text(value: NcCopyFromBufferOffset<'_, u8>) -> Result<&str, NcStatus> {
     if value.offset() != 0 {
         return Err(NC_E_INVALID_ARG);
@@ -572,7 +572,7 @@ impl ISerializationOutput for JsonWriter {
         }
     }
 }
-/// Independent provider factory; all cursor state stays inside its own COM objects.
+/// Independent implementation factory; all cursor state stays inside its own COM objects.
 #[neocogi_com_sdk::com_object(ISerializationFormat)]
 struct JsonFormat;
 impl ISerializationFormat for JsonFormat {
@@ -724,7 +724,7 @@ impl ComDeserialize for RejectRead {
         Err(neocogi_com_sdk::NC_E_CLOSED)
     }
 }
-/// Both callback failures preserve the caller's status and make the provider terminal.
+/// Both callback failures preserve the caller's status and make the implementation terminal.
 #[test]
 fn value_callback_failures_abort_the_com_session() {
     let mut writer = NcbSerializer::create(Limits::default()).unwrap();

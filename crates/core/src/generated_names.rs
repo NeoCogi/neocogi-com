@@ -11,22 +11,22 @@ pub enum NcComInterfaceCompanion {
     Abi,
     /// Physical C function table.
     VTable,
-    /// Concrete provider's static projection and thunk owner.
-    Provider,
+    /// Concrete implementation's static projection and thunk owner.
+    VTableFor,
     /// Borrowed Rust method view.
     Wrapper,
 }
 
 impl NcComInterfaceCompanion {
     /// Complete public type inventory, in declaration order.
-    pub const ALL: [Self; 4] = [Self::Abi, Self::VTable, Self::Provider, Self::Wrapper];
+    pub const ALL: [Self; 4] = [Self::Abi, Self::VTable, Self::VTableFor, Self::Wrapper];
 
     /// Appended to the authored interface name by every Rust emitter.
     pub const fn suffix(self) -> &'static str {
         match self {
             Self::Abi => "Abi",
             Self::VTable => "VTable",
-            Self::Provider => "VtblFor",
+            Self::VTableFor => "VtblFor",
             Self::Wrapper => "Wrapper",
         }
     }

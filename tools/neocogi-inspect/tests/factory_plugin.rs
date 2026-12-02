@@ -22,7 +22,7 @@ fn shared_artifact(output: &Output, target_name: &str) -> PathBuf {
         .expect("Cargo reports the requested shared library")
 }
 
-/// Builds a pure provider that is inspectable without any initialized runtime.
+/// Builds a pure plugin that is inspectable without any initialized runtime.
 fn build_factory_plugin() -> PathBuf {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let target = std::env::var_os("CARGO_TARGET_DIR")
@@ -158,7 +158,7 @@ fn assert_native_output_paths(inspector: &Path, plugin: &Path, intended: &Path, 
 }
 
 /// Checks actual source-path identity and render-before-publication with the
-/// same relocated provider used for profile/native-destination qualification.
+/// same relocated plugin used for profile/native-destination qualification.
 fn assert_native_source_paths(inspector: &Path, plugin: &Path, directory: &Path) {
     let unicode = directory.join(format!("source-é{}", std::env::consts::DLL_SUFFIX));
     std::fs::copy(plugin, &unicode).unwrap();
@@ -375,8 +375,8 @@ fn rejected_plugins(directory: &Path) -> Vec<(PathBuf, &'static str)> {
         if let Some(features) = features {
             command.args(["--features", features]);
         }
-        let output = command.output().expect("build trusted rejected provider");
-        assert_success("rejected provider build", &output);
+        let output = command.output().expect("build trusted rejected implementation");
+        assert_success("rejected plugin build", &output);
         let artifact = shared_artifact(&output, "nc_legacy_bootstrap_fixture");
         let staging = directory.join(phase);
         std::fs::create_dir(&staging).unwrap();
@@ -473,7 +473,7 @@ fn assert_refused_output(inspector: &Path, plugin: &Path, artifact: &serde_json:
     assert_eq!(usage.status.code(), Some(2));
 }
 
-/// Relocation and native output identity share one provider build and staging owner.
+/// Relocation and native output identity share one plugin build and staging owner.
 #[test]
 fn inspects_a_standalone_plugin_and_its_exact_factory_signature() {
     let inspector = build_inspector("dev");
@@ -592,7 +592,7 @@ fn calculator_host_artifact(output: &Output) -> PathBuf {
 }
 
 /// Inspect the actual native artifacts. A downstream plugin is blocked, and
-/// an independent provider is absent from the reported remainder.
+/// an independent plugin is absent from the reported remainder.
 #[test]
 fn native_plan_reports_the_blocked_plugin_remainder() {
     use neocogi_com::guid_from_qualified_name;
@@ -650,7 +650,7 @@ fn native_plan_reports_the_blocked_plugin_remainder() {
     assert_eq!(std::fs::read(&path).unwrap(), b"previous plan");
 
     // Removing A's dependency leaves C requiring A. The CLI orders the
-    // provider first even when the input paths arrive in reverse order.
+    // plugin first even when the input paths arrive in reverse order.
     std::fs::write(source, original.replace("nc.tutorial.calculator", "nc.tests.plan.a")).unwrap();
     let result = build_calculator_workspace(root, target.path(), &["getting-started-plugin"]);
     let library = shared_artifact(&result, "getting_started_plugin");
@@ -663,7 +663,7 @@ fn native_plan_reports_the_blocked_plugin_remainder() {
         .args(["--format", "json"])
         .output()
         .unwrap();
-    assert_success("acyclic provider-first plan", &result);
+    assert_success("acyclic dependency-first plan", &result);
     let plan: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     let order = plan["load_order"].as_array().unwrap();
     assert_eq!(order.len(), 2);
@@ -699,12 +699,12 @@ fn generated_root_threading_change_rejects_before_bootstrap() {
     }
     let calculator = root.expect("compatible calculator factory");"#;
     std::fs::write(&source, format!("{before}{replacement}{after}")).unwrap();
-    let provider = root.join("plugin/src/lib.rs");
-    let old = std::fs::read_to_string(&provider).unwrap();
+    let implementation = root.join("plugin/src/lib.rs");
+    let old = std::fs::read_to_string(&implementation).unwrap();
     let body = "    Ok(ComArc::new(Calculator";
     assert_eq!(old.matches(body).count(), 1);
     std::fs::write(
-        &provider,
+        &implementation,
         old.replace(
             body,
             r#"    if let Some(path) = std::env::var_os("NC_INSPECT_CALCULATOR_BOOTSTRAP_MARKER") {
@@ -723,18 +723,18 @@ fn generated_root_threading_change_rejects_before_bootstrap() {
     let old = std::fs::read_to_string(&schema).unwrap();
     assert!(old.contains("interface Calculator"));
     std::fs::write(&schema, old.replace("interface Calculator", "#[threading(shared)]\ninterface Calculator")).unwrap();
-    let old = std::fs::read_to_string(&provider).unwrap();
+    let old = std::fs::read_to_string(&implementation).unwrap();
     assert!(old.contains("ComArc<contracts::CalculatorAbi>"));
     assert!(old.contains("labeled: Cell<bool>"));
     // The macro takes the thread mode from the interface. The same label
     // state needs a thread-safe representation in this generated variant.
-    let shared_provider = old
+    let shared_implementation = old
         .replace("use std::cell::Cell;", "use std::sync::atomic::{AtomicBool, Ordering};")
         .replace("labeled: Cell<bool>", "labeled: AtomicBool")
         .replace("Cell::new(true)", "AtomicBool::new(true)")
         .replace("self.labeled.get()", "self.labeled.load(Ordering::Relaxed)")
         .replace("self.labeled.set(false)", "self.labeled.store(false, Ordering::Relaxed)");
-    std::fs::write(&provider, shared_provider).unwrap();
+    std::fs::write(&implementation, shared_implementation).unwrap();
     let result = build_calculator_workspace(root, target.path(), &["getting-started-plugin"]);
     let shared = root.join(format!("shared{}", std::env::consts::DLL_SUFFIX));
     std::fs::copy(shared_artifact(&result, "getting_started_plugin"), &shared).unwrap();
@@ -745,7 +745,7 @@ fn generated_root_threading_change_rejects_before_bootstrap() {
         .env("NC_INSPECT_CALCULATOR_BOOTSTRAP_MARKER", &marker)
         .output()
         .unwrap();
-    assert_success("host with exact provider", &compatible);
+    assert_success("host with exact plugin", &compatible);
     assert_eq!(String::from_utf8_lossy(&compatible.stdout).trim(), "2 + 3 = 5");
     assert_eq!(std::fs::read(&marker).unwrap(), b"bootstrap called");
     std::fs::remove_file(&marker).unwrap();

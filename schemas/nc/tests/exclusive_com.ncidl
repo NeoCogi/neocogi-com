@@ -19,7 +19,7 @@ interface IContainer {
     fn store(&mut self, child: ComBox<IValue>);
     /// Stores the child before lending it under the receiver borrow.
     fn store_and_read(&mut self, child: ComBox<IValue>) -> Option<&IValue>;
-    /// Visits a child borrowed from the provider's local owner.
+    /// Visits a child borrowed from the implementation's local owner.
     #[scoped]
     fn visit_input(&self, child: ComBox<IValue>) -> Option<&IValue>;
     /// A stable child is reachable under the receiver's ordinary borrow.
@@ -67,7 +67,7 @@ interface ILocalLock {
     fn value(&self) -> Result<u32>;
 }
 
-/// A shared provider lends a replaceable boxed child under a field guard.
+/// A shared implementation lends a replaceable boxed child under a field guard.
 interface IGuardedCell {
     /// Replaces the sole child owner once exclusive field access is available.
     fn replace(&self, child: ComBox<ITransferCell>) -> Result<()>;
@@ -100,13 +100,13 @@ interface IChildFacets {
     fn transfer_child(&self) -> &ITransferCell;
 }
 
-/// The provider relays the call's live mutable argument.
+/// The implementation relays the call's live mutable argument.
 interface IMutableRelay {
     #[scoped]
     fn relay_mut(&self, target: &mut IValue) -> Result<Option<&mut IValue>>;
 }
 
-/// The provider relays the call's live shared argument.
+/// The implementation relays the call's live shared argument.
 interface ISharedRelay {
     #[scoped]
     fn relay_read(&self, target: &IValue) -> Result<Option<&IValue>>;

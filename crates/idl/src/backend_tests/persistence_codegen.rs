@@ -24,9 +24,12 @@ fn persistence_bindings_match_idl() {
     let generated = neocogi_idl::generate::generate_bootstrap(&graph, "neocogi.com.persistence").unwrap();
     // Each half already points to the public support of its including crate.
     let abi = generated.abi;
-    let provider = generated.provider;
+    let implementation = generated.implementation;
     check_generated(&consumer.core.join("src/persistence/interfaces.rs"), &abi);
-    check_generated(&consumer.facade.join("src/persistence/providers.rs"), &format!("use super::*; {}", provider));
+    check_generated(
+        &consumer.facade.join("src/persistence/implementations.rs"),
+        &format!("use super::*; {}", implementation),
+    );
 }
 
 /// Formats one generated half and either verifies it or explicitly refreshes it.
@@ -68,8 +71,8 @@ fn serialization_bindings_match_idl() {
     let bindings = crate::generate::generate_bootstrap(&graph, "neocogi.com.serialization").unwrap();
     check_generated(&consumer.core.join("src/serialization/interfaces.rs"), &bindings.abi);
     check_generated(
-        &consumer.facade.join("src/serialization/providers.rs"),
-        &format!("use super::*; {}", bindings.provider),
+        &consumer.facade.join("src/serialization/implementations.rs"),
+        &format!("use super::*; {}", bindings.implementation),
     );
     let scoped = crate::generate::generate_scoped_serialization_adapters(&graph, "neocogi.com.serialization").unwrap();
     check_generated(&consumer.core.join("src/serialization/scoped.rs"), &format!("use super::*; {scoped}"));
@@ -86,7 +89,7 @@ fn bootstrap_values_are_automatic_scalar_records() {
     assert!(record.abi.contains("impl crate::ComSerialize for Metadata"));
     assert!(record.abi.contains("impl crate::ComDeserialize for Metadata"));
     assert!(record.abi.contains("__NC_RUST_BINDING"));
-    assert!(record.provider.is_empty());
+    assert!(record.implementation.is_empty());
 
     for source in [
         "struct Metadata { name: String }",

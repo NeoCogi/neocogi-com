@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 documentation = "https://docs.rs/neocogi-com-sdk"
 readme = "README.md"
-description = "Shared C-ABI COM SDK for interface callers, providers, and runtime API wrappers"
+description = "Shared C-ABI COM SDK for interface callers, implementations, and runtime API wrappers"
 keywords = ["com", "abi", "ffi", "plugin"]
 categories = ["api-bindings", "development-tools::ffi"]
 

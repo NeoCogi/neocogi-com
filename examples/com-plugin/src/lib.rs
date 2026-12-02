@@ -28,7 +28,7 @@ struct DynamicExampleObject {
     extent: Cell<Extent>,
     /// Optional concrete destination, excluded from the persistent state.
     changed: crate::contracts::notifications::ExtentDelivery,
-    /// Caption owned by the provider, excluded from persistent dimensions.
+    /// Caption owned by the implementation, excluded from persistent dimensions.
     caption: RefCell<Option<ComArc<INcStringAbi>>>,
 }
 
@@ -37,7 +37,7 @@ impl IMeasured for DynamicExampleObject {
     fn extent(&self) -> Result<Extent, NcStatus> {
         Ok(self.extent.get())
     }
-    /// Writes only fresh copied records into caller storage, without provider scratch.
+    /// Writes only fresh copied records into caller storage, without implementation scratch.
     fn reports(&self, mut output: neocogi_com_sdk::NcOutputWriter<'_, ExtentReport>) -> Result<u32, NcStatus> {
         if output.capacity() >= 2 {
             output.extend_from_slice(&[ExtentReport::Current { extent: self.extent.get(), usable: true }, ExtentReport::Empty])?;
@@ -138,7 +138,7 @@ impl IMountedComposition for MountedComposition {
 struct EditableWidget {
     /// Dimensions managed by the widget's sole owner.
     extent: Extent,
-    /// Shared with the factory so the host can observe provider-side drop.
+    /// Shared with the factory so the host can observe implementation-side drop.
     destroyed_widgets: Rc<Cell<u32>>,
 }
 

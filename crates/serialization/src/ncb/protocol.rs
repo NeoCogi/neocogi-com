@@ -276,7 +276,7 @@ impl Encoder<'_> {
 }
 #[cfg(feature = "alloc")]
 impl Encoder<'static> {
-    /// Creates an owned COM-provider state with the NCB marker already admitted.
+    /// Creates an owned COM-implementation state with the NCB marker already admitted.
     pub fn new(limits: Limits) -> Result<Self, Error> {
         Self::owned(limits).map_err(Into::into)
     }
@@ -296,7 +296,7 @@ impl Encoder<'static> {
 }
 #[cfg(feature = "alloc")]
 impl Encoder<'_> {
-    /// Recovers complete provider-owned bytes after the COM session has finished.
+    /// Recovers complete implementation-owned bytes after the COM session has finished.
     pub fn into_vec(self) -> Result<Vec<u8>, Error> {
         if !matches!(self.phase, Phase::Finished) {
             return Err(self.failure("document is not finished"));
@@ -700,11 +700,11 @@ fn read_text(value: NcCopyFromBufferOffset<'_, u8>) -> Result<&str, &'static str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neocogi_com_sdk::serialization::{scope::ScopedComProvider, ISerializerAbi, ScopedSerializer};
+    use neocogi_com_sdk::serialization::{scope::ScopedComObject, ISerializerAbi, ScopedSerializer};
 
     /// Calls the generated scoped deserializer and recovers the private cursor.
     fn decode_scoped<'a>(bytes: &'a [u8], call: impl FnOnce(neocogi_com_sdk::ComMut<'_, neocogi_com_sdk::serialization::IDeserializerAbi>)) -> Decoder<'a> {
-        let mut scope = ScopedComProvider::new(Decoder::borrowed(bytes, Limits::default()).unwrap());
+        let mut scope = ScopedComObject::new(Decoder::borrowed(bytes, Limits::default()).unwrap());
         let view = neocogi_com_sdk::serialization::ScopedDeserializer::<Decoder<'_>>::lend(&mut scope);
         call(view);
         scope.into_inner()
@@ -858,17 +858,17 @@ mod tests {
     }
 
     /// Both scoped C adapters retain the selected status without allocating a
-    /// diagnostic. Invalid ABI shape leaves the provider active.
+    /// diagnostic. Invalid ABI shape leaves the implementation active.
     #[test]
     fn scoped_failure_keeps_the_origin_status_and_bounded_native_message() {
         let custom = NcStatus::from_code(-731);
         let message = NcCopyFromBufferOffset::new(0, b"collection element limit");
         let invalid_offset = NcCopyFromBufferOffset::new(1, b"fallback");
 
-        let mut scope = ScopedComProvider::new(writer());
+        let mut scope = ScopedComObject::new(writer());
         let mut view: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::lend(&mut scope);
         let raw = view.as_raw();
-        // SAFETY: the provider and status are valid. The null/nonempty input
+        // SAFETY: the implementation and status are valid. The null/nonempty input
         // explicitly exercises the buffer admission check in the thunk.
         let rejected = unsafe { ((*raw.vtable).fail)(raw.object, custom, 0, 1, core::ptr::null()) };
         assert_eq!(rejected, neocogi_com_sdk::NC_E_POINTER);
@@ -908,12 +908,12 @@ mod tests {
     /// Borrowed scopes cannot acquire ownership or weak references and obey their ABI gate.
     #[test]
     fn scoped_capabilities_reject_reentrant_mutation() {
-        let mut scope = ScopedComProvider::new(writer());
+        let mut scope = ScopedComObject::new(writer());
         let mut interface: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::lend(&mut scope);
         let raw = interface.as_raw();
         assert_eq!(core::mem::size_of_val(&raw), 2 * core::mem::size_of::<usize>());
-        // SAFETY: this scope and the generated table share the exact provider type.
-        let lease = unsafe { ScopedComProvider::<Encoder<'_>>::borrow_mut(core::ptr::NonNull::new(raw.object).unwrap()) }.unwrap();
+        // SAFETY: this scope and the generated table share the exact implementation type.
+        let lease = unsafe { ScopedComObject::<Encoder<'_>>::borrow_mut(core::ptr::NonNull::new(raw.object).unwrap()) }.unwrap();
         assert_eq!(interface.serialize_u32(7), Err(neocogi_com_sdk::NC_E_BUSY));
         drop(lease);
         interface.serialize_u32(7).unwrap();
@@ -922,8 +922,8 @@ mod tests {
 
     /// ABI validation rejects malformed readable values before entering or poisoning the format.
     #[test]
-    fn malformed_bool_wire_is_rejected_before_provider_state_changes() {
-        let mut scope = ScopedComProvider::new(writer());
+    fn malformed_bool_wire_is_rejected_before_implementation_state_changes() {
+        let mut scope = ScopedComObject::new(writer());
         let mut interface: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::lend(&mut scope);
         let raw = interface.as_raw();
         // SAFETY: only the scalar wire is malformed; the object/table pair is real and live.

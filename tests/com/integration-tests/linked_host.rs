@@ -1,4 +1,4 @@
-//! Separately built native providers share the executable's linked host catalog.
+//! Separately built native plugins share the executable's linked host catalog.
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -52,7 +52,7 @@ fn deploy(source: &Path, directory: &Path) -> PathBuf {
 
 /// A registers a marker and acquires B through the same host during bootstrap.
 #[test]
-fn linked_host_keeps_nested_providers_on_one_registry() {
+fn linked_host_keeps_nested_plugins_on_one_registry() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let manifest = root.join("tests/com/integration-tests/fixtures/linked-host/Cargo.toml");
     let target = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| root.join("target"));

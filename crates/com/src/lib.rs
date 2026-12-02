@@ -3,7 +3,7 @@
 //! Cross-component contracts are `.ncidl` sources compiled by `neocogi-idl`.
 //! The resolver binds names and computes identities and signatures. A shared
 //! typed backend emits complete Rust traits, explicit C wires, codecs, interface-wrapper
-//! views, provider thunks and inspection metadata. No Rust declaration attribute
+//! views, implementation thunks and inspection metadata. No Rust declaration attribute
 //! accepts another contract schema or an author-assigned signature.
 //!
 //! A contract source can declare:
@@ -18,7 +18,7 @@
 //!
 //! Its consuming crate runs `neocogi_idl::cargo::SharedSources`
 //! from `build.rs` and includes its own generated module. The IDL module guide and
-//! checkout `calculator` example in `tests/com` document a complete source/build/provider flow.
+//! checkout `calculator` example in `tests/com` document a complete source/build/implementation flow.
 //!
 //! Concrete Rust state uses `com_object` with those generated interfaces.
 //! The following runnable example uses the ordinary object-children contract:
@@ -64,7 +64,7 @@
 //! equal size alone does not make a native value a wire representation.
 //!
 //! Readable buffers use [`NcCopyFromBufferOffset`]. Write-only outputs use
-//! `NcOutputBuffer` or [`NcOutput::from_slots`]; generated providers receive an
+//! `NcOutputBuffer` or [`NcOutput::from_slots`]; generated implementations receive an
 //! [`NcOutputWriter`]. Old destination bytes are never input. Only a successful,
 //! fully validated initialized prefix is published. Shared traversal budgets
 //! charge actual selected fields; isolated consuming-output admission reserves
@@ -76,10 +76,10 @@
 //! supplied by default. Derives send record field names and enum names/ordinals.
 //! Packed records require an explicit aligned-field codec; live ABI layout is separate.
 //!
-//! An interface caller calls a COM interface; a provider implements one. Both
+//! A caller dispatches through an interface. The concrete Rust type defines its methods. Both
 //! use this shared SDK. A host is the final assembly that additionally selects
 //! `neocogi-com-host` to own its runtime services. Hosts can provide callbacks,
-//! and plugins can call other providers: caller/provider roles describe calls.
+//! and plugins can call other implementations: caller/implementation roles describe calls.
 //! This crate's normal dependencies are core and optional implementation macros.
 //! The `runtime` feature adds API wrappers for supplied runtime tables, not a host.
 //!
@@ -192,7 +192,9 @@ pub use neocogi_com::{AcquiredOutput, NcOutput, NcOutputWriter, PreparedOutput};
 pub use neocogi_com::NcOutputBuffer;
 
 #[doc(hidden)]
-pub use neocogi_com::{NcScopedResultCallback, __NcScopedCall, __NcScopedCompletion, __nc_scoped_provider, __nc_with_scoped_mut_result, __nc_with_scoped_result};
+pub use neocogi_com::{
+    NcScopedResultCallback, __NcScopedCall, __NcScopedCompletion, __nc_scoped_implementation, __nc_with_scoped_mut_result, __nc_with_scoped_result,
+};
 
 /// Compile-time physical-prefix witnesses for generated scoped getter helpers.
 #[doc(hidden)]

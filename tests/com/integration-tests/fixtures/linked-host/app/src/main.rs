@@ -1,19 +1,19 @@
-//! The final application lends its linked runtime to separately built providers.
+//! The final application lends its linked runtime to separately built plugins.
 extern crate self as linked_host_app;
-/// Bindings compiled independently from both native providers.
+/// Bindings compiled independently from both native plugins.
 pub mod contracts {
     include!(env!("LINKED_HOST_BINDINGS"));
 }
 use neocogi_com_sdk::guid_from_qualified_name;
 
-/// Loads the two generated providers and checks nested access to the linked host.
+/// Loads the two generated plugins and checks nested access to the linked host.
 fn main() {
     let mut paths = std::env::args_os().skip(1);
-    let b = paths.next().expect("path to provider B");
-    let a = paths.next().expect("path to provider A");
+    let b = paths.next().expect("path to plugin B");
+    let a = paths.next().expect("path to plugin A");
     let runtime = neocogi_com_host::initialize_runtime();
     assert_eq!(runtime.plugins().unwrap().len(), 0);
-    // SAFETY: trusted generated providers are mapped and pinned by the selected host.
+    // SAFETY: trusted generated plugins are mapped and pinned by the selected host.
     let plugins = unsafe { runtime.load_plugin_libraries([&b, &a]) };
     assert_eq!(plugins.len(), 2);
     assert_eq!(plugins[0].plugin_id(), guid_from_qualified_name("nc.tests.linked_host.b"));

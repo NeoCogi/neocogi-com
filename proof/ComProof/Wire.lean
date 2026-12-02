@@ -8,9 +8,9 @@ table's interface identity, and native status. It models which borrow or owner a
 slot returns and which transferred owner must be released on failure. Dispatch
 borrows, boxed owners, shared owners, and retainable lenders all use two words.
 The slot declares the backing and whether the pair transfers
-ownership or grants a borrow. A matching provider, lawful lender,
+ownership or grants a borrow. A matching implementation, lawful lender,
 readable backing and pinned code are premises. Layout, pointer provenance,
-provider implementation and actual deallocation are outside the model.
+method bodies and actual deallocation are outside the model.
 
 ## Rust correspondence
 
@@ -19,7 +19,7 @@ construction or conversion from a raw pair. A generated borrow already carries t
 pair of its declared interface. The model represents optional typed pairs by
 `Option PresentPair`, the two valid forms of the two-word wire. Null object
 selects absence under the premise that the table is null as well. A present
-typed pair carries the provider's exact view and actual lender. Checked raw
+typed pair carries the implementation's exact view and actual lender. Checked raw
 conversions require both words before checking identity.
 
 On a full pair, the model's optional lookup represents Rust's separate check
@@ -34,7 +34,7 @@ an explicit raw factory importer. Its active arm uses
 `trySharedFromRaw`, which also models `testing::try_shared_from_raw`. Generated owning methods use
 `completeNativeOwner` to check the status and move the owner selected by the declared slot.
 `ComBox::try_from_raw`
-in `crates/core/src/boxed.rs` selects dispatch through the provider’s own table when converting a raw boxed input.
+in `crates/core/src/boxed.rs` selects dispatch through the implementation’s own table when converting a raw boxed input.
 An established generated boxed input moves its exact pair directly. A raw
 proposal can use `tryBoxFromRaw` before that typed call. The caller applies the return projection after
 completing the declared result.
@@ -357,7 +357,7 @@ example (control : Nat) :
     completeNativeOwner .weakShared 1 (fun () => control) = .accepted (some (.owned (.weakShared control))) := rfl
 
 /-- A mandatory typed receiver supplies a present address. Storage recovery
-can dynamically refuse access to a busy provider. -/
+can dynamically refuse access to a busy implementation. -/
 def withReceiver (address : Nat) (recover : Nat → Except Error α) : Except Error α := recover address
 
 theorem present_receiver_passes_original_address (address : Nat) (recover : Nat → Except Error α) :
@@ -365,7 +365,7 @@ theorem present_receiver_passes_original_address (address : Nat) (recover : Nat 
 
 /-- The caller supplies the incoming table’s identity and a lookup in the boxed allocation’s interface tables.
 The boxed lookup assumes established boxed backing and immutable interface tables
-with one provider vtable per nominal IID, including the provider’s `IUnknown` vtable at index zero.
+with one implementation vtable per nominal IID, including the implementation’s `IUnknown` vtable at index zero.
 Each entry has a permanently valid common prefix and a readable, non-null
 exact identity pointer. The lookup relies on these premises in
 [`__nc_find_interface`](../../crates/core/src/object.rs#L165).
@@ -373,18 +373,18 @@ The model takes the lookup result as input to the boxed conversion. -/
 structure TableLookup where
   /-- Identity advertised by a readable table, or `none` for a null identity pointer. -/
   suppliedIdentity : Nat → Option Identity
-  /-- The provider’s table for the requested interface on an established boxed allocation. -/
-  providerTable : Nat → Identity → Except Error Nat
+  /-- The implementation’s table for the requested interface on an established boxed allocation. -/
+  implementationTable : Nat → Identity → Except Error Nat
 
 /-- Given a present pair with boxed backing, validate the supplied table
-before selecting dispatch through the provider’s own table. Rejection always owes the original
+before selecting dispatch through the implementation’s own table. Rejection always owes the original
 boxed credit. Lookup may replace the table word while preserving the object. -/
 def tryBoxFromPair (tables : TableLookup) (expected : Identity) (pair : PresentPair) :
     ResultCompletion :=
   match checkPresent tables.suppliedIdentity expected pair with
   | .error error => .rejected error (some (.boxed pair))
   | .ok () =>
-      match tables.providerTable pair.objectWord expected with
+      match tables.implementationTable pair.objectWord expected with
       | .ok table => .accepted (some (.owned (.boxed { pair with tableWord := table })))
       | .error error => .rejected error (some (.boxed pair))
 
@@ -500,13 +500,13 @@ theorem rejected_shared_releases_original (owner : PresentPair)
 /-- The fixed signed IUnknown contract. The numeric values here are symbolic. -/
 def iunknown : Identity := ⟨0, 0⟩
 
-/-- A provider publishes one signed revision and provider vtable per nominal IID. -/
+/-- An implementation publishes one signed revision and implementation vtable per nominal IID. -/
 structure InterfaceEntry (identityAt : Nat → Option Identity) (iid : Nat) where
   digest : Nat
   table : Nat
   exactTable : identityAt table = some ⟨iid, digest⟩
 
-/-- Each allocation publishes the provider’s IUnknown vtable at index zero. Allocations
+/-- Each allocation publishes the implementation’s IUnknown vtable at index zero. Allocations
 may share interface tables. An incoming callable table can have the exact signed
 identity even when the allocation publishes a different vtable for that interface. -/
 structure InterfaceTables (identityAt : Nat → Option Identity) where
@@ -515,7 +515,7 @@ structure InterfaceTables (identityAt : Nat → Option Identity) where
   facets : Nat → (iid : Nat) → Option (InterfaceEntry identityAt iid)
 
 /-- Looking up any digest for a nominal IID consults the same immutable entry.
-The provider’s IUnknown vtable at index zero needs no search. -/
+The implementation’s IUnknown vtable at index zero needs no search. -/
 def InterfaceTables.entry (tables : InterfaceTables identityAt) (object iid : Nat) :
     Option (InterfaceEntry identityAt iid) :=
   if h : iid = iunknown.iid then
@@ -551,7 +551,7 @@ theorem InterfaceTables.unique_revision (tables : InterfaceTables identityAt)
   cases choice : tables.entry object iid <;> simp [choice] at first second
   split at first <;> split at second <;> simp_all
 
-/-- Erasure consumes its incoming credit and uses the provider’s IUnknown vtable at index zero. -/
+/-- Erasure consumes its incoming credit and uses the implementation’s IUnknown vtable at index zero. -/
 def InterfaceTables.erase (tables : InterfaceTables identityAt) (pair : PresentPair) : PresentPair :=
   { pair with tableWord := tables.iunknownVtable pair.objectWord }
 
@@ -680,17 +680,17 @@ theorem same_pair_respects_declared_custody (tables : TableLookup) (pair : Prese
 
 /-- Checked conversion transfers the existing boxed owner and changes only its
 table. The incoming exact identity must be checked first. -/
-theorem try_box_from_raw_uses_provider_table
+theorem try_box_from_raw_uses_implementation_table
     (converted : raw.tryIntoPresent = .ok pair)
     (checked : checkPresent tables.suppliedIdentity expected pair = .ok ())
-    (providerTable : tables.providerTable pair.objectWord expected = .ok table) :
+    (implementationTable : tables.implementationTable pair.objectWord expected = .ok table) :
     tryBoxFromRaw tables expected raw =
       .accepted (some (.owned (.boxed { pair with tableWord := table }))) := by
-  simp [tryBoxFromRaw, tryBoxFromPair, converted, checked, providerTable]
+  simp [tryBoxFromRaw, tryBoxFromPair, converted, checked, implementationTable]
 
-/-- Successful selection of the provider’s table supplies the exact table on the same object. -/
+/-- Successful selection of the implementation’s table supplies the exact table on the same object. -/
 theorem try_box_from_raw_preserves_selected_identity
-    (lookupExact : ∀ objectWord table, tables.providerTable objectWord expected = .ok table →
+    (lookupExact : ∀ objectWord table, tables.implementationTable objectWord expected = .ok table →
       tables.suppliedIdentity table = some expected)
     (boxed : tryBoxFromRaw tables expected raw =
       .accepted (some (.owned token))) :
@@ -703,25 +703,25 @@ theorem try_box_from_raw_preserves_selected_identity
       | error => simp [tryBoxFromRaw, tryBoxFromPair, converted, check] at boxed
       | ok passed =>
           cases passed
-          cases providerTable : tables.providerTable pair.objectWord expected with
+          cases implementationTable : tables.implementationTable pair.objectWord expected with
           | error =>
-              simp [tryBoxFromRaw, tryBoxFromPair, converted, check, providerTable] at boxed
+              simp [tryBoxFromRaw, tryBoxFromPair, converted, check, implementationTable] at boxed
           | ok selected =>
-              simp [tryBoxFromRaw, tryBoxFromPair, converted, check, providerTable] at boxed
+              simp [tryBoxFromRaw, tryBoxFromPair, converted, check, implementationTable] at boxed
               subst token
               exact ⟨pair, { pair with tableWord := selected }, try_into_present_preserves_words.mp converted,
-                rfl, rfl, lookupExact pair.objectWord selected providerTable⟩
+                rfl, rfl, lookupExact pair.objectWord selected implementationTable⟩
 
-/-- Failure of lookup of the provider’s table releases the original boxed allocation. -/
-theorem provider_table_rejection_keeps_boxed_cleanup
+/-- Failure of lookup of the implementation’s table releases the original boxed allocation. -/
+theorem implementation_table_rejection_keeps_boxed_cleanup
     (converted : raw.tryIntoPresent = .ok pair)
     (checked : checkPresent tables.suppliedIdentity expected pair = .ok ())
-    (providerTable : tables.providerTable pair.objectWord expected = .error error) :
+    (implementationTable : tables.implementationTable pair.objectWord expected = .error error) :
     tryBoxFromRaw tables expected raw =
       .rejected error (some (.boxed pair)) := by
-  simp [tryBoxFromRaw, tryBoxFromPair, converted, checked, providerTable]
+  simp [tryBoxFromRaw, tryBoxFromPair, converted, checked, implementationTable]
 
-/-- Neither half-null box reaches the supplied identity or provider’s interface tables,
+/-- Neither half-null box reaches the supplied identity or implementation’s interface tables,
 and neither carries a boxed credit. -/
 theorem boxed_half_null_skips_identity_and_table_lookup (tables : TableLookup) (expected : Identity)
     (word : Nat) :
@@ -887,7 +887,7 @@ private def identityAt : Nat → Option Identity
 -- when the supplied table already matches the request.
 private def tables : TableLookup where
   suppliedIdentity := identityAt
-  providerTable := fun objectWord requested =>
+  implementationTable := fun objectWord requested =>
     if objectWord = 11 then
       if identityAt 22 = some requested then .ok 22
       else .error .wrongIdentity
@@ -901,7 +901,7 @@ private def secondOwner : PresentPair := ⟨12, 21⟩
 
 The caller checks native status before reading the initialized pair. A typed
 optional output writes two null words for absence. A present result carries
-the provider's exact view and borrows the actual lender.
+the implementation's exact view and borrows the actual lender.
 
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs).
 -/
@@ -924,7 +924,7 @@ declared ownership, and dispatch through the boxed allocation’s own table. -/
 ### Converting a raw owner
 
 Shared rejection releases through the original common header. Checked boxed conversion
-checks the supplied identity before asking for the provider’s own table. Success
+checks the supplied identity before asking for the implementation’s own table. Success
 keeps the same allocation and moves its owner to the selected table. The
 boxed error branch releases the transferred boxed owner.
 
@@ -936,11 +936,11 @@ boxed error branch releases the transferred boxed owner.
 example : tryBoxFromRaw tables expected firstOwner.toRaw =
     .accepted (some (.owned (.boxed ⟨11, 22⟩))) := rfl
 
--- The incoming identity alone cannot manufacture a provider table.
+-- The incoming identity alone cannot manufacture an implementation table.
 example : tryBoxFromRaw tables expected secondOwner.toRaw =
     .rejected .wrongIdentity (some (.boxed secondOwner)) := rfl
 
--- Table 30 matches the request, but the provider publishes a different revision in table 22.
+-- Table 30 matches the request, but the implementation publishes a different revision in table 22.
 example : tryBoxFromRaw tables ⟨7, 20⟩ ⟨some 11, some 30⟩ =
     .rejected .wrongIdentity (some (.boxed ⟨11, 30⟩)) := rfl
 
@@ -1001,10 +1001,10 @@ example : tryWeakFromRaw checkWeakControl expected none =
 /-!
 ## Explicit checked raw boxed conversion
 
-A raw importer checks presence and exact identity, selects its provider’s own
+A raw importer checks presence and exact identity, selects its implementation’s own
 table, and cleans up a rejected complete transfer. The generated by-value
 slot receives the established boxed owner directly. `Boxed.moved_pairs_settle_once`
-tracks both input owners through a subsequent provider error.
+tracks both input owners through a subsequent implementation error.
 -/
 
 example : tryBoxFromRaw tables expected

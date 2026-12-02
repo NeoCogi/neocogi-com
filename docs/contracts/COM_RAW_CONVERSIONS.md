@@ -2,13 +2,13 @@
 
 ABI v4 keeps a three-word shared header for every shared allocation, a one-word
 boxed metadata prefix and four-word `NcObjectTypeInfo`. Shared owner and lender records carry the object and selected method table. Rebuild hosts and
-providers from the same SDK revision. [Current ABI authorities](../abi.md#abi-identities-and-versions)
+implementations from the same SDK revision. [Current ABI authorities](../abi.md#abi-identities-and-versions)
 
 ## Ownership is a precondition
 
 The allocation's construction and the declared slot establish ownership. A
 shared header counts strong and weak owners. A boxed prefix locates immutable
-provider metadata. Neither carries a runtime ownership tag. An unsafe raw
+implementation metadata. Neither carries a runtime ownership tag. An unsafe raw
 producer supplies the declared backing and keeps its code live even when the
 receiver rejects the proposed method table's identity.
 
@@ -33,7 +33,7 @@ and the ownership operation. The shape check establishes only which words are pr
 
 ## Interface validation is independent
 
-The allocating provider stores its `IUnknown` vtable at `type_info.interfaces[0]`.
+The allocating module stores its `IUnknown` vtable at `type_info.interfaces[0]`.
 A bound factory erases its owner by taking that table from the original allocation.
 An independent raw producer can call `NcFactoryResult::check_raw` before
 publishing a bound result, or `try_into_raw_owner` to take the checked credit.
@@ -83,15 +83,15 @@ valid, uniquely owned transfer. Calling it on this example would violate its
 safety contract. The generated safe caller always starts with a real box.
 
 A checked boxed owner validates the incoming table's exact identity and the
-allocation's interface tables separately, then takes the vtable listed by the provider.
+allocation's interface tables separately, then takes the vtable listed by the implementation.
 Equivalent copied tables with the same identity are allowed. A matching
-incoming table alone cannot establish which interfaces the provider implements.
+incoming table alone cannot establish which interfaces the object supports.
 
 Generated calls move each box by value. Rust drops every unconsumed owning
 parameter on early return. Forwarding and storing the box preserve its table.
 `ComBox::from_raw` requires the caller to establish both words, exact
 identity, boxed backing and custody. It preserves those words directly.
-Generated method tables live in the provider's image, which must stay loaded
+Generated method tables live in the implementation's image, which must stay loaded
 while the box can call them. An unsafe producer that supplies its own table
 to `from_raw` must keep that table live too. For example, returning such a
 box with a pointer to a function-local table leaves a dangling vtable when
@@ -101,14 +101,14 @@ the function returns.
 ## Destruction and weak retention
 
 Boxed release consumes the sole owner after its borrows end. The allocating
-provider destroys the value and frees its storage. Native callers uphold owner
+implementation destroys the value and frees its storage. Native callers uphold owner
 uniqueness and joint access rules for the receiver, arguments and result borrows.
 
 Weak promotion acquires a nonzero strong count before exact lookup. Zero is
 terminal and takes precedence over interface negotiation. Failed lookup drops
 the acquired owner and can start final destruction while the calling weak is
 still borrowed. The implicit weak reference retains storage through destruction.
-The allocating provider frees storage on final weak release. Retains remain
+The allocating module frees storage on final weak release. Retains remain
 bounded and exhaustion terminates before an uncounted owner can reach a caller.
 
 Copy any cleanup callbacks needed before invoking them. Rust references into

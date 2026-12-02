@@ -12,9 +12,9 @@ use super::test_consumer::Consumer;
 fn independent_shared_source_consumers_call_through_their_own_bindings() {
     let consumer = Consumer::new("shared-source-host");
     let root = consumer.directory.path();
-    fs::create_dir_all(root.join("provider-schemas/proof/service")).unwrap();
+    fs::create_dir_all(root.join("implementation-schemas/proof/service")).unwrap();
     fs::create_dir_all(root.join("schemas/proof")).unwrap();
-    fs::create_dir_all(root.join("provider/src")).unwrap();
+    fs::create_dir_all(root.join("implementation/src")).unwrap();
     fs::write(root.join("schemas/proof/value.ncidl"), "struct Value { count: u32 }").unwrap();
     fs::write(
         root.join("schemas/proof/union.ncidl"),
@@ -27,7 +27,7 @@ fn independent_shared_source_consumers_call_through_their_own_bindings() {
     )
     .unwrap();
     fs::write(
-        root.join("provider-schemas/proof/service/main.ncidl"),
+        root.join("implementation-schemas/proof/service/main.ncidl"),
         "extern proof.value; use proof.value::Value; extern proof.union; use proof.union::NearValue; extern proof._private; \
          interface Service { fn increment(&self, value: Value) -> Result<Value>; \
          /// Contrasts an imported input with a qualified namespace output.\n\
@@ -37,12 +37,14 @@ fn independent_shared_source_consumers_call_through_their_own_bindings() {
     let idl = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let manifest = root.join("Cargo.toml");
     let mut source = fs::read_to_string(&manifest).unwrap();
-    source.push_str(&format!("provider={{path='provider'}}\n[build-dependencies]\nneocogi-idl={{path={idl:?}}}\n"));
+    source.push_str(&format!(
+        "implementation={{path='implementation'}}\n[build-dependencies]\nneocogi-idl={{path={idl:?}}}\n"
+    ));
     fs::write(manifest, source).unwrap();
-    fs::write(root.join("provider/Cargo.toml"), format!("[package]\nname='provider'\nversion='0.0.0'\nedition='2024'\n[dependencies]\nneocogi-com-sdk={{path={:?}}}\n[build-dependencies]\nneocogi-idl={{path={idl:?}}}\n", consumer.facade)).unwrap();
+    fs::write(root.join("implementation/Cargo.toml"), format!("[package]\nname='implementation'\nversion='0.0.0'\nedition='2024'\n[dependencies]\nneocogi-com-sdk={{path={:?}}}\n[build-dependencies]\nneocogi-idl={{path={idl:?}}}\n", consumer.facade)).unwrap();
     for (path, shared, service, owner) in [
-        (root.to_owned(), "schemas", "provider-schemas", "shared_source_host"),
-        (root.join("provider"), "../schemas", "../provider-schemas", "provider"),
+        (root.to_owned(), "schemas", "implementation-schemas", "shared_source_host"),
+        (root.join("implementation"), "../schemas", "../implementation-schemas", "implementation"),
     ] {
         fs::write(
             path.join("build.rs"),
@@ -82,10 +84,10 @@ fn independent_shared_source_consumers_call_through_their_own_bindings() {
         pub mod service { include!(env!("SERVICE_BINDINGS")); }
     "#;
     fs::write(
-        root.join("provider/src/lib.rs"),
+        root.join("implementation/src/lib.rs"),
         format!(
             r#"
-        extern crate self as provider;
+        extern crate self as implementation;
         {modules}
         #[neocogi_com_sdk::com_object(service::Service)] struct Counter;
         impl service::Service for Counter {{
@@ -109,20 +111,20 @@ fn independent_shared_source_consumers_call_through_their_own_bindings() {
         {modules}
         trait Independent {{}}
         impl Independent for value::Value {{}}
-        impl Independent for provider::value::Value {{}}
+        impl Independent for implementation::value::Value {{}}
         impl Independent for near_values::NearValue {{}}
-        impl Independent for provider::near_values::NearValue {{}}
+        impl Independent for implementation::near_values::NearValue {{}}
         impl Independent for private_values::PrivateValue {{}}
-        impl Independent for provider::private_values::PrivateValue {{}}
+        impl Independent for implementation::private_values::PrivateValue {{}}
         #[test] fn real_call() {{
-            assert_eq!(service::MODULE_ID, provider::service::MODULE_ID);
-            assert_eq!(service::ABI_FINGERPRINT, provider::service::ABI_FINGERPRINT);
-            assert_eq!(near_values::MODULE_ID, provider::near_values::MODULE_ID);
-            assert_eq!(near_values::ABI_FINGERPRINT, provider::near_values::ABI_FINGERPRINT);
-            assert_eq!(private_values::MODULE_ID, provider::private_values::MODULE_ID);
-            assert_eq!(private_values::ABI_FINGERPRINT, provider::private_values::ABI_FINGERPRINT);
+            assert_eq!(service::MODULE_ID, implementation::service::MODULE_ID);
+            assert_eq!(service::ABI_FINGERPRINT, implementation::service::ABI_FINGERPRINT);
+            assert_eq!(near_values::MODULE_ID, implementation::near_values::MODULE_ID);
+            assert_eq!(near_values::ABI_FINGERPRINT, implementation::near_values::ABI_FINGERPRINT);
+            assert_eq!(private_values::MODULE_ID, implementation::private_values::MODULE_ID);
+            assert_eq!(private_values::ABI_FINGERPRINT, implementation::private_values::ABI_FINGERPRINT);
             assert_ne!(near_values::MODULE_ID, private_values::MODULE_ID);
-            let local = provider::root().query::<service::ServiceAbi>().unwrap();
+            let local = implementation::root().query::<service::ServiceAbi>().unwrap();
             assert_eq!(local.increment(value::Value {{ count: 41 }}).unwrap().count, 42);
             assert_eq!(local.contrast(near_values::NearValue {{ count: 7 }}).unwrap().count, 107);
         }}
@@ -136,7 +138,7 @@ fn independent_shared_source_consumers_call_through_their_own_bindings() {
         .output()
         .unwrap();
     require_real_call(&output);
-    let runs = || [root.join("build-runs"), root.join("provider/build-runs")].map(|path| fs::read_to_string(path).unwrap().parse::<u32>().unwrap());
+    let runs = || [root.join("build-runs"), root.join("implementation/build-runs")].map(|path| fs::read_to_string(path).unwrap().parse::<u32>().unwrap());
     let first = runs();
     let run = || {
         Command::new("cargo")
@@ -150,7 +152,7 @@ fn independent_shared_source_consumers_call_through_their_own_bindings() {
     assert_eq!(runs(), first, "unchanged source roots must not rerun generation");
     // New source membership must invalidate both consumers even when it has no
     // ABI declarations. This also preserves both consumers' exact identities.
-    fs::write(root.join("provider-schemas/proof/service/additional.ncidl"), "// Added source part.\n").unwrap();
+    fs::write(root.join("implementation-schemas/proof/service/additional.ncidl"), "// Added source part.\n").unwrap();
     let added = run();
     require_real_call(&added);
     assert_eq!(runs(), first.map(|value| value + 1));

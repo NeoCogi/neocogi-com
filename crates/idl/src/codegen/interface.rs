@@ -43,20 +43,20 @@ impl InterfaceVTablePrefix {
     }
 }
 
-/// Separately emitted contract and provider support for built-in interfaces.
+/// Separately emitted contract and implementation support for built-in interfaces.
 ///
 /// Core owns the ABI and safe wrappers. The facade owns generated object thunks,
-/// whose concrete storage and provider-local borrows stay inside the allocator.
+/// whose concrete storage and implementation-local borrows stay inside the allocator.
 pub struct InterfaceExpansion {
     /// Traits, markers, wrappers and metadata, using only allocation-free core types.
     pub abi: proc_macro2::TokenStream,
-    /// Concrete-provider projections and thunks, using facade object support.
-    pub provider: proc_macro2::TokenStream,
+    /// Concrete-implementation projections and thunks, using facade object support.
+    pub implementation: proc_macro2::TokenStream,
 }
 
-/// Selects the owning provider dispatch and the caller's typed support path.
+/// Selects the owning implementation dispatch and the caller's typed support path.
 pub(crate) fn expand_interface_parts_with_path(plan: InterfacePlan, nc: &syn::Path) -> Result<InterfaceExpansion> {
-    expand_parts(plan, ProviderDispatch::Owned, nc)
+    expand_parts(plan, ReceiverStorage::Owned, nc)
 }
 
 /// Built-in format adapters borrow their caller's state without granting ownership.
@@ -73,7 +73,7 @@ pub(crate) fn expand_scoped_interface_parts(plan: InterfacePlan, nc: &syn::Path)
             "scoped adapters require thread-local root interfaces with mutable methods",
         ));
     }
-    expand_parts(plan, ProviderDispatch::Scoped, nc)
+    expand_parts(plan, ReceiverStorage::Scoped, nc)
 }
 
 #[test]
@@ -93,9 +93,9 @@ fn stack_adapter_rejects_signed_worker_permissions() {
     );
 }
 
-/// How the method thunk borrows the provider's receiver.
+/// How the method thunk borrows the implementation's receiver.
 #[derive(Clone, Copy)]
-enum ProviderDispatch {
+enum ReceiverStorage {
     /// Ordinary owner-backed implementations recover the caller's declared borrow.
     Owned,
     /// A nonretainable format session lends stack-owned state for one operation.
@@ -103,7 +103,7 @@ enum ProviderDispatch {
 }
 
 /// Uses one lowering path for wire checks, metadata and either storage lifetime.
-fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path) -> Result<InterfaceExpansion> {
+fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) -> Result<InterfaceExpansion> {
     let InterfacePlan {
         name,
         visibility: vis,
@@ -119,7 +119,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         mut methods,
     } = plan;
     let declarations = methods.iter().map(|method| super::method_declaration_with_path(method, nc));
-    // These thread bounds govern provider types, marker auto traits, handle
+    // These thread bounds govern implementation types, marker auto traits, handle
     // construction and interface selection.
     let worker_traits = super::util::threading_traits(requirement)
         .into_iter()
@@ -131,18 +131,18 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     } else {
         quote! { dyn #(#worker_traits)+* }
     };
-    let mut provider_bounds = interface_paths.iter().map(|path| quote! { #path }).collect::<Vec<_>>();
-    provider_bounds.extend(worker_traits.iter().cloned());
-    let supertraits = if provider_bounds.is_empty() {
+    let mut implementation_bounds = interface_paths.iter().map(|path| quote! { #path }).collect::<Vec<_>>();
+    implementation_bounds.extend(worker_traits.iter().cloned());
+    let supertraits = if implementation_bounds.is_empty() {
         quote! {}
     } else {
-        quote! { : #(#provider_bounds)+* }
+        quote! { : #(#implementation_bounds)+* }
     };
     let input = quote! { #(#docs)* #vis trait #name #supertraits { #(#declarations)* } };
-    // All authored syntax is known before introducing provider/wrapper binders or
+    // All authored syntax is known before introducing implementation/wrapper binders or
     // executable locals. The same spelling policy survives printing/reparsing.
     let mut names = PrivateNames::new(quote! { #input #nc });
-    let provider = names.fresh("__NcProvider");
+    let implementation = names.fresh("__NcImplementation");
     let source_type = names.fresh("__NcSource");
     let value_ident = names.binding("__nc_dispatch_value");
     for method in &mut methods {
@@ -169,7 +169,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     // including when the trait comes from an OUT_DIR include.
     let abi_ident = interface_companion_ident(trait_ident, Companion::Abi);
     let vtable_ident = interface_companion_ident(trait_ident, Companion::VTable);
-    let vtable_for_ident = interface_companion_ident(trait_ident, Companion::Provider);
+    let vtable_for_ident = interface_companion_ident(trait_ident, Companion::VTableFor);
     let wrapper_ident = interface_companion_ident(trait_ident, Companion::Wrapper);
     let threading = threading_descriptor(requirement, nc);
     let qualified_name = syn::LitStr::new(&qualified_name, trait_ident.span());
@@ -181,7 +181,10 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     let prefix = syn::Ident::new(InterfaceVTablePrefix::select(base.is_some()).name(), trait_ident.span());
     // The first supertrait supplies the physical prefix. Every later one is
     // a required sibling projection; all refer to the same owned Rust value.
-    let required_providers = interface_paths.iter().map(|path| generated_path(path, Companion::Provider)).collect::<Vec<_>>();
+    let required_implementations = interface_paths
+        .iter()
+        .map(|path| generated_path(path, Companion::VTableFor))
+        .collect::<Vec<_>>();
     let required_abis = interface_paths.iter().map(|path| generated_path(path, Companion::Abi)).collect::<Vec<_>>();
     let projection_count = inherited_projections.len() + 1;
     checked_u32_len(projection_count, trait_ident.span(), "interface projection count")?;
@@ -192,9 +195,9 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         let parent_abi = required_abis
             .get(projection.direct)
             .ok_or_else(|| syn::Error::new_spanned(trait_ident, "projection has no supplying base"))?;
-        let parent_provider = &required_providers[projection.direct];
+        let parent_implementation = &required_implementations[projection.direct];
         let descriptor = quote! { #parent_abi::INTERFACE_CHAIN[#entry] };
-        inherited_entries.push(quote! { #parent_provider::<#provider>::INTERFACE_TABLE[#entry].checked_contract(#descriptor) });
+        inherited_entries.push(quote! { #parent_implementation::<#implementation>::INTERFACE_TABLE[#entry].checked_contract(#descriptor) });
         inherited_descriptors.push(descriptor);
     }
     let mut base_identity = quote! { #nc::NcInterfaceId::NONE };
@@ -208,14 +211,14 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     let mut wrapper_base = quote! {};
     if let Some(base) = base {
         let base_abi = generated_path(base, Companion::Abi);
-        let base_vtable_for = generated_path(base, Companion::Provider);
+        let base_vtable_for = generated_path(base, Companion::VTableFor);
         base_identity = quote! { <#base_abi as #nc::ComInterface>::INTERFACE_ID };
         prefix_field = quote! {
             /// Complete inherited table selected by the checked base marker.
-            /// The provider constructor must produce this exact associated type.
+            /// The implementation constructor must produce this exact associated type.
             pub #prefix: <#base_abi as #nc::ComInterface>::VTable,
         };
-        prefix_value = quote! { #prefix: #base_vtable_for::<#provider>::with_identity(#identity_local), };
+        prefix_value = quote! { #prefix: #base_vtable_for::<#implementation>::with_identity(#identity_local), };
         wrapper_base = quote! {
             impl ::core::ops::Deref for #wrapper_ident {
                 type Target = <#base_abi as #nc::ComRustInterface>::Wrapper;
@@ -391,7 +394,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             }
         });
         let error_arm = quote! { ::core::result::Result::Err(#status_local) => #status_local.normalize_error(), };
-        // Provider writes are already encoded directly into caller capacity.
+        // Implementation writes are already encoded directly into caller capacity.
         // Publish every prefix only after the return value also encoded successfully.
         let buffer_publication = method.args.iter().filter_map(|arg| {
             let AbiArgKind::OutputBuffer { .. } = &arg.kind else { return None; };
@@ -460,30 +463,30 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             },
         };
         let borrow = match dispatch {
-            ProviderDispatch::Scoped => quote! { #nc::serialization::scope::ScopedComProvider::<#provider>::borrow_mut(#this_local) },
-            ProviderDispatch::Owned => match method.receiver {
+            ReceiverStorage::Scoped => quote! { #nc::serialization::scope::ScopedComObject::<#implementation>::borrow_mut(#this_local) },
+            ReceiverStorage::Owned => match method.receiver {
             AbiReceiver::Shared => quote! {
-                    <#provider as #nc::ComObject>::borrow_abi_ref(#this_local)
+                    <#implementation as #nc::ComObject>::borrow_abi_ref(#this_local)
             },
             AbiReceiver::Mutable => quote! {
-                    <#provider as #nc::ComExclusiveObject>::borrow_abi_mut(#this_local)
+                    <#implementation as #nc::ComExclusiveObject>::borrow_abi_mut(#this_local)
             },
         },
         };
         let receiver = match dispatch {
-            ProviderDispatch::Owned => quote! { #value_ident },
-            ProviderDispatch::Scoped => quote! { &mut *#value_ident },
+            ReceiverStorage::Owned => quote! { #value_ident },
+            ReceiverStorage::Scoped => quote! { &mut *#value_ident },
         };
-        let receiver_mut = matches!(dispatch, ProviderDispatch::Scoped).then(|| quote! { mut });
+        let receiver_mut = matches!(dispatch, ReceiverStorage::Scoped).then(|| quote! { mut });
         let completion = if matches!(method.ok.kind, AbiReturnKind::ScopedBorrow { .. }) {
             let delivery = match method.projection {
                 crate::ReturnProjection::Direct => quote! { ::core::result::Result::Ok::<_, #nc::NcStatus>(#result_local) },
                 crate::ReturnProjection::Fallible => quote! { #result_local },
             };
-            // The provider calls the callback before its field guard ends.
+            // The implementation calls the callback before its field guard ends.
             quote! {
-                #nc::__nc_scoped_provider(|#scoped_call| {
-                    <#provider as #trait_ident>::#method_ident(#receiver, #(#arg_names,)* |#result_local| {
+                #nc::__nc_scoped_implementation(|#scoped_call| {
+                    <#implementation as #trait_ident>::#method_ident(#receiver, #(#arg_names,)* |#result_local| {
                         #scoped_call.finish(match #delivery {
                             #success_arm
                             #error_arm
@@ -492,7 +495,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 })
             }
         } else {
-            let invoke = quote! { <#provider as #trait_ident>::#method_ident(#receiver, #(#arg_names),*) };
+            let invoke = quote! { <#implementation as #trait_ident>::#method_ident(#receiver, #(#arg_names),*) };
             let invoke = match (method.projection, &method.ok.kind) {
                 (crate::ReturnProjection::Fallible, _) => invoke,
                 (crate::ReturnProjection::Direct, AbiReturnKind::Void) => quote! {{
@@ -501,9 +504,9 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 }},
                 (crate::ReturnProjection::Direct, _) => quote! { ::core::result::Result::Ok::<_, #nc::NcStatus>(#invoke) },
             };
-            // Stack providers retain their separate call gate. Owner-backed
+            // Stack implementations retain their separate call gate. Owner-backed
             // dispatch has only a short reborrow of the caller's reference.
-            let release = matches!(dispatch, ProviderDispatch::Scoped).then(|| quote! { ::core::mem::drop(#value_ident); });
+            let release = matches!(dispatch, ReceiverStorage::Scoped).then(|| quote! { ::core::mem::drop(#value_ident); });
             quote! {
                 let #result_local = #invoke;
                 #release
@@ -517,10 +520,10 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             #(#source_docs)*
             /// Validates arguments and dispatches through the caller's live target borrow.
             /// Ordinary borrowed results retain the caller's receiver lifetime.
-            /// Scoped delivery completes before its provider-side lender ends.
+            /// Scoped delivery completes before its implementation-side lender ends.
             ///
             /// # Safety
-            /// The interface belongs to the exact live provider storage. The
+            /// The interface belongs to the exact live implementation storage. The
             /// receiver and every input must jointly satisfy their declared
             /// lifetime and aliasing contracts through the call and any returned reference.
             /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -651,7 +654,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
 
         // SAFETY: the wrapper is transparent over the opaque zero-tail storage;
         // both hooks preserve its exact borrow and metadata.
-        // The ancestry and the advertised provider tables use the same chain.
+        // The ancestry and the advertised implementation tables use the same chain.
         unsafe impl #nc::ComRustInterface for #abi_ident {
             type Wrapper = #wrapper_ident;
             const __NC_INTERFACE_CHAIN: &'static [&'static #nc::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
@@ -710,20 +713,20 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
 
     };
     let object_bound = match dispatch {
-        ProviderDispatch::Owned if requires_exclusive => quote! { + #nc::ComExclusiveObject },
-        ProviderDispatch::Owned => quote! { + #nc::ComObject },
-        ProviderDispatch::Scoped => quote! {},
+        ReceiverStorage::Owned if requires_exclusive => quote! { + #nc::ComExclusiveObject },
+        ReceiverStorage::Owned => quote! { + #nc::ComObject },
+        ReceiverStorage::Scoped => quote! {},
     };
     let interface_table = match dispatch {
-        ProviderDispatch::Owned => quote! {
+        ReceiverStorage::Owned => quote! {
             /// Distinct interface entries in the canonical metadata order.
             /// T fixes each vtable's implementation; entries own no object state.
-            pub const INTERFACE_TABLE: [#nc::ComInterfaceTableEntry<#provider>; #projection_count] = {
-                // Each supplying provider must build the table type selected
+            pub const INTERFACE_TABLE: [#nc::ComInterfaceTableEntry<#implementation>; #projection_count] = {
+                // Each supplying implementation must build the table type selected
                 // by its marker, including when a facade reexports companions.
                 #(
                     let _: fn(&'static #nc::NcInterfaceId) -> <#required_abis as #nc::ComInterface>::VTable =
-                        #required_providers::<#provider>::with_identity;
+                        #required_implementations::<#implementation>::with_identity;
                 )*
                 [
                     // SAFETY: the generated complete prefix-compatible table
@@ -735,37 +738,37 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             };
 
         },
-        ProviderDispatch::Scoped => quote! {},
+        ReceiverStorage::Scoped => quote! {},
     };
     let (raw_table_visibility, lend) = match dispatch {
-        ProviderDispatch::Owned => (quote! { pub }, quote! {}),
-        ProviderDispatch::Scoped => (
+        ReceiverStorage::Owned => (quote! { pub }, quote! {}),
+        ReceiverStorage::Scoped => (
             quote! {},
             quote! {
                 /// Lends this table's local interface for the lifetime of the scope borrow.
                 pub fn lend(
-                    scope: &mut #nc::serialization::scope::ScopedComProvider<#provider>,
+                    scope: &mut #nc::serialization::scope::ScopedComObject<#implementation>,
                 ) -> #nc::ComMut<'_, #abi_ident> {
                     // SAFETY: this generated table dispatches through the scope's
-                    // exact provider type and guards its local mutable storage.
+                    // exact implementation type and guards its local mutable storage.
                     unsafe { scope.interface(&Self::VTABLE) }
                 }
             },
         ),
     };
-    let provider = quote! {
+    let implementation = quote! {
         #[doc(hidden)]
-        /// Statically typed vtable and lifecycle adapters for one provider type.
-        #vis struct #vtable_for_ident<#provider>(
+        /// Statically typed vtable and lifecycle adapters for one implementation type.
+        #vis struct #vtable_for_ident<#implementation>(
             /// Associates dispatch with T without allocating or owning a value.
-            ::core::marker::PhantomData<#provider>
+            ::core::marker::PhantomData<#implementation>
         );
 
         const _: () = {
         #binding_imports
-        impl<#provider> #vtable_for_ident<#provider>
+        impl<#implementation> #vtable_for_ident<#implementation>
         where
-            #provider: #trait_ident #object_bound,
+            #implementation: #trait_ident #object_bound,
         {
             #interface_table
             #lend
@@ -785,7 +788,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         }
         };
     };
-    Ok(InterfaceExpansion { abi, provider })
+    Ok(InterfaceExpansion { abi, implementation })
 }
 
 /// Emits the sole safe Rust-to-ABI body for one generated interface method.
@@ -822,7 +825,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
             };
             let ident = &arg.binding;
             Some(quote! {
-                // SAFETY: successful raw providers initialize their reported
+                // SAFETY: successful raw implementations initialize their reported
                 // prefix; acquisition checks bounds and every restricted field.
                 let #ident = (unsafe { #ident.convert_output() })?;
             })
@@ -1204,7 +1207,7 @@ fn buffer_ptr_ident(ident: &syn::Ident) -> syn::Ident {
     private_ident(&format!("{ident}_ptr"))
 }
 
-/// Names the decoded backing retained until provider buffer writeback completes.
+/// Names the decoded backing retained until implementation buffer writeback completes.
 fn buffer_values_ident(ident: &syn::Ident) -> syn::Ident {
     private_ident(&format!("{ident}_values"))
 }

@@ -1,4 +1,4 @@
-#include "shared_provider.h"
+#include "shared_object.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -754,7 +754,7 @@ done:
     return outcome;
 }
 
-/* The C provider publishes a fresh common-header allocation per result. */
+/* The C implementation publishes a fresh common-header allocation per result. */
 static unsigned factory_released;
 static unsigned factory_freed;
 static NcInterfaceId factory_contract;

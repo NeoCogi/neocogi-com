@@ -1,4 +1,4 @@
-//! One-way copied output: provider writers initialize raw slots, callers acquire results.
+//! One-way copied output: implementation writers initialize raw slots, callers acquire results.
 //!
 //! Rust containers and writer layouts stay local to each library. Only an element
 //! pointer, capacity, logical offset, and initialized-prefix count cross the ABI.
@@ -10,7 +10,7 @@ use crate::{ComInlineValue, NcStatus, NC_E_OUT_OF_RANGE, NC_E_POINTER};
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
-/// Call-scoped provider view of fresh copied output, never readable native values.
+/// Call-scoped implementation view of fresh copied output, never readable native values.
 ///
 /// The constructor admits the whole capacity before implementation entry. A writer
 /// cannot allocate, retain caller storage, read old elements, or expose a native
@@ -93,7 +93,7 @@ impl<'a, T: ComInlineValue> NcOutputWriter<'a, T> {
         self.capacity() == 0
     }
 
-    /// Lends this untouched destination to another synchronous COM provider.
+    /// Lends this untouched destination to another synchronous COM implementation.
     /// Forwarding uses the same raw slots without scratch allocation. The inner
     /// caller validates its reported prefix before updating this thunk's count.
     /// A partially filled writer cannot be forwarded as a fresh whole output.
@@ -164,7 +164,7 @@ impl<'a, T: ComInlineValue> NcOutputWriter<'a, T> {
 /// Caller-owned copied results with reusable native and, when needed, wire capacity.
 ///
 /// Numeric wire-identical results allocate only native storage. Converted results
-/// retain a second raw vector; it contains no resource capabilities or provider
+/// retain a second raw vector; it contains no resource capabilities or implementation
 /// allocations. Acquiring an output view immediately discards previous results,
 /// including when the view is abandoned or an earlier argument rejects before
 /// preparation. Applications requiring old/new rollback keep a separate snapshot.
@@ -216,7 +216,7 @@ impl<T: ComInlineValue> NcOutputBuffer<T> {
     /// Immediately discards previous results while retaining both allocations,
     /// even if this view is never prepared or the generated call fails earlier.
     /// Storage and limit checks occur inside the generated wrapper before owners
-    /// are lent to the provider. Constructing this argument does not allocate.
+    /// are lent to the implementation. Constructing this argument does not allocate.
     pub fn output(&mut self, offset: u64, capacity: usize) -> NcOutput<'_, T> {
         self.values.clear();
         NcOutput {
@@ -249,14 +249,14 @@ impl<T: ComInlineValue> core::ops::Deref for NcOutputBuffer<T> {
 ///
 /// Acquiring this view clears the destination's previous published results, even
 /// if the view is abandoned or another argument fails before this one prepares.
-/// Preparation validates limits and reserves storage before provider entry.
+/// Preparation validates limits and reserves storage before implementation entry.
 /// Only successful validation of every output publishes the new initialized
 /// prefixes. Failure or abandonment leaves no published result; reusable caller
 /// allocations remain caller-owned.
 pub struct NcOutput<'a, T: ComInlineValue> {
     /// Keeps caller storage exclusively borrowed through validation and publication.
     target: OutputTarget<'a, T>,
-    /// Logical source offset passed unchanged to the provider.
+    /// Logical source offset passed unchanged to the implementation.
     offset: u64,
     /// Requested slots, independent of the allocator's possibly larger capacity.
     capacity: usize,
@@ -274,7 +274,7 @@ enum OutputTarget<'a, T: ComInlineValue> {
         /// Published result length, kept at zero until complete call success.
         count: &'a mut usize,
     },
-    /// Provider-to-provider lending uses already admitted wire slots and a local count.
+    /// Implementation-to-implementation lending uses already admitted wire slots and a local count.
     Forward {
         /// No old contents are read; the nested call produces a fresh prefix.
         slots: &'a mut [MaybeUninit<T::AbiRepr>],
@@ -303,7 +303,7 @@ enum OutputTarget<'a, T: ComInlineValue> {
 pub struct PreparedOutput<'a, T: ComInlineValue> {
     /// Exclusive destination, still visibly empty.
     output: NcOutput<'a, T>,
-    /// Provider-reported prefix, checked before reading the wire.
+    /// Implementation-reported prefix, checked before reading the wire.
     written: u64,
 }
 
@@ -386,7 +386,7 @@ impl<'a, T: ComInlineValue> PreparedOutput<'a, T> {
     /// count bound and the checks on the reported prefix.
     ///
     /// # Safety
-    /// Call after provider success with valid storage. A fitting reported
+    /// Call after implementation success with valid storage. A fitting reported
     /// count requires an initialized active prefix. The codec checks restricted
     /// contents before constructing native values.
     pub unsafe fn convert_output(mut self) -> Result<AcquiredOutput<'a, T>, NcStatus> {
@@ -401,7 +401,7 @@ impl<'a, T: ComInlineValue> PreparedOutput<'a, T> {
                     let native = &mut buffer.values.spare_capacity_mut()[..count];
                     let wires = &buffer.wires.spare_capacity_mut()[..count];
                     for (slot, wire) in native.iter_mut().zip(wires) {
-                        // SAFETY: the provider initialized the reported wire prefix.
+                        // SAFETY: the implementation initialized the reported wire prefix.
                         // The native prefix stays outside the vector's length even
                         // if decoding fails, unwinds, or a sibling output is rejected.
                         let wire = unsafe { wire.assume_init_ref() };
@@ -415,7 +415,7 @@ impl<'a, T: ComInlineValue> PreparedOutput<'a, T> {
             OutputTarget::Forward { slots, .. } => {
                 if !T::BORROW_ABI_REPR {
                     for slot in &slots[..count] {
-                        // SAFETY: successful nested provider initialized active
+                        // SAFETY: successful nested implementation initialized active
                         // fields in the checked prefix. No native storage escapes.
                         let wire = unsafe { slot.assume_init_ref() };
                         unsafe { T::decode_prechecked(wire) }?;

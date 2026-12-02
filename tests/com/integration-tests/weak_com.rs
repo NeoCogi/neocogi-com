@@ -402,7 +402,7 @@ struct WrongRevision(core::convert::Infallible, core::marker::PhantomData<*mut (
 // SAFETY: this Local interface requires neither Rust worker trait.
 unsafe impl<S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for WrongRevision {}
 // SAFETY: this marker describes IValue's physical table with a different revision;
-// only rejection tests use it, and no provider publishes that revision.
+// only rejection tests use it, and no implementation publishes that revision.
 unsafe impl neocogi_com_sdk::ComInterface for WrongRevision {
     const INTERFACE_ID: neocogi_com_sdk::NcInterfaceId =
         neocogi_com_sdk::NcInterfaceId::new(IValueAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&[0; 32]));

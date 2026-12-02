@@ -8,9 +8,9 @@ factory.
 SDK 0.5.0-wip-alpha.1 uses **WIP [ABI v4](abi.md)** with the
 [current ABI versions](abi.md#abi-identities-and-versions). Its layouts and
 callbacks are provisional and not frozen. Published 0.3.0 uses ABI v2/core
-generation 19. Rebuild hosts, providers and generated bindings together when
+generation 19. Rebuild hosts, plugins and generated bindings together when
 adopting ABI v4.
-Follow the [provider migration guide](guides/ABI_MIGRATION.md) for discovery and persistence changes.
+Follow the [plugin migration guide](guides/ABI_MIGRATION.md) for discovery and persistence changes.
 
 ## Rust names in 0.4.0
 
@@ -23,7 +23,7 @@ and regenerate bindings together; the previous names have no compatibility alias
 | `lifetime::NcClassLifetime` | `lifetime::NcObjectTypeInfo` |
 | `NcAbiSignature` | `NcAbiDigest` |
 | `serialization::scope::Lease<T>` | `serialization::scope::ScopedComWriteGuard<T>` |
-| `serialization::scope::Scoped<T>` | `serialization::scope::ScopedComProvider<T>` |
+| `serialization::scope::Scoped<T>` | `serialization::scope::ScopedComObject<T>` |
 | `serialization::Fields` | `serialization::RecordFieldReader` |
 | `serialization::Sequence` | `serialization::SequenceReader` |
 | SDK `Debug` | `RuntimeDiagnostics` |
@@ -62,7 +62,7 @@ See [IDL contract modules](contracts/IDL_MODULES.md) for authoring and native
 builds, [component design](architecture/COM_DESIGN.md) for responsibility
 boundaries, and [the current ABI specification](abi.md) for the binary model.
 
-## Hosts, callers and providers
+## Hosts, callers and implementations
 
 A **host** is the final native executable or browser/Wasm assembly that selects
 and initializes a linked `neocogi-com-host` implementation. Its Rust rlib,
@@ -75,18 +75,18 @@ Calling an object directly requires its
 interface contract and handle, not plugin registration or a runtime lookup on
 each call.
 
-A **provider** implements interfaces and owns concrete object state. A **plugin**
-packages a provider behind a descriptor and typed root acquisition function. A
+A **implementation** implements interfaces and owns concrete object state. A **plugin**
+packages an implementation behind a descriptor and typed root acquisition function. A
 plugin may be dynamically loaded or statically linked into the host. The same
-provider can call another provider, so it is a caller during those calls. A host
-that implements an observer callback is a provider of that callback interface.
+implementation can call another implementation, so it is a caller during those calls. A host
+that implements an observer callback is an implementation of that callback interface.
 These are roles in an interaction, not mutually exclusive kinds of Rust crate.
 
 `neocogi-com` is the **portable base**. It defines the ABI records, typed
 interface pointers, lifetime rules, value representations and serialization
 traits. It can be used directly for ABI and fixed-buffer code.
 
-`neocogi-com-sdk` is the **shared SDK** used by ordinary callers and providers.
+`neocogi-com-sdk` is the **shared SDK** used by ordinary callers and implementations.
 It reexports those same types and adds concrete object helpers, owned bytes and
 strings, optional macros and wrappers over host services. Its
 `RuntimeHandle` copies access to the linked host's immutable C service tables.
@@ -100,20 +100,20 @@ support and a consumer's build dependency.
 flowchart TD
     App[Host application] --> Host[neocogi-com-host]
     App --> SDK[neocogi-com-sdk]
-    Provider[Plugin or provider] --> SDK
+    Implementation[Plugin or implementation] --> SDK
     Host --> SDK
     Host --> Base[neocogi-com]
     SDK --> Base
     SDK -.->|macros| Macros[neocogi-com-macros]
     Macros --> IDL[neocogi-idl]
     IDL --> Base
-    Provider -.->|build| IDL
+    Implementation -.->|build| IDL
 ```
 
 | Assembly or package | Dependencies and purpose |
 | --- | --- |
-| Host application | `neocogi-com-sdk` with `runtime` and `macros` for runtime API wrappers and `com_main`, plus `neocogi-com-host` for the selected implementation. Static composition also adds the provider's rlib. |
-| Plugin/provider | `neocogi-com-sdk` with the features needed for its objects and values. `macros` exposes `com_object` and `plugin`; `runtime` is needed only when it calls the supplied runtime API wrappers. It receives `RuntimeHandle` from bootstrap. |
+| Host application | `neocogi-com-sdk` with `runtime` and `macros` for runtime API wrappers and `com_main`, plus `neocogi-com-host` for the selected implementation. Static composition also adds the implementation's rlib. |
+| Plugin/plugin | `neocogi-com-sdk` with the features needed for its objects and values. `macros` exposes `com_object` and `plugin`; `runtime` is needed only when it calls the supplied runtime API wrappers. It receives `RuntimeHandle` from bootstrap. |
 | Ordinary interface caller | `neocogi-com-sdk` and its generated contract bindings, with `alloc`/`std` as its values require. Local interface calls do not need the host package or SDK `runtime` feature. |
 | `neocogi-com-host` | `neocogi-com-sdk` with `default-features = false, features = ["std", "runtime"]` for ownership and host-facing wrappers; `neocogi-com` with `std` for raw service tables and validation. These dependencies identify one set of shared ABI types. |
 | `neocogi-com-sdk` | `neocogi-com`, plus optional `neocogi-com-macros`. It has no host dependency, including when `runtime` is enabled or its unit tests run. Host-dependent integration tests live in the unpublished `tests/com` package. |
@@ -132,23 +132,23 @@ The Rust import roots are `neocogi_com`, `neocogi_com_sdk` and `neocogi_com_host
    `neocogi_com = path` selects an aliased SDK dependency.
    `neocogi_com_host = path` selects an aliased host or an initializer module.
 2. The host registers a statically linked descriptor or loads an
-   application-selected provider library. Registration checks the descriptor and
+   application-selected plugin library. Registration checks the descriptor and
    dependencies before publishing the plugin in that host's catalog.
 3. The host binds the registered plugin to the requested factory IID and digest.
-   Each acquisition through that binding invokes the provider's bootstrap with
-   the issuing host's API bundle. The provider receives its `RuntimeHandle`
+   Each acquisition through that binding invokes the plugin's bootstrap with
+   the issuing host's API bundle. The implementation receives its `RuntimeHandle`
    and transfers one owning root interface reference on success.
 4. The caller uses factory methods to create objects and calls their interfaces
-   directly through generated method wrappers. Providers can retain supplied runtime
+   directly through generated method wrappers. Implementations can retain supplied runtime
    access when they need host services or nested plugin acquisition; those calls
    return to the same host-owned tables.
 5. COM handles govern object lifetime independently of catalog registration.
    Dropping a typed interface handle releases its ownership as defined by its interface
-   handle. Dynamically opened provider code remains pinned for process lifetime,
+   handle. Dynamically opened implementation code remains pinned for process lifetime,
    and the host's service tables remain valid after main returns.
 
 For example, the [sample host](../examples/com-host) acquires the
-[extent provider](../examples/com-plugin), calls its factory, and supplies an
+[extent implementation](../examples/com-plugin), calls its factory, and supplies an
 observer. The host is the caller of the extent object; the extent object is the
 caller of the host's observer. Both use `neocogi-com-sdk`. Only the final application
 selects `neocogi-com-host`. Inspection tools may also depend on the host package
@@ -263,7 +263,7 @@ from the implementation's own cell or lock.
 
 <!-- checked-example: plugin -->
 ```rust,ignore
-/// Acquires one initialized provider; returns its exact interface projection.
+/// Acquires one initialized implementation; returns its exact interface projection.
 #[neocogi_com_sdk::plugin(name = "example.component", version = "1.0.0")]
 fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<example_contracts::ExampleFactoryAbi>, neocogi_com_sdk::NcStatus> {
     Ok(ComArc::new(ExampleFactoryImpl))
@@ -273,18 +273,18 @@ fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_
 The plugin exports `nc_get_plugin_descriptor`. The descriptor includes the
 native ABI version, plugin identity/version, hard dependencies, the signed factory
 IID and signature, and one bootstrap pointer. Static assemblies call
-`plugin_descriptor()` directly. Both paths borrow the provider-authored
+`plugin_descriptor()` directly. Both paths borrow the plugin-authored
 `NcPluginDescriptor`; neither acquires a factory. The runtime later returns
 `PluginInfo` for inspection, adding registration origin and omitting bootstrap
 code. Shared objects use `ComArc::new(initialized_value)`. The supplied-host
 Rust acquisition function owns initialization and transfers one reference. A root
-may be a finished service or an ordinary provider with typed creation methods.
+may be a finished service or an ordinary implementation with typed creation methods.
 
 ## Host acquisition
 
 For a monolith, enable `neocogi-com-sdk/runtime`, directly depend on
 `neocogi-com-host`, and retain that implementation in the final assembly.
-Register the linked provider before requesting its exact factory. The following complete function
+Register the linked implementation before requesting its exact factory. The following complete function
 accepts access supplied by the host entry and uses the declarations above:
 
 <!-- checked-example: static-host -->
@@ -309,7 +309,7 @@ fn static_example(runtime: neocogi_com_sdk::RuntimeHandle) -> Result<(), NcStatu
 ```
 
 These four marked blocks are extracted verbatim by the IDL documentation test:
-IDL resolution and Rust generation feed compilation of the provider, plugin
+IDL resolution and Rust generation feed compilation of the implementation, plugin
 export, bootstrap and actual calls. The `ignore` fence here avoids pretending
 that one Rust block can run without its preceding generated contract.
 
@@ -349,11 +349,11 @@ without constructing objects. IDL tools retain build-time source inventories.
 | `Box<T>` | `ComBox<I>` | Sole ownership, with shared and exclusive borrows |
 | `Arc<T>` and `std::sync::Weak<T>` | `ComArc<I>` and `ComWeak<I>` | Counted strong ownership and weak observation |
 
-`I` names the interface used to call the provider. The Arc analogy describes
+`I` names the interface used to call the implementation. The Arc analogy describes
 ownership. `ComArc<I>` lends shared access, with no equivalent of `Arc::get_mut`.
-Interior mutability belongs to the provider. It can use `RefCell` for local
+Interior mutability belongs to the implementation. It can use `RefCell` for local
 state or synchronization such as `Mutex` for shared state. Use `&self` for
-shared storage and take the needed field access inside the provider. Use
+shared storage and take the needed field access inside the implementation. Use
 `&mut self` for whole-value exclusive access through a box or its mutable borrow.
 
 ## ABI rules
@@ -398,7 +398,7 @@ without a validation-mode build setting.
 `ComSerialize` and `ComDeserialize` traverse local typed values through COM
 `ISerializer` and `IDeserializer` objects. A shared `ISerializationFormat` factory
 creates exclusive document sessions; `Format::new` selects an application or
-plugin provider. `neocogi_com_serialization::ncb::format` selects the supplied
+plugin implementation. `neocogi_com_serialization::ncb::format` selects the supplied
 NCB implementation; the implementation rlib and thin dylib shim bundle optional
 the optional `json` feature with unconditional NCB.
 Generated records supply field names, and enum cases supply names and ordinals.
@@ -438,20 +438,20 @@ marketplace. Applications own installation, trust, signatures, and path policy.
 
 `save_object_tree` serializes initialization data supplied by live COM objects.
 `restore_object_tree` uses registered factories to reconstruct the tree.
-The host/provider example reconstructs saved objects through a typed factory
+The host/plugin example reconstructs saved objects through a typed factory
 and reconnects its application-defined observer.
-[Persistence API](../crates/host/PERSISTENCE.md) · [Host/provider example](../examples/com-plugin/README.md)
+[Persistence API](../crates/host/PERSISTENCE.md) · [Host/plugin example](../examples/com-plugin/README.md)
 
 ## Executed compatibility checks
 
 The [compatibility matrix](abi.md#independent-build-compatibility) defines independent host/runtime and
-provider builds, mixed compiler/profile policies, relocated execution,
+plugin builds, mixed compiler/profile policies, relocated execution,
 and the separate Miri/sanitizer checks. One unpublished Rust
 [`xtask`](../tools/xtask/README.md) owns these checks on Linux, macOS and Windows;
 CI invokes the same Cargo commands. An ordinary
 `cargo build -p neocogi-com-host` produces its ordinary host rlib.
-`#[com_main]` initializes that implementation; dynamic and static providers share
-its registry through supplied C service tables. See the [native guide](guides/COM_NATIVE.md) for shared-provider and
+`#[com_main]` initializes that implementation; dynamic and static plugins share
+its registry through supplied C service tables. See the [native guide](guides/COM_NATIVE.md) for shared-implementation and
 monolithic builds.
 
 ## Checking the documentation

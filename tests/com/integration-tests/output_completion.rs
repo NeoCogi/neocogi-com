@@ -39,14 +39,14 @@ impl IOrdinaryOutputs for OrdinaryOutputs {
 }
 
 #[test]
-fn provider_validates_all_converted_outputs_before_publishing_any() {
-    let provider = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
-    let raw = provider.as_raw();
+fn implementation_validates_all_converted_outputs_before_publishing_any() {
+    let implementation = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
+    let raw = implementation.as_raw();
     let mut flags = [0_u8];
     let mut flags_written = 0;
     let mut choices_written = 0;
     let mut choices = vec![encode_inline(&Choice::Idle).unwrap(); MAX_VALUE_COUNT / 5 + 1];
-    // SAFETY: live initialized writable wire buffers and a valid provider object.
+    // SAFETY: live initialized writable wire buffers and a valid implementation object.
     let status = unsafe {
         ((*raw.vtable).buffers)(
             raw.object,
@@ -70,7 +70,7 @@ fn provider_validates_all_converted_outputs_before_publishing_any() {
     assert_eq!(flags_written, 0);
 }
 
-/// Simulates a foreign provider violating the boolean output representation.
+/// Simulates a foreign implementation violating the boolean output representation.
 /// The raw wire remains initialized u8 storage; no invalid Rust bool is created.
 unsafe extern "C" fn invalid_later_buffer(
     _this: *mut std::ffi::c_void,
@@ -99,14 +99,14 @@ unsafe extern "C" fn invalid_later_buffer(
 
 #[test]
 fn caller_validates_later_output_before_publishing_earlier_buffer() {
-    let provider = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
-    let mut raw = provider.as_raw();
+    let implementation = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
+    let mut raw = implementation.as_raw();
     // SAFETY: the generated vtable contains only function pointers/static metadata;
-    // duplicating it locally does not transfer ownership or change provider storage.
+    // duplicating it locally does not transfer ownership or change implementation storage.
     let mut table = unsafe { std::ptr::read(raw.vtable) };
     table.buffers = invalid_later_buffer;
     raw.vtable = &table;
-    // SAFETY: the provider and substituted C-shaped table remain live throughout
+    // SAFETY: the implementation and substituted C-shaped table remain live throughout
     // this scoped borrow. Only the output-writing slot is deliberately malformed.
     let outputs = unsafe { ComRef::<IOrdinaryOutputsAbi>::try_from_raw(raw) }.unwrap();
     let mut flags = generated_calls::seeded_output(true);
@@ -121,10 +121,10 @@ fn caller_validates_later_output_before_publishing_earlier_buffer() {
 #[test]
 fn ordinary_admission_rejection_discards_seeded_outputs_in_either_order() {
     for reject_first in [true, false] {
-        let provider = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
+        let implementation = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
         let mut flags = generated_calls::seeded_output(true);
         let mut choices = generated_calls::seeded_output(Choice::Idle);
-        let result = provider.buffers(
+        let result = implementation.buffers(
             flags.output(0, if reject_first { usize::MAX } else { 1 }),
             choices.output(0, if reject_first { 1 } else { usize::MAX }),
         );
@@ -136,10 +136,10 @@ fn ordinary_admission_rejection_discards_seeded_outputs_in_either_order() {
 /// A successful empty replacement publishes an empty group without retaining old values.
 #[test]
 fn ordinary_empty_success_replaces_seeded_outputs() {
-    let provider = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
+    let implementation = ::neocogi_com_sdk::ComArc::<IOrdinaryOutputsAbi>::new(OrdinaryOutputs);
     let mut flags = generated_calls::seeded_output(true);
     let mut choices = generated_calls::seeded_output(Choice::Idle);
-    assert_eq!(provider.buffers(flags.output(0, 0), choices.output(0, 0)), Ok(()));
+    assert_eq!(implementation.buffers(flags.output(0, 0), choices.output(0, 0)), Ok(()));
     assert!(flags.is_empty() && choices.is_empty());
 }
 
@@ -150,13 +150,13 @@ fn consuming_output_admission_checks_bytes_count_depth_and_exact_boundaries() {
     assert_eq!(check_buffer_output::<bool>(MAX_VALUE_COUNT as u64 + 1), Err(NC_E_OUT_OF_RANGE));
     assert_eq!(check_buffer_output::<u64>(u64::MAX), Err(NC_E_OUT_OF_RANGE));
     // Identity output has no conversion budget, but its region must still fit
-    // pointer arithmetic before allocation or a raw provider call.
+    // pointer arithmetic before allocation or a raw implementation call.
     assert_eq!(check_buffer_output::<Choice>((MAX_VALUE_COUNT / 5) as u64), Ok(()));
     assert_eq!(check_buffer_output::<Choice>((MAX_VALUE_COUNT / 5 + 1) as u64), Err(NC_E_OUT_OF_RANGE));
     assert_eq!(check_buffer_output::<Choice>(u64::MAX), Err(NC_E_OUT_OF_RANGE));
     assert_eq!(check_buffer_output::<[u64; 2]>((MAX_VALUE_BYTES / 16 + 1) as u64), Ok(()));
     // This test codec deliberately pads wire and native storage differently, as
-    // an independent provider can. Padding adds bytes, not logical bool values.
+    // an independent implementation can. Padding adds bytes, not logical bool values.
     #[derive(Clone, Copy)]
     #[repr(align(64))]
     struct Padded(bool);
@@ -217,9 +217,9 @@ impl IOneWay for OneWay {
 #[com_object(IOneWay)]
 /// Real COM delegation lends the same raw wire slots and requires no scratch storage.
 struct Forwarded {
-    /// Owning shared handle keeps only the provider alive, not caller storage.
+    /// Owning shared handle keeps only the implementation alive, not caller storage.
     source: ComArc<IOneWayAbi>,
-    /// The recovery test exposes the status observed by the outer provider.
+    /// The recovery test exposes the status observed by the outer implementation.
     recover_errors: bool,
 }
 impl IOneWay for Forwarded {

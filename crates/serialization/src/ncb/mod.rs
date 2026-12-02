@@ -111,7 +111,7 @@ fn encode<'a, T: ComSerialize + ?Sized>(value: &T, limits: Limits, output: Outpu
         phase: Phase::Active,
     };
     encoder.write(MAGIC)?;
-    let mut scoped = neocogi_com_sdk::serialization::scope::ScopedComProvider::new(encoder);
+    let mut scoped = neocogi_com_sdk::serialization::scope::ScopedComObject::new(encoder);
     let result = {
         let interface = neocogi_com_sdk::serialization::ScopedSerializer::<Encoder<'_>>::lend(&mut scoped);
         neocogi_com_sdk::serialization::Serializer::new(interface).serialize(value)
@@ -127,7 +127,7 @@ pub fn from_slice<T: ComDeserialize>(bytes: &[u8]) -> Result<T, Error> {
 /// Decodes under explicit byte, collection, depth, and total-value limits.
 pub fn from_slice_with_limits<T: ComDeserialize>(bytes: &[u8], limits: Limits) -> Result<T, Error> {
     let decoder = Decoder::borrowed(bytes, limits)?;
-    let mut scoped = neocogi_com_sdk::serialization::scope::ScopedComProvider::new(decoder);
+    let mut scoped = neocogi_com_sdk::serialization::scope::ScopedComObject::new(decoder);
     let result = {
         let interface = neocogi_com_sdk::serialization::ScopedDeserializer::<Decoder<'_>>::lend(&mut scoped);
         neocogi_com_sdk::serialization::Deserializer::with_limits(interface, limits).deserialize()
@@ -191,12 +191,12 @@ enum Output<'a> {
     Count,
     /// Writes into caller-owned capacity without allocating.
     Slice(&'a mut [u8]),
-    /// Grows provider-local storage fallibly under the same byte budget.
+    /// Grows implementation-local storage fallibly under the same byte budget.
     #[cfg(feature = "alloc")]
     Owned(Vec<u8>),
 }
 
-/// Concrete provider state implementing the COM serializer's NCB operations.
+/// Concrete implementation state implementing the COM serializer's NCB operations.
 ///
 /// Private operations preserve fixed endian/width rules and charge the shared
 /// structural budget. Typed values use serialization::Serializer through COM;
@@ -371,7 +371,7 @@ impl Encoder<'_> {
     }
 }
 
-/// Concrete provider state implementing the COM deserializer's NCB operations.
+/// Concrete implementation state implementing the COM deserializer's NCB operations.
 ///
 /// Typed construction uses serialization::Deserializer through COM. NCB resolves
 /// fields positionally and cases by ordinal while charging the same depth/value

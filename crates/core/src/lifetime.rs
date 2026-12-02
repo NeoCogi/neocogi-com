@@ -3,10 +3,10 @@
 //! Development ABI: these headers and callbacks are provisional, not frozen.
 //! See [`crate::NC_COM_ABI_VERSION`] for the current native ABI version.
 //!
-//! Shared strong counts contain only counts. A boxed prefix carries only provider
+//! Shared strong counts contain only counts. A boxed prefix carries only implementation
 //! metadata. Construction and each ABI ownership contract establish the matching
 //! state. No allocation metadata or mutable counter carries a kind tag.
-//! Concrete provider storage and allocator callbacks stay in their owning binary.
+//! Concrete implementation storage and allocator callbacks stay in their owning binary.
 //!
 //! `proof/ComProof/Shared.lean` describes the count and destruction transitions.
 //! Its proof describes each transition after the corresponding atomic operation
@@ -23,7 +23,7 @@ use crate::{IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, arc::NonNullComRa
 ///
 /// Both typed lifetime states refer to this record. Their ownership policy is
 /// established by construction or the ABI argument/result contract, never by a
-/// runtime tag. The provider pairs these callbacks with its exact concrete storage.
+/// runtime tag. The implementation pairs these callbacks with its exact concrete storage.
 /// Metadata and code remain valid through storage deallocation. Cleanup receives
 /// the allocation address, must not unwind and must free in its allocating binary.
 /// Every advertised projection fulfills its own signed permissions. The source
@@ -35,9 +35,9 @@ use crate::{IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, arc::NonNullComRa
 pub struct NcObjectTypeInfo {
     /// Destroys the initialized value once, before storage is deallocated.
     pub destroy_value: unsafe extern "C" fn(*mut c_void),
-    /// Frees storage in its allocating provider after value destruction has returned.
+    /// Frees storage in its allocating module after value destruction has returned.
     pub deallocate: unsafe extern "C" fn(*mut c_void),
-    /// Pointer to the provider's array of vtable pointers, one per implemented
+    /// Pointer to the implementation's array of vtable pointers, one per implemented
     /// interface IID. Entry zero points to its `IUnknown` vtable. Every entry
     /// stays readable until the allocation is freed.
     pub interfaces: *const *const IUnknownVTable,
@@ -45,10 +45,10 @@ pub struct NcObjectTypeInfo {
     pub interface_count: usize,
 }
 impl NcObjectTypeInfo {
-    /// Returns the allocating provider's `IUnknown` vtable at `interfaces[0]`.
+    /// Returns the allocating module's `IUnknown` vtable at `interfaces[0]`.
     ///
     /// # Safety
-    /// The nonempty, immutable array begins with the provider's live `IUnknown` vtable.
+    /// The nonempty, immutable array begins with the implementation's live `IUnknown` vtable.
     unsafe fn iunknown_vtable(&self) -> NonNull<IUnknownVTable> {
         unsafe { NonNull::new_unchecked((*self.interfaces).cast_mut()) }
     }
@@ -63,7 +63,7 @@ unsafe impl Sync for NcObjectTypeInfo {}
 /// One implicit weak reference remains until the value destructor has returned.
 #[repr(C)]
 pub struct NcSharedLifetimeState {
-    /// Immutable provider metadata for this statically selected lifetime state.
+    /// Immutable implementation metadata for this statically selected lifetime state.
     type_info: *const NcObjectTypeInfo,
     /// Number of shared owners; no ownership-kind or reader/writer flag bits.
     strong_count: AtomicUsize,
@@ -83,11 +83,11 @@ impl NcSharedLifetimeState {
 
 /// C allocation prefix for a boxed owner, at offset zero of its storage.
 ///
-/// Immutable metadata locates the interface table array and provider cleanup.
+/// Immutable metadata locates the interface table array and implementation cleanup.
 /// The sole owner and its live borrows carry value-access and destruction authority.
 #[repr(C)]
 pub struct NcBoxedLifetimeState {
-    /// Exact provider metadata, retained through synchronous cleanup.
+    /// Exact implementation metadata, retained through synchronous cleanup.
     type_info: *const NcObjectTypeInfo,
 }
 
@@ -99,11 +99,11 @@ impl NcBoxedLifetimeState {
 
     /// Consumes the unique owner, destroys its value and frees its storage.
     /// `destroyed_is_terminal` in `proof/ComProof/Boxed.lean` describes the
-    /// allocation identity after these provider callbacks complete.
+    /// allocation identity after these implementation callbacks complete.
     ///
     /// # Safety
     /// A nonnull pointer transfers the sole owner of this exact boxed allocation.
-    /// All borrows have ended, and the allocating provider remains loaded through
+    /// All borrows have ended, and the allocating module remains loaded through
     /// both callbacks. The raw pointer avoids protecting a reference across free.
     pub(crate) unsafe fn release(control: NonNull<Self>) {
         let control = control.as_ptr();
@@ -183,7 +183,7 @@ impl NcSharedLifetimeState {
     }
 }
 
-/// Decrements numeric weak ownership and synchronizes final provider cleanup.
+/// Decrements numeric weak ownership and synchronizes final implementation cleanup.
 /// A nonfinal releaser uses only the local count after the decrement. Another
 /// thread may then release the last weak and free the allocation before this returns.
 fn release_weak_count(count: &AtomicUsize) -> bool {
@@ -209,7 +209,7 @@ unsafe fn try_cast(info: &NcObjectTypeInfo, requested: &NcInterfaceId) -> Result
 }
 
 impl NcSharedLifetimeState {
-    /// Reads the allocating provider's `IUnknown` vtable from `interfaces[0]`.
+    /// Reads the allocating module's `IUnknown` vtable from `interfaces[0]`.
     ///
     /// # Safety
     /// A strong or weak reference keeps the type information and its vtables live.
@@ -218,7 +218,7 @@ impl NcSharedLifetimeState {
     }
 
     /// Looks up an exact interface under an established shared storage proof.
-    /// The caller supplies shared backing. Lookup reads the provider’s interface table entries.
+    /// The caller supplies shared backing. Lookup reads the implementation’s interface table entries.
     ///
     /// # Safety
     /// The matching shared allocation retains valid metadata/tables through lookup.
@@ -325,7 +325,7 @@ impl NcSharedLifetimeState {
     /// # Safety
     /// A nonnull pointer transfers one valid weak token of this policy. Final
     /// release requires that value destruction has returned. Metadata/code remain
-    /// valid through provider-local deallocation; do not access storage afterwards.
+    /// valid through implementation-local deallocation; do not access storage afterwards.
     /// The pointer argument avoids protecting a reference across its deallocation.
     #[inline(never)]
     pub(crate) unsafe fn weak_release(control: NonNull<Self>) {

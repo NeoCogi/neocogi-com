@@ -53,7 +53,7 @@ unsafe fn published(out: *mut NcPluginInfo) -> NcStatus {
     NC_OK
 }
 
-/// The linked descriptor must match the fixture's registered provider.
+/// The linked descriptor must match the fixture's registered implementation.
 unsafe extern "C" fn register(plugin: *const NcPluginDescriptor, out: *mut NcPluginInfo) -> NcStatus {
     if !ptr::eq(plugin, plugin_descriptor()) {
         return NC_E_INVALID_ARG;
@@ -282,7 +282,7 @@ fn plain_c_uses_the_issued_registration() {
 #[test]
 fn rust_completes_native_c_factory_results() {
     let expected = &IUnknown::INTERFACE_ID;
-    // SAFETY: Only this test uses the C provider. Its header and exact
+    // SAFETY: Only this test uses the C implementation. Its header and exact
     // signature remain live, and each successful transfer is consumed once.
     unsafe {
         nc_c_prepare_native_factory(expected, NC_E_CLOSED);

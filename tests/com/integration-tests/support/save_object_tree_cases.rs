@@ -1,4 +1,4 @@
-//! Real runtime cycle identity, ordering, provider failures and destruction.
+//! Real runtime cycle identity, ordering, implementation failures and destruction.
 
 use neocogi_com_serialization::ncb as binary;
 use std::{
@@ -60,9 +60,9 @@ enum Stage {
     Type,
     /// Schema version after type identification.
     Schema,
-    /// Failure while obtaining state length from its nested byte provider.
+    /// Failure while obtaining state length from its nested byte implementation.
     BytesLen,
-    /// Failure while copying the admitted nested provider bytes.
+    /// Failure while copying the admitted nested implementation bytes.
     BytesCopy,
     /// Foreign length beyond a sequence count even with permissive limits.
     BytesOversize,
@@ -72,8 +72,8 @@ enum Stage {
     RefuseSecondChunk,
 }
 
-/// External observers use Cells because provider calls update counters through &self.
-/// They observe work/drop independently of the provider and capture ownership.
+/// External observers use Cells because implementation calls update counters through &self.
+/// They observe work/drop independently of the implementation and capture ownership.
 #[derive(Default)]
 struct Metrics {
     /// Child-count implementation entries.
@@ -86,7 +86,7 @@ struct Metrics {
     type_id: Cell<usize>,
     /// Final schema getter entries.
     schema: Cell<usize>,
-    /// Concrete provider destruction, independent of final weak-token release.
+    /// Concrete implementation destruction, independent of final weak-token release.
     drops: Cell<usize>,
     /// This targeted probe borrows the root counter only during synchronous capture.
     #[cfg(not(miri))]
@@ -109,7 +109,7 @@ struct Edge {
     /// Return the exact alternate IUnknown dispatch table for the same allocation.
     alternate: bool,
 }
-/// Provider graph with its own field-level borrowing policy.
+/// Implementation graph with its own field-level borrowing policy.
 #[com_object(interfaces(IPersistable))]
 struct Node {
     /// Ordered child graph exposed by getters.
@@ -118,15 +118,15 @@ struct Node {
     fail: Option<Stage>,
     /// Selected state byte count for resource admission tests.
     state_len: usize,
-    /// External observers outlive this concrete provider.
+    /// External observers outlive this concrete implementation.
     metrics: Rc<Metrics>,
     /// Distinct state/type identity for decoded-tree controls.
     tag: u8,
-    /// Explicit provider-owned strong cycles, broken only by fixture teardown.
+    /// Explicit implementation-owned strong cycles, broken only by fixture teardown.
     _keepalive: Rc<RefCell<Vec<ComArc<IUnknown>>>>,
 }
 impl Node {
-    /// Record the actual provider entry before selecting its injected error.
+    /// Record the actual implementation entry before selecting its injected error.
     fn enter(&self, stage: Stage, counter: &Cell<usize>) -> Result<(), NcStatus> {
         counter.set(counter.get() + 1);
         if self.fail == Some(stage) { Err(NC_E_NOT_FOUND) } else { Ok(()) }
@@ -181,7 +181,7 @@ impl IPersistable for Node {
     }
 }
 
-// These immutable alternate tables retain the real byte provider's allocation,
+// These immutable alternate tables retain the real byte implementation's allocation,
 // identity and lifecycle functions. The selected operation fails or reports
 // oversized length content; backing storage and every pointer remain valid.
 // They outlive every returned byte owner on this test thread; no registry or
@@ -201,7 +201,7 @@ thread_local! {
     static COPY_RANGES: Cell<[(u64, u64); 3]> = const { Cell::new([(0, 0); 3]) };
 }
 
-/// Length rejection must stop before runtime allocates/copies provider state.
+/// Length rejection must stop before runtime allocates/copies implementation state.
 /// # Safety
 /// Same live byte allocation contract as INcBytesVTable::len; no output is written.
 unsafe extern "C" fn reject_length(_: *mut core::ffi::c_void, _: *mut u64) -> NcStatus {
@@ -225,7 +225,7 @@ unsafe extern "C" fn reject_copy(_: *mut core::ffi::c_void, _: u64, _: u64, _: *
     NC_E_NOT_FOUND
 }
 
-/// Records the requested range before delegating to the real byte provider.
+/// Records the requested range before delegating to the real byte implementation.
 /// # Safety
 /// The pair and output must satisfy the original NcBytes copy slot.
 unsafe extern "C" fn observe_copy(object: *mut core::ffi::c_void, offset: u64, len: u64, out: *mut u8) -> NcStatus {
@@ -263,7 +263,7 @@ unsafe extern "C" fn refuse_second_chunk(object: *mut core::ffi::c_void, offset:
 
 /// Reports an unrepresentable foreign length through valid output storage.
 /// The test never grants a read/copy of that fictitious byte range: admission
-/// must reject the length before touching the real provider's byte payload.
+/// must reject the length before touching the real implementation's byte payload.
 /// # Safety
 /// `out` is writable for one u64, as required by the byte length slot.
 unsafe extern "C" fn oversized_length(_: *mut core::ffi::c_void, out: *mut u64) -> NcStatus {
@@ -311,7 +311,7 @@ fn failing_bytes(owner: ComArc<INcBytesAbi>, stage: usize) -> ComArc<INcBytesAbi
 /// Both real runtime entrypoints use the SDK byte-copy policy. Empty state still
 /// queries length but never calls copy_to; nonempty failures publish no document.
 /// Even permissive limits reject lengths outside the sequence count's width
-/// before copying. Provider owners are released on every outcome.
+/// before copying. Implementation owners are released on every outcome.
 #[test]
 fn snapshot_state_uses_the_sdk_bounded_copy_contract() {
     let defaults = Limits::default();
@@ -421,7 +421,7 @@ impl Entry {
     }
 }
 
-/// The typed save entry checks sink and budget before any provider work.
+/// The typed save entry checks sink and budget before any implementation work.
 #[test]
 fn admitted_save_checks_sink_before_budget() {
     let metrics = Rc::new(Metrics::default());
@@ -590,10 +590,10 @@ fn run_graph(
             }
         }
         let observed: Vec<_> = metrics.iter().map(|m| m.entries()).collect();
-        assert_eq!(observed, expected_entries, "{name} {which:?} provider entries");
+        assert_eq!(observed, expected_entries, "{name} {which:?} implementation entries");
         println!("{name} {which:?}: status={expected:?} entries={observed:?}");
         // All temporary capture owners must have gone away on success or error.
-        // This explicit fixture teardown breaks provider-owned strong cycles;
+        // This explicit fixture teardown breaks implementation-owned strong cycles;
         // A failed save leaves ownership with the application.
         for (_, keepalive) in &fields {
             let owners = std::mem::take(&mut *keepalive.borrow_mut());
@@ -606,7 +606,7 @@ fn run_graph(
     }
 }
 
-/// Exact cycle/budget/error semantics, provider work and owner destruction.
+/// Exact cycle/budget/error semantics, implementation work and owner destruction.
 #[test]
 fn retained_allocation_identity_through_actual_safe_and_raw_runtime() {
     let defaults = Limits::default();
@@ -712,7 +712,7 @@ fn retained_allocation_identity_through_actual_safe_and_raw_runtime() {
         (Stage::BytesCopy, [[1, 1, 0, 1, 1], [0; 5], [0; 5]]),
     ] {
         run_graph(
-            &format!("provider error {stage:?}"),
+            &format!("implementation error {stage:?}"),
             &[&[(1, false), (2, true)], &[], &[]],
             Some((0, stage)),
             2,
@@ -722,7 +722,7 @@ fn retained_allocation_identity_through_actual_safe_and_raw_runtime() {
         );
     }
     run_graph(
-        "child provider error",
+        "child implementation error",
         &[&[(1, false)], &[]],
         Some((1, Stage::State)),
         2,
@@ -731,7 +731,7 @@ fn retained_allocation_identity_through_actual_safe_and_raw_runtime() {
         &[[1, 1, 1, 1, 1], [1, 1, 0, 1, 1]],
     );
     run_graph(
-        "object budget before provider error",
+        "object budget before implementation error",
         &[&[]],
         Some((0, Stage::Count)),
         2,
@@ -740,7 +740,7 @@ fn retained_allocation_identity_through_actual_safe_and_raw_runtime() {
         &[[0; 5]],
     );
     run_graph(
-        "depth budget before provider error",
+        "depth budget before implementation error",
         &[&[]],
         Some((0, Stage::Count)),
         2,
@@ -810,7 +810,7 @@ fn retained_allocation_identity_through_actual_safe_and_raw_runtime() {
         &[[1, 1, 2, 1, 1], [1, 1, 1, 1, 1], completed_leaf, completed_leaf],
     );
     run_graph(
-        "provider-state bytes",
+        "implementation-state bytes",
         &[&[]],
         None,
         100,

@@ -33,7 +33,7 @@ fn diff_factory(differences: &mut Vec<String>, old: &ArtifactFactory, new: &Arti
     );
 }
 
-/// Compares plugin identity and order-independent provider requirements.
+/// Compares plugin identity and order-independent plugin requirements.
 fn diff_plugin(differences: &mut Vec<String>, old: &ArtifactPlugin, new: &ArtifactPlugin) {
     push_changed(differences, "plugin.id", &old.id, &new.id);
     push_changed(differences, "plugin.name", &old.name, &new.name);

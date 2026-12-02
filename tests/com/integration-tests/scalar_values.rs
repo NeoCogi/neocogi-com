@@ -14,7 +14,7 @@ extern crate self as fixture_scalar_values;
 test_contracts::scalar_values!();
 
 #[com_object(IScalars)]
-/// Counts actual generated provider entry separately from caller-side validation.
+/// Counts actual generated implementation entry separately from caller-side validation.
 struct Scalars {
     /// Shared only with the test observer; no state or allocator crosses the ABI.
     calls: Arc<AtomicUsize>,
@@ -38,19 +38,19 @@ impl IScalars for Scalars {
     }
 }
 
-/// Every initialized byte is tested at both safe-wrapper and raw-provider boundaries.
+/// Every initialized byte is tested at both safe-wrapper and raw-implementation boundaries.
 #[test]
 fn every_byte_checks_the_enum_domain_and_known_flag_bits_before_dispatch() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let provider = ::neocogi_com_sdk::ComArc::<IScalarsAbi>::new(Scalars { calls: calls.clone() });
-    let raw = provider.as_raw();
+    let implementation = ::neocogi_com_sdk::ComArc::<IScalarsAbi>::new(Scalars { calls: calls.clone() });
+    let raw = implementation.as_raw();
     let mut expected_calls = 0;
     for value in 0..=u8::MAX {
         let known = value == 0 || value == 255;
-        let result = provider.byte(Byte::from_raw(value));
+        let result = implementation.byte(Byte::from_raw(value));
         assert_eq!(result, if known { Ok(Byte::from_raw(value)) } else { Err(NC_E_INVALID_TAG) });
         let mut output = std::mem::MaybeUninit::<u8>::uninit();
-        // SAFETY: a live generated provider receives an initialized scalar and writable exact wire slot.
+        // SAFETY: a live generated implementation receives an initialized scalar and writable exact wire slot.
         let status = unsafe { ((*raw.vtable).byte)(raw.object, value, output.as_mut_ptr()) };
         if known {
             assert_eq!(status, NC_OK);
@@ -61,7 +61,7 @@ fn every_byte_checks_the_enum_domain_and_known_flag_bits_before_dispatch() {
             assert_eq!(status, NC_E_INVALID_TAG);
         }
         let valid_flags = matches!(value, 0 | 1 | 128 | 129);
-        let result = provider.tiny(TinyFlags::from_raw(value));
+        let result = implementation.tiny(TinyFlags::from_raw(value));
         assert_eq!(result, if valid_flags { Ok(TinyFlags::from_raw(value)) } else { Err(NC_E_INVALID_TAG) });
         let mut output = std::mem::MaybeUninit::<u8>::uninit();
         // SAFETY: every raw byte is initialized; restricted bits are validated by the actual thunk.
@@ -158,10 +158,10 @@ fn fixed_width_storage_and_raw_persistence_cover_every_supported_representation(
 #[test]
 fn aggregate_conversion_and_combined_flags_cannot_bypass_validation() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let provider = ::neocogi_com_sdk::ComArc::<IScalarsAbi>::new(Scalars { calls: calls.clone() });
+    let implementation = ::neocogi_com_sdk::ComArc::<IScalarsAbi>::new(Scalars { calls: calls.clone() });
     for value in 0..8 {
         assert_eq!(
-            provider.flags(TestOptions::from_raw(value)),
+            implementation.flags(TestOptions::from_raw(value)),
             if value < 4 { Ok(TestOptions::from_raw(value)) } else { Err(NC_E_INVALID_TAG) }
         );
     }
@@ -169,9 +169,9 @@ fn aggregate_conversion_and_combined_flags_cannot_bypass_validation() {
         byte: Byte::Maximum,
         flags: TestOptions::BOTH,
     };
-    assert_eq!(provider.values(value), Ok(value));
-    assert_eq!(provider.values(Values { byte: Byte::from_raw(42), ..value }), Err(NC_E_INVALID_TAG));
-    let raw = provider.as_raw();
+    assert_eq!(implementation.values(value), Ok(value));
+    assert_eq!(implementation.values(Values { byte: Byte::from_raw(42), ..value }), Err(NC_E_INVALID_TAG));
+    let raw = implementation.as_raw();
     let mut wire = encode_inline(&value).unwrap();
     wire.flags = 4;
     let mut output = std::mem::MaybeUninit::uninit();

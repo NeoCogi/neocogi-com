@@ -86,24 +86,24 @@ fn wide_interface_compiles_and_dispatches_through_compact_tables() {
             383 => "fn last(&self) -> Result<u32, neocogi_com_sdk::NcStatus> { Ok(42) }",
             _ => "",
         };
-        writeln!(implementations, "impl I{parent} for Provider {{ {implementation} }}").unwrap();
+        writeln!(implementations, "impl I{parent} for Implementation {{ {implementation} }}").unwrap();
     }
     let bases = (0..PARENTS).map(|parent| format!("I{parent}")).collect::<Vec<_>>().join(" + ");
     writeln!(schema, "interface Wide: {bases} {{}} interface Extra {{}}").unwrap();
     let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/wide.ncidl"), &schema).unwrap()]).unwrap();
     let bindings = crate::generate_rust(&graph, "proof.wide").unwrap();
-    let provider = format!(
+    let implementation = format!(
         r#"
         {bindings}
-        #[neocogi_com_sdk::com_object(interfaces(Wide, Extra))] struct Provider;
-        impl Wide for Provider {{}}
-        impl Extra for Provider {{}}
+        #[neocogi_com_sdk::com_object(interfaces(Wide, Extra))] struct Implementation;
+        impl Wide for Implementation {{}}
+        impl Extra for Implementation {{}}
         {implementations}
 
         #[test] fn dispatch() {{
-            assert_eq!(Provider::COM_INTERFACE_COUNT, {count});
+            assert_eq!(Implementation::COM_INTERFACE_COUNT, {count});
             assert_eq!(WideAbi::INTERFACE_CHAIN.len(), {wide});
-            let owner = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Provider);
+            let owner = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Implementation);
             let wide = owner.query::<WideAbi>().unwrap();
             assert_eq!(wide.first(), Ok(17));
             assert_eq!(wide.query::<I383Abi>().unwrap().last(), Ok(42));
@@ -114,5 +114,5 @@ fn wide_interface_compiles_and_dispatches_through_compact_tables() {
         wide = PARENTS + 1,
     );
     let consumer = Consumer::new("wide-interface-projection");
-    super::name_ownership_tests::run_consumers_with_files(consumer, [("wide interface".into(), provider)], &[], &["dispatch"]);
+    super::name_ownership_tests::run_consumers_with_files(consumer, [("wide interface".into(), implementation)], &[], &["dispatch"]);
 }

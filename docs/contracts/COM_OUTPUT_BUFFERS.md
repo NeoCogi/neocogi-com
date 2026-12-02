@@ -5,14 +5,14 @@ inputs, and no native mutable slice is reconstructed from old foreign contents.
 An actual transformation takes a readable input and a separate output. Persistence
 serialization remains independent of these live COM wire records.
 
-The provider receives `NcOutputWriter<'_, T>`, and generated wrappers take
+The implementation receives `NcOutputWriter<'_, T>`, and generated wrappers take
 `NcOutput<'_, T>`. Both are local Rust views. The ABI specification defines
 the [raw output parameter and its argument order](../abi.md#raw-output-parameter).
 `T` implements `ComInlineValue`, so its copied wire is self-contained and
 carries no borrowed pointees or transferred capabilities. Dynamic strings,
 vectors, and COM ownership transfers have separate boundary contracts.
 
-## Provider writes
+## Implementation writes
 
 `push` encodes a native value directly into caller-owned wire storage. For enums,
 the existing codec writes the explicit C-layout tag and selected wire payload.
@@ -39,12 +39,12 @@ results and creates a borrowed fresh-output argument without allocating. This
 also applies when the view is abandoned, an earlier argument rejects, or the
 caller unwinds before preparation reaches this output. Keep a separate snapshot
 for rollback. Generated preparation admits the complete possible shape and
-reserves capacity before provider entry or ownership transfer. Reservations are
+reserves capacity before implementation entry or ownership transfer. Reservations are
 fallible. Dropping the buffer frees both allocations locally.
 
 Allocation-free numeric callers can instead use `NcOutput::from_slots` with
 `MaybeUninit<T>` slots and a result count. This requires the identity-wire proof
-and preserves callers/providers without the `alloc` feature. Its count remains
+and preserves callers/implementations without the `alloc` feature. Its count remains
 zero until the complete output group succeeds.
 
 After success, acquisition checks the reported count against requested capacity,
@@ -71,16 +71,16 @@ field validators. The distinction belongs to output admission/completion and doe
 not relax shared recursive value-tree limits.
 
 Raw callers supply aligned, exclusively writable, live capacity and a separate
-live count destination. Raw successful providers initialize all active fields in
+live count destination. Raw successful implementations initialize all active fields in
 the reported prefix and never write beyond capacity. Padding and inactive union
 payloads need not be initialized. Content validation rejects malformed restricted
-bits, but cannot prove arbitrary address readability or a lying provider's
+bits, but cannot prove arbitrary address readability or a lying implementation's
 initialization promise. Failed calls make partially written slots unavailable.
 
 ## Why this direction
 
 The old generic writable buffer represented initialized input/output values. A
-getter therefore encoded dummy caller values, decoded them on the provider,
+getter therefore encoded dummy caller values, decoded them on the implementation,
 overwrote them, and converted them back. Directional output writes fresh wire
 values into caller-owned slots and preserves early admission and grouped
 publication.
@@ -93,7 +93,7 @@ from the same checkout; equal discovery versions alone do not establish
 pre-release compatibility.
 
 `NcOutputWriter::forward` lends untouched raw storage through a synchronous
-provider-to-provider call, with no intermediate vector. Partial writers cannot
+implementation-to-implementation call, with no intermediate vector. Partial writers cannot
 be forwarded. The nested caller validates every reported element before its
 count reaches the outer thunk.
 

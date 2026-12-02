@@ -6,7 +6,7 @@ use neocogi_com_sdk::*;
 
 /// Counts bootstrap calls so metadata operations cannot silently acquire objects.
 static ACQUIRES: AtomicUsize = AtomicUsize::new(0);
-/// Distinguishes the consumer's provider-level miss from every other entry.
+/// Distinguishes the consumer's implementation-level miss from every other entry.
 unsafe extern "C" fn acquire<const CONSUMER: bool>(host: *const NcHostApi) -> NcFactoryResult {
     // SAFETY: The bootstrap caller provides the documented host prefix.
     let admitted = unsafe { validate_host_api(host) };
@@ -42,19 +42,19 @@ fn complete_records_are_coherent_owned_and_stable_across_growth() {
     assert_eq!(len, 0);
     assert!(runtime.plugins().unwrap().is_empty());
 
-    let provider = description("nc.tests.catalog.provider", &[], acquire::<false>);
+    let implementation = description("nc.tests.catalog.implementation", &[], acquire::<false>);
     let second = description("nc.tests.catalog.second", &[], acquire::<false>);
     let deps = Box::leak(Box::new([
         NcPluginDependencyDescriptor { plugin_id: second.plugin_id },
-        NcPluginDependencyDescriptor { plugin_id: provider.plugin_id },
+        NcPluginDependencyDescriptor { plugin_id: implementation.plugin_id },
     ]));
     let consumer = description("nc.tests.catalog.consumer", deps, acquire::<true>);
     let mut raw = MaybeUninit::<NcPluginInfo>::uninit();
     // SAFETY: Descriptors and all reachable metadata/code remain immutable and live.
     // `raw` is aligned and writable for a complete record.
-    assert_eq!(unsafe { (api.register_plugin_descriptor)(provider, ptr::null_mut()) }, NC_E_POINTER);
-    assert!(runtime.find_plugin(provider.plugin_id).is_none());
-    assert_eq!(unsafe { (api.register_plugin_descriptor)(provider, raw.as_mut_ptr()) }, NC_OK);
+    assert_eq!(unsafe { (api.register_plugin_descriptor)(implementation, ptr::null_mut()) }, NC_E_POINTER);
+    assert!(runtime.find_plugin(implementation.plugin_id).is_none());
+    assert_eq!(unsafe { (api.register_plugin_descriptor)(implementation, raw.as_mut_ptr()) }, NC_OK);
     let first = unsafe { raw.assume_init() };
     assert_eq!(first.registration.index(), 0);
     let mut saved = first;
@@ -89,12 +89,12 @@ fn complete_records_are_coherent_owned_and_stable_across_growth() {
     assert_eq!(out[2], saved);
     assert_eq!(out[3], saved); // Capacity beyond the initialized prefix is untouched.
     assert_eq!(unsafe { (api.plugin_info)(NcGuid::nil(), &mut out[0]) }, NC_E_NOT_FOUND);
-    assert_eq!(out[0].plugin_id, provider.plugin_id);
+    assert_eq!(out[0].plugin_id, implementation.plugin_id);
     assert_eq!(runtime.plugin_info(NcGuid::nil()).unwrap(), None);
     assert!(runtime.find_plugin(NcGuid::nil()).is_none());
 
     let mut owned = runtime.plugin_info(consumer.plugin_id).unwrap().unwrap();
-    assert_eq!(owned.dependencies, [second.plugin_id, provider.plugin_id]);
+    assert_eq!(owned.dependencies, [second.plugin_id, implementation.plugin_id]);
     assert_eq!(owned.version, "0.1.0");
     assert_eq!(owned.factory.interface, IUnknown::INTERFACE_ID);
     assert_eq!(owned.origin, PluginOrigin::Static);

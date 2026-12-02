@@ -1,4 +1,4 @@
-//! Built-in opt-in persistence contracts shared by providers and the runtime.
+//! Built-in opt-in persistence contracts shared by implementations and the runtime.
 //!
 //! Interface identity, vtable layouts and wrappers require no allocation. Owned
 //! initialization records are enabled with `alloc`; no runtime implementation

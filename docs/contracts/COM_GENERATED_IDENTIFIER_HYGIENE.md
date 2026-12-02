@@ -76,12 +76,12 @@ Core owns `NC_COM_HANDLE_METHOD_NAMES` and `is_reserved_com_method`. IDL rejects
 callable names shadowed by actual handle operations and physical vtable prefixes.
 Parameters with those spellings remain legal. A source audit compares the real
 public handle receiver methods, including helper traits, to this inventory.
-An accepted provider method cannot silently dispatch to a same-typed handle
+An accepted implementation method cannot silently dispatch to a same-typed handle
 helper such as `downgrade`; use a name such as `weak_capability`.
 
 Interface companions and dense-enum public members also share core inventories
 between admission and emission. Private implementation names reserve no source
-namespace. Provider/wrapper binders are allocated against the supplied typed plan;
+namespace. Implementation/wrapper binders are allocated against the supplied typed plan;
 Rust object generics retain their authored names, defaults and where clauses.
 Construction takes complete native values; weak wiring follows ordinary
 allocation, so there is no cyclic-constructor binder or promotion state.
@@ -134,7 +134,7 @@ The backend's executable consumers exercise ordinary and printed object/plugin/
 persistence expansions, generated IDL codecs, same-typed wrong-value traps,
 wrong-return-type traps, ambient constants and actual C acquisition calls.
 Identifier fixtures execute owner rejection/retry, output publication and inherited
-interface calls. Both the core persistence ABI and facade provider bootstrap are
+interface calls. Both the core persistence ABI and facade plugin bootstrap are
 freshness-checked against this same typed backend; a change must regenerate both.
 
 Rust declaration-attribute fixtures were retired with their frontend. They are
@@ -160,7 +160,7 @@ anonymous scope leaves its ordinary Rust spelling legal for acquisition.
 
 Core's receiver inventory includes the supported standard-prelude blanket
 operations (`into`, `try_into`, `to_owned`, `clone_into`). Source audits cover
-local impls; executable generated consumers cover prelude lookup and provider
+local impls; executable generated consumers cover prelude lookup and implementation
 entry/status. Recheck that surface when changing compiler or edition. Arbitrarily
 imported extension traits can require qualified generated-interface calls.
 

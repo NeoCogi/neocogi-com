@@ -48,26 +48,26 @@ pub type NcPersistenceWriteBytes = unsafe extern "C" fn(user_data: *mut c_void, 
 /// guarantees. The application must explicitly
 /// register or load `nc.serialization` in this host's catalog before saving
 /// or restoring. Each operation acquires its root and requests named `ncb`;
-/// the provider's default format is irrelevant. No codec is registered or loaded
+/// the plugin's default format is irrelevant. No codec is registered or loaded
 /// implicitly, and no embedded codec is used as a fallback.
 ///
-/// A missing provider returns [`crate::NC_E_NOT_FOUND`]. Root acquisition and
+/// A missing plugin returns [`crate::NC_E_NOT_FOUND`]. Root acquisition and
 /// named-format selection errors propagate. Save returns the first failing
 /// operation's status. Codec failures during restore map to
 /// [`crate::NC_E_INVALID_ARG`]. Restore's own object count and depth
 /// checks return [`crate::NC_E_OUT_OF_RANGE`], and refusal of its decoded-state,
-/// child-record, build-frame, or child-owner storage returns [`crate::NC_E_OUT_OF_MEMORY`]. Neither provider absence nor a
+/// child-record, build-frame, or child-owner storage returns [`crate::NC_E_OUT_OF_MEMORY`]. Neither plugin absence nor a
 /// failed selection poisons a context: once the cause is resolved, the caller
 /// may retry with the same live context. This does not authorize replacing a
 /// registered plugin descriptor. NCB-v1 bytes and the table layout do
-/// not depend on how the application supplies that provider.
+/// not depend on how the application supplies that plugin.
 #[repr(C)]
 pub struct NcPersistenceApi {
     /// Available table bytes, including this prefix.
     pub size: usize,
     /// Creates one empty, thread-local context; `out` must be writable.
     /// Failure clears the output. Successful ownership ends at `destroy_context`.
-    /// Does not require or register a serialization provider.
+    /// Does not require or register a serialization plugin.
     pub create_context: unsafe extern "C" fn(out: *mut *mut NcPersistenceContext) -> NcStatus,
     /// Releases every retained factory and frees the context in its own runtime.
     /// Null is accepted; non-null must be exclusively owned with no active calls.
@@ -78,7 +78,7 @@ pub struct NcPersistenceApi {
     /// The selected vtable, the factory's interface tables, and its method code stay live for the
     /// lifetime of the registry's retained owner.
     /// Duplicate IDs leave the map unchanged.
-    /// Does not require or register a serialization provider.
+    /// Does not require or register a serialization plugin.
     pub register_factory: unsafe extern "C" fn(context: *mut NcPersistenceContext, id: NcGuid, factory: &crate::ComArc<IPersistenceFactoryAbi>) -> NcStatus,
     /// Borrows the caller's `ComArc<IUnknown>` and emits one complete document.
     /// The native argument points to a readable, aligned two-word owner record

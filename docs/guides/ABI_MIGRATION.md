@@ -1,4 +1,4 @@
-# Migrate a provider to WIP ABI v4
+# Migrate an implementation to WIP ABI v4
 
 SDK `0.5.0-wip-alpha.1` uses [ABI v4](../abi.md). The
 [0.4.0 release](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md)
@@ -10,11 +10,11 @@ uses ABI v3/core generation 21. SDK `0.3.0` uses ABI v2/core generation 19.
 | Plugin discovery | `nc_get_plugin_descriptor_v3` | `nc_get_plugin_descriptor` |
 | Service and metadata records | `NcHostApiV3`, `NcPluginApiV3`, other `V3` records | `NcHostApi`, `NcPluginApi`, and other unsuffixed records |
 
-Rebuild the host, providers, compiler and generated bindings from the same SDK
+Rebuild the host, plugins, compiler and generated bindings from the same SDK
 revision. The plugin descriptor and host bundle both carry `abi_magic` followed
 by `abi_version`. Initialize them with `NC_COM_ABI_MAGIC` and
 `NC_COM_ABI_VERSION`. The runtime checks the marker and version before using
-provider metadata. Validate an independently supplied host graph once. A
+implementation metadata. Validate an independently supplied host graph once. A
 bound factory receives that validated graph on every acquisition.
 Use the `NCBA` marker, IDL fingerprint
 encoding v23 and inspection schema 14 for this cutover. The numeric native ABI
@@ -30,13 +30,13 @@ status selects either the `NcRawSharedOwner` or the error arm. The generated
 Use `ComBox` as a sole owner with owner-dependent borrows. Replace former
 boxed observers with an owner-mediated lookup or a shared owner with a weak
 observer, depending on when the application must destroy the value. Shared
-providers use shared receivers and synchronize mutable fields explicitly.
+implementations use shared receivers and synchronize mutable fields explicitly.
 A direct borrowed output now uses the receiver's lifetime. Mark access
 through a temporary guard with `#[scoped]` and deliver through a callback.
 
-A boxed argument moves at the call. Rust providers take `ComBox<IAbi>` in
+A boxed argument moves at the call. Rust implementations take `ComBox<IAbi>` in
 declaration order and can forward it through an ordinary call. A native
-provider receives the two-word `NcRawInterface` by value. Update manual vtables
+implementation receives the two-word `NcRawInterface` by value. Update manual vtables
 to the [current boxed argument contract](../abi.md#by-value-boxed-arguments).
 
 The persistence service borrows factory and root owners by pointer. Restoration
@@ -44,7 +44,7 @@ writes a typed root owner on success using the two-word C owner layout.
 Pass a `ComArc<IPersistenceFactoryAbi>` to registry registration and a
 `&ComArc<IUnknown>` to `save_object_tree`. Use
 `FactoryRegistry::restore_object_tree` to rebuild the objects from the document.
-The portable record type is `SavedObject`. Handwritten native providers
+The portable record type is `SavedObject`. Handwritten native implementations
 must lend the corresponding live shared interface for the full raw call.
 Persisted NCB-v1 documents keep their encoding.
 
@@ -53,7 +53,7 @@ text buffer. A format implementation records that
 status with the first failure and keeps it for subsequent operations.
 
 Link `neocogi-com-host` and forward its supplied `RuntimeHandle` to nested
-providers. Register or load `nc.serialization` before saving and restoring.
+plugins. Register or load `nc.serialization` before saving and restoring.
 
 ## Compose a native interface prefix
 

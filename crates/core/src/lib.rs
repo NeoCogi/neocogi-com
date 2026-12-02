@@ -140,4 +140,6 @@ pub use plugin_descriptor::{
 pub use value_buffer::{EncodedInput, DecodedInput};
 
 #[doc(hidden)]
-pub use scoped_result::{NcScopedResultCallback, __NcScopedCall, __NcScopedCompletion, __nc_scoped_provider, __nc_with_scoped_mut_result, __nc_with_scoped_result};
+pub use scoped_result::{
+    NcScopedResultCallback, __NcScopedCall, __NcScopedCompletion, __nc_scoped_implementation, __nc_with_scoped_mut_result, __nc_with_scoped_result,
+};

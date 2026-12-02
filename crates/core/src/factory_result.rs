@@ -134,7 +134,7 @@ impl NcFactoryResult {
     ///
     /// # Safety
     /// Success transfers a valid shared owner. The first interface table entry contains the
-    /// original provider's exact IUnknown table, live for this owner's lifetime.
+    /// original implementation's exact IUnknown table, live for this owner's lifetime.
     #[doc(hidden)]
     pub unsafe fn __nc_complete_erased(self) -> Result<ComArc<IUnknown>, NcStatus> {
         if self.status.is_err() {

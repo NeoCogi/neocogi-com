@@ -33,7 +33,7 @@ pub(crate) use serialize::expand_with_path as emit_persistent_serializer;
 pub(crate) use value::ValueCase;
 pub(crate) use scalar::{ScalarDomain, ScalarMember, ScalarPlan, emit_scalar};
 
-/// Emits the same provider declaration against the support selected by its assembly.
+/// Emits the same implementation declaration against the support selected by its assembly.
 fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> proc_macro2::TokenStream {
     use quote::quote;
     let name = &method.ident;

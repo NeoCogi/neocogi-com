@@ -146,7 +146,7 @@ fn host_entry_rejects_safe_modules_returning_unverified_raw_tables() {
 /// while rejecting a same-arity function that expects unrelated application data.
 #[test]
 fn plugin_bootstrap_requires_the_actual_supplied_runtime_type() {
-    // A pure provider needs no implementation dependency to compile its adapter.
+    // A pure implementation needs no implementation dependency to compile its adapter.
     let consumer = Consumer::new("plugin-runtime-type-proof");
     fs::write(
         consumer.directory.path().join("src/lib.rs"),

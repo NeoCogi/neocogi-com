@@ -171,8 +171,8 @@ const MARKER: &str = "NC_GENERATION_BOOTSTRAP_MARKER";
 /// A required load returning would violate the mandatory failure contract.
 const RETURNED: i32 = 97;
 
-/// Stage a distinct provider mapping before rebuilding the other feature mode.
-fn provider(features: Option<&str>) -> tempfile::TempDir {
+/// Stage a distinct implementation mapping before rebuilding the other feature mode.
+fn implementation(features: Option<&str>) -> tempfile::TempDir {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let manifest = root.join("tests/com/integration-tests/fixtures/legacy-bootstrap/Cargo.toml");
     let target = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|| root.join("target"));
@@ -215,9 +215,9 @@ fn provider(features: Option<&str>) -> tempfile::TempDir {
                 .collect::<Vec<_>>()
         })
         .find(|path| path.file_name().is_some_and(|name| name == filename.as_str()))
-        .expect("Cargo reports provider library");
-    let stage = tempfile::tempdir().expect("isolated provider stage");
-    std::fs::copy(artifact, stage.path().join(filename)).expect("copy exact native provider");
+        .expect("Cargo reports plugin library");
+    let stage = tempfile::tempdir().expect("isolated implementation stage");
+    std::fs::copy(artifact, stage.path().join(filename)).expect("copy exact native implementation");
     stage
 }
 
@@ -236,9 +236,9 @@ fn child(mode: &str, stage: &Path, marker: &Path) -> Output {
 /// The old signature cannot pass merely by advertising a matching factory IID.
 #[test]
 fn retired_bootstrap_is_rejected_before_its_callback() {
-    let current = provider(Some("current,dynamic-plugin"));
+    let current = implementation(Some("current,dynamic-plugin"));
     for features in [None, Some("legacy-unified"), Some("previous-v4"), Some("registered-v4"), Some("preceding-v4")] {
-        let legacy = provider(features);
+        let legacy = implementation(features);
         let marker = legacy.path().join("bootstrap.marker");
         let inspection = child("inspect", legacy.path(), &marker);
         assert!(inspection.status.success(), "{}", String::from_utf8_lossy(&inspection.stderr));
@@ -269,7 +269,7 @@ fn retired_bootstrap_is_rejected_before_its_callback() {
 /// Native lookup never falls back to an ABI v1 getter.
 #[test]
 fn abi_v1_discovery_is_rejected_without_bootstrap() {
-    let legacy = provider(Some("legacy-symbol"));
+    let legacy = implementation(Some("legacy-symbol"));
     let marker = legacy.path().join("v1-bootstrap.marker");
     let inspected = child("v1-symbol", legacy.path(), &marker);
     assert!(inspected.status.success(), "{}", String::from_utf8_lossy(&inspected.stderr));
@@ -279,7 +279,7 @@ fn abi_v1_discovery_is_rejected_without_bootstrap() {
 /// Published ABI-v2 discovery is never used as a fallback for the new family.
 #[test]
 fn abi_v2_discovery_is_rejected_without_bootstrap() {
-    let legacy = provider(Some("legacy-v2-symbol"));
+    let legacy = implementation(Some("legacy-v2-symbol"));
     let marker = legacy.path().join("v2-bootstrap.marker");
     let inspected = child("v2-symbol", legacy.path(), &marker);
     assert!(inspected.status.success(), "{}", String::from_utf8_lossy(&inspected.stderr));
@@ -289,7 +289,7 @@ fn abi_v2_discovery_is_rejected_without_bootstrap() {
 /// Native lookup never falls back to an ABI v3 getter.
 #[test]
 fn abi_v3_discovery_is_rejected_without_bootstrap() {
-    let legacy = provider(Some("legacy-v3-symbol"));
+    let legacy = implementation(Some("legacy-v3-symbol"));
     let marker = legacy.path().join("v3-bootstrap.marker");
     let inspected = child("v3-symbol", legacy.path(), &marker);
     assert!(inspected.status.success(), "{}", String::from_utf8_lossy(&inspected.stderr));
@@ -299,7 +299,7 @@ fn abi_v3_discovery_is_rejected_without_bootstrap() {
 /// The former WIP ABI v4 getter remains a distinct, retired export.
 #[test]
 fn abi_v4_discovery_is_rejected_without_bootstrap() {
-    let legacy = provider(Some("legacy-v4-symbol"));
+    let legacy = implementation(Some("legacy-v4-symbol"));
     let marker = legacy.path().join("v4-bootstrap.marker");
     let inspected = child("v4-symbol", legacy.path(), &marker);
     assert!(inspected.status.success(), "{}", String::from_utf8_lossy(&inspected.stderr));
@@ -310,7 +310,7 @@ fn abi_v4_discovery_is_rejected_without_bootstrap() {
 #[test]
 fn generation_child() {
     let Ok(mode) = std::env::var(MODE) else { return };
-    let path = PathBuf::from(std::env::var_os(LIBRARY).expect("provider path"));
+    let path = PathBuf::from(std::env::var_os(LIBRARY).expect("implementation path"));
     if matches!(mode.as_str(), "v1-symbol" | "v2-symbol" | "v3-symbol" | "v4-symbol") {
         // SAFETY: Parent supplies a trusted fixture exposing only the old getter.
         let error = unsafe { neocogi_com_host::inspect_plugin_library(path) }.expect_err("retired getter must not be used");
@@ -340,7 +340,7 @@ fn generation_child() {
             };
             assert_eq!(error, NC_E_OUT_OF_RANGE);
             // This image acquires and promotes the weak token on the loaded
-            // provider's common header.
+            // implementation's common header.
             let weak = root.downgrade();
             let promoted = weak.upgrade().unwrap().unwrap();
             assert_eq!(root.as_raw(), promoted.as_raw());

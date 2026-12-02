@@ -6,11 +6,11 @@ import ComProof.Wire
 
 This model describes one allocation backed by `NcSharedLifetimeState` at the
 linearization points of its strong and weak operations. It covers every
-shared provider and splits promotion into acquisition and lookup so
+shared implementation and splits promotion into acquisition and lookup so
 ordinary owners may release while the lookup is pending. The caller's borrowed
 weak token stays live through that operation. The model tracks aggregate counts
 under lawful handle use. Atomic ordering, pointer validity, and execution of
-provider code are outside this model.
+implementation code are outside this model.
 -/
 
 namespace ComProof.Shared
@@ -31,7 +31,7 @@ inductive Phase where
 /-!
 ## Rust allocation header and Lean state
 
-The C-layout shared header stores the provider type info and both counts.
+The C-layout shared header stores the implementation type info and both counts.
 
 ```rust
 pub struct NcSharedLifetimeState {
@@ -51,7 +51,7 @@ into its sources.
 | --- | --- | --- |
 | `strong_count` | `owners + pending` | Ordinary counted owners, including query results in transit, plus counts acquired during promotion. |
 | `weak_count` | `weakOwners + implicitWeak` | Explicit tokens plus the storage reference kept through destruction. |
-| `type_info` | Provider premise | The live callbacks and interface tables for this allocation. |
+| `type_info` | Implementation premise | The live callbacks and interface tables for this allocation. |
 
 The Rust header stores each count as one integer. The Lean model records
 `phase` separately to track the last strong decrement and the later implicit
@@ -379,7 +379,7 @@ theorem rollback_destruction_retains_weak_anchor {limit : Nat} {s t : State}
 
 /-- The last ordinary strong release starts destruction as soon as the count
 reaches zero. The `previous == 1` branch in `NcSharedLifetimeState::release`
-runs the allocating provider's `destroy_value` callback. -/
+runs the allocating module's `destroy_value` callback. -/
 theorem final_strong_release_starts_destruction {limit : Nat} {s t : State}
     (transition : Step limit s .releaseStrong t) (last : s.strong = 1) :
     t.strong = 0 ∧ t.phase = .destroying false := by
@@ -418,7 +418,7 @@ theorem destroyed_stays_destroyed {limit : Nat} {s t : State} {action : Action}
   cases transition <;> simp_all [State.strong] <;> omega
 
 /-- Once no storage anchors remain, neither kind of token can be recovered.
-`NcSharedLifetimeState::weak_release` invokes the provider's deallocator when
+`NcSharedLifetimeState::weak_release` invokes the implementation's deallocator when
 the final weak count is consumed. Zero rules out later token operations.
 The final releaser can still read the cleanup callback and reclaim storage. -/
 theorem reclaimed_has_no_successful_step {limit : Nat} {s t : State} {action : Action}
@@ -735,7 +735,7 @@ to move or share across threads (`canTransferShared`), whereas a borrowed view
 `SyncOnly` shared reference on a worker.
 
 ```rust
-let owner = ComArc::<ISharedAbi>::new(SharedProvider::new());
+let owner = ComArc::<ISharedAbi>::new(SharedImplementation::new());
 let local: ComArc<IUnknown> = owner.query()?;
 assert!(local.as_com_ref().same_object(owner.as_com_ref()));
 drop(local);
@@ -743,7 +743,7 @@ let worker = std::thread::spawn(move || owner.value());
 assert_eq!(worker.join().unwrap()?, 42);
 ```
 
-[`ComArc::query`](../../crates/core/src/arc.rs) requires this signed bound at compile time. The [signed provider tests](../../tests/com/integration-tests/provider_threading.rs)
+[`ComArc::query`](../../crates/core/src/arc.rs) requires this signed bound at compile time. The [signed implementation tests](../../tests/com/integration-tests/implementation_threading.rs)
 check the permitted access modes, and [shared lifetime tests](../../crates/core/src/lifetime/tests.rs)
 check final cleanup on an allowed worker.
 The count example assumes a conforming successful query on shared-header
@@ -793,7 +793,7 @@ drop((source, selected));
 
 [`ComWeak::query`](../../crates/core/src/weak.rs),
 [`expired_query_retains_a_second_weak_owner`](../../crates/core/src/lifetime/tests.rs)
-and [the signed worker promotion test](../../tests/com/integration-tests/provider_state.rs#L109)
+and [the signed worker promotion test](../../tests/com/integration-tests/implementation_state.rs#L109)
 check the actual token and returned interface. Consuming `into_unknown`
 moves a weak token to the Local type without an extra count. This query
 trace instead keeps the original token and obtains another reference.

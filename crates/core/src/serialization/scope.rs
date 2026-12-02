@@ -11,18 +11,18 @@ use core::{
 };
 use crate::{ComInterface, ComMut, IUnknown, NcStatus, NC_E_BUSY, __NcSupportedBy, arc::NonNullComRaw};
 
-/// Owns one scoped provider while lending nonretainable COM references.
-/// Provider storage stays local; every borrowed capability is bounded by this
+/// Owns one scoped implementation while lending nonretainable COM references.
+/// Implementation storage stays local; every borrowed capability is bounded by this
 /// owner's lifetime and every mutable ABI entry holds a ScopedComWriteGuard.
 /// UnsafeCell is required by foreign aliasing; the busy gate excludes reentrant
-/// mutable calls before any Rust reference to the provider is constructed.
-pub struct ScopedComProvider<T> {
-    /// Provider storage accessed only under the call gate.
+/// mutable calls before any Rust reference to the implementation is constructed.
+pub struct ScopedComObject<T> {
+    /// Implementation storage accessed only under the call gate.
     value: UnsafeCell<T>,
-    /// Whether an ABI method currently has exclusive access to the provider.
+    /// Whether an ABI method currently has exclusive access to the implementation.
     busy: Cell<bool>,
 }
-impl<T> ScopedComProvider<T> {
+impl<T> ScopedComObject<T> {
     /// Starts an idle scope, retaining all borrowed data inside T's own lifetime.
     pub fn new(value: T) -> Self {
         Self {
@@ -30,15 +30,15 @@ impl<T> ScopedComProvider<T> {
             busy: Cell::new(false),
         }
     }
-    /// Recovers the provider after every borrowed capability and call has ended.
+    /// Recovers the implementation after every borrowed capability and call has ended.
     pub fn into_inner(self) -> T {
         self.value.into_inner()
     }
     /// Lends mutable method access to this scope's signed local interface.
     ///
     /// # Safety
-    /// The table's thunks must use this exact ScopedComProvider<T> storage, reject retained
-    /// ownership, and guard all provider access with borrow_mut. I's metadata must
+    /// The table's thunks must use this exact ScopedComObject<T> storage, reject retained
+    /// ownership, and guard all implementation access with borrow_mut. I's metadata must
     /// describe that table. The Rust borrow keeps both the scope and T alive.
     pub(crate) unsafe fn interface<I: ComInterface + __NcSupportedBy<IUnknown>>(&mut self, table: &'static I::VTable) -> ComMut<'_, I> {
         // SAFETY: the caller proves the typed table; this borrow retains storage.
@@ -49,10 +49,10 @@ impl<T> ScopedComProvider<T> {
             })
         }
     }
-    /// Acquires one typed write guard before touching foreign-addressed provider state.
+    /// Acquires one typed write guard before touching foreign-addressed implementation state.
     ///
     /// # Safety
-    /// this must identify a live ScopedComProvider<T>, retained for the complete guard. All
+    /// this must identify a live ScopedComObject<T>, retained for the complete guard. All
     /// other accesses must use the same gate. Calls stay on the lending thread.
     pub unsafe fn borrow_mut<'a>(this: NonNull<c_void>) -> Result<ScopedComWriteGuard<'a, T>, NcStatus>
     where
@@ -66,24 +66,24 @@ impl<T> ScopedComProvider<T> {
         Ok(ScopedComWriteGuard { scope })
     }
 }
-/// Exclusive write access to a ScopedComProvider while its busy gate is held.
-/// Deref reborrows provider state; no T reference survives releasing the gate.
+/// Exclusive write access to a ScopedComObject while its busy gate is held.
+/// Deref reborrows implementation state; no T reference survives releasing the gate.
 pub struct ScopedComWriteGuard<'a, T> {
     /// Retained scope, including its shared reentrancy gate and mutable slot.
-    scope: &'a ScopedComProvider<T>,
+    scope: &'a ScopedComObject<T>,
 }
 impl<T> Deref for ScopedComWriteGuard<'_, T> {
     type Target = T;
     /// Reborrows initialized state only while this guard holds the gate.
     fn deref(&self) -> &T {
-        // SAFETY: this guard holds exclusive access to the provider.
+        // SAFETY: this guard holds exclusive access to the implementation.
         unsafe { &*self.scope.value.get() }
     }
 }
 impl<T> DerefMut for ScopedComWriteGuard<'_, T> {
     /// The gate proves exclusive access for this reborrow.
     fn deref_mut(&mut self) -> &mut T {
-        // SAFETY: the gate excludes every other provider reference.
+        // SAFETY: the gate excludes every other implementation reference.
         unsafe { &mut *self.scope.value.get() }
     }
 }

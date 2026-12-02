@@ -7,7 +7,7 @@ use neocogi_com::{NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_OUT_OF_RANGE, NcBound
 
 use crate::plugin_registry::PluginRegistry;
 
-/// Resolves the signed root contract of an issued ordinal without running provider code.
+/// Resolves the signed root contract of an issued ordinal without running implementation code.
 pub(crate) fn resolve_factory(registry: &PluginRegistry, registration: NcPluginRegistration, expected: NcInterfaceId) -> Result<NcBoundFactory, NcStatus> {
     let registered = registry.plugin_at(registration).ok_or(NC_E_OUT_OF_RANGE)?;
     let description = registered.descriptor.get();

@@ -34,7 +34,7 @@ unsafe impl Sync for NcBoundFactory {}
 pub struct NcPluginApi {
     /// Size of this table in bytes.
     pub size: usize,
-    /// Validates and atomically registers one plugin and its hard provider IDs.
+    /// Validates and atomically registers one plugin and its plugin dependency IDs.
     /// The pointer must meet [`crate::validate_plugin_descriptor`]'s readable
     /// header requirements. For the current ABI, the complete immutable descriptor
     /// graph and bootstrap code must remain live for the process lifetime.
@@ -60,9 +60,9 @@ pub struct NcPluginApi {
     /// loading; application loading wrappers must treat those as fatal too.
     pub load_plugin_library_utf8: unsafe extern "C" fn(path: *const u8, path_len: usize, out: *mut NcPluginInfo) -> NcStatus,
     /// Binds the requested IID and digest to a registration from this host before
-    /// invoking provider code. On success, writes a process-lived binding to
+    /// invoking implementation code. On success, writes a process-lived binding to
     /// `out`, which must be aligned and writable. Failure leaves output untouched.
-    /// The issuer pins the registration and provider code through registry growth.
+    /// The issuer pins the registration and implementation code through registry growth.
     pub bind_factory_plugin: unsafe extern "C" fn(registration: NcPluginRegistration, expected: NcInterfaceId, out: *mut NcBoundFactory) -> NcStatus,
     /// Writes one complete plugin record, without acquiring its factory.
     /// `out` must be writable and aligned for one record. Null returns

@@ -54,7 +54,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
     // This expression contains contract types only, never implementation type
     // parameters. Fixed-size arrays therefore also work for generic Rust owners.
     let interface_count = quote! { #nc::__nc_count_object_interfaces(#interface_chains) };
-    let providers = args.interfaces.iter().map(|iface| &iface.vtable_for_path).collect::<Vec<_>>();
+    let implementations = args.interfaces.iter().map(|iface| &iface.vtable_for_path).collect::<Vec<_>>();
     let abis = args.interfaces.iter().map(|iface| &iface.abi_path).collect::<Vec<_>>();
     // Generate the concrete storage type once. Method thunks borrow the
     // receiver through that type's layout.
@@ -121,19 +121,19 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
         // SAFETY: construction, typed storage recovery, tables, and threading
         // are generated together and select one concrete ownership policy.
         unsafe impl #impl_generics #nc::ComObject for #object_type #where_clause {
-            /// The allocating provider's `IUnknown` vtable.
+            /// The allocating module's `IUnknown` vtable.
             const UNKNOWN_VTABLE: &'static #nc::IUnknownVTable = #unknown_vtable;
             /// The vtables for this object's interfaces, with `IUnknown` at index zero.
             const VTABLES: &'static [*const #nc::IUnknownVTable] = &{
-                // Explicit Rust roots may use aliases. Each provider's nominal
+                // Explicit Rust roots may use aliases. Each implementation's nominal
                 // vtable must agree with the marker supplying its descriptors.
                 #(
                     let _: fn(&'static #nc::NcInterfaceId) -> <#abis as #nc::ComInterface>::VTable =
-                        #providers::<Self>::with_identity;
+                        #implementations::<Self>::with_identity;
                 )*
                 #nc::__nc_object_interface_vtables::<Self, { #interface_count }>(
                     #interface_chains,
-                    &[#(&#providers::<Self>::INTERFACE_TABLE,)*],
+                    &[#(&#implementations::<Self>::INTERFACE_TABLE,)*],
                 )
             };
 

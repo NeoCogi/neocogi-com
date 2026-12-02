@@ -6,7 +6,7 @@ use crate::{ComInterface, ComMut, ComRaw, ComRef, NcStatus};
 
 /// C callback for delivering a scoped interface borrow.
 ///
-/// The provider passes the caller's context unchanged and invokes the callback
+/// The implementation passes the caller's context unchanged and invokes the callback
 /// on the calling thread before returning. Two null words denote absence.
 /// A present pair supplies the exact declared interface and remains live under
 /// its declared access and threading capability until the callback returns.
@@ -15,7 +15,7 @@ use crate::{ComInterface, ComMut, ComRaw, ComRef, NcStatus};
 #[doc(hidden)]
 pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, borrow: ComRaw<I>);
 
-/// Affine permission to complete one generated provider invocation. Invariance
+/// Affine permission to complete one generated implementation invocation. Invariance
 /// prevents substituting a completion obtained from a nested invocation.
 #[doc(hidden)]
 pub struct __NcScopedCall<'id>(PhantomData<fn(&'id ()) -> &'id ()>);
@@ -35,23 +35,23 @@ impl<'id> __NcScopedCall<'id> {
 }
 
 /// Gives a thunk one fresh completion permission. The thunk moves it into its
-/// sole continuation. A normally returning provider must return that
+/// sole continuation. A normally returning implementation must return that
 /// continuation's opaque result to produce a receipt of the required brand.
 ///
 /// ```compile_fail
-/// use neocogi_com::{__nc_scoped_provider, NC_OK};
-/// __nc_scoped_provider(|_| NC_OK); // A success status cannot complete the call.
+/// use neocogi_com::{__nc_scoped_implementation, NC_OK};
+/// __nc_scoped_implementation(|_| NC_OK); // A success status cannot complete the call.
 /// ```
 ///
 /// ```compile_fail
-/// use neocogi_com::{__nc_scoped_provider, NC_OK};
-/// __nc_scoped_provider(|outer| {
-///     __nc_scoped_provider(|_inner| outer.finish(NC_OK));
+/// use neocogi_com::{__nc_scoped_implementation, NC_OK};
+/// __nc_scoped_implementation(|outer| {
+///     __nc_scoped_implementation(|_inner| outer.finish(NC_OK));
 ///     panic!()
 /// });
 /// ```
 #[doc(hidden)]
-pub fn __nc_scoped_provider(run: impl for<'id> FnOnce(__NcScopedCall<'id>) -> __NcScopedCompletion<'id>) -> NcStatus {
+pub fn __nc_scoped_implementation(run: impl for<'id> FnOnce(__NcScopedCall<'id>) -> __NcScopedCompletion<'id>) -> NcStatus {
     run(__NcScopedCall(PhantomData)).status
 }
 
@@ -192,7 +192,7 @@ impl<F, R> CallbackState<F, R> {
     {
         if let Some(borrow) = borrow {
             // SAFETY: only this invocation's single ABI delivery can take the
-            // closure. Generated providers must return its branded completion.
+            // closure. Generated implementations must return its branded completion.
             let callback = unsafe { self.callback.take().unwrap_unchecked() };
             self.result = Some(callback(borrow));
         }

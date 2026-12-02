@@ -86,8 +86,8 @@ path = "integration-tests/interface_wrapper_type_checks.rs"
 required-features = ["macros", "std"]
 
 [[test]]
-name = "provider_threading"
-path = "integration-tests/provider_threading.rs"
+name = "implementation_threading"
+path = "integration-tests/implementation_threading.rs"
 required-features = ["macros", "std"]
 
 [[test]]
@@ -99,8 +99,8 @@ name = "borrowed_calls"
 path = "integration-tests/borrowed_calls.rs"
 
 [[test]]
-name = "provider_state"
-path = "integration-tests/provider_state.rs"
+name = "implementation_state"
+path = "integration-tests/implementation_state.rs"
 
 [[test]]
 name = "inheritance"

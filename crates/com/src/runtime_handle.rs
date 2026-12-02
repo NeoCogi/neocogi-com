@@ -1,7 +1,7 @@
 //! Allocation-free access admitted from one host's immutable C service graph.
 //!
 //! The handle is available without std or the optional runtime API methods so
-//! a provider can receive/retain supplied access without discovering or owning an
+//! an implementation can receive/retain supplied access without discovering or owning an
 //! implementation. Rich runtime and persistence API wrappers remain capability-gated.
 
 use core::fmt;

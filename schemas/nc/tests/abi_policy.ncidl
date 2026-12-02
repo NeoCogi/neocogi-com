@@ -33,7 +33,7 @@ interface DescribedValue: IPolicyValue {
 }
 
 #[id("564e2ee9-f2de-4e30-959f-a82315a64394")]
-/// Typed provider that owns construction policy for `DescribedValue`.
+/// Typed implementation that owns construction policy for `DescribedValue`.
 interface ValueFactory {
     /// Creates one initialized class instance without a runtime class registry.
     fn create(&self, value: i32) -> Result<ComArc<DescribedValue>>;

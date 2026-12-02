@@ -21,7 +21,7 @@ impl IOverrideResolved for OverrideResolved {
 }
 
 pub fn exercise_explicit_override_path() -> Result<u16, NcStatus> {
-    // The provider was generated against the aliased SDK. Move its result
+    // The implementation was generated against the aliased SDK. Move its result
     // through a base handle before making the SDK's generated method call.
     let base: neocogi_com::ComArc<IOverrideResolvedAbi> = ComArc::new(OverrideResolved);
     let resolved: ComArc<IOverrideResolvedAbi> = base;

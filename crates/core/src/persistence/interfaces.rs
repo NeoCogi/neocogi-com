@@ -740,7 +740,7 @@ impl IPersistableAbi {
         162u8, 30u8, 215u8, 199u8, 243u8, 99u8, 39u8, 171u8, 21u8,
     ];
 }
-/// A provider bound to the runtime services required by its construction recipe.
+/// A factory bound to the runtime services required by its construction recipe.
 /// IDL source: `neocogi/com/persistence/objects.ncidl:24:11` (module `neocogi.com.persistence`).
 pub trait IPersistenceFactory {
     /// Rejects unsupported revisions before any child object is constructed.

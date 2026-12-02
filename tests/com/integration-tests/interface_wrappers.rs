@@ -14,7 +14,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-/// Ordinary provider state; only destruction observation is shared externally.
+/// Ordinary implementation state; only destruction observation is shared externally.
 struct State {
     /// Explicit logical closure is independent of object ownership.
     closed: Cell<bool>,
@@ -41,8 +41,8 @@ struct ExclusiveValue {
 
 /// Implements the same semantic operations for two intentionally different owners.
 macro_rules! value_methods {
-    ($provider:ty) => {
-        impl IValue for $provider {
+    ($implementation:ty) => {
+        impl IValue for $implementation {
             fn value(&self) -> Result<u32, NcStatus> {
                 if self.state.closed.get() { Err(NC_E_CLOSED) } else { Ok(42) }
             }
@@ -51,7 +51,7 @@ macro_rules! value_methods {
                 Ok(())
             }
         }
-        impl IDerived for $provider {}
+        impl IDerived for $implementation {}
     };
 }
 value_methods!(SharedValue);
@@ -82,12 +82,12 @@ unsafe impl neocogi_com_sdk::ComInterface for EquivalentDerived {
     type VTable = IDerivedVTable;
     const THREADING: neocogi_com_sdk::NcAbiThreadingMode = <IDerivedAbi as neocogi_com_sdk::ComInterface>::THREADING;
 }
-/// Hypothetical revision requested only for rejection; no provider publishes it.
+/// Hypothetical revision requested only for rejection; no implementation publishes it.
 struct OtherDerivedRevision(core::convert::Infallible, core::marker::PhantomData<*mut ()>);
 // SAFETY: this Local interface requires neither Rust worker trait.
 unsafe impl<S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for OtherDerivedRevision {}
 // SAFETY: the hypothetical revision uses this physical table and threading;
-// rejection tests never publish a provider or call through this unsupported view.
+// rejection tests never publish an implementation or call through this unsupported view.
 unsafe impl neocogi_com_sdk::ComInterface for OtherDerivedRevision {
     const INTERFACE_ID: neocogi_com_sdk::NcInterfaceId =
         neocogi_com_sdk::NcInterfaceId::new(IDerivedAbi::IID, neocogi_com_sdk::NcAbiDigest::from_static(&OTHER_DERIVED_DIGEST));

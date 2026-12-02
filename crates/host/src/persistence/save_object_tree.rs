@@ -34,7 +34,7 @@ struct SaveFrame {
     node: ComArc<IPersistableAbi>,
     /// Declared children already charged to the object budget.
     child_count: u32,
-    /// Next child to acquire in provider order.
+    /// Next child to acquire in implementation order.
     next_child: u32,
 }
 
@@ -54,7 +54,7 @@ impl ComSerialize for ObjectTree<'_> {
                     continue;
                 }
                 // The writer can refuse the child's mandatory prefix before
-                // the object provider gets a callback. Reserve just one frame.
+                // the object implementation gets a callback. Reserve just one frame.
                 SavedObject::begin_write(writer)?;
                 frames.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
                 let parent = frames.last_mut().expect("the open parent is still active");
@@ -69,7 +69,7 @@ impl ComSerialize for ObjectTree<'_> {
             Ok(())
         })();
         // On failure a child can still depend on one of its active parents.
-        // Release the deepest owner first, including during provider reentry.
+        // Release the deepest owner first, including during implementation reentry.
         while frames.pop().is_some() {}
         result
     }

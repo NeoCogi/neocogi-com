@@ -27,7 +27,7 @@ pub use host::{NcHostApi, validate_host_api};
 ///
 /// Unless a narrower lifetime is documented, views returned by runtime
 /// inspection calls remain valid for the process/Wasm-instance lifetime. The
-/// host retains its runtime state and process-pins opened provider mappings.
+/// host retains its runtime state and process-pins opened plugin mappings.
 /// The view itself owns no storage and encodes no Rust borrow lifetime.
 /// Its public API consists of the raw fields and [`Self::EMPTY`]; it has no
 /// `as_str` or `as_bytes` method. The COM facade validates and copies inspection

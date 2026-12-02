@@ -1,5 +1,5 @@
-//! One-way output primitives before and after a synchronous raw provider call.
-//! Generated-call and independent-provider tests additionally cover the binding layer.
+//! One-way output primitives before and after a synchronous raw implementation call.
+//! Generated-call and independent-implementation tests additionally cover the binding layer.
 #[allow(unused_imports, unused_macros)]
 mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
@@ -37,7 +37,7 @@ fn raw_output_initializes_only_reported_prefix_and_reuses_capacity() {
         let probe = Probe::start(Some(0));
         // SAFETY: prepared storage and its distinct count remain live for this call.
         assert_eq!(unsafe { flags(prepared.as_mut_ptr(), prepared.capacity(), prepared.written_ptr()) }, NC_OK);
-        // SAFETY: the provider initialized exactly the reported prefix.
+        // SAFETY: the implementation initialized exactly the reported prefix.
         unsafe { prepared.convert_output() }.unwrap().publish();
         assert_eq!(probe.finish().attempts, 0, "round {round}");
         assert_eq!(buffer.as_slice(), &[true, false]);
@@ -111,7 +111,7 @@ fn output_view_acquisition_is_fresh_across_unwinding() {
 }
 
 #[test]
-fn either_preparation_allocation_can_fail_before_any_provider_runs() {
+fn either_preparation_allocation_can_fail_before_any_implementation_runs() {
     for ordinal in 1..=2 {
         let mut buffer = NcOutputBuffer::<bool>::new();
         let probe = Probe::start(Some(ordinal));

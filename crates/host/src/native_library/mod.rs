@@ -10,7 +10,7 @@
 #[cfg(any(unix, windows))]
 use std::string::String;
 
-/// Native open failure before the loader attaches provider context.
+/// Native open failure before the loader attaches implementation context.
 #[derive(Debug)]
 pub enum OpenLibraryError {
     /// This target has no native loader implementation.

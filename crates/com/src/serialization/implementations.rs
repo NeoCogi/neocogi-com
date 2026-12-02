@@ -3,10 +3,10 @@
 
 use super::*;
 #[doc(hidden)]
-/// Statically typed vtable and lifecycle adapters for one provider type.
-pub struct IDeserializerVtblFor<__NcProvider>(
+/// Statically typed vtable and lifecycle adapters for one implementation type.
+pub struct IDeserializerVtblFor<__NcImplementation>(
     /// Associates dispatch with T without allocating or owning a value.
-    ::core::marker::PhantomData<__NcProvider>,
+    ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
     #[allow(unused_imports)]
@@ -74,14 +74,14 @@ const _: () = {
         identity as __nc_out_25, identity as __nc_this_26, identity as __nc_status_26,
         identity as __nc_result_26, identity as __nc_out_26,
     };
-    impl<__NcProvider> IDeserializerVtblFor<__NcProvider>
+    impl<__NcImplementation> IDeserializerVtblFor<__NcImplementation>
     where
-        __NcProvider: IDeserializer + crate::ComExclusiveObject,
+        __NcImplementation: IDeserializer + crate::ComExclusiveObject,
     {
         /// Distinct interface entries in the canonical metadata order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
-            __NcProvider,
+            __NcImplementation,
         >; 1usize] = {
             [
                 unsafe {
@@ -138,10 +138,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -151,14 +151,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::enter_value(
+            let __nc_result = <__NcImplementation as IDeserializer>::enter_value(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -170,10 +172,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:63:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -183,14 +185,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::leave_value(
+            let __nc_result = <__NcImplementation as IDeserializer>::leave_value(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -202,10 +206,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:65:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -215,14 +219,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::deserialize_unit(
+            let __nc_result = <__NcImplementation as IDeserializer>::deserialize_unit(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -234,10 +240,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:67:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -248,14 +254,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::deserialize_bool(
+            let __nc_result = <__NcImplementation as IDeserializer>::deserialize_bool(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -278,10 +286,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:69:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -292,14 +300,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::deserialize_u8(
+            let __nc_result = <__NcImplementation as IDeserializer>::deserialize_u8(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -322,10 +332,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:71:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -336,14 +346,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::deserialize_u16(
+            let __nc_result = <__NcImplementation as IDeserializer>::deserialize_u16(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -366,10 +378,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:73:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -380,14 +392,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::deserialize_u32(
+            let __nc_result = <__NcImplementation as IDeserializer>::deserialize_u32(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -410,10 +424,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:75:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -424,14 +438,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::deserialize_u64(
+            let __nc_result = <__NcImplementation as IDeserializer>::deserialize_u64(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -454,10 +470,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:77:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -468,14 +484,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::deserialize_i8(
+            let __nc_result = <__NcImplementation as IDeserializer>::deserialize_i8(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -498,10 +516,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:79:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -512,14 +530,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::deserialize_i16(
+            let __nc_result = <__NcImplementation as IDeserializer>::deserialize_i16(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -542,10 +562,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:81:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -556,14 +576,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::deserialize_i32(
+            let __nc_result = <__NcImplementation as IDeserializer>::deserialize_i32(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -586,10 +608,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:83:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -600,14 +622,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::deserialize_i64(
+            let __nc_result = <__NcImplementation as IDeserializer>::deserialize_i64(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -630,10 +654,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:85:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -644,14 +668,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::deserialize_f32(
+            let __nc_result = <__NcImplementation as IDeserializer>::deserialize_f32(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -674,10 +700,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:87:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -688,14 +714,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::deserialize_f64(
+            let __nc_result = <__NcImplementation as IDeserializer>::deserialize_f64(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -718,10 +746,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:89:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -732,14 +760,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::string_len(
+            let __nc_result = <__NcImplementation as IDeserializer>::string_len(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -762,10 +792,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:91:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -799,14 +829,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::copy_string(
+            let __nc_result = <__NcImplementation as IDeserializer>::copy_string(
                 __nc_dispatch_value,
                 __nc_arg_0,
             );
@@ -833,10 +865,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:93:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -847,14 +879,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::option_present(
+            let __nc_result = <__NcImplementation as IDeserializer>::option_present(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -877,10 +911,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:95:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -900,14 +934,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::begin_record(
+            let __nc_result = <__NcImplementation as IDeserializer>::begin_record(
                 __nc_dispatch_value,
                 __nc_arg_0_0,
             );
@@ -931,10 +967,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:97:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -962,14 +998,16 @@ const _: () = {
                 __nc_arg_0_1_values.as_slice(),
             );
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::field(
+            let __nc_result = <__NcImplementation as IDeserializer>::field(
                 __nc_dispatch_value,
                 __nc_arg_0_1,
             );
@@ -993,10 +1031,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:99:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1006,14 +1044,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::end_record(
+            let __nc_result = <__NcImplementation as IDeserializer>::end_record(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -1025,10 +1065,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:101:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1039,14 +1079,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::begin_sequence(
+            let __nc_result = <__NcImplementation as IDeserializer>::begin_sequence(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -1069,10 +1111,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:103:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1082,14 +1124,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::end_sequence(
+            let __nc_result = <__NcImplementation as IDeserializer>::end_sequence(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -1101,10 +1145,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:105:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1115,14 +1159,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::begin_map(
+            let __nc_result = <__NcImplementation as IDeserializer>::begin_map(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -1145,10 +1191,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:107:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1158,14 +1204,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::end_map(
+            let __nc_result = <__NcImplementation as IDeserializer>::end_map(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -1177,10 +1225,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:109:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1217,14 +1265,16 @@ const _: () = {
                 __nc_arg_1_values.as_slice(),
             );
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::variant_is(
+            let __nc_result = <__NcImplementation as IDeserializer>::variant_is(
                 __nc_dispatch_value,
                 __nc_arg_0_2,
                 __nc_arg_1,
@@ -1250,10 +1300,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:112:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1289,14 +1339,16 @@ const _: () = {
                 __nc_arg_1_0_values.as_slice(),
             );
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::fail(
+            let __nc_result = <__NcImplementation as IDeserializer>::fail(
                 __nc_dispatch_value,
                 __nc_arg_0_3,
                 __nc_arg_1_0,
@@ -1310,10 +1362,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:114:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1323,14 +1375,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IDeserializer>::finish(
+            let __nc_result = <__NcImplementation as IDeserializer>::finish(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -1341,10 +1395,10 @@ const _: () = {
     }
 };
 #[doc(hidden)]
-/// Statically typed vtable and lifecycle adapters for one provider type.
-pub struct ISerializationDiagnosticsVtblFor<__NcProvider>(
+/// Statically typed vtable and lifecycle adapters for one implementation type.
+pub struct ISerializationDiagnosticsVtblFor<__NcImplementation>(
     /// Associates dispatch with T without allocating or owning a value.
-    ::core::marker::PhantomData<__NcProvider>,
+    ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
     #[allow(unused_imports)]
@@ -1365,14 +1419,14 @@ const _: () = {
         identity as __nc_out_1, identity as __nc_this_2, identity as __nc_status_2,
         identity as __nc_result_2, identity as __nc_out_2,
     };
-    impl<__NcProvider> ISerializationDiagnosticsVtblFor<__NcProvider>
+    impl<__NcImplementation> ISerializationDiagnosticsVtblFor<__NcImplementation>
     where
-        __NcProvider: ISerializationDiagnostics + crate::ComObject,
+        __NcImplementation: ISerializationDiagnostics + crate::ComObject,
     {
         /// Distinct interface entries in the canonical metadata order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
-            __NcProvider,
+            __NcImplementation,
         >; 1usize] = {
             [
                 unsafe {
@@ -1405,10 +1459,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:160:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1419,14 +1473,14 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializationDiagnostics>::metadata(
+            let __nc_result = <__NcImplementation as ISerializationDiagnostics>::metadata(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -1449,10 +1503,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:162:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1486,14 +1540,14 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializationDiagnostics>::copy_message(
+            let __nc_result = <__NcImplementation as ISerializationDiagnostics>::copy_message(
                 __nc_dispatch_value,
                 __nc_arg_0,
             );
@@ -1520,10 +1574,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:164:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1557,14 +1611,14 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializationDiagnostics>::copy_path(
+            let __nc_result = <__NcImplementation as ISerializationDiagnostics>::copy_path(
                 __nc_dispatch_value,
                 __nc_arg_0_0,
             );
@@ -1590,10 +1644,10 @@ const _: () = {
     }
 };
 #[doc(hidden)]
-/// Statically typed vtable and lifecycle adapters for one provider type.
-pub struct ISerializationFormatVtblFor<__NcProvider>(
+/// Statically typed vtable and lifecycle adapters for one implementation type.
+pub struct ISerializationFormatVtblFor<__NcImplementation>(
     /// Associates dispatch with T without allocating or owning a value.
-    ::core::marker::PhantomData<__NcProvider>,
+    ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
     #[allow(unused_imports)]
@@ -1634,14 +1688,14 @@ const _: () = {
         identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
         identity as __nc_out_1,
     };
-    impl<__NcProvider> ISerializationFormatVtblFor<__NcProvider>
+    impl<__NcImplementation> ISerializationFormatVtblFor<__NcImplementation>
     where
-        __NcProvider: ISerializationFormat + crate::ComObject,
+        __NcImplementation: ISerializationFormat + crate::ComObject,
     {
         /// Distinct interface entries in the canonical metadata order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
-            __NcProvider,
+            __NcImplementation,
         >; 1usize] = {
             [
                 unsafe {
@@ -1673,10 +1727,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:128:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1723,14 +1777,14 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializationFormat>::create_serializer(
+            let __nc_result = <__NcImplementation as ISerializationFormat>::create_serializer(
                 __nc_dispatch_value,
                 __nc_arg_0,
                 __nc_arg_1,
@@ -1751,10 +1805,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:130:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1818,14 +1872,14 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializationFormat>::create_deserializer(
+            let __nc_result = <__NcImplementation as ISerializationFormat>::create_deserializer(
                 __nc_dispatch_value,
                 __nc_arg_0_0,
                 __nc_arg_1_0,
@@ -1846,10 +1900,10 @@ const _: () = {
     }
 };
 #[doc(hidden)]
-/// Statically typed vtable and lifecycle adapters for one provider type.
-pub struct ISerializationOutputVtblFor<__NcProvider>(
+/// Statically typed vtable and lifecycle adapters for one implementation type.
+pub struct ISerializationOutputVtblFor<__NcImplementation>(
     /// Associates dispatch with T without allocating or owning a value.
-    ::core::marker::PhantomData<__NcProvider>,
+    ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
     #[allow(unused_imports)]
@@ -1866,14 +1920,14 @@ const _: () = {
         identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
         identity as __nc_out_1,
     };
-    impl<__NcProvider> ISerializationOutputVtblFor<__NcProvider>
+    impl<__NcImplementation> ISerializationOutputVtblFor<__NcImplementation>
     where
-        __NcProvider: ISerializationOutput + crate::ComObject,
+        __NcImplementation: ISerializationOutput + crate::ComObject,
     {
         /// Distinct interface entries in the canonical metadata order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
-            __NcProvider,
+            __NcImplementation,
         >; 1usize] = {
             [
                 unsafe {
@@ -1905,10 +1959,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:120:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1919,14 +1973,14 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializationOutput>::byte_len(
+            let __nc_result = <__NcImplementation as ISerializationOutput>::byte_len(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -1949,10 +2003,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:122:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -1986,14 +2040,14 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializationOutput>::copy_to(
+            let __nc_result = <__NcImplementation as ISerializationOutput>::copy_to(
                 __nc_dispatch_value,
                 __nc_arg_0,
             );
@@ -2019,10 +2073,10 @@ const _: () = {
     }
 };
 #[doc(hidden)]
-/// Statically typed vtable and lifecycle adapters for one provider type.
-pub struct ISerializationPluginVtblFor<__NcProvider>(
+/// Statically typed vtable and lifecycle adapters for one implementation type.
+pub struct ISerializationPluginVtblFor<__NcImplementation>(
     /// Associates dispatch with T without allocating or owning a value.
-    ::core::marker::PhantomData<__NcProvider>,
+    ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
     #[allow(unused_imports)]
@@ -2039,14 +2093,14 @@ const _: () = {
         identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
         identity as __nc_out_1,
     };
-    impl<__NcProvider> ISerializationPluginVtblFor<__NcProvider>
+    impl<__NcImplementation> ISerializationPluginVtblFor<__NcImplementation>
     where
-        __NcProvider: ISerializationPlugin + crate::ComObject,
+        __NcImplementation: ISerializationPlugin + crate::ComObject,
     {
         /// Distinct interface entries in the canonical metadata order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
-            __NcProvider,
+            __NcImplementation,
         >; 1usize] = {
             [
                 unsafe {
@@ -2078,10 +2132,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2092,14 +2146,14 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializationPlugin>::default_format(
+            let __nc_result = <__NcImplementation as ISerializationPlugin>::default_format(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -2116,10 +2170,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:138:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2147,14 +2201,14 @@ const _: () = {
                 __nc_arg_0_values.as_slice(),
             );
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializationPlugin>::format(
+            let __nc_result = <__NcImplementation as ISerializationPlugin>::format(
                 __nc_dispatch_value,
                 __nc_arg_0,
             );
@@ -2171,10 +2225,10 @@ const _: () = {
     }
 };
 #[doc(hidden)]
-/// Statically typed vtable and lifecycle adapters for one provider type.
-pub struct ISerializerVtblFor<__NcProvider>(
+/// Statically typed vtable and lifecycle adapters for one implementation type.
+pub struct ISerializerVtblFor<__NcImplementation>(
     /// Associates dispatch with T without allocating or owning a value.
-    ::core::marker::PhantomData<__NcProvider>,
+    ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
     #[allow(unused_imports)]
@@ -2283,14 +2337,14 @@ const _: () = {
         identity as __nc_this_25, identity as __nc_status_25, identity as __nc_result_25,
         identity as __nc_out_25,
     };
-    impl<__NcProvider> ISerializerVtblFor<__NcProvider>
+    impl<__NcImplementation> ISerializerVtblFor<__NcImplementation>
     where
-        __NcProvider: ISerializer + crate::ComExclusiveObject,
+        __NcImplementation: ISerializer + crate::ComExclusiveObject,
     {
         /// Distinct interface entries in the canonical metadata order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
-            __NcProvider,
+            __NcImplementation,
         >; 1usize] = {
             [
                 unsafe {
@@ -2346,10 +2400,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:4:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2359,14 +2413,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::serialize_unit(
+            let __nc_result = <__NcImplementation as ISerializer>::serialize_unit(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -2378,10 +2434,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:6:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2400,14 +2456,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::serialize_bool(
+            let __nc_result = <__NcImplementation as ISerializer>::serialize_bool(
                 __nc_dispatch_value,
                 __nc_arg_0,
             );
@@ -2420,10 +2478,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:8:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2442,14 +2500,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::serialize_u8(
+            let __nc_result = <__NcImplementation as ISerializer>::serialize_u8(
                 __nc_dispatch_value,
                 __nc_arg_0_0,
             );
@@ -2462,10 +2522,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:10:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2484,14 +2544,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::serialize_u16(
+            let __nc_result = <__NcImplementation as ISerializer>::serialize_u16(
                 __nc_dispatch_value,
                 __nc_arg_0_1,
             );
@@ -2504,10 +2566,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:12:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2526,14 +2588,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::serialize_u32(
+            let __nc_result = <__NcImplementation as ISerializer>::serialize_u32(
                 __nc_dispatch_value,
                 __nc_arg_0_2,
             );
@@ -2546,10 +2610,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:14:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2568,14 +2632,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::serialize_u64(
+            let __nc_result = <__NcImplementation as ISerializer>::serialize_u64(
                 __nc_dispatch_value,
                 __nc_arg_0_3,
             );
@@ -2588,10 +2654,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:16:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2610,14 +2676,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::serialize_i8(
+            let __nc_result = <__NcImplementation as ISerializer>::serialize_i8(
                 __nc_dispatch_value,
                 __nc_arg_0_4,
             );
@@ -2630,10 +2698,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:18:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2652,14 +2720,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::serialize_i16(
+            let __nc_result = <__NcImplementation as ISerializer>::serialize_i16(
                 __nc_dispatch_value,
                 __nc_arg_0_5,
             );
@@ -2672,10 +2742,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:20:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2694,14 +2764,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::serialize_i32(
+            let __nc_result = <__NcImplementation as ISerializer>::serialize_i32(
                 __nc_dispatch_value,
                 __nc_arg_0_6,
             );
@@ -2714,10 +2786,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:22:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2736,14 +2808,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::serialize_i64(
+            let __nc_result = <__NcImplementation as ISerializer>::serialize_i64(
                 __nc_dispatch_value,
                 __nc_arg_0_7,
             );
@@ -2756,10 +2830,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:24:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2778,14 +2852,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::serialize_f32(
+            let __nc_result = <__NcImplementation as ISerializer>::serialize_f32(
                 __nc_dispatch_value,
                 __nc_arg_0_8,
             );
@@ -2798,10 +2874,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:26:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2820,14 +2896,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::serialize_f64(
+            let __nc_result = <__NcImplementation as ISerializer>::serialize_f64(
                 __nc_dispatch_value,
                 __nc_arg_0_9,
             );
@@ -2840,10 +2918,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:28:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2870,14 +2948,16 @@ const _: () = {
                 __nc_arg_0_10_values.as_slice(),
             );
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::serialize_string(
+            let __nc_result = <__NcImplementation as ISerializer>::serialize_string(
                 __nc_dispatch_value,
                 __nc_arg_0_10,
             );
@@ -2890,10 +2970,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:30:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2912,14 +2992,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::begin_option(
+            let __nc_result = <__NcImplementation as ISerializer>::begin_option(
                 __nc_dispatch_value,
                 __nc_arg_0_11,
             );
@@ -2932,10 +3014,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:32:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2945,14 +3027,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::end_option(
+            let __nc_result = <__NcImplementation as ISerializer>::end_option(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -2964,10 +3048,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:34:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -2986,14 +3070,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::begin_record(
+            let __nc_result = <__NcImplementation as ISerializer>::begin_record(
                 __nc_dispatch_value,
                 __nc_arg_0_12,
             );
@@ -3006,10 +3092,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:36:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -3036,14 +3122,16 @@ const _: () = {
                 __nc_arg_0_13_values.as_slice(),
             );
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::field(
+            let __nc_result = <__NcImplementation as ISerializer>::field(
                 __nc_dispatch_value,
                 __nc_arg_0_13,
             );
@@ -3056,10 +3144,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:38:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -3069,14 +3157,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::end_record(
+            let __nc_result = <__NcImplementation as ISerializer>::end_record(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -3088,10 +3178,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:40:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -3110,14 +3200,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::begin_sequence(
+            let __nc_result = <__NcImplementation as ISerializer>::begin_sequence(
                 __nc_dispatch_value,
                 __nc_arg_0_14,
             );
@@ -3130,10 +3222,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:42:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -3143,14 +3235,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::end_sequence(
+            let __nc_result = <__NcImplementation as ISerializer>::end_sequence(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -3162,10 +3256,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:44:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -3184,14 +3278,16 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::begin_map(
+            let __nc_result = <__NcImplementation as ISerializer>::begin_map(
                 __nc_dispatch_value,
                 __nc_arg_0_15,
             );
@@ -3204,10 +3300,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:46:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -3217,14 +3313,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::end_map(
+            let __nc_result = <__NcImplementation as ISerializer>::end_map(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -3236,10 +3334,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:48:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -3275,14 +3373,16 @@ const _: () = {
                 __nc_arg_1_values.as_slice(),
             );
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::begin_variant(
+            let __nc_result = <__NcImplementation as ISerializer>::begin_variant(
                 __nc_dispatch_value,
                 __nc_arg_0_16,
                 __nc_arg_1,
@@ -3296,10 +3396,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:50:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -3309,14 +3409,16 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::end_variant(
+            let __nc_result = <__NcImplementation as ISerializer>::end_variant(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -3329,10 +3431,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:53:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -3368,14 +3470,16 @@ const _: () = {
                 __nc_arg_1_0_values.as_slice(),
             );
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::fail(
+            let __nc_result = <__NcImplementation as ISerializer>::fail(
                 __nc_dispatch_value,
                 __nc_arg_0_17,
                 __nc_arg_1_0,
@@ -3389,10 +3493,10 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:55:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -3402,14 +3506,18 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComExclusiveObject>::borrow_abi_mut(__nc_this)
+                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
+                    __nc_this,
+                )
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as ISerializer>::finish(__nc_dispatch_value);
+            let __nc_result = <__NcImplementation as ISerializer>::finish(
+                __nc_dispatch_value,
+            );
             match __nc_result {
                 ::core::result::Result::Ok(()) => crate::NC_OK,
                 ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),

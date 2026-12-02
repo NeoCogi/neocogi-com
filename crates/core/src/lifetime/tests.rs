@@ -172,13 +172,13 @@ unsafe fn upgrade(control: *mut NcSharedLifetimeState, expected: &NcInterfaceId)
     unsafe { NcSharedLifetimeState::upgrade(present(control), |header| header.try_cast(expected)) }.map(|pair| pair.map(NonNullComRaw::as_raw))
 }
 
-/// Provider-specific destruction knows the exact value layout.
+/// Implementation-specific destruction knows the exact value layout.
 unsafe extern "C" fn destroy<Lifetime, Weak>(control: *mut c_void) {
     unsafe {
         (*control.cast::<Allocation<Lifetime, Weak>>()).value.assume_init_drop();
     }
 }
-/// Provider-specific freeing never runs the concrete value destructor twice.
+/// Implementation-specific freeing never runs the concrete value destructor twice.
 unsafe extern "C" fn free<Lifetime, Weak>(control: *mut c_void) {
     let allocation = unsafe { Box::from_raw(control.cast::<Allocation<Lifetime, Weak>>()) };
     allocation.observations.freed.fetch_add(1, Ordering::SeqCst);
@@ -210,7 +210,7 @@ static CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
     interfaces: [&ROOT as *const IUnknownVTable, &ALTERNATE_ROOT as *const IUnknownVTable].as_ptr(),
     interface_count: 2,
 };
-/// Allocates a fully initialized provider object with one shared owner.
+/// Allocates a fully initialized implementation object with one shared owner.
 fn allocation() -> (*mut NcSharedLifetimeState, Arc<Observations>) {
     let observations = Arc::new(Observations::default());
     let storage: Box<Allocation> = Box::new(Allocation {
@@ -396,7 +396,7 @@ fn boxed_allocation() -> (*mut NcBoxedLifetimeState, Arc<Observations>) {
     boxed_allocation_with_type_info(&BOX_CLASS)
 }
 
-/// Allocates the same concrete payload with its matching provider metadata.
+/// Allocates the same concrete payload with its matching implementation metadata.
 fn boxed_allocation_with_type_info(type_info: &'static NcObjectTypeInfo) -> (*mut NcBoxedLifetimeState, Arc<Observations>) {
     let observations = Arc::new(Observations::default());
     let storage: Box<Allocation<NcBoxedLifetimeState, ()>> = Box::new(Allocation {
@@ -759,7 +759,7 @@ fn shared_counter_contenders_claim_the_last_credit_once() {
 
 /// The public u32 diagnostic stays nonzero when the private count can grow
 /// past u32::MAX. Both the acquisition decision and release report use the
-/// actual prefix callbacks on one initialized provider allocation.
+/// actual prefix callbacks on one initialized implementation allocation.
 #[test]
 #[cfg(target_pointer_width = "64")]
 fn shared_diagnostics_cap_without_losing_owners() {

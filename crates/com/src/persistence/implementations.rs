@@ -3,10 +3,10 @@
 
 use super::*;
 #[doc(hidden)]
-/// Statically typed vtable and lifecycle adapters for one provider type.
-pub struct IObjectChildrenVtblFor<__NcProvider>(
+/// Statically typed vtable and lifecycle adapters for one implementation type.
+pub struct IObjectChildrenVtblFor<__NcImplementation>(
     /// Associates dispatch with T without allocating or owning a value.
-    ::core::marker::PhantomData<__NcProvider>,
+    ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
     #[allow(unused_imports)]
@@ -23,14 +23,14 @@ const _: () = {
         identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
         identity as __nc_out_1,
     };
-    impl<__NcProvider> IObjectChildrenVtblFor<__NcProvider>
+    impl<__NcImplementation> IObjectChildrenVtblFor<__NcImplementation>
     where
-        __NcProvider: IObjectChildren + crate::ComObject,
+        __NcImplementation: IObjectChildren + crate::ComObject,
     {
         /// Distinct interface entries in the canonical metadata order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
-            __NcProvider,
+            __NcImplementation,
         >; 1usize] = {
             [
                 unsafe {
@@ -62,10 +62,10 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:4:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -76,14 +76,14 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IObjectChildren>::count(
+            let __nc_result = <__NcImplementation as IObjectChildren>::count(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -106,10 +106,10 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:6:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -129,14 +129,14 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IObjectChildren>::get(
+            let __nc_result = <__NcImplementation as IObjectChildren>::get(
                 __nc_dispatch_value,
                 __nc_arg_0,
             );
@@ -153,10 +153,10 @@ const _: () = {
     }
 };
 #[doc(hidden)]
-/// Statically typed vtable and lifecycle adapters for one provider type.
-pub struct IPersistableVtblFor<__NcProvider>(
+/// Statically typed vtable and lifecycle adapters for one implementation type.
+pub struct IPersistableVtblFor<__NcImplementation>(
     /// Associates dispatch with T without allocating or owning a value.
-    ::core::marker::PhantomData<__NcProvider>,
+    ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
     #[allow(unused_imports)]
@@ -177,14 +177,14 @@ const _: () = {
         identity as __nc_this_4, identity as __nc_status_4, identity as __nc_result_4,
         identity as __nc_out_4,
     };
-    impl<__NcProvider> IPersistableVtblFor<__NcProvider>
+    impl<__NcImplementation> IPersistableVtblFor<__NcImplementation>
     where
-        __NcProvider: IPersistable + crate::ComObject,
+        __NcImplementation: IPersistable + crate::ComObject,
     {
         /// Distinct interface entries in the canonical metadata order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
-            __NcProvider,
+            __NcImplementation,
         >; 1usize] = {
             [
                 unsafe {
@@ -219,10 +219,10 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:12:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -233,14 +233,14 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IPersistable>::type_id(
+            let __nc_result = <__NcImplementation as IPersistable>::type_id(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -263,10 +263,10 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:14:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -277,14 +277,14 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IPersistable>::schema_version(
+            let __nc_result = <__NcImplementation as IPersistable>::schema_version(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -307,10 +307,10 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -321,14 +321,14 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IPersistable>::save_state(
+            let __nc_result = <__NcImplementation as IPersistable>::save_state(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -345,10 +345,10 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -359,14 +359,14 @@ const _: () = {
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IPersistable>::child_count(
+            let __nc_result = <__NcImplementation as IPersistable>::child_count(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -389,10 +389,10 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:20:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -412,14 +412,14 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IPersistable>::child(
+            let __nc_result = <__NcImplementation as IPersistable>::child(
                 __nc_dispatch_value,
                 __nc_arg_0,
             );
@@ -436,10 +436,10 @@ const _: () = {
     }
 };
 #[doc(hidden)]
-/// Statically typed vtable and lifecycle adapters for one provider type.
-pub struct IPersistenceFactoryVtblFor<__NcProvider>(
+/// Statically typed vtable and lifecycle adapters for one implementation type.
+pub struct IPersistenceFactoryVtblFor<__NcImplementation>(
     /// Associates dispatch with T without allocating or owning a value.
-    ::core::marker::PhantomData<__NcProvider>,
+    ::core::marker::PhantomData<__NcImplementation>,
 );
 const _: () = {
     #[allow(unused_imports)]
@@ -471,14 +471,14 @@ const _: () = {
         identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
         identity as __nc_out_1,
     };
-    impl<__NcProvider> IPersistenceFactoryVtblFor<__NcProvider>
+    impl<__NcImplementation> IPersistenceFactoryVtblFor<__NcImplementation>
     where
-        __NcProvider: IPersistenceFactory + crate::ComObject,
+        __NcImplementation: IPersistenceFactory + crate::ComObject,
     {
         /// Distinct interface entries in the canonical metadata order.
         /// T fixes each vtable's implementation; entries own no object state.
         pub const INTERFACE_TABLE: [crate::ComInterfaceTableEntry<
-            __NcProvider,
+            __NcImplementation,
         >; 1usize] = {
             [
                 unsafe {
@@ -510,10 +510,10 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:26:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -558,14 +558,14 @@ const _: () = {
                 }
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IPersistenceFactory>::validate(
+            let __nc_result = <__NcImplementation as IPersistenceFactory>::validate(
                 __nc_dispatch_value,
                 __nc_arg_0,
                 __nc_arg_1,
@@ -581,10 +581,10 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:29:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its provider-side lender ends.
+        /// Scoped delivery completes before its implementation-side lender ends.
         ///
         /// # Safety
-        /// The interface belongs to the exact live provider storage. The
+        /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
         /// Required pointers are non-null, aligned and valid for their declared storage.
@@ -625,14 +625,14 @@ const _: () = {
                 crate::ComRef::<self::IObjectChildrenAbi>::from_raw(__nc_arg_2_0)
             };
             let __nc_dispatch_value = match unsafe {
-                <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
+                <__NcImplementation as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcProvider as IPersistenceFactory>::restore(
+            let __nc_result = <__NcImplementation as IPersistenceFactory>::restore(
                 __nc_dispatch_value,
                 __nc_arg_0_0,
                 __nc_arg_1_0,

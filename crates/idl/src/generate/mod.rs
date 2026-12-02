@@ -48,7 +48,7 @@ enum GenerateErrorKind {
 enum GeneratePhase {
     /// Ordinary bindings, with or without a returned source map.
     Bindings,
-    /// Built-in interface and provider halves.
+    /// Built-in interface and implementation halves.
     Bootstrap,
     /// Serialization adapters with caller-owned session storage.
     ScopedSerialization,
@@ -183,14 +183,14 @@ impl<'a> Generation<'a> {
     }
 }
 
-/// Generated allocation-free interface contracts and their facade-owned providers.
+/// Generated allocation-free interface contracts and their facade-owned implementations.
 /// This explicit bootstrap keeps core independent of its own compiler/backend.
 pub struct BootstrapBindings {
-    /// Module constants, provider traits, raw ABI, wrappers and physical metadata.
+    /// Module constants, implementation traits, raw ABI, wrappers and physical metadata.
     /// Support paths resolve to the crate that includes this half.
     pub abi: String,
-    /// Concrete-object thunks and provider projections with SDK-local support paths.
-    pub provider: String,
+    /// Concrete-object thunks and implementation projections with SDK-local support paths.
+    pub implementation: String,
 }
 
 /// Emits built-in interfaces and automatic scalar records from the typed backend.
@@ -210,14 +210,14 @@ fn generate_bootstrap_inner(graph: &ResolvedModules, module_name: &str) -> Resul
         return Err(GenerateError::new("bootstrap cannot contain open templates"));
     }
     let mut abi = module_header(&mut generation, module)?;
-    let mut provider = String::new();
+    let mut implementation = String::new();
     for declaration in &module.source.declarations {
         match &declaration.kind {
             DeclarationKind::Interface(_) => {
                 let ancestry = interface_metadata::ancestry(&generation, module, declaration)?;
                 let parts = interface_parts(&mut generation, module, declaration, &ancestry)?;
                 abi.push_str(&format_rust(parts.abi)?);
-                provider.push_str(&format_rust(parts.provider)?);
+                implementation.push_str(&format_rust(parts.implementation)?);
             }
             DeclarationKind::Struct(record)
                 if record.persistence == crate::PersistencePolicy::Automatic && record.fields.iter().all(|field| matches!(field.ty, IdlType::Scalar(_))) =>
@@ -234,11 +234,11 @@ fn generate_bootstrap_inner(graph: &ResolvedModules, module_name: &str) -> Resul
         }
     }
     abi.push_str(&format_rust(generation.bindings.assertions(&generation.support))?);
-    Ok(BootstrapBindings { abi, provider })
+    Ok(BootstrapBindings { abi, implementation })
 }
 
 /// Emits nonretainable adapters for the mutable built-in serialization sessions.
-/// They share the owned provider's exact ABI and wire validation, while borrowing
+/// They share the owned implementation's exact ABI and wire validation, while borrowing
 /// stack-owned NCB buffers without allocating or allowing retained capabilities.
 pub fn generate_scoped_serialization_adapters(graph: &ResolvedModules, module_name: &str) -> Result<String, GenerateError> {
     with_generation_worker(GeneratePhase::ScopedSerialization, || {
@@ -253,7 +253,7 @@ pub fn generate_scoped_serialization_adapters(graph: &ResolvedModules, module_na
             let ancestry = interface_metadata::ancestry(&generation, module, declaration)?;
             let plan = interface_plan(&mut generation, module, declaration, &ancestry)?;
             let parts = crate::codegen::expand_scoped_interface_parts(plan, &generation.support).map_err(|error| GenerateError::new(error.to_string()))?;
-            output.push_str(&format_rust(parts.provider)?);
+            output.push_str(&format_rust(parts.implementation)?);
         }
         Ok(output)
     })
@@ -335,7 +335,7 @@ fn module_header(graph: &mut Generation<'_>, module: &ResolvedModule) -> Result<
 
 /// Completes one declaration with authoring metadata derived from its bound graph.
 /// Ordinary emission maps this with the declaration; allocation-free bootstrap
-/// emits ABI/provider halves directly and intentionally omits these descriptions.
+/// emits ABI/implementation halves directly and intentionally omits these descriptions.
 fn generate_declaration_metadata(
     graph: &Generation<'_>,
     module: &ResolvedModule,
@@ -570,8 +570,8 @@ fn generate_declaration(graph: &mut Generation<'_>, module: &ResolvedModule, dec
             let ancestry = interface_metadata::ancestry(graph, module, declaration)?;
             let parts = interface_parts(graph, module, declaration, &ancestry)?;
             let abi = parts.abi;
-            let provider = parts.provider;
-            let mut output = format_rust(quote! { #abi #provider })?;
+            let implementation = parts.implementation;
+            let mut output = format_rust(quote! { #abi #implementation })?;
             output.push_str(&generate_declaration_metadata(graph, module, declaration, &ancestry)?);
             return Ok(output);
         }
@@ -601,7 +601,7 @@ fn format_rust(tokens: TokenStream) -> Result<String, GenerateError> {
 }
 
 /// Emits both interface halves from one resolved ownership plan. The backend
-/// does not parse provider Rust wrappers to recover the contract it just received.
+/// does not parse implementation Rust wrappers to recover the contract it just received.
 fn interface_parts(
     graph: &mut Generation<'_>,
     module: &ResolvedModule,
@@ -616,7 +616,7 @@ fn interface_parts(
     Ok(parts)
 }
 
-/// Builds the authoritative callable plan before selecting provider storage.
+/// Builds the authoritative callable plan before selecting implementation storage.
 fn interface_plan(
     graph: &mut Generation<'_>,
     module: &ResolvedModule,

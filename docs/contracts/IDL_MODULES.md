@@ -33,11 +33,11 @@ this settled representation and the earlier reverted experiments. Interfaces
 default to local threading. `#[threading(send)]` requires Send and
 `#[threading(sync)]` requires Sync. `#[threading(shared)]` requires implementations to
 be `Send + Sync`; a derived interface cannot weaken a required shared promise.
-Generated Rust provider traits enforce these requirements on the concrete
+Generated Rust implementation traits enforce these requirements on the concrete
 implementation. Each interface marker has the corresponding Rust auto traits.
-Ownership and borrowing are separate from those permissions. A provider can
+Ownership and borrowing are separate from those permissions. An implementation can
 expose a Local facet alongside a Shared facet. A Local interface allows
-non-Send/non-Sync state when the provider's other contracts allow it.
+non-Send/non-Sync state when the implementation's other contracts allow it.
 
 See [component design](../architecture/COM_DESIGN.md) for ownership and historical rationale,
 and the [plain-Cargo sample](../../examples/com-plugin/README.md) for dynamic and
@@ -207,7 +207,7 @@ later codec limit is not such a bound. The current owner/check inventory is:
 | JSON | Logical entry bounded before another frame; parser syntax budget before child parse; writer completed syntax checked before byte emission | Existing numeric/path/format tests; writer tagged framing may temporarily exceed syntax128 but is bounded by logical depth and fixed framing overhead |
 | Host persistence | Capture checks the caller’s object limits before descendant callbacks and codec selection. Restore validates all recipes before postorder construction. | Safe and raw save and restore tests exercise these rules. Capture uses its own limits and consumes native stack space. |
 | Host dependency planner and runtime query | Iterative dependency ordering; flat distinct contract sets and compact tables | Existing planner/query tests; no runtime schema retention or shared compiler graph |
-| Generated application values, provider callbacks, trusted tool source-tree copying | Ordinary application ownership/caller policy and trusted fixture traversal | No universal arbitrary-depth destructor/callback/filesystem guarantee is implied |
+| Generated application values, implementation callbacks, trusted tool source-tree copying | Ordinary application ownership/caller policy and trusted fixture traversal | No universal arbitrary-depth destructor/callback/filesystem guarantee is implied |
 
 The inventory is a maintained ownership/validation map, not a proof from a text
 search that every possible Rust call graph is bounded. Runtime logical budgets,
@@ -304,11 +304,11 @@ generated Rust. Optional borrows carry two null words for absence or the complet
 declared object/table pair. An ordinary borrowed
 return carries the borrow of its receiver after native return. A mutable
 receiver that returns a shared borrow still stays mutably borrowed. A shared
-receiver cannot issue an ordinary mutable return. Generated providers use
+receiver cannot issue an ordinary mutable return. Generated implementations use
 the authored access of receivers, including inherited methods.
 
 A `#[scoped]` method lets a caller use a borrowed value in a synchronous
-Rust callback. The provider calls a lifetime-generic `FnOnce` while the value
+Rust callback. The implementation calls a lifetime-generic `FnOnce` while the value
 and any guard are live. The declaring marker's `with_...` helper accepts
 the appropriate receiver borrow and passes the `ComRef` or `ComMut` to the
 caller's callback. First-base prefix witnesses preserve the original physical
@@ -321,7 +321,7 @@ Receiver-bound and scoped borrowed results can accompany boxed inputs. The
 receiver borrow bounds use of an ordinary result. The actual lender keeps the
 target live and supplies the signed access and threading permissions for that
 lifetime. It can be a field of the receiver or other storage that lives long
-enough. A scoped callback can borrow from a provider-local box during synchronous
+enough. A scoped callback can borrow from an implementation-local box during synchronous
 delivery. A borrowed result requires a method without writable output buffers.
 
 A required `ComArc<I>` result transfers one strong owner. An optional
@@ -377,7 +377,7 @@ Interfaces have no implementation-role discriminator in their canonical encoding
 Canonical encoding v23 covers ordinary value and callable-interface contracts,
 including the allocation operations carried by `ComArc<I>` wires. A
 `ComBox<I>` input remains a two-word pair passed by value. Rebuild contracts,
-providers and hosts together, including built-in persistence bindings. Nominal IDs, the native ABI version, source-graph
+implementations and hosts together, including built-in persistence bindings. Nominal IDs, the native ABI version, source-graph
 schema and the host-owned runtime registry have their own contracts. A closed
 generic interface can serve as an object contract or plugin root.
 
@@ -693,7 +693,7 @@ Conversions share cumulative byte, value-count and depth budgets. Defaults are
 readable initialized active raw storage; validation cannot prove an arbitrary
 pointer is live. See [the complete contract](RECURSIVE_VALUE_CONTRACT.md).
 
-The [host/provider example](../../examples/com-plugin/README.md) declares its own
+The [host/plugin example](../../examples/com-plugin/README.md) declares its own
 observer interface and notification values. Its host owns the delivery queue.
 
 The removed `event: Message;` and `#[observer]` syntax is rejected. There are no
@@ -801,7 +801,7 @@ for parser API callers; both Cargo build helpers emit them through
 enter generated contract data. Malformed attribute syntax and duplicate explicit
 UUID overrides remain errors.
 
-Generated nominal IDs and signatures change: rebuild contracts, providers and
+Generated nominal IDs and signatures change: rebuild contracts, implementations and
 hosts together. Compiler encoding v23 records the versionless contract with
 two-word shared transfer and lender records. COM discovery uses ABI v2 for SDK 0.3.0,
 ABI v3 for SDK 0.4.0, and ABI v4 on
@@ -858,7 +858,7 @@ Rust family: `ITexture`, `ITextureAbi`, `ITextureVTable`, `ITextureVtblFor` and
 `ITextureWrapper`. The importing module reexports the existing items from its
 selected supplying Rust route; it creates no replacement interface identity or
 table. For coherent generated bindings, both owner and imported paths name the
-same Rust types. Providers can use `#[com_object(consumer::ITexture)]`, implement
+same Rust types. Implementations can use `#[com_object(consumer::ITexture)]`, implement
 `consumer::ITexture`, and query/call through `ComArc<consumer::ITextureAbi>` or
 `ComRef<'_, consumer::ITextureAbi>`. Cargo include entries explicitly forward the
 whole family so consumer globs cannot make its named companions ambiguous.
@@ -901,18 +901,18 @@ Changing an ABI-significant member sequence still changes the fingerprint.
   value types. `Status` preserves a raw `NcStatus`, including extension codes;
   method failures continue to use the implicit error side of `Result<T>`.
 - A bare record or enum parameter is copied only when its complete recursive
-  shape has self-contained wires. Owning named values use `&Value`; providers
+  shape has self-contained wires. Owning named values use `&Value`; implementations
   receive `NcValueRef` and explicitly acquire data to retain it.
 - `&Interface` and `&mut Interface` lend shared or mutable call access,
   respectively. `Option<&Interface>` permits absence.
 - Owned object results require an explicit ownership wrapper such as
   `ComArc<Interface>` or `ComBox<Interface>`; a bare interface is not a value.
-- `&str` lowers to a readable byte view for text. Providers validate UTF-8 when
+- `&str` lowers to a readable byte view for text. Implementations validate UTF-8 when
   acquiring text. Stored `String` is owned UTF-8 data; an owned COM string object
   uses the explicit `ComArc<INcString>` capability.
 - `&[T]` is a borrowed contiguous input slice whose element type is ABI-safe.
 - `&mut [T]` is fresh caller-owned output storage filled synchronously by the callee;
-  old contents are never input. Providers receive `NcOutputWriter`, callers pass
+  old contents are never input. Implementations receive `NcOutputWriter`, callers pass
   `NcOutputBuffer::output`, and only the reported prefix is acquired. A real
   transformation takes explicit readable input plus separate output. This does
   not grant mutable access to an object or retained collection. See
@@ -1014,9 +1014,9 @@ Inherited physical table fields use `<BaseAbi as ComInterface>::VTable` and
 borrowed inherited wrappers use `<BaseAbi as ComRustInterface>::Wrapper`.
 The checked marker therefore selects both representations, even if a facade
 also exposes an unrelated old `BaseVTable` or `BaseWrapper` convenience name.
-Each direct base provider's `with_identity` constructor must produce the
+Each direct base implementation's `with_identity` constructor must produce the
 vtable type associated with the checked marker. The resolved ancestry supplies
-each inherited descriptor and provider entry through the same direct parent
+each inherited descriptor and implementation entry through the same direct parent
 and index. Those entries must agree on the complete interface identity.
 Public trait/Abi/VTable/VtblFor/Wrapper names remain available. No extra query,
 reference-count operation, core/compiler dependency or runtime graph is added.
@@ -1025,7 +1025,7 @@ A custom Rust facade selected to supply an authored closed-interface import must
 expose all five public names, even for an otherwise unused import. Previously
 partial supplying facades must add the missing original exports. This does not
 apply to an unrelated handwritten trait alias used directly by an object macro;
-such a path must supply the marker/provider names that the macro derives beside
+such a path must supply the marker/implementation names that the macro derives beside
 it. The IDL compiler does not resolve arbitrary Rust aliases or inspect missing
 Rust items; unavailable supplying names cause Rust compilation errors.
 
@@ -1057,7 +1057,7 @@ filesystem transaction. Success metadata/results follow the complete publication
 Independent consumers obtain distinct Rust types with matching ABI layouts, IIDs
 and signatures. Their COM calls negotiate that exact identity, and generated
 bindings own no runtime state. The host's sole runtime registry is unaffected.
-The standalone host/provider and independent peer exercise this model. Native
+The standalone host/plugin and independent peer exercise this model. Native
 Rust helper calls still require their declared Rust types: compile helpers with
 local bindings or explicitly import the helper library's binding definitions.
 The [example contracts](../../examples/schemas) and
@@ -1126,30 +1126,30 @@ well, giving generated bindings the expected imported ABI types.
 A consumer declares Cargo dependencies for its authored `extern` modules. Closing
 an imported template can introduce free types from that template's dependencies;
 those do **not** require additional direct consumer dependencies. Cargo preserves
-which direct provider supplied each source graph, and the generator accesses
-indirect types through that provider's compiler-owned `__nc_dependencies` namespace.
+which direct implementation supplied each source graph, and the generator accesses
+indirect types through that implementation's compiler-owned `__nc_dependencies` namespace.
 For example, if consumer depends on bridge and bridge depends on leaf, a closed
 bridge template can contain leaf's `Fixed` without consumer naming the leaf crate.
 The route re-exports the original Rust type; it never creates another declaration.
 This also applies to fully qualified free types without an authored `use`.
 
-Each provider re-exports its complete transitive source-owner set under flat
+Each implementation re-exports its complete transitive source-owner set under flat
 `module_<UUIDhex>` aliases. The suffix is the existing logical module UUID, not an
 ABI signature or reversibly encoded source name; generated comments retain the
-dotted module name. Routes remain one provider hop long even across deeper graphs.
+dotted module name. Routes remain one implementation hop long even across deeper graphs.
 An authored direct dependency takes precedence; otherwise sorted logical extern
-names choose the first provider for a shared ancestor. Conflicting sources or
+names choose the first implementation for a shared ancestor. Conflicting sources or
 owner locations still fail the normal graph merge before generation.
 
 Canonical owner Rust paths remain in inspection metadata. Only Rust type/import
-access and the hidden provider namespace use consumer-specific routes. Neither
+access and the hidden implementation namespace use consumer-specific routes. Neither
 those routes nor filesystem roots affect logical IDs or ABI signatures. Pure
 `generate_rust_with_paths` callers continue supplying accessible owner locations;
 Cargo-specific routes are selected by `Module::build`. The packaged builder
 parses its own source once to select its `links` owner and dependency records,
 then uses that parsed module in resolution. The raw source record is still
 checked during incoming graph merges. Source graph schema 7
-requires providers with this namespace and rejects older sidecars. Runtime and
+requires implementations with this namespace and rejects older sidecars. Runtime and
 plugin discovery and the core baseline follow the [ABI version table](../abi.md#abi-identities-and-versions); source routes do not change
 the [canonical signature encoding](#canonical-signatures).
 
@@ -1220,7 +1220,7 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 
 | NCIDL declaration | Rust authority | Native wire and custody |
 | --- | --- | --- |
-| `&self` receiver | The thunk forms `&T` from the live target. The provider can mutate a guarded field. | Original `object` address and selected method slot. The caller keeps the lender live. |
+| `&self` receiver | The thunk forms `&T` from the live target. The implementation can mutate a guarded field. | Original `object` address and selected method slot. The caller keeps the lender live. |
 | `&mut self` receiver | The thunk forms `&mut T` under a sole owner or live exclusive borrow. | Original `object` address and selected mutable method slot. Other projections cannot overlap this writer. |
 | `&I` or `Option<&I>` input | `ComRef` grants read access for the call. | Required uses the pair directly. Optional reserves two null words for absence. |
 | `&mut I` or `Option<&mut I>` input | `ComMut` grants a writer for the call. | Required uses the pair directly. Optional reserves two null words for absence. Receiver and arguments jointly obey the alias rules. |
@@ -1231,12 +1231,12 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | Receiver-bound `&I` or `&mut I` result | Actual lender stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Required uses the pair directly. Optional reserves two null words for absence. The result borrows its target. |
 | `#[scoped]` `Option<&I>` or `Option<&mut I>` result | A real lender, such as a field guard, stays live through the callback and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Synchronous callback receives the optional pair once on success, including absence. Failure makes no delivery. |
 
-A shared provider grants shared whole-value access, including for inherited
+A shared implementation grants shared whole-value access, including for inherited
 methods. It may use a `Cell` or `RefCell` for local field mutation, and an atomic,
 `Mutex` or `RwLock` when the field must satisfy signed threading requirements.
-These remain provider-side Rust choices. The interface declares the borrow and
-its lifetime, and `Result` lets a provider report a guard conflict such as
-`NC_E_BUSY`. A provider allowing synchronous reentry avoids blocking on a guard
+These remain implementation-side Rust choices. The interface declares the borrow and
+its lifetime, and `Result` lets an implementation report a guard conflict such as
+`NC_E_BUSY`. An implementation allowing synchronous reentry avoids blocking on a guard
 held by the outer call. It can use a fallible borrow, or end its guard
 before calling out when the result does not depend on that guard. A guarded
 borrow uses `#[scoped]` if the guard can live only through synchronous delivery.
@@ -1265,7 +1265,7 @@ record to transfer weak facts. Structural metadata distinguishes `WeakObject`
 from the strong `Object` case.
 
 `#[com_object(Interface)]` implements any closed interface contract using private
-Rust fields. Shared providers use `ComArc::new(initialized_value)`. Providers marked
+Rust fields. Shared implementations use `ComArc::new(initialized_value)`. Implementations marked
 `ownership = exclusive` use `ComBox::new(initialized_value)` with the selected
 interface inferred from `ComBox<I>`. Shared weak identities can be connected
 privately after allocation and before the factory returns. Unit objects also require
@@ -1297,12 +1297,12 @@ Descriptor discovery only lends static metadata and does not acquire a factory.
 Ordinary interface methods own parameterized object construction; there are no
 IDL `class` or `factory` roles, constructor registries or erased argument bags.
 
-Hard provider requirements can be listed as `dependencies = [PLUGIN_ID]`.
+Hard implementation requirements can be listed as `dependencies = [PLUGIN_ID]`.
 There is no `contracts` list. Plugin descriptor ABI v4 contains the full factory
-identity, bootstrap pointer, plugin metadata, and provider
+identity, bootstrap pointer, plugin metadata, and plugin
 IDs. Its native getter is `nc_get_plugin_descriptor`.
 
-Dynamic loading validates and registers one plugin atomically. Providers must
+Dynamic loading validates and registers one plugin atomically. Plugins must
 already be registered; registration invokes neither factories nor dependency
 loaders. Loading and static registration issue a `RegisteredPlugin`. Root
 acquisition from the handle checks the requested signature before bootstrap.
@@ -1312,12 +1312,12 @@ and uses the same acquisition operation against the one implementation explicitl
 ## Tool ownership and migration
 
 The compiler lowers the bound graph directly into typed method and value plans.
-The same library's `neocogi_idl::codegen` module emits provider traits, C wires/vtables, method wrappers, thunks,
+The same library's `neocogi_idl::codegen` module emits implementation traits, C wires/vtables, method wrappers, thunks,
 metadata and persistence implementations from those plans. Generated contracts
 contain complete Rust instead of interface/value attributes whose expansions
 would have to recover ownership by parsing Rust types again. Core depends on
 neither compiler nor procedural macros; the explicit interface-only bootstrap emits its
-checked-in persistence ABI and the facade's provider half from the same plan.
+checked-in persistence ABI and the facade's implementation half from the same plan.
 
 Copied native records have ordinary Rust application layout. COM owns their
 explicit C wire layout and checked conversion. Direct borrowing still requires
@@ -1336,7 +1336,7 @@ for owned values and `std` where required by local code.
   Its IDL tools can inspect complete source declarations without shipping them.
 - `neocogi-inspect` reads plugin, dependency and factory metadata in
   [inspection schema 14](../../tools/neocogi-inspect/README.md). It compares exact
-  factory signatures and plans provider load order.
+  factory signatures and plans implementation load order.
 
 Use `interface` for public capabilities, required projections and typed object
 construction methods. Remove former `class` and `factory` keywords; their names,
@@ -1366,7 +1366,7 @@ Local interface records hold `qualified_name: &'static str`, an
 `InterfaceIdentity` containing the IID and required `&'static [u8; 32]` signature,
 and a static slice of those identities. Safe construction enforces the text and
 digest storage lifetimes. It does not prove handwritten records describe a real
-provider; domain admission and actual COM queries retain that responsibility.
+implementation; domain admission and actual COM queries retain that responsibility.
 Local readers follow no raw descriptor pointers. The compiler emits both local
 and physical identities from the same resolved declarations, preserving exact
 digest bytes without changing canonical encoding or the physical ABI.
@@ -1407,14 +1407,14 @@ interface Widgets {
 
 Owning and borrowed positions have distinct canonical fingerprints and inspection
 passing modes. A boxed input moves just as a by-value Rust argument does. The
-caller and provider take the same parameters in declaration order. The provider
+caller and implementation take the same parameters in declaration order. The implementation
 can store or drop a box, forward it through an ordinary call, or transfer it
 through a declared owned result. The declared return type determines status
 projection. Use `&T` to pass shared services by borrow.
 
 Generated boxed inputs and results move the exact table selected by the sender.
 Only an explicit checked raw import validates the incoming identity and selects
-the allocating provider's vtable for that interface. For the native transfer rules see
+the allocating module's vtable for that interface. For the native transfer rules see
 [by-value boxed arguments](../abi.md#by-value-boxed-arguments).
 
 Methods may combine boxes with writable output slices and copied results.

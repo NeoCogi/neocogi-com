@@ -87,7 +87,7 @@ def Frame.reborrow (f : Frame) (key : Nat) (scope : Scope) (taken : Access) : Op
   guard (f.available source taken && (scope != .worker || canSend source.view.mode taken))
   return f.install { source.view with access := taken } (.reborrow scope) [(key, some taken)]
 
-/-- Caller and provider agree on this invocation, source edge, exact result
+/-- Caller and implementation agree on this invocation, source edge, exact result
 grant and actual source access. The selected source can be a sibling or a
 separate owner. For a field, its value at the precise source is a native
 premise; replacing the object at that place invalidates the grant. -/
@@ -125,7 +125,7 @@ def beginCall (context : Context) (f : Frame) (call : Nat) : Option (Call × Fra
     [(receiver.key, some g.receiverAccess)]
   return (⟨selected, f.next⟩, { next with issued := call :: f.issued })
 
-/-- The result borrows the actual provider lender and keeps the caller reservation alive.
+/-- The result borrows the actual implementation lender and keeps the caller reservation alive.
 If they are the same original edge, project through the reservation exactly once. -/
 def installResult (context : Context) (call : Call) (f : Frame) : Option Frame := do
   let s := call.selection
@@ -258,7 +258,7 @@ example : (do
     let ended ← returnFrom released call
     return (moveOwner ended 0).isSome) = some true := rfl
 
-/-- A scoped provider can lend an independent source while a worker holds its
+/-- A scoped implementation can lend an independent source while a worker holds its
 mutable receiver. The result keeps the receiver alive. Only the worker takes
 receiver access, so a second reader or writer cannot enter before it joins. -/
 example : (do
@@ -324,7 +324,7 @@ example : ∃ after, NormalReturn scopedCtx scopedCall reserved [] (.failure 7) 
   ⟨_, .refuse rfl (by decide) rfl⟩
 
 /-- Native refusal and absence still require the invoked declaring slot.
-The absence arm needs no live provider source or readable returned table. -/
+The absence arm needs no live implementation source or readable returned table. -/
 example : ∀ events status after, ¬ Completed { scopedCtx with results := CheckedResults.empty } 5 start events status after := by
   rintro events status after ⟨_, _, began, _⟩
   cases began

@@ -16,7 +16,7 @@ extern crate self as fixture_foundation_values;
 test_contracts::foundation_values!();
 
 #[com_object(IReceiver)]
-/// Entry counting distinguishes producer rejection from provider acquisition.
+/// Entry counting distinguishes producer rejection from implementation acquisition.
 struct Receiver {
     /// Shared observation only; the receiver records only its invocation count.
     entries: Arc<AtomicUsize>,
@@ -164,7 +164,7 @@ impl Drop for Item {
 }
 
 #[com_object(IOutput)]
-/// Stateless provider deliberately uses individual writes on the consuming path.
+/// Stateless implementation deliberately uses individual writes on the consuming path.
 struct Output;
 impl IOutput for Output {
     fn ordinary(&self, bulk: bool, mut output: NcOutputWriter<'_, Deep>) -> Result<(), NcStatus> {
@@ -179,16 +179,16 @@ impl IOutput for Output {
     }
 }
 
-/// Safe generated calls and raw provider admission agree, with stack-only output.
+/// Safe generated calls and raw implementation admission agree, with stack-only output.
 #[test]
 fn admitted_identity_push_and_bulk_complete_through_generated_calls() {
     const { assert!(Deep::BORROW_ABI_REPR) };
     assert_eq!(check_buffer_output::<Deep>(1), Ok(()));
-    let provider = ::neocogi_com_sdk::ComArc::<IOutputAbi>::new(Output);
+    let implementation = ::neocogi_com_sdk::ComArc::<IOutputAbi>::new(Output);
     for bulk in [false, true] {
         let mut slots = [core::mem::MaybeUninit::<Deep>::uninit(); 1];
         let mut count = 0;
-        provider.ordinary(bulk, NcOutput::from_slots(0, &mut slots, &mut count).unwrap()).unwrap();
+        implementation.ordinary(bulk, NcOutput::from_slots(0, &mut slots, &mut count).unwrap()).unwrap();
         assert_eq!(count, 1);
         // SAFETY: successful generated publication initialized precisely one element.
         assert_eq!(unsafe { slots[0].assume_init() }, deep());
@@ -196,13 +196,13 @@ fn admitted_identity_push_and_bulk_complete_through_generated_calls() {
     let owner = ComBox::<IItemAbi>::new(Item { drops: Arc::default() });
     let identity = owner.as_raw().object;
     let mut output = NcOutputBuffer::new();
-    let owner = provider.consuming(owner, output.output(0, 1)).unwrap();
+    let owner = implementation.consuming(owner, output.output(0, 1)).unwrap();
     assert_eq!(owner.as_raw().object, identity);
     assert_eq!(owner.value(), Ok(73));
     assert_eq!(output.as_slice(), &[deep()]);
     let mut raw_output = core::mem::MaybeUninit::<<Deep as ComValue>::AbiRepr>::uninit();
     let mut written = 99;
-    let raw = provider.as_raw();
+    let raw = implementation.as_raw();
     // SAFETY: a live receiver, one aligned writable wire slot, and separate count.
     assert_eq!(
         unsafe { ((*raw.vtable).ordinary)(raw.object, 0, 0, 1, raw_output.as_mut_ptr(), &mut written) },
@@ -241,9 +241,9 @@ unsafe extern "C" fn absent_moved_result(
 
 #[test]
 fn absent_required_result_returns_status_after_input_move() {
-    let provider = ::neocogi_com_sdk::ComArc::<IOutputAbi>::new(Output);
-    let mut raw = provider.as_raw();
-    // SAFETY: the live provider supplies initialized, read-only vtable fields.
+    let implementation = ::neocogi_com_sdk::ComArc::<IOutputAbi>::new(Output);
+    let mut raw = implementation.as_raw();
+    // SAFETY: the live implementation supplies initialized, read-only vtable fields.
     let mut table = unsafe { core::ptr::read(raw.vtable) };
     table.consuming = absent_moved_result;
     raw.vtable = &table;
@@ -258,7 +258,7 @@ fn absent_required_result_returns_status_after_input_move() {
 }
 
 #[com_object(IOutput)]
-/// Forwards the owner and pre-admitted buffer storage to another provider.
+/// Forwards the owner and pre-admitted buffer storage to another implementation.
 struct ForwardOutput {
     target: ComArc<IOutputAbi>,
 }

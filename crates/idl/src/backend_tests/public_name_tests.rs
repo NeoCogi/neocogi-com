@@ -70,7 +70,7 @@ fn flag_metadata_conflict_is_source_local_and_other_public_names_stay_legal() {
     }
 }
 
-/// One real SDK consumer exercises legal prefixes, metadata, provider statuses and
+/// One real SDK consumer exercises legal prefixes, metadata, implementation statuses and
 /// standard blanket operations on the outer handle. All four ownership views call
 /// accepted application methods; parameter spellings cannot affect dispatch.
 #[test]
@@ -165,7 +165,7 @@ fn plugin_export_spelling_is_legal_with_dynamic_feature_off_and_on() {
     for printed in [false, true] {
         let function: syn::ItemFn = syn::parse_quote! {
             fn nc_get_plugin_descriptor(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<RootAbi>, neocogi_com_sdk::NcStatus> {
-                Ok(::neocogi_com_sdk::ComArc::new(Provider))
+                Ok(::neocogi_com_sdk::ComArc::new(Implementation))
             }
         };
         let args = quote::quote! { name = "proof.public_names" };
@@ -178,8 +178,8 @@ fn plugin_export_spelling_is_legal_with_dynamic_feature_off_and_on() {
             r#"
             #![allow(dead_code)]
             {bindings}
-            #[neocogi_com_sdk::com_object(interfaces(Root))] struct Provider;
-            impl Root for Provider {{ fn value(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {{ Ok(73) }} }}
+            #[neocogi_com_sdk::com_object(interfaces(Root))] struct Implementation;
+            impl Root for Implementation {{ fn value(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {{ Ok(73) }} }}
             {plugin}
             #[test] fn acquire_through_actual_descriptor() {{
                 let descriptor = plugin_descriptor();

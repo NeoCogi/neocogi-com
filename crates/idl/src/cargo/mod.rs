@@ -147,7 +147,7 @@ impl Module {
         // Each incoming graph came through one real direct Cargo dependency.
         // Keep that route while merging source ownership; source reachability
         // alone does not put every transitive crate in rustc's extern prelude.
-        let mut providers = BTreeMap::new();
+        let mut supplying_modules = BTreeMap::new();
         for dependency in &dependency_modules {
             // Bundled source is injected and fingerprinted by the resolver; it
             // has no separately built Rust crate or Cargo DEP_* exchange file.
@@ -181,7 +181,7 @@ impl Module {
                 return Err(BuildError::Idl(format!("dependency graph for {dependency:?} does not contain that module")));
             }
             for name in graph.modules.keys() {
-                providers.entry(name.clone()).or_insert_with(|| dependency.clone());
+                supplying_modules.entry(name.clone()).or_insert_with(|| dependency.clone());
             }
             merge_records(&mut records, graph.modules)?;
             // Identical contracts can be reached through different checkouts.
@@ -222,12 +222,12 @@ impl Module {
                 paths.insert(name, path).map_err(|source| BuildError::Idl(source.to_string()))?;
             }
         }
-        for (module, provider) in providers {
+        for (module, supplying_module) in supplying_modules {
             // An explicitly selected owner always wins. Otherwise sorted externs
-            // choose the same first direct provider for diamond-shaped graphs.
-            let provider = if dependency_modules.contains(&module) { &module } else { &provider };
+            // choose the same first direct dependency for diamond-shaped graphs.
+            let supplying_module = if dependency_modules.contains(&module) { &module } else { &supplying_module };
             paths
-                .route_dependency(&resolved, &module, provider)
+                .route_dependency(&resolved, &module, supplying_module)
                 .map_err(|source| BuildError::Idl(source.to_string()))?;
         }
         let emission = generate_module_emission(
@@ -392,7 +392,7 @@ impl std::error::Error for BuildError {
 }
 
 /// Schema version for Cargo-to-Cargo IDL source graph exchange.
-// Schema 7 requires each provider to expose typed transitive dependency routes.
+// Schema 7 requires each module to expose typed transitive dependency routes.
 // This is build metadata, independent of the native ABI version.
 const GRAPH_SCHEMA: u32 = 7;
 

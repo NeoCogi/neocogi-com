@@ -1,8 +1,8 @@
-//! Compile provider admission with the active compiler and execute valid COM calls.
+//! Compile implementation admission with the active compiler and execute valid COM calls.
 
 use std::{fs, path::Path, process::Command};
 
-/// Provider traits and signed owner types enforce the same interface permissions.
+/// Implementation traits and signed owner types enforce the same interface permissions.
 #[test]
 fn signed_interfaces_determine_shared_owner_permissions() {
     let owner = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -13,7 +13,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
     let project = tempfile::tempdir().unwrap();
     fs::create_dir(project.path().join("src")).unwrap();
     fs::write(project.path().join("Cargo.toml"), format!(
-        "[package]\nname='provider-threading-admission'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[dependencies]\nneocogi-com-sdk={{path={facade:?},features=['runtime']}}\nneocogi-com={{path={core:?}}}\nneocogi-com-host={{path={host:?}}}\n[build-dependencies]\nneocogi-idl={{path={compiler:?}}}\n"
+        "[package]\nname='implementation-threading-admission'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[dependencies]\nneocogi-com-sdk={{path={facade:?},features=['runtime']}}\nneocogi-com={{path={core:?}}}\nneocogi-com-host={{path={host:?}}}\n[build-dependencies]\nneocogi-idl={{path={compiler:?}}}\n"
     )).unwrap();
     fs::write(
         project.path().join("contract.ncidl"),
@@ -79,7 +79,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             )
             .output()
             .unwrap();
-        println!("provider case {action}: {}", String::from_utf8_lossy(&output.stdout));
+        println!("implementation case {action}: {}", String::from_utf8_lossy(&output.stdout));
         output
     };
 
@@ -87,10 +87,10 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         let body = format!(
             r#"
             #[com_object({attribute})]
-            struct Provider {{ state: Arc<u32> }}
-            impl Shared for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(*self.state) }} }}
+            struct Implementation {{ state: Arc<u32> }}
+            impl Shared for Implementation {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(*self.state) }} }}
             fn main() {{
-                let pointer = ComArc::<SharedAbi>::new(Provider {{ state: Arc::new(42) }});
+                let pointer = ComArc::<SharedAbi>::new(Implementation {{ state: Arc::new(42) }});
                 send::<ComArc<SharedAbi>>();
                 sync::<ComArc<SharedAbi>>();
                 let raw = pointer.as_raw();
@@ -98,56 +98,56 @@ fn signed_interfaces_determine_shared_owner_permissions() {
                 assert_eq!(pointer.clone().as_raw(), raw);
                 std::thread::spawn(move || assert_eq!(pointer.value(), Ok(42))).join().unwrap();
                 assert_eq!(<SharedAbi as ComInterface>::THREADING.as_raw(), 1);
-                println!("shared provider called");
+                println!("shared implementation called");
             }}
         "#
         );
         let output = invoke("run", &body);
         assert!(output.status.success(), "{attribute}: {}", String::from_utf8_lossy(&output.stderr));
-        assert!(String::from_utf8_lossy(&output.stdout).contains("shared provider called"));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("shared implementation called"));
     }
 
     let output = invoke(
         "run",
         r#"
         #[com_object(interfaces(Local))]
-        struct Provider { state: Rc<u32> }
-        impl Local for Provider { fn value(&self) -> Result<u32, NcStatus> { Ok(*self.state) } }
+        struct Implementation { state: Rc<u32> }
+        impl Local for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(*self.state) } }
         fn main() {
             // Establish each independent marker fixture before using it negatively.
             send::<Cell<u32>>();
             sync::<MutexGuard<'static, u32>>();
-            let pointer: ComArc<LocalAbi> = ComArc::new(Provider { state: Rc::new(42) });
+            let pointer: ComArc<LocalAbi> = ComArc::new(Implementation { state: Rc::new(42) });
             assert_eq!(pointer.value().unwrap(), 42);
-            println!("local provider and marker premises passed");
+            println!("local implementation and marker premises passed");
         }
     "#,
     );
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    assert!(String::from_utf8_lossy(&output.stdout).contains("local provider and marker premises passed"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("local implementation and marker premises passed"));
 
     let output = invoke(
         "run",
         r#"
         use std::sync::atomic::{AtomicUsize, Ordering};
         #[com_object(interfaces(Diamond), ownership = exclusive)]
-        struct Provider<T: Send + Sync + 'static> { state: T, drops: Arc<AtomicUsize> }
-        impl<T: Send + Sync + 'static> Drop for Provider<T> {
+        struct Implementation<T: Send + Sync + 'static> { state: T, drops: Arc<AtomicUsize> }
+        impl<T: Send + Sync + 'static> Drop for Implementation<T> {
             fn drop(&mut self) { self.drops.fetch_add(1, Ordering::SeqCst); }
         }
-        impl<T: Send + Sync + 'static> Local for Provider<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
-        impl<T: Send + Sync + 'static> Shared for Provider<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
-        impl<T: Send + Sync + 'static> Derived for Provider<T> {}
-        impl<T: Send + Sync + 'static> Combined for Provider<T> {}
-        impl<T: Send + Sync + 'static> Diamond for Provider<T> {}
+        impl<T: Send + Sync + 'static> Local for Implementation<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+        impl<T: Send + Sync + 'static> Shared for Implementation<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+        impl<T: Send + Sync + 'static> Derived for Implementation<T> {}
+        impl<T: Send + Sync + 'static> Combined for Implementation<T> {}
+        impl<T: Send + Sync + 'static> Diamond for Implementation<T> {}
         #[com_object(interfaces(Shared))]
         struct Phantom<T: 'static> { marker: PhantomData<fn() -> T> }
         impl<T: 'static> Shared for Phantom<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(7) } }
         fn main() {
             let drops = Arc::new(AtomicUsize::new(0));
-            let make = || ComBox::<DiamondAbi>::new(Provider { state: Arc::new(1u32), drops: drops.clone() });
+            let make = || ComBox::<DiamondAbi>::new(Implementation { state: Arc::new(1u32), drops: drops.clone() });
             let owner = make();
-            assert_eq!(Provider::<Arc<u32>>::COM_INTERFACE_COUNT, 6);
+            assert_eq!(Implementation::<Arc<u32>>::COM_INTERFACE_COUNT, 6);
             assert_eq!(owner.as_raw(), owner.query_ref::<DiamondAbi>().unwrap().as_raw());
             let local = owner.query_ref::<LocalAbi>().unwrap();
             assert!(local.same_object(owner.as_com_ref()));
@@ -188,15 +188,16 @@ fn signed_interfaces_determine_shared_owner_permissions() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(String::from_utf8_lossy(&output.stdout).contains("generic exclusive projections and phantom called"));
 
+    const MISSING_VTABLE: &str = "the implementation has no vtable for the requested interface";
     for (statement, diagnostic) in [
-        ("drop(ComBox::<TransferAbi>::new(Provider));", "constructor target is absent"),
-        ("drop(ComBox::<local_root::SharedAbi>::new(Provider));", "constructor target is absent"),
+        ("drop(ComBox::<TransferAbi>::new(Implementation));", MISSING_VTABLE),
+        ("drop(ComBox::<local_root::SharedAbi>::new(Implementation));", MISSING_VTABLE),
         (
-            "drop(ComBox::<DerivedAbi>::new(Provider).upcast::<LocalAbi>());",
+            "drop(ComBox::<DerivedAbi>::new(Implementation).upcast::<LocalAbi>());",
             "upcast target is not an exact declared base",
         ),
         (
-            "drop(ComBox::<DerivedAbi>::new(Provider).upcast::<local_root::SharedAbi>());",
+            "drop(ComBox::<DerivedAbi>::new(Implementation).upcast::<local_root::SharedAbi>());",
             "upcast target is not an exact declared base",
         ),
     ] {
@@ -205,10 +206,10 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             &format!(
                 r#"
                 mod local_root {{ include!(concat!(env!("OUT_DIR"), "/local_root.rs")); }}
-                #[com_object(interfaces(Derived, Local), ownership = exclusive)] struct Provider;
-                impl Shared for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
-                impl Derived for Provider {{}}
-                impl Local for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(7) }} }}
+                #[com_object(interfaces(Derived, Local), ownership = exclusive)] struct Implementation;
+                impl Shared for Implementation {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
+                impl Derived for Implementation {{}}
+                impl Local for Implementation {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(7) }} }}
                 fn main() {{ {statement} }}
             "#
             ),
@@ -226,16 +227,16 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             &format!(
                 r#"
                 mod local_root {{ include!(concat!(env!("OUT_DIR"), "/local_root.rs")); }}
-                #[com_object(Derived)] struct Provider;
-                impl Shared for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
-                impl Derived for Provider {{}}
-                fn main() {{ drop(ComArc::<{target}>::new(Provider)); }}
+                #[com_object(Derived)] struct Implementation;
+                impl Shared for Implementation {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
+                impl Derived for Implementation {{}}
+                fn main() {{ drop(ComArc::<{target}>::new(Implementation)); }}
             "#
             ),
         );
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(
-            !output.status.success() && error.contains("E0080") && error.contains("constructor target is absent"),
+            !output.status.success() && error.contains("E0080") && error.contains(MISSING_VTABLE),
             "{target}: {error}"
         );
     }
@@ -246,20 +247,20 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         "run",
         r#"
         #[com_object(interfaces(Local))]
-        struct LocalProvider;
-        impl Local for LocalProvider { fn value(&self) -> Result<u32, NcStatus> { Ok(19) } }
+        struct LocalImplementation;
+        impl Local for LocalImplementation { fn value(&self) -> Result<u32, NcStatus> { Ok(19) } }
 
         #[com_object(interfaces(Shared))]
-        struct SharedProvider;
-        impl Shared for SharedProvider { fn value(&self) -> Result<u32, NcStatus> { Ok(23) } }
+        struct SharedImplementation;
+        impl Shared for SharedImplementation { fn value(&self) -> Result<u32, NcStatus> { Ok(23) } }
 
         #[com_object(interfaces(Transfer))]
-        struct TransferProvider;
-        impl Transfer for TransferProvider {}
+        struct TransferImplementation;
+        impl Transfer for TransferImplementation {}
 
         #[com_object(interfaces(Share))]
-        struct ShareProvider(MutexGuard<'static, u32>);
-        impl Share for ShareProvider { fn value(&self) -> Result<u32, NcStatus> { Ok(*self.0) } }
+        struct ShareImplementation(MutexGuard<'static, u32>);
+        impl Share for ShareImplementation { fn value(&self) -> Result<u32, NcStatus> { Ok(*self.0) } }
 
         #[com_object(LoanSlots)]
         struct Slots;
@@ -284,9 +285,9 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             assert_eq!(<SharedAbi as ComInterface>::THREADING.as_raw(), 1);
             assert_eq!(<TransferAbi as ComInterface>::THREADING.as_raw(), 2);
             assert_eq!(<ShareAbi as ComInterface>::THREADING.as_raw(), 3);
-            let local: ComArc<LocalAbi> = ComArc::new(LocalProvider);
-            let shared: ComArc<SharedAbi> = ComArc::new(SharedProvider);
-            let transfer: ComArc<TransferAbi> = ComArc::new(TransferProvider);
+            let local: ComArc<LocalAbi> = ComArc::new(LocalImplementation);
+            let shared: ComArc<SharedAbi> = ComArc::new(SharedImplementation);
+            let transfer: ComArc<TransferAbi> = ComArc::new(TransferImplementation);
             use neocogi_com_sdk::{
                 NcAbiPassingDescriptor, NcAbiTypeDescriptor, NC_ABI_PASSING_COM_REF,
                 NC_ABI_THREADING_THREAD_LOCAL, NC_ABI_THREADING_THREAD_SAFE,
@@ -310,7 +311,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             }
 
             static VALUE: std::sync::Mutex<u32> = std::sync::Mutex::new(67);
-            let share: ComArc<ShareAbi> = ComArc::new(ShareProvider(VALUE.lock().unwrap()));
+            let share: ComArc<ShareAbi> = ComArc::new(ShareImplementation(VALUE.lock().unwrap()));
             let slots = ComArc::<LoanSlotsAbi>::new(Slots);
             assert_eq!(slots.check(local.as_com_ref(), shared.as_com_ref(), transfer.as_com_ref(), share.as_com_ref()), 109);
             assert!(VALUE.try_lock().is_err());
@@ -363,13 +364,13 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static ACQUIRED: AtomicUsize = AtomicUsize::new(0);
         #[com_object(Derived)]
-        struct Provider;
-        impl Shared for Provider { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
-        impl Derived for Provider {}
+        struct Implementation;
+        impl Shared for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+        impl Derived for Implementation {}
         #[neocogi_com_sdk::plugin(name = "nc.tests.threading-admission")]
         fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComArc<SharedAbi>, NcStatus> {
             ACQUIRED.fetch_add(1, Ordering::SeqCst);
-            Ok(ComArc::new(Provider))
+            Ok(ComArc::new(Implementation))
         }
         fn main() {
             let runtime = neocogi_com_host::initialize_runtime();
@@ -393,8 +394,8 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         "check",
         r#"
         use neocogi_com::serialization::{IDeserializer, IDeserializerAbi, ScopedDeserializer};
-        use neocogi_com::serialization::scope::ScopedComProvider;
-        fn local_codec<T: IDeserializer>(owner: &mut ScopedComProvider<T>) -> neocogi_com::ComMut<'_, IDeserializerAbi> {
+        use neocogi_com::serialization::scope::ScopedComObject;
+        fn local_codec<T: IDeserializer>(owner: &mut ScopedComObject<T>) -> neocogi_com::ComMut<'_, IDeserializerAbi> {
             ScopedDeserializer::<T>::lend(owner)
         }
         fn main() {}
@@ -405,8 +406,8 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         "check",
         r#"
         use neocogi_com::serialization::{IDeserializer, ScopedDeserializer};
-        use neocogi_com::serialization::scope::ScopedComProvider;
-        fn wrong_storage<A: IDeserializer, B: IDeserializer>(owner: &mut ScopedComProvider<A>) {
+        use neocogi_com::serialization::scope::ScopedComObject;
+        fn wrong_storage<A: IDeserializer, B: IDeserializer>(owner: &mut ScopedComObject<A>) {
             let _ = ScopedDeserializer::<B>::lend(owner);
         }
         fn main() {}
@@ -421,8 +422,8 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         "check",
         r#"
         use neocogi_com::serialization::{IDeserializer, ScopedDeserializer};
-        use neocogi_com::serialization::scope::ScopedComProvider;
-        fn wrong_thread<T: IDeserializer>(owner: &mut ScopedComProvider<T>) {
+        use neocogi_com::serialization::scope::ScopedComObject;
+        fn wrong_thread<T: IDeserializer>(owner: &mut ScopedComObject<T>) {
             let borrow = ScopedDeserializer::lend(owner);
             std::thread::scope(|scope| scope.spawn(move || borrow.as_raw().is_present()).join().unwrap());
         }
@@ -435,7 +436,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         "{error}"
     );
 
-    // Independent Send and Sync failures catch either missing provider bound.
+    // Independent Send and Sync failures catch either missing implementation bound.
     for (attribute, state, marker) in [
         ("interfaces(Shared)", "Rc<u32>", "Send"),
         ("Shared", "Rc<u32>", "Send"),
@@ -443,13 +444,13 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         ("interfaces(Shared)", "MutexGuard<'static, u32>", "Send"),
         ("interfaces(Shared), ownership = exclusive", "Rc<u32>", "Send"),
     ] {
-        println!("reject shared provider: {attribute}, {state}, missing {marker}");
+        println!("reject shared implementation: {attribute}, {state}, missing {marker}");
         let output = invoke(
             "check",
             &format!(
                 r#"
-            #[com_object({attribute})] struct Provider {{ state: {state} }}
-            impl Shared for Provider {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
+            #[com_object({attribute})] struct Implementation {{ state: {state} }}
+            impl Shared for Implementation {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
             fn main() {{}}
         "#
             ),
@@ -465,40 +466,40 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         (
             "generic",
             r#"
-            #[com_object(interfaces(Shared))] struct Provider<T: 'static> { state: Rc<u32>, marker: PhantomData<fn() -> T> }
-            impl<T: 'static> Shared for Provider<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+            #[com_object(interfaces(Shared))] struct Implementation<T: 'static> { state: Rc<u32>, marker: PhantomData<fn() -> T> }
+            impl<T: 'static> Shared for Implementation<T> { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
             fn main() {}
         "#,
         ),
         (
             "required sibling",
             r#"
-            #[com_object(interfaces(Combined))] struct Provider { state: Rc<u32> }
-            impl Local for Provider { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
-            impl Shared for Provider { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
-            impl Combined for Provider {}
+            #[com_object(interfaces(Combined))] struct Implementation { state: Rc<u32> }
+            impl Local for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+            impl Shared for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+            impl Combined for Implementation {}
             fn main() {}
         "#,
         ),
         (
             "inherited prefix",
             r#"
-            #[com_object(interfaces(Derived))] struct Provider { state: Rc<u32> }
-            impl Shared for Provider { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
-            impl Derived for Provider {}
+            #[com_object(interfaces(Derived))] struct Implementation { state: Rc<u32> }
+            impl Shared for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+            impl Derived for Implementation {}
             fn main() {}
         "#,
         ),
         (
             "trait without object macro",
             r#"
-            struct Provider { state: Rc<u32> }
-            impl Shared for Provider { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
+            struct Implementation { state: Rc<u32> }
+            impl Shared for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
             fn main() {}
         "#,
         ),
     ] {
-        println!("reject provider path: {label}");
+        println!("reject implementation path: {label}");
         let output = invoke("check", body);
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success(), "{label} admitted Rc");

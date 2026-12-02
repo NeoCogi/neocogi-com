@@ -58,11 +58,10 @@ impl RuntimeHandle {
 
     /// Registers a plugin descriptor and returns access to its root factory.
     ///
-    /// Registration is atomic: no plugin record becomes
-    /// visible unless its metadata, provider dependencies, and process identity
-    /// mapping are valid. Factory compatibility is checked during acquisition.
-    /// The runtime borrows dependency tables from the validated process-lived
-    /// descriptor; its provider retains the metadata allocation. Owned application
+    /// Registration publishes the plugin record after validating its metadata,
+    /// plugin dependencies, and process identity mapping. Factory compatibility is checked during acquisition.
+    /// The runtime borrows the descriptor's dependency tables. The plugin keeps
+    /// the descriptor storage alive for the process lifetime. Owned application
     /// inspection results copy their own data. Inspection through
     /// [`Self::plugin_info`] returns a separate record with first registration
     /// provenance.
@@ -80,7 +79,7 @@ impl RuntimeHandle {
     /// `plugin`, its signature/text/dependency storage, and bootstrap code must
     /// remain immutable and loaded for the process lifetime. The outer static
     /// reference alone does not establish the lifetime of reachable raw pointers.
-    /// The provider must honor the root's exact signed threading contract and
+    /// The implementation must honor the root's exact signed threading contract and
     /// the bootstrap callback's shared ownership transfer contract.
     pub unsafe fn register_plugin_descriptor(&self, plugin: &'static NcPluginDescriptor) -> Result<RegisteredPlugin, NcStatus> {
         let api = self.runtime_api();

@@ -13,22 +13,22 @@
 //!
 //! Loading returns the issued plugin registration. Catalog inspection reports
 //! plugin identity and origin paths. The host permits 1,024
-//! distinct dynamic providers and 64 simultaneous debug messengers. Live-load
+//! distinct dynamic plugins and 64 simultaneous debug messengers. Live-load
 //! failures diagnose and abort; static registration and debug capacity failures
 //! return statuses. Caller-owned persistence contexts stay outside the catalog.
 //!
 //! The host role belongs to the final application that selects this package.
-//! Interface callers and providers share the separate `neocogi-com-sdk` SDK. A
-//! provider can call other providers, and a host can implement callbacks. This
+//! Interface callers and implementations share the separate `neocogi-com-sdk` SDK. A
+//! implementation can call other implementations, and a host can implement callbacks. This
 //! implementation uses SDK ownership/contracts with `std` and core raw
 //! service records. The SDK's normal dependencies do not select this host.
 //!
 //! The Cargo package is `neocogi-com-host`; the Rust target is `neocogi_com_host`.
 //! Native and browser applications link this rlib. The linked host lends immutable
-//! C tables to every provider, including during nested acquisition.
+//! C tables to every implementation, including during nested acquisition.
 //! Pure ABI records remain in core; importing them creates no runtime state.
 //! Persistence acquires named NCB from the application's explicitly registered
-//! `nc.serialization` provider; this implementation embeds no codec or fallback.
+//! `nc.serialization` plugin; this implementation embeds no codec or fallback.
 
 #![deny(missing_docs)]
 #![deny(unsafe_op_in_unsafe_fn)]
@@ -53,7 +53,7 @@ pub use loader::{
 ///
 /// The host owns the immutable tables, callback code and synchronized state for
 /// the process/Wasm-instance lifetime. Repeated calls select that same owner,
-/// invoke no provider and load no library. Returning a typed handle keeps proof
+/// invoke no implementation and load no library. Returning a typed handle keeps proof
 /// of the complete service graph here; safe callers need not adopt raw pointers.
 /// This implementation constructs its own typed tables with their current layouts.
 pub fn initialize_runtime() -> neocogi_com_sdk::RuntimeHandle {
@@ -67,7 +67,7 @@ pub fn initialize_runtime() -> neocogi_com_sdk::RuntimeHandle {
 
 /// Initializes the selected host implementation and lends its canonical C API.
 ///
-/// Initialization is empty, infallible and idempotent. It invokes no provider,
+/// Initialization is empty, infallible and idempotent. It invokes no implementation,
 /// loads no library and seeds no contract registry. State, immutable tables and
 /// callback code remain valid for the process/Wasm-instance lifetime, including
 /// after the application entry returns. Copies of the supplied access do not

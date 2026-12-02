@@ -1,4 +1,4 @@
-//! Independent Windows provider with a real ordinary helper DLL import.
+//! Independent Windows implementation with a real ordinary helper DLL import.
 
 use neocogi_com::{
     IUnknown, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_CLOSED, NC_E_POINTER, NC_OK, NcFactoryResult, NcPluginDescriptor, NcStaticUtf8,
@@ -17,7 +17,7 @@ unsafe extern "C" fn acquire(host: *const neocogi_com::NcHostApi) -> NcFactoryRe
     NcFactoryResult::__nc_failure(if admitted.is_err() { admitted } else { NC_E_CLOSED })
 }
 
-/// Process-lifetime immutable provider metadata owned by this mapping.
+/// Process-lifetime immutable implementation metadata owned by this mapping.
 static DESCRIPTION: NcPluginDescriptor = NcPluginDescriptor {
     abi_magic: NC_COM_ABI_MAGIC,
     abi_version: NC_COM_ABI_VERSION,

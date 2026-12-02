@@ -153,16 +153,16 @@ pub enum InterfaceOwnership {
 pub struct ParentProjection {
     /// Position in the authored direct-base list.
     pub direct: usize,
-    /// Position in that parent's descriptor and typed provider arrays.
+    /// Position in that parent's descriptor and typed implementation arrays.
     pub entry: usize,
 }
 
 /// Complete callable contract supplied by the bound IDL graph.
 /// Identity, signature and bases are required resolved data, never syntax options.
 pub struct InterfacePlan {
-    /// Whether an authored or inherited slot needs exclusive provider access.
+    /// Whether an authored or inherited slot needs exclusive implementation access.
     pub requires_exclusive: bool,
-    /// Public provider trait name, retaining the compiler's source location.
+    /// Public implementation trait name, retaining the compiler's source location.
     pub name: Ident,
     /// Visibility of every public companion emitted for this declaration.
     pub visibility: syn::Visibility,
@@ -176,7 +176,7 @@ pub struct InterfacePlan {
     pub qualified_name: String,
     /// Minimum threading capability promised by this interface.
     pub threading: crate::Threading,
-    /// Ordered bound provider paths; first entry supplies the physical prefix.
+    /// Ordered bound implementation paths; first entry supplies the physical prefix.
     pub bases: Vec<syn::Path>,
     /// Inherited projections in first-supplier order. The owning interface is implicit.
     pub inherited_projections: Vec<ParentProjection>,

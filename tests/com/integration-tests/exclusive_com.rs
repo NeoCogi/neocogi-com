@@ -96,7 +96,7 @@ fn copied_value_owner(state: Value) -> ComBox<IValueAbi> {
     let raw = ComBox::<IValueAbi>::new(state).into_raw();
     assert_ne!(raw.vtable, &COPIED_VALUE_TABLE as *const _);
     // SAFETY: object, threading, identity and methods match this concrete Value.
-    // Move its existing sole owner; the copied table and provider code are static.
+    // Move its existing sole owner; the copied table and implementation code are static.
     let owner: ComBox<IValueAbi> = unsafe {
         ComBox::from_raw(neocogi_com_sdk::ComRaw {
             object: raw.object,
@@ -157,7 +157,7 @@ struct Container {
     child: Option<ComBox<IValueAbi>>,
 }
 impl IContainer for Container {
-    /// A rejected child drops from the provider local.
+    /// A rejected child drops from the implementation local.
     fn insert(&mut self, child: ComBox<IValueAbi>, reject: bool) -> Result<(), NcStatus> {
         // Inspect through the sender's selected table even on rejection.
         assert!(child.value().is_ok());
@@ -317,7 +317,7 @@ fn moved_inputs_support_receiver_and_scoped_borrows() {
     assert_eq!(next_drops.load(Ordering::SeqCst), 0);
 
     // The scoped visit borrows a local owner only until its continuation ends.
-    // See provider_local_borrow_ends_before_moved_input_drops in proof/ComProof/BorrowExamples.lean.
+    // See implementation_local_borrow_ends_before_moved_input_drops in proof/ComProof/BorrowExamples.lean.
     let local = value();
     let local_drops = local.drops.clone();
     let child = ComBox::<IValueAbi>::new(local);
@@ -350,7 +350,7 @@ fn boxed_construction_publishes_the_canonical_table() {
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 
-/// Ordinary fields retain moved values even on provider failure.
+/// Ordinary fields retain moved values even on implementation failure.
 struct Pair {
     values: Option<[ComBox<IValueAbi>; 2]>,
     calls: Rc<Cell<usize>>,
@@ -380,7 +380,7 @@ unsafe impl ComObject for Pair {
     const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, &IPairVtblFor::<Self>::VTABLE.unknown];
 
     unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
-        // SAFETY: the receiver points to this boxed provider's exact storage.
+        // SAFETY: the receiver points to this boxed implementation's exact storage.
         unsafe { __ComBoxedInner::<Self>::borrow_ref(object) }
     }
 }
@@ -422,7 +422,7 @@ impl IPair for ForwardPair {
 }
 
 /// Both thunks preserve the supplied callable table. After an error,
-/// each owner drops in the call or stays in the provider until it drops.
+/// each owner drops in the call or stays in the implementation until it drops.
 /// Boxed.owner_action_requires_idle in proof/ComProof/Boxed.lean covers the move's precondition.
 #[test]
 fn forwarded_owners_drop_or_remain_stored_after_error() {
@@ -549,9 +549,9 @@ fn owner_projection_checks_the_complete_revision_before_reusing_a_table() {
 #[repr(align(128))]
 /// Generic over-aligned state exercises typed exclusive allocation.
 struct AlignedBox<T: 'static> {
-    /// The provider takes the concrete payload out during destruction.
+    /// The implementation takes the concrete payload out during destruction.
     marker: Option<T>,
-    /// Observes the payload after the provider's destructor runs.
+    /// Observes the payload after the implementation's destructor runs.
     dropped: Arc<std::sync::Mutex<Option<(usize, T)>>>,
 }
 impl<T> Drop for AlignedBox<T> {
@@ -561,7 +561,7 @@ impl<T> Drop for AlignedBox<T> {
     }
 }
 
-/// Provider-local storage preserves alignment and drops the exact payload.
+/// Implementation-local storage preserves alignment and drops the exact payload.
 #[test]
 fn generic_exclusive_storage_preserves_alignment() {
     let dropped = Arc::new(std::sync::Mutex::new(None));
@@ -687,7 +687,7 @@ impl ILocalLock for LocalLock {
 }
 
 #[test]
-fn boxed_transfer_and_sharing_follow_independent_provider_evidence() {
+fn boxed_transfer_and_sharing_follow_independent_implementation_evidence() {
     let mut owner = ComBox::<ITransferCellAbi>::new(TransferCell(std::cell::Cell::new(7)));
     std::thread::scope(|scope| {
         let mut borrow = owner.as_com_mut();
@@ -706,7 +706,7 @@ fn boxed_transfer_and_sharing_follow_independent_provider_evidence() {
 }
 
 #[com_object(IGuardedCell)]
-/// The local provider borrows the state that owns its replaceable child.
+/// The local implementation borrows the state that owns its replaceable child.
 struct GuardedCell {
     state: RefCell<GuardedState>,
 }
@@ -742,10 +742,10 @@ impl IGuardedCell for GuardedCell {
 /// guard ends, and a reentrant replacement drops the incoming owner.
 #[test]
 fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
-    let provider = ::neocogi_com_sdk::ComArc::<IGuardedCellAbi>::new(GuardedCell {
+    let implementation = ::neocogi_com_sdk::ComArc::<IGuardedCellAbi>::new(GuardedCell {
         state: RefCell::new(GuardedState { child: None }),
     });
-    assert_eq!(IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |_| ()), Ok(None));
+    assert_eq!(IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |_| ()), Ok(None));
 
     let first = value();
     let drops = first.drops.clone();
@@ -757,18 +757,18 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
     });
     let child = child.query::<ITransferCellAbi>().unwrap();
     let first = child.as_raw();
-    provider.replace(child).unwrap();
+    implementation.replace(child).unwrap();
 
     let second = value();
     let rejected_drops = second.drops.clone();
     let second = ComBox::<ITransferCellAbi>::new(second);
-    IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut borrow| {
+    IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |mut borrow| {
         assert_eq!(std::thread::current().id(), initiator);
         assert_eq!(borrow.as_raw(), first);
         assert_eq!(borrow.value(), Ok(43));
-        assert_eq!(provider.replace(second), Err(NC_E_BUSY));
+        assert_eq!(implementation.replace(second), Err(NC_E_BUSY));
         assert_eq!(rejected_drops.load(Ordering::SeqCst), 1);
-        assert!(matches!(IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |_| ()), Err(NC_E_BUSY)));
+        assert!(matches!(IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |_| ()), Err(NC_E_BUSY)));
         std::thread::scope(|scope| {
             let mut borrow = borrow.as_com_mut();
             scope.spawn(move || borrow.set(84)).join().unwrap().unwrap();
@@ -778,16 +778,16 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
     .unwrap()
     .unwrap();
     assert_eq!(
-        IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |borrow| borrow.value()),
+        IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| borrow.value()),
         Ok(Some(Ok(84)))
     );
     assert_eq!(drops.load(Ordering::SeqCst), 0);
     let replacement = value();
     let replacement_drops = replacement.drops.clone();
-    provider.replace(ComBox::new(replacement)).unwrap();
+    implementation.replace(ComBox::new(replacement)).unwrap();
     assert_eq!(drops.load(Ordering::SeqCst), 1);
     assert_eq!(replacement_drops.load(Ordering::SeqCst), 0);
-    drop(provider);
+    drop(implementation);
     assert_eq!(replacement_drops.load(Ordering::SeqCst), 1);
 }
 

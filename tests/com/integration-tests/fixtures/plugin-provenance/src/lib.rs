@@ -1,4 +1,4 @@
-//! Independent provider with no embedded runtime. Its bootstrap returns a
+//! Independent plugin with no embedded runtime. Its bootstrap returns a
 //! distinctive error, proving retained code executes even after the file vanishes.
 
 use neocogi_com::{
@@ -13,7 +13,7 @@ unsafe extern "C" fn acquire(host: *const neocogi_com::NcHostApi) -> NcFactoryRe
     NcFactoryResult::__nc_failure(if admitted.is_err() { admitted } else { NC_E_CLOSED })
 }
 
-/// Process-lifetime immutable provider metadata owned by this mapping.
+/// Process-lifetime immutable implementation metadata owned by this mapping.
 static DESCRIPTION: NcPluginDescriptor = NcPluginDescriptor {
     abi_magic: NC_COM_ABI_MAGIC,
     abi_version: NC_COM_ABI_VERSION,

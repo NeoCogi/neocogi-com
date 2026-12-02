@@ -23,7 +23,7 @@ fn native_plugin_origin_is_atomic_idempotent_and_process_pinned() {
     // Distinct copied mappings expose different descriptor addresses despite
     // identical metadata. The fatal load must fail at identity publication.
     let child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "conflicting_provider_child", "--nocapture"])
+        .args(["--exact", "conflicting_plugin_child", "--nocapture"])
         .env(CONFLICT_PATHS, std::env::join_paths([&first, &second]).unwrap())
         .output()
         .unwrap();
@@ -100,7 +100,7 @@ fn native_plugin_origin_is_atomic_idempotent_and_process_pinned() {
 
 /// Isolates the mandatory-load abort from the parent test runner.
 #[test]
-fn conflicting_provider_child() {
+fn conflicting_plugin_child() {
     let Some(paths) = std::env::var_os(CONFLICT_PATHS) else {
         return;
     };
@@ -109,7 +109,7 @@ fn conflicting_provider_child() {
         // SAFETY: The parent created these trusted independent native fixtures.
         unsafe { runtime.load_plugin_library(path) };
     }
-    panic!("a second provider claiming the same GUID must abort");
+    panic!("a second implementation claiming the same GUID must abort");
 }
 
 /// Builds only ABI-core and this DSO, keeping all artifacts under the workspace

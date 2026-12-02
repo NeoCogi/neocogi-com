@@ -9,7 +9,7 @@ conservatively reserves the source place for lending. It does not infer Rust
 lifetimes or implement rustc's treatment of disjoint places and two-phase borrows.
 
 The tree records live borrows. Its root identifies the handle lending the value.
-A provider grant can identify the allocation separately from that handle. All independently callable routes
+An implementation grant can identify the allocation separately from that handle. All independently callable routes
 to a boxed value must belong to the same tree for the exclusion theorem to apply.
 
 The multi-root operations for a generated invocation are in [BorrowCall](BorrowCall.lean).
@@ -22,7 +22,7 @@ protocol’s sticky duplicate error as a reference for invalid traces.
 lend from `&self` and `&mut self` respectively. `ComMut::as_com_ref` and
 `ComMut::as_com_mut` in `crates/core/src/arc.rs` reborrow a live reference.
 The `ComRef<'a, T>` and `ComMut<'a, T>` types carry a lifetime and a signed
-interface. Rust reads the marker's Send and Sync traits. Native providers owe
+interface. Rust reads the marker's Send and Sync traits. Native implementations owe
 the same guarantees for their signed interfaces. A reborrow keeps the same
 signature. Selecting another facet uses its signature, checked against the
 source. An ABI result identifies its checked invocation, exact slot and actual lender.
@@ -73,9 +73,9 @@ theorem within_trans {outer mid inner : Place}
 
 /-- Independent evidence for exclusive transfer and shared use on another thread. -/
 structure Threading where
-  /-- The provider's value and applicable destruction can move to another thread. -/
+  /-- The implementation's value and applicable destruction can move to another thread. -/
   send : Bool
-  /-- The provider permits a shared reference to be used from another thread. -/
+  /-- The implementation permits a shared reference to be used from another thread. -/
   sync : Bool
   deriving DecidableEq, Repr
 
@@ -141,7 +141,7 @@ structure ResultSlot where
   optional : Bool
   deriving DecidableEq, Repr
 
-/-- One checked result and the provider's actual, already selected lender.
+/-- One checked result and the implementation's actual, already selected lender.
 Receiver identity, lender identity and object identity are separate facts. -/
 structure ResultGrant where
   /-- This call's key, even when a later call reuses the slot and both handles. -/
@@ -156,7 +156,7 @@ structure ResultGrant where
   receiverMode : Threading
   /-- Receiver allocation identity supplied by the invocation. -/
   receiverObject : Nat
-  /-- Place of the provider's selected field or independent lender. -/
+  /-- Place of the implementation's selected field or independent lender. -/
   lender : Place
   /-- Allocation identity of the selected lender's target. -/
   lenderObject : Nat
@@ -181,7 +181,7 @@ structure ResultGrant where
 def ResultGrant.declaration (grant : ResultGrant) (delivery : ResultDelivery) : ResultSlot :=
   ⟨grant.receiverAccess, grant.access, grant.mode, delivery, grant.identity, grant.optional⟩
 
-/-- Slot declarations and provider evidence that a typed call has a live lender
+/-- Slot declarations and implementation evidence that a typed call has a live lender
 for the required lifetime.
 Ordinary and scoped delivery carry the same exact present pair.
 Scoped authority starts at the first present callback. -/
@@ -199,7 +199,7 @@ structure CheckedResults where
 def CheckedResults.empty : CheckedResults :=
   ⟨fun _ => none, fun _ _ => False, fun _ => none, fun _ => none⟩
 
-/-- The grant must match the declared slot, the provider's live lender, and the returned pair. -/
+/-- The grant must match the declared slot, the implementation's live lender, and the returned pair. -/
 def CheckedResults.MatchesGrant (context : CheckedResults) (grant : ResultGrant)
     (delivery : ResultDelivery) : Prop :=
   context.slots grant.slot = some (grant.declaration delivery) ∧
@@ -603,7 +603,7 @@ theorem Step.enter_records
   | enter => simp [InvocationProgress.record]
 
 /-- A callback uses the returned pair of its declared slot.
-The provider's grant continues to supply the live lender and its permissions. -/
+The implementation's grant continues to supply the live lender and its permissions. -/
 theorem Step.enter_matches_grant
     (step : Step context access place mode before (.issue .callback (.result grant)) after) :
     context.MatchesGrant grant .callback := by
@@ -688,7 +688,7 @@ theorem Trace.shared_never_writes
 child. In particular a nested worker must join before a callback can finish.
 The `scoped_mutable_result_holds_field_guard_through_joined_worker` Rust test
 shows the `RefCell` guard, synchronous callback, and `std::thread::scope` that
-provide those boundaries in one COM provider. Worker completion is a premise. -/
+provide those boundaries in one COM implementation. Worker completion is a premise. -/
 theorem ending_exclusive
     (step : BorrowStep context .exclusive place mode (.writing target returned borrow child) event .idle) :
     child = .idle ∧ event = borrow.finishEvent := by

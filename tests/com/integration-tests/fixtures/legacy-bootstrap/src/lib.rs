@@ -12,7 +12,7 @@ fn record_marker(value: &[u8]) {
     std::fs::write(path, value).expect("write bootstrap marker");
 }
 
-/// Ordinary provider-local object for the compatible control.
+/// Ordinary implementation-local object for the compatible control.
 #[cfg(feature = "current")]
 #[neocogi_com_sdk::com_object(neocogi_com_sdk::persistence::IObjectChildren)]
 struct EmptyChildren;
@@ -73,7 +73,7 @@ mod legacy {
         qualified_name: NcStaticUtf8,
         /// Application version text, independent of SDK version.
         plugin_version: NcStaticUtf8,
-        /// No required peer providers.
+        /// No required peer implementations.
         dependency_count: u32,
         /// Empty arrays may use a null pointer.
         dependencies: *const NcPluginDependencyDescriptor,

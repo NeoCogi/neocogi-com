@@ -32,7 +32,7 @@ pub struct NcHostApi {
     /// Required immutable diagnostics operation table in the same host.
     pub debug: *const NcDebugApi,
     /// Required immutable caller-owned persistence operation table in that host.
-    /// Its presence does not guarantee a serialization provider; see
+    /// Its presence does not guarantee a serialization plugin; see
     /// [`NcPersistenceApi`] for the application's explicit registration duty.
     pub persistence: *const NcPersistenceApi,
 }

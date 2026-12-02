@@ -79,7 +79,7 @@ struct Case {
     name: &'static str,
     /// Final executable owns the process runtime and application assertions.
     host: Build,
-    /// Providers retain allocator-local object destruction.
+    /// Plugins retain allocator-local object destruction.
     plugin: Build,
 }
 /// Deliberately small compatibility matrix shared by selection and receipts.
@@ -142,9 +142,9 @@ pub(crate) enum Suite {
     BuildFlags,
     /// Pure Rust ownership/raw-storage interpretation.
     Safety,
-    /// AddressSanitizer for host and providers together.
+    /// AddressSanitizer for host and plugins together.
     Address,
-    /// ThreadSanitizer for host and providers together.
+    /// ThreadSanitizer for host and plugins together.
     Thread,
     /// Both sanitizer cases, successful only after both finish.
     Sanitizers,
@@ -239,7 +239,7 @@ impl Sanitizer {
 
 /// Shipped IDL operation required by both compiler-floor and archive qualification.
 /// Keep the exact library-test path here so package and checkout gates agree.
-pub(crate) const IMPORTED_INTERFACE_PROVIDER_TEST: &str = "backend_tests::binding_admission_tests::imported_interface_paths_construct_providers";
+pub(crate) const IMPORTED_INTERFACE_IMPLEMENTATION_TEST: &str = "backend_tests::binding_admission_tests::imported_interface_paths_construct_implementations";
 
 /// Compiler-floor coverage of the Rust traits behind imported interface signatures.
 pub(crate) const IMPORTED_INTERFACE_AUTO_TRAITS_TEST: &str = "backend_tests::binding_admission_tests::imported_declaration_requires_exact_rust_auto_traits";
@@ -503,7 +503,7 @@ fn clean(runner: &Runner, build: Build, target: &Path) -> Result<()> {
     )?;
     Ok(())
 }
-/// Own independently built providers and final host; publish success after cleanup.
+/// Own independently built plugins and final host; publish success after cleanup.
 fn execute(runner: &Runner, case: Case, linked: bool, sanitizer: Option<Sanitizer>) -> Result<Value> {
     crate::process::progress(format_args!("{}\n", serde_json::to_string(&case)?));
     let mut versions = BTreeMap::new();
@@ -522,7 +522,7 @@ fn execute(runner: &Runner, case: Case, linked: bool, sanitizer: Option<Sanitize
         })
         .collect::<std::result::Result<_, _>>()?;
     if triples.len() != 1 {
-        return Err("host/provider compilers must target the same native C ABI".into());
+        return Err("host/plugin compilers must target the same native C ABI".into());
     }
     let native = *triples.first().unwrap();
     let owner = runner.scratch("compatibility-")?;
@@ -611,7 +611,7 @@ fn execute(runner: &Runner, case: Case, linked: bool, sanitizer: Option<Sanitize
             .map(|entry| entry.map(|e| e.file_name()))
             .collect::<std::io::Result<BTreeSet<_>>>()?;
         if actual != expected {
-            return Err("deployment must contain exactly host and two runtime-free providers".into());
+            return Err("deployment must contain exactly host and two runtime-free plugins".into());
         }
         runtime.root = stage.clone();
         let output = runtime.run(stage.join(&executable), [stage.join(&plugin), stage.join(&peer)])?;
@@ -629,7 +629,7 @@ const MIRI_SKIPS: &[&str] = &[
     "buffer_count_includes_each_nested_record",
     "buffers_count_selected_variants_without_charging_larger_alternatives",
     "maximum_variant_cost_is_admitted_before_dispatch_on_both_sides",
-    "provider_validates_all_converted_outputs_before_publishing_any",
+    "implementation_validates_all_converted_outputs_before_publishing_any",
     "method_names::tests::every_public_handle_receiver_is_reserved",
 ];
 /// Interpret memory-access targets without native loading or diagnostic suppression.
@@ -691,7 +691,7 @@ fn safety(runner: &Runner) -> Result<Value> {
             ),
         ];
         let mut interfaces = vec![
-            ("provider_state", "local_and_foreign_calls_share_one_field"),
+            ("implementation_state", "local_and_foreign_calls_share_one_field"),
             (
                 "com_main",
                 "copied_access::copied_access_outlives_the_outer_record_and_shares_state_across_threads",
@@ -716,7 +716,7 @@ fn safety(runner: &Runner) -> Result<Value> {
             if name == "exclusive_com" {
                 required.extend([
                     "thread_safe_owner_and_scoped_borrows_preserve_lifetime",
-                    "boxed_transfer_and_sharing_follow_independent_provider_evidence",
+                    "boxed_transfer_and_sharing_follow_independent_implementation_evidence",
                     "scoped_mutable_result_holds_field_guard_through_joined_worker",
                 ]);
             }

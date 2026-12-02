@@ -6,7 +6,7 @@ use neocogi_com_sdk::{NcStatus, NcOutputWriter, NC_E_INVALID_ARG, NC_E_OUT_OF_RA
 pub(crate) struct Details<'a> {
     /// Original operation status, independent of the diagnostic query's status.
     pub status: NcStatus,
-    /// Stable provider-owned UTF-8 until the session is destroyed.
+    /// Stable implementation-owned UTF-8 until the session is destroyed.
     pub message: &'a str,
     /// Logical path or `$` when only a byte cursor is available.
     pub path: &'a str,

@@ -5,7 +5,7 @@ publish the results together after checking the status and validating every
 output.
 
 Resolved NCIDL methods with writable output buffers declare an explicit `Result`.
-Providers can propagate writer failures, and callers receive preparation and
+Implementations can propagate writer failures, and callers receive preparation and
 completion errors. A successful call can publish an empty prefix.
 
 ## Example
@@ -16,7 +16,7 @@ interface IContainer {
 }
 ```
 
-The Rust provider receives the box by value.
+The Rust implementation receives the box by value.
 
 ```rust,ignore
 fn accept(
@@ -36,15 +36,15 @@ fn accept(
 The caller owns `NcOutputBuffer<bool>` and passes `flags.output(0, count)`.
 Acquiring that output view immediately discards old buffer results while
 retaining native and wire capacity. Each buffer has its own initialized-prefix
-count pointer. If `prepare_insertion()` fails, Rust drops the provider-local
-`item`. A provider that stores the item before a later error retains ownership.
+count pointer. If `prepare_insertion()` fails, Rust drops the implementation-local
+`item`. An implementation that stores the item before a later error retains ownership.
 
 ## Ordering and publication
 
 ```mermaid
 sequenceDiagram
     participant C as Generated caller
-    participant T as Generated provider thunk
+    participant T as Generated implementation thunk
     participant P as Implementation
     C->>C: Acquire output views; discard every previous result
     C->>C: Admit maximum output cost; reserve native and wire capacity
@@ -67,14 +67,14 @@ occupy spare native capacity. The visible length or forwarded count stays
 zero through errors, unwinding, and dropping or forgetting an acquired guard.
 A retry prepares a fresh output using the same destination and allocation.
 Only the reported prefix is read; unused capacity can remain uninitialized.
-The provider may have modified raw bytes on failure, but neither safe callers nor
+The implementation may have modified raw bytes on failure, but neither safe callers nor
 raw callers may interpret those bytes as results after a failed status.
 
 A reusable converted buffer retains two local allocations: native result capacity
-and raw wire capacity. Providers write directly into the caller's wire storage. Identity-wire
+and raw wire capacity. Implementations write directly into the caller's wire storage. Identity-wire
 numeric outputs use only native storage, preserving bulk copy.
 `NcOutput::from_slots` permits allocation-free identity-only stack storage;
-`NcOutputWriter::forward` permits allocation-free synchronous provider delegation
+`NcOutputWriter::forward` permits allocation-free synchronous implementation delegation
 through the same raw slots. Both publish a count only after complete acquisition.
 
 ## Maximum output cost
@@ -99,7 +99,7 @@ are no incoming output elements whose actual contents could justify admission.
 | Copied scalar or aggregate return | Actual-value budget applied during result conversion. |
 
 Caller preparation checks the capacity against the converted element maximum
-and reserves storage before dispatch. Provider thunks also check admission
+and reserves storage before dispatch. Implementation thunks also check admission
 before invoking the implementation. Each side checks the sizes for its own
 compiler. The per-buffer limits are 8 MiB of element storage, 1,000,000 visited
 values, and depth 64. Checked multiplication rejects overflow. Empty output
@@ -142,7 +142,7 @@ failures, destruction of moved owners, output completion with allocation
 disabled, maximum-cost rejection, and malformed successful output.
 
 [`boxed_return_drops_on_late_output_error`](../../tests/com/integration-tests/support/output_completion_fixture.rs)
-passes an input box that the provider stores, then acquires a separate boxed
+passes an input box that the implementation stores, then acquires a separate boxed
 return. A late boolean conversion failure leaves the earlier numeric stack
 prefix unpublished and destroys the returned box once. The stored input
 remains live until the receiver drops. The successful control checks both
@@ -161,9 +161,9 @@ before a typed owner can be constructed.
 shared result with grouped completion and one count decrement at the original
 object on late failure. Present success supplies a typed pair and a transferred
 credit. Optional absence leaves no owner to release even if a companion buffer
-fails. A provider that rejects a raw proposal settles that proposal before
+fails. An implementation that rejects a raw proposal settles that proposal before
 returning failure to the generated caller. Other allocations keep their states
-during the count step. Callback execution and provider destructor effects remain
+during the count step. Callback execution and implementation destructor effects remain
 native behavior.
 Weak value transport follows the
 [weak result contract](../abi.md#shared-weak-result-and-value-transport).

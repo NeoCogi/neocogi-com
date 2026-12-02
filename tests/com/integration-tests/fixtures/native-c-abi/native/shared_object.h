@@ -1,5 +1,5 @@
-#ifndef NC_TEST_SHARED_PROVIDER_H
-#define NC_TEST_SHARED_PROVIDER_H
+#ifndef NC_TEST_SHARED_OBJECT_H
+#define NC_TEST_SHARED_OBJECT_H
 
 #include "abi_fixture.h"
 

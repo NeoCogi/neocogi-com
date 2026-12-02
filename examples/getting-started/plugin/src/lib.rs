@@ -1,11 +1,11 @@
-//! A calculator provider with no dependency on the host implementation.
+//! A calculator implementation with no dependency on the host implementation.
 
 extern crate self as getting_started_plugin;
 
 use neocogi_com_sdk::{ComArc, INcStringAbi, NcStatus, NcString, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
 use std::cell::Cell;
 
-/// Provider-local bindings generated independently from the common source.
+/// Implementation-local bindings generated independently from the common source.
 mod contracts {
     include!(env!("CALCULATOR_BINDINGS"));
 }

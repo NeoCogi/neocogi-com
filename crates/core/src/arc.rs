@@ -18,7 +18,7 @@
 //! [`ComArc::query`] acquires another reference of the exact selected interface.
 //! The new handle may have weaker permissions and the original retains its type.
 //! The caller checks the signed target bound before querying native metadata.
-//! A lifetime counter protects ownership. The provider also owes its signed
+//! A lifetime counter protects ownership. The implementation also owes its signed
 //! method, aliasing and lifecycle guarantees.
 
 use core::{ffi::c_void, marker::PhantomData, ptr::NonNull};
@@ -111,7 +111,7 @@ impl<T: ComInterface + ?Sized> NcSharedLender<T> {
 /// One shared ownership credit and a corresponding exact interface view.
 ///
 /// All facets use the allocation's common shared header. Cloning retains once.
-/// Releasing the final strong credit runs the provider's concrete destructor
+/// Releasing the final strong credit runs the implementation's concrete destructor
 /// through that header, irrespective of the selected facet.
 #[repr(transparent)]
 pub struct ComArc<T: ComInterface + ?Sized> {
@@ -119,7 +119,7 @@ pub struct ComArc<T: ComInterface + ?Sized> {
     raw: NonNullComRaw<T>,
 }
 
-/// Generated bridge from a concrete shared provider to its SDK allocator.
+/// Generated bridge from a concrete shared implementation to its SDK allocator.
 #[doc(hidden)]
 pub trait __NcSharedConstructor: Sized + 'static {
     /// Publishes the exact selected interface directly from the concrete value.
@@ -129,10 +129,10 @@ pub trait __NcSharedConstructor: Sized + 'static {
 }
 
 impl<I: ComInterface> ComArc<I> {
-    /// Allocates one shared provider and selects its exact signed interface.
+    /// Allocates one shared implementation and selects its exact signed interface.
     ///
     /// The concrete value must satisfy the selected interface's Rust bounds.
-    /// Building the call requires that interface in the provider's static table array.
+    /// Building the call requires that interface in the implementation's static table array.
     pub fn new<T: __NcSharedConstructor>(value: T) -> Self
     where
         I: __NcSupportedBy<T>,
@@ -149,10 +149,10 @@ unsafe impl<T: ComInterface + ?Sized> Sync for ComArc<T> where T: Send + Sync {}
 /// Shared method access to a live COM interface for the lender's lifetime.
 ///
 /// The signed interface determines worker permissions. Copying the view leaves
-/// ownership unchanged. Shared owners, boxed owners and call-scoped providers
+/// ownership unchanged. Shared owners, boxed owners and call-scoped implementations
 /// can all lend the live target for shared access.
 /// `Trace.shared_never_writes` in `proof/ComProof/Borrow.lean` covers a tree
-/// with shared source permission. A provider may still synchronize its own fields.
+/// with shared source permission. An implementation may still synchronize its own fields.
 ///
 /// ```compile_fail
 /// use neocogi_com::{ComArc, ComRef, IUnknown};
@@ -235,7 +235,7 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// reference on a common shared header at the original object address.
     /// The header's immutable table array includes this view's exact signed identity,
     /// even if the incoming callable table is an alternate for that identity.
-    /// The selected interface authorizes the provider lifecycle on this thread
+    /// The selected interface authorizes the implementation lifecycle on this thread
     /// and any worker it permits. Both addresses must be non-null.
     pub unsafe fn from_raw(raw: NcRawSharedOwner<T>) -> Self {
         Self {
@@ -361,7 +361,7 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
     ///
     /// # Safety
     /// Both words are non-null. The pair implements T and grants shared target access. Its lender
-    /// keeps the value, allocation, table and provider code live for 'a and
+    /// keeps the value, allocation, table and implementation code live for 'a and
     /// satisfies T's signed shared access and worker permissions.
     pub unsafe fn from_raw(raw: ComRaw<T>) -> Self {
         let raw = unsafe { NonNullComRaw::from_present(raw) };
@@ -424,7 +424,7 @@ impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
     ///
     /// # Safety
     /// Both words are non-null. The pair implements T and grants exclusive target
-    /// access. The lender keeps the value, allocation, table and provider code
+    /// access. The lender keeps the value, allocation, table and implementation code
     /// live for 'a and satisfies T's signed access and worker permissions.
     pub unsafe fn from_raw(raw: ComRaw<T>) -> Self {
         // SAFETY: The caller establishes presence and exclusive target authority.

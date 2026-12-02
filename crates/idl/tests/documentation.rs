@@ -165,7 +165,7 @@ fn active_guides_do_not_reintroduce_retired_protocol_prescriptions() {
 /// The public guide composes method identity and shared authority; private/retired helpers cannot
 /// be imported by an independent consumer merely because callbacks use the C ABI.
 #[test]
-fn provider_lifetime_prefix_guide_executes_with_private_helpers() {
+fn implementation_lifetime_prefix_guide_executes_with_private_helpers() {
     let guide = include_str!("../../../docs/guides/ABI_MIGRATION.md");
     let contract = neocogi_idl::parse_module(Path::new("proof/lifetime.ncidl"), "interface Probe { fn value(&self) -> Result<u32>; }").unwrap();
     let graph = neocogi_idl::resolve_modules(vec![contract]).unwrap();

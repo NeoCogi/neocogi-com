@@ -89,7 +89,7 @@ fn default_static_plugin_omits_json() {
 }
 
 /// Integer endpoints, nested options, arbitrary map keys and every payload shape
-/// survive actual COM calls through every enabled production provider.
+/// survive actual COM calls through every enabled production implementation.
 #[test]
 fn all_enabled_formats_preserve_the_same_typed_values() {
     let value = document();

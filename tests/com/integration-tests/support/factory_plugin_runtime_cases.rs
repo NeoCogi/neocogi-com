@@ -24,7 +24,7 @@ struct ExampleObjectImplementation {
     extent: Cell<Extent>,
     /// The constructor supplies the sole receiver, retained as private producer state.
     events: example::notifications::ExtentDelivery,
-    /// Caption owned by the provider, excluded from persistent dimensions.
+    /// Caption owned by the implementation, excluded from persistent dimensions.
     caption: RefCell<Option<ComArc<INcStringAbi>>>,
 }
 
@@ -147,7 +147,7 @@ fn observed_factory_wires_source_before_publication() {
 }
 
 /// Verifies one facade observes registration and typed acquisition through the
-/// host-owned registry with both linked and independently compiled providers.
+/// host-owned registry with both linked and independently compiled implementations.
 #[test]
 fn generated_contract_factory_acquires_without_a_class_table() {
     let runtime = crate::host_runtime();
@@ -235,7 +235,7 @@ mod service_root {
     };
 
     #[com_object(IService)]
-    /// Provider-private state; no factory implementation association is needed.
+    /// Implementation-private state; no factory implementation association is needed.
     struct Service {
         /// The acquisition sequence owned by this object.
         sequence: u32,
@@ -270,7 +270,7 @@ mod service_root {
         assert_eq!(unsafe { descriptor.plugin_version.as_str() }.unwrap(), env!("CARGO_PKG_VERSION"));
         assert_eq!(ACQUIRED.load(Ordering::SeqCst), 0);
         let runtime = crate::host_runtime();
-        // SAFETY: the descriptor and provider code are retained by this executable.
+        // SAFETY: the descriptor and implementation code are retained by this executable.
         let plugin = unsafe { runtime.register_plugin_descriptor(descriptor) }.unwrap();
         let copy = plugin;
         assert!(runtime.find_plugin(copy.plugin_id()).is_some());
@@ -289,7 +289,7 @@ mod service_root {
         drop(first);
         assert_eq!(DROPPED.load(Ordering::SeqCst), 2);
         let erased: ComArc<IUnknown> = copy.acquire_root_erased().unwrap();
-        // SAFETY: The live erased reference supplies the provider's IUnknown vtable
+        // SAFETY: The live erased reference supplies the implementation's IUnknown vtable
         // and its process-lived identity.
         assert_eq!(unsafe { *(*erased.as_raw().vtable).interface_id }, IUnknown::INTERFACE_ID);
         assert_eq!(erased.supports_interface_id(&IServiceAbi::INTERFACE_ID), Ok(()));
@@ -299,13 +299,13 @@ mod service_root {
     }
 }
 
-/// Fallible provider initialization obeys the tagged result contract.
+/// Fallible implementation initialization obeys the tagged result contract.
 mod failed_root {
     use neocogi_com_sdk::{ComInterface, ComArc, NcStatus, NC_E_INVALID_ARG, NC_E_POINTER};
     use crate::example::ExampleFactoryAbi;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// Records provider execution so rejected host admission cannot enter it.
+    /// Records implementation execution so rejected host admission cannot enter it.
     static CALLED: AtomicU32 = AtomicU32::new(0);
 
     #[neocogi_com_sdk::plugin(name = "nc.tests.plugin.failure", version = "2.3.4")]
@@ -315,10 +315,10 @@ mod failed_root {
         Err(neocogi_com_sdk::NC_OK)
     }
 
-    /// Invalid host access is rejected before provider code enters, and a
-    /// provider error carrying a success status is normalized.
+    /// Invalid host access is rejected before implementation code enters, and a
+    /// implementation error carrying a success status is normalized.
     #[test]
-    fn raw_host_validation_precedes_bootstrap_and_provider_error_is_normalized() {
+    fn raw_host_validation_precedes_bootstrap_and_implementation_error_is_normalized() {
         let acquire = plugin_descriptor().acquire.unwrap();
         let expected = ExampleFactoryAbi::INTERFACE_ID;
         // SAFETY: A null host is a supported rejection input, and the expected

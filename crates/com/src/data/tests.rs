@@ -1,4 +1,4 @@
-//! Common shared lifecycle checks for the real byte and string providers.
+//! Common shared lifecycle checks for the real byte and string implementations.
 
 use super::*;
 use core::cell::Cell;

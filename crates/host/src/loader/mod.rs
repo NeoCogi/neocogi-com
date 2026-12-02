@@ -3,7 +3,7 @@
 //! Native open, descriptor entry and metadata validation run before the catalog
 //! lock. Publication commits descriptor, dependencies and first library path in
 //! one plugin record. Reopening the same descriptor returns the original registration;
-//! conflicting providers are rejected. Native mappings remain process-pinned,
+//! conflicting plugins are rejected. Native mappings remain process-pinned,
 //! including inspection-only opens and failures after opening. No public library
 //! or module identity is allocated.
 //!
@@ -85,7 +85,7 @@ impl RuntimeState {
     /// Returns the registered view after atomically publishing its descriptor and
     /// library provenance. The same descriptor reuses the first registration;
     /// another descriptor claiming its identity is rejected. Distinct dynamic
-    /// providers are limited by `NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS`.
+    /// plugins are limited by `NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS`.
     /// Capacity errors reach the public mandatory-load boundary and abort.
     ///
     /// There is intentionally no explicit plugin unload API. Successful loads

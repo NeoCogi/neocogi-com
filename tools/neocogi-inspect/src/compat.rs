@@ -1,7 +1,7 @@
 //! Directional ABI compatibility checks over validated inspection artifacts.
 //!
 //! The root factory signature covers its complete transitive contract revision.
-//! Plugin version text remains diagnostic; provider dependencies affect deployment.
+//! Plugin version text remains diagnostic; plugin dependencies affect deployment.
 
 use std::collections::BTreeSet;
 

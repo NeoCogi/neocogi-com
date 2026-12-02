@@ -12,7 +12,7 @@ for event delivery is private factory wiring, not a reason for cyclic allocation
 | Exclusive | `ComBox::<I>::new(value)` → `ComBox<I>` |
 
 Each constructor allocates once and selects the exact non-null table from the
-provider's static table array during compilation. After initializing the storage
+implementation's static table array during compilation. After initializing the storage
 with the matching lifetime header and supplied value, it publishes the owner
 with that table and the original non-null allocation address. The expected
 owner type can select the interface.
@@ -38,7 +38,7 @@ A factory that needs a weak source identity performs these steps:
 1. Validate application input and acquire the selected receiver.
 2. Allocate a complete value with a valid empty event destination.
 3. Obtain the weak source interface, then connect the destination using
-   application-owned state shared with the provider. Shared interface owners
+   application-owned state shared with the implementation. Shared interface owners
    supply weak identities. Boxed owners supply borrows from the live owner.
 4. Expose the capability only after that wiring succeeds.
 
@@ -53,18 +53,18 @@ identities; no provisional weak owner or rollback publication protocol exists.
 
 A factory can connect application-defined observers after allocating a fully
 initialized object and before returning its public interface. Obtain weak identity
-through the selected ownership policy, then fill the private field shared by the factory and provider. The [host/provider example](../../examples/com-plugin/README.md)
+through the selected ownership policy, then fill the private field shared by the factory and implementation. The [host/plugin example](../../examples/com-plugin/README.md)
 uses ordinary COM interfaces for notifications and keeps its queue in the host.
 
 ## Value and allocation lifetime
 
 The common shared header counts strong and weak references for the allocation.
 Each strong facet holds the original allocation address and its selected method
-table. The allocation header supplies the provider metadata and cleanup
+table. The allocation header supplies the implementation metadata and cleanup
 callbacks. Final strong release destroys the complete value, and the implicit
 weak reference retains storage through the destructor. A box has one owner
-and can lend from its value. The boxed prefix supplies its provider metadata.
-After its borrows end, provider-local callbacks destroy the value once and
+and can lend from its value. The boxed prefix supplies its implementation metadata.
+After its borrows end, implementation-local callbacks destroy the value once and
 deallocate the original storage.
 
 ## Typed storage and implementation proof
@@ -73,12 +73,12 @@ The generated `ComObject` contract supplies exact tables, threading evidence
 and storage recovery for shared receivers. Boxed implementations additionally
 supply `ComExclusiveObject`, which recovers an exclusive target borrower.
 The caller and every input must satisfy the declared liveness and aliasing
-rules. The generated provider bound checks mutable slots throughout the
+rules. The generated implementation bound checks mutable slots throughout the
 interface's inheritance graph.
 
 Typed storage keeps the private payload aligned and includes a
 `MaybeUninit<T>` slot so storage release cannot drop the value twice. Only the
-provider's generated thunks recover its stored Rust type for dispatch.
+implementation's generated thunks recover its stored Rust type for dispatch.
 
 See the [typed lifetime contracts](COM_RAW_CONVERSIONS.md) and
 [ABI specification](../abi.md) for raw ownership, reborrowing and interfaces.

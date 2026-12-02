@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app", "provider-a", "provider-b"]
+members = ["app", "plugin-a", "plugin-b"]
 
 [workspace.dependencies]
 neocogi-com-sdk = { path = "../../../../../crates/com", default-features = false, features = ["std", "runtime", "macros"] }

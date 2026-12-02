@@ -13,10 +13,10 @@ use std::{
 use neocogi_com_sdk::{NC_E_LOAD_FAILED, PluginOrigin, guid_from_qualified_name};
 use neocogi_com_host::{PluginLoadErrorKind, inspect_plugin_library};
 
-/// Unique basename shared by both helper implementations and the provider import.
+/// Unique basename shared by both helper implementations and the implementation import.
 const HELPER: &str = "nc_policy_helper_83d97.dll";
-/// Unique provider basename used to distinguish explicit paths from PATH lookup.
-const PROVIDER: &str = "nc_policy_provider_83d97.dll";
+/// Unique implementation basename used to distinguish explicit paths from PATH lookup.
+const IMPLEMENTATION: &str = "nc_policy_plugin_83d97.dll";
 /// An unexpectedly returned mandatory load is distinct from abort and observation failure.
 const RETURNED: i32 = 97;
 /// The C initializer terminates with this code when marker instrumentation fails.
@@ -33,19 +33,19 @@ enum Case {
     ObserveAlternative,
     /// Prove marker creation failure cannot be mistaken for open rejection.
     ObserverFailure,
-    /// Absolute provider with adjacent genuine helper and CWD alternative.
+    /// Absolute implementation with adjacent genuine helper and CWD alternative.
     OwnedConflict,
-    /// Relative provider, absent genuine helper and CWD alternative.
+    /// Relative implementation, absent genuine helper and CWD alternative.
     OwnedMissingCwd,
     /// Absent genuine helper, alternatives beside the executable and in a user directory.
     OwnedMissingExtraDirectories,
     /// Absent genuine helper, alternative only in PATH.
     OwnedMissingPath,
-    /// Bare provider absent from CWD, with a complete alternative deployment in PATH.
+    /// Bare implementation absent from CWD, with a complete alternative deployment in PATH.
     OwnedBarePath,
-    /// Relative provider under a Unicode directory, with an adjacent genuine helper.
+    /// Relative implementation under a Unicode directory, with an adjacent genuine helper.
     OwnedRelativeUnicode,
-    /// Interior NUL must fail before mapping the otherwise valid provider.
+    /// Interior NUL must fail before mapping the otherwise valid implementation.
     OwnedNul,
     /// A missing image must retain the caller's spelling in its recoverable error.
     OwnedMissingImage,
@@ -83,8 +83,8 @@ impl Case {
         Self::LiveMissing,
     ];
 
-    /// Successful provider opens must select the genuine adjacent helper.
-    fn opens_provider(self) -> bool {
+    /// Successful implementation opens must select the genuine adjacent helper.
+    fn opens_plugin(self) -> bool {
         matches!(
             self,
             Self::OwnedConflict | Self::OwnedRelativeUnicode | Self::CallbackSuccess | Self::LiveSuccess
@@ -100,8 +100,8 @@ struct Fixtures {
     host: PathBuf,
     /// Path to the copied test executable used for every case.
     executable: PathBuf,
-    /// Rust provider with a real import of HELPER.
-    provider: PathBuf,
+    /// Rust implementation with a real import of HELPER.
+    implementation: PathBuf,
     /// Genuine helper and its import library live here.
     genuine: PathBuf,
     /// Same-basename alternative helper lives here.
@@ -112,7 +112,7 @@ struct Fixtures {
 struct Layout {
     /// Unique case directory, containing all observations and process output.
     root: PathBuf,
-    /// CWD is never the provider, executable, PATH or user directory.
+    /// CWD is never the implementation, executable, PATH or user directory.
     cwd: PathBuf,
     /// Sole PATH entry given to the child.
     path_directory: PathBuf,
@@ -165,12 +165,12 @@ pub(super) fn exercise() {
             assert!(output.stdout.contains(&format!("NC_CASE_COMPLETED:{case:?}")), "{details}");
             assert!(output.stdout.contains("test result: ok. 1 passed; 0 failed;"), "{details}");
         }
-        let genuine = case.opens_provider() || case == Case::ObserveGenuine;
+        let genuine = case.opens_plugin() || case == Case::ObserveGenuine;
         let alternative = case == Case::ObserveAlternative;
         assert_eq!(layout.genuine_marker.exists(), genuine, "genuine initializer: {details}");
         assert_eq!(layout.alternative_marker.exists(), alternative, "alternative initializer: {details}");
-        assert_eq!(layout.getter_marker.exists(), case.opens_provider(), "getter: {details}");
-        if case.opens_provider() {
+        assert_eq!(layout.getter_marker.exists(), case.opens_plugin(), "getter: {details}");
+        if case.opens_plugin() {
             assert_eq!(fs::read_to_string(&layout.getter_marker).unwrap(), "11", "{details}");
         }
         // The executable-directory copy is row-specific. Children have exited,
@@ -182,7 +182,7 @@ pub(super) fn exercise() {
 }
 
 impl Fixtures {
-    /// Compiles two minimal C helpers and one independent ABI-core-only provider.
+    /// Compiles two minimal C helpers and one independent ABI-core-only implementation.
     fn build() -> Self {
         let owner = tempfile::tempdir().unwrap();
         let root = owner.path();
@@ -224,7 +224,7 @@ impl Fixtures {
             command.current_dir(directory);
             checked(&mut command);
         }
-        let target = root.join("provider-target");
+        let target = root.join("implementation-target");
         checked(
             Command::new(env!("CARGO"))
                 .args(["build", "--offline", "--locked", "--manifest-path"])
@@ -235,8 +235,8 @@ impl Fixtures {
                 .arg(env!("NC_COM_TEST_TARGET"))
                 .env("NC_COM_POLICY_IMPORT_DIR", &genuine),
         );
-        let provider = target.join(env!("NC_COM_TEST_TARGET")).join("debug/nc_windows_loader_policy_fixture.dll");
-        assert!(provider.is_file(), "provider fixture was not built: {}", provider.display());
+        let implementation = target.join(env!("NC_COM_TEST_TARGET")).join("debug/nc_windows_loader_policy_fixture.dll");
+        assert!(implementation.is_file(), "implementation fixture was not built: {}", implementation.display());
         let host = root.join("host");
         fs::create_dir(&host).unwrap();
         let executable = host.join("policy-tests.exe");
@@ -245,7 +245,7 @@ impl Fixtures {
             owner,
             host,
             executable,
-            provider,
+            implementation,
             genuine,
             alternative,
         }
@@ -255,16 +255,16 @@ impl Fixtures {
     fn stage(&self, case: Case) -> Layout {
         let root = self.owner.path().join(format!("{case:?}"));
         let cwd = root.join("cwd");
-        let provider_directory = root.join("可信插件");
+        let plugin_directory = root.join("可信插件");
         let path_directory = root.join("path");
         let user_directory = root.join("user");
-        for directory in [&cwd, &provider_directory, &path_directory, &user_directory] {
+        for directory in [&cwd, &plugin_directory, &path_directory, &user_directory] {
             fs::create_dir_all(directory).unwrap();
         }
-        let provider = provider_directory.join(PROVIDER);
-        fs::copy(&self.provider, &provider).unwrap();
-        if case.opens_provider() || case == Case::OwnedNul {
-            fs::copy(self.genuine.join(HELPER), provider_directory.join(HELPER)).unwrap();
+        let implementation = plugin_directory.join(IMPLEMENTATION);
+        fs::copy(&self.implementation, &implementation).unwrap();
+        if case.opens_plugin() || case == Case::OwnedNul {
+            fs::copy(self.genuine.join(HELPER), plugin_directory.join(HELPER)).unwrap();
         }
         match case {
             Case::OwnedConflict | Case::OwnedMissingCwd | Case::CallbackMissing | Case::LiveMissing => {
@@ -278,7 +278,7 @@ impl Fixtures {
                 fs::copy(self.alternative.join(HELPER), path_directory.join(HELPER)).unwrap();
             }
             Case::OwnedBarePath => {
-                fs::copy(&self.provider, path_directory.join(PROVIDER)).unwrap();
+                fs::copy(&self.implementation, path_directory.join(IMPLEMENTATION)).unwrap();
                 fs::copy(self.alternative.join(HELPER), path_directory.join(HELPER)).unwrap();
             }
             _ => {}
@@ -286,12 +286,12 @@ impl Fixtures {
         let library = match case {
             Case::ObserveGenuine | Case::ObserverFailure => self.genuine.join(HELPER),
             Case::ObserveAlternative => self.alternative.join(HELPER),
-            Case::OwnedBarePath => PathBuf::from(PROVIDER),
-            Case::OwnedMissingCwd | Case::OwnedRelativeUnicode | Case::LiveSuccess => Path::new("..").join("可信插件").join(PROVIDER),
+            Case::OwnedBarePath => PathBuf::from(IMPLEMENTATION),
+            Case::OwnedMissingCwd | Case::OwnedRelativeUnicode | Case::LiveSuccess => Path::new("..").join("可信插件").join(IMPLEMENTATION),
             Case::OwnedMissingImage => PathBuf::from("missing.dll"),
             // Interior NUL is created in the child; environment strings cannot contain it.
             Case::OwnedEmpty => PathBuf::new(),
-            _ => provider,
+            _ => implementation,
         };
         Layout {
             cwd,
@@ -412,7 +412,7 @@ pub(super) fn child() {
         Case::CallbackSuccess | Case::CallbackMissing => {
             let runtime = runtime();
             let mut calls = 0;
-            // SAFETY: independently built trusted provider. The callback does not panic.
+            // SAFETY: independently built trusted implementation. The callback does not panic.
             let result = unsafe {
                 runtime.with_plugin_library_descriptor(&path, |description| {
                     calls += 1;
@@ -429,7 +429,7 @@ pub(super) fn child() {
         }
         Case::LiveSuccess | Case::LiveMissing => {
             sentinel("NC_LOAD_ENTERED");
-            // SAFETY: the parent built the complete trusted provider and helper fixture.
+            // SAFETY: the parent built the complete trusted implementation and helper fixture.
             let plugin = unsafe { runtime().load_plugin_library(&path) };
             sentinel("NC_LOAD_RETURNED");
             if case == Case::LiveMissing {
@@ -445,7 +445,7 @@ pub(super) fn child() {
             // SAFETY: the parent built these trusted DLLs. Malformed spellings must
             // be rejected before opening; successful helper opens intentionally lack a descriptor.
             let result = unsafe { inspect_plugin_library(&path) };
-            if case.opens_provider() {
+            if case.opens_plugin() {
                 assert_eq!(result.unwrap().plugin_id, guid_from_qualified_name("nc.tests.windows_policy"));
             } else {
                 let error = result.unwrap_err();

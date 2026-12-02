@@ -28,7 +28,7 @@ module's path, for example `#[com_object(consumer::Button)]` with
 original trait and its complete `Abi`/`VTable`/`VtblFor`/`Wrapper` family; typed
 queries and borrowed calls can use `consumer::ButtonAbi`. A handwritten Rust
 trait-only alias does not provide those siblings automatically: an object macro
-derives its marker/provider names beside the supplied trait path. Custom Rust
+derives its marker/implementation names beside the supplied trait path. Custom Rust
 routes supplying IDL imports must expose the complete family.
 
 The interface supplies the public identity, threading capability, callable
@@ -37,7 +37,7 @@ state and method bodies. Typed facade storage contains one Rust value and its
 policy-specific lifetime header. Shared storage counts strong and weak owners.
 Boxed storage has a single owner and uses Rust borrows for access.
 `ComObject` supplies the single implementation proof; the macro emits no private
-storage companion or per-provider lifecycle bodies. Static tables implement signature-checked
+storage companion or per-implementation lifecycle bodies. Static tables implement signature-checked
 `QueryInterface`; handles carry the allocation and selected table, so interfaces
 add no per-object fields. The compiler resolves distinct inherited contracts,
 including diamonds, without retaining full inspection metadata in dispatch.
@@ -55,7 +55,7 @@ objects that are not implementations of a single interface contract. All externa
 constructible component objects should instead be returned by a generated
 interface method.
 
-Mutable interface methods require an exclusive borrow of the target. Shared providers use
+Mutable interface methods require an exclusive borrow of the target. Shared implementations use
 `&self` and choose field-level synchronization for the state they need to change.
 
 ## Factory implementations and plugin roots
@@ -78,27 +78,27 @@ argument, with an explicit
 `Result<ComArc<RootAbi>, NcStatus>` return.
 A local root can omit the mode.
 Its generated C adapter accepts the host API pointer and returns a
-`NcFactoryResult` by value. The provider uses the supplied host's registry.
+`NcFactoryResult` by value. The implementation uses the supplied host's registry.
 The macro derives metadata from that
 interface, defaults version to the Cargo package version, and optionally accepts
 `version = "..."`, `plugin_id(...)`, `dependencies = [ID, ...]` and
 `neocogi_com = facade_path`. A generated root uses shared storage and shared
 receivers, including inherited methods. Its methods can return boxed products.
 A negative status transfers no owner. Success transfers exactly one reference.
-The provider can retain an existing service or construct a factory for the call.
+The implementation can retain an existing service or construct a factory for the call.
 
 `plugin_descriptor()` lends static metadata without acquiring an object. The
-provider declares a `dynamic-plugin = []` feature to enable the generated
+implementation declares a `dynamic-plugin = []` feature to enable the generated
 `nc_get_plugin_descriptor` export in a DLL. Static compositions leave that
 feature disabled and register the accessor directly. Define one root per plugin
-crate. Provider methods perform parameterized construction with ordinary typed
+crate. Implementation methods perform parameterized construction with ordinary typed
 arguments. No bootstrap traits, object role markers or constructor tables exist.
 
 ## Contract and persistence ownership
 
 IDL owns interface identity, signatures, required projections and copied/owning
 value classification. The typed backend generates explicit C wires, one borrowed
-Rust method wrapper and checked provider thunks without parsing Rust wrappers to recover
+Rust method wrapper and checked implementation thunks without parsing Rust wrappers to recover
 that information. Native records/enums have ordinary Rust application layout;
 associated `ComValue::AbiRepr` and `KeepAlive` are their raw integration boundary.
 The recursive identity-borrow proof checks size, alignment, field offsets and
@@ -128,7 +128,7 @@ Use `<Value as neocogi_com_sdk::ComValue>::AbiRepr` or `::KeepAlive` for explici
 integration; private sibling helper spellings are no longer generated APIs.
 Codec proofs and conversions select their trait explicitly, independently of
 same-named application methods/constants. Signature literals need no sibling static.
-Provider/wrapper generics and executable bindings are allocated against authored
+Implementation/wrapper generics and executable bindings are allocated against authored
 syntax. Anonymous implementation scopes protect pattern lookup from ambient
 constants even after printing. Plugin helper items stay behind `plugin_descriptor()`;
 object tables live directly in `ComObject::VTABLES`. Intentional public companion

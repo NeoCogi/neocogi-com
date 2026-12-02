@@ -22,7 +22,7 @@ pub struct ObjectArgs {
     pub(crate) runtime_crate: Option<Path>,
 }
 
-/// Provider-side lifetime policy; interface ABI and threading remain independent.
+/// Implementation-side lifetime policy; interface ABI and threading remain independent.
 #[derive(Clone, Copy)]
 pub enum ObjectOwnership {
     /// Strong references keep the implementation alive throughout each call.
@@ -31,11 +31,11 @@ pub enum ObjectOwnership {
     Exclusive,
 }
 
-/// Generated contract and statically typed provider paths for one object interface.
+/// Generated contract and statically typed implementation paths for one object interface.
 pub struct ObjectInterface {
     /// Path to the macro-generated interface marker.
     pub abi_path: Path,
-    /// Path to the generated vtable provider and canonical binding table.
+    /// Path to the generated vtable implementation and canonical binding table.
     pub vtable_for_path: Path,
 }
 
@@ -155,7 +155,7 @@ impl Parse for ObjectArgs {
 }
 
 impl ObjectInterface {
-    /// Derives generated ABI and vtable-provider names from a trait path.
+    /// Derives generated ABI and vtable-implementation names from a trait path.
     fn from_path(path: Path) -> Result<Self> {
         let abi_path = interface_abi_path(&path)?;
         let vtable_for_path = interface_vtable_for_path(&path)?;
@@ -199,13 +199,13 @@ fn interface_abi_path(path: &Path) -> Result<Path> {
     Ok(path_with_last_ident(path, abi_ident))
 }
 
-/// Replaces the final trait segment with its statically typed vtable provider.
+/// Replaces the final trait segment with its statically typed vtable implementation.
 fn interface_vtable_for_path(path: &Path) -> Result<Path> {
     let Some(last) = path.segments.last() else {
         return Err(syn::Error::new(path.span(), "expected interface path"));
     };
     let trait_ident = &last.ident;
-    let vtable_for_ident = interface_companion_ident(trait_ident, Companion::Provider);
+    let vtable_for_ident = interface_companion_ident(trait_ident, Companion::VTableFor);
     Ok(path_with_last_ident(path, vtable_for_ident))
 }
 

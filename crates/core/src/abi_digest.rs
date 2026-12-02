@@ -9,15 +9,15 @@ use core::hash::{Hash, Hasher};
 
 /// One nullable pointer to an immutable SHA-256 digest, with C-compatible layout.
 ///
-/// Generated views borrow provider-owned static storage; loaded providers remain
+/// Generated views borrow implementation-owned static storage; loaded implementations remain
 /// pinned while metadata or objects can reach it. The private query constructor
 /// permits only synchronous borrows that cannot escape the query call.
 ///
 /// Earlier signatures supported variable mangles and selectable hash algorithms.
 /// SHA-256 became mandatory, leaving their pointer/count representation redundant.
-/// A fixed-array pointer removes that count while sharing each provider's digest
+/// A fixed-array pointer removes that count while sharing each implementation's digest
 /// across descriptors. Inline digests would copy 32 bytes into every view. Equality
-/// must compare contents because independent providers have different addresses.
+/// must compare contents because independent implementations have different addresses.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct NcAbiDigest {
@@ -71,7 +71,7 @@ impl NcAbiDigest {
     /// # Safety
     /// For a non-null pointer, all 32 bytes must be readable and immutable for
     /// the returned lifetime. Pointer shape cannot prove foreign memory validity.
-    /// Generated static storage and pinned provider descriptors satisfy this;
+    /// Generated static storage and pinned plugin descriptors satisfy this;
     /// a synchronous query borrow lasts only for that call. Absence is handled
     /// by the consumer's contract, not converted into an empty byte slice.
     pub const unsafe fn as_digest<'a>(self) -> Option<&'a [u8; Self::SHA256_LEN]> {
@@ -132,14 +132,14 @@ impl Hash for NcAbiDigest {
 mod tests {
     use super::*;
 
-    /// Hashes the complete logical view, using no provider-address information.
+    /// Hashes the complete logical view, using no plugin-address information.
     fn content_hash(signature: NcAbiDigest) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         signature.hash(&mut hasher);
         hasher.finish()
     }
 
-    /// Separate caller storage must negotiate like equal provider-local statics.
+    /// Separate caller storage must negotiate like equal implementation-local statics.
     #[test]
     fn independent_storage_compares_and_hashes_by_contents() {
         let left = [0x5a; 32];

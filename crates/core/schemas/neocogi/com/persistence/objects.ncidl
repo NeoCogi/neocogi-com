@@ -20,7 +20,7 @@ interface IPersistable {
     fn child(&self, index: u32) -> Result<ComArc<IUnknown>>;
 }
 
-/// A provider bound to the runtime services required by its construction recipe.
+/// A factory bound to the runtime services required by its construction recipe.
 interface IPersistenceFactory {
     /// Rejects unsupported revisions before any child object is constructed.
     fn validate(&self, version: u32, state: &[u8], child_count: u32) -> Result<()>;

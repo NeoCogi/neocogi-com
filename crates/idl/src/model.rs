@@ -270,7 +270,7 @@ pub struct Method {
 /// Rust source projection of the native status and successful payload.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReturnProjection {
-    /// Both provider and caller express failure through `Result`.
+    /// Both implementation and caller express failure through `Result`.
     Fallible,
     /// The authored Rust type projects successful completion directly.
     Direct,

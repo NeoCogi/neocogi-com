@@ -74,7 +74,7 @@ pub(super) unsafe extern "C" fn load_plugin_library_utf8(path: *const u8, path_l
 }
 
 /// Checks the signed request once and returns a process-lived binding without
-/// running provider code. Later acquisitions need no registration or catalog lock.
+/// running implementation code. Later acquisitions need no registration or catalog lock.
 pub(super) unsafe extern "C" fn bind_factory_plugin(
     registration: NcPluginRegistration,
     expected: NcInterfaceId,

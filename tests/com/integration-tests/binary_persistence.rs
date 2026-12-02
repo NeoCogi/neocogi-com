@@ -16,9 +16,9 @@ mod legacy {
     pub struct ObjectRecord {
         /// Canonical recipe UUID bytes.
         pub type_id: [u8; 16],
-        /// Provider initialization revision.
+        /// Implementation initialization revision.
         pub schema_version: u32,
-        /// Opaque provider initialization payload.
+        /// Opaque implementation initialization payload.
         pub state: Vec<u8>,
         /// Recursively owned initialization records.
         pub children: Vec<ObjectRecord>,
@@ -400,13 +400,13 @@ fn ncb_schema_messages_use_explicit_statuses() {
 
 /// The convenience API copies diagnostics for the failure actually returned to the caller.
 #[test]
-fn replaced_application_status_does_not_inherit_provider_diagnostics() {
+fn replaced_application_status_does_not_inherit_implementation_diagnostics() {
     use neocogi_com_sdk::{
         NC_E_INVALID_ARG, NC_E_NOT_FOUND, NcStatus,
         serialization::{Deserializer, Error, Format},
     };
 
-    /// The typed reader reports its own error after seeing the provider reject a bool.
+    /// The typed reader reports its own error after seeing the implementation reject a bool.
     #[derive(Debug)]
     struct ReplacesFailure;
     impl ComDeserialize for ReplacesFailure {

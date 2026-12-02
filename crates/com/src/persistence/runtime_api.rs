@@ -16,8 +16,8 @@ use super::{IPersistenceFactoryAbi, Limits};
 /// Storage lives in the supplied host and is released by that same runtime.
 /// Registration requires `&mut self`; restore only borrows the registry. The
 /// opaque non-null pointer deliberately makes this owner neither Send nor Sync,
-/// matching the thread-local persistence provider contracts. Creating one does
-/// not modify the process-global plugin registry or load any provider libraries.
+/// matching the thread-local persistence implementation contracts. Creating one does
+/// not modify the process-global plugin registry or load any plugin libraries.
 pub struct FactoryRegistry {
     /// Unique context owner, never exposed as a dereferenceable Rust value.
     context: NonNull<NcPersistenceContext>,
@@ -27,7 +27,7 @@ pub struct FactoryRegistry {
 
 impl FactoryRegistry {
     /// Creates an empty context in the admitted host, retaining its table for Drop.
-    /// No serialization provider is required or registered by this operation.
+    /// No serialization plugin is required or registered by this operation.
     pub fn new(runtime: &RuntimeHandle) -> Result<Self, NcStatus> {
         let api = runtime.persistence;
         let mut context = ptr::null_mut();
@@ -49,7 +49,7 @@ impl FactoryRegistry {
     }
 
     /// Restores a complete owned tree using the default finite resource policy.
-    /// Requires an explicitly supplied `nc.serialization` provider offering `ncb`.
+    /// Requires an explicitly supplied `nc.serialization` plugin offering `ncb`.
     /// If missing, returns `NC_E_NOT_FOUND`; the context remains usable for retry.
     pub fn restore_object_tree(&self, bytes: &[u8]) -> Result<ComArc<IUnknown>, NcStatus> {
         self.restore_object_tree_with_limits(bytes, Limits::default())
@@ -86,8 +86,8 @@ impl Drop for FactoryRegistry {
 /// The application supplies a stable view of the full tree for the call,
 /// including recipe IDs, schema versions, state bytes and ordered children.
 /// Reentrant calls must preserve that view too.
-/// Requires an explicitly supplied `nc.serialization` provider offering `ncb`;
-/// provider absence returns `NC_E_NOT_FOUND`, without implicit loading/fallback.
+/// Requires an explicitly supplied `nc.serialization` plugin offering `ncb`;
+/// implementation absence returns `NC_E_NOT_FOUND`, without implicit loading/fallback.
 ///
 /// The root must have shared ownership.
 ///

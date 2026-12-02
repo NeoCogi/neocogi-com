@@ -1,7 +1,7 @@
 # Linked host fixture
 
 The application links the host rlib and generates its bindings independently
-from providers A and B. Both providers are built as native shared libraries.
+from plugins A and B. Both plugins are built as native shared libraries.
 The application loads B, then A. During bootstrap, A publishes a distinct marker
 descriptor and acquires B. A keeps B's registration for method dispatch. B
 requires A to be visible in the same catalog. Repeated host initialization and a

@@ -6,9 +6,9 @@ dependencies, the native ABI version, and the exact factory IID and signature.
 Opened libraries remain pinned until the short-lived process exits.
 
 This checkout inspects WIP ABI v4. Build it from the same SDK revision
-as the provider with `cargo build -p neocogi-inspect`.
+as the plugin with `cargo build -p neocogi-inspect`.
 
-Version `0.4.0` inspects providers using
+Version `0.4.0` inspects plugins using
 [provisional ABI v3/core generation 21](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md#abi-identities-and-versions).
 Install the matching inspector to follow the
 [standalone walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/getting-started/README.md).
@@ -17,7 +17,7 @@ Install the matching inspector to follow the
 cargo install neocogi-inspect --version '=0.4.0' --locked
 ```
 
-For published ABI-v2 providers, install the released `0.3.0` inspector:
+For published ABI-v2 plugins, install the released `0.3.0` inspector:
 
 ```sh
 cargo install neocogi-inspect --version '=0.3.0' --locked
@@ -53,7 +53,7 @@ the plugin and its root factory. Source-level method and value definitions belon
 to [local IDL metadata](https://docs.rs/neocogi-com-sdk/0.4.0/neocogi_com_sdk/idl_metadata/index.html).
 
 `plan` rejects duplicate plugin identities, missing hard dependencies, and
-cycles. Successful plans list providers before dependents in deterministic order.
+cycles. Successful plans list plugins before dependents in deterministic order.
 A cycle error lists all plugin identities blocked by cycles, including plugins
 that depend on them. JSON plans preserve source pathnames as Unicode strings.
 After inspection and dependency validation, a source pathname outside Unicode
@@ -73,12 +73,12 @@ Inspection maps trusted native code and can execute platform loader initializers
 The selected native image must export `nc_get_plugin_descriptor`. Windows export
 forwarders and Apple reexports count. A getter available only through an
 ordinary native import fails in `FindSymbol`.
-Inspection never calls the factory bootstrap or recursively locates provider plugins.
+Inspection never calls the factory bootstrap or recursively locates plugin plugins.
 On Windows, paths select explicit files; bare names do not request PATH discovery.
 This open searches ordinary imports beside the selected DLL and in System32,
 subject to Windows module reuse/redirection. Colocate private native dependencies.
-Export forward targets follow the native Windows loader policy. Later provider
-loads and delay loads follow the provider's own policy. This is
+Export forward targets follow the native Windows loader policy. Later plugin
+loads and delay loads follow the plugin's own policy. This is
 executable inspection, not a sandbox or publisher authentication. Successfully
 opened mappings stay pinned until the inspector exits; inspection errors remain
 recoverable. See the

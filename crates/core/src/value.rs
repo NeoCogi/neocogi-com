@@ -178,7 +178,7 @@ pub unsafe trait ComValue: Sized + 'static {
     /// Active raw storage and pointees must be initialized, aligned, readable,
     /// and live for this call. Shared raw regions cannot be mutated during the
     /// conversion. An active `ComArc<I>` field lends a live object/table pair for
-    /// exactly `I`. The selected vtable and the provider's interface tables and code stay live for each acquired owner.
+    /// exactly `I`. The selected vtable and the implementation's interface tables and code stay live for each acquired owner.
     /// An active `ComWeak<I>` field lends one retained control pointer for `I`.
     /// Its target may already have expired. The control and its cleanup code stay
     /// live through final weak release. Each field obeys its signed access mode.
@@ -202,7 +202,7 @@ pub unsafe trait ComInlineValue: ComValue + Copy {}
 /// Admits a fresh output region and every possible converted element at its capacity.
 /// Native and wire storage retain the existing conversion byte/count/depth limits. Native and wire
 /// sizes may differ, including across independently compiled implementations;
-/// both sides check their local representation before provider code uses the buffer.
+/// both sides check their local representation before implementation code uses the buffer.
 #[doc(hidden)]
 pub fn check_buffer_output<T: ComInlineValue>(len: u64) -> Result<(), NcStatus> {
     // Every output region must be representable before reservation or dispatch,

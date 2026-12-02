@@ -418,7 +418,7 @@ fn syntax_normalization_preserves_valid_contracts() {
     let plain_rust = syn::parse_file(&generate_rust(&plain, "proof.admission").unwrap()).unwrap();
     let documented_rust = syn::parse_file(&generate_rust(&punctuation, "proof.admission").unwrap()).unwrap();
     for file in [&plain_rust, &documented_rust] {
-        let provider = file
+        let implementation = file
             .items
             .iter()
             .find_map(|item| match item {
@@ -426,7 +426,7 @@ fn syntax_normalization_preserves_valid_contracts() {
                 _ => None,
             })
             .unwrap();
-        let syn::TraitItem::Fn(method) = &provider.items[0] else {
+        let syn::TraitItem::Fn(method) = &implementation.items[0] else {
             panic!("expected method")
         };
         assert_eq!(method.sig.inputs.len(), 2);
@@ -505,7 +505,7 @@ fn ordinary_receivers_keep_their_semantic_modes() {
             syn::Item::Trait(item) if item.ident == "Probe" => Some(item),
             _ => None,
         })
-        .expect("generated provider trait");
+        .expect("generated implementation trait");
     assert_eq!(probe.items.len(), 2);
     for (item, mutable) in probe.items.iter().zip([false, true]) {
         let syn::TraitItem::Fn(method) = item else { panic!("expected method") };

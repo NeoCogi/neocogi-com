@@ -3,7 +3,7 @@
 //! Contract identities determine table ordering, not per-object storage. The implementation
 //! parameter keeps every selected vtable tied to the one Rust value type whose
 //! allocation its thunks understand. Only the ABI's common vtable pointer is
-//! erased; application values and provider types remain statically typed.
+//! erased; application values and implementation types remain statically typed.
 use core::marker::PhantomData;
 use crate::{IUnknown, IUnknownVTable, NcInterfaceDescriptor, NcInterfaceId};
 
@@ -15,7 +15,7 @@ use crate::{IUnknown, IUnknownVTable, NcInterfaceDescriptor, NcInterfaceId};
 /// pointers; this Rust helper is not part of the C ABI.
 #[doc(hidden)]
 pub struct ComInterfaceTableEntry<T> {
-    /// Exact identity used only while the compiler selects unique providers.
+    /// Exact identity used only while the compiler selects unique vtables.
     /// Deliberately excludes pointers to method, parameter, or type descriptions.
     identity: NcInterfaceId,
     /// Common prefix of the complete, permanently live interface vtable.
@@ -109,29 +109,29 @@ pub const fn __nc_count_object_interfaces(chains: &[&[&NcInterfaceDescriptor]]) 
 
 /// Assembles compact runtime pointers in canonical query order at compile time.
 ///
-/// Slot zero always points to this provider image's exact IUnknown table.
+/// Slot zero always points to this implementation module's exact IUnknown table.
 /// Descriptors and typed entries share their selected root's ordered positions.
-/// Even a discarded duplicate must have the exact descriptor and provider pair.
+/// Even a discarded duplicate must have the exact descriptor and vtable pair.
 #[doc(hidden)]
 pub const fn __nc_object_interface_vtables<T, const N: usize>(
     chains: &[&[&NcInterfaceDescriptor]],
-    providers: &[&[ComInterfaceTableEntry<T>]],
+    table_chains: &[&[ComInterfaceTableEntry<T>]],
 ) -> [*const IUnknownVTable; N] {
-    assert!(chains.len() == providers.len(), "object has differing interface and provider root counts");
+    assert!(chains.len() == table_chains.len(), "object has differing descriptor and vtable root counts");
     let mut result = [&raw const crate::lifetime::IUNKNOWN_VTABLE; N];
     let mut output = 1;
     let mut root = 0;
     while root < chains.len() {
         assert!(
-            chains[root].len() == providers[root].len(),
-            "interface and provider chains have differing lengths"
+            chains[root].len() == table_chains[root].len(),
+            "descriptor and vtable chains have differing lengths"
         );
         let mut entry = 0;
         while entry < chains[root].len() {
-            let provider = providers[root][entry].checked_contract(chains[root][entry]);
+            let table = table_chains[root][entry].checked_contract(chains[root][entry]);
             if !seen_in_earlier_roots(chains, root, entry) {
                 assert!(output < N, "object interface projection count is too small");
-                result[output] = provider.vtable;
+                result[output] = table.vtable;
                 output += 1;
             }
             entry += 1;

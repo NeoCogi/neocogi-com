@@ -164,21 +164,21 @@ module Wire =
     /// A present receiver address passes to storage recovery before dispatch.
     let withReceiver (view: PresentPair) recover = recover view.ObjectWord
 
-    /// Readable supplied metadata and selection of the provider’s table on genuine boxed backing.
-    /// A successful lookup of the provider’s table supplies a nonzero table address.
+    /// Readable supplied metadata and selection of the implementation’s table on genuine boxed backing.
+    /// A successful lookup of the implementation’s table supplies a nonzero table address.
     type TableLookup =
         { SuppliedIdentity: nativeint -> Identity option
-          ProviderTable: nativeint -> Identity -> Result<nativeint, Error> }
+          ImplementationTable: nativeint -> Identity -> Result<nativeint, Error> }
 
     let tryBoxFromRaw tables expected raw =
         match tryIntoPresent raw with
         | Error error -> Rejected (error, None)
         | Ok pair ->
             // An error before or during lookup still owes the original box.
-            let providerTable =
+            let implementationTable =
                 checkPresent tables.SuppliedIdentity expected pair
-                |> Result.bind (fun () -> tables.ProviderTable pair.ObjectWord expected)
-            match providerTable with
+                |> Result.bind (fun () -> tables.ImplementationTable pair.ObjectWord expected)
+            match implementationTable with
             | Ok table -> acceptOwner (Boxed (PresentPair (pair.ObjectWord, table)))
             | Error error -> Rejected (error, Some (Boxed pair))
 
@@ -198,7 +198,7 @@ module Wire =
             | Ok () -> acceptOwner token
             | Error error -> Rejected (error, Some token)
 
-    /// A successful lookup returns the provider’s table for the exact requested interface.
+    /// A successful lookup returns the implementation’s table for the exact requested interface.
     /// A selected table is a nonzero address under the native slot contract.
     let selectSharedView (lookup: nativeint -> Identity -> Result<nativeint, Error>) expected (source: PresentPair) =
         lookup source.ObjectWord expected
@@ -253,7 +253,7 @@ module Wire =
 
 /// Companion prefix acquisition and group publication from ComProof.Output.
 module Output =
-    /// Capacity and the provider's reported length in elements.
+    /// Capacity and the implementation's reported length in elements.
     /// The checker supplies the illustrative codec outcome at each index.
     type Prefix =
         { Capacity: uint64
@@ -911,7 +911,7 @@ module Shared =
     let checkRootBudget objects depth =
         if objects = 0I || depth = 0I then Error Wire.BudgetOutOfRange else Ok (objects - 1I)
 
-    /// One nominal entry per allocation and the provider's IUnknown vtable at index zero.
+    /// One nominal entry per allocation and the implementation's IUnknown vtable at index zero.
     type InterfaceTables =
         private { IUnknown: Wire.Identity
                   Allocations: Map<nativeint, nativeint * Map<Guid, Wire.Identity * nativeint>> }
@@ -935,7 +935,7 @@ module Shared =
                         | _ -> invalidArg "tables" "Expected a present signed table.")
                 let indexed = Map.ofList entries
                 if identityAt first <> Some iunknown || indexed.Count <> List.length entries then
-                    invalidArg "tables" "Expected the provider’s IUnknown vtable at index zero and one entry per nominal IID."
+                    invalidArg "tables" "Expected the implementation’s IUnknown vtable at index zero and one entry per nominal IID."
                 control, (first, indexed)
         { IUnknown = iunknown; Allocations = allocations |> List.map index |> Map.ofList }
 
@@ -1036,7 +1036,7 @@ module SharedCustody =
             if requested = lender.Identity || requested = lender.InterfaceTables.IUnknownIdentity then Ok ()
             else lender.InterfaceTables.Lookup lender.Control requested |> Result.map ignore) before
 
-    /// The provider's invocation-specific transfer declaration and shared backing
+    /// The implementation's invocation-specific transfer declaration and shared backing
     /// are premises. An unrelated ordinary owner at the same key grants no custody.
     let private transferReady (commonBacking: nativeint -> bool) transfers (before: World) (original: Wire.PresentPair) =
         match Map.tryFind original.ObjectWord before with
@@ -1193,7 +1193,7 @@ module SharedCustody =
     let slotOf attempt before =
         Map.tryFind (promotionKey attempt) before.Ledger |> Option.defaultValue Unused
 
-    /// The provider supplies held-token and backing premises and a coherent exact
+    /// The implementation supplies held-token and backing premises and a coherent exact
     /// interface tables. Two invocations can borrow one explicit token simultaneously.
     type WeakContext =
         { Lends: WeakAttempt -> bool
@@ -1347,21 +1347,21 @@ module WireExamples =
         //     let wire = boxed.into_raw();  // moves the right to drop the box
         //     let child = unsafe { ComBox::<IValueAbi>::try_from_raw(wire) }?;
         // F# constraint (Lean Wire.tryBoxFromRaw). Exact alternate (7, 11)
-        // selects the provider’s own table (7, 10). A rejected complete transfer still owes
+        // selects the implementation’s own table (7, 10). A rejected complete transfer still owes
         // one drop for its original object and carries those original words.
         let lookup objectWord requested =
             if objectWord = 7n && requested = identity then Ok 10n else Error Wire.WrongIdentity
-        let tables : Wire.TableLookup = { SuppliedIdentity = identityAt; ProviderTable = lookup }
+        let tables : Wire.TableLookup = { SuppliedIdentity = identityAt; ImplementationTable = lookup }
         let token = Wire.Shared pair
         let sharedResult = Wire.Accepted (Some (Wire.Owned token))
-        check "box keeps the original object and selects its provider’s table"
+        check "box keeps the original object and selects its implementation’s table"
             (Wire.tryBoxFromRaw tables identity (Wire.toRaw alternate) = Wire.Accepted (Some (Wire.Owned (Wire.Boxed pair))))
-        let earlyTables = { tables with ProviderTable = fun _ _ -> unread () }
+        let earlyTables = { tables with ImplementationTable = fun _ _ -> unread () }
         check "wrong boxed identity skips lookup and owes original box"
             (Wire.tryBoxFromRaw earlyTables identity (Wire.toRaw stalePair) =
               Wire.Rejected (Wire.WrongIdentity, Some (Wire.Boxed stalePair)))
-        let rejectingTables = { tables with ProviderTable = fun _ _ -> Error Wire.WrongIdentity }
-        check "boxed provider table lookup failure owes original table"
+        let rejectingTables = { tables with ImplementationTable = fun _ _ -> Error Wire.WrongIdentity }
+        check "boxed implementation table lookup failure owes original table"
             (Wire.tryBoxFromRaw rejectingTables identity (Wire.toRaw alternate) =
               Wire.Rejected (Wire.WrongIdentity, Some (Wire.Boxed alternate)))
         // Rust raw weak transfer (crates/core/src/weak.rs and testing.rs).
@@ -1685,7 +1685,7 @@ module BorrowExamples =
         refused widenedContext authority start (result [] Delivery.Ordinary stronger)
 
     // Rust in exclusive_com.rs (scoped_mutable_result_holds_field_guard_through_joined_worker).
-    //     IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut borrow| {
+    //     IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |mut borrow| {
     //         std::thread::scope(|scope| {
     //             let mut borrow = borrow.as_com_mut();
     //             scope.spawn(move || borrow.set(84)).join().unwrap().unwrap();
@@ -1693,7 +1693,7 @@ module BorrowExamples =
     //         assert_eq!(borrow.value(), Ok(84));
     //     }).unwrap().unwrap();
     // F# constraint (Lean Borrow.Step and Borrow.writing_worker_checks_returned_permission).
-    // The provider's RefCell guard owns the selected field projection. The
+    // The implementation's RefCell guard owns the selected field projection. The
     // path is guard -> field -> reborrow -> callback -> worker. The returned
     // facet has Send and no Sync, so the worker can write. Join it before
     // the callback returns, then end the reborrow and the field projection.
@@ -1874,22 +1874,22 @@ module BorrowExamples =
     //         Some(42)
     //     );
     //     assert_eq!(local_drops.load(Ordering::SeqCst), 1);
-    // F# constraint (Lean BorrowExamples.provider_local_borrow_ends_before_moved_input_drops).
+    // F# constraint (Lean BorrowExamples.implementation_local_borrow_ends_before_moved_input_drops).
     // The call owns the moved box. Its local authority root lends to the
     // callback. Destroy can succeed only after the callback borrow ends.
     let private movedInputBorrow () =
-        let providerBox = root 4UL
+        let implementationBox = root 4UL
         let slot = { DeclaringInterface = 1UL; Ordinal = 7UL }
         let initial = fieldGrant 16UL slot Access.Shared local Access.Shared shared
         let grant =
-            { initial with Lender = providerBox; Guard = providerBox; LenderAccess = Access.Exclusive }
+            { initial with Lender = implementationBox; Guard = implementationBox; LenderAccess = Access.Exclusive }
         let context = fixtures [(slot, declaration grant Delivery.Callback)] [(grant, Delivery.Callback)]
-        let apply = Boxed.advance context shared providerBox
+        let apply = Boxed.advance context shared implementationBox
         let entering = Boxed.Action.Borrow (result [] Delivery.Callback grant)
-        let active = apply (Boxed.start 2UL) entering |> expect "The provider-owned input lends through its own tree."
-        require "The provider-local input must survive the callback." (apply active Boxed.Action.Destroy = None)
-        let finished = apply active (Boxed.Action.Borrow (finishResult [] grant)) |> expect "The provider callback returns."
-        require "The provider can drop after callback return." (apply finished Boxed.Action.Destroy = Some Boxed.State.Destroyed)
+        let active = apply (Boxed.start 2UL) entering |> expect "The implementation-owned input lends through its own tree."
+        require "The implementation-local input must survive the callback." (apply active Boxed.Action.Destroy = None)
+        let finished = apply active (Boxed.Action.Borrow (finishResult [] grant)) |> expect "The implementation callback returns."
+        require "The implementation can drop after callback return." (apply finished Boxed.Action.Destroy = Some Boxed.State.Destroyed)
 
     let private liveCallDependencies () =
         let owner key access : BorrowCall.Edge =
@@ -1977,7 +1977,7 @@ module BorrowExamples =
             ([unknownContract; otherSlot; different; requiredContext] |> List.forall (fun candidate ->
                 BorrowCall.beginCall candidate select.Grant.Invocation readers |> Option.isNone))
         let noPair = { ctx with Results = { ctx.Results with Granted = (fun _ _ -> false); IdentityAt = fun _ -> None } }
-        require "absence requires neither a live provider source nor readable result metadata"
+        require "absence requires neither a live implementation source nor readable result metadata"
             (Option.isSome (BorrowCall.runCall noPair select.Grant.Invocation 1 BorrowCall.Absence readers)
              && BorrowCall.runCall unknownContract select.Grant.Invocation 1 BorrowCall.Absence readers = None)
         require "trusted scoped success records one delivery including absence; refusal records none"
@@ -2009,12 +2009,12 @@ module BorrowExamples =
             (visiting.Edges[4UL].Origin = BorrowCall.Result (call.Selection.Grant, Delivery.Callback)
              && call.Selection.Grant.Pair = pair 42n 42n && BorrowCall.finish 2UL (BorrowCall.Reborrow Scope.Ordinary) visiting = None)
 
-    // Forwarded providers receive all exact boxes, including callable alternate tables.
+    // Forwarded implementations receive all exact boxes, including callable alternate tables.
     let private movedInputCustody () =
         let left, right = pair 7n 19n, pair 8n 13n
         require "both input boxes are locally dropped on late refusal"
             (Boxed.settleMoved (fun _ -> false) [left; right] = ([], [left; right]))
-        require "a provider may retain the exact first box across a later error"
+        require "an implementation may retain the exact first box across a later error"
             (Boxed.settleMoved ((=) left) [left; right] = ([left], [right]))
 
     let run () =
@@ -2148,13 +2148,13 @@ module SharedExamples =
     //     assert_eq!(owner.query::<OtherDerivedRevision>().unwrap_err(), NC_E_ABI_VERSION);
     // F# constraint (Lean SharedCustody.QueryStrong). The exact
     // query keeps alternateRoot (7, 13) and increments strong once, like
-    // clone. The provider’s own table is 10. A stale digest does not retain.
+    // clone. The implementation’s own table is 10. A stale digest does not retain.
     let private checkStrongSelection () =
         let before = world
         let retained = Map.add 7n (state 2I 0I 1I Live) world
         let lender = lenderFromRaw identityAt rootIdentity (Wire.toRaw alternateRoot) |> ok
         let face = lenderFromRaw identityAt facetAIdentity (Wire.toRaw (pair 7n 11n)) |> ok
-        require "a non-IUnknown source selects the provider’s IUnknown vtable at index zero"
+        require "a non-IUnknown source selects the implementation’s IUnknown vtable at index zero"
             (query 3I tables face rootIdentity before = Some (Ok root, retained))
         let refused = query 3I tables lender stale before
         require "failed selection has no retain" (refused = Some (Error Wire.StaleDigest, before))
@@ -2339,7 +2339,7 @@ module SharedExamples =
         require "terminal publication cannot take another credit for that call"
             (acquireFactory bound 1UL Typed once world = None && calls.Count = 1)
         let status, erased, unchanged, twice = acquireFactory bound 2UL Erased once world |> some "bound erasure"
-        require "a fresh call on the same binding moves the original owner using the provider’s IUnknown vtable at index zero"
+        require "a fresh call on the same binding moves the original owner using the implementation’s IUnknown vtable at index zero"
             (status = 1 && erased = Some root && unchanged = world && twice[1UL, 2UL] = Published)
         require "negative status skips the inactive owner reader"
             (acquireFactory bound 3UL Typed twice world = Some (-5, None, world, Map.add (1UL, 3UL) NoTransfer twice))

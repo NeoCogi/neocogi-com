@@ -57,7 +57,7 @@ fn main(runtime: RuntimeHandle) {
     object.set_caption(Some(first.as_com_ref())).unwrap();
     let alias = object.clone();
     let caption = ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| {
-        // An independent owner can call the provider, but it cannot replace the
+        // An independent owner can call the implementation, but it cannot replace the
         // caption while the callback holds a shared borrow of the field.
         assert_eq!(alias.set_caption(Some(second.as_com_ref())), Err(NC_E_BUSY));
         assert_eq!(alias.extent(), Ok(Extent { width: 20, height: 10 }));
@@ -118,7 +118,7 @@ fn main(runtime: RuntimeHandle) {
     println!("factory object: {} x {}", extent.width, extent.height);
 }
 
-/// Registers the sample provider linked into this executable.
+/// Registers the sample implementation linked into this executable.
 #[cfg(feature = "monolith")]
 fn register_plugin(runtime: &RuntimeHandle) -> RegisteredPlugin {
     // SAFETY: Both the descriptor and its code are linked into this process.
@@ -134,7 +134,7 @@ fn register_plugin(runtime: &RuntimeHandle) -> RegisteredPlugin {
     unsafe { runtime.load_plugin_library(std::path::Path::new(&path)) }
 }
 
-/// An optional second native provider proves supplied access reaches one owner.
+/// An optional second native implementation proves supplied access reaches one owner.
 /// It is built independently by qualification, never linked into this host.
 #[cfg(not(feature = "monolith"))]
 fn qualify_peer(runtime: &RuntimeHandle) {
@@ -169,7 +169,7 @@ fn qualify_peer(runtime: &RuntimeHandle) {
 #[cfg(feature = "monolith")]
 fn qualify_peer(_runtime: &RuntimeHandle) {}
 
-/// Same valid identity in different static storage must conflict with provider A.
+/// Same valid identity in different static storage must conflict with plugin A.
 #[cfg(not(feature = "monolith"))]
 mod conflict {
     #[neocogi_com_sdk::plugin(name = "nc.examples.factory_plugin_component")]
@@ -204,7 +204,7 @@ impl neocogi_com_sdk::persistence::IPersistenceFactory for PersistenceAdapter {
     fn validate(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: u32) -> Result<(), NcStatus> {
         decode(version, state, children).map(|_| ())
     }
-    /// Binary and ordinary construction share the same provider constructor.
+    /// Binary and ordinary construction share the same implementation constructor.
     fn restore(
         &self,
         version: u32,

@@ -19,7 +19,7 @@ mod predicate {
     };
 
     #[com_object(IPredicate)]
-    /// Stateless provider reached through both owning and borrowed callers.
+    /// Stateless implementation reached through both owning and borrowed callers.
     struct Predicate;
 
     impl IPredicate for Predicate {
@@ -143,12 +143,12 @@ fn inherited_methods_and_queries_share_one_allocation() {
     assert_eq!(drops.get(), 1);
 }
 
-/// The assembled object tables use their concrete provider in real C queries and calls.
+/// The assembled object tables use their concrete implementation in real C queries and calls.
 #[test]
 fn interface_table_entries_dispatch_to_their_concrete_implementation() {
     use neocogi_com_sdk::ComObject;
 
-    // The generated base interface tables follow the provider's IUnknown vtable.
+    // The generated base interface tables follow the implementation's IUnknown vtable.
     let tables = &<Toggle as ComObject>::VTABLES[1..];
     assert_eq!(tables.len(), IToggleAbi::INTERFACE_CHAIN.len());
 
@@ -235,7 +235,7 @@ fn interface_pairs_share_one_object_without_embedded_headers() {
     // Only the common lifetime header precedes Rust state;
     // adding interface projections contributes no per-object fields.
     let root = ComArc::<IUnknown>::new(Toggle::default());
-    // SAFETY: this live test owner was just created from the exact Toggle provider.
+    // SAFETY: this live test owner was just created from the exact Toggle implementation.
     let state = unsafe { <Toggle as neocogi_com_sdk::ComObject>::borrow_abi_ref(core::ptr::NonNull::new(root.as_raw().object).unwrap()) }.unwrap();
     let value_address = (state as *const Toggle) as usize;
     assert_eq!(
@@ -257,11 +257,11 @@ mod pair_inputs {
     };
 
     #[com_object(IAcceptPair)]
-    /// Observes which borrow reached the typed provider.
+    /// Observes which borrow reached the typed implementation.
     struct Receiver {
         /// Pair supplied by the test's separate live lender.
         expected: ComRaw<IUnknown>,
-        /// Calls that reached the provider.
+        /// Calls that reached the implementation.
         calls: Rc<Cell<usize>>,
     }
     impl IAcceptPair for Receiver {

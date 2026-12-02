@@ -35,7 +35,7 @@ impl PluginRegistry {
         self.plugin_by_id.contains_key(&plugin_id)
     }
 
-    /// Counts distinct dynamic providers directly from authoritative records.
+    /// Counts distinct dynamic plugins directly from authoritative records.
     pub(crate) fn dynamic_count(&self) -> usize {
         self.plugins
             .iter()

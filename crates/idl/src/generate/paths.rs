@@ -17,7 +17,7 @@ pub struct RustModulePaths {
     /// Exact logical names mapped to validated absolute, nongeneric Rust paths.
     pub(super) modules: BTreeMap<String, RustPath>,
     /// Consumer-accessible dependency paths selected by Cargo. These also drive
-    /// the provider's hidden re-exports; canonical owner paths above still own
+    /// the supplying module's hidden re-exports; canonical owner paths above still own
     /// public inspection metadata. Pure generation leaves this map empty.
     pub(super) dependencies: BTreeMap<String, RustPath>,
 }
@@ -82,13 +82,13 @@ impl RustModulePaths {
 
     /// Selects access through one real direct Cargo dependency.
     ///
-    /// An indirect owner is re-exported by the selected provider under its
-    /// logical module UUID. Flattening that namespace at every provider keeps
+    /// An indirect owner is re-exported by the selected module under its
+    /// logical module UUID. Flattening that namespace at every module keeps
     /// paths bounded to one hop even when source graphs travel through many
     /// crates. No type is copied and these paths never enter ABI identity.
-    pub(crate) fn route_dependency(&mut self, graph: &ResolvedModules, module: &str, provider: &str) -> Result<(), GenerateError> {
-        let owner = self.path(provider)?;
-        let path = if module == provider {
+    pub(crate) fn route_dependency(&mut self, graph: &ResolvedModules, module: &str, supplying_module: &str) -> Result<(), GenerateError> {
+        let owner = self.path(supplying_module)?;
+        let path = if module == supplying_module {
             owner
         } else {
             let alias = dependency_alias(graph, module)?;
@@ -114,7 +114,7 @@ impl RustModulePaths {
         (!self.dependencies.is_empty()).then(|| format_ident!("__nc_dependencies"))
     }
 
-    /// Derives the provider namespace from the same paths used to emit its types.
+    /// Derives the module namespace from the same paths used to emit its types.
     /// All transitive owners are exported, including templates not closed here,
     /// so a later consumer can instantiate them without naming indirect crates.
     pub(super) fn dependency_exports(&self, graph: &ResolvedModules) -> Result<TokenStream, GenerateError> {

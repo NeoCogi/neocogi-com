@@ -35,7 +35,7 @@ there is no separate message declaration category.
 ## One Rust generation backend
 
 `neocogi_idl::codegen` emits interface traits, Rust method wrappers, physical vtables and
-provider thunks from resolved plans. The same backend supplies checked value
+implementation thunks from resolved plans. The same backend supplies checked value
 conversion, persistence and Rust object/plugin/host-entry expansion. Its method
 plans retain authored documentation, ownership and physical argument/result
 types together; safe and raw documentation describe their respective types.
@@ -62,7 +62,7 @@ tests and `cargo test -p neocogi-tooling-tests` for checkout integration suites.
 
 Generated raw vtable fields narrowly allow Clippy's type-complexity lint because
 their flattened signatures are the physical IDL calling convention. This does
-not cover safe methods, providers or ordinary algorithms. No private ABI aliases
+not cover safe methods, implementations or ordinary algorithms. No private ABI aliases
 are generated solely to satisfy that lint; other downstream warnings stay checked.
 
 ## Shared sources in consuming crates
@@ -315,7 +315,7 @@ generation. Only wholly fieldless enums may assign values; payload enums use
 zero-based declaration-order tags and reject assignments on every variant,
 including unit cases and unused generic templates.
 
-The resolver reserves interface ABI, vtable, wrapper, and provider companion
+The resolver reserves interface ABI, vtable, wrapper, and implementation companion
 names before code generation. Collisions receive source-located diagnostics.
 Payload enums use their native Rust type in copied fields, methods and buffers.
 They do not emit public `FooAbi`, `FooTag`, `FooPayload` or per-variant application
@@ -346,7 +346,7 @@ borrowed optional COM capabilities, and the remaining explicit limitations.
 ## Directional method buffers
 
 Readable `&[T]` lowers to `NcCopyFromBufferOffset`; `&mut [T]` and
-`&mut Slice<T>` lower to fresh `NcOutputWriter` provider parameters and
+`&mut Slice<T>` lower to fresh `NcOutputWriter` implementation parameters and
 `NcOutput` call arguments. Output expands to offset, capacity, wire pointer,
 and initialized-prefix count pointer in ABI v3. Existing destination
 contents are never input. A transformation needs an explicit readable argument

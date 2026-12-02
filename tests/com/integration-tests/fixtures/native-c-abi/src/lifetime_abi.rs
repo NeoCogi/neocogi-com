@@ -10,18 +10,18 @@ use neocogi_com_sdk::{
     lifetime::{NcObjectTypeInfo, NcSharedLifetimeState},
 };
 
-/// Layout of one complete C provider allocation.
+/// Layout of one complete C implementation allocation.
 #[repr(C)]
 struct NcSharedLayout {
     /// Number of bytes, including final padding to the allocation alignment.
     size: usize,
     /// Required allocation alignment.
     align: usize,
-    /// Byte offset of the C provider's payload from the allocation address.
+    /// Byte offset of the C implementation's payload from the allocation address.
     payload_offset: usize,
 }
 
-/// Computes the layout for an opaque header followed by a C provider payload.
+/// Computes the layout for an opaque header followed by a C implementation payload.
 ///
 /// # Safety
 /// A nonnull output points to writable, aligned storage for one layout.
@@ -55,8 +55,8 @@ unsafe extern "C" fn nc_test_shared_layout(payload_size: usize, payload_align: u
 ///
 /// # Safety
 /// If both pointers are nonnull, storage is fresh and aligned with space for
-/// the shared header and provider payload. The metadata and all its contents
-/// obey the common shared contract through final deallocation. The provider
+/// the shared header and implementation payload. The metadata and all its contents
+/// obey the common shared contract through final deallocation. The implementation
 /// initializes its own payload before exposing any handle.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn nc_test_shared_init(storage: *mut NcSharedLifetimeState, permanent_type_info: *const NcObjectTypeInfo) -> NcStatus {
@@ -205,7 +205,7 @@ unsafe extern "C" fn nc_test_weak_upgrade(source: NcSharedWeakRaw, requested: *c
 /// Borrows the C token through the shared weak wire codec and acquires one credit.
 ///
 /// # Safety
-/// A present token keeps genuine shared backing and the provider's IUnknown vtable
+/// A present token keeps genuine shared backing and the implementation's IUnknown vtable
 /// live for this call.
 unsafe fn decode_weak(source: &NcSharedWeakRaw) -> Result<ComWeak<IUnknown>, NcStatus> {
     let lender = unsafe { testing::weak_lender_from_raw(*source) }?;

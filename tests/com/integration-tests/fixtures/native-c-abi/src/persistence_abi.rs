@@ -142,7 +142,7 @@ fn plain_c_calls_required_restore_children_slot() {
 #[test]
 fn plain_c_saves_and_restores_through_the_linked_host() {
     let runtime = neocogi_com_host::initialize_runtime();
-    // SAFETY: The linked provider lends permanent immutable metadata and code.
+    // SAFETY: The linked implementation lends permanent immutable metadata and code.
     unsafe { runtime.register_plugin_descriptor(neocogi_com_serialization::plugin_descriptor()) }.unwrap();
     let observations = Rc::new(Observations::default());
     let leaf = ComArc::new(Node {

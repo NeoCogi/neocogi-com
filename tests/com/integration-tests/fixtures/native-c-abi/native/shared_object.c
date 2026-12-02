@@ -1,4 +1,4 @@
-#include "shared_provider.h"
+#include "shared_object.h"
 #include <stdlib.h>
 
 #ifdef _MSC_VER

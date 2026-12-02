@@ -40,7 +40,7 @@ pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
 /// A bare `Interface` path implements one IDL interface without
 /// repeating its identity, threading, or required protocol list.
 /// `interfaces(...)` exposes multiple implemented interfaces on the same
-/// object. The provider must satisfy each interface's signed `Send` and
+/// object. The implementation must satisfy each interface's signed `Send` and
 /// `Sync` requirements. Each handle uses the requirements of its own interface.
 ///
 /// ```text
@@ -56,8 +56,8 @@ pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
 /// ```
 ///
 /// The generated allocation owns the Rust value and its lifetime header.
-/// Queryable interfaces use static tables. Shared providers use `ComArc::new`.
-/// Providers declared with `ownership = exclusive` use `ComBox::new`.
+/// Queryable interfaces use static tables. Shared implementations use `ComArc::new`.
+/// Implementations declared with `ownership = exclusive` use `ComBox::new`.
 /// The storage policy controls ownership and method admission. Each interface
 /// defines its own ABI signature and thread permissions.
 #[proc_macro_attribute]
@@ -76,8 +76,8 @@ pub fn com_object(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// `dependencies = [PLUGIN_ID, ...]` are hard registration dependencies.
 ///
 /// Generates `plugin_descriptor()` for static registration and, under the
-/// provider's `dynamic-plugin` feature, `nc_get_plugin_descriptor` for a DLL.
-/// The provider owns initialized storage; acquisition transfers one owner and
+/// implementation's `dynamic-plugin` feature, `nc_get_plugin_descriptor` for a DLL.
+/// The implementation owns initialized storage; acquisition transfers one owner and
 /// may return a retained instance. No singleton or object-construction policy
 /// is imposed on ordinary interface methods.
 #[proc_macro_attribute]

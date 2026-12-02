@@ -27,13 +27,13 @@ unsafe extern "C" fn acquire(host: *const neocogi_com::NcHostApi) -> NcFactoryRe
 
 /// A distinctive digest proves inspection copies the exact factory bytes.
 pub const SIGNATURE: [u8; 32] = [0x5A; 32];
-/// Declared order is deliberately different from lexical provider order.
+/// Declared order is deliberately different from lexical implementation order.
 pub static DEPENDENCIES: [NcPluginDependencyDescriptor; 2] = [
     NcPluginDependencyDescriptor {
-        plugin_id: guid_from_qualified_name("nc.tests.inspection.z_provider"),
+        plugin_id: guid_from_qualified_name("nc.tests.inspection.z_plugin"),
     },
     NcPluginDependencyDescriptor {
-        plugin_id: guid_from_qualified_name("nc.tests.inspection.a_provider"),
+        plugin_id: guid_from_qualified_name("nc.tests.inspection.a_plugin"),
     },
 ];
 /// Duplicate identities have valid storage but violate descriptor schema.

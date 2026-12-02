@@ -9,7 +9,7 @@ and a previous owner cannot add transitions. In particular there is no callable
 boxed weak token.
 
 The destroy step represents one logical destruction and reclamation. The
-allocating provider still has to implement both effects with valid pointers.
+allocating module still has to implement both effects with valid pointers.
 
 ## Rust correspondence
 
@@ -83,7 +83,7 @@ theorem owner_action_requires_idle (step : Step context ownerMode root (.owned h
 /-- A freed identity cannot be reused or destroyed again. Any new allocation
 that happens to occupy the same address needs a separate identity. In Rust,
 `ComBox::drop` delegates to `NcBoxedLifetimeState::release` in
-`crates/core/src/lifetime.rs`. The model assumes that the real provider runs
+`crates/core/src/lifetime.rs`. The model assumes that the real implementation runs
 the destructor and deallocates exactly once for the transferred token. -/
 theorem destroyed_is_terminal : ¬ Step context ownerMode root .destroyed action next := by
   intro step
@@ -122,8 +122,8 @@ theorem reachable_writer_is_alone
   writer_is_only_claim (reachable_borrows_valid reach) writer
 
 /-- A typed producer moves all `ComBox` values before the method body runs.
-The provider may store a box even if it subsequently returns an error.
-The remaining locals are dropped by their allocating provider. -/
+The implementation may store a box even if it subsequently returns an error.
+The remaining locals are dropped by their allocating module. -/
 structure MovedBoxes where
   stored : List Wire.PresentPair
   dropped : List Wire.PresentPair
@@ -193,7 +193,7 @@ fn read_then_drop(owner: ComBox<IUnknown>) {
 The Lean checks reject destruction and same-thread transfer with the reader
 still in the tree. The successful trace starts at publication and then issues
 and ends a borrow before destruction. The destroy transition represents the
-provider's destructor and deallocation as one logical event.
+implementation's destructor and deallocation as one logical event.
 -/
 
 private def root : Place := Place.root 0
@@ -223,7 +223,7 @@ example : Reachable CheckedResults.empty localThread root 0 .destroyed := by
 /-!
 ## Direct construction and consuming projection
 
-In [the generated provider fixture](../../tests/com/integration-tests/provider_threading.rs),
+In [the generated implementation fixture](../../tests/com/integration-tests/implementation_threading.rs),
 `ComBox::new` selects the exact advertised table from the expected interface
 type. The fixture constructs a Shared box, lends a Local view, and consumes the
 owner into the Local base. An upcast selects the exact base table. A dynamic
@@ -232,7 +232,7 @@ query that fails returns the original owner and table, as checked by
 [exclusive owner fixture](../../tests/com/integration-tests/exclusive_com.rs).
 
 ```rust
-let shared: ComBox<CombinedAbi> = ComBox::new(Provider {
+let shared: ComBox<CombinedAbi> = ComBox::new(Implementation {
     state: Arc::new(1u32),
     drops: drops.clone(),
 });
@@ -319,7 +319,7 @@ example (context : CheckedResults) :
 ## Forwarding a moved owner
 
 `owner_action_requires_idle` establishes the move's borrow precondition.
-The same-thread transfer keeps the modeled holder. Provider custody is
+The same-thread transfer keeps the modeled holder. Implementation custody is
 exercised in [`forwarded_owners_drop_or_remain_stored_after_error`](../../tests/com/integration-tests/exclusive_com.rs), where
 `ForwardPair::offer` takes both owners in declaration order and moves them into
 the downstream generated call:
@@ -333,8 +333,8 @@ impl IPair for ForwardPair {
 ```
 
 `forwarded_owners_drop_or_remain_stored_after_error` checks both outcomes of
-the downstream provider's `retain` branch. The provider returns an error in
-both cases. Owners stored in its fields remain live until that provider drops.
+the downstream implementation's `retain` branch. The implementation returns an error in
+both cases. Owners stored in its fields remain live until that implementation drops.
 
 ```rust
 assert_eq!(pair.offer(left, retain, right), Err(NC_E_INVALID_ARG));

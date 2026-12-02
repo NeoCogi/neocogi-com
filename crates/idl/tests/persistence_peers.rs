@@ -3,7 +3,7 @@ use std::{fs, path::Path, process::Command};
 
 /// Exercises all three contracts in both directions, rather than comparing only digest text.
 #[test]
-fn current_generated_persistence_peers_call_builtin_providers() {
+fn current_generated_persistence_peers_call_builtin_implementations() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
     let source = fs::read_to_string(root.join("crates/core/schemas/neocogi/com/persistence/objects.ncidl")).unwrap();
     let module = neocogi_idl::parse_module_parts(

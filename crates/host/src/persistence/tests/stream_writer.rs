@@ -254,7 +254,7 @@ fn deep_writer_releases_ephemeral_children_and_skips_failure_reporting() {
         return;
     }
     let runtime = crate::initialize_runtime();
-    // SAFETY: This isolated process links the complete provider graph.
+    // SAFETY: This isolated process links the complete plugin graph.
     unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
     MODE.with(|mode| mode.set(WriterMode::Independent));
     let depth = 256;
@@ -297,7 +297,7 @@ fn writer_faults_do_not_deliver_partial_documents() {
         return;
     }
     let runtime = crate::initialize_runtime();
-    // SAFETY: This isolated process links the complete provider graph.
+    // SAFETY: This isolated process links the complete plugin graph.
     unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
     let owner = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Value::new(1));
     // SAFETY: The runtime owns an immutable process-lived persistence table.

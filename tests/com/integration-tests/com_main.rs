@@ -90,7 +90,7 @@ mod copied_access {
         // same host, including when the outer raw copy has already expired.
         let initialized = neocogi_com_host::initialize_runtime();
         let plugin = std::thread::spawn(move || {
-            // SAFETY: the descriptor and its complete provider graph are linked statics.
+            // SAFETY: the descriptor and its complete implementation graph are linked statics.
             unsafe { copy.register_plugin_descriptor(plugin_descriptor()) }.unwrap()
         })
         .join()

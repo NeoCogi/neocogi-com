@@ -85,10 +85,10 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             child.set(4).unwrap();
         }
         fn shared_callback_worker(
-            provider: &super::ComBox<super::boxed::IContainerAbi>,
+            implementation: &super::ComBox<super::boxed::IContainerAbi>,
             input: super::ComBox<super::boxed::IValueAbi>,
         ) {
-            let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |borrow| {
+            let _ = super::boxed::IContainerAbi::with_visit_input(implementation.as_com_ref(), input, |borrow| {
                 std::thread::scope(|inner| inner.spawn(move || borrow.value()).join().unwrap())
             });
         }
@@ -105,13 +105,13 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     "#,
     );
     assert!(positive.status.success(), "{}", String::from_utf8_lossy(&positive.stderr));
-    // A normal return from the provider must yield the continuation's result.
+    // A normal return from the implementation must yield the continuation's result.
     // No public status can substitute for R, and the FnOnce value moves on call.
     for (implementation, diagnostic) in [("neocogi_com_sdk::NC_OK", "E0308"), ("let _ = deliver(None); deliver(None)", "E0382")] {
         let body = format!(
             r#"
-            struct InvalidProvider;
-            impl super::boxed::ISameAllocationLender for InvalidProvider {{
+            struct InvalidImplementation;
+            impl super::boxed::ISameAllocationLender for InvalidImplementation {{
                 fn lend<R>(&self, deliver: impl for<'a> FnOnce(Option<super::ComRef<'a, super::boxed::ISharedReadAbi>>) -> R) -> R {{
                     {implementation}
                 }}
@@ -134,15 +134,15 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             impl<R> Other<R> for () { default fn other() -> Option<R> { None } }
             impl Other<NcStatus> for () { fn other() -> Option<NcStatus> { Some(NC_OK) } }
             #[com_object(ISameAllocationLender)]
-            struct Provider;
-            impl ISameAllocationLender for Provider {
+            struct Implementation;
+            impl ISameAllocationLender for Implementation {
                 fn lend<R>(&self, deliver: impl for<'a> FnOnce(Option<ComRef<'a, ISharedReadAbi>>) -> R) -> R {
                     match <() as Other<R>>::other() { Some(other) => other, None => deliver(None) }
                 }
             }
             fn main() {
-                let provider = ComArc::<ISameAllocationLenderAbi>::new(Provider);
-                let raw = provider.as_raw();
+                let implementation = ComArc::<ISameAllocationLenderAbi>::new(Implementation);
+                let raw = implementation.as_raw();
                 unsafe extern "C" fn observed(context: *mut core::ffi::c_void, pair: neocogi_com_sdk::ComRaw<ISharedReadAbi>) {
                     assert!(pair.object.is_null() && pair.vtable.is_null());
                     unsafe { *context.cast::<usize>() += 1 };
@@ -322,13 +322,13 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && errors.matches("error[E0107]").count() == 3, "{errors}");
 
-    // Override just the body of one real generated provider method. Its
+    // Override just the body of one real generated implementation method. Its
     // elided output lifetime must be tied to `self` in both negative cases.
     let method = |expression, moved| {
         format!(
-            "struct Provider(std::cell::RefCell<super::ComBox<super::boxed::IValueAbi>>,
+            "struct Implementation(std::cell::RefCell<super::ComBox<super::boxed::IValueAbi>>,
                              super::ComBox<super::boxed::IValueAbi>);
-             impl super::boxed::IReceiverLoan for Provider {{
+             impl super::boxed::IReceiverLoan for Implementation {{
                  fn pick(&self, other: super::ComRef<'_, super::boxed::IValueAbi>)
                      -> Option<super::ComRef<'_, super::boxed::IValueAbi>> {{
                      {expression}
@@ -356,8 +356,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     assert!(!output.status.success() && error.contains("E0515"), "{error}");
 
     let output = check(
-        "fn escape(provider: &super::ComBox<super::boxed::IContainerAbi>, input: super::ComBox<super::boxed::IValueAbi>) {
-            let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |borrow| borrow);
+        "fn escape(implementation: &super::ComBox<super::boxed::IContainerAbi>, input: super::ComBox<super::boxed::IValueAbi>) {
+            let _ = super::boxed::IContainerAbi::with_visit_input(implementation.as_com_ref(), input, |borrow| borrow);
          }",
     );
     let error = String::from_utf8_lossy(&output.stderr);
@@ -367,11 +367,11 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     let output = check(
         r#"
         fn escape(
-            provider: &super::ComBox<super::boxed::IContainerAbi>,
+            implementation: &super::ComBox<super::boxed::IContainerAbi>,
             input: super::ComBox<super::boxed::IValueAbi>,
         ) {
             std::thread::scope(|outer| {
-                let _ = super::boxed::IContainerAbi::with_visit_input(provider.as_com_ref(), input, |borrow| {
+                let _ = super::boxed::IContainerAbi::with_visit_input(implementation.as_com_ref(), input, |borrow| {
                     outer.spawn(move || borrow.value()).join().unwrap()
                 });
             });
@@ -388,9 +388,9 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     // joins a worker in a scope created inside this callback.
     let output = check(
         r#"
-        fn escape(provider: &super::ComArc<super::boxed::IGuardedCellAbi>) {
+        fn escape(implementation: &super::ComArc<super::boxed::IGuardedCellAbi>) {
             std::thread::scope(|scope| {
-                let _ = super::boxed::IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut borrow| {
+                let _ = super::boxed::IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |mut borrow| {
                     scope.spawn(move || borrow.set(7)).join().unwrap()
                 });
             });
@@ -404,8 +404,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     );
 
     let output = check(
-        "fn escape(provider: &super::ComArc<super::boxed::IGuardedCellAbi>) {
-            let _ = super::boxed::IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |borrow| borrow);
+        "fn escape(implementation: &super::ComArc<super::boxed::IGuardedCellAbi>) {
+            let _ = super::boxed::IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| borrow);
          }",
     );
     let error = String::from_utf8_lossy(&output.stderr);
@@ -487,7 +487,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             struct Contract<T>(core::marker::PhantomData<(T, *mut ())>);
             unsafe impl<T, S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for Contract<T> {{}}
             // SAFETY: the marker is used only for type checking and always
-            // names the provider's IUnknown vtable and signed Local permissions.
+            // names the implementation's IUnknown vtable and signed Local permissions.
             unsafe impl<T> ComInterface for Contract<T> {{
                 const INTERFACE_ID: NcInterfaceId = IUNKNOWN_INTERFACE_ID;
                 type VTable = IUnknownVTable;

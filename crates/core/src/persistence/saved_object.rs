@@ -12,7 +12,7 @@ use serialization::{Deserializer, Serializer};
 pub struct SavedObject {
     /// Recipe UUID in canonical byte order, independent of object identity.
     pub type_id: [u8; 16],
-    /// Provider-owned persistent schema revision.
+    /// Implementation-owned persistent schema revision.
     pub schema_version: u32,
     /// Explicit initialization bytes, excluding process-local resources.
     pub state: Vec<u8>,
@@ -233,7 +233,7 @@ impl DecodeFrame {
         reader.enter_value()?;
         let child_count = reader.begin_sequence()?;
         budget.charge(child_count, parent_depth + 1)?;
-        // The admitted sequence count came from the provider's u32 output.
+        // The admitted sequence count came from the implementation's u32 output.
         let child_count = child_count as u32;
         Ok(Self {
             node: RestoreNode {
@@ -268,7 +268,7 @@ impl RestoreBudget {
         Ok(())
     }
 
-    /// Preserves the host failure separately from any selected provider status.
+    /// Preserves the host failure separately from any selected implementation status.
     fn reject(&mut self, status: NcStatus) -> NcStatus {
         self.rejected = Some(status);
         status

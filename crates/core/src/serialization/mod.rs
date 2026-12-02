@@ -16,7 +16,7 @@ pub use scoped::{ISerializerVtblFor as ScopedSerializer, IDeserializerVtblFor as
 
 use crate::{ComDeserialize, ComSerialize, ComMut, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
 
-/// Finite resource policy shared by format providers and typed construction.
+/// Finite resource policy shared by format implementations and typed construction.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     /// Maximum complete encoded document size, including format framing.
@@ -42,7 +42,7 @@ impl Default for Limits {
 
 /// Typed writing facade over an actual mutable COM format capability.
 pub struct Serializer<'a> {
-    /// Caller-retained or scoped provider; no Rust implementation layout crosses COM.
+    /// Caller-retained or scoped implementation; no Rust implementation layout crosses COM.
     interface: ComMut<'a, ISerializerAbi>,
 }
 impl<'a> Serializer<'a> {
@@ -73,7 +73,7 @@ impl<'a> Serializer<'a> {
     pub fn error(&mut self, message: &str) -> NcStatus {
         self.fail(NC_E_INVALID_ARG, message)
     }
-    /// Reports a detected error without asking the provider to choose its status.
+    /// Reports a detected error without asking the implementation to choose its status.
     fn fail(&mut self, status: NcStatus, message: &str) -> NcStatus {
         let status = status.normalize_error();
         let _ = self.interface.fail(status, text(message));
@@ -122,7 +122,7 @@ pub struct Deserializer<'a> {
     interface: ComMut<'a, IDeserializerAbi>,
     /// Caller-side caps also bound allocation requests from foreign implementations.
     limits: Limits,
-    /// Whether to report facade errors through the provider's diagnostics.
+    /// Whether to report facade errors through the implementation's diagnostics.
     report_failure: bool,
 }
 impl<'a> Deserializer<'a> {
@@ -130,7 +130,7 @@ impl<'a> Deserializer<'a> {
     pub fn new(interface: ComMut<'a, IDeserializerAbi>) -> Self {
         Self::with_limits(interface, Limits::default())
     }
-    /// Supplies explicit allocation and collection caps in addition to provider limits.
+    /// Supplies explicit allocation and collection caps in addition to implementation limits.
     pub fn with_limits(interface: ComMut<'a, IDeserializerAbi>, limits: Limits) -> Self {
         Self { interface, limits, report_failure: true }
     }
@@ -145,11 +145,11 @@ impl<'a> Deserializer<'a> {
         self.finish()?;
         Ok(value)
     }
-    /// Requires complete consumption of the provider's document.
+    /// Requires complete consumption of the implementation's document.
     pub(crate) fn finish(&mut self) -> Result<(), NcStatus> {
         self.interface.finish()
     }
-    /// Acquires one typed child under the provider's structural budget.
+    /// Acquires one typed child under the implementation's structural budget.
     pub fn read<T: ComDeserialize>(&mut self) -> Result<T, NcStatus> {
         self.value(T::com_deserialize)
     }
@@ -200,7 +200,7 @@ impl<'a> Deserializer<'a> {
         let value = read(&mut fields)?;
         fields.reader.interface.end_record()?;
         if fields.remaining != 0 {
-            // A provider that completed the record must agree with its advertised count.
+            // An implementation that completed the record must agree with its advertised count.
             return Err(fields.error("unconsumed record fields"));
         }
         Ok(value)
@@ -302,7 +302,7 @@ impl RecordFieldReader<'_, '_> {
             Ok(None)
         }
     }
-    /// Marks a field-construction failure at the provider's current position.
+    /// Marks a field-construction failure at the implementation's current position.
     pub fn error(&mut self, message: &str) -> NcStatus {
         self.reader.error(message)
     }
@@ -318,7 +318,7 @@ pub struct SequenceReader<'a, 's> {
 impl SequenceReader<'_, '_> {
     /// Collects admitted values fallibly, with at most 4 KiB of eager capacity.
     /// The callback identifies a local reservation refusal separately from a
-    /// format provider returning the same status while reading an element.
+    /// format implementation returning the same status while reading an element.
     #[cfg(feature = "alloc")]
     pub(crate) fn read_vec<T: ComDeserialize>(&mut self, mut allocation_failed: impl FnMut() -> NcStatus) -> Result<alloc::vec::Vec<T>, NcStatus> {
         let eager = 4096 / core::mem::size_of::<T>().max(1);
@@ -352,51 +352,51 @@ impl SequenceReader<'_, '_> {
 }
 
 impl Serializer<'_> {
-    /// Writes a unit through the COM provider.
+    /// Writes a unit through the COM implementation.
     pub fn serialize_unit(&mut self) -> Result<(), NcStatus> {
         self.interface.serialize_unit()
     }
-    /// Writes one typed bool through the COM provider.
+    /// Writes one typed bool through the COM implementation.
     pub fn serialize_bool(&mut self, value: bool) -> Result<(), NcStatus> {
         self.interface.serialize_bool(value)
     }
-    /// Writes one typed u8 through the COM provider.
+    /// Writes one typed u8 through the COM implementation.
     pub fn serialize_u8(&mut self, value: u8) -> Result<(), NcStatus> {
         self.interface.serialize_u8(value)
     }
-    /// Writes one typed u16 through the COM provider.
+    /// Writes one typed u16 through the COM implementation.
     pub fn serialize_u16(&mut self, value: u16) -> Result<(), NcStatus> {
         self.interface.serialize_u16(value)
     }
-    /// Writes one typed u32 through the COM provider.
+    /// Writes one typed u32 through the COM implementation.
     pub fn serialize_u32(&mut self, value: u32) -> Result<(), NcStatus> {
         self.interface.serialize_u32(value)
     }
-    /// Writes one typed u64 through the COM provider.
+    /// Writes one typed u64 through the COM implementation.
     pub fn serialize_u64(&mut self, value: u64) -> Result<(), NcStatus> {
         self.interface.serialize_u64(value)
     }
-    /// Writes one typed i8 through the COM provider.
+    /// Writes one typed i8 through the COM implementation.
     pub fn serialize_i8(&mut self, value: i8) -> Result<(), NcStatus> {
         self.interface.serialize_i8(value)
     }
-    /// Writes one typed i16 through the COM provider.
+    /// Writes one typed i16 through the COM implementation.
     pub fn serialize_i16(&mut self, value: i16) -> Result<(), NcStatus> {
         self.interface.serialize_i16(value)
     }
-    /// Writes one typed i32 through the COM provider.
+    /// Writes one typed i32 through the COM implementation.
     pub fn serialize_i32(&mut self, value: i32) -> Result<(), NcStatus> {
         self.interface.serialize_i32(value)
     }
-    /// Writes one typed i64 through the COM provider.
+    /// Writes one typed i64 through the COM implementation.
     pub fn serialize_i64(&mut self, value: i64) -> Result<(), NcStatus> {
         self.interface.serialize_i64(value)
     }
-    /// Writes one typed f32 through the COM provider.
+    /// Writes one typed f32 through the COM implementation.
     pub fn serialize_f32(&mut self, value: f32) -> Result<(), NcStatus> {
         self.interface.serialize_f32(value)
     }
-    /// Writes one typed f64 through the COM provider.
+    /// Writes one typed f64 through the COM implementation.
     pub fn serialize_f64(&mut self, value: f64) -> Result<(), NcStatus> {
         self.interface.serialize_f64(value)
     }
@@ -430,51 +430,51 @@ impl Serializer<'_> {
     }
 }
 impl Deserializer<'_> {
-    /// Reads a unit through the COM provider.
+    /// Reads a unit through the COM implementation.
     pub fn deserialize_unit(&mut self) -> Result<(), NcStatus> {
         self.interface.deserialize_unit()
     }
-    /// Reads one typed bool through the COM provider.
+    /// Reads one typed bool through the COM implementation.
     pub fn deserialize_bool(&mut self) -> Result<bool, NcStatus> {
         self.interface.deserialize_bool()
     }
-    /// Reads one typed u8 through the COM provider.
+    /// Reads one typed u8 through the COM implementation.
     pub fn deserialize_u8(&mut self) -> Result<u8, NcStatus> {
         self.interface.deserialize_u8()
     }
-    /// Reads one typed u16 through the COM provider.
+    /// Reads one typed u16 through the COM implementation.
     pub fn deserialize_u16(&mut self) -> Result<u16, NcStatus> {
         self.interface.deserialize_u16()
     }
-    /// Reads one typed u32 through the COM provider.
+    /// Reads one typed u32 through the COM implementation.
     pub fn deserialize_u32(&mut self) -> Result<u32, NcStatus> {
         self.interface.deserialize_u32()
     }
-    /// Reads one typed u64 through the COM provider.
+    /// Reads one typed u64 through the COM implementation.
     pub fn deserialize_u64(&mut self) -> Result<u64, NcStatus> {
         self.interface.deserialize_u64()
     }
-    /// Reads one typed i8 through the COM provider.
+    /// Reads one typed i8 through the COM implementation.
     pub fn deserialize_i8(&mut self) -> Result<i8, NcStatus> {
         self.interface.deserialize_i8()
     }
-    /// Reads one typed i16 through the COM provider.
+    /// Reads one typed i16 through the COM implementation.
     pub fn deserialize_i16(&mut self) -> Result<i16, NcStatus> {
         self.interface.deserialize_i16()
     }
-    /// Reads one typed i32 through the COM provider.
+    /// Reads one typed i32 through the COM implementation.
     pub fn deserialize_i32(&mut self) -> Result<i32, NcStatus> {
         self.interface.deserialize_i32()
     }
-    /// Reads one typed i64 through the COM provider.
+    /// Reads one typed i64 through the COM implementation.
     pub fn deserialize_i64(&mut self) -> Result<i64, NcStatus> {
         self.interface.deserialize_i64()
     }
-    /// Reads one typed f32 through the COM provider.
+    /// Reads one typed f32 through the COM implementation.
     pub fn deserialize_f32(&mut self) -> Result<f32, NcStatus> {
         self.interface.deserialize_f32()
     }
-    /// Reads one typed f64 through the COM provider.
+    /// Reads one typed f64 through the COM implementation.
     pub fn deserialize_f64(&mut self) -> Result<f64, NcStatus> {
         self.interface.deserialize_f64()
     }

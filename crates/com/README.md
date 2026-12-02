@@ -9,16 +9,16 @@ The `0.5.0-wip-alpha.1` SDK uses **provisional ABI v4**.
 Published 0.3.0 uses ABI v2/core generation 19.
 
 The [standalone walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/getting-started/README.md)
-includes both dependency manifests, the shared IDL source, build script, provider
+includes both dependency manifests, the shared IDL source, build script, implementation
 and host, and the commands to run and inspect them. For ABI v2, use the
 [0.3.0 walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.3.0/examples/getting-started/README.md).
 The SDK enables `std` and implementation macros by default. A final host also
-selects `neocogi-com-host` and enables SDK `runtime` API wrappers; a provider uses the
+selects `neocogi-com-host` and enables SDK `runtime` API wrappers; an implementation uses the
 SDK and the host access supplied during acquisition.
 
-## Hosts, callers and providers
+## Hosts, callers and implementations
 
-An interface caller calls an object; a provider implements its interfaces. A
+A caller invokes interface methods on an object. Its concrete Rust type defines the methods. A
 plugin can be both, and a host can provide callback objects. This package is the
 shared SDK for all of them. The final host application additionally selects
 `neocogi-com-host`, whose Rust crate is `neocogi_com_host`, to own registration,
@@ -26,12 +26,12 @@ loading and host services.
 
 The SDK depends normally on core and optional implementation macros. Its
 `runtime` feature enables API wrappers for supplied runtime tables; it creates no
-host state and adds no implementation dependency. A provider receives a copyable
+host state and adds no implementation dependency. An implementation receives a copyable
 `RuntimeHandle` during bootstrap and uses that access for any service calls. The host
 implementation uses the SDK's shared ownership/contracts/codecs with `std`, while
 calling its own raw service implementation stays inside the host package.
 
-See [roles, dependencies and startup](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/COM.md#hosts-callers-and-providers)
+See [roles, dependencies and startup](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/COM.md#hosts-callers-and-implementations)
 for the complete dependency graph. A local object and its interface callers need
 only their shared contract and SDK features, independently of plugin deployment.
 
@@ -53,7 +53,7 @@ interface ICalculator {
 
 `neocogi-idl` binds references, computes canonical identity/signature bytes, and
 passes typed method/value plans to its own `codegen` module. That shared backend emits the
-complete trait, C vtable, checked codecs, method wrappers and provider thunks directly.
+complete trait, C vtable, checked codecs, method wrappers and implementation thunks directly.
 There are no handwritten interface/value declaration attributes or signature
 options. The checkout [calculator example](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/tests/com/examples/calculator.rs) and its
 [contract source](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/tests/com/examples/schemas/nc/examples/calculator.ncidl) show the complete path.
@@ -118,9 +118,9 @@ See [interface storage](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/
 rustdoc for the architectural rationale, ownership rules, and cost tradeoff.
 
 Construct the interface you intend to use with `ComArc::<I>::new(value)`.
-A shared provider's weak observer is obtained with `owner.downgrade()`.
+A shared implementation's weak observer is obtained with `owner.downgrade()`.
 `weak.upgrade()?` acquires a new `ComArc<I>` while the allocation is live and
-returns `None` after its final strong release. Providers prepare concrete
+returns `None` after its final strong release. Implementations prepare concrete
 state as ordinary Rust values before construction and can share specific
 fields with application code using Rust ownership.
 
@@ -128,7 +128,7 @@ fields with application code using Rust ownership.
 
 With `alloc` (also enabled by the default `std` feature), `NcString` and
 `NcBytes` are constructor namespaces. They return owning COM pointers; they
-are not Rust string/vector wrappers that expose their provider's allocation.
+are not Rust string/vector wrappers that expose their implementation's allocation.
 
 ```rust
 use neocogi_com_sdk::{ComStringExt, NcStatus, NcString};
@@ -150,7 +150,7 @@ copies through the ABI and validates UTF-8; `to_bytes` returns owned bytes.
 default to a 64 MiB allocation ceiling; `_bounded(max_len)` variants select a
 different maximum. `copy_to(offset, &mut [u8])` copies the requested range into
 caller storage without allocating a complete result. The COM string contract
-offers no borrowed `as_str` or provider-storage pointer.
+offers no borrowed `as_str` or implementation-storage pointer.
 
 Metadata is different: `NcStaticUtf8::as_str` is an **unsafe**, fallible borrow
 with a caller-chosen lifetime, and `NcUtf8View` has no conversion methods.
@@ -175,7 +175,7 @@ These values remain usable independently of subsequent catalog lookups.
   signature generation; plugin release-version text is diagnostic.
 
 Objects are thread-local by default. NCIDL supports send-only, sync-only
-and combined evidence. The generated provider must satisfy the matching
+and combined evidence. The generated implementation must satisfy the matching
 Rust trait bounds. Shared ownership crosses threads only with both
 guarantees. Shared references require `Sync` to cross threads.
 
@@ -215,22 +215,22 @@ fn acquire_root(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_
 acquisition function owns initialization and its return supplies the root identity.
 
 `#[plugin]` produces `plugin_descriptor() -> &'static NcPluginDescriptor` and
-exports `nc_get_plugin_descriptor` when the provider's `dynamic-plugin` feature
+exports `nc_get_plugin_descriptor` when the implementation's `dynamic-plugin` feature
 is enabled. A root can be any closed interface; no IDL construction role is required.
 
 | Value | Producer and use | Ownership |
 | --- | --- | --- |
-| `NcPluginDescriptor` | Provider input to validation, registration or unregistered inspection. Includes the bootstrap function. | Borrows immutable assembly metadata and code; copying it does not retain the library. |
+| `NcPluginDescriptor` | Plugin input to validation, registration or unregistered inspection. Includes the bootstrap function. | Borrows immutable assembly metadata and code; copying it does not retain the library. |
 | `NcPluginInfo` / `PluginInfo` | Runtime output from registered lookup/enumeration. Includes first registration origin. | Raw views live for the process; the facade owns text, paths and GUID copies while retaining the process-lived signature view. |
 | `RegisteredPlugin` | Result of loading, static registration, or a successful `find_plugin` lookup. | Copyable access to a registration in the issuing runtime. |
 | `ComArc<FactoryAbi>` | Result of typed `RegisteredPlugin::acquire_root`. Used to call product construction methods. | Owns one COM reference, released when dropped. |
 
 Reading either metadata record does not acquire a factory. Registration retains
-the provider descriptor; it does not convert an inspection copy into a provider.
+the plugin descriptor; it does not convert an inspection copy into a plugin.
 
 ## Runtime flow
 
-With the `runtime` feature, hosts loading native providers use:
+With the `runtime` feature, hosts loading native implementations use:
 
 ```rust,ignore
 // runtime is supplied to #[com_main] and passed through application helpers.
@@ -257,8 +257,8 @@ mapped until process exit. A caller starting from a GUID can use
 `RuntimeHandle::plugin_info(plugin_id)` returns the plugin's identity,
 release version, static/dynamic origin, single `FactoryInfo` and hard dependency
 GUIDs. `RuntimeHandle::plugins()` returns these complete owned records in registration
-order, without separate factory or dependency queries. Repeated provider loads reuse the
-first registration and origin; conflicting providers are rejected. See
+order, without separate factory or dependency queries. Repeated implementation loads reuse the
+first registration and origin; conflicting implementations are rejected. See
 [runtime ABI v4](../../docs/abi.md#runtime-and-global-registry).
 
 Inspection is a separate operation that can report errors without registering
@@ -268,9 +268,9 @@ With `neocogi-com-host` on Windows, supply an explicit filesystem path. Relative
 paths are resolved once; bare names do not request PATH discovery. Ordinary
 imports for this open search the selected DLL directory and System32, subject to
 Windows module reuse/redirection. Deploy private dependencies beside the DLL.
-Later provider-issued loads and delay loads have their own search policy.
+Later plugin-issued loads and delay loads have their own search policy.
 The SDK requires UTF-8 paths and preserves the original spelling as provenance.
-Both the provider and its native dependencies remain trusted code; see the
+Both the implementation and its native dependencies remain trusted code; see the
 [loading contract](../../docs/abi.md#runtime-and-global-registry).
 
 For static assemblies, register the descriptor before using the same typed
@@ -300,7 +300,7 @@ linkage modes with ordinary Cargo.
 ## Object persistence
 
 `neocogi_com_sdk::persistence` exposes the built-in `IPersistable`,
-`IPersistenceFactory`, and `IObjectChildren` contracts. Providers implement these
+`IPersistenceFactory`, and `IObjectChildren` contracts. Applications can implement these interfaces
 without enabling a runtime. `SavedObject` and `Limits` require only `alloc`.
 With `runtime`, hosts can capture and reconstruct explicit initialization trees.
 
@@ -308,11 +308,11 @@ The application must first supply `nc.serialization` in the same host's catalog.
 For a static application, enable the serialization crate's `plugin` feature and
 explicitly register `neocogi_com_serialization::plugin_descriptor()`; for a
 dynamic application, load `nc-serialization`. Persistence selects
-named `ncb`, even if the provider defaults to JSON. The host supplies no implicit
-registration or codec fallback. Missing providers return `NC_E_NOT_FOUND`;
+named `ncb`, even if the implementation defaults to JSON. The host supplies no implicit
+registration or codec fallback. Missing implementations return `NC_E_NOT_FOUND`;
 empty registry creation and recipe registration remain available without one.
 
-Once the application has supplied the provider:
+Once the application has supplied the implementation:
 
 ```rust,ignore
 use neocogi_com_sdk::persistence::{FactoryRegistry, save_object_tree};
@@ -326,8 +326,8 @@ let restored = recipes.restore_object_tree(&bytes)?;
 Each persistence registry is thread-local and independently owned. Its factories
 remain retained until that registry is dropped; registration requires mutable access.
 The same supplied host allocates, operates on and destroys each context. The
-NCB-v1 document format and provider interface identities remain unchanged.
-After provider/format-selection failure, the context remains usable. Once the
+NCB-v1 document format and implementation interface identities remain unchanged.
+After implementation/format-selection failure, the context remains usable. Once the
 cause is resolved, retry without recreating or registering its recipes again;
 the catalog's rules against replacing registered descriptors still apply.
 See [persistence semantics and ownership](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/crates/host/PERSISTENCE.md).
@@ -350,12 +350,12 @@ receives it from the host. Tests may explicitly initialize their selected owner.
 `neocogi_com_host::initialize_runtime()` returns the admitted handle safely;
 the selected host owns proof of its service tables' backing and lifetime.
 There is no COM runtime DSO, import bridge, named getter or fallback discovery.
-Dynamic and static providers reach the same host registry through immutable C
+Dynamic and static plugins reach the same host registry through immutable C
 service tables. Applications can define domain observer interfaces directly; the
 [SDK example](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/com-plugin/README.md) demonstrates this.
 
 
-Concrete providers select one ownership policy. Shared ownership is the default;
+Concrete implementations select one ownership policy. Shared ownership is the default;
 `#[com_object(..., ownership = exclusive)]` and
 `#[com_object(Contract, ownership = exclusive)]` select exclusive ownership.
 Shared classes use `ComArc::new`. Exclusive classes use `ComBox::new`. Both
@@ -366,9 +366,9 @@ there are no cyclic constructors or unpublished-value promotion states. See
 [the construction contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_OBJECT_CONSTRUCTION.md).
 Factories always remain shared.
 
-An exclusive provider constructs the selected `ComBox<I>` directly. It lends
+An exclusive implementation constructs the selected `ComBox<I>` directly. It lends
 shared or exclusive interface access while its owner remains borrowed.
-Dropping the owner destroys the value and releases its storage in the provider.
+Dropping the owner destroys the value and releases its storage in the implementation.
 
 ## Lifetime failure categories
 
@@ -381,7 +381,7 @@ either from a dependency, so neither status identifies receiver lifetime. See th
 
 `neocogi_com_serialization::ncb::format(Limits::default())` selects the supplied NCB COM
 factory. `Format::new(factory, limits)` selects another `ISerializationFormatAbi`
-provider, including a plugin-supplied factory.
+implementation, including a plugin-supplied factory.
 `neocogi-com-serialization` is the reusable implementation rlib; the separate
 `nc-serialization` crate is its thin native shim. NCB is always
 included and selected by default; `json` is optional. `serialize` and `deserialize` use the same local

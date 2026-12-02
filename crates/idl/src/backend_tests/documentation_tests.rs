@@ -27,7 +27,7 @@ fn deeply_nested_output_types_generate_and_map_on_a_one_mebibyte_stack() {
                 let graph = crate::resolve_modules(vec![module]).unwrap();
                 let bootstrap = crate::generate::generate_bootstrap(&graph, "proof.deep").unwrap();
                 assert!(bootstrap.abi.contains("pub trait Deep"));
-                assert!(bootstrap.provider.contains("ordinary"));
+                assert!(bootstrap.implementation.contains("ordinary"));
                 let generated = crate::generate_rust_with_source_map(&graph, "proof.deep").unwrap();
                 assert_eq!(crate::generate_rust(&graph, "proof.deep").unwrap(), generated.source);
                 assert!(generated.source.contains("pub trait Deep"));
@@ -155,14 +155,14 @@ fn descriptions_are_literals_across_all_method_shapes_and_printed_consumers() {
                 #![allow(dead_code, unused_macros)]
                 {macros}
                 {binding}
-                // Shapes need not have a provider to exercise every ABI declaration.
-                // A separate actual provider proves this consumer can make COM calls.
+                // Shapes need not have an implementation to exercise every ABI declaration.
+                // A separate actual implementation proves this consumer can make COM calls.
                 mod calls {{
                     $CALL_BINDING
-                    #[neocogi_com_sdk::com_object(interfaces(Call))] struct Provider;
-                    impl Call for Provider {{ fn echo(&self, raw_0: [u8;2]) -> Result<[u8;2], neocogi_com_sdk::NcStatus> {{ Ok(raw_0) }} }}
+                    #[neocogi_com_sdk::com_object(interfaces(Call))] struct Implementation;
+                    impl Call for Implementation {{ fn echo(&self, raw_0: [u8;2]) -> Result<[u8;2], neocogi_com_sdk::NcStatus> {{ Ok(raw_0) }} }}
                     #[test] fn real_call() {{
-                        let owner = ::neocogi_com_sdk::ComArc::<CallAbi>::new(Provider);
+                        let owner = ::neocogi_com_sdk::ComArc::<CallAbi>::new(Implementation);
                         ::core::assert_eq!(owner.echo([17,73]), Ok([17,73]));
                     }}
                 }}
@@ -380,8 +380,8 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         impl Owned for SharedValue {}
         #[com_object(interfaces(Owned), ownership = exclusive)] struct UniqueValue;
         impl Owned for UniqueValue {}
-        #[com_object(Shapes)] struct Provider { shared: ComArc<OwnedAbi> }
-        impl Shapes for Provider {
+        #[com_object(Shapes)] struct Implementation { shared: ComArc<OwnedAbi> }
+        impl Shapes for Implementation {
             fn actions(&self, input: NcCopyFromBufferOffset<'_, Action>, mut output: NcOutputWriter<'_, Action>) -> Result<(), NcStatus> {
                 output.extend_from_slice(input.as_slice())
             }
@@ -406,7 +406,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         }
         #[test] fn actual_documented_shapes_cross_com() {
             let shared = ::neocogi_com_sdk::ComArc::<OwnedAbi>::new(SharedValue);
-            let calls = ::neocogi_com_sdk::ComArc::<ShapesAbi>::new(Provider { shared });
+            let calls = ::neocogi_com_sdk::ComArc::<ShapesAbi>::new(Implementation { shared });
             let input = [Action::Set(73), Action::Idle];
             let mut output = NcOutputBuffer::new();
             calls.actions(NcCopyFromBufferOffset::new(0, &input), output.output(0, 2)).unwrap();

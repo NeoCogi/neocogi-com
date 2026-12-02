@@ -1,4 +1,4 @@
-//! Checks shared ownership and provider field access through local and COM views.
+//! Checks shared ownership and implementation field access through local and COM views.
 
 #[allow(unused_imports, unused_macros)]
 mod test_contracts {
@@ -11,8 +11,8 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-extern crate self as fixture_provider_state;
-test_contracts::provider_state!();
+extern crate self as fixture_implementation_state;
+test_contracts::implementation_state!();
 
 #[com_object(interfaces(ICounter))]
 /// One shared owner may mutate the value through the same field used by COM.
@@ -65,7 +65,7 @@ fn local_and_foreign_calls_share_one_field() {
     assert_eq!(drops.load(Ordering::Relaxed), 1);
 }
 
-/// A provider's field guard is released during ordinary Rust unwinding.
+/// An implementation's field guard is released during ordinary Rust unwinding.
 #[test]
 fn field_guard_releases_on_unwind() {
     let drops = Rc::new(AtomicUsize::new(0));
@@ -208,7 +208,7 @@ mod generic_constructor_names {
         assert!(weak.upgrade().unwrap().is_none());
     }
 
-    /// A generic provider can be constructed directly as its selected interface.
+    /// A generic implementation can be constructed directly as its selected interface.
     #[test]
     fn exclusive_generic_binders_preserve_calls_and_owner_projection() {
         type Model = Exclusive<u32>;
@@ -233,7 +233,7 @@ mod storage_names {
     #[com_object(interfaces(ICounter))]
     /// Generic state may use an authored name that shadows the Result constructor.
     struct Generic<Result> {
-        /// Concrete owned state remains local to this provider.
+        /// Concrete owned state remains local to this implementation.
         value: Cell<u32>,
         /// Owned generic data exercises specialization without changing the interface.
         _state: Result,

@@ -194,9 +194,9 @@ fn plugin_support_lookup_is_explicit_in_normal_and_printed_rust() {
     );
 }
 
-/// Only the version selected by the provider participates in descriptor admission.
+/// Only the version selected by the implementation participates in descriptor admission.
 #[test]
-fn plugin_version_is_validated_in_the_provider_crate() {
+fn plugin_version_is_validated_in_the_plugin_crate() {
     let consumer = super::test_consumer::Consumer::new("plugin-version-proof").with_host_owner();
     let path = consumer.directory.path().join("Cargo.toml");
     let manifest = fs::read_to_string(&path).unwrap();

@@ -13,14 +13,14 @@ keywords = ["com", "abi", "ffi", "plugin"]
 categories = ["api-bindings", "development-tools::ffi"]
 
 [lib]
-# The final host links this implementation; providers use only supplied access.
+# The final host links this implementation; implementations use only supplied access.
 name = "neocogi_com_host"
 crate-type = ["rlib"]
 
 [dependencies]
 neocogi-com = { workspace = true, default-features = false, features = ["std"] }
 
-# COM callers use this host's own tables; the application supplies the codec provider.
+# COM callers use this host's own tables; the application supplies the codec plugin.
 neocogi-com-sdk = { workspace = true, default-features = false, features = ["std", "runtime"] }
 
 [dev-dependencies]

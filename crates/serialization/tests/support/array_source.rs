@@ -34,13 +34,13 @@ impl Stage {
 }
 /// Concrete decorator invoked through the ordinary scoped COM vtable.
 pub(super) struct FaultSource {
-    /// Real provider owns input, framing, budgets and normal diagnostics.
+    /// Real implementation owns input, framing, budgets and normal diagnostics.
     inner: ComBox<IDeserializerAbi>,
     /// Only this boundary receives an injected error.
     stage: Stage,
     /// Value nesting identifies root leave without failing child completion.
     depth: usize,
-    /// Successful unit acquisitions; inspect after recovering the scoped provider.
+    /// Successful unit acquisitions; inspect after recovering the scoped implementation.
     pub(super) units: usize,
     /// Completion and failure calls for the record controls, in order.
     pub(super) record_calls: Vec<&'static str>,
@@ -59,14 +59,14 @@ impl FaultSource {
             failed: None,
         }
     }
-    /// Preserves a terminal status without changing successful provider behavior.
+    /// Preserves a terminal status without changing successful implementation behavior.
     fn admit(&self) -> Result<(), NcStatus> {
         match self.failed {
             Some(status) => Err(status),
             None => Ok(()),
         }
     }
-    /// Whether the record count deliberately disagrees with the real provider.
+    /// Whether the record count deliberately disagrees with the real implementation.
     fn wrong_record_count(&self) -> bool {
         matches!(self.stage, Stage::RecordEndFailure | Stage::RecordRemainder)
     }

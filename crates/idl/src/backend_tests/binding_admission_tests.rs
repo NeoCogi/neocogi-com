@@ -19,7 +19,7 @@ use crate::{
 const OLD_VALUES: &str = "struct Value { width: u32, height: u32 }";
 /// A second same-layout name makes nominal admission independent of layout.
 const CURRENT_VALUES: &str = "struct Value { height: u32, width: u32 } struct Other { height: u32, width: u32 }";
-/// Independent provider and host must agree on the actual copied codec.
+/// Independent implementation and host must agree on the actual copied codec.
 const SERVICE: &str = "extern proof.value; use proof.value::Value; interface Service { fn increment(&self, value: Value) -> Result<Value>; }";
 
 /// Both bases have the same physical slot types but opposite method meanings.
@@ -27,7 +27,7 @@ const OLD_BASE: &str = "interface Base { fn width(&self) -> Result<u32>; fn heig
 /// The actual checked marker must determine this height/width ordering.
 const CURRENT_BASE: &str = "interface Base { fn height(&self) -> Result<u32>; fn width(&self) -> Result<u32>; }";
 
-/// Owns one real helper/provider/host consumer graph for successive facade cases.
+/// Owns one real helper/implementation/host consumer graph for successive facade cases.
 struct Fixture {
     /// Cargo-resolved SDK locations and temporary consumer lifetime.
     consumer: Consumer,
@@ -38,9 +38,13 @@ impl Fixture {
     fn new(name: &str, old: &str, current: &str) -> Self {
         let consumer = Consumer::new(name);
         let root = consumer.directory.path();
-        for package in ["helper", "provider"] {
+        for package in ["helper", "implementation"] {
             fs::create_dir_all(root.join(package).join("src")).unwrap();
-            let extra = if package == "provider" { "binding-helper={path='../helper'}\n" } else { "" };
+            let extra = if package == "implementation" {
+                "binding-helper={path='../helper'}\n"
+            } else {
+                ""
+            };
             fs::write(
                 root.join(package).join("Cargo.toml"),
                 format!(
@@ -52,7 +56,7 @@ impl Fixture {
         }
         let manifest = root.join("Cargo.toml");
         let mut source = fs::read_to_string(&manifest).unwrap();
-        source.push_str("binding-provider={path='provider'}\n");
+        source.push_str("binding-implementation={path='implementation'}\n");
         fs::write(manifest, source).unwrap();
         for (file, source) in [("old", old), ("current", current)] {
             let graph = graph(source, None);
@@ -67,7 +71,7 @@ impl Fixture {
         Self { consumer }
     }
 
-    /// Gives the same real helper/provider graph to either Cargo source API.
+    /// Gives the same real helper/implementation graph to either Cargo source API.
     /// The helper publishes graph ownership; its actual supplied Rust definitions
     /// remain the independent coherent (or deliberately overridden) fixture.
     fn source_packages(&self, values: &str, service: &str) {
@@ -76,8 +80,12 @@ impl Fixture {
         self.write("schemas/proof/value.ncidl", values);
         self.write("schemas/proof/service.ncidl", service);
         let idl = Path::new(env!("CARGO_MANIFEST_DIR"));
-        for (package, module) in [("helper", "proof.value"), ("provider", "proof.service")] {
-            let extra = if package == "provider" { "binding-helper={path='../helper'}\n" } else { "" };
+        for (package, module) in [("helper", "proof.value"), ("implementation", "proof.service")] {
+            let extra = if package == "implementation" {
+                "binding-helper={path='../helper'}\n"
+            } else {
+                ""
+            };
             self.write(&format!("{package}/Cargo.toml"), &format!(
             "[package]\nname='binding-{package}'\nversion='0.0.0'\nedition='2024'\nlinks={:?}\n[dependencies]\nneocogi-com-sdk={{path={:?}}}\n{extra}[build-dependencies]\nneocogi-idl={{path={idl:?}}}\n",
             crate::cargo::contract_links_name(module), self.consumer.facade
@@ -110,18 +118,18 @@ impl Fixture {
         );
     }
 
-    /// Emits the provider's real source selection, optionally through raw nested
+    /// Emits the implementation's real source selection, optionally through raw nested
     /// identifiers. The same emitter is used by both Cargo source integrations.
-    fn provider(&self, values: &str, service: &str, path: &str, implementation: &str) {
+    fn implementation(&self, values: &str, service: &str, path: &str, implementation: &str) {
         let graph = graph(values, Some(service));
         let mut paths = RustModulePaths::default();
         paths.insert("proof.value", path).unwrap();
-        paths.insert("proof.service", "binding_provider::service").unwrap();
+        paths.insert("proof.service", "binding_implementation::service").unwrap();
         let generated = generate_rust_with_paths(&graph, "proof.service", &paths).unwrap();
-        self.write("provider/src/service.rs", &generated);
+        self.write("implementation/src/service.rs", &generated);
         self.write(
-            "provider/src/lib.rs",
-            &format!("extern crate self as binding_provider; pub mod service; {implementation}"),
+            "implementation/src/lib.rs",
+            &format!("extern crate self as binding_implementation; pub mod service; {implementation}"),
         );
     }
 
@@ -139,7 +147,7 @@ impl Fixture {
             extern crate self as binding_admission_host;
             pub mod value; pub mod service;
             #[test] fn real_call() {
-                let service = binding_provider::root().query::<service::ServiceAbi>().unwrap();
+                let service = binding_implementation::root().query::<service::ServiceAbi>().unwrap();
                 let output = service.increment(value::Value { height: 3, width: 4 }).unwrap();
                 assert_eq!((output.height, output.width), (3, 5));
             }
@@ -153,7 +161,7 @@ impl Fixture {
     }
 
     /// Each fixture owns its build artifacts: these graphs deliberately reuse
-    /// helper/provider package names while changing their generated contracts.
+    /// helper/implementation package names while changing their generated contracts.
     /// Sharing a target between parallel fixtures can reuse another graph's
     /// metadata or executable and invalidate both acceptance and rejection tests.
     fn cargo(&self, verb: &str) -> Output {
@@ -195,13 +203,13 @@ fn graph(values: &str, service: Option<&str>) -> ResolvedModules {
 #[test]
 fn imported_declaration_identity_rejects_stale_and_nominal_facades() {
     let fixture = Fixture::new("binding-admission-host", OLD_VALUES, CURRENT_VALUES);
-    fixture.provider(CURRENT_VALUES, SERVICE, "binding_helper::selected", "");
+    fixture.implementation(CURRENT_VALUES, SERVICE, "binding_helper::selected", "");
     fixture.select("pub use super::old::Value;");
     fixture.rejected("current module, old Value", "proof.value.Value");
     fixture.select("pub use super::current::Other as Value;");
     fixture.rejected("current module, wrong nominal Value", "proof.value.Value");
     fixture.select("");
-    fixture.provider(
+    fixture.implementation(
         CURRENT_VALUES,
         SERVICE,
         "binding_helper::selected",
@@ -260,7 +268,7 @@ fn imported_generic_options_keep_value_and_borrow_slots_distinct() {
     let (probe, option) = (closed("Probe"), closed("Option"));
     let fixture = Fixture::new("binding-generic-option", value, value);
     fixture.select("");
-    fixture.provider(
+    fixture.implementation(
         value,
         service,
         "binding_helper::selected",
@@ -298,7 +306,7 @@ fn imported_generic_options_keep_value_and_borrow_slots_distinct() {
             impl value::Item for Item {{
                 fn value(&self) -> Result<u32, NcStatus> {{ Ok(37) }}
             }}
-            let service = binding_provider::root().query::<service::ServiceAbi>().unwrap();
+            let service = binding_implementation::root().query::<service::ServiceAbi>().unwrap();
             let item = ComArc::<value::ItemAbi>::new(Item);
             assert_eq!(service.inspect(service::{option}::Some(5), Some(item.as_com_ref())), Ok(42));
             assert_eq!(service.inspect(service::{option}::None, None), Ok(0));
@@ -331,7 +339,7 @@ fn imported_declaration_checks_rust_proof_separately_from_native_signature() {
     let (before, generated_digest) = old.split_once(proof).unwrap();
     let (_, after) = generated_digest.split_once("];").unwrap();
     fixture.write("helper/src/old.rs", &format!("{before}{proof}0; 32];{after}"));
-    fixture.provider(CURRENT_VALUES, SERVICE, "binding_helper::selected", "");
+    fixture.implementation(CURRENT_VALUES, SERVICE, "binding_helper::selected", "");
     fixture.select("pub use super::old::Value;");
     fixture.rejected("same native signature, stale Rust projection", "proof.value.Value");
     fixture.select("");
@@ -357,7 +365,7 @@ fn imported_declaration_requires_the_signed_threading_mode() {
             "const THREADING: ::neocogi_com_sdk::NcAbiThreadingMode = ::neocogi_com_sdk::NcAbiThreadingMode::SendOnly;",
         ),
     );
-    fixture.provider(base, service, "binding_helper::selected", "");
+    fixture.implementation(base, service, "binding_helper::selected", "");
     fixture.select("pub use super::old::BaseAbi;");
     let output = fixture.rejected("same identity, mismatched signed threading capability", "proof.value.Base");
     let diagnostic = String::from_utf8_lossy(&output.stderr);
@@ -387,7 +395,7 @@ fn imported_declaration_requires_exact_rust_auto_traits() {
     let fixture = Fixture::new("binding-auto-trait-proof", base, base);
     let path = "helper/src/old.rs";
     let original = fs::read_to_string(fixture.consumer.directory.path().join(path)).unwrap();
-    fixture.provider(base, service, "binding_helper::selected", "");
+    fixture.implementation(base, service, "binding_helper::selected", "");
     fixture.select("");
     let accepted = fixture.cargo("check");
     assert!(accepted.status.success(), "{}", String::from_utf8_lossy(&accepted.stderr));
@@ -455,7 +463,7 @@ fn native_compatible_result_projections_require_current_rust_bindings() {
     assert_ne!(first.rust_binding, second.rust_binding);
 
     let fixture = Fixture::new("binding-return-projection", old, direct);
-    fixture.provider(
+    fixture.implementation(
         direct,
         "extern proof.value; use proof.value::Base; interface Service: Base {}",
         "binding_helper::selected",
@@ -505,7 +513,7 @@ fn native_compatible_projection_changes_reach_transitive_rust_imports() {
             &generate_rust_with_paths(&graph, "proof.carrier", &paths).unwrap(),
         );
         if version == "current" {
-            fixture.write("provider/src/lib.rs", &generate_rust_with_paths(&graph, "proof.service", &paths).unwrap());
+            fixture.write("implementation/src/lib.rs", &generate_rust_with_paths(&graph, "proof.service", &paths).unwrap());
         }
     }
     for (override_export, expected) in [
@@ -549,7 +557,7 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_callback() {
     ";
     let fixture = Fixture::new("binding-scoped-live-source", contract, contract);
     fixture.select("");
-    fixture.provider(
+    fixture.implementation(
         contract,
         "interface Service {}",
         "binding_helper::selected",
@@ -596,7 +604,7 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_callback() {
         }
         "#,
     );
-    // The caller binds the same contracts independently from the provider crate.
+    // The caller binds the same contracts independently from the implementation crate.
     fixture.write("src/value.rs", &crate::generate_rust(&graph(contract, None), "proof.value").unwrap());
     fixture.write(
         "src/lib.rs",
@@ -606,8 +614,8 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_callback() {
         use neocogi_com_sdk::{NC_E_BUSY, NC_E_CLOSED};
 
         #[test] fn scoped_calls() {
-            let (provider, tip) = binding_provider::local();
-            let derived = provider.query::<DerivedAbi>().unwrap();
+            let (implementation, tip) = binding_implementation::local();
+            let derived = implementation.query::<DerivedAbi>().unwrap();
             let base = derived.query::<BaseAbi>().unwrap();
             let writer = derived.clone();
             assert_eq!(BaseAbi::with_tooltip(base.as_com_ref(), true, |tip| tip.value()), Some(Ok(23)));
@@ -625,7 +633,7 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_callback() {
             assert_eq!(BaseAbi::with_checked(source, 1, |tip| tip.value()), Ok(Some(Ok(23))));
             assert_eq!(BaseAbi::with_checked(source, 2, |_| panic!("unexpected failed delivery")), Err::<Option<()>, _>(NC_E_CLOSED));
 
-            binding_provider::with_writer(&tip, || {
+            binding_implementation::with_writer(&tip, || {
                 assert_eq!(BaseAbi::with_tooltip(source, true, |_| panic!("busy direct delivery")), None::<()>);
                 assert_eq!(BaseAbi::with_checked(source, 1, |_| panic!("busy checked delivery")), Err::<Option<()>, _>(NC_E_BUSY));
             });
@@ -650,7 +658,7 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_callback() {
             "__NcScopedPrefix",
         ),
         (
-            "pub fn reject(source: ComRef<'_, binding_provider::DerivedAbi>) { BaseAbi::with_tooltip(source, true, |_| ()); }",
+            "pub fn reject(source: ComRef<'_, binding_implementation::DerivedAbi>) { BaseAbi::with_tooltip(source, true, |_| ()); }",
             "E0271",
         ),
         (
@@ -697,7 +705,7 @@ fn imported_declaration_checks_cover_each_lowering_route() {
             "use proof.value::Value; interface Service { fn value(&self, value: &mut [Value]) -> Result<()>; }",
         ),
     ] {
-        fixture.provider(CURRENT_VALUES, &format!("extern proof.value; {service}"), "binding_helper::r#mod::r#type", "");
+        fixture.implementation(CURRENT_VALUES, &format!("extern proof.value; {service}"), "binding_helper::r#mod::r#type", "");
         fixture.rejected(label, "proof.value.Value");
     }
 }
@@ -720,7 +728,7 @@ fn imported_interface_identity_rejects_stale_markers() {
         ),
         ("receiver-bound result", "interface Service { fn value(&self) -> Result<&proof::value::Base>; }"),
     ] {
-        fixture.provider(CURRENT_BASE, &format!("extern proof.value; {source}"), "binding_helper::selected", "");
+        fixture.implementation(CURRENT_BASE, &format!("extern proof.value; {source}"), "binding_helper::selected", "");
         fixture.rejected(label, "proof.value.Base");
     }
 }
@@ -746,7 +754,7 @@ fn imported_value_families_all_require_their_own_identity() {
     ] {
         let fixture = Fixture::new(&format!("binding-{label}-proof"), old, current);
         fixture.select("pub use super::old::Value;");
-        fixture.provider(
+        fixture.implementation(
             current,
             "extern proof.value; use proof.value::Value; interface Service { fn value(&self, value: &Value) -> Result<()>; }",
             "binding_helper::selected",
@@ -765,7 +773,7 @@ fn closed_specializations_check_free_types_without_requiring_open_rust_types() {
     let current = format!("{CURRENT_VALUES}{template}");
     let service = "extern proof.value; use proof.value::Envelope; interface Service { fn value(&self, value: Envelope<u32>) -> Result<Envelope<u32>>; }";
     let fixture = Fixture::new("binding-specialization-proof", &old, &current);
-    fixture.provider(&current, service, "binding_helper::selected", "");
+    fixture.implementation(&current, service, "binding_helper::selected", "");
     fixture.select("pub use super::old::Value;");
     fixture.rejected("closed template free type", "proof.value.Value");
     fixture.select("");
@@ -799,7 +807,7 @@ fn inherited_calls_use_checked_marker_associations_instead_of_stale_names() {
             use neocogi_com_sdk::{ComBox, IUnknown};
             use service::ServiceAbi;
 
-            let mut root = binding_provider::root();
+            let mut root = binding_implementation::root();
             let dimensions = |root: &ComBox<IUnknown>| {
                 let derived = root.query_ref::<ServiceAbi>().unwrap();
                 let base = root.query_ref::<BaseAbi>().unwrap();
@@ -831,7 +839,7 @@ fn inherited_calls_use_checked_marker_associations_instead_of_stale_names() {
         } else {
             "#[neocogi_com_sdk::com_object(service::Service, ownership = exclusive)] struct Counter { height: u32 }".to_owned()
         };
-        fixture.provider(
+        fixture.implementation(
             &current,
             service,
             "binding_helper::selected",
@@ -864,7 +872,7 @@ fn inherited_calls_use_checked_marker_associations_instead_of_stale_names() {
         }
     }
     // A stale constructor cannot supply the current marker's physical table.
-    // The generic provider body must reject its incompatible type/trait bounds.
+    // The generic implementation body must reject its incompatible type/trait bounds.
     fixture.select("pub use super::old::{BaseVTable, BaseVtblFor};");
     let output = fixture.cargo("check");
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -904,9 +912,9 @@ fn shared_and_packaged_sources_certify_actual_imports_before_real_calls() {
     let fixture = Fixture::new("binding-admission-host", OLD_VALUES, CURRENT_VALUES);
     fixture.source_packages(CURRENT_VALUES, SERVICE);
     fixture.write(
-        "provider/src/lib.rs",
+        "implementation/src/lib.rs",
         r#"
-        extern crate self as binding_provider;
+        extern crate self as binding_implementation;
         pub mod service { include!(env!("SERVICE_BINDINGS")); }
         #[neocogi_com_sdk::com_object(service::Service)] struct Counter;
         impl service::Service for Counter {
@@ -923,17 +931,17 @@ fn shared_and_packaged_sources_certify_actual_imports_before_real_calls() {
         (
             "shared",
             r#"neocogi_idl::cargo::SharedSources::new("../schemas")
-            .module("proof.service", "binding_provider::service")
+            .module("proof.service", "binding_implementation::service")
             .import("proof.value", "binding_helper::selected").build().unwrap().remove(0)"#,
         ),
         (
             "packaged",
             r#"neocogi_idl::cargo::Module::new("../schemas", "proof/service.ncidl")
-            .rust_path("binding_provider::service").build().unwrap()"#,
+            .rust_path("binding_implementation::service").build().unwrap()"#,
         ),
     ] {
         fixture.write(
-            "provider/build.rs",
+            "implementation/build.rs",
             &format!(
                 r#"
             fn main() {{
@@ -953,7 +961,7 @@ fn shared_and_packaged_sources_certify_actual_imports_before_real_calls() {
 }
 
 /// A closed template must check its free value through the actual immediate
-/// provider's UUID route, even when the consumer cannot name the leaf crate.
+/// implementation's UUID route, even when the consumer cannot name the leaf crate.
 /// The host generates its own coherent types and executes the inherited call.
 #[test]
 fn transitive_template_free_types_require_the_selected_leaf_identity() {
@@ -982,7 +990,7 @@ fn transitive_template_free_types_require_the_selected_leaf_identity() {
     for (package, module, source, dependency) in [
         ("helper", "proof.value", CURRENT_VALUES, ""),
         ("bridge", "proof.bridge", bridge, "binding-helper={path='../helper'}\n"),
-        ("provider", "proof.service", service, "binding-bridge={path='../bridge'}\n"),
+        ("implementation", "proof.service", service, "binding-bridge={path='../bridge'}\n"),
     ] {
         fixture.write(&format!("schemas/{}.ncidl", module.replace('.', "/")), source);
         fixture.write(&format!("{package}/Cargo.toml"), &format!(
@@ -992,7 +1000,7 @@ fn transitive_template_free_types_require_the_selected_leaf_identity() {
         let rust_path = match package {
             "helper" => "binding_helper::selected",
             "bridge" => "binding_bridge::bindings",
-            _ => "binding_provider::service",
+            _ => "binding_implementation::service",
         };
         fixture.write(
             &format!("{package}/build.rs"),
@@ -1015,10 +1023,10 @@ fn transitive_template_free_types_require_the_selected_leaf_identity() {
     "#,
     );
     fixture.write(
-        "provider/src/lib.rs",
+        "implementation/src/lib.rs",
         &format!(
             r#"
-        extern crate self as binding_provider;
+        extern crate self as binding_implementation;
         pub mod service {{ include!(env!("BINDINGS")); }}
         #[neocogi_com_sdk::com_object(service::Service)] struct Counter;
         impl service::{forward} for Counter {{
@@ -1042,7 +1050,7 @@ fn transitive_template_free_types_require_the_selected_leaf_identity() {
         extern crate self as binding_transitive_host;
         pub mod value; pub mod service;
         #[test] fn transitive_real_call() {
-            let service = binding_provider::root().query::<service::ServiceAbi>().unwrap();
+            let service = binding_implementation::root().query::<service::ServiceAbi>().unwrap();
             let output = service.increment(value::Value { height: 3, width: 4 }, 1).unwrap();
             assert_eq!((output.height, output.width), (3, 5));
         }
@@ -1078,11 +1086,14 @@ fn semantic_templates_and_unused_mappings_do_not_require_rust_owners() {
     ])
     .unwrap();
     let mut paths = RustModulePaths::default();
-    paths.insert("proof.service", "binding_provider::service").unwrap();
+    paths.insert("proof.service", "binding_implementation::service").unwrap();
     paths.insert("proof.open", "absent_open_owner::bindings").unwrap();
     paths.insert("proof.unused", "absent_unused_owner::bindings").unwrap();
-    fixture.write("provider/src/service.rs", &generate_rust_with_paths(&graph, "proof.service", &paths).unwrap());
-    fixture.write("provider/src/lib.rs", "extern crate self as binding_provider; pub mod service;");
+    fixture.write(
+        "implementation/src/service.rs",
+        &generate_rust_with_paths(&graph, "proof.service", &paths).unwrap(),
+    );
+    fixture.write("implementation/src/lib.rs", "extern crate self as binding_implementation; pub mod service;");
     let output = fixture.cargo("check");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
@@ -1094,7 +1105,7 @@ fn nominal_interface_substitution_is_rejected() {
     let values = format!("{CURRENT_BASE} interface Other {{ fn height(&self) -> Result<u32>; fn width(&self) -> Result<u32>; }}");
     let fixture = Fixture::new("binding-nominal-interface", &values, &values);
     fixture.select("pub use super::current::{Other as Base, OtherAbi as BaseAbi};");
-    fixture.provider(
+    fixture.implementation(
         &values,
         "extern proof.value; use proof.value::Base; interface Service {}",
         "binding_helper::selected",
@@ -1103,15 +1114,15 @@ fn nominal_interface_substitution_is_rejected() {
     fixture.rejected("same-module nominal interface", "proof.value.Base");
 }
 
-/// An explicit object's root marker and provider must select the same Rust
+/// An explicit object's root marker and implementation must select the same Rust
 /// vtable type even when the old and new Rust slots have the same native ABI.
 #[test]
-fn object_projection_identity_still_rejects_a_stale_root_provider() {
+fn object_projection_identity_still_rejects_a_stale_root_implementation() {
     const DIRECT: &str = "interface Base { fn tick(&self); }";
     const FALLIBLE: &str = "interface Base { fn tick(&self) -> Result<()>; }";
-    let fixture = Fixture::new("binding-root-provider", DIRECT, FALLIBLE);
+    let fixture = Fixture::new("binding-root-implementation", DIRECT, FALLIBLE);
     fixture.select("pub use super::old::BaseVtblFor;");
-    fixture.provider(
+    fixture.implementation(
         FALLIBLE,
         "interface Service {}",
         "binding_helper::selected",
@@ -1127,41 +1138,41 @@ fn object_projection_identity_still_rejects_a_stale_root_provider() {
         pub fn root() -> neocogi_com_sdk::ComArc<neocogi_com_sdk::IUnknown> { ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Counter) }
     "#,
     );
-    fixture.write("src/lib.rs", "#[test] fn construct() { drop(binding_provider::root()); }");
+    fixture.write("src/lib.rs", "#[test] fn construct() { drop(binding_implementation::root()); }");
     let output = fixture.cargo("test");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert!(stderr.contains("E0308") && stderr.contains("BaseVTable"), "{stderr}");
 }
 
-/// Source owner for the imported-provider regressions; no locally derived
+/// Source owner for the imported-implementation regressions; no locally derived
 /// interface may substitute for this imported trait as the object's root.
 const IMPORTED_BASE: &str = "interface IBase { fn get(&self) -> Result<u32>; }";
 /// An otherwise unrelated local value keeps the consuming module concrete.
 const IMPORTING_MODULE: &str = "extern proof.value; use proof.value::IBase; struct Anchor { value: u32 }";
 
 /// Selects the actual procedural macro or its printed expansion without changing
-/// the provider's authored trait, state, imported bindings or method body.
-fn imported_provider_source(path: &str, printed: bool, witnesses: bool) -> String {
+/// the implementation's authored trait, state, imported bindings or method body.
+fn imported_implementation_source(path: &str, printed: bool, witnesses: bool) -> String {
     let object = if printed {
         let arguments = syn::parse_str(path).unwrap();
         let expanded = crate::codegen::expand_com_object(
             arguments,
             syn::parse_quote!(
-                struct Provider;
+                struct Implementation;
             ),
         );
         prettyplease::unparse(&syn::parse2(expanded).unwrap())
     } else {
-        format!("#[neocogi_com_sdk::com_object({path})] struct Provider;")
+        format!("#[neocogi_com_sdk::com_object({path})] struct Implementation;")
     };
     let mut source = format!(
         r#"
         {object}
-        impl service::IBase for Provider {{
+        impl service::IBase for Implementation {{
             fn get(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {{ Ok(73) }}
         }}
-        pub fn root() -> neocogi_com_sdk::ComArc<neocogi_com_sdk::IUnknown> {{ ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Provider) }}
+        pub fn root() -> neocogi_com_sdk::ComArc<neocogi_com_sdk::IUnknown> {{ ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Implementation) }}
     "#
     );
     if witnesses {
@@ -1170,7 +1181,7 @@ fn imported_provider_source(path: &str, printed: bool, witnesses: bool) -> Strin
         for companion in neocogi_com::NcComInterfaceCompanion::ALL {
             let name = format!("IBase{}", companion.suffix());
             let argument = match companion {
-                neocogi_com::NcComInterfaceCompanion::Provider => "<Provider>",
+                neocogi_com::NcComInterfaceCompanion::VTableFor => "<Implementation>",
                 _ => "",
             };
             source.push_str(&format!(
@@ -1187,11 +1198,11 @@ fn imported_provider_source(path: &str, printed: bool, witnesses: bool) -> Strin
 fn imported_host_source() -> &'static str {
     r#"
     #[test] fn imported_call() {
-        let root = binding_provider::root();
-        let imported = root.query::<binding_provider::service::IBaseAbi>().unwrap();
+        let root = binding_implementation::root();
+        let imported = root.query::<binding_implementation::service::IBaseAbi>().unwrap();
         let original = root.query::<binding_helper::selected::IBaseAbi>().unwrap();
         assert_eq!(imported.get().unwrap(), 73);
-        let borrowed: neocogi_com_sdk::ComRef<'_, binding_provider::service::IBaseAbi> = imported.as_com_ref();
+        let borrowed: neocogi_com_sdk::ComRef<'_, binding_implementation::service::IBaseAbi> = imported.as_com_ref();
         assert_eq!(borrowed.get().unwrap(), 73);
         assert_eq!(original.get().unwrap(), 73);
         assert!(imported.as_com_ref().same_object(original.as_com_ref()));
@@ -1202,7 +1213,7 @@ fn imported_host_source() -> &'static str {
 /// Regression for the omitted operation: implement an authored imported interface
 /// through its consuming module, not a local derived interface or owner alias.
 #[test]
-fn imported_interface_paths_construct_providers() {
+fn imported_interface_paths_construct_implementations() {
     let fixture = Fixture::new("binding-import-surface-host", IMPORTED_BASE, IMPORTED_BASE);
     fixture.select("");
     let manifest = fixture.consumer.directory.path().join("Cargo.toml");
@@ -1217,18 +1228,18 @@ fn imported_interface_paths_construct_providers() {
         ("service::IBase", false, true),
         ("service::IBase", true, true),
     ] {
-        fixture.provider(
+        fixture.implementation(
             IMPORTED_BASE,
             IMPORTING_MODULE,
             "binding_helper::r#mod::r#type",
-            &imported_provider_source(path, printed, witnesses),
+            &imported_implementation_source(path, printed, witnesses),
         );
         // The owner-only control cannot query a nonexistent imported marker on
         // the unfixed compiler, so use the original marker solely for this row.
         if !witnesses {
             fixture.write(
                 "src/lib.rs",
-                &imported_host_source().replace("binding_provider::service::IBaseAbi", "binding_helper::selected::IBaseAbi"),
+                &imported_host_source().replace("binding_implementation::service::IBaseAbi", "binding_helper::selected::IBaseAbi"),
             );
         } else {
             fixture.write("src/lib.rs", imported_host_source());
@@ -1252,7 +1263,7 @@ fn imported_rival_source() -> String {
     for companion in neocogi_com::NcComInterfaceCompanion::ALL {
         let name = format!("IBase{}", companion.suffix());
         match companion {
-            neocogi_com::NcComInterfaceCompanion::Provider => source.push_str(&format!("pub struct {name}<T>(core::marker::PhantomData<T>);\n")),
+            neocogi_com::NcComInterfaceCompanion::VTableFor => source.push_str(&format!("pub struct {name}<T>(core::marker::PhantomData<T>);\n")),
             neocogi_com::NcComInterfaceCompanion::Wrapper => source.push_str(&format!("pub struct {name};\n")),
             neocogi_com::NcComInterfaceCompanion::Abi | neocogi_com::NcComInterfaceCompanion::VTable => source.push_str(&format!("pub struct {name};\n")),
         }
@@ -1261,7 +1272,7 @@ fn imported_rival_source() -> String {
     source
 }
 
-/// Both real build APIs must expose the imported provider's complete family.
+/// Both real build APIs must expose the imported implementation's complete family.
 /// One rival-glob case witnesses every companion without four extra projects.
 #[test]
 fn cargo_imported_interface_families_preserve_precedence() {
@@ -1275,21 +1286,21 @@ fn cargo_imported_interface_families_preserve_precedence() {
     let resolved = graph(IMPORTED_BASE, Some(IMPORTING_MODULE));
     let owner = resolved.module("proof.service").unwrap();
     fixture.write("src/lib.rs", &format!(
-        "{}\n#[test] fn consumer_metadata_keeps_its_owner() {{ assert_eq!(binding_provider::service::MODULE_NAME, \"proof.service\"); assert_eq!(binding_provider::service::MODULE_ID.to_uuid_bytes(), {:?}); assert_eq!(binding_provider::service::ABI_FINGERPRINT, {:?}); }}",
+        "{}\n#[test] fn consumer_metadata_keeps_its_owner() {{ assert_eq!(binding_implementation::service::MODULE_NAME, \"proof.service\"); assert_eq!(binding_implementation::service::MODULE_ID.to_uuid_bytes(), {:?}); assert_eq!(binding_implementation::service::ABI_FINGERPRINT, {:?}); }}",
         imported_host_source(), owner.module_id.to_uuid_bytes(), owner.abi_fingerprint,
     ));
     for (label, selection) in [
         (
             "shared",
-            r#"neocogi_idl::cargo::SharedSources::new("../schemas").module("proof.service", "binding_provider::service").import("proof.value", "binding_helper::selected").build().map(|mut outputs| outputs.remove(0))"#,
+            r#"neocogi_idl::cargo::SharedSources::new("../schemas").module("proof.service", "binding_implementation::service").import("proof.value", "binding_helper::selected").build().map(|mut outputs| outputs.remove(0))"#,
         ),
         (
             "packaged",
-            r#"neocogi_idl::cargo::Module::new("../schemas", "proof/service.ncidl").rust_path("binding_provider::service").build()"#,
+            r#"neocogi_idl::cargo::Module::new("../schemas", "proof/service.ncidl").rust_path("binding_implementation::service").build()"#,
         ),
     ] {
         fixture.write(
-            "provider/build.rs",
+            "implementation/build.rs",
             &format!(
                 r#"fn main() {{
                 match {selection} {{
@@ -1309,10 +1320,10 @@ fn cargo_imported_interface_families_preserve_precedence() {
         let rival = if label == "shared" { imported_rival_source() } else { String::new() };
         let include_glob = if label == "shared" { "pub use crate::rival::*;" } else { "" };
         fixture.write(
-            "provider/src/lib.rs",
+            "implementation/src/lib.rs",
             &format!(
-                "extern crate self as binding_provider; {rival} pub mod service {{ {include_glob} include!(env!(\"SERVICE_BINDINGS\")); }} {}",
-                imported_provider_source("service::IBase", false, true),
+                "extern crate self as binding_implementation; {rival} pub mod service {{ {include_glob} include!(env!(\"SERVICE_BINDINGS\")); }} {}",
+                imported_implementation_source("service::IBase", false, true),
             ),
         );
         let output = fixture.cargo("test");
@@ -1324,7 +1335,7 @@ fn cargo_imported_interface_families_preserve_precedence() {
         // Reuse these real Cargo builders after a successful publication. A
         // source-level imported-family collision must preserve every seeded file
         // and advertise no successful metadata for the rejected invocation.
-        let output_dir = std::path::PathBuf::from(fs::read_to_string(fixture.consumer.directory.path().join("provider/last-output")).unwrap());
+        let output_dir = std::path::PathBuf::from(fs::read_to_string(fixture.consumer.directory.path().join("implementation/last-output")).unwrap());
         crate::cargo::test_support::seed_unrelated(&output_dir);
         let before = crate::cargo::test_support::snapshot(&output_dir);
         fixture.write("schemas/proof/service.ncidl", &IMPORTING_MODULE.replace("struct Anchor", "struct IBaseAbi"));

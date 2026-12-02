@@ -16,7 +16,7 @@ struct JsonPlan<'a> {
     schema: &'static str,
     /// Inspected artifacts in canonical plugin-ID order.
     plugins: Vec<JsonPlanPlugin<'a>>,
-    /// Validated provider-first activation order.
+    /// Validated dependency-first activation order.
     load_order: Vec<JsonLoadEntry<'a>>,
 }
 
@@ -137,7 +137,7 @@ mod tests {
     fn json_source_paths_preserve_unicode_escapes_and_relative_spelling() {
         let plugin = plugin();
         let order = [0];
-        let spelling = "../providers/é-e\u{301}-\"quoted\"-line\n.so";
+        let spelling = "../implementations/é-e\u{301}-\"quoted\"-line\n.so";
         let artifacts = [(PathBuf::from(spelling), plugin)];
         let rendered = render_plan_json(&artifacts, &order).unwrap();
         let value: serde_json::Value = serde_json::from_str(&rendered).unwrap();
@@ -145,24 +145,24 @@ mod tests {
         assert_eq!(value["load_order"][0]["path"], spelling);
     }
 
-    /// Provider-first order can differ from canonical plugin-ID order; paths
+    /// Dependency-first order can differ from canonical plugin-ID order; paths
     /// must remain associated with their identities under either input order.
     #[test]
     fn json_paths_follow_each_identity_in_both_distinct_orders() {
-        let mut provider = plugin();
-        provider.plugin_id = NcGuid::from_fields(2, 0, 0, [0; 8]);
-        provider.qualified_name = "nc.tests.provider".into();
+        let mut dependency = plugin();
+        dependency.plugin_id = NcGuid::from_fields(2, 0, 0, [0; 8]);
+        dependency.qualified_name = "nc.tests.dependency".into();
         let mut dependent = plugin();
-        dependent.dependencies = vec![provider.plugin_id];
+        dependent.dependencies = vec![dependency.plugin_id];
         let order = [0, 1];
-        let mut artifacts = [(PathBuf::from("provider-é.so"), provider), (PathBuf::from("dependent.so"), dependent)];
+        let mut artifacts = [(PathBuf::from("dependency-é.so"), dependency), (PathBuf::from("dependent.so"), dependent)];
         let expected = render_plan_json(&artifacts, &order).unwrap();
         let value: serde_json::Value = serde_json::from_str(&expected).unwrap();
         assert_eq!(value["plugins"][0]["id"], artifacts[1].1.plugin_id.to_string());
         assert_eq!(value["plugins"][0]["path"], "dependent.so");
-        assert_eq!(value["plugins"][1]["path"], "provider-é.so");
+        assert_eq!(value["plugins"][1]["path"], "dependency-é.so");
         assert_eq!(value["load_order"][0]["id"], artifacts[0].1.plugin_id.to_string());
-        assert_eq!(value["load_order"][0]["path"], "provider-é.so");
+        assert_eq!(value["load_order"][0]["path"], "dependency-é.so");
         assert_eq!(value["load_order"][1]["path"], "dependent.so");
         artifacts.reverse();
         assert_eq!(render_plan_json(&artifacts, &[1, 0]).unwrap(), expected);
@@ -172,7 +172,7 @@ mod tests {
     #[cfg(unix)]
     fn non_unicode_source() -> PathBuf {
         use std::os::unix::ffi::OsStringExt;
-        std::ffi::OsString::from_vec(b"provider-\xff.so".to_vec()).into()
+        std::ffi::OsString::from_vec(b"implementation-\xff.so".to_vec()).into()
     }
 
     /// Windows native paths may contain unpaired UTF-16 units, outside Unicode.

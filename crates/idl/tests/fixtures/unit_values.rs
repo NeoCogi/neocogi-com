@@ -33,7 +33,7 @@ mod unit_tests {
         }
     }
 
-    /// Forwards a successful real provider call, then corrupts an initialized
+    /// Forwards a successful real implementation call, then corrupts an initialized
     /// active wire byte. The returned owner observes cleanup in its destructor.
     unsafe extern "C" fn malformed_finish(this:*mut core::ffi::c_void,offset:u64,count:u64,
         output:*mut <Completion as ComValue>::AbiRepr,written:*mut u64,out:*mut ComArc<IUnknown>)->NcStatus {
@@ -49,7 +49,7 @@ mod unit_tests {
     /// Only the output corruption differs from the exact generated contract.
     static MALFORMED:IUnitsVTable=IUnitsVTable { finish:malformed_finish,..IUnitsVtblFor::<Units>::VTABLE };
 
-    /// Both the generated codec and the actual provider gate participate.
+    /// Both the generated codec and the actual implementation gate participate.
     #[test]
     fn unit_calls_and_malformed_storage() {
         const { assert!(!<()>::BORROW_ABI_REPR); assert!(!<[();2]>::BORROW_ABI_REPR); assert!(!Mixed::BORROW_ABI_REPR); }
@@ -115,7 +115,7 @@ mod unit_tests {
         let mut transfer=owner.into_raw();
         transfer.view.vtable=&MALFORMED;
         // SAFETY: exact same object/identity/thunks, with one checked output
-        // corrupted after successful provider dispatch; consumes the owner token.
+        // corrupted after successful implementation dispatch; consumes the owner token.
         let malformed=unsafe { ComArc::<IUnitsAbi>::from_raw(transfer) };
         let mut destination=NcOutputBuffer::new();
         let returned=malformed.finish(destination.output(0,1));

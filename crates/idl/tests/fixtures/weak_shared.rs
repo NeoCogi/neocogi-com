@@ -179,7 +179,7 @@ mod tests {
         static WEAK_RESULT: Cell<NcSharedWeakRaw> = const { Cell::new(NcSharedWeakRaw::null()) };
     }
 
-    /// Observes allocator-local frees of genuine generated provider storage.
+    /// Observes allocator-local frees of genuine generated implementation storage.
     struct ObserveFree;
     #[global_allocator]
     static ALLOCATOR: ObserveFree = ObserveFree;

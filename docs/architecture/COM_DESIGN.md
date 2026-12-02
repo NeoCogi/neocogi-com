@@ -3,7 +3,7 @@
 A contract describes values, callable interfaces and required projections at
 compile time. Rust owns concrete object fields and method bodies through
 `#[com_object]`. `#[plugin]` publishes a typed acquisition function receiving host runtime access;
-its root can be a finished service or an ordinary construction provider. Applications
+its root can be a finished service or an ordinary construction implementation. Applications
 can define typed receiver interfaces for their own notifications.
 
 ## Responsibilities
@@ -34,7 +34,7 @@ object helpers, static IDL metadata and runtime API wrappers; `host` owns loadin
 plugin catalog and persistence execution. The application links the host rlib
 and initializes it through `#[com_main]`. The linked host owns runtime state and
 passes its service tables to plugins during acquisition. Contracts and SDK helpers compile into
-their consumers. Ordinary Cargo builds the host runtime and provider libraries;
+their consumers. Ordinary Cargo builds the host runtime and plugin libraries;
 [the native guide](../guides/COM_NATIVE.md) explains static and dynamic linking.
 The [standalone sample](../../examples/com-plugin/README.md) also demonstrates the raw
 shared-library boundary and monolithic linking.
@@ -57,7 +57,7 @@ original operations if the caller needs an owned result. The
 recursive headers and records the measured tradeoffs of earlier attempts.
 
 `#[com_object(Interface)]` associates private Rust state with any closed contract.
-A shared provider uses `ComArc::new`. An exclusive provider uses
+A shared implementation uses `ComArc::new`. An exclusive implementation uses
 `ComBox::new` to select the owning interface directly. Both accept fully
 initialized Rust values. `#[plugin]` wraps one typed Rust acquisition function in the fixed
 root ABI; it needs no bootstrap role or implementation trait. Subsequent object
@@ -66,8 +66,8 @@ construction uses ordinary typed methods and explicit returned owners.
 An exclusive owner can lend `&mut self` to a generated interface method. Rust
 checks this borrow, and a native caller must supply the same exclusive access
 for the call and any receiver-bound result. Shared owners expose `&self`
-methods. A shared provider synchronizes whichever fields it needs to mutate and
-decides how to handle conflicting operations. A scoped callback lets the provider
+methods. A shared implementation synchronizes whichever fields it needs to mutate and
+decides how to handle conflicting operations. A scoped callback lets the implementation
 keep a field guard alive during a short borrow. Stack-backed protocol adapters
 also check admission before dispatch. The [current ABI](../abi.md) defines
 the layouts, ownership transfer and borrow lifetimes.
@@ -96,7 +96,7 @@ are diagnosed and fatal; typed acquisition mismatches return statuses. Successfu
 loaded libraries stay mapped for process lifetime, including retained weak storage.
 
 Dynamic and static assemblies use the same typed acquisition. Dynamic builds export
-`nc_get_plugin_descriptor`; monoliths register the same provider's Rust
+`nc_get_plugin_descriptor`; monoliths register the same implementation's Rust
 descriptor and link the runtime statically. Independent compiler versions and
 build flags are supported when the target C ABI, native ABI version and exact contract
 signatures agree. The [compatibility matrix](../abi.md#independent-build-compatibility)
@@ -104,7 +104,7 @@ records actual cross-build verification. The [current contract index](../abi.md)
 lists the native ABI version and the independent IDL hash encoding.
 
 Inspection exposes plugin identity, dependencies and the exact signed root
-factory contract. `neocogi-inspect` reads provider metadata without acquiring a
+factory contract. `neocogi-inspect` reads implementation metadata without acquiring a
 root object. Generated `idl_metadata` describes interfaces and reachable values;
 [recursive inspection](../contracts/RECURSIVE_VALUE_CONTRACT.md#com-inspection-graph)
 defines the supported value graph.

@@ -1,14 +1,14 @@
 //! Runtime-selectable format COM objects and typed value traversal.
 //!
 //! The interfaces and value traits are shared with core; this facade provides
-//! format API wrappers and provider thunks. Concrete codecs, owning NCB/JSON session
+//! format API wrappers and implementation thunks. Concrete codecs, owning NCB/JSON session
 //! state and NCB conveniences live in `neocogi-com-serialization`. Its scoped NCB
 //! objects support allocation-free fixed buffers without a host runtime.
 
 pub use neocogi_com::serialization::*;
 #[rustfmt::skip]
-mod providers;
-pub use providers::*;
+mod implementations;
+pub use implementations::*;
 #[cfg(feature = "alloc")]
 mod error;
 #[cfg(feature = "alloc")]
@@ -24,11 +24,11 @@ pub struct Format {
 }
 #[cfg(feature = "alloc")]
 impl Format {
-    /// Selects an arbitrary COM format provider without linking a host implementation.
+    /// Selects an arbitrary COM format implementation without linking a host implementation.
     pub fn new(object: crate::ComArc<ISerializationFormatAbi>, limits: Limits) -> Self {
         Self { object, limits }
     }
-    /// Creates one independently mutable writer with provider-owned output.
+    /// Creates one independently mutable writer with implementation-owned output.
     pub fn serializer(&self) -> Result<crate::ComBox<ISerializerAbi>, crate::NcStatus> {
         self.object.create_serializer(
             self.limits.bytes as u64,
@@ -37,7 +37,7 @@ impl Format {
             self.limits.values as u64,
         )
     }
-    /// Creates an owning source; the provider copies input before returning.
+    /// Creates an owning source; the implementation copies input before returning.
     pub fn deserializer(&self, bytes: &[u8]) -> Result<crate::ComBox<IDeserializerAbi>, crate::NcStatus> {
         if bytes.len() > self.limits.bytes {
             return Err(crate::NC_E_OUT_OF_RANGE);

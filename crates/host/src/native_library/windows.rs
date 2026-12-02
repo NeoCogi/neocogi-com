@@ -3,7 +3,7 @@
 //! Explicit filesystem paths are qualified once and encoded as UTF-16 for
 //! `LoadLibraryExW`. This open's ordinary imports search only the selected DLL
 //! directory and System32, subject to Windows module reuse/redirection. Later
-//! native and delay loads retain the trusted provider's own policy. Successful
+//! native and delay loads retain the trusted implementation's own policy. Successful
 //! handles remain process-pinned; dropping the wrapper does not free the module.
 
 use core::ffi::{c_char, c_void};

@@ -8,7 +8,7 @@ use std::{
 use serde_json::Value;
 use crate::{
     compatibility::{
-        ABI_TESTS, GENERATION_SENTINEL, IMPORTED_INTERFACE_AUTO_TRAITS_TEST, IMPORTED_INTERFACE_PROVIDER_TEST, SHARED_SOURCE_CONSUMER_TEST, abi_sentinel,
+        ABI_TESTS, GENERATION_SENTINEL, IMPORTED_INTERFACE_AUTO_TRAITS_TEST, IMPORTED_INTERFACE_IMPLEMENTATION_TEST, SHARED_SOURCE_CONSUMER_TEST, abi_sentinel,
         execute_tests, require_completed_execution, require_named_execution, words,
     },
     native_fixture::require_native_c_execution,
@@ -123,7 +123,7 @@ pub(crate) fn msrv(runner: &Runner) -> Result<()> {
         require_completed_execution(
             &libraries,
             &[
-                IMPORTED_INTERFACE_PROVIDER_TEST,
+                IMPORTED_INTERFACE_IMPLEMENTATION_TEST,
                 IMPORTED_INTERFACE_AUTO_TRAITS_TEST,
                 SHARED_SOURCE_CONSUMER_TEST,
             ],
@@ -156,7 +156,7 @@ fn floor_semantics(runner: &Runner) -> Result<()> {
         ),
         (
             "neocogi-com-tests",
-            "provider_threading",
+            "implementation_threading",
             vec!["signed_interfaces_determine_shared_owner_permissions"],
         ),
         (

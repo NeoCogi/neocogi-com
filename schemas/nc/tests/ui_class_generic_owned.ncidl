@@ -12,6 +12,6 @@ interface ISink: IBase {
     fn receive(&self, value: u32) -> Result<()>;
 }
 
-/// Shared generic providers derive worker access from this signed facade.
+/// Shared generic implementations derive worker access from this signed facade.
 #[threading(shared)]
 interface IShared: IBase {}

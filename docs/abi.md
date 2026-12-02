@@ -5,12 +5,12 @@
 One native ABI version covers the shared layouts, callback signatures and
 ownership contracts. The native version stays at 4 during WIP, including through
 incompatible development changes. A version change or release freeze requires
-explicit maintainer direction. Rebuild hosts, providers and generated consumers
+explicit maintainer direction. Rebuild hosts, plugins and generated consumers
 from the same source revision. Hosts and plugins require a matching header and
 version.
 
 This is an ABI between Rust binaries. The host can be built with Rust compiler
-version X and the provider with version Y. X and Y may match or differ. The C
+version X and the plugin with version Y. X and Y may match or differ. The C
 calling convention and documented C layouts define the boundary on a matching
 target. The parties use the same SDK revision and generated contracts and
 uphold the types, lifetimes, and ownership declared by those contracts.
@@ -46,15 +46,17 @@ Live method/vtable dispatch, checked recursive
 value wires, caller-owned persistence contexts and the separate service tables
 retain their existing roles. Interface GUIDs remain nominal. The signature
 covers by-value boxed inputs, borrow permissions, result lifetime form, and
-threading evidence. NCB-v1 documents and explicit serialization-provider
+threading evidence. NCB-v1 documents and explicit serialization plugin
 selection keep their contracts. No Rust trait object, container layout,
 application value or unwinding crosses a C boundary. The application links
 one host owner and supplies its tables through nested plugins.
 
-The [provider migration guide](guides/ABI_MIGRATION.md) maps earlier headers,
+The [plugin migration guide](guides/ABI_MIGRATION.md) maps earlier headers,
 metadata, raw tokens and bootstrap names to this development contract.
 
 ## Interface identity and calls
+
+A concrete Rust type implements an interface by supplying its methods. A factory is an object that constructs other objects. A plugin is the module that exports a descriptor and a factory entry point. Host code can implement interfaces too.
 
 Every owned COM object implements `IUnknown`, the base interface. Its ID is
 reserved. Its vtable contains the interface identity and has no callable methods.
@@ -62,14 +64,14 @@ NCIDL rejects another interface that claims this ID.
 
 `NcObjectTypeInfo::interfaces` points to an array of vtable pointers, one per
 interface the object implements. `interface_count` is its length. The allocating
-provider puts its `IUnknown` vtable at index zero. For example, an object
+implementation puts its `IUnknown` vtable at index zero. For example, an object
 implementing `IFaceA` and `IFaceB` can supply `[IUnknown, IFaceA, IFaceB]`.
 Each view carries the same object address and selects a different vtable.
 A handle can also carry an equivalent table at another address. When an
-operation requests the provider's own `IUnknown` vtable it loads `interfaces[0]`.
+operation requests the implementation's own `IUnknown` vtable it loads `interfaces[0]`.
 
 Other table entries can appear in any order. Each interface IID has one full
-ABI digest. An exact lookup returns the provider's table, `NC_E_ABI_VERSION` for
+ABI digest. An exact lookup returns the implementation's table, `NC_E_ABI_VERSION` for
 a known IID with a different digest, or `NC_E_NOINTERFACE` for a missing IID.
 
 Every generated interface has a Rust marker, a `#[repr(C)]` method table,
@@ -117,7 +119,7 @@ pair for absence. Rust's `Option` layout stays internal to Rust.
 For generated methods the caller supplies a live receiver, writable and
 properly aligned result/count storage where declared, and an actual callback
 for a scoped getter. These pointers and any writable buffers respect Rust's
-aliasing rules. Results may start uninitialized. Providers write through raw
+aliasing rules. Results may start uninitialized. Implementations write through raw
 pointers before callers read successful outputs. Empty buffer data may be null.
 Count/capacity limits, checked copied values, guard failures and status remain
 observable in typed calls.
@@ -163,8 +165,8 @@ Generated owning results write a typed `ComArc<I>`, `ComBox<I>`, or
 two-word pair for shared and boxed results, and one shared control pointer
 for weak results. The written value carries the declared exact contract and
 transfers one ownership credit. Its recipient preserves the selected view.
-For boxes, this includes an exact alternate table supplied by the provider.
-The checked raw boxed adapter looks up the provider's vtable for the requested interface.
+For boxes, this includes an exact alternate table supplied by the implementation.
+The checked raw boxed adapter looks up the implementation's vtable for the requested interface.
 
 Optional interface borrows and optional shared-owner results use the same
 two-word C layout as their present pair. Two null words mean absence.
@@ -203,18 +205,18 @@ An ordinary borrowed result writes a pair on success. The receiver borrow
 bounds the caller's use. The actual lender supplies the signed slot permissions
 and keeps the target live for that entire lifetime. A read result from a
 mutable receiver still retains that mutable receiver borrow. The successful
-provider lends the exact required pair or the optional pair. Borrowed results
+implementation lends the exact required pair or the optional pair. Borrowed results
 transfer no ownership.
 
 An explicitly scoped result gives a Rust `FnOnce` callback a `ComRef` or
-`ComMut` for the duration of that callback. The provider keeps the actual
+`ComMut` for the duration of that callback. The implementation keeps the actual
 lender, such as a field guard, live until the ABI callback returns. The
 native method takes an opaque context pointer and
 `void (*callback)(void *context, NcOptionalInterface borrowed)`.
-It passes the optional pair by value. On the invoking thread, the provider
+It passes the optional pair by value. On the invoking thread, the implementation
 calls the ABI callback once on success, including for absence, and zero times
 on error. The Rust wrapper
-runs the Rust callback only for a present borrow. The generated provider
+runs the Rust callback only for a present borrow. The generated implementation
 instantiates its generic continuation with a private completion value scoped
 to that invocation. Only its single-use continuation can return that value. The borrow cannot escape the callback, and any workers using it must
 join before it returns. Neither callback may unwind across the ABI.
@@ -224,7 +226,7 @@ signature. Optional absence in an ordinary borrowed or copied result is a
 successful output value.
 
 Resolved NCIDL methods with writable output buffers require an explicit `Result`.
-The Rust provider can propagate writer failure, and the caller can observe
+The Rust implementation can propagate writer failure, and the caller can observe
 preparation, dispatch, and result validation errors.
 
 Tables have the common prefix above. A derived table can embed its first base's
@@ -272,7 +274,7 @@ semantic distinctions outside the IDL's structural model with distinct named
 types or interfaces. The migration removes `#[version(N)]` and the numeric
 argument of `#[id(N, "UUID")]` from contract data. Both deprecated spellings
 are accepted with source-located `WIDL001` warnings and ignore their integers.
-Remove them to clear the warnings; regenerate bindings and rebuild hosts/providers
+Remove them to clear the warnings; regenerate bindings and rebuild hosts/implementations
 together. Old and new generated identities/signatures are incompatible.
 
 The IDL resolver computes the module fingerprint before target Rust compilation. It
@@ -316,7 +318,7 @@ before dispatch, the caller drops its moved inputs locally.
 
 Mutable IDL methods lower from `&mut self` and require exclusive access
 to the target. That access comes from the live boxed owner or its
-reborrow. Locks protecting shared provider fields and scoped stack
+reborrow. Locks protecting shared implementation fields and scoped stack
 adapters can still reject reentry with `NC_E_BUSY`.
 
 ## Signature storage and absence
@@ -333,9 +335,9 @@ contract where the enclosing record permits absence. A root factory must have a
 present signature; absence returns `NC_E_INVALID_ARG`. An all-zero digest remains
 a present digest and must never be interpreted as absent or unchecked.
 
-Generated signatures point to immutable provider-local static arrays. Modules
+Generated signatures point to immutable implementation-local static arrays. Modules
 stay pinned while metadata/objects can refer to them. Synchronous interface
-queries may borrow a caller's `[u8; 32]` for the call only; no provider may retain
+queries may borrow a caller's `[u8; 32]` for the call only; no implementation may retain
 that requested identity pointer. Contents determine equality and hashing, never
 addresses. Separate libraries can store the same digest at different locations.
 
@@ -450,8 +452,8 @@ facts remain readable after their weak source expires.
 Every shared allocation starts with `NcSharedLifetimeState`, at the same address
 all its facets carry. The common engine increments and decrements that header's
 atomic counts and looks up exact interface identities in its static interface tables.
-The provider supplies concrete value destruction and storage deallocation through
-`NcObjectTypeInfo`. Each cleanup runs in the allocating provider.
+The implementation supplies concrete value destruction and storage deallocation through
+`NcObjectTypeInfo`. Each cleanup runs in the allocating module.
 
 The Rust lifetime engine operates directly on the common header. Retain
 acquires one strong credit, and release consumes one. Final strong release
@@ -459,7 +461,7 @@ destroys the concrete value. Final weak release frees the original storage.
 The SDK's opt-in `testing` module supplies fixture probes for raw transfers,
 selection and reference counts. Its count probes report the count at the
 atomic step, capped at `UINT32_MAX`, and return zero for an incomplete record.
-With the allocation kept alive, selection returns the provider's vtable for the exact interface without retaining. Plain borrowed and scoped method views carry access from their actual
+With the allocation kept alive, selection returns the implementation's vtable for the exact interface without retaining. Plain borrowed and scoped method views carry access from their actual
 lenders.
 
 Suppose a concrete `Face` implements `IReadFace` and `IEditFace` with shared
@@ -477,11 +479,11 @@ maps authored slots to Rust authority and native wire formats. The
 locates the models, Rust bindings and integration tests.
 
 Generated shared-backed implementations expose only actual shared references.
-Rust providers that mutate state through shared receivers synchronize their
+Rust implementations that mutate state through shared receivers synchronize their
 fields explicitly. Generated shared storage cannot implement an interface
 whose authored or inherited methods need whole-value exclusive access.
 
-Boxed storage contains a fully initialized provider value and starts with the
+Boxed storage contains a fully initialized implementation value and starts with the
 typed metadata prefix. All access derives from its sole owner or a live target
 borrow. Exclusive lending suspends the owner's conflicting use for the borrow's
 whole lifetime. Once the last borrow ends, the owner can move or be destroyed.
@@ -498,8 +500,8 @@ non-unwinding boundary before returning an owner in every build profile. A wider
 actual count can exceed the capped native diagnostic. Zero is terminal, and
 owning operations require genuine live or transferred credits.
 
-Exclusive Drop consumes the owner. It invokes the provider's value destructor
-and then deallocates in the allocating provider. Its valid call begins only
+Exclusive Drop consumes the owner. It invokes the implementation's value destructor
+and then deallocates in the allocating module. Its valid call begins only
 after all dependent borrows end. No expired boxed observer remains. Shared
 storage retains its implicit weak reference through destruction so weak-to-self
 fields can release safely. Final weak release frees storage exactly once.
@@ -522,7 +524,7 @@ owned result still uses a separate output pair. The inspection tag
 writable-slot layout.
 
 NCIDL declares `fn insert(&mut self, child: ComBox<IWidget>, slot: u32) -> Result<()>`.
-The generated caller and Rust provider both take those arguments in declaration
+The generated caller and Rust implementation both take those arguments in declaration
 order and return `Result<(), NcStatus>`.
 
 ```rust,ignore
@@ -534,23 +536,23 @@ fn insert(&mut self, child: ComBox<IWidgetAbi>, slot: u32) -> Result<(), NcStatu
 ```
 
 The caller prepares every argument before moving any box. At dispatch each
-box becomes an owning parameter in the provider thunk. An early error in
+box becomes an owning parameter in the implementation thunk. An early error in
 a copied value, a resource budget, or a receiver guard drops every local box
 still held by that thunk. A stored or forwarded box carries the sender's
 exact table, including alternate tables. The table and its code must stay
 live through all uses of the box and its borrows. The typed call performs no
 pair-shape check, interface comparison, or vtable lookup on a moved box.
 `ComBox::try_from_raw` performs those checks when converting a genuinely raw
-proposal and can replace a call-lived incoming table with the provider's vtable.
+proposal and can replace a call-lived incoming table with the implementation's vtable.
 
 Native producers supply independent boxed owners with live, readable metadata
 and code, honor the declared thread capabilities, and end borrows that depend
 on a moved owner before dispatch. This includes a receiver borrow derived from
 an owner being moved. Safe Rust enforces these obligations at generated calls.
 
-Once it has the box, the provider may drop, store, forward, or return the box through
+Once it has the box, the implementation may drop, store, forward, or return the box through
 a declared owned output. Status describes the operation. An owner stored before
-an error stays stored, and a provider-local owner drops when its scope ends.
+an error stays stored, and an implementation-local owner drops when its scope ends.
 A caller that needs continued access can keep the owner and pass a borrow or
 an application handle with its own lifetime contract. The usual return shapes
 and status projections apply. See [prepared output completion](contracts/COM_OUTPUT_COMPLETION.md).
@@ -567,9 +569,9 @@ the physical method prefix of the original table.
 
 `ComArc::new(value)` and `ComBox::new(value)` take a fully initialized Rust
 value and construct the exact signed interface selected by the expected owner
-type. The build checks the generated provider's static interface tables for that
+type. The build checks the generated implementation's static interface tables for that
 interface. Callers access owned objects through signed interfaces, and
-providers keep concrete state in ordinary Rust storage.
+implementations keep concrete state in ordinary Rust storage.
 
 ## Threading capabilities
 
@@ -585,7 +587,7 @@ destruction on the destination thread. Sync grants cross-thread shared access.
 
 The signed interface determines the Rust handle's thread permissions.
 Generated markers implement the declared Rust `Send` and `Sync` traits.
-Providers honor those permissions for methods and applicable lifecycle
+Implementations honor those permissions for methods and applicable lifecycle
 operations, including retain, release, downgrade, promotion rollback, value
 destruction and final deallocation. A Local handle grants access on its
 current thread. A transferable box can move to a worker, upcast to a Local
@@ -601,9 +603,9 @@ uses the base interface. Generated input, result and callback slots use their
 declared interface. A Local receiver can lend a Shared result from an actual
 lender that supplies the required access for the borrow's full lifetime.
 
-Native factories, persistence providers and handwritten vtable adapters obey
+Native factories, persistence implementations and handwritten vtable adapters obey
 the same signed interface contract. They keep their tables, immutable weak
-lookup metadata and provider code available for every operation the interface
+lookup metadata and implementation code available for every operation the interface
 grants, including release of the last weak reference.
 
 ## Contract declarations and checked values
@@ -717,7 +719,7 @@ while `written` is zero because supplied capacity was insufficient.
 The raw caller supplies valid, aligned, exclusively writable capacity plus a
 separate count slot. Regions and different output arguments must not overlap.
 Zero capacity permits a null element pointer but still requires a count pointer.
-Old element contents need not be initialized; the provider must never read them.
+Old element contents need not be initialized; the implementation must never read them.
 On success, `written <= capacity`, and every active field in that prefix is
 initialized. Padding, inactive payloads, and the tail are never inspected.
 On error no prefix is published. Raw bytes may have been modified and must be
@@ -728,7 +730,7 @@ memory validity.
 
 ## Typed views and ordering
 
-Provider declarations use `NcOutputWriter<'_, T>` for self-contained
+Implementation declarations use `NcOutputWriter<'_, T>` for self-contained
 `ComInlineValue` elements. `push` encodes one native value into its raw slot;
 `extend_from_slice` preserves bulk copy for the recursive identity-wire proof.
 Writers cannot read old values, allocate conversion vectors, or retain storage.
@@ -744,7 +746,7 @@ allocation-free `MaybeUninit<T>` storage with the identity proof. No Rust writer
 Vec, allocator ownership, or native enum representation crosses the boundary.
 
 Each output is checked and all needed caller capacity is reserved before any
-owning argument is transferred. Provider thunks settle boxed inputs on entry,
+owning argument is transferred. Implementation thunks settle boxed inputs on entry,
 then validate the writable storage and output shapes before invoking the
 implementation. Converted output buffers prepay the whole capacity's finite
 maximum byte/value/depth cost. Copied inputs and copied scalar or aggregate
@@ -755,8 +757,8 @@ Thunks publish counts only after implementation success and result encoding.
 Callers check counts, validate restricted fields into their reserved native
 storage, acquire *every* output, then publish the complete group. Any failed call
 leaves no new native results, even if an earlier output had already validated.
-Malformed buffer elements and counts yield checked validation errors. Providers
-validate any proposed raw owner before writing a typed result. Provider-side
+Malformed buffer elements and counts yield checked validation errors. Implementations
+validate any proposed raw owner before writing a typed result. Implementation-side
 mutations and ownership transfers follow the implementation.
 
 Readable input buffers remain `NcCopyFromBufferOffset<'_, T>`. A transformation
@@ -849,8 +851,8 @@ loader policy. The original caller spelling remains the diagnostic path and
 first-registration provenance; the temporary absolute path is not catalog state.
 
 Qualification does not canonicalize links, authenticate files or bind a checked
-file handle to an image. Later provider-issued `LoadLibrary*` calls and delay
-loads do not inherit these flags. Providers and their native dependencies remain
+file handle to an image. Later plugin-issued `LoadLibrary*` calls and delay
+loads do not inherit these flags. Plugins and their native dependencies remain
 trusted code. The low-level inspector accepts native `OsStr` paths; SDK UTF-8
 adapters retain their documented encoding restriction. Missing or unsupported
 native loads report `OpenLibrary` without broadening the search.
@@ -862,7 +864,7 @@ provenance and pinned native code. The application links the host rlib
 `neocogi_com_host`. Ordinary `#[com_main]` initializes that owner and passes a
 copyable `RuntimeHandle` to application code.
 
-Every provider bootstrap receives access to those same immutable host tables.
+Every plugin bootstrap receives access to those same immutable host tables.
 A context-free callback in a table executes in the host and reaches its private
 singleton in the linked host. A nested acquisition from plugin A to B
 forwards that canonical host bundle again. Handles own no registry and select no
@@ -877,9 +879,9 @@ is part of the contract. Separate processes/Wasm instances have separate owners.
 Plugin operations use one table; diagnostics and persistence keep independent
 tables because their callback and caller-owned context lifecycles differ.
 
-## Provider descriptor and registered information
+## Plugin descriptor and registered information
 
-`NcPluginDescriptor` is the provider-authored input. It carries the plugin
+`NcPluginDescriptor` is the plugin-authored input. It carries the plugin
 identity and release version, hard dependency records, the exact signed root
 interface, and its bootstrap function. `#[plugin]` derives the root
 contract from the typed Rust acquisition return and creates this immutable descriptor.
@@ -890,13 +892,13 @@ products with exclusive access. Existing wire field names such as
 `root_factory` describe the root.
 The accessor and native export return metadata without registration or acquisition.
 
-| Provider boundary | Current contract |
+| Plugin boundary | Current contract |
 | --- | --- |
 | Metadata input | `NcPluginDescriptor`; no separate plugin-kind qualifier. |
 | Generated Rust accessor | `plugin_descriptor()` borrows assembly metadata. |
 | Native getter | `NcGetPluginDescriptor`, exported as `nc_get_plugin_descriptor` by `#[plugin]` under `dynamic-plugin`. |
-| Validation | `validate_plugin_descriptor` checks metadata without acquiring a factory or checking whether providers are registered. |
-| Static registration | `RuntimeHandle::register_plugin_descriptor` validates and publishes the descriptor after requiring registered hard providers. It returns a `RegisteredPlugin`. |
+| Validation | `validate_plugin_descriptor` checks metadata without acquiring a factory or checking whether plugins are registered. |
+| Static registration | `RuntimeHandle::register_plugin_descriptor` validates and publishes the descriptor after requiring registered plugin dependencies. It returns a `RegisteredPlugin`. |
 | Unregistered library inspection | `RuntimeHandle::with_plugin_library_descriptor` lends the validated descriptor to a synchronous callback. |
 | Registered inspection output | `NcPluginInfo` / owned `PluginInfo`, including first registration origin. |
 | Factory binding and acquisition | `bind_root::<T>()` checks the exact contract. Each `BoundRoot<T>::acquire()` transfers an independent owner on success. |
@@ -911,7 +913,7 @@ The `NCBA` marker identifies this ABI v4 draft. Earlier `NCAZ`, `NCAY`, `NCAX`, 
 unmarked layouts are rejected before reading the complete descriptor or host
 table. The getter name and both descriptor field offsets remain fixed.
 
-The provider owns the descriptor's storage and code. Static registration requires
+The plugin owns the descriptor's storage and code. Static registration requires
 the entire graph to remain immutable for the process lifetime, including referenced
 text, dependency tables and signature bytes. A static root reference alone does
 not prove these raw-pointer lifetimes. Dynamic registration pins the exporting
@@ -974,7 +976,7 @@ storage; scalar shape checks are not arbitrary-pointer validation.
 
 The implementation exposes `neocogi_com_host::initialize_runtime()` as its safe
 Rust entry, returning a validated `RuntimeHandle` from its existing singleton without
-provider calls. It owns unsafe adoption of the complete static graph; safe
+plugin calls. It owns unsafe adoption of the complete static graph; safe
 startup never promotes a raw record returned by an arbitrary module. The separate
 `initialize_process()` lends the immutable C description for ABI bootstrap:
 `NcHostApi` starts with the byte size (`size_t`), followed by the fixed
@@ -1036,7 +1038,7 @@ The Rust `plugins()` wrapper retains the existing bounded count/fill reader:
 and fallible capacity reservation. Dependency copies use the same element bound;
 individual text copies allow at most 1 MiB. Invalid raw scalar/count shapes return
 statuses before allocation or dereferencing those arrays. These are facade
-resource limits, separate from the dynamic-provider limit.
+resource limits, separate from the dynamic-plugin limit.
 
 ## Rust application API
 
@@ -1082,7 +1084,7 @@ typed acquisition; catalog tests exercise these direct methods against C tables.
 
 A generic host can call `registered.acquire_root_erased()` to obtain a
 thread-local `ComArc<IUnknown>`. See [acquisition and ownership](#acquisition-and-ownership)
-for how the caller moves the root to the provider's `IUnknown` vtable.
+for how the caller moves the root to the implementation's `IUnknown` vtable.
 
 ## Acquisition and ownership
 
@@ -1117,21 +1119,21 @@ the selected arm and supplies a common shared header for any complete
 transferred owner record. Consumers branch on `status` before reading the
 owner arm.
 
-A provider may create a fresh factory or retain an existing instance. The runtime
+A plugin may create a fresh factory or retain an existing instance. The runtime
 promises no singleton and no identity reuse between successful calls.
 
 A registration belongs to its issuing table. Separate hosts can issue the
 same numeric ordinal. `RegisteredPlugin::bind_root::<T>()` checks the index,
 IID and exact signature while the registry is borrowed. Binding can fail
-before any provider code runs. Registry growth leaves the binding usable.
+before any implementation code runs. Registry growth leaves the binding usable.
 `BoundRoot<T>::acquire()` invokes the bound function without a registry lock
 or further identity lookup. Bootstrap can reenter the host and run concurrently.
 Each success transfers an independent strong reference. The stock host returns
-the provider's result unchanged, including a positive status such as +1. On
+the plugin's result unchanged, including a positive status such as +1. On
 error only the status is inspected. The caller reads the owner only on success.
 
 Typed acquisition preserves the incoming exact table. Erased acquisition
-moves the same strong credit to the allocating provider’s `IUnknown` vtable at
+moves the same strong credit to the allocating module’s `IUnknown` vtable at
 `type_info.interfaces[0]`. An explicit checked importer still rejects
 missing words, wrong IID or stale signature before publishing a typed success
 and releases a genuine complete rejected transfer. Product construction occurs
@@ -1145,13 +1147,13 @@ compatibility belongs to factory acquisition and subsequent interface transfers.
 
 Native open, symbol lookup, descriptor entry and validation run outside the catalog
 lock. Registration validates the immutable descriptor, then takes one write guard to require
-all hard providers, check identity/capacity and publish descriptor and origin
+all plugin dependencies, check identity/capacity and publish descriptor and origin
 together. Failure leaves the catalog unchanged. Plugin code and user callbacks
 never run while a catalog guard is held.
 
 The same GUID and descriptor address reuse the first registration and consume no
 extra capacity. A different descriptor claiming that GUID returns
-`NC_E_INVALID_ARG`; matching name or version text alone does not make providers
+`NC_E_INVALID_ARG`; matching name or version text alone does not make plugins
 interchangeable. Repeated static registration is idempotent. A later dynamic open
 of the same already-static descriptor preserves its original static origin.
 
@@ -1186,7 +1188,7 @@ opened, the mapping is pinned even if validation or the callback later fails.
 | Required live loading | Native loading, description, dependency, identity or capacity failures diagnose and abort. |
 | Raw live-load arguments | Invalid null pointers or path shape return statuses before loading. The application facade treats these as fatal. Load and registration write the complete view only on success. |
 | Factory binding | An invalid registration index or incompatible IID/signature fails before bootstrap. GUID lookup reports catalog absence. |
-| Bound factory acquisition | Each invocation returns its bootstrap status, including a provider's `NC_E_NOT_FOUND`. |
+| Bound factory acquisition | Each invocation returns its bootstrap status, including a plugin's `NC_E_NOT_FOUND`. |
 | Registered metadata | `None` for missing Rust lookup; raw `NC_E_NOT_FOUND`; copy/allocation errors remain statuses. |
 | Unregistered inspection | Recoverable loader/validation/callback status. Callback status is returned unchanged by C; Rust callback errors are normalized. |
 
@@ -1206,7 +1208,7 @@ checks the native ABI before borrowing layouts, and that independent
 C layouts match the combined table and plugin record.
 Native-library tests cover getter provenance across native imports, identity
 conflicts, post-unlink metadata and retained factory code. Both independently
-loaded and statically linked providers exercise the same contracts. Generated
+loaded and statically linked plugins exercise the same contracts. Generated
 factories still undergo exact identity checks.
 
 ## Serialization format objects
@@ -1218,7 +1220,7 @@ primitive values, names and counted container operations cross their C vtables.
 Input is copied before an owning source returns, and committed output is copied
 into fresh caller storage. Fixed-buffer NCB conveniences lend scoped,
 nonretainable objects. Format/schema failures make a session terminal, and finish
-requires exactly one complete document. ABI rejections do not enter the provider.
+requires exactly one complete document. ABI rejections do not enter the implementation.
 
 NCB remains format version 1 and preserves existing bytes. Names are available
 for other formats without adding names to NCB. This supersedes the concrete
@@ -1242,7 +1244,7 @@ receive a pointer to a complete, exact `NcRawSharedOwner` record, expressed as
 must be readable, aligned, unchanged and backed by the caller's live credit
 through the synchronous call and its callbacks. The caller establishes
 both pointer words and the exact declared identity before calling either
-slot. The selected factory table, its other interface tables and provider code stay live for the
+slot. The selected factory table, its other interface tables and implementation code stay live for the
 registry's retained factory. Restore writes a typed `ComArc<IUnknown>`
 using the same two-word C layout. Contexts do not
 populate or replace the global plugin catalog. Mutation/destruction requires
@@ -1250,24 +1252,24 @@ exclusive access; restore takes a shared borrow. `NcPersistenceLimits` carries
 binary and object-tree budgets explicitly.
 
 Table presence and successful host API validation establish supported operation
-layouts, not an available serialization provider. The caller still owes the
+layouts, not an available serialization plugin. The caller still owes the
 host API's complete backing and lifetime guarantees. Host initialization, empty
 context creation and recipe registration do not require a codec or populate the catalog.
 The final application must explicitly register `nc.serialization` or load its
-library before saving or restoring. Each operation acquires that provider through
+library before saving or restoring. Each operation acquires that plugin through
 this host's own catalog and selects named `ncb`; `default_format()` is never used,
-even when an external provider defaults to JSON. The shipped serialization
-provider still defaults to NCB; JSON-default tests challenge persistence's
+even when an external plugin defaults to JSON. The shipped serialization
+plugin still defaults to NCB; JSON-default tests challenge persistence's
 independence from default selection. There is no implicit registration, loading
-or embedded fallback. The provider root and selected format remain retained
+or embedded fallback. The plugin root and selected format remain retained
 through codec use and restoration's recipe callbacks. Restore counts the root
 and charges each accepted child count during decoding. The host rejects an
 impossible object count or depth before reading the children or reserving their
 record storage. Child-record storage grows as children complete. Saving produces
 an independent host-owned byte vector; its later delivery callback does not
-retain the codec objects. Provider and delivery callbacks run outside catalog locks.
+retain the codec objects. Plugin and delivery callbacks run outside catalog locks.
 
-A missing provider returns `NC_E_NOT_FOUND`. Root projection and named-format
+A missing plugin returns `NC_E_NOT_FOUND`. Root projection and named-format
 selection errors propagate. `save_object_tree` checks the sink, charges one
 object slot and checks the depth while borrowing the caller's typed root.
 It selects the codec and opens the writer before querying the root's persistence
@@ -1333,9 +1335,9 @@ children are static. Copy callback metadata needed after a callback. See the
 
 The SDK provides typed wrappers over the selected host's C service graph.
 Native and browser applications link the `neocogi_com_host` rlib and can
-register linked provider descriptors. Native applications can also load
-provider libraries exporting `nc_get_plugin_descriptor`. Both operations
-use the linked host's registry. Native provider mappings stay process-pinned
+register linked plugin descriptors. Native applications can also load
+plugin libraries exporting `nc_get_plugin_descriptor`. Both operations
+use the linked host's registry. Native plugin mappings stay process-pinned
 through final object and weak release. Linked host state, tables and callback
 code outlive main in the process or Wasm instance.
 See the [native guide](guides/COM_NATIVE.md).
@@ -1346,7 +1348,7 @@ The Rust compiler versions on the two sides can be selected independently.
 The interoperability contract is a matching target C ABI, the current native
 ABI marker and version, and exact generated signatures from the same SDK
 revision. Only the documented C calling conventions and layouts cross the
-boundary. Allocation and cleanup stay with the allocating provider.
+boundary. Allocation and cleanup stay with the allocating module.
 Optimization, LTO and panic settings can differ under those same rules.
 
 The unpublished Rust [`xtask`](../tools/xtask/README.md) owns the independent
@@ -1365,7 +1367,7 @@ cargo xtask workspace
 The matrix is deliberately explicit, rather than a claim that every possible
 compiler flag is interchangeable:
 
-| Case | Host and its runtime | Providers |
+| Case | Host and its runtime | Plugins |
 | --- | --- | --- |
 | linked | stable, debug | stable, debug |
 | stable-host | stable, debug | nightly, release, abort, fat LTO, randomized private layout |
@@ -1407,7 +1409,7 @@ cargo xtask msrv
 That suite checks all COM/IDL/inspector targets and features, library tests,
 normative ABI snippets, inspector binary tests, and the facade/core feature
 variants. It also discovers and executes exact required semantic cases and then
-the complete interface-wrapper and provider-threading targets, capability checks,
+the complete `interface_wrappers` and `implementation_threading` targets, capability checks,
 checked values, output buffers/completion and generated unit values. Parser
 qualification additionally requires exact receiver-lifetime, unsupported-annotation,
 type/integer syntax rejection and multipart source-diagnostic cases before running
@@ -1415,7 +1417,7 @@ the complete parser target. Snapshot diagnostics remain in stable qualification.
 Logical module-name/span parser cases are also required, and the existing full
 library phase must execute the named independent SharedSources consumer. Its
 real calls cover imported and qualified types in legal weak/underscore namespaces.
-Archives require the same shipped consumer alongside the older imported-provider
+Archives require the same shipped consumer alongside the older imported-implementation
 operation; neither can be ignored or absent behind a broad passing test count.
 The cross-compiler native-loader cases run in the Linux safety job. Qualification
 uses one test thread while Cargo selects build parallelism. The workspace, linked,
@@ -1431,7 +1433,7 @@ published only after source cleanup finishes. Interrupted work can remain
 `running`; report-write errors fail the command. Relative report paths belong to
 the caller's working directory. The platform must permit native execution with
 matching host triples. Linux, macOS
-and Windows provider artifact names are handled. No COM runtime import library
+and Windows plugin artifact names are handled. No COM runtime import library
 is needed. Platform qualification
 comes from executing its CI row, not from another platform's successful build.
 
@@ -1446,10 +1448,10 @@ execution. A cancelled run or detached JSON is insufficient evidence.
 
 1. Validate installed compilers and matching native C ABI; remove ambient build
    and loader overrides.
-2. Build provider A, independent peer B, and the host in separate targets with
-   explicit compiler/profile policies. The host owns its runtime; providers do not.
+2. Build plugin A, independent peer B, and the host in separate targets with
+   explicit compiler/profile policies. The host owns its runtime; plugins do not.
 3. Require each exact nonempty artifact, copy it and clean its build target.
-   The relocated sample contains exactly one executable and two providers.
+   The relocated sample contains exactly one executable and two plugins.
 4. In linked/instrumented rows, build the maintained host-runtime test fixture.
    Its committed lockfile and actual Cargo manifest/source/kind fields identify
    both exact test executables, whether fresh or cached. Copy and clean them.
@@ -1460,14 +1462,14 @@ execution. A cancelled run or detached JSON is insufficient evidence.
    loader paths. B publishes a marker visible to the host and acquires A through
    its supplied handle. The host checks conflict rejection preserves its catalog.
 7. Require successful exit and the marker emitted after all behavioral assertions.
-   Reports distinguish ordinary tests, host-runtime cases and independent providers.
+   Reports distinguish ordinary tests, host-runtime cases and independent plugins.
 
 The independent sample exercises typed factory construction, inherited interface
-calls, shared-provider state changes, domain notifications delivered into the host's concrete queue,
+calls, shared-implementation state changes, domain notifications delivered into the host's concrete queue,
 canonical weak-origin identity, fresh copied output (nested enum/boolean and short
 prefix) through ABI v4, transfer of a boxed mount with shared and mutable child
-borrows, provider-side destruction of the child after host release, persistence
-through provider-owned byte buffers,
+borrows, implementation-side destruction of the child after host release, persistence
+through implementation-owned byte buffers,
 restoration through a host-implemented factory adapter, promotion while live,
 and failed promotion after final object release. All assertions execute in
 release/abort builds. Normal completion crosses calls in both directions; panic
@@ -1475,10 +1477,10 @@ settings are build policies, not permission to unwind over a COM call.
 
 Native C layout and malformed copied/nested boolean values are separate explicit
 checks in `linked`, as are the runtime-free unique-owner and weak-lifetime test
-targets. The relocated sample establishes cross-provider authority; the final fixture
+targets. The relocated sample establishes cross-plugin authority; the final fixture
 executes the complete factory and persistence cases with host-owned services.
 The monolith remains a separate integration test because it runs without any
-native NeoCogi provider library.
+native NeoCogi plugin library.
 
 ## Entry points, safety checks and CI
 
@@ -1500,11 +1502,11 @@ during Cargo's ancestor search, even when the interpreter cache is empty.
 
 `cargo xtask compatibility --suite safety` requires nightly with `miri` and
 `rust-src` installed. It discovers and interprets the COM core, runtime,
-and facade library tests, plus current `provider_state`, `com_main`, `borrowed_values`, `interface_wrappers`,
+and facade library tests, plus current `implementation_state`, `com_main`, `borrowed_values`, `interface_wrappers`,
 `checked_values`, `array_construction`, `output_buffers`, `output_completion`, `exclusive_com` and
 `weak_com` targets.
 Four explicit large-buffer stress cases remain native-only: the two checked-value
-budget traversals and the output-completion maximum-variant/provider-publication
+budget traversals and the output-completion maximum-variant/implementation-publication
 stress tests. Their exact names live in the driver. They run in linked, ASan and
 TSan suites. The handle-method inventory audit also runs natively: its `syn`
 parsing of Rust source checks compiler naming policy, not COM memory operations.
@@ -1566,7 +1568,7 @@ available owner, capped diagnostics, non-unwinding exhaustion, and terminal
 promotion. Generated and native tests exercise explicit credits, exact interface
 lookup, and cleanup through the original allocation before and after expiration.
 Miri skips process-abort probes. The interpreter can check the header-free borrow
-and the original owning pointers used for provider-local cleanup.
+and the original owning pointers used for implementation-local cleanup.
 
 ## Published archive validation
 
@@ -1640,7 +1642,7 @@ No historical test counts are promoted to acceptance for the current ABI candida
 - [IDL language and generation](contracts/IDL_MODULES.md): accepted syntax,
   identities, revisions, value shapes and Cargo integration.
 - [Component responsibilities](architecture/COM_DESIGN.md): build tools,
-  providers, runtime and application ownership.
+  implementations, runtime and application ownership.
 - [Object/table representation](contracts/COM_INTERFACE_STORAGE.md): handle
   layout and the reason diamond inheritance does not require object headers.
 - [Lifetime errors](contracts/COM_LIFETIME_ERRORS.md): dropped objects versus

@@ -16,7 +16,7 @@ fn position(source: &str, needle: &str) -> SourceMapPosition {
 
 /// Queries selected from parsed generated syntax, never from the map under test.
 struct MethodPoints<'a> {
-    /// Concrete emitted provider trait, including a closed generic specialization.
+    /// Concrete emitted implementation trait, including a closed generic specialization.
     owner: &'a str,
     /// Unique supplying method in this test graph.
     method: &'a str,

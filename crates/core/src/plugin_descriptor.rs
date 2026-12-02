@@ -33,16 +33,16 @@ pub const NC_GET_PLUGIN_DESCRIPTOR_SYMBOL: &str = "nc_get_plugin_descriptor";
 /// status. A handwritten bootstrap checks any raw proposal before publishing it.
 /// The exact signed interface determines the minimum threading contract.
 /// Calls may run concurrently. If separate local acquisitions return the same
-/// allocation, the provider must support the overlapping uses it grants.
+/// allocation, the implementation must support the overlapping uses it grants.
 /// The callback must not unwind through the C boundary.
 pub type NcAcquirePluginFactory = unsafe extern "C" fn(host: *const NcHostApi) -> NcFactoryResult;
 
-/// Provider-authored registration input containing metadata and one root factory.
+/// Implementation-authored registration input containing metadata and one root factory.
 ///
-/// The provider publishes its identity, release version, hard plugin dependencies,
+/// The plugin publishes its identity, release version, hard plugin dependencies,
 /// exact signed factory interface contract and acquisition function. The runtime
 /// validates this record without acquiring a factory. Registration retains the
-/// descriptor; it does not take ownership of the provider's storage.
+/// descriptor; it does not take ownership of the implementation's storage.
 ///
 /// This record and all reachable text, tables, signature bytes and bootstrap code
 /// must remain immutable and live while used. Static registration requires process
@@ -98,7 +98,7 @@ impl NcPluginDescriptor {
 ///
 /// The symbol and C signature are fixed across native ABI versions. A successful
 /// getter lends immutable metadata beginning with the native ABI header.
-/// Null output returns [`NC_E_POINTER`]. Generated providers write their
+/// Null output returns [`NC_E_POINTER`]. Generated implementations write their
 /// compile-time-checked descriptor directly to a usable slot. A handwritten
 /// getter performing fallible work clears the slot first and leaves it null
 /// on failure. Discovery validates the returned graph at the loader boundary.
@@ -166,7 +166,7 @@ enum DependencyError {
     Nil,
     /// A plugin cannot require its own registration before it is registered.
     SelfReference,
-    /// A single provider ID was required at two positions.
+    /// A single implementation ID was required at two positions.
     Duplicate,
 }
 
@@ -193,7 +193,7 @@ const fn dependency_error(plugin: NcGuid, dependencies: &[NcPluginDependencyDesc
     None
 }
 
-/// Checks resolved values from a generated descriptor while compiling the provider.
+/// Checks resolved values from a generated descriptor while compiling the implementation.
 #[doc(hidden)]
 pub const fn __nc_check_plugin_contract(plugin: NcGuid, root: NcInterfaceId, dependencies: &[NcPluginDependencyDescriptor]) {
     assert!(!root.iid.is_nil() && !root.abi_signature.is_empty(), "unsigned plugin root");

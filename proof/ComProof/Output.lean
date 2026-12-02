@@ -12,7 +12,7 @@ The model uses [Wire](Wire.lean) for typed boxed, strong shared, and weak shared
 result transfers. Successful status-only and decoded copied results supply
 `.accepted none` and no cleanup obligation. Copied-result decoding happens
 before this group model. NCIDL requires a checked `Result` for writable buffers
-and excludes borrowed and scoped returns with buffers. The provider contract
+and excludes borrowed and scoped returns with buffers. The implementation contract
 initializes the exact required or present owner on success, and both null words
 for absent shared success. A negative status leaves the output unread. The model proves when the caller reads and settles that
 owner. Rust and C tests check the actual storage and owner destruction.
@@ -40,13 +40,13 @@ Ok(returned)
 ```
 
 `complete_success_iff` and `complete_first_buffer_error` describe what this
-sequence exposes. On a late error the public output lengths remain zero and Rust drops `returned`. The earlier move into the provider is
+sequence exposes. On a late error the public output lengths remain zero and Rust drops `returned`. The earlier move into the implementation is
 outside the completion rule.
 -/
 
 namespace ComProof.Output
 
-/-- A capacity accepted during preparation, a provider-reported count, and symbolic codec outcomes. -/
+/-- A capacity accepted during preparation, an implementation-reported count, and symbolic codec outcomes. -/
 structure Prefix where
   capacity : Nat
   written : Nat
@@ -291,7 +291,7 @@ theorem forward_checked_count (result : Option Wire.Capability) (buffer : Prefix
 ## Boxed return and a late conversion error
 
 In [`boxed_return_drops_on_late_output_error`](../../tests/com/integration-tests/support/output_completion_fixture.rs),
-the caller and provider exchange distinct boxes. The provider stores the input
+the caller and implementation exchange distinct boxes. The implementation stores the input
 and returns the old box. It writes one value to each of two capacity-two
 outputs. The fixture's forwarding slot passes through the real thunk, then
 changes the initialized boolean wire byte to 7 after native success.
@@ -312,7 +312,7 @@ assert_eq!(return_drops.load(SeqCst), 1);
 assert_eq!(input_drops.load(SeqCst), 0);
 ```
 
-The Lean examples use symbolic error 1 for the boolean rejection. The provider
+The Lean examples use symbolic error 1 for the boolean rejection. The implementation
 already supplied an exact boxed owner with table 20.
 -/
 
@@ -380,7 +380,7 @@ example : complete weakReturn [invalidFlag] =
 
 [`NcOutputWriter::forward`](../../crates/core/src/output.rs) lends the
 same capacity and wire slots to the inner call. It lends a private count
-starting at zero. The outer provider can return its own error even after
+starting at zero. The outer implementation can return its own error even after
 the inner call successfully updates that count.
 
 ```rust,ignore
@@ -394,7 +394,7 @@ fn get(&self, reject: bool, output: NcOutputWriter<'_, Choice>) -> Result<u32, N
 }
 ```
 
-This [delegating provider](../../tests/com/integration-tests/output_completion.rs#L225)
+This [delegating implementation](../../tests/com/integration-tests/output_completion.rs#L225)
 uses a successful scalar to show that an inner error was checked before
 outer recovery. Its fresh output still has count zero.
 The examples cover the private count on inner failure and a separate outer

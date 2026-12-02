@@ -19,7 +19,7 @@ with the same SDK release. Loaded plugins stay mapped until the process exits.
 
 The **0.4.0** SDK includes eight packages and uses provisional ABI v3/core
 generation 21. Follow the [0.4.0 walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/getting-started/README.md) to build with the published packages.
-Persistence applications explicitly supply their selected serialization provider;
+Persistence applications explicitly supply their selected serialization plugin;
 see [host persistence](crates/host/PERSISTENCE.md).
 
 The [application and calculator plugin archive example](examples/getting-started/README.md) includes every source file, build script and dependency, plus commands for
@@ -32,34 +32,34 @@ uses the ABI v2 SDK.
 | `neocogi-com` | Raw ABI types and traits; `no_std` by default |
 | `neocogi-idl` | Contract compiler, shared code generation, Cargo integration |
 | `neocogi-com-macros` | Object, plugin, persistence, and host entry macros |
-| `neocogi-com-sdk` | Shared SDK for interface callers and providers, ownership, values, and runtime API wrappers |
+| `neocogi-com-sdk` | Shared SDK for interface callers and implementations, ownership, values, and runtime API wrappers |
 | `neocogi-com-serialization` | Reusable serialization rlib; unconditional NCB and optional lightweight JSON |
 | `nc-serialization` | Thin native plugin with built-in NCB and JSON; NCB is default |
 | `neocogi-com-host` | Host-owned runtime and native plugin loader (`neocogi_com_host` rlib) |
 | `neocogi-inspect` | Plugin metadata inspection, checks, plans, and comparisons |
 
 The final application links the host rlib and supplies its runtime access to
-every provider. Native providers, including the serialization plugin, can be
+every implementation. Native implementations, including the serialization plugin, can be
 loaded from shared libraries.
 The [Rust API renames](docs/COM.md#rust-names-in-040) are
 recorded with migration names. The lifetime-policy split introduces distinct
 shared and boxed headers in ABI v3. ABI v4 gives a box one owner and
 owner-derived borrows. Shared persistence inputs retain counted ownership.
-See the [provider migration guide](docs/guides/ABI_MIGRATION.md) when adopting it.
+See the [plugin migration guide](docs/guides/ABI_MIGRATION.md) when adopting it.
 
 A **host** is the final application that owns one runtime implementation. An
-**interface caller** calls a COM interface; a **provider** implements one. These
+**interface caller** calls a COM interface; a **implementation** implements one. These
 roles can overlap: hosts can implement callbacks, and plugins can call other
-providers or host services. Both use the shared `neocogi-com-sdk` SDK. Static hosts
+implementations or host services. Both use the shared `neocogi-com-sdk` SDK. Static hosts
 link `neocogi-com-host`.
 The SDK's `runtime` feature supplies access to the selected host.
 
-The [host, caller and provider guide](docs/COM.md#hosts-callers-and-providers)
+The [host, caller and implementation guide](docs/COM.md#hosts-callers-and-implementations)
 defines their responsibilities, dependency graph and call flow. The SDK lives in
 `crates/com`; the host implementation lives in `crates/host`.
 
 The [advanced example](examples/com-plugin/README.md) adds static deployment,
-callbacks and persistence to the same host/provider model. The host alone owns
+callbacks and persistence to the same host/plugin model. The host alone owns
 the implementation; the SDK's `runtime` feature supplies API wrappers for its operations.
 Default SDK features provide `std` and macros. Reduced-feature users can select
 `alloc` or use the core without standard-library support.

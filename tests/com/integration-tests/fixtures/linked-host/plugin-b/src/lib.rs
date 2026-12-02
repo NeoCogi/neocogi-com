@@ -1,4 +1,4 @@
-//! Leaf provider receives the runtime originally selected by the application.
+//! Leaf plugin receives the runtime originally selected by the application.
 extern crate self as linked_host_b;
 /// Independently generated shared contract bindings.
 pub mod contracts {
@@ -6,7 +6,7 @@ pub mod contracts {
 }
 use neocogi_com_sdk::{ComArc, NcStatus, RuntimeHandle, com_object, guid_from_qualified_name};
 #[com_object(contracts::ICounter)]
-/// Private leaf implementation remains in this provider image.
+/// Private leaf implementation remains in this implementation module.
 struct Leaf;
 impl contracts::ICounter for Leaf {
     /// Real vtable dispatch returns the leaf's value.

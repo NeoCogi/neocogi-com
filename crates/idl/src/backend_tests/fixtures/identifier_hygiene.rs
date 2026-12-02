@@ -31,8 +31,8 @@ mod keyword_dispatch {
     /// Distinct sentinels prove fields, enum payload, method and parameter survived.
     #[test]
     fn weak_and_near_keyword_members_execute() {
-        let provider = ::neocogi_com_sdk::ComArc::<IKeywordNamesAbi>::new(Keywords);
-        let result = provider.raw(
+        let implementation = ::neocogi_com_sdk::ComArc::<IKeywordNamesAbi>::new(Keywords);
+        let result = implementation.raw(
             KeywordRecord { union: true, generation: 11, gen_value: 101 },
             KeywordChoice::Named { safe: true, raw: 1009 },
         ).unwrap();
@@ -43,7 +43,7 @@ mod keyword_dispatch {
 
 #[cfg(test)]
 mod capability_dispatch {
-    //! Ordinary handle syntax must enter each legal generated provider method.
+    //! Ordinary handle syntax must enter each legal generated implementation method.
     use super::values::*;
     use neocogi_com_sdk::*;
     use std::sync::{
@@ -51,12 +51,12 @@ mod capability_dispatch {
         atomic::{AtomicUsize, Ordering},
     };
 
-    /// Shared provider with externally observable ABI-entry instrumentation.
+    /// Shared implementation with externally observable ABI-entry instrumentation.
     #[com_object(ICapability)]
     struct Capability {
         calls: Arc<AtomicUsize>,
     }
-    /// Exclusive provider uses the same legal callable contract.
+    /// Exclusive implementation uses the same legal callable contract.
     #[com_object(ICapability, ownership = exclusive)]
     struct ExclusiveCapability {
         calls: Arc<AtomicUsize>,
@@ -64,8 +64,8 @@ mod capability_dispatch {
 
     /// Equal semantic checks apply to both ownership policies without adapters.
     macro_rules! implement {
-        ($provider:ty) => {
-            impl ICapability for $provider {
+        ($implementation:ty) => {
+            impl ICapability for $implementation {
                 fn weak_capability(&self) -> Result<ComWeak<ICapabilityAbi>, NcStatus> {
                     self.calls.fetch_add(1, Ordering::Relaxed);
                     Err(NC_E_CLOSED)
@@ -88,7 +88,7 @@ mod capability_dispatch {
     implement!(Capability);
     implement!(ExclusiveCapability);
 
-    /// The exact weak-return type retains provider failure; raw/clone-like names
+    /// The exact weak-return type retains implementation failure; raw/clone-like names
     /// return distinct sentinels. Private helper-name arguments remain legal.
     #[test]
     fn legal_names_dispatch_through_owned_borrowed_and_exclusive_handles() {
@@ -238,7 +238,7 @@ mod tests {
     }
 
     #[com_object(super::shadow::IShadow)]
-    /// A local Option remains an application type in the provider signature.
+    /// A local Option remains an application type in the implementation signature.
     struct Shadow;
     impl super::shadow::IShadow for Shadow {
         fn echo(&self, value: u32, other: super::shadow::Option) -> Result<u32, NcStatus> {
@@ -330,7 +330,7 @@ mod private_arguments {
         }
     }
     #[com_object(IParameters)]
-    /// Stateless provider so capture cannot be hidden by application bookkeeping.
+    /// Stateless implementation so capture cannot be hidden by application bookkeeping.
     struct Parameters;
     impl IParameters for Parameters {
         fn buffers(
@@ -364,14 +364,14 @@ mod private_arguments {
     }
     #[test]
     fn buffer_helpers_and_owning_rejection_are_independent_of_parameter_names() {
-        let provider = ::neocogi_com_sdk::ComArc::<IParametersAbi>::new(Parameters);
+        let implementation = ::neocogi_com_sdk::ComArc::<IParametersAbi>::new(Parameters);
         assert_eq!(
-            provider.buffers(NcCopyFromBufferOffset::new(9, &[true, false]), 1, 2, 3, 4, 5, 6, 7, 8, 9),
+            implementation.buffers(NcCopyFromBufferOffset::new(9, &[true, false]), 1, 2, 3, 4, 5, 6, 7, 8, 9),
             Ok(73)
         );
         let token = || ::neocogi_com_sdk::ComBox::<ITokenAbi>::new(Token);
-        assert_eq!(provider.owner(token(), false), Err(NC_E_INVALID_ARG));
-        assert_eq!(provider.owner(token(), true).unwrap(), 73);
+        assert_eq!(implementation.owner(token(), false), Err(NC_E_INVALID_ARG));
+        assert_eq!(implementation.owner(token(), true).unwrap(), 73);
     }
 }
 
@@ -439,7 +439,7 @@ mod primitive_shadow {
             use ::neocogi_com_sdk::*;
             include!("support.rs");
 
-            /// All provider types are independent expectations of the IDL contract.
+            /// All implementation types are independent expectations of the IDL contract.
             #[com_object(IPrimitives)]
             struct Echo;
             macro_rules! echo {

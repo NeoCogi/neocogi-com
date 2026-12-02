@@ -15,7 +15,7 @@ use neocogi_com_sdk::{NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_TYPE_PLUGIN, NC_E_DROPPE
 const FIXTURE_PATH: &str = "NC_COM_TEST_GETTER_ORIGIN";
 /// Distinguishes a returned mandatory load from the expected process abort.
 const LIVE_LOAD_RETURNED: i32 = 97;
-/// The provider named by the Mach-O reexport or PE forwarder.
+/// The implementation named by the Mach-O reexport or PE forwarder.
 const FORWARD_TARGET: &str = "nc_origin_forward_target";
 
 /// Stages independently built files, then exercises inspection and mandatory loading
@@ -35,14 +35,14 @@ fn getters_must_be_exported_by_the_selected_native_module() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     #[cfg(any(target_os = "macos", windows))]
-    let provider = super::build_case_with_name(0, root, Some(FORWARD_TARGET));
+    let implementation = super::build_case_with_name(0, root, Some(FORWARD_TARGET));
     #[cfg(not(any(target_os = "macos", windows)))]
-    let provider = super::build_case(0, root);
-    // Export admission also accepts a caller-selected alias of a real provider.
+    let implementation = super::build_case(0, root);
+    // Export admission also accepts a caller-selected alias of a real implementation.
     #[cfg(unix)]
-    std::os::unix::fs::symlink(provider, native_path(root, "alias")).unwrap();
+    std::os::unix::fs::symlink(implementation, native_path(root, "alias")).unwrap();
     #[cfg(windows)]
-    fs::hard_link(provider, native_path(root, "alias")).unwrap();
+    fs::hard_link(implementation, native_path(root, "alias")).unwrap();
     build_native(root, "nc_origin_dependency", Some("NC_ORIGIN_DEPENDENCY"), false);
     build_native(root, "local", Some("NC_ORIGIN_LOCAL_GETTER"), false);
     build_native(root, "import_only", None, false);
@@ -179,7 +179,7 @@ unsafe fn admit_forwarded_export(directory: &Path, runtime: neocogi_com_sdk::Run
         // SAFETY: release exactly the matching reference obtained by the test.
         assert_ne!(unsafe { FreeLibrary(donor) }, 0, "cannot release the test's donor reference");
     }
-    // The issued registration invokes the pinned provider after the caller's
+    // The issued registration invokes the pinned plugin after the caller's
     // preload reference has been released.
     assert_eq!(plugin.acquire_root_erased().unwrap_err(), neocogi_com_sdk::NC_E_CLOSED);
 }

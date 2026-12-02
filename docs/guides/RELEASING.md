@@ -31,7 +31,7 @@ v2 with runtime and descriptor family 2, core generation 19, and
 and descriptor family 3, core generation 21, and
 `nc_get_plugin_descriptor_v3`. The development candidate uses ABI v4 (WIP)
 with the stable `nc_get_plugin_descriptor` export.
-Deploy hosts, providers and generated bindings from one SDK revision. Current
+Deploy hosts, plugins and generated bindings from one SDK revision. Current
 hosts reject older libraries before acquisition. Interface signatures, IDL encoding
 and NCB persistence format have their own authorities in the
 [development ABI contract](../abi.md).
@@ -56,7 +56,7 @@ and docs.rs documentation is available for all seven library crates.
 All eight COM packages were released together. The unpublished host-only `0.2.1`
 candidate is superseded; no host-specific version policy or archive handling
 remains. Applications explicitly register the static serialization descriptor or
-load the serialization dylib before persistence. Missing providers return
+load the serialization dylib before persistence. Missing implementations return
 `NC_E_NOT_FOUND`; persistence always requests named NCB.
 
 This release does not promise Rust dependency compatibility with the published
@@ -121,7 +121,7 @@ native execution. Do not claim 32-bit support without running `cargo xtask abi-3
 with the target and matching C multilib toolchain. Other platforms remain
 unqualified unless their workload has actually run.
 
-The archive gate tests the shipped targets, named imported-provider and independent
+The archive gate tests the shipped targets, named imported-implementation and independent
 SharedSources COM consumer cases, docs,
 reduced features, generated consumers and independently built tutorial. It uses
 only extracted SDKs. It is distinct from the normal registry dry-run below.

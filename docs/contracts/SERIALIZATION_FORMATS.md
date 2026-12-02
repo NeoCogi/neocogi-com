@@ -1,9 +1,9 @@
 # COM serialization formats
 
-Serialization formats are ordinary COM providers. The canonical interfaces live
+Serialization formats are ordinary COM implementations. The canonical interfaces live
 in [formats.ncidl](../../crates/core/schemas/neocogi/com/serialization/formats.ncidl).
 Core owns their checked-in ABI, wrappers and scoped adapters; the SDK facade owns
-ordinary provider thunks and the runtime-selectable `Format` convenience API.
+ordinary implementation thunks and the runtime-selectable `Format` convenience API.
 The bootstrap freshness test derives these halves from the single NCIDL source.
 The reusable `neocogi-com-serialization` rlib owns every codec. The separate
 `nc-serialization` crate only exports its native descriptor entry
@@ -14,7 +14,7 @@ the static descriptor or loads the dylib; the host embeds no implementation and
 never selects a default, registers or loads an implicit fallback. Root and format
 capabilities stay retained through codec use and restoration's recipe callbacks.
 Saving delivers complete host-owned bytes after those capabilities are
-released. Callbacks run outside catalog locks. Missing providers return
+released. Callbacks run outside catalog locks. Missing implementations return
 `NC_E_NOT_FOUND`; selection failures propagate.
 
 This supersedes the 0.1.0 constraint that value traits accept concrete NCB cursors.
@@ -34,8 +34,8 @@ format boundary consists of explicit C-compatible COM calls.
 
 `ComSerialize` and `ComDeserialize` remain local, statically typed value traits.
 Their arguments are `serialization::Serializer` and `Deserializer`, which hold
-borrowed COM capabilities. Each operation invokes the selected provider's vtable.
-The application constructs its own Rust values; format providers never receive
+borrowed COM capabilities. Each operation invokes the selected implementation's vtable.
+The application constructs its own Rust values; format implementations never receive
 Rust trait objects, `String`, `Vec`, native field offsets or private object memory.
 
 Text arguments use the ordinary readable byte-buffer ABI. They must have offset
@@ -58,8 +58,8 @@ An owned session transitions from **Active** to either **Finished** or
 **Failed**. `finish` requires exactly one complete root and balanced scopes;
 a source also rejects trailing input. Successful finish freezes output and
 rejects further format operations, including a second finish. A format or schema
-failure retains the first provider diagnostic and rejects all later operations. Discard the
-session on failure. ABI validation rejects malformed arguments before provider
+failure retains the first implementation diagnostic and rejects all later operations. Discard the
+session on failure. ABI validation rejects malformed arguments before implementation
 entry; such rejected calls do not consume the document. A call with exclusive
 access cannot be reentered on the same session while its borrow remains live.
 
@@ -71,7 +71,7 @@ child container. Matching begin/end kinds and complete child counts are required
 
 Deserialization opens a typed value scope before constructing it and closes that
 scope only after its selected representation is consumed. Record constructors
-request declared field names; a provider may look up those names independently
+request declared field names; an implementation may look up those names independently
 of encoded order. False means genuine absence, never malformed or truncated
 input. Completion rejects unknown or unconsumed fields. Required fields fail on
 absence. Explicit default-backed named records retain their `Default` members
@@ -90,7 +90,7 @@ A format that cannot represent a value must return an error; successful encoding
 must preserve that value's semantics.
 
 Fixed-array decoding requires the admitted sequence count to equal the target
-array length before constructing any element. Existing provider/facade count
+array length before constructing any element. Existing implementation/facade count
 failures retain precedence over the typed length check. Construction uses the
 actual element layout and one initialized-prefix count, with no per-element
 completion tag or allocator requirement. On error or ordinary Rust unwinding,
@@ -113,13 +113,13 @@ failed entry does not advance that cursor. The first diagnostic stays immutable.
 
 Defaults bound a complete document to 16 MiB, each container to 65,536 entries,
 root-to-leaf construction to 64 values, and total values to 1,000,000. Every
-provider owns format-specific syntax/framing limits. The typed facade also
+implementation owns format-specific syntax/framing limits. The typed facade also
 bounds foreign collection counts and string-allocation requests before reserving
 storage. Initial sequence reservation remains capped at 4 KiB.
 
 NCB retains its independent format version 1 and existing bytes: `NCB\x01`,
 little-endian scalars, u32 counts/ordinals, declaration-order record fields and
-8-byte pointer-sized integers. Names are available to format providers but do
+8-byte pointer-sized integers. Names are available to format implementations but do
 not enter NCB output. No COM pointer, native padding or ABI signature is saved.
 The NCB protocol stack supplies the open depth for both configured limits and
 its fixed ceiling of 128 values. Closing a value reduces the open depth without
@@ -222,8 +222,8 @@ retain their negative status. A nonnegative failure report normalizes to
 returns its status. A failed session returns its first recorded status, and a
 finished session rejects a failure report with `NC_E_INVALID_ARG`. The active
 session records `NC_E_INVALID_ARG` for invalid UTF-8 or a nonzero text offset.
-Raw buffer admission precedes provider entry. Restore discards a failed source
-without requesting provider diagnostics.
+Raw buffer admission precedes implementation entry. Restore discards a failed source
+without requesting implementation diagnostics.
 
 Owning supplied sessions expose `ISerializationDiagnostics`. Its read-only
 `metadata()` returns the first failure's status, source coordinates and both
@@ -249,16 +249,16 @@ representation and allocation-free diagnostics.
 with `status`, `message`, `path` and optional coordinates. They copy the diagnostic
 before releasing the failed COM session. Low-level creation/traversal methods
 still return `NcStatus`; callers retaining a session can query details themselves.
-Diagnostic details accompany the returned operation only if the provider reports
+Diagnostic details accompany the returned operation only if the implementation reports
 the same failure status. Otherwise the original operation status uses a generic
 diagnostic. Diagnostic copies are bounded to 64 KiB each in the
 convenience API. Successful traversal does no diagnostic formatting; field keys
 move from the syntax map into path components, and a path string is built only
 on failure.
 
-After typed field construction succeeds, the deserializer asks the provider to
+After typed field construction succeeds, the deserializer asks the implementation to
 complete the record so it can diagnose unconsumed fields at the enclosing record.
-The facade also rejects an inconsistent remaining count if the provider reports
+The facade also rejects an inconsistent remaining count if the implementation reports
 successful completion. Required-field and invalid-value errors arise during
 field construction and keep their field diagnostics.
 
@@ -283,11 +283,11 @@ for a transparent scalar wrapper. Anonymous aggregate enum payloads open one
 additional `value` scope. These rules keep encoder and decoder budgets symmetric.
 
 Application value formatting and live object reconstruction remain separate.
-`IPersistable` exports provider-owned state bytes and children; the recipe's
+`IPersistable` exports implementation-owned state bytes and children; the recipe's
 factory owns those bytes' schema and interpretation. The existing runtime
 saved object-tree envelope is fixed to NCB v1. The application explicitly supplies
 `nc.serialization` in the host's plugin catalog; persistence selects named `ncb`
-regardless of that provider's default format. A missing provider fails with
+regardless of that plugin's default format. A missing plugin fails with
 `NC_E_NOT_FOUND`, with no implicit registration, loading or codec fallback.
 The format interfaces themselves add no global registry, filesystem access,
 loader policy or automatic object-memory capture.
@@ -305,7 +305,7 @@ contains both formats.
 
 The binary persistence suite retains golden bytes, exact resource boundaries,
 allocation-free measurement, malformed input and partial-construction cleanup.
-Format tests exercise independently implemented named JSON record/case providers and
+Format tests exercise independently implemented named JSON record/case implementations and
 a separately built native plugin, using the same typed values through COM.
 An independent JSON fixture also verifies that implementations need not share
 the supplied codecs' Rust storage or parser. Production JSON tests cover all

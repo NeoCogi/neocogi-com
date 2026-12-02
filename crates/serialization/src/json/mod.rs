@@ -76,7 +76,7 @@ enum Ordered {
     Sequence,
     Map,
 }
-/// One open writer container owns only provider-local syntax children.
+/// One open writer container owns only implementation-local syntax children.
 enum WriteFrame {
     /// Each unique field must be selected before its value is accepted.
     Record {
@@ -118,7 +118,7 @@ impl Writer {
             staged_bytes: 0,
         }
     }
-    /// Provider-entry failures permanently close the document; ABI rejections
+    /// Implementation-entry failures permanently close the document; ABI rejections
     /// happen before this function and therefore cannot mutate its state.
     fn run<T>(&mut self, operation: &'static str, call: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
         self.phase.admit()?;
@@ -226,7 +226,7 @@ impl Writer {
 fn object(name: &str, value: Node) -> Node {
     Node::Object(BTreeMap::from([(name.to_owned(), value)]))
 }
-/// Validates whole UTF-8 buffer semantics before any provider copies it.
+/// Validates whole UTF-8 buffer semantics before any implementation copies it.
 fn text(value: NcCopyFromBufferOffset<'_, u8>) -> Result<&str, NcStatus> {
     if value.offset() != 0 {
         return Err(NC_E_INVALID_ARG);
@@ -258,14 +258,14 @@ enum ReadValue {
 /// Failure context distinguishes an existing value from a requested next child.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PathSite {
-    /// Provider framing/conversion failed on the currently entered value.
+    /// Implementation framing/conversion failed on the currently entered value.
     Current,
     /// Schema failure may name a selected/missing field, never an unentered index.
     SelectedField,
     /// Entering the next child failed before its path was pushed.
     NextChild,
 }
-/// Provider-owned input syntax and exclusive typed-construction cursor.
+/// Implementation-owned input syntax and exclusive typed-construction cursor.
 struct Reader {
     /// Legal transitions, including the first failure diagnostic.
     phase: Phase,
@@ -297,7 +297,7 @@ impl Reader {
         }
     }
 
-    /// Makes every provider or schema error terminal while retaining its status.
+    /// Makes every implementation or schema error terminal while retaining its status.
     fn run<T>(&mut self, operation: &'static str, call: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
         self.phase.admit()?;
         let actual = self.actual();
@@ -418,7 +418,7 @@ impl Reader {
 /// One exclusive serializer; its ordinary COM gate protects all writer state.
 #[neocogi_com_sdk::com_object(interfaces(ISerializer, ISerializationOutput, ISerializationDiagnostics), ownership = exclusive)]
 struct JsonSerializer {
-    /// Provider-owned syntax construction, budgets and committed output.
+    /// Implementation-owned syntax construction, budgets and committed output.
     writer: Writer,
 }
 /// One exclusive deserializer owns its complete parsed input.

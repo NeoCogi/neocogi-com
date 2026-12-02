@@ -109,7 +109,7 @@ NcStatus nc_test_shared_layout(size_t payload_size, size_t payload_align, NcShar
 
 /* Initializes fresh aligned storage for one strong owner. Finish initializing
  * the payload before publishing. Metadata and its code remain valid through
- * final deallocation. The provider owns and frees its concrete allocation. */
+ * final deallocation. The implementation owns and frees its concrete allocation. */
 NcStatus nc_test_shared_init(NcSharedLifetimeState *storage, const NcObjectTypeInfo *permanent_type_info);
 
 /* Nonzero retain adds exactly one strong credit for the same pair. Release

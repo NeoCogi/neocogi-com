@@ -1,4 +1,4 @@
-//! Measures separate shared ownership paths with an otherwise empty provider.
+//! Measures separate shared ownership paths with an otherwise empty implementation.
 //! Run with `cargo run --release -p neocogi-com-tests --example query_cost`.
 //! Sample zero is warm-up. Each row includes the elapsed time and operation count.
 
@@ -12,7 +12,7 @@ mod bindings {
 use bindings::*;
 
 #[com_object(interfaces(ILeaf))]
-/// An empty provider whose five interfaces use one shared allocation.
+/// An empty implementation whose five interfaces use one shared allocation.
 struct Leaf;
 impl IWidget for Leaf {}
 impl ILayout for Leaf {}

@@ -162,13 +162,13 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
         }
     });
     let acquire = &signature.ident;
-    // The loader and generated provider use the same core discovery symbol.
+    // The loader and generated implementation use the same core discovery symbol.
     let export = Ident::new(neocogi_com::NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, acquire.span());
     let name = &args.name;
     let version = args
         .version
         .as_ref()
-        // This reference is expanded in the provider's macro namespace. A local
+        // This reference is expanded in the implementation's macro namespace. A local
         // env! must not replace the compiler's package-version lookup.
         .map_or_else(|| quote! { ::core::env!("CARGO_PKG_VERSION") }, |version| quote! { #version });
 
@@ -215,7 +215,7 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
             acquire: ::core::option::Option::Some(#adapter),
         };
 
-        /// Runs the provider on the issuer's validated host and transfers its exact root.
+        /// Runs the implementation on the issuer's validated host and transfers its exact root.
         ///
         /// # Safety
         /// The caller supplies a complete, validated process-lived host graph with
@@ -228,7 +228,7 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
         &#descriptor_name
         }
 
-        // The gate belongs to the provider crate. Static-only local uses need
+        // The gate belongs to the implementation crate. Static-only local uses need
         // not declare the feature; suppress the intentional gate only here.
         #[allow(unexpected_cfgs)]
         const _: () = {
@@ -277,12 +277,12 @@ fn first_type_argument<'a>(ty: &'a Type, expected: &str) -> Result<&'a Type> {
 mod tests {
     use super::PluginArgs;
 
-    /// Repeated provider dependencies cannot produce ambiguous registration rows.
+    /// Repeated plugin dependencies cannot produce ambiguous registration rows.
     #[test]
     fn duplicate_dependencies_are_rejected() {
         let error = syn::parse_str::<PluginArgs>(
             r#"name = "nc.tests.plugin", version = "1.0.0",
-                dependencies = [provider::ID, provider::ID],"#,
+                dependencies = [implementation::ID, implementation::ID],"#,
         )
         .err()
         .expect("duplicate dependency must fail");

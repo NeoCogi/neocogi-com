@@ -123,7 +123,7 @@ unsafe extern "C" fn call_receiver(
     let result = if scenario == 1 {
         let mut transfer = result.into_raw();
         transfer.view.vtable = &STALE_TABLE;
-        // SAFETY: A raw provider proposal transfers its genuine owner even on rejection.
+        // SAFETY: A raw implementation proposal transfers its genuine owner even on rejection.
         match unsafe { neocogi_com_sdk::testing::try_shared_from_raw(transfer) } {
             Ok(owner) => owner,
             Err(status) => return status,
@@ -135,7 +135,7 @@ unsafe extern "C" fn call_receiver(
     NcStatus::from_code(1)
 }
 
-/// The returned facet can report a provider error without publishing outputs.
+/// The returned facet can report an implementation error without publishing outputs.
 unsafe extern "C" fn call_result(
     _: *mut c_void,
     _: u64,
