@@ -67,7 +67,7 @@ impl FactoryRegistry {
         if status.is_err() {
             return Err(status);
         }
-        // SAFETY: Successful restoration initialized the admitted root owner.
+        // SAFETY: Successful restoration initialized the typed root owner.
         Ok(unsafe { root.assume_init() })
     }
 }

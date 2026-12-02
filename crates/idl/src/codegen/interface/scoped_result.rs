@@ -15,7 +15,7 @@ pub(super) fn raw_parameters(nc: &Path, interface: &Type, context: &Ident, abi_c
     }
 }
 
-/// Rejects a missing ABI callback before argument decoding and provider admission.
+/// Rejects a missing ABI callback before decoding arguments or borrowing the receiver.
 pub(super) fn abi_callback_check(nc: &Path, abi_callback: &Ident) -> TokenStream {
     quote! {
         let ::core::option::Option::Some(#abi_callback) = #abi_callback else {
@@ -83,8 +83,8 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         let #pair = #source.as_raw();
         let #table = #pair.vtable.cast::<<Self as #nc::ComInterface>::VTable>();
         // SAFETY: The live receiver, proven first-base prefix and prepared inputs
-        // last through this synchronous call. The raw slot admits the receiver and lends its result
-        // through the installed ABI callback on the calling thread.
+        // last through this synchronous call. The provider borrows the receiver and
+        // lends its result through the ABI callback on the calling thread.
         unsafe {
             #nc::#runtime_helper::<#interface_ty, #result>(
                 #callback,

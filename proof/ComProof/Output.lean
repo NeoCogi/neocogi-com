@@ -49,7 +49,7 @@ outside the completion rule.
 
 namespace ComProof.Output
 
-/-- An admitted capacity, a provider-reported count, and symbolic codec outcomes. -/
+/-- A capacity accepted during preparation, a provider-reported count, and symbolic codec outcomes. -/
 structure Prefix where
   capacity : Nat
   written : Nat
@@ -154,8 +154,8 @@ def complete (checked : Wire.ResultCompletion) (prefixes : List Prefix) : Comple
       | some error => .failure error (ownerOf result)
       | none => .success result (prefixes.map Prefix.written)
 
-/-- Publication requires both successful adoption and every original prefix to
-be valid. The published counts follow the vtable parameter order. -/
+/-- Publication requires a successful result and a valid prefix for every output buffer.
+The published counts follow the vtable parameter order. -/
 theorem complete_success_iff {checked : Wire.ResultCompletion} {prefixes : List Prefix}
     {result : Option Wire.Capability} {counts : List Nat} :
     complete checked prefixes = .success result counts ↔
@@ -178,7 +178,7 @@ private theorem firstBufferError_append {earlier : List Prefix} {bad : Prefix} {
   simp [List.findSome?_append, early, badCheck, Function.comp_apply, errorCode]
 
 /-- A bad buffer keeps the first error and discards every new prefix regardless
-of later buffers. The only local cleanup is the adopted result, if owned. -/
+of later buffers. The only local cleanup is the returned result, if owned. -/
 theorem complete_first_buffer_error {result : Option Wire.Capability}
     {earlier : List Prefix} {bad : Prefix} {error : Error}
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
@@ -228,7 +228,7 @@ theorem complete_native_owner_success {slot : Wire.OwnerSlot} {status : Int32}
 
 /-- The acquired owner becomes the caller's result on success or the exact
     drop obligation on error. -/
-theorem complete_adopted_owner (token : Wire.OwnerToken) (prefixes : List Prefix) :
+theorem complete_transferred_owner (token : Wire.OwnerToken) (prefixes : List Prefix) :
     match complete (.accepted (some (.owned token))) prefixes with
     | .success result _ => result = some (.owned token)
     | .failure _ release => release = some token := by
@@ -240,7 +240,7 @@ def forwardedCount : Completion → Nat
   | .success _ [count] => count
   | _ => 0
 
-/-- Once the inner result is adopted, forwarding publishes exactly the count
+/-- Once the inner call has returned a successful result, forwarding publishes exactly the count
 from the single prefix check. It remains zero if that check fails. The bound
 for a published count follows from `acquirePrefix_ok_iff`. -/
 theorem forward_checked_count (result : Option Wire.Capability) (buffer : Prefix) :
@@ -324,10 +324,10 @@ example :
 /-!
 ## Weak shared return and a late conversion error
 
-In [`adopted_weak_result_drops_on_late_output_error`](../../crates/idl/tests/fixtures/weak_shared.rs#L266),
-the generated caller reads an admitted one-word weak owner before
+In [`returned_weak_owner_drops_on_late_output_error`](../../crates/idl/tests/fixtures/weak_shared.rs#L268),
+the generated caller takes the returned one-word weak owner before
 validating the companion boolean output buffer. A late boolean conversion error
-leaves the output buffer unpublished and drops the adopted `ComWeak` once,
+leaves the output buffer unpublished and drops the returned `ComWeak` once,
 even when the underlying allocation has already expired.
 -/
 

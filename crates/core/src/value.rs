@@ -111,8 +111,8 @@ impl Default for ValueBudget {
 /// # Safety
 /// `AbiRepr` has a concrete C field layout with no references or drop glue.
 /// Raw scalars and discriminants use types that permit invalid proposed values.
-/// Active admitted capabilities, including shared lenders, already satisfy
-/// their representation and interface invariants before any typed wire read.
+/// For active interface fields, the producer supplies the required representation
+/// and exact interface before any typed wire read.
 /// The source borrow and the returned `KeepAlive` together
 /// keep every pointer in `AbiRepr` live through the call. Decoding validates raw
 /// tags and fields before constructing Rust values and acquires all retained data.
@@ -177,10 +177,11 @@ pub unsafe trait ComValue: Sized + 'static {
     /// # Safety
     /// Active raw storage and pointees must be initialized, aligned, readable,
     /// and live for this call. Shared raw regions cannot be mutated during the
-    /// conversion. Every active admitted shared field supplies its complete
-    /// exact live pair before conversion. Its selected table, catalog and code
-    /// remain valid for every owner acquired by the decoder. Interface access
-    /// and lifecycle operations obey the declared field's signed mode.
+    /// conversion. An active `ComArc<I>` field lends a live object/table pair for
+    /// exactly `I`. Its table, catalog and code stay valid for each acquired owner.
+    /// An active `ComWeak<I>` field lends one retained control pointer for `I`.
+    /// Its target may already have expired. The control and its cleanup code stay
+    /// live through final weak release. Each field obeys its signed access mode.
     /// These memory obligations do not require raw boolean/tag values to be valid.
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus>;
 }
@@ -269,7 +270,9 @@ impl<'a, T: ComValue> NcValueRef<'a, T> {
     /// including every nested allocation retained by the producer's wire storage.
     /// The returned guard does not own that storage; `'a` must not outlive it.
     /// Generated entry points bound this borrow to the synchronous call.
-    /// The producer admits active `NcSharedLender` and `NcSharedWeakLender` fields before the typed read.
+    /// Each active `NcSharedLender` supplies its live object/table pair.
+    /// Each active `NcSharedWeakLender` supplies its retained control pointer,
+    /// including when the target has expired.
     /// `to_owned` checks proposed raw scalar and tag values.
     pub unsafe fn from_raw(pointer: *const T::AbiRepr) -> Result<Self, NcStatus> {
         if pointer.is_null() {
@@ -692,8 +695,8 @@ unsafe impl ComValue for String {
     }
 }
 
-// SAFETY: the wire lends a valid, already admitted shared projection through
-// decoding. An independent owner acquires one credit on the original header.
+// SAFETY: the wire borrows the source owner's exact pair through decoding.
+// An independent owner acquires one reference on the original header.
 unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComArc<T> {
     type AbiRepr = crate::NcSharedLender<T>;
     type KeepAlive = ();
@@ -702,13 +705,13 @@ unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComArc<T> {
     }
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
         budget.value(|_| {
-            // SAFETY: the admitted wire lends its original live shared header.
+            // SAFETY: the lender keeps the original shared header live through retain.
             Ok(unsafe { wire.retain() })
         })
     }
 }
 
-// SAFETY: the admitted wire lends the original live weak header and exact
+// SAFETY: the wire borrows the original live weak header and exact
 // interface. The decoder acquires bookkeeping without promotion.
 unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComWeak<T> {
     type AbiRepr = crate::NcSharedWeakLender<T>;

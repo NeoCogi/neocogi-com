@@ -93,7 +93,7 @@ fn stack_adapter_rejects_signed_worker_permissions() {
     );
 }
 
-/// Storage admission selected independently of the canonical callable contract.
+/// How the method thunk borrows the provider's receiver.
 #[derive(Clone, Copy)]
 enum ProviderDispatch {
     /// Ordinary owner-backed implementations recover the caller's declared borrow.
@@ -119,8 +119,8 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         mut methods,
     } = plan;
     let declarations = methods.iter().map(|method| super::method_declaration_with_path(method, nc));
-    // This one list drives the provider bounds, marker auto traits and
-    // admissible sources for typed construction and interface selection.
+    // These thread bounds govern provider types, marker auto traits, handle
+    // construction and interface selection.
     let worker_traits = super::util::threading_traits(requirement)
         .into_iter()
         .filter(|(_, required)| *required)
@@ -221,7 +221,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 fn deref(&self) -> &Self::Target {
                     // SAFETY: the checked first base supplies the physical table
                     // prefix. Its marker selects the wrapper, independent of an
-                    // unrelated reexported BaseWrapper. No ownership is adopted.
+                    // unrelated reexported BaseWrapper. The result borrows the same pair.
                     <#base_abi as #nc::ComRustInterface>::__nc_wrapper_ref(
                         unsafe { self.__nc_pointer.prefix::<#base_abi>() }
                     )
@@ -316,10 +316,10 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         // Mixed-site spans additionally isolate ordinary macro expansion.
         let params = method.args.iter().flat_map(raw_vtable_arg_params);
         // Establish cleanup for every transferred owner before any early return.
-        // Report adoption errors later, in the ordinary argument order.
-        // Wire.adoptBoxedInput models each by-value argument's adoption.
+        // Run ComBox::try_from_raw for every boxed input, then report any
+        // conversion errors in argument order. Wire.tryBoxFromRaw models that conversion.
         // Boxed.rejectedEntryCleanup models cleanup across the arguments.
-        let owner_adoptions = method.args.iter().filter_map(|arg| {
+        let boxed_inputs_from_raw = method.args.iter().filter_map(|arg| {
             if !matches!(arg.kind, AbiArgKind::ComBox { .. }) {
                 return None;
             }
@@ -344,8 +344,8 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             AbiArgKind::BorrowedValue { value_ty } => {
                 let ident = &arg.binding;
                 quote! {
-                    // SAFETY: the caller supplies the concrete wire record with
-                    // active shared lenders admitted under NcValueRef::from_raw.
+                    // SAFETY: the caller keeps the concrete wire record and
+                    // the shared handles it borrows live through this call.
                     let #ident = match unsafe { #nc::NcValueRef::<#value_ty>::from_raw(#ident) } {
                         ::core::result::Result::Ok(#value_local) => #value_local,
                         ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
@@ -437,7 +437,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 scoped_result::raw_parameters(nc, interface_ty, &scoped_context, &scoped_abi_callback)
             }
         };
-        let receiver_admission = quote! {
+        let check_receiver_pointer = quote! {
             let ::core::option::Option::Some(#this_local) = ::core::ptr::NonNull::new(#this_local) else {
                 return #nc::NC_E_POINTER;
             };
@@ -568,8 +568,8 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 #(#params,)*
                 #out_param
             ) -> #nc::NcStatus {
-                #(#owner_adoptions)*
-                #receiver_admission
+                #(#boxed_inputs_from_raw)*
+                #check_receiver_pointer
                 #pointer_check
                 #(#arg_conversions)*
                 // SAFETY: The paired table identifies the storage. The caller
@@ -684,7 +684,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         #[repr(transparent)]
         #wrapper_doc
         #vis struct #wrapper_ident {
-            /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
+            /// Object and method-table pointers borrowed from the caller's live handle.
             __nc_pointer: #nc::ComInterfacePointer<#abi_ident>,
         }
 
@@ -876,8 +876,8 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
     });
     let rust_ret = &method.ok.rust_ty;
     let receiver = safe_receiver(method.receiver);
-    // Output shape is the only return-specific part of a caller call. Keep one
-    // admission and error path for every method shape.
+    // Only output storage and decoding depend on the return shape. All callers
+    // prepare inputs and check the native status in the same order.
     let (output_storage, output_argument, success) = match &method.ok.kind {
         AbiReturnKind::Void => (quote! {}, quote! {}, quote! { () }),
         kind => {
@@ -896,7 +896,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                 },
                 AbiReturnKind::BorrowedResult { interface_ty, mutable, optional } => {
                     // Borrow.exclusive_source_suspends_lender in proof/ComProof/Borrow.lean
-                    // describes the source authority of the admitted borrow.
+                    // describes the receiver borrow held by the returned handle.
                     let handle = if *mutable {
                         quote! { ComMut }
                     } else {
@@ -924,8 +924,8 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
     };
     // failed_result_ignores_output in proof/ComProof/Wire.lean describes the
     // status check before the generated caller decodes ordinary output storage.
-    // complete_success_iff and complete_adopted_owner in proof/ComProof/Output.lean
-    // describe grouped publication and custody of the adopted return value.
+    // complete_success_iff and complete_transferred_owner in proof/ComProof/Output.lean
+    // describe publishing all buffers together and dropping a returned owner on error.
     let body = quote! {
         #(#arg_preparations)*
         #output_storage

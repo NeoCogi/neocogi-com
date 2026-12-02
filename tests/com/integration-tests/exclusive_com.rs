@@ -353,19 +353,19 @@ fn boxed_construction_publishes_the_canonical_table() {
 struct Pair {
     values: Option<[ComBox<IValueAbi>; 2]>,
     calls: Rc<Cell<usize>>,
-    /// Injects a receiver admission error independently of raw pointer shape.
-    reject_admission: bool,
+    /// Makes the mutable borrow of a valid receiver return NC_E_BUSY.
+    reject_mutable_borrow: bool,
 }
 
 impl Pair {
-    fn owner(reject_admission: bool) -> (ComBox<IPairAbi>, Rc<Cell<usize>>) {
+    fn owner(reject_mutable_borrow: bool) -> (ComBox<IPairAbi>, Rc<Cell<usize>>) {
         let calls = Rc::new(Cell::new(0));
         // SAFETY: the concrete layout and table are declared by the impls below.
         let owner = unsafe {
             __ComBoxedInner::into_exclusive(Self {
                 values: None,
                 calls: calls.clone(),
-                reject_admission,
+                reject_mutable_borrow,
             })
         };
         (owner, calls)
@@ -389,7 +389,7 @@ unsafe impl ComExclusiveObject for Pair {
     unsafe fn borrow_abi_mut<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a mut Self, NcStatus> {
         // SAFETY: the receiver grants exclusive access to this boxed layout.
         let target = unsafe { __ComBoxedInner::<Self>::borrow_mut(object) }?;
-        if target.reject_admission {
+        if target.reject_mutable_borrow {
             return Err(NC_E_BUSY);
         }
         Ok(target)
@@ -420,7 +420,8 @@ impl IPair for ForwardPair {
     }
 }
 
-/// The fixture checks canonical adoption, provider custody, and exact drops.
+/// The thunk selects the canonical table for each boxed input. After an error,
+/// each owner drops in the call or stays in the provider until it drops.
 /// Boxed.owner_action_requires_idle in proof/ComProof/Boxed.lean covers the move's precondition.
 #[test]
 fn forwarded_owners_drop_or_remain_stored_after_error() {
@@ -446,9 +447,15 @@ fn forwarded_owners_drop_or_remain_stored_after_error() {
     }
 }
 
-/// Every input settles even when an earlier argument rejects. See
-/// boxed_adoption_uses_canonical_table and owned_identity_rejection_keeps_declared_policy
-/// in proof/ComProof/Wire.lean.
+/// If the thunk rejects the call before method entry, each complete boxed input
+/// drops once. Incomplete pairs transfer no owner. See try_box_from_raw_uses_canonical_table
+/// and boxed_identity_rejection_keeps_cleanup in proof/ComProof/Wire.lean.
+///
+/// # Safety of the raw test calls
+/// **🛑 This test bypasses the generated Rust method and calls a raw vtable slot.**
+/// Its malformed inputs exercise this thunk's documented error paths. A slot
+/// requiring a complete owner can use both words unchecked. Passing the same
+/// half-null pair there can cause undefined behavior.
 #[test]
 fn boxed_inputs_drop_on_early_rejection() {
     use neocogi_com_sdk::{NC_E_ABI_VERSION, NC_E_POINTER};
@@ -497,6 +504,7 @@ fn boxed_inputs_drop_on_early_rejection() {
     let (mut pair, calls) = Pair::owner(false);
     let target = pair.as_com_mut();
     let raw = target.as_raw();
+    // 🛑 Raw ABI test only. The generated Rust caller always moves a complete box.
     for half in [
         neocogi_com_sdk::ComRaw {
             object: std::ptr::dangling_mut(),
@@ -511,9 +519,9 @@ fn boxed_inputs_drop_on_early_rejection() {
         let drops = right.drops.clone();
         let right = ComBox::<IValueAbi>::new(right);
         let mut output = 17;
-        // SAFETY: the incomplete pair transfers nothing and its surviving word
-        // is unreadable. The other argument transfers a genuine boxed owner
-        // while the receiver and output have valid exclusive storage.
+        // SAFETY: this thunk checks both words before dereferencing either one.
+        // The incomplete pair transfers nothing. The other argument transfers a
+        // genuine boxed owner. The receiver and output have valid exclusive storage.
         assert_eq!(
             unsafe { ((*raw.vtable).offer)(raw.object, half, 0, right.into_raw(), &mut output) },
             NC_E_POINTER,

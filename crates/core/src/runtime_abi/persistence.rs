@@ -72,7 +72,7 @@ pub struct NcPersistenceApi {
     /// Releases every retained factory and frees the context in its own runtime.
     /// Null is accepted; non-null must be exclusively owned with no active calls.
     pub destroy_context: unsafe extern "C" fn(context: *mut NcPersistenceContext),
-    /// Borrows an admitted shared factory and retains one reference on success.
+    /// Borrows the caller's shared factory and retains one reference on success.
     /// The native argument points to an unchanged, live two-word owner record
     /// of the exact factory interface. Requires exclusive context access.
     /// The selected factory table, catalog, and code stay live for the
@@ -80,7 +80,7 @@ pub struct NcPersistenceApi {
     /// Duplicate IDs leave the map unchanged.
     /// Does not require or register a serialization provider.
     pub register_factory: unsafe extern "C" fn(context: *mut NcPersistenceContext, id: NcGuid, factory: &crate::ComArc<IPersistenceFactoryAbi>) -> NcStatus,
-    /// Borrows an admitted `IUnknown` shared owner and emits one complete document.
+    /// Borrows the caller's `ComArc<IUnknown>` and emits one complete document.
     /// The native argument points to a readable, aligned two-word owner record
     /// with both pointers present and the exact `IUnknown` identity. The record
     /// stays unchanged through callbacks and reentry. Its owner remains live
@@ -100,7 +100,7 @@ pub struct NcPersistenceApi {
     ) -> NcStatus,
     /// Restores a complete tree using a shared borrow of a live context.
     /// `bytes` must be readable for `len` bytes (null is valid only for zero).
-    /// `out` must be writable. Success moves one admitted `IUnknown` owner
+    /// `out` must be writable. Success moves one `ComArc<IUnknown>`
     /// into it. Failure leaves the slot untouched. The host checks arguments
     /// and input-byte bounds before selecting NCB.
     /// Restore admits the root object and each advertised child count during

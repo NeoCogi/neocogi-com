@@ -20,7 +20,7 @@ pub(crate) fn save_object_tree_with_limits(root: &ComArc<IUnknown>, limits: Limi
 
 /// A stable live view borrowed until the selected writer commits or fails.
 struct ObjectTree<'a> {
-    /// The caller's admitted root borrowed for the full write.
+    /// The caller's typed root borrowed for the full write.
     root: &'a ComArc<IUnknown>,
     /// Slots available for children after charging the root.
     remaining_after_root: usize,

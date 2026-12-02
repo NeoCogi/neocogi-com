@@ -21,7 +21,7 @@
 //
 // I gives the signed interface identity and thread permissions. A borrow
 // reserves the lender for its scope. A counted owner acts on its allocation.
-// Wire owns status gating, typed absence and checked raw admission. Output publishes checked
+// Wire owns status gating, typed absence and checked raw conversion. Output publishes checked
 // prefixes. Borrow and Boxed own borrow dependencies. Shared owns one header's
 // arithmetic and SharedCustody relates it to concrete addresses and calls.
 open System
@@ -78,7 +78,7 @@ module Wire =
         | CallbackCardinality
         | BudgetOutOfRange
 
-    let admitRequired raw =
+    let tryIntoPresent raw =
         match shape raw with
         | Absent -> Error RequiredPairAbsent
         | Malformed -> Error MalformedPair
@@ -97,7 +97,7 @@ module Wire =
         | Some _ -> Error WrongIdentity
 
     let checkRequiredPair identityAt expected raw =
-        admitRequired raw
+        tryIntoPresent raw
         |> Result.bind (fun pair -> checkPresent identityAt expected pair |> Result.map (fun () -> pair))
 
     /// An optional typed pair occupies two words. The producer initializes
@@ -126,7 +126,7 @@ module Wire =
         | Borrowed of Access * PresentPair
         | Owned of OwnerToken
 
-    /// Main result adoption finishes before companion output checks.
+    /// The caller processes its main result before companion output checks.
     type ResultCompletion =
         | Accepted of Capability option
         | Rejected of Error * OwnerToken option
@@ -158,7 +158,7 @@ module Wire =
     let completeResult access status read =
         readResult status read (selectBorrowed >> Option.map (fun pair -> Borrowed (access, pair)) >> Accepted)
 
-    /// Raw receiver admission recovers one present address before dispatch.
+    /// A present receiver address passes to storage recovery before dispatch.
     let withReceiver word recover =
         if word = 0n then Error RequiredPairAbsent else recover word
 
@@ -168,8 +168,8 @@ module Wire =
         { SuppliedIdentity: nativeint -> Identity option
           BoxedCanonical: nativeint -> Identity -> Result<nativeint, Error> }
 
-    let adoptBoxedInput tables expected raw =
-        match admitRequired raw with
+    let tryBoxFromRaw tables expected raw =
+        match tryIntoPresent raw with
         | Error error -> Rejected (error, None)
         | Ok pair ->
             // An error before or during lookup still owes the original box.
@@ -180,15 +180,15 @@ module Wire =
             | Ok table -> acceptOwner (Boxed (PresentPair (pair.ObjectWord, table)))
             | Error error -> Rejected (error, Some (Boxed pair))
 
-    let adoptSharedInput identityAt expected raw =
-        match admitRequired raw with
+    let trySharedFromRaw identityAt expected raw =
+        match tryIntoPresent raw with
         | Error error -> Rejected (error, None)
         | Ok pair ->
             match checkPresent identityAt expected pair with
             | Ok () -> acceptOwner (Shared pair)
             | Error error -> Rejected (error, Some (Shared pair))
 
-    let adoptWeakInput (checkWeak: nativeint -> Identity -> Result<unit, Error>) expected raw =
+    let tryWeakFromRaw (checkWeak: nativeint -> Identity -> Result<unit, Error>) expected raw =
         if raw.ControlWord = 0n then Rejected (RequiredPairAbsent, None)
         else
             let token = WeakShared raw.ControlWord
@@ -203,11 +203,11 @@ module Wire =
         |> Result.map (fun table -> PresentPair (source.ObjectWord, table))
 
     let selectRawSharedView lookup expected raw =
-        admitRequired raw |> Result.bind (selectSharedView lookup expected)
+        tryIntoPresent raw |> Result.bind (selectSharedView lookup expected)
 
     /// The sign-selected factory arm is a raw transfer with required presence.
     let completeNativeFactory identityAt expected status read =
-        readResult (classifyNativeStatus status) read (adoptSharedInput identityAt expected)
+        readResult (classifyNativeStatus status) read (trySharedFromRaw identityAt expected)
 
     /// Erased projection can change the selected table while carrying the original credit.
     let completeFactoryProjection lookup expected (owner: PresentPair) =
@@ -394,7 +394,7 @@ module Borrow =
           Delivery = delivery
           Identity = grant.Identity }
 
-    let admits context grant delivery =
+    let matchesGrant context grant delivery =
         context.Slots grant.Slot = Some (declaration grant delivery)
         && context.Granted grant delivery
         && grant.Pair.ObjectWord = grant.LenderObject
@@ -465,7 +465,7 @@ module Borrow =
             && not samePlace
             && returned = grant.Access
             && borrow.Mode = grant.Mode
-            && admits context grant Delivery.Callback
+            && matchesGrant context grant Delivery.Callback
         | Source.Result grant ->
             let compatibleLender =
                 if independent grant then
@@ -482,8 +482,8 @@ module Borrow =
             && borrow.Mode = grant.Mode
             && compatibleLender
             && (match borrow.Scope with
-                | Scope.Ordinary -> admits context grant Delivery.Ordinary
-                | Scope.Callback -> admits context grant Delivery.Callback
+                | Scope.Ordinary -> matchesGrant context grant Delivery.Ordinary
+                | Scope.Callback -> matchesGrant context grant Delivery.Callback
                 | Scope.Worker -> false)
 
     let private permitted context authority target returned borrow =
@@ -664,12 +664,12 @@ module Boxed =
             Some State.Destroyed
         | _ -> None
 
-    // Each declared input is admitted before an early error. Cleanup keeps
-    // both adopted owners and original complete transfers rejected on entry.
+    // Convert each moved input before returning an error. Cleanup covers both
+    // converted boxes and complete transfers rejected on entry.
     let rejectedEntryCleanup tables inputs =
         inputs
         |> List.choose (fun (expected, raw) ->
-            match Wire.adoptBoxedInput tables expected raw with
+            match Wire.tryBoxFromRaw tables expected raw with
             | Wire.ResultCompletion.Accepted (Some (Wire.Capability.Owned (Wire.OwnerToken.Boxed owner)))
             | Wire.ResultCompletion.Rejected (_, Some (Wire.OwnerToken.Boxed owner)) -> Some owner
             | _ -> None)
@@ -780,23 +780,23 @@ module Shared =
     let checkSupport before selection =
         Result.map ignore selection, before
 
-    type AdmittedLender =
+    type SharedLender =
         private { Pair: Wire.PresentPair; Identity: Wire.Identity }
 
-    /// Admit exact words for a borrowed shared lender. The producer supplies its live backing.
+    /// Check both words and the interface when converting a raw shared lender. The producer supplies its live backing.
     let lenderFromRaw identityAt expected raw =
         Wire.checkRequiredPair identityAt expected raw
         |> Result.map (fun pair -> { Pair = pair; Identity = expected })
 
-    /// A decoded strong shared field retains the admitted exact pair.
-    let decode limit (lender: AdmittedLender) before =
+    /// A decoded strong shared field retains its typed lender's exact pair.
+    let decode limit (lender: SharedLender) before =
         clone limit lender.Pair before
 
     let checkRootBudget objects depth =
         if objects = 0I || depth = 0I then Error Wire.BudgetOutOfRange else Ok (objects - 1I)
 
     /// A save frame charges the object and checks depth before selecting its facet.
-    let saveRoot limit lookup persistence (root: AdmittedLender) objects depth before =
+    let saveRoot limit lookup persistence (root: SharedLender) objects depth before =
         let chosen =
             checkRootBudget objects depth
             |> Result.bind (fun _ -> Wire.selectSharedView lookup persistence root.Pair)
@@ -808,8 +808,8 @@ module Shared =
         step limit (Ordinary RetainWeak) before
         |> Option.map (fun after -> source.ObjectWord, after)
 
-    /// Admission binds the declared identity to the original nonzero control.
-    type AdmittedWeakLender =
+    /// A typed weak lender binds the declared identity to the original nonzero control.
+    type WeakLender =
         private { ControlWord: nativeint; ExactIdentity: Wire.Identity }
         member this.Control = this.ControlWord
         member this.Identity = this.ExactIdentity
@@ -852,7 +852,7 @@ module SharedCustody =
                 |> Option.map (fun retained -> Ok control, retained.After)
         | _ -> None
 
-    let decodeWeak limit (lender: Shared.AdmittedWeakLender) checkBudget before =
+    let decodeWeak limit (lender: Shared.WeakLender) checkBudget before =
         acquireWeak limit lender.Control checkBudget before
 
     /// A rejected raw borrow reaches neither the typed decoder nor its retain.
@@ -861,9 +861,9 @@ module SharedCustody =
         | Error error -> Some (Error error, before)
         | Ok lender -> decodeWeak limit lender checkBudget before
 
-    /// Exact weak queries reuse the admitted identity. Other queries consult the
+    /// Exact weak queries reuse the typed lender's identity. Other queries consult the
     /// allocation's immutable exact catalog. Both retain the original control.
-    let queryWeak limit lookup requested (lender: Shared.AdmittedWeakLender) before =
+    let queryWeak limit lookup requested (lender: Shared.WeakLender) before =
         acquireWeak limit lender.Control (fun () ->
             if requested = lender.Identity then Ok ()
             else lookup lender.Control requested |> Result.map ignore) before
@@ -882,7 +882,7 @@ module SharedCustody =
           Read: unit -> Wire.RawPair
           Transfers: Wire.PresentPair -> Shared.State -> bool }
 
-    /// The wire completion selects the owner arm and admits the incoming words.
+    /// The wire completion selects the owner arm and checks that both words are present.
     let completeFactory call =
         Wire.completeNativeFactory call.IdentityAt call.Expected call.Status call.Read
 
@@ -953,7 +953,7 @@ module SharedCustody =
                 | _ -> None
             | _ -> None
 
-    /// FactoryProjectionStep starts from factory admission. A selected table keeps
+    /// FactoryProjectionStep starts with the typed factory result. A selected table keeps
     /// the same allocation and count. Lookup failure releases the original pair.
     let settleErasedProjection limit commonBacking call lookup expected phase before =
         match phase with
@@ -1038,7 +1038,7 @@ module SharedCustody =
             | Error error -> settle (Rollback error) Shared.LookupFailed
             | Ok table ->
                 // Coherent catalog success supplies readable, present words.
-                match Wire.admitRequired { ObjectWord = control; TableWord = table } with
+                match Wire.tryIntoPresent { ObjectWord = control; TableWord = table } with
                 | Ok owner -> settle (Handoff owner) Shared.LookupSucceeded
                 | Error _ -> None
         | _ -> None
@@ -1074,9 +1074,9 @@ module WireExamples =
         let empty : Wire.RawPair = { ObjectWord = 0n; TableWord = 0n }
         let halfObject = { raw with ObjectWord = 0n }
         let halfTable = { raw with TableWord = 0n }
-        let pair = Wire.admitRequired raw |> get
-        let alternate = Wire.admitRequired { raw with TableWord = 11n } |> get
-        let stalePair = Wire.admitRequired { raw with TableWord = 12n } |> get
+        let pair = Wire.tryIntoPresent raw |> get
+        let alternate = Wire.tryIntoPresent { raw with TableWord = 11n } |> get
+        let stalePair = Wire.tryIntoPresent { raw with TableWord = 12n } |> get
 
         // Rust in crates/core/src/arc.rs (ComRef::try_from_raw).
         //     let borrow = unsafe { ComRef::try_from_raw(view) }.unwrap();
@@ -1086,11 +1086,11 @@ module WireExamples =
         // F# constraint (Lean Wire.checkRequiredPair). The exact view keeps
         // (object 7, table 10). Either missing word stops before identity
         // lookup. Wire distinguishes two nulls from a single missing word.
-        check "required raw import rejects absence" (Wire.checkRequiredPair unread identity empty = Error Wire.RequiredPairAbsent)
+        check "required raw conversion rejects absence" (Wire.checkRequiredPair unread identity empty = Error Wire.RequiredPairAbsent)
         for half in [halfObject; halfTable] do
-            check "required raw import skips table for half-null" (Wire.checkRequiredPair unread identity half = Error Wire.MalformedPair)
+            check "required raw conversion skips table for half-null" (Wire.checkRequiredPair unread identity half = Error Wire.MalformedPair)
             check "raw selection half-null skips catalog" (Wire.selectRawSharedView (fun _ _ -> unread ()) identity half = Error Wire.MalformedPair)
-        check "required raw import preserves exact words" (Wire.checkRequiredPair identityAt identity raw = Ok pair)
+        check "required raw conversion preserves exact words" (Wire.checkRequiredPair identityAt identity raw = Ok pair)
         // Rust in crates/host/src/persistence/children/tests.rs.
         //     let adapter = Children { values: &[] };
         //     let list = adapter.as_com_ref();
@@ -1099,7 +1099,7 @@ module WireExamples =
         // F# constraint (Lean Wire.BorrowedSlot.select). The declared
         // (20, 21) borrow already names the live list with its exact table.
         let children : Wire.RawPair = { ObjectWord = 20n; TableWord = 21n }
-        let liveChildren = Wire.admitRequired children |> get
+        let liveChildren = Wire.tryIntoPresent children |> get
         let countChildren (from: Wire.PresentPair) =
             if from = liveChildren then 0 else unread ()
         check "required leaf dispatches a live empty list"
@@ -1148,7 +1148,7 @@ module WireExamples =
         // Rust in crates/core/src/boxed.rs (ComBox::try_from_raw).
         //     let wire = boxed.into_raw();  // moves the right to drop the box
         //     let child = unsafe { ComBox::<IValueAbi>::try_from_raw(wire) }?;
-        // F# constraint (Lean Wire.adoptBoxedInput). Exact alternate (7, 11)
+        // F# constraint (Lean Wire.tryBoxFromRaw). Exact alternate (7, 11)
         // becomes canonical (7, 10). A rejected complete transfer still owes
         // one drop for its original object and carries those original words.
         let lookup objectWord requested =
@@ -1157,30 +1157,30 @@ module WireExamples =
         let token = Wire.Shared pair
         let sharedResult = Wire.Accepted (Some (Wire.Owned token))
         check "box canonicalizes but keeps original object"
-            (Wire.adoptBoxedInput tables identity (Wire.toRaw alternate) = Wire.Accepted (Some (Wire.Owned (Wire.Boxed pair))))
+            (Wire.tryBoxFromRaw tables identity (Wire.toRaw alternate) = Wire.Accepted (Some (Wire.Owned (Wire.Boxed pair))))
         let earlyTables = { tables with BoxedCanonical = fun _ _ -> unread () }
         check "wrong boxed identity skips lookup and owes original box"
-            (Wire.adoptBoxedInput earlyTables identity (Wire.toRaw stalePair) =
+            (Wire.tryBoxFromRaw earlyTables identity (Wire.toRaw stalePair) =
               Wire.Rejected (Wire.WrongIdentity, Some (Wire.Boxed stalePair)))
         let rejectingTables = { tables with BoxedCanonical = fun _ _ -> Error Wire.WrongIdentity }
         check "boxed canonical rejection owes original table"
-            (Wire.adoptBoxedInput rejectingTables identity (Wire.toRaw alternate) =
+            (Wire.tryBoxFromRaw rejectingTables identity (Wire.toRaw alternate) =
               Wire.Rejected (Wire.WrongIdentity, Some (Wire.Boxed alternate)))
         // Rust raw weak transfer (crates/core/src/weak.rs and testing.rs).
         //     let weak_wire = observer.into_raw();  // one control word
         //     let missing = NcSharedWeakRaw { control: core::ptr::null_mut() };
         //     assert_eq!(unsafe { testing::try_weak_from_raw::<IValueAbi>(missing) }.unwrap_err(), NC_E_POINTER);
-        // F# constraint (Lean Wire.adoptWeakInput). Zero carries no credit and
+        // F# constraint (Lean Wire.tryWeakFromRaw). Zero carries no credit and
         // skips identity checks. A complete rejected transfer still owes one
         // weak release at its original control address.
         check "raw null weak has no cleanup"
-            (Wire.adoptWeakInput (fun _ _ -> unread ()) identity { ControlWord = 0n } =
+            (Wire.tryWeakFromRaw (fun _ _ -> unread ()) identity { ControlWord = 0n } =
               Wire.Rejected (Wire.RequiredPairAbsent, None))
         check "raw complete rejected weak owes its control"
-            (Wire.adoptWeakInput (fun _ _ -> Error Wire.WrongIdentity) identity { ControlWord = 7n } =
+            (Wire.tryWeakFromRaw (fun _ _ -> Error Wire.WrongIdentity) identity { ControlWord = 7n } =
               Wire.Rejected (Wire.WrongIdentity, Some (Wire.WeakShared 7n)))
         check "raw exact weak carries its control"
-            (Wire.adoptWeakInput (fun control expected -> if control = 7n && expected = identity then Ok () else unread ())
+            (Wire.tryWeakFromRaw (fun control expected -> if control = 7n && expected = identity then Ok () else unread ())
                 identity { ControlWord = 7n } = Wire.Accepted (Some (Wire.Owned (Wire.WeakShared 7n))))
         // Rust in crates/core/src/factory_result.rs (complete_present).
         //     if self.status.is_err() { return Err(self.status); }
@@ -1315,7 +1315,7 @@ module BorrowExamples =
         { ObjectWord = objectWord; TableWord = tableWord }
 
     let private pair objectWord tableWord =
-        match Wire.admitRequired (raw objectWord tableWord) with
+        match Wire.tryIntoPresent (raw objectWord tableWord) with
         | Ok found -> found
         | Error error -> failwithf "Fixture pair is incomplete: %A" error
 
@@ -1560,7 +1560,7 @@ module BorrowExamples =
     //     assert_eq!(raw_borrow, exact_shared);
     //     assert_eq!(raw_borrow.object, raw_local.object);
     //     assert_ne!(raw_borrow.vtable.cast::<c_void>(), raw_local.vtable.cast::<c_void>());
-    // F# constraint (Lean Borrow.BorrowOrigin and Borrow.Step.enter_admitted).
+    // F# constraint (Lean Borrow.BorrowOrigin and Borrow.Step.enter_matches_grant).
     // Receiver and Lender share an allocation address. Their RootId values
     // differ because the retained guard supplies the borrow. The callback
     // records the invocation and exact table, which must match at entry.
@@ -1711,7 +1711,7 @@ module BorrowExamples =
     //     assert_eq!(calls.get(), 0);
     // F# constraint (Lean Boxed.malformed_moved_input_preserves_other_cleanup).
     // The half-null slot contributes no box. The other slot still owes
-    // its drop, whichever parameter came first. A valid import can
+    // its drop, whichever parameter came first. A successful conversion can
     // canonicalize its table while preserving the original allocation.
     let private movedInputCustody () =
         let exact = identity 8 0uy
@@ -1725,7 +1725,7 @@ module BorrowExamples =
                     if address = 70n && expected = exact then Ok 72n else Error Wire.Error.MissingIdentity }
         let cleanup = Boxed.rejectedEntryCleanup lookup
         for malformed in [raw 0n 71n; raw 70n 0n] do
-            require "Half-null inputs cannot skip another parameter's adopted box."
+            require "Half-null inputs cannot skip another parameter's transferred box."
                 (cleanup [(exact, malformed); (exact, actual)] = [canonical]
                  && cleanup [(exact, actual); (exact, malformed)] = [canonical])
             require "A rejected complete box owes its original pair in either parameter order."
@@ -1768,7 +1768,7 @@ module SharedExamples =
     let private stale = identity rootIdentity.Iid 4uy
 
     let private pair control table =
-        Wire.admitRequired { ObjectWord = control; TableWord = table } |> ok
+        Wire.tryIntoPresent { ObjectWord = control; TableWord = table } |> ok
 
     let private identityAt = function
         | 10n | 13n -> Some rootIdentity
@@ -1813,7 +1813,7 @@ module SharedExamples =
                                 | Some after ->
                                     require "local validity preserved" (valid 3I after)
                                     require "zero strong is terminal" (before.Strong > 0I || after.Strong = 0I)
-                                    require "zero weak admits no transition" (before.Weak > 0I)
+                                    require "a count transition requires a positive weak count" (before.Weak > 0I)
                                     require "destroyed stays destroyed" (before.Phase <> Destroyed || after.Phase = Destroyed)
 
         // Rust with one live ComArc and a ComWeak, using the successful branch.
@@ -1994,7 +1994,7 @@ module SharedExamples =
     // The stale branch instead observes one destruction and the weak
     // token still holding the storage.
     // F# constraint (Lean SharedCustody.settle_rejected_factory_transfer).
-    // Exact raw adoption keeps the incoming alternate table. A rejected
+    // Checked raw shared conversion keeps the incoming alternate table. A rejected
     // complete transfer releases control 7, leaving control 8 alone.
     // Negative status or an incomplete pair supplies no release obligation.
     let private checkFactory () =

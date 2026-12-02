@@ -7,10 +7,10 @@ use std::{
     sync::{Arc, Barrier},
 };
 
-/// Raw lender admission rejects incomplete and wrong-identity records before
-/// any acquisition. Decoding a published lender preserves its exact pair.
+/// Converting a raw lender checks presence and identity before any retain.
+/// Decoding a typed lender preserves its exact pair.
 #[test]
-fn shared_value_decodes_an_admitted_lender() {
+fn shared_value_decodes_a_typed_lender() {
     use crate::{ComArc, ComValue, NcAbiDigest, NcRawSharedLender, ValueBudget, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_POINTER};
 
     let (control, observed) = allocation();
@@ -48,12 +48,12 @@ fn shared_value_decodes_an_admitted_lender() {
         // SAFETY: The rejection table is readable. The owner supplies live backing.
         assert!(matches!(unsafe { crate::testing::shared_lender_from_raw(wire) }, Err(status) if status == expected));
     }
-    // SAFETY: The original shared owner remains live throughout admission and decoding.
-    let admitted = unsafe { crate::testing::shared_lender_from_raw(owner.as_raw_lender()) }.unwrap();
+    // SAFETY: The original shared owner remains live through conversion and decoding.
+    let checked = unsafe { crate::testing::shared_lender_from_raw(owner.as_raw_lender()) }.unwrap();
     let (encoded, ()) = owner.encode_value(&mut ValueBudget::default()).unwrap();
     let header = unsafe { &*control };
     assert_eq!(header.strong_count.load(Ordering::Relaxed), 1);
-    for lender in [admitted, encoded] {
+    for lender in [checked, encoded] {
         // SAFETY: owner protects the original pair through this acquisition.
         let decoded = unsafe { ComArc::decode_value(&lender, &mut ValueBudget::default()) }.unwrap();
         assert_eq!(decoded.as_raw(), original);
@@ -416,8 +416,8 @@ fn final_strong_frees_after_destructor_releases_its_sole_weak() {
 #[test]
 fn expired_query_retains_a_second_weak_owner() {
     let (control, observed) = allocation();
-    // SAFETY: the initialized shared fixture has one strong owner. Retain and
-    // adopt one explicit weak before consuming that strong owner.
+    // SAFETY: the shared fixture has one strong owner. Retain one weak reference
+    // and move it into ComWeak before releasing that strong owner.
     let source = unsafe {
         (*control).weak_retain();
         let source = crate::ComWeak::<IUnknown>::from_raw(crate::NcSharedWeakRaw { control });
@@ -475,13 +475,13 @@ fn checked_projection_balances_all_ownership_paths() {
     assert_eq!(observations.freed.load(Ordering::SeqCst), 1);
 }
 
-/// Erased consuming selection transfers a credit or settles it on failure.
+/// Erased interface selection moves the existing reference or releases it on failure.
 #[test]
 fn consuming_selection_keeps_or_releases_the_existing_credit() {
     for expected in [AlternateInterface::INTERFACE_ID, NcInterfaceId::NONE] {
         let (control, observed) = allocation();
         // SAFETY: The fixture gives the raw pair its single original strong
-        // credit, and this explicit weak lets us observe either settlement.
+        // credit, and this explicit weak keeps the header live to observe the result.
         unsafe {
             let header = &*control;
             header.weak_retain();
@@ -890,7 +890,7 @@ fn failed_promotion_rollback_destroys_the_final_owner() {
     }
 }
 
-mod admission;
+mod from_raw;
 
 // These tests isolate Acquire fences. Miri models them, while ThreadSanitizer
 // can report races on accesses ordered solely by a fence.

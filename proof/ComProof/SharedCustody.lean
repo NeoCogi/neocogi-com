@@ -99,8 +99,8 @@ theorem WeakAcquisition.source_retained {control : Nat}
   cases acquisition <;> assumption
 
 /-- A copied-value decode checks its depth and value budget before retaining
-the already admitted exact weak lender. -/
-abbrev DecodeWeak (limit : Nat) (lender : Shared.AdmittedWeakLender checkWeak expected)
+the control block named by its typed weak lender. -/
+abbrev DecodeWeak (limit : Nat) (lender : Shared.WeakLender checkWeak expected)
     (budget : Except Wire.Error Unit) (before : World) :=
   WeakAcquisition limit lender.control budget before
 
@@ -115,13 +115,13 @@ def decodeFixtureWeak (limit : Nat) (checkWeak : Nat → Wire.Identity → Excep
 
 /-- Query reuses the source signature on full identity equality. Otherwise
 the immutable catalog checks the requested identity at the same control. -/
-def checkWeakQuery (source : Shared.AdmittedWeakLender checkWeak sourceIdentity)
+def checkWeakQuery (source : Shared.WeakLender checkWeak sourceIdentity)
     (catalog : Wire.SharedCatalog identityAt) (requested : Wire.Identity) : Except Wire.Error Unit :=
   if requested = sourceIdentity then .ok ()
   else (catalog.lookup source.control requested).map (fun _ => ())
 
 /-- Query retains bookkeeping on the source control without promoting it. -/
-abbrev QueryWeak (limit : Nat) (source : Shared.AdmittedWeakLender checkWeak sourceIdentity)
+abbrev QueryWeak (limit : Nat) (source : Shared.WeakLender checkWeak sourceIdentity)
     (catalog : Wire.SharedCatalog identityAt) (requested : Wire.Identity) (before : World) :=
   WeakAcquisition limit source.control (checkWeakQuery source catalog requested) before
 
@@ -129,7 +129,7 @@ abbrev QueryWeak (limit : Nat) (source : Shared.AdmittedWeakLender checkWeak sou
 a table with the requested signature at the source control. -/
 theorem QueryWeak.exact_identity
     {checkWeak : Nat → Wire.Identity → Except Wire.Error Unit}
-    {source : Shared.AdmittedWeakLender checkWeak sourceIdentity}
+    {source : Shared.WeakLender checkWeak sourceIdentity}
     {identityAt : Nat → Option Wire.Identity} {catalog : Wire.SharedCatalog identityAt}
     (query : QueryWeak limit source catalog requested before (.ok owner) after) :
     (requested = sourceIdentity ∧ checkWeak source.control requested = .ok ()) ∨
@@ -177,8 +177,8 @@ structure FactoryTransferReady (call : FactoryCall) (commonBacking : Nat → Pro
     (original : Wire.PresentPair) (before : World) : Prop where
   /-- The nonnegative status selects the union's owner arm. -/
   active : ∃ code : Nat, call.status.toInt = .ofNat code
-  /-- Required pair admission binds the original pair to the reported words. -/
-  admitted : (call.read ()).admitRequired = .ok original
+  /-- Both reported words must be present and match the original pair. -/
+  pairPresent : (call.read ()).tryIntoPresent = .ok original
   /-- This invocation transfers its already counted credit. -/
   credit : call.transfers original (before original.objectWord)
   /-- The selected snapshot includes an ordinary owner for this transfer. -/
@@ -228,12 +228,12 @@ def TypedSharedCall.readResult (call : TypedSharedCall) : Wire.ResultCompletion 
 def TypedSharedCall.completion (call : TypedSharedCall) : Output.Completion :=
   Output.complete call.readResult call.prefixes
 
-/-- A present, already admitted slot transfers its existing credit. The
+/-- A present typed slot transfers its existing credit. The
 producer supplies the signed view and shared backing at the original object. -/
 structure TypedTransferReady (call : TypedSharedCall) (commonBacking : Nat → Prop)
     (original : Wire.PresentPair) (before : World) : Prop where
   /-- The active result selects this exact pair. -/
-  admitted : call.readResult = .accepted (some (.owned (.shared original)))
+  accepted : call.readResult = .accepted (some (.owned (.shared original)))
   /-- The producer moves this invocation's credit on the original allocation. -/
   credit : call.transfers original (before original.objectWord)
   /-- The transferred credit is included in that allocation's ordinary owners. -/
@@ -248,7 +248,7 @@ inductive Settlement where
   | released
   deriving DecidableEq, Repr
 
-/-- Factory admission carries the original typed view and that invocation's
+/-- A successful factory conversion carries the original typed view and that invocation's
 genuine transfer into erased completion. -/
 structure FactoryOwnerReady (call : FactoryCall) (commonBacking : Nat → Prop)
     (original : Wire.PresentPair) (before : World) : Prop where
@@ -257,7 +257,7 @@ structure FactoryOwnerReady (call : FactoryCall) (commonBacking : Nat → Prop)
   /-- Factory completion selected the active union arm and accepted this pair. -/
   accepted : call.completion = .accepted (some (.owned (.shared original)))
 
-/-- Erased completion selects directly from the admitted pair. It may change
+/-- Erased completion selects directly from the original typed pair. It may change
 the table while keeping the credit and allocation fixed. Failure consumes
 that same credit through the common header. -/
 inductive FactoryProjectionStep (call : FactoryCall) (commonBacking : Nat → Prop)
@@ -271,7 +271,7 @@ inductive FactoryProjectionStep (call : FactoryCall) (commonBacking : Nat → Pr
       (release : StepAt limit original.objectWord .releaseStrong before after) :
       FactoryProjectionStep call commonBacking catalog expected limit original before .inFlight .released after
 
-/-- The erased projection settles the admitted credit at its original
+/-- The erased projection settles the transferred credit at its original
 allocation. The atomic release frame ends before destructor effects. -/
 theorem settle_erased_factory_projection
     (ready : FactoryOwnerReady call commonBacking original before)
@@ -321,7 +321,7 @@ theorem settle_typed_late_output (ready : TypedTransferReady call commonBacking 
     ∃ after, call.completion = .failure error (some (.shared original)) ∧
       TypedTransferStep call commonBacking limit original .inFlight before .released after := by
   have failed : call.completion = .failure error (some (.shared original)) := by
-    rw [TypedSharedCall.completion, ready.admitted, prefixes]
+    rw [TypedSharedCall.completion, ready.accepted, prefixes]
     exact Output.complete_first_buffer_error validEarlier badCheck later
   exact ⟨_, failed, .reject ready failed (StepAt.ofLocal (.releaseStrong ready.counted))⟩
 
@@ -331,7 +331,7 @@ theorem publish_typed_output (ready : TypedTransferReady call commonBacking orig
     (valid : ∀ buffer ∈ call.prefixes, buffer.Valid) :
     call.completion = .success (some (.owned (.shared original))) (call.prefixes.map Output.Prefix.written) ∧
       TypedTransferStep call commonBacking limit original .inFlight before .published before := by
-  have completed := Output.complete_success_iff.mpr ⟨ready.admitted, valid, rfl⟩
+  have completed := Output.complete_success_iff.mpr ⟨ready.accepted, valid, rfl⟩
   exact ⟨completed, .publish ready completed⟩
 
 /-- Releasing this result decrements one credit on its own key and frames
@@ -773,9 +773,9 @@ example : ¬ FactoryTransferReady failedFactory sharedBacking original before :=
   change Int.negSucc 4 = Int.ofNat code at active
   cases active
 example : ¬ FactoryTransferReady incompleteFactory sharedBacking original before :=
-  fun ready => by cases ready.admitted
+  fun ready => by cases ready.pairPresent
 example : ¬ FactoryTransferReady nullFactory sharedBacking original before :=
-  fun ready => by cases ready.admitted
+  fun ready => by cases ready.pairPresent
 
 /-!
 The generated fixture dispatches through a separate receiver. The typed
@@ -822,10 +822,10 @@ example :
   refine ⟨rfl, rfl, ?_, ?_⟩
   all_goals
     intro next
-    exact no_untransferred_settlement (fun ready => by cases ready.admitted)
+    exact no_untransferred_settlement (fun ready => by cases ready.accepted)
 
 /-!
-## Weak decode and query at the admitted control
+## Weak decode and query at the original control
 
 Both retained allocations start expired with the same count. The borrowed
 lender denotes 7. A retain at 8 cannot justify a successful decode at 7.
@@ -836,7 +836,7 @@ private def expiredPair : World := fun _ => ⟨0, 0, 1, .destroyed⟩
 private def checkWeak (control : Nat) (requested : Wire.Identity) : Except Wire.Error Unit :=
   if (control = 7 ∨ control = 8) ∧ requested = identity then .ok () else .error .wrongIdentity
 
-private def weakLender : Shared.AdmittedWeakLender checkWeak identity := ⟨7, rfl⟩
+private def weakLender : Shared.WeakLender checkWeak identity := ⟨7, rfl⟩
 
 private def weakRetainedAt (control : Nat) : World :=
   update expiredPair control ⟨0, 0, 2, .destroyed⟩

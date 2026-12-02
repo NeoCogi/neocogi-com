@@ -87,7 +87,7 @@ impl NcFactoryResult {
         Ok(NcRawSharedOwner { view: pair.as_raw() })
     }
 
-    /// Completes the transfer as the requested exact factory without re-admission.
+    /// Checks the transferred factory and constructs its typed owner with the same pair.
     ///
     /// # Safety
     /// The producer satisfies `__nc_complete`'s contract for T's exact signed view.
@@ -105,13 +105,13 @@ impl NcFactoryResult {
     #[doc(hidden)]
     pub unsafe fn __nc_complete_erased(self, expected: NcInterfaceId) -> Result<ComArc<IUnknown>, NcStatus> {
         let pair = unsafe { self.complete_present(&expected) }?;
-        // SAFETY: admission validated the one incoming credit. Canonical IUnknown
-        // requires only Local permissions, which the original owner supplies.
+        // SAFETY: The caller transferred one strong reference and complete_present
+        // checked its exact interface. The owner supplies IUnknown's Local permissions.
         let pair = unsafe { raw::select_shared_owner(pair, &IUnknown::INTERFACE_ID) }?;
         Ok(unsafe { ComArc::__nc_from_non_null_parts(pair.object, pair.vtable) })
     }
 
-    /// Admits the status-selected transfer once and returns its present pair.
+    /// Checks the status before reading and validating the transferred pair.
     ///
     /// # Safety
     /// The selected arm and expected identity meet `__nc_complete`'s raw contract.

@@ -436,8 +436,8 @@ theorem reclaimed_has_no_successful_step {limit : Nat} {s t : State} {action : A
 ## Selection before retaining
 
 `ComArc::query` passes its present view to the exact catalog selector before
-retaining on the same allocation. The raw selector admits its own input
-first. Selection itself has no counter transition.
+retaining on the same allocation. The raw selector first checks that both lender
+words are present. Selection itself has no counter transition.
 Identical-interface query retains directly using its existing pair.
 `ComArc::supports_interface_id` stops after selection. Consuming factory
 projection moves an existing credit.
@@ -487,31 +487,31 @@ theorem successful_query_retains_original {source : Wire.PresentPair}
           cases step
           exact ⟨origin, exactId, by simp [State.strong, Nat.add_right_comm], rfl⟩
 
-/-- A declared live shared lender whose present pair passed exact identity checks. -/
-structure AdmittedLender (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity) where
+/-- A live shared lender whose present pair carries the declared interface. -/
+structure SharedLender (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity) where
   pair : Wire.PresentPair
   exactIdentity : identityAt pair.tableWord = some expected
 
 /-- The `testing::shared_lender_from_raw` fixture supplies the complete, exact pair or returns
 the conversion error. The lender borrows the original credit. -/
 def lenderFromRaw (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity)
-    (raw : Wire.RawPair) : Except Wire.Error (AdmittedLender identityAt expected) :=
+    (raw : Wire.RawPair) : Except Wire.Error (SharedLender identityAt expected) :=
   match checked : Wire.checkRequiredPair identityAt expected raw with
   | .error error => .error error
   | .ok pair => .ok ⟨pair, (Wire.exact_pair_preserves_words_and_identity checked).2⟩
 
-/-- Successful raw admission preserves both words and proves exact identity. -/
-theorem admitted_lender_keeps_words
-    (admitted : lenderFromRaw identityAt expected raw = .ok lender) :
+/-- A successful raw lender conversion preserves both words and proves exact identity. -/
+theorem shared_lender_from_raw_preserves_words
+    (converted : lenderFromRaw identityAt expected raw = .ok lender) :
     raw = lender.pair.toRaw ∧ identityAt lender.pair.tableWord = some expected := by
-  unfold lenderFromRaw at admitted
-  split at admitted
+  unfold lenderFromRaw at converted
+  split at converted
   · contradiction
-  · injection admitted with equal
+  · injection converted with equal
     subst lender
     exact Wire.exact_pair_preserves_words_and_identity ‹_›
 
-/-- An absent or half-null required pair supplies no admitted lender. -/
+/-- An absent or half-null required pair cannot supply a typed lender. -/
 theorem incomplete_input_cannot_supply_lender (identityAt : Nat → Option Wire.Identity)
     (expected : Wire.Identity) (word : Nat) :
     lenderFromRaw identityAt expected Wire.RawPair.null = .error .requiredPairAbsent ∧
@@ -519,11 +519,11 @@ theorem incomplete_input_cannot_supply_lender (identityAt : Nat → Option Wire.
     lenderFromRaw identityAt expected ⟨some word, none⟩ = .error .malformedPair :=
   ⟨rfl, rfl, rfl⟩
 
-/-- An admitted lender takes one credit and uses the original exact pair.
+/-- Retaining from a typed lender adds one credit and uses the original exact pair.
 The shared value decoder receives this pair in its typed wire. The unsafe
 Rust clone entry requires the caller to establish the same premise. -/
-theorem admitted_lender_retains_original
-    (lender : AdmittedLender identityAt expected)
+theorem shared_lender_retains_original
+    (lender : SharedLender identityAt expected)
     (acquired : CheckedAcquisition limit before (.ok lender.pair) (.ok result) after) :
     result = lender.pair ∧ identityAt result.tableWord = some expected ∧
       after.strong = before.strong + 1 ∧ after.weak = before.weak := by
@@ -533,24 +533,24 @@ theorem admitted_lender_retains_original
       exact ⟨rfl, lender.exactIdentity, by simp [State.strong, Nat.add_right_comm], rfl⟩
 
 /-- Persistence charges the root object and checks its initial depth while
-borrowing the admitted caller owner. -/
+borrowing the caller's existing owner. -/
 def checkRootBudget (objects depth : Nat) : Except Wire.Error Nat :=
   match objects, depth with
   | 0, _ | _, 0 => .error .budgetOutOfRange
   | remaining + 1, _ + 1 => .ok remaining
 
-/-- Save borrows an admitted root. Its only root-related acquisition
+/-- Save borrows the caller's root. Its only root-related acquisition
 selects the persistence facet for the active frame after the budget passes.
 The native writer opens before this lookup, as checked by the Rust fixtures. -/
 def selectSaveRoot (identityAt : Nat → Option Wire.Identity) (catalog : Wire.SharedCatalog identityAt)
-    (root : AdmittedLender identityAt rootIdentity) (persistence : Wire.Identity)
+    (root : SharedLender identityAt rootIdentity) (persistence : Wire.Identity)
     (objects depth : Nat) : Except Wire.Error Wire.PresentPair :=
   (checkRootBudget objects depth).bind fun _ =>
     Wire.selectSharedView identityAt catalog persistence root.pair
 
 /-- Budget refusal returns its error and has no acquisition or count effect. -/
 theorem persistence_budget_refusal_skips_retain
-    (root : AdmittedLender identityAt rootIdentity)
+    (root : SharedLender identityAt rootIdentity)
     (exhausted : objects = 0 ∨ depth = 0)
     (save : CheckedAcquisition limit before
       (selectSaveRoot identityAt catalog root persistence objects depth) result after) :
@@ -566,7 +566,7 @@ theorem persistence_budget_refusal_skips_retain
 /-- Even at capacity a refused save returns its budget error. A retain would
 require room, and the refused request never reaches that transition. -/
 theorem persistence_budget_refusal_at_capacity
-    (root : AdmittedLender identityAt rootIdentity)
+    (root : SharedLender identityAt rootIdentity)
     (exhausted : objects = 0 ∨ depth = 0) (full : before.strong = limit)
     (save : CheckedAcquisition limit before
       (selectSaveRoot identityAt catalog root persistence objects depth) result after) :
@@ -581,7 +581,7 @@ theorem persistence_budget_refusal_at_capacity
 /-- A successful save borrows the original root and retains its exact
 persistence facet once. This models the active frame, before its later drop. -/
 theorem persistence_frame_retains_projection_once
-    (root : AdmittedLender identityAt rootIdentity)
+    (root : SharedLender identityAt rootIdentity)
     (budget : checkRootBudget objects depth = .ok remaining)
     (save : CheckedAcquisition limit before
       (selectSaveRoot identityAt catalog root persistence objects depth) (.ok projection) after) :
@@ -629,16 +629,16 @@ theorem downgrade_retains_same_control (pair : Wire.PresentPair) (control : Nat)
   cases retained
   exact ⟨token.symm, rfl, by simp [State.weak, State.implicitWeak, Nat.add_right_comm]⟩
 
-/-- The borrowed weak wire carries a present header and exact contract after
-raw admission. It uses the same catalog even when the value has expired. -/
-structure AdmittedWeakLender (checkWeak : Nat → Wire.Identity → Except Wire.Error Unit)
+/-- A typed weak lender names a present control block with the declared interface.
+It uses the same catalog even when the value has expired. -/
+structure WeakLender (checkWeak : Nat → Wire.Identity → Except Wire.Error Unit)
     (expected : Wire.Identity) where
   control : Nat
   exact : checkWeak control expected = .ok ()
 
 /-- Validate the weak header and exact contract before establishing a lender. -/
 def weakLenderFromRaw (checkWeak : Nat → Wire.Identity → Except Wire.Error Unit)
-    (expected : Wire.Identity) (raw : Option Nat) : Except Wire.Error (AdmittedWeakLender checkWeak expected) :=
+    (expected : Wire.Identity) (raw : Option Nat) : Except Wire.Error (WeakLender checkWeak expected) :=
   match raw with
   | none => .error .requiredPairAbsent
   | some control =>

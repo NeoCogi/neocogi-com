@@ -53,7 +53,7 @@ pub unsafe trait ComRustInterface: ComInterface + Sized {
 /// # Safety
 /// `Base` must be this marker or an ancestor reached solely through first-base
 /// edges. Its complete vtable must start at offset zero of this marker's table,
-/// with the same object address and compatible call admission. This proof grants
+/// with the same object address and compatible receiver access. This proof grants
 /// no ownership transfer or separately queried base-interface identity.
 #[doc(hidden)]
 pub unsafe trait __NcScopedPrefix<const IID: u128>: ComInterface {
@@ -65,9 +65,9 @@ pub unsafe trait __NcScopedPrefix<const IID: u128>: ComInterface {
 ///
 /// This type has no public constructor, Clone, Copy, or ownership conversion.
 /// A view is tied to the live target borrow supplied by its owner or lender.
-/// Its raw pair may
-/// address an inherited prefix whose actual projected identity remains derived;
-/// such a pointer must not be adopted as a base COM reference by a cast.
+/// Its raw pair may address an inherited prefix whose table still identifies
+/// the derived interface. A separately owned base interface requires selecting
+/// the base's exact table.
 /// Its unsized tail always has length zero: the dynamic extent is exactly the
 /// pair's two words. References are fat, while all stored handles remain two words.
 #[repr(C)]

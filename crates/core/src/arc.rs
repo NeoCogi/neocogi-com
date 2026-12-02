@@ -43,7 +43,7 @@ impl<T: ComInterface + ?Sized> Clone for NonNullComRaw<T> {
     }
 }
 impl<T: ComInterface + ?Sized> NonNullComRaw<T> {
-    /// Imports the two addresses of a complete raw pair without reading them.
+    /// Returns the object and table pointers when both are non-null.
     pub(crate) fn new(raw: ComRaw<T>) -> Option<Self> {
         Some(Self {
             object: NonNull::new(raw.object)?,
@@ -51,7 +51,7 @@ impl<T: ComInterface + ?Sized> NonNullComRaw<T> {
         })
     }
 
-    /// Imports a pair whose two addresses the caller already established.
+    /// Constructs the pair from two pointers the caller knows are non-null.
     ///
     /// # Safety
     /// Both raw words are non-null.
@@ -62,13 +62,13 @@ impl<T: ComInterface + ?Sized> NonNullComRaw<T> {
         }
     }
 
-    /// Imports a pair from an already admitted optional slot.
+    /// Returns the pair when the optional slot contains a non-null object.
     ///
     /// # Safety
     /// The two words are either both null or both non-null.
     unsafe fn from_optional(raw: ComRaw<T>) -> Option<Self> {
         let object = NonNull::new(raw.object)?;
-        // SAFETY: A present object in an admitted slot has a present table.
+        // SAFETY: By the caller's contract, a non-null object has a non-null table.
         let vtable = unsafe { NonNull::new_unchecked(raw.vtable.cast_mut()) };
         Some(Self { object, vtable })
     }
@@ -82,7 +82,7 @@ impl<T: ComInterface + ?Sized> NonNullComRaw<T> {
     }
 }
 
-/// Call-scoped shared backing with an admitted exact method view.
+/// Call-scoped borrow of a shared owner and its exact interface table.
 /// A copy borrows the original owner and acquires no ownership credit.
 #[repr(transparent)]
 pub struct NcSharedLender<T: ComInterface + ?Sized> {
@@ -98,7 +98,7 @@ impl<T: ComInterface + ?Sized> Clone for NcSharedLender<T> {
 }
 
 impl<T: ComInterface + ?Sized> NcSharedLender<T> {
-    /// Acquires one independent owner of this admitted view.
+    /// Increments the strong count and returns an owner with the same pair.
     ///
     /// # Safety
     /// The source still lends its common shared header and exact table.
@@ -228,7 +228,7 @@ impl<T: crate::ComRustInterface> core::ops::DerefMut for ComMut<'_, T> {
     }
 }
 impl<T: ComInterface + ?Sized> ComArc<T> {
-    /// Adopts one complete strong transfer without retaining.
+    /// Takes ownership of the raw pair's existing strong reference.
     ///
     /// # Safety
     /// A complete record must identify a live T implementation with a valid
@@ -243,7 +243,7 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
         }
     }
 
-    /// Adopts an optional strong transfer without retaining.
+    /// Takes ownership of a present strong reference or returns `None` for absence.
     ///
     /// # Safety
     /// Absence is two null words. A present record satisfies the exact interface,
@@ -315,7 +315,7 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
             self.raw.vtable.cast()
         } else {
             // SAFETY: the source keeps the shared catalog live and the signed
-            // bound admits the selected facet.
+            // bound permits the selected interface's threading mode.
             unsafe { control.as_ref().try_cast(&U::INTERFACE_ID) }?.cast()
         };
         // SAFETY: The live source lends the common header and selection proves
@@ -367,7 +367,7 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
         unsafe { Self::from_present_borrowed(raw) }
     }
 
-    /// Wraps an optional shared borrow from an admitted ABI slot.
+    /// Constructs a shared borrow from a present pair, or returns `None` for absence.
     ///
     /// # Safety
     /// Absence is two null words. A present pair satisfies the exact interface,
@@ -407,8 +407,9 @@ impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
     /// Validates a raw mutable borrow before exposing typed methods.
     ///
     /// # Safety
-    /// A present pair has a readable common prefix. An exact match grants an
-    /// exclusive borrow for 'a and satisfies T's signed permissions.
+    /// A present pair has a readable common prefix. When the identity matches,
+    /// the lender grants exclusive access for 'a and satisfies the lifetime and
+    /// signed threading requirements of [`Self::from_raw`].
     #[doc(hidden)]
     pub unsafe fn try_from_raw(raw: ComRaw<T>) -> Result<Self, NcStatus> {
         let raw = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
@@ -428,7 +429,7 @@ impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
         unsafe { Self::from_present_borrowed(NonNullComRaw::from_present(raw)) }
     }
 
-    /// Wraps an optional exclusive borrow from an admitted ABI slot.
+    /// Constructs an exclusive borrow from a present pair, or returns `None` for absence.
     ///
     /// # Safety
     /// Absence is two null words. A present pair satisfies the exact interface,
@@ -492,7 +493,7 @@ impl<T: ComInterface + ?Sized> core::fmt::Debug for ComRef<'_, T> {
     }
 }
 
-/// Internal checks and custody operations used by native adapters.
+/// Interface validation and shared ownership operations for native adapters.
 pub(crate) mod raw {
     use super::NonNullComRaw;
     use core::{ffi::c_void, ptr::NonNull};
@@ -514,7 +515,7 @@ pub(crate) mod raw {
         checked
     }
 
-    /// Moves an admitted shared credit to a new exact table or settles it.
+    /// Moves the strong reference to the selected interface or releases it if lookup fails.
     ///
     /// # Safety
     /// Source transfers one genuine shared credit, and the caller supplies a
@@ -562,7 +563,7 @@ mod tests {
     /// word is unreadable. A stack dispatch borrow never reads a shared header.
     #[test]
     fn nullable_slots_and_header_free_borrows() {
-        // SAFETY: Two null words denote absence for every admitted optional slot.
+        // SAFETY: Two null words denote absence for each optional interface slot.
         unsafe {
             assert!(ComRef::<IUnknown>::from_optional_raw(ComRaw::null()).is_none());
             assert!(ComMut::<IUnknown>::from_optional_raw(ComRaw::null()).is_none());

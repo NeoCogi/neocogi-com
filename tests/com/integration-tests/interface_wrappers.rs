@@ -109,8 +109,8 @@ static ALTERNATE_DERIVED: IDerivedVTable = IDerivedVTable {
     },
 };
 
-/// Adopted exact callable adapters survive clone and identity query. Discovery
-/// and weak promotion resolve the canonical provider table for the same object.
+/// A shared owner constructed from a raw pair keeps its supplied table through
+/// clone and identity query. Discovery and weak promotion use the canonical table.
 #[test]
 fn shared_identity_queries_preserve_the_exact_adapter_view() {
     use neocogi_com_sdk::IUnknown;

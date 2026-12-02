@@ -56,8 +56,8 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
     let interface_count = quote! { #nc::__nc_count_object_interfaces(#interface_chains) };
     let providers = args.interfaces.iter().map(|iface| &iface.vtable_for_path).collect::<Vec<_>>();
     let abis = args.interfaces.iter().map(|iface| &iface.abi_path).collect::<Vec<_>>();
-    // Only the selected provider policy exists; shared calls have no dynamic
-    // exclusive-admission branch. All unsafe layout work belongs to typed support.
+    // Generate the concrete storage type once. Method thunks borrow the
+    // receiver through that type's layout.
     let unknown_vtable = quote! { &#nc::lifetime::IUNKNOWN_VTABLE };
     let storage = match args.ownership {
         ObjectOwnership::Shared => quote! { #nc::__ComSharedInner<Self> },

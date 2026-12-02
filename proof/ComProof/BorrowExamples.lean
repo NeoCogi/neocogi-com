@@ -39,7 +39,7 @@ private def fixtures (slots : List (SlotId × ResultSlot))
     fun table => (grants.find? fun entry => entry.1.pair.tableWord == table).map (fun entry => entry.1.identity),
     fun call => (grants.find? fun entry => entry.1.invocation == call).map (fun entry => entry.1.slot)⟩
 
-/-- The provider admits a selected field facet under the receiver borrow. -/
+/-- The provider lends a selected field facet under the receiver borrow. -/
 private def fieldGrant (call : Nat) (slot : SlotId) (receiverAccess : Access)
     (receiverMode : Threading) (access : Access) (mode : Threading) : ResultGrant :=
   ⟨call, slot, root, receiverAccess, receiverMode, 10, field, 11, access, access, mode,
@@ -47,10 +47,10 @@ private def fieldGrant (call : Nat) (slot : SlotId) (receiverAccess : Access)
 
 /-- Checked field results keep their receiver's authority tree. -/
 private theorem fieldOrigin {context : CheckedResults} {call slot receiverAccess receiverMode access mode delivery}
-    (admitted : context.Admits (fieldGrant call slot receiverAccess receiverMode access mode) delivery) :
+    (matched : context.MatchesGrant (fieldGrant call slot receiverAccess receiverMode access mode) delivery) :
     BorrowOrigin context root receiverMode receiverAccess field access
       ⟨delivery.scope, mode, .result (fieldGrant call slot receiverAccess receiverMode access mode)⟩ :=
-  .receiverResult admitted ⟨[0], rfl⟩ (fun same => False.elim ((by decide : field ≠ root) same))
+  .receiverResult matched ⟨[0], rfl⟩ (fun same => False.elim ((by decide : field ≠ root) same))
 
 private def readSlot : SlotId := ⟨1, 6⟩
 private def readGrant : ResultGrant := fieldGrant 1 readSlot .exclusive localMode .shared safeMode
@@ -305,7 +305,7 @@ private def guardCallback (child : Tree) : Tree :=
 private def guardWorker : Tree :=
   .writing guardChild .exclusive ⟨.worker, sendMode, .reborrow⟩ .idle
 
-private theorem projectChild {grant : ResultGrant} (admitted : guardContext.Admits grant .callback)
+private theorem projectChild {grant : ResultGrant} (matched : guardContext.MatchesGrant grant .callback)
     (independent : grant.receiver.rootId ≠ grant.lender.rootId)
     (guard : grant.guard = guardRoot) (mode : grant.lenderMode = localMode)
     (access : grant.lenderAccess = .exclusive) (borrowAccess : grant.access = .exclusive)
@@ -313,7 +313,7 @@ private theorem projectChild {grant : ResultGrant} (admitted : guardContext.Admi
     (descendant : grant.lender ≠ grant.guard) :
     BorrowStep guardContext .exclusive guardRoot localMode .idle
       (.issue .ordinary (.guardProjection grant)) (projectGuard grant .idle) := by
-  have origin := BorrowOrigin.guardProjection admitted independent nested descendant
+  have origin := BorrowOrigin.guardProjection matched independent nested descendant
   rw [guard, mode, access, borrowAccess, borrowMode] at origin
   exact .writeIdle origin trivial
 
@@ -377,7 +377,7 @@ example : Valid guardContext .exclusive guardRoot localMode (projectGuard siblin
    (projectChild (grant := replacedGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩ (by decide)
     rfl rfl rfl rfl rfl ⟨[0], rfl⟩ (by decide)).preserves .idle⟩
 
-/-- Another place in the same tree cannot stand in for the admitted guard. -/
+/-- Another place in the same tree cannot stand in for the guard that lends this value. -/
 example (before after : State) :
     ¬ Step guardContext .exclusive guardSibling localMode before
       (.issue .callback (.result guardGrant)) after := by
@@ -480,7 +480,7 @@ example : Trace CheckedResults.empty .shared root safeMode State.start
 ## A Local receiver lends from a separate Shared lender of the same allocation
 
 `ISameAllocationLender::lend` dispatches through the Local receiver while a
-mutex guard retains the Shared owner. The admitted callback pair identifies
+mutex guard retains the Shared owner. The returned callback pair identifies
 the Shared view. Both handles name object 10 and have separate authority
 roots. The grant attests the guard and invocation, and the tree follows the
 Shared owner. A later protocol error can reject the call after the callback ran.
@@ -502,8 +502,7 @@ private def sharedTableIdentity (table : Nat) : Option Wire.Identity :=
   | _ => none
 private def deliveredPair : Wire.PresentPair := sameAllocationGrant.pair
 
-/-- The checked present callback and this particular live provider grant
-supply admission. Receipt of the pair alone does not prove a live guard. -/
+/-- This context records the returned pair and the provider's grant for its live guard. -/
 private def sameAllocationContext : CheckedResults where
   slots slot := if slot = sameAllocationSlot then some (sameAllocationGrant.declaration .callback) else none
   granted grant delivery :=
@@ -555,8 +554,8 @@ example : let substituted := { sameAllocationGrant with lender := root }
     ¬ BorrowOrigin sameAllocationContext root localMode .shared root .shared
       ⟨.callback, safeMode, .result substituted⟩ := by
   intro substituted origin
-  obtain ⟨_, _, _, _, _, admitted⟩ := origin.result_admitted
-  rcases admitted.2.1.1 with other | other <;>
+  obtain ⟨_, _, _, _, _, matched⟩ := origin.result_matches_grant
+  rcases matched.2.1.1 with other | other <;>
     cases congrArg (fun grant => grant.lender.rootId) other
 
 /-- The Shared guard cannot install its callback on an exclusive root, even
@@ -572,15 +571,15 @@ example : let retry := { sameAllocationGrant with invocation := 15 }
     ¬ BorrowOrigin sameAllocationContext guardedSharedRoot safeMode .shared guardedSharedRoot .shared
       ⟨.callback, safeMode, .result retry⟩ := by
   intro retry origin
-  obtain ⟨_, _, _, _, _, admitted⟩ := origin.result_admitted
-  rcases admitted.2.1.1 with other | other <;>
+  obtain ⟨_, _, _, _, _, matched⟩ := origin.result_matches_grant
+  rcases matched.2.1.1 with other | other <;>
     cases congrArg ResultGrant.invocation other
 
 example : ¬ BorrowOrigin sameAllocationContext guardedSharedRoot safeMode .shared guardedSharedRoot .shared
     ⟨.ordinary, safeMode, .result sameAllocationGrant⟩ := by
   intro origin
-  obtain ⟨_, _, _, _, scope, admitted⟩ := origin.result_admitted
-  rw [admitted.2.1.2] at scope
+  obtain ⟨_, _, _, _, scope, matched⟩ := origin.result_matches_grant
+  rw [matched.2.1.2] at scope
   cases scope
 
 example : (Wire.replayCallback .notCalled
@@ -656,7 +655,7 @@ example (before after : State) (table : Nat) (wrong : table = 42 ∨ table = 43)
     ¬ Step sameAllocationContext .shared guardedSharedRoot safeMode before
       (.issue .callback (.result wrongGrant)) after := by
   rcases wrong with rfl | rfl <;>
-    intro wrongGrant entry <;> have checked := entry.enter_admitted.2.2.2.1 <;> cases checked
+    intro wrongGrant entry <;> have checked := entry.enter_matches_grant.2.2.2.1 <;> cases checked
 
 /-- Checking a different declared identity against its own valid table does
 not satisfy the actual slot declaration. -/
@@ -665,7 +664,7 @@ example (before after : State) :
     ¬ Step sameAllocationContext .shared guardedSharedRoot safeMode before
       (.issue .callback (.result wrongGrant)) after := by
   intro wrongGrant entry
-  have declaration := entry.enter_admitted.1
+  have declaration := entry.enter_matches_grant.1
   cases declaration
 
 /-!
@@ -963,14 +962,14 @@ example : ¬ BorrowStep twoFacetContext .shared root localMode (.reading field s
   have valid := step.preserves (.reading (fieldOrigin (delivery := .ordinary) ⟨rfl, rfl, rfl, rfl, rfl⟩) trivial .idle .idle)
   cases valid with
   | reading origin _ _ _ =>
-      obtain ⟨_, _, _, delivery, _, admitted⟩ := origin.result_admitted
-      cases delivery <;> exact (by decide : ¬ twoFacetContext.slots wrongTransferMode.slot = some (wrongTransferMode.declaration _)) admitted.1
+      obtain ⟨_, _, _, delivery, _, matched⟩ := origin.result_matches_grant
+      cases delivery <;> exact (by decide : ¬ twoFacetContext.slots wrongTransferMode.slot = some (wrongTransferMode.declaration _)) matched.1
 
 example : ¬ BorrowOrigin twoFacetContext root localMode .shared field .shared
     ⟨.ordinary, ⟨false, true⟩, .result syncOnlyMode⟩ := by
   intro origin
-  obtain ⟨_, _, _, delivery, _, admitted⟩ := origin.result_admitted
-  cases delivery <;> exact (by decide : ¬ twoFacetContext.slots syncOnlyMode.slot = some (syncOnlyMode.declaration _)) admitted.1
+  obtain ⟨_, _, _, delivery, _, matched⟩ := origin.result_matches_grant
+  cases delivery <;> exact (by decide : ¬ twoFacetContext.slots syncOnlyMode.slot = some (syncOnlyMode.declaration _)) matched.1
 
 /-!
 ## Inherited borrows from a derived mutable receiver

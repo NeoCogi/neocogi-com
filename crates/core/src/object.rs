@@ -83,13 +83,17 @@ unsafe impl Sync for IUnknownVTable {}
 ///   provider code stay valid throughout the access granted by the slot. A
 ///   [`crate::ComRef`] or [`crate::ComMut`] carries a live shared or exclusive
 ///   target borrow from its lender and can refer to caller-owned storage.
-/// - Checked raw admission tests the pointer words before reading the table.
-///   An exact identity check precedes typed ABI argument or result dispatch.
+/// - A checked constructor such as [`crate::ComRef::try_from_raw`] checks both
+///   pointer words before reading the table and validating its exact identity.
+///   A slot that directly transfers a typed owner or lends a typed borrow
+///   requires the producer to supply that exact pair. By-value boxed inputs
+///   go through [`crate::ComBox::try_from_raw`] at receiver entry.
 ///   An inherited Rust view may use a physically compatible base table prefix;
 ///   conversion to an exact raw ABI slot requires that slot's identity.
 /// - The marker's Rust `Send` and `Sync` traits and `Self::THREADING` agree
 ///   with its signed identity. Every advertised interface fulfills its own
-///   signed requirements, including method admission. A projection uses the selected interface's permissions.
+///   signed requirements when granting access to a method receiver. A projection
+///   uses the selected interface's permissions.
 /// - Ownership transfers are governed by the declaring ABI slot. A shared
 ///   owner relies on a common shared lifetime header with a catalog for its view.
 ///   A boxed owner relies on the allocation's boxed lifetime header.
@@ -122,7 +126,7 @@ pub unsafe trait ComInterface: __NcSupportedBy<Self> {
 /// The source can be the concrete provider during allocation or the interface
 /// already held by a caller during same-object selection.
 /// Imported NCIDL bindings check the marker's own `Send` and `Sync` traits.
-/// Manual adapters must also uphold this contract for each source they admit.
+/// Manual adapters must uphold this contract for each supported source.
 #[doc(hidden)]
 pub unsafe trait __NcSupportedBy<Source: ?Sized> {}
 

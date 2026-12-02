@@ -70,7 +70,7 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
         unsafe { drop(Box::from_raw(control.cast::<Self>())) };
     }
 
-    /// Recovers the shared Rust value from an admitted receiver.
+    /// Recovers the shared Rust value from a valid receiver pointer.
     ///
     /// # Safety
     /// A nonnull object identifies this exact live storage. The caller retains
@@ -148,7 +148,7 @@ impl<T: ComObject> __ComBoxedInner<T> {
         unsafe { ComBox::__nc_from_non_null_parts(object, table) }
     }
 
-    /// Recovers the exclusive Rust value from an admitted receiver.
+    /// Recovers the exclusive Rust value from a valid receiver pointer.
     ///
     /// # Safety
     /// A nonnull object identifies this exact live boxed storage. The caller

@@ -409,7 +409,7 @@ fn provider_registration_recovers_existing_context_through_raw_api() {
     }
     assert_eq!(receipt.calls, 1);
     assert_eq!(receipt.bytes, expected, "named NCB retains the complete v1 document");
-    // SAFETY: Successful restore initialized one admitted root owner.
+    // SAFETY: Successful restore initialized one typed root owner.
     let restored = unsafe { root.assume_init() };
     assert_eq!(restored.query::<IPersistableAbi>().unwrap().schema_version().unwrap(), 1);
     assert_eq!(SELECTIONS.load(Ordering::Relaxed), 3);

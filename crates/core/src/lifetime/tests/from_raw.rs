@@ -1,4 +1,4 @@
-//! Raw admission tests own real references and observe allocator-local cleanup.
+//! Conversion from raw pointers using real references and provider-local cleanup.
 use super::*;
 use crate::{ComRaw, NcSharedWeakRaw, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_POINTER};
 
@@ -39,7 +39,7 @@ static STALE_BOX_CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
 /// The lifecycle prefix is readable even when identity metadata is missing.
 static MISSING_IDENTITY_BOX_TABLE: IUnknownVTable = IUnknownVTable { interface_id: core::ptr::null() };
 
-/// Checked adoption consumes a rejected boxed transfer through its declared policy.
+/// `ComBox::try_from_raw` releases a rejected boxed owner at the original allocation.
 #[test]
 fn boxed_owner_identity_rejection_destroys_and_frees_once() {
     /// The test transfers a real boxed allocation with a rejected interface identity.
@@ -61,15 +61,15 @@ fn boxed_owner_identity_rejection_destroys_and_frees_once() {
     reject::<AlternateInterface>(&BOX_CLASS, &BOX_ROOT, NC_E_NOINTERFACE);
 }
 
-/// A boxed transfer with a copied table adopts canonical dispatch without another reference.
+/// A checked boxed transfer with a copied table uses the allocation's canonical table.
 #[test]
-fn boxed_owner_adoption_uses_the_canonical_table_and_destroys_once() {
+fn boxed_try_from_raw_uses_the_canonical_table_and_destroys_once() {
     let (control, observed) = boxed_allocation();
     let copied = IUnknownVTable { ..BOX_ROOT };
     assert_ne!(&copied as *const _, &BOX_ROOT as *const _);
     let raw = ComRaw::<IUnknown> { object: control.cast(), vtable: &copied };
-    // SAFETY: the copied table matches this genuine boxed allocation. Both
-    // independent identity authorities are readable through checked adoption.
+    // SAFETY: the copied table matches this genuine boxed allocation. Its
+    // identity and the allocation's canonical catalog are readable during conversion.
     let owner = unsafe { crate::ComBox::<IUnknown>::try_from_raw(raw) }.unwrap();
     assert_eq!(owner.as_raw().object, control.cast());
     assert_eq!(owner.as_raw().vtable, &BOX_ROOT as *const _);
@@ -114,7 +114,7 @@ fn absent_and_half_null_boxed_owner_shapes_never_read_either_pointer() {
     }
 }
 
-/// Checked mutable imports reject incomplete pairs without touching storage.
+/// `ComMut::try_from_raw` rejects incomplete pairs before reading either pointee.
 #[test]
 fn raw_mutable_borrow_checks_presence_before_interface_metadata() {
     type Borrow<'a> = crate::ComMut<'a, IUnknown>;
@@ -134,7 +134,7 @@ fn raw_mutable_borrow_checks_presence_before_interface_metadata() {
     }
 }
 
-/// An admitted optional owner preserves its exact view and adopts one credit.
+/// `ComArc::from_optional_raw` preserves a present pair and takes its strong reference.
 #[test]
 fn optional_shared_transfer_preserves_the_incoming_view() {
     let (control, observed) = allocation();

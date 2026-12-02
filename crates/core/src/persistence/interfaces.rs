@@ -110,7 +110,7 @@ unsafe impl crate::ComInterface for IObjectChildrenAbi {
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`IObjectChildren`].
 pub struct IObjectChildrenWrapper {
-    /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
+    /// Object and method-table pointers borrowed from the caller's live handle.
     __nc_pointer: crate::ComInterfacePointer<IObjectChildrenAbi>,
 }
 unsafe impl crate::ComRustInterface for IObjectChildrenAbi {
@@ -447,7 +447,7 @@ unsafe impl crate::ComInterface for IPersistableAbi {
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`IPersistable`].
 pub struct IPersistableWrapper {
-    /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
+    /// Object and method-table pointers borrowed from the caller's live handle.
     __nc_pointer: crate::ComInterfacePointer<IPersistableAbi>,
 }
 unsafe impl crate::ComRustInterface for IPersistableAbi {
@@ -853,7 +853,7 @@ unsafe impl crate::ComInterface for IPersistenceFactoryAbi {
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`IPersistenceFactory`].
 pub struct IPersistenceFactoryWrapper {
-    /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
+    /// Object and method-table pointers borrowed from the caller's live handle.
     __nc_pointer: crate::ComInterfacePointer<IPersistenceFactoryAbi>,
 }
 unsafe impl crate::ComRustInterface for IPersistenceFactoryAbi {

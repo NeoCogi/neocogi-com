@@ -53,7 +53,7 @@ unsafe extern "C" fn destroy_context(context: *mut NcPersistenceContext) {
 ///
 /// # Safety
 /// Context is exclusively borrowed on its creating thread. The caller lends
-/// the admitted factory owner for the call. Reentry preserves both borrows.
+/// the typed factory owner for the call. Reentry preserves both borrows.
 unsafe extern "C" fn register_factory(context: *mut NcPersistenceContext, id: NcGuid, factory: &ComArc<IPersistenceFactoryAbi>) -> NcStatus {
     if context.is_null() {
         return NC_E_POINTER;
@@ -122,7 +122,7 @@ unsafe extern "C" fn restore_object_tree(
     let registry = unsafe { &*context.cast::<FactoryRegistry>() };
     match registry.restore_object_tree_with_limits(bytes, limits.into()) {
         Ok(root) => {
-            // SAFETY: The writable slot receives ownership of this admitted root.
+            // SAFETY: The writable slot receives ownership of this root owner.
             unsafe { out.write(root) };
             NC_OK
         }

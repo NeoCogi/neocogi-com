@@ -76,7 +76,7 @@ impl<T> Deref for ScopedComWriteGuard<'_, T> {
     type Target = T;
     /// Reborrows initialized state only while this guard holds the gate.
     fn deref(&self) -> &T {
-        // SAFETY: this guard still holds the sole provider admission.
+        // SAFETY: this guard holds exclusive access to the provider.
         unsafe { &*self.scope.value.get() }
     }
 }
@@ -88,7 +88,7 @@ impl<T> DerefMut for ScopedComWriteGuard<'_, T> {
     }
 }
 impl<T> Drop for ScopedComWriteGuard<'_, T> {
-    /// Releases admission after all temporary provider references have ended.
+    /// Allows another mutable borrow once this guard's reborrows have ended.
     fn drop(&mut self) {
         self.scope.busy.set(false);
     }

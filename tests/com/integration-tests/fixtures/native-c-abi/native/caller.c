@@ -1087,7 +1087,7 @@ NcStatus nc_c_move_boxed_child(NativeBoxedActions root, NativeBoxedActions child
     return root.vtable->replace_child(root.object, child, UINT32_C(7));
 }
 
-/* Rust supplies admitted live backing and owns raw transfer validation. */
+/* Rust supplies the live objects and checks incoming raw owners. */
 extern INativeValueAbi nc_rust_optional_lender(void *object);
 extern NativeValueOwner nc_rust_owned_optional_value(void *object);
 extern NativeValueOwner nc_rust_stale_optional_value(void);

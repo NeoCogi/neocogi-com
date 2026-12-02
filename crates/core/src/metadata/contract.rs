@@ -29,7 +29,7 @@ pub const NC_COM_ABI_VERSION: u32 = 4;
 /// Fixed marker before the version in native plugin descriptors and host APIs.
 ///
 /// This identifies the header family before the reader consults the version.
-/// NCAZ admits typed interface borrows and two-word optional interface slots.
+/// NCAZ identifies the ABI with typed interface borrows and two-word optional interface slots.
 /// It rejects previous layouts before reading their descriptor or host tails.
 pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_415a;
 
@@ -356,7 +356,7 @@ pub const NC_ABI_PASSING_OPTIONAL_COM_REF: u32 = 0x08;
 /// Exclusive owner output transferred through an out slot.
 pub const NC_ABI_PASSING_COM_BOX_OUT: u32 = 0x0a;
 // Passing tag 0x0b is reserved for the retired boxed weak result.
-/// One admitted shared weak owner returned through a native output slot.
+/// Transfers one `ComWeak` through a native output slot.
 pub const NC_ABI_PASSING_COM_WEAK_OUT: u32 = 0x0d;
 /// One-way copied result capacity with a separate initialized-prefix count.
 pub const NC_ABI_PASSING_OUTPUT_BUFFER: u32 = 0x0c;

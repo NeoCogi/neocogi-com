@@ -1429,7 +1429,7 @@ unsafe impl crate::ComInterface for IDeserializerAbi {
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`IDeserializer`].
 pub struct IDeserializerWrapper {
-    /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
+    /// Object and method-table pointers borrowed from the caller's live handle.
     __nc_pointer: crate::ComInterfacePointer<IDeserializerAbi>,
 }
 unsafe impl crate::ComRustInterface for IDeserializerAbi {
@@ -2900,7 +2900,7 @@ unsafe impl crate::ComInterface for ISerializationDiagnosticsAbi {
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`ISerializationDiagnostics`].
 pub struct ISerializationDiagnosticsWrapper {
-    /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
+    /// Object and method-table pointers borrowed from the caller's live handle.
     __nc_pointer: crate::ComInterfacePointer<ISerializationDiagnosticsAbi>,
 }
 unsafe impl crate::ComRustInterface for ISerializationDiagnosticsAbi {
@@ -3275,7 +3275,7 @@ unsafe impl crate::ComInterface for ISerializationFormatAbi {
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`ISerializationFormat`].
 pub struct ISerializationFormatWrapper {
-    /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
+    /// Object and method-table pointers borrowed from the caller's live handle.
     __nc_pointer: crate::ComInterfacePointer<ISerializationFormatAbi>,
 }
 unsafe impl crate::ComRustInterface for ISerializationFormatAbi {
@@ -3682,7 +3682,7 @@ unsafe impl crate::ComInterface for ISerializationOutputAbi {
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`ISerializationOutput`].
 pub struct ISerializationOutputWrapper {
-    /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
+    /// Object and method-table pointers borrowed from the caller's live handle.
     __nc_pointer: crate::ComInterfacePointer<ISerializationOutputAbi>,
 }
 unsafe impl crate::ComRustInterface for ISerializationOutputAbi {
@@ -3966,7 +3966,7 @@ unsafe impl crate::ComInterface for ISerializationPluginAbi {
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`ISerializationPlugin`].
 pub struct ISerializationPluginWrapper {
-    /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
+    /// Object and method-table pointers borrowed from the caller's live handle.
     __nc_pointer: crate::ComInterfacePointer<ISerializationPluginAbi>,
 }
 unsafe impl crate::ComRustInterface for ISerializationPluginAbi {
@@ -4888,7 +4888,7 @@ unsafe impl crate::ComInterface for ISerializerAbi {
 #[repr(transparent)]
 ///Borrowed Rust method wrapper for [`ISerializer`].
 pub struct ISerializerWrapper {
-    /// Opaque pointer borrowed from retained interface/control storage; provider entry admits value access.
+    /// Object and method-table pointers borrowed from the caller's live handle.
     __nc_pointer: crate::ComInterfacePointer<ISerializerAbi>,
 }
 unsafe impl crate::ComRustInterface for ISerializerAbi {

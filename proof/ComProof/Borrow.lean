@@ -8,7 +8,7 @@ descendant path even when its storage is a separate allocation. The model
 conservatively reserves the source place for lending. It does not infer Rust
 lifetimes or implement rustc's treatment of disjoint places and two-phase borrows.
 
-The tree records live borrows. Its root identifies the admitted lending handle.
+The tree records live borrows. Its root identifies the handle lending the value.
 A provider grant can identify the allocation separately from that handle. All independently callable routes
 to a boxed value must belong to the same tree for the exclusion theorem to apply.
 
@@ -39,7 +39,7 @@ namespace ComProof.Borrow
 /-- A path through one authority tree. Its root identifies the lending handle;
 separate handles can name the same allocation. -/
 structure Place where
-  /-- Identity of the actual owner or admitted guard rooting this tree. -/
+  /-- Identity of the owner or guard rooting this tree. -/
   rootId : Nat
   /-- Field path within this authority root. -/
   fields : List Nat
@@ -121,7 +121,7 @@ structure SlotId where
   ordinal : Nat
   deriving DecidableEq, Repr
 
-/-- The admission contract of a single declared result slot. -/
+/-- The access, delivery, and interface required by one result slot. -/
 structure ResultSlot where
   /-- Borrow reserved by the receiver portion of the call. -/
   receiverAccess : Access
@@ -150,11 +150,11 @@ structure ResultGrant where
   receiverMode : Threading
   /-- Receiver allocation identity supplied by the invocation. -/
   receiverObject : Nat
-  /-- Place of the provider's selected field or independently admitted lender. -/
+  /-- Place of the provider's selected field or independent lender. -/
   lender : Place
   /-- Allocation identity of the selected lender's target. -/
   lenderObject : Nat
-  /-- Available access at an independently admitted lender's tree root. -/
+  /-- Available access at an independent lender's tree root. -/
   lenderAccess : Access
   /-- Access the lender actually grants to the result. -/
   access : Access
@@ -174,8 +174,8 @@ structure ResultGrant where
 def ResultGrant.declaration (grant : ResultGrant) (delivery : ResultDelivery) : ResultSlot :=
   ⟨grant.receiverAccess, grant.access, grant.mode, delivery, grant.identity⟩
 
-/-- Binding declarations and provider admission evidence. The latter attests
-that this typed call has a real lender through the required lifetime.
+/-- Slot declarations and provider evidence that a typed call has a live lender
+for the required lifetime.
 Ordinary and scoped delivery carry the same exact present pair.
 Scoped authority starts at the first present callback. -/
 structure CheckedResults where
@@ -192,8 +192,8 @@ structure CheckedResults where
 def CheckedResults.empty : CheckedResults :=
   ⟨fun _ => none, fun _ _ => False, fun _ => none, fun _ => none⟩
 
-/-- Both the declared contract and the actual admitted grant justify a result. -/
-def CheckedResults.Admits (context : CheckedResults) (grant : ResultGrant)
+/-- The grant must match the declared slot, the provider's live lender, and the returned pair. -/
+def CheckedResults.MatchesGrant (context : CheckedResults) (grant : ResultGrant)
     (delivery : ResultDelivery) : Prop :=
   context.slots grant.slot = some (grant.declaration delivery) ∧
     context.granted grant delivery ∧
@@ -227,17 +227,17 @@ inductive BorrowOrigin (context : CheckedResults) : Place → Threading → Acce
   | reborrow : BorrowOrigin context place mode access place access ⟨scope, mode, .reborrow⟩
   | select : mode.WeakensTo borrowMode →
       BorrowOrigin context place mode access place access ⟨.ordinary, borrowMode, .facetSelection⟩
-  | receiverResult {grant : ResultGrant} (admitted : context.Admits grant delivery)
+  | receiverResult {grant : ResultGrant} (matched : context.MatchesGrant grant delivery)
       (nested : Within grant.receiver grant.lender)
       (samePlace : grant.lender = grant.receiver → grant.receiverMode.WeakensTo grant.mode) :
       BorrowOrigin context grant.receiver grant.receiverMode grant.receiverAccess grant.lender grant.access
         ⟨delivery.scope, grant.mode, .result grant⟩
-  | guardProjection {grant : ResultGrant} (admitted : context.Admits grant .callback)
+  | guardProjection {grant : ResultGrant} (matched : context.MatchesGrant grant .callback)
       (independent : grant.receiver.rootId ≠ grant.lender.rootId)
       (nested : Within grant.guard grant.lender) (descendant : grant.lender ≠ grant.guard) :
       BorrowOrigin context grant.guard grant.lenderMode grant.lenderAccess grant.lender grant.access
         ⟨.ordinary, grant.mode, .guardProjection grant⟩
-  | lenderCallback {grant : ResultGrant} (admitted : context.Admits grant .callback)
+  | lenderCallback {grant : ResultGrant} (matched : context.MatchesGrant grant .callback)
       (independent : grant.receiver.rootId ≠ grant.lender.rootId) :
       BorrowOrigin context grant.lender grant.mode grant.access grant.lender grant.access
         ⟨.callback, grant.mode, .result grant⟩
@@ -258,14 +258,14 @@ theorem BorrowOrigin.same_place (origin : BorrowOrigin context place mode taken 
   | receiverResult _ _ bounded => exact bounded same
 
 /-- An installed result edge recovers its exact declaration and that call's
-admitted grant. A different call with the same slot and lender is a different key. -/
-theorem BorrowOrigin.result_admitted
+grant. A different call with the same slot and lender is a different key. -/
+theorem BorrowOrigin.result_matches_grant
     (origin : BorrowOrigin context place mode taken target access ⟨scope, borrowMode, .result grant⟩) :
     target = grant.lender ∧ access = grant.access ∧ borrowMode = grant.mode ∧
-      ∃ delivery, scope = delivery.scope ∧ context.Admits grant delivery := by
+      ∃ delivery, scope = delivery.scope ∧ context.MatchesGrant grant delivery := by
   cases origin with
-  | receiverResult admitted _ _ => exact ⟨rfl, rfl, rfl, _, rfl, admitted⟩
-  | lenderCallback admitted _ => exact ⟨rfl, rfl, rfl, .callback, rfl, admitted⟩
+  | receiverResult matched _ _ => exact ⟨rfl, rfl, rfl, _, rfl, matched⟩
+  | lenderCallback matched _ => exact ⟨rfl, rfl, rfl, .callback, rfl, matched⟩
 
 /-- Independent delivery starts at the selected lender, not at a sibling
 place or at the unrelated call receiver. -/
@@ -278,7 +278,7 @@ theorem BorrowOrigin.independent_source
       exact False.elim (independent (congrArg Place.rootId atChild).symm)
   | lenderCallback => rfl
 
-/-- Worker admission uses the same mode that nested reborrows will inherit. -/
+/-- Sending a borrow to a worker uses the same mode that nested reborrows inherit. -/
 def Borrow.permits (borrow : Borrow) (access : Access) : Prop :=
   match borrow.scope with
   | .ordinary | .callback => True
@@ -332,7 +332,7 @@ theorem shared_source_allows_lender_read (access : Access) (place : Place)
     (borrow : Borrow) (child older : Tree) :
     lenderAccess access (.reading place borrow child older) = some .shared := rfl
 
-/-- Well-formed authority and admitted borrows. Descendants inherit their
+/-- Well-formed authority and live borrows. Descendants inherit their
 lender's recorded mode. An older shared sibling still borrows the source
 with its original mode. Only exclusive source authority creates a writer. -/
 inductive Valid (context : CheckedResults) : Access → Place → Threading → Tree → Prop where
@@ -375,22 +375,22 @@ def Event.canNest (parent : Borrow) : Event → Prop
           | .result _ => False
   | _ => True
 
-/-- The admission required by a result issue, independent of edge placement. -/
-def Event.resultAdmission (context : CheckedResults) : Event → Prop
+/-- Each issued result must match its invocation's grant, independent of edge placement. -/
+def Event.MatchesResultGrant (context : CheckedResults) : Event → Prop
   | .issue scope (.result grant) =>
-      ∃ delivery, scope = delivery.scope ∧ context.Admits grant delivery
+      ∃ delivery, scope = delivery.scope ∧ context.MatchesGrant grant delivery
   | _ => True
 
-private theorem BorrowOrigin.event_admission
+private theorem BorrowOrigin.event_matches_result_grant
     (origin : BorrowOrigin context place mode taken target access ⟨scope, borrowMode, source⟩) :
-    (Event.issue scope source).resultAdmission context := by
+    (Event.issue scope source).MatchesResultGrant context := by
   cases origin with
   | reborrow | select | guardProjection => exact trivial
-  | receiverResult admitted _ _ => exact ⟨_, rfl, admitted⟩
-  | lenderCallback admitted _ => exact ⟨.callback, rfl, admitted⟩
+  | receiverResult matched _ _ => exact ⟨_, rfl, matched⟩
+  | lenderCallback matched _ => exact ⟨.callback, rfl, matched⟩
 
-private theorem Borrow.finish_admission (borrow : Borrow) :
-    borrow.finishEvent.resultAdmission context := by
+private theorem Borrow.finish_matches_result_grant (borrow : Borrow) :
+    borrow.finishEvent.MatchesResultGrant context := by
   cases borrow with
   | mk scope mode source => cases scope <;> cases source <;> exact trivial
 
@@ -420,12 +420,12 @@ inductive BorrowStep (context : CheckedResults) : Access → Place → Threading
       BorrowStep context .exclusive place mode (.writing target returned borrow before) event
         (.writing target returned borrow after)
 
-/-- Nesting and sibling navigation keep the issued grant's admission evidence. -/
-theorem BorrowStep.result_admission (step : BorrowStep context access place mode before event after) :
-    event.resultAdmission context := by
+/-- Nesting and sibling navigation preserve the link between an issued result and its grant. -/
+theorem BorrowStep.matches_result_grant (step : BorrowStep context access place mode before event after) :
+    event.MatchesResultGrant context := by
   induction step with
-  | readIdle origin _ | readMore origin _ | writeIdle origin _ => exact origin.event_admission
-  | endRead | endWrite => exact Borrow.finish_admission _
+  | readIdle origin _ | readMore origin _ | writeIdle origin _ => exact origin.event_matches_result_grant
+  | endRead | endWrite => exact Borrow.finish_matches_result_grant _
   | inReader _ _ ih | inOlder _ ih | inWriter _ _ ih => exact ih
 
 /-- Using a tree with shared authority cannot yield a whole-value exclusive claim. -/
@@ -553,7 +553,7 @@ def Event.isPlain : Event → Prop
 
 /-- Only the Wire first-entry transition can install a borrow for an ABI result callback.
 Absence and duplicates update the invocation without opening borrows.
-Finishing removes the matched edge and keeps that invocation's history. -/
+Finishing removes the callback edge and keeps that invocation's history. -/
 inductive Step (context : CheckedResults) (access : Access) (place : Place) (mode : Threading) :
     State → Event → State → Prop where
   | plain : BorrowStep context access place mode before event after → event.isPlain →
@@ -597,18 +597,18 @@ theorem Step.enter_records
   | plain _ impossible => exact False.elim impossible
   | enter => simp [InvocationProgress.record]
 
-/-- An admitted callback uses the returned pair of its actual declared slot.
+/-- A callback uses the returned pair of its declared slot.
 The provider's grant continues to supply the live lender and its permissions. -/
-theorem Step.enter_admitted
+theorem Step.enter_matches_grant
     (step : Step context access place mode before (.issue .callback (.result grant)) after) :
-    context.Admits grant .callback := by
+    context.MatchesGrant grant .callback := by
   cases step with
   | plain _ impossible => exact False.elim impossible
   | enter placement _ _ =>
-      obtain ⟨delivery, scope, admitted⟩ := placement.result_admission
+      obtain ⟨delivery, scope, matched⟩ := placement.matches_result_grant
       cases delivery with
       | ordinary => cases scope
-      | callback => exact admitted
+      | callback => exact matched
 
 private theorem advance_stays_started (advanced :
     Wire.advanceCallback progress event = some next) : next ≠ .notCalled := by

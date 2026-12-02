@@ -212,7 +212,8 @@ mod tests {
         // SAFETY: the encoded record and its referenced storage remain live.
         let mut raw = unsafe { encoded.as_ptr().read() };
         raw.valid = 7;
-        // SAFETY: Every weak member is admitted. The trailing raw bool must be checked.
+        // SAFETY: the encoded record keeps each weak handle's control alive.
+        // Decoding checks the trailing raw bool.
         let code = store.capture(unsafe { NcValueRef::from_raw(&raw) }.unwrap());
         assert_eq!(code, Err(NC_E_INVALID_ARG));
         assert!(store.get().unwrap().same_object(&stored));
@@ -261,10 +262,10 @@ mod tests {
         assert!(freed);
     }
 
-    /// A valid returned token passes adoption before companion output fails.
-    /// The transferred weak is the only explicit weak owner of its allocation.
+    /// A caller takes ownership of the last explicit weak handle, then drops it
+    /// when a companion output fails to decode.
     #[test]
-    fn adopted_weak_result_drops_on_late_output_error() {
+    fn returned_weak_owner_drops_on_late_output_error() {
         /// Preserves the genuine thunk's weak transfer and changes one wire byte.
         unsafe extern "C" fn invalid_flags(
             this: *mut core::ffi::c_void,
@@ -332,7 +333,7 @@ mod tests {
         table.get = null_result;
         let raw = owner.into_raw();
         // SAFETY: the table preserves Store's identity and lifecycle, changes only
-        // the test output, and remains alive until the adopted sole owner drops.
+        // the test output, and remains alive until the reconstructed ComBox drops.
         let malformed = unsafe { ComBox::<StoreAbi>::from_raw(ComRaw { object: raw.object, vtable: &table }) };
         assert_eq!(malformed.get().unwrap_err(), NC_E_POINTER);
         drop(malformed);

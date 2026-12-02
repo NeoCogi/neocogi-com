@@ -186,7 +186,7 @@ fn release_weak_count(count: &AtomicUsize) -> bool {
     }
 }
 
-/// Selects an exact interface table from already-admitted immutable metadata.
+/// Selects an exact interface table from the allocation's immutable metadata.
 ///
 /// # Safety
 /// Metadata and every table remain valid through this lookup.
@@ -199,7 +199,7 @@ unsafe fn try_cast(info: &NcObjectTypeInfo, requested: &NcInterfaceId) -> Result
 
 impl NcSharedLifetimeState {
     /// Looks up an exact interface under an established shared storage proof.
-    /// No promotion, policy admission or application-value access is performed.
+    /// The caller supplies shared backing. Lookup reads only the interface catalog.
     ///
     /// # Safety
     /// The matching shared allocation retains valid metadata/tables through lookup.

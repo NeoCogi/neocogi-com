@@ -29,12 +29,12 @@ impl NcSharedWeakRaw {
     }
 }
 
-/// Call-scoped native borrow of an admitted exact weak token.
+/// Call-scoped native borrow of a weak reference to interface `T`.
 #[repr(transparent)]
 pub struct NcSharedWeakLender<T: ComInterface + ?Sized> {
     /// Present shared bookkeeping retained by the caller's weak borrow.
     pub(crate) control: NonNull<NcSharedLifetimeState>,
-    /// Exact interface and signed access capability established at admission.
+    /// The source weak reference supplies this exact interface and its threading permissions.
     pub(crate) marker: PhantomData<fn(*const T) -> *const T>,
 }
 impl<T: ComInterface + ?Sized> Copy for NcSharedWeakLender<T> {}
@@ -44,10 +44,11 @@ impl<T: ComInterface + ?Sized> Clone for NcSharedWeakLender<T> {
     }
 }
 impl<T: ComInterface + ?Sized> NcSharedWeakLender<T> {
-    /// Acquires one weak credit from the already admitted borrow.
+    /// Increments the weak count and returns an owner of that weak reference.
     ///
     /// # Safety
-    /// The original weak lender keeps this header and exact interface live.
+    /// The original weak reference keeps this header live and establishes the
+    /// exact interface `T`. The target may already have expired.
     pub(crate) unsafe fn retain(self) -> ComWeak<T> {
         unsafe { self.control.as_ref().weak_retain() };
         unsafe { ComWeak::from_present_owned(self.control) }
@@ -80,7 +81,7 @@ pub struct ComWeak<T: ComInterface + ?Sized> {
     marker: PhantomData<fn(*const T) -> *const T>,
 }
 impl<T: ComInterface + ?Sized> ComWeak<T> {
-    /// Adopts an owned weak token for this exact interface and threading capability.
+    /// Takes ownership of one raw weak reference for `T` with its signed threading permissions.
     ///
     /// # Safety
     /// The non-null token must own one weak reference to NcSharedLifetimeState with

@@ -14,7 +14,7 @@ use neocogi_com_sdk::persistence::*;
 /// A shared but mismatched factory projection fails before retention. The same
 /// context can then retain the intended shared factory until its own release.
 #[test]
-fn factory_registration_borrows_an_admitted_owner() {
+fn factory_registration_retains_the_borrowed_factory() {
     // SAFETY: The linked runtime lends an immutable table for the process lifetime.
     let api = unsafe { neocogi_com_host::initialize_process().persistence.as_ref() }.unwrap();
     let mut context = core::ptr::null_mut();
@@ -23,7 +23,7 @@ fn factory_registration_borrows_an_admitted_owner() {
     let counts = Arc::new(Counts::default());
     let identity = ComArc::<IUnknown>::new(Factory { counts: counts.clone() });
     let factory = identity.query::<IPersistenceFactoryAbi>().unwrap();
-    // SAFETY: Raw admission borrows the live shared backing and readable table.
+    // SAFETY: the IUnknown owner keeps the object and its method table live.
     assert!(matches!(
         unsafe { neocogi_com_sdk::testing::shared_lender_from_raw::<IPersistenceFactoryAbi>(identity.as_raw_lender().cast()) },
         Err(neocogi_com_sdk::NC_E_NOINTERFACE)

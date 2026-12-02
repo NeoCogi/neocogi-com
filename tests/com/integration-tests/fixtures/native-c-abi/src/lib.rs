@@ -681,7 +681,7 @@ mod callable_slots {
         value
     }
 
-    /// Admits a present raw proposal before writing a typed native output.
+    /// Checks the transferred raw owner before writing it to the output slot.
     #[unsafe(no_mangle)]
     unsafe extern "C" fn nc_rust_write_value_from_raw(
         raw: neocogi_com_sdk::NcRawSharedOwner<INativeValueAbi>,

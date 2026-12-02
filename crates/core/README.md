@@ -19,8 +19,9 @@ Common-lifetime providers choose `NcSharedLifetimeState` or
 references. A boxed allocation starts with its metadata pointer and
 has one owner. Construction and the ABI slot identify the backing.
 The four-word type information contains exact tables and cleanup
-callbacks. Checked adoption preserves the declared ownership policy,
-and the allocating provider performs cleanup.
+callbacks. When a checked conversion rejects a complete transferred owner,
+the receiver releases it through its original allocation. The allocating
+provider performs cleanup.
 
 Consumers generate Rust bindings and fixed signatures from shared IDL sources
 in their own crates. They can instead import bindings exposed by an existing
@@ -70,7 +71,10 @@ preserves both addresses and their existing authority. Casting to `IUnknown`
 exposes the identity-only prefix. An exact `IUnknown` projection requires
 selection. A raw shared result uses `NcRawSharedOwner`. A raw retainable lender
 uses `NcRawSharedLender`. Both carry the method pair at the original common
-header. Shared aggregate fields use the admitted `NcSharedLender` pair.
+header. A `ComArc<I>` field borrows its owner's exact object/table pair as an
+`NcSharedLender`. A `ComWeak<I>` field borrows a single retained control pointer
+as an `NcSharedWeakLender`, even after the target expires. Decoding each field
+retains one independent reference of the corresponding kind.
 `ComArc::as_raw()` lends the method view, `as_raw_lender()` lends retention
 authority and `into_raw()` transfers the strong owner.
 

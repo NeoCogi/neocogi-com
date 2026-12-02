@@ -73,52 +73,52 @@ fn generated_thunks_normalize_only_non_negative_errors_for_every_return_shape() 
 }
 
 #[test]
-fn generated_thunks_normalize_early_receiver_admission_errors() {
+fn generated_thunks_normalize_receiver_borrow_errors() {
     use core::ffi::c_void;
     use neocogi_com_sdk::{ComObject, ComRaw, ComRef, IUnknownVTable, lifetime::IUNKNOWN_VTABLE};
 
-    struct FailingAdmissionObject {
+    struct ReceiverWithBorrowError {
         status: NcStatus,
     }
 
     // SAFETY: test-only object whose borrow hook intentionally returns a configured
     // status before method entry; its table is never used for Retain/Release.
-    unsafe impl ComObject for FailingAdmissionObject {
+    unsafe impl ComObject for ReceiverWithBorrowError {
         const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
         const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE];
 
         unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
-            // SAFETY: caller passes a live stack-pinned FailingAdmissionObject pointer.
+            // SAFETY: the caller passes the address of the live receiver below.
             let state = unsafe { object.cast::<Self>().as_ref() };
             Err(state.status)
         }
     }
 
-    impl IInvalidStatus for FailingAdmissionObject {
+    impl IInvalidStatus for ReceiverWithBorrowError {
         fn plain(&self, _status: NcStatus) -> Result<u32, NcStatus> {
-            panic!("receiver admission must fail before entering plain");
+            panic!("borrowing the receiver must fail before entering plain");
         }
 
         fn object(&self, _status: NcStatus) -> Result<ComArc<IUnknown>, NcStatus> {
-            panic!("receiver admission must fail before entering object");
+            panic!("borrowing the receiver must fail before entering object");
         }
 
         fn void(&self, _status: NcStatus) -> Result<(), NcStatus> {
-            panic!("receiver admission must fail before entering void");
+            panic!("borrowing the receiver must fail before entering void");
         }
     }
 
     for (raw_error, expected) in error_status_cases() {
-        let mut target = FailingAdmissionObject { status: raw_error };
+        let mut target = ReceiverWithBorrowError { status: raw_error };
         let raw = ComRaw::<IInvalidStatusAbi> {
             object: core::ptr::from_mut(&mut target).cast(),
-            vtable: &IInvalidStatusVtblFor::<FailingAdmissionObject>::VTABLE,
+            vtable: &IInvalidStatusVtblFor::<ReceiverWithBorrowError>::VTABLE,
         };
         // SAFETY: target and static VTABLE stay live across the synchronous calls.
         let view = unsafe { ComRef::<IInvalidStatusAbi>::from_raw(raw) };
 
         let mut plain_out = 0xfeed_beef;
-        // SAFETY: raw points to live FailingAdmissionObject and plain_out is writable.
+        // SAFETY: raw points to the live receiver and plain_out is writable.
         let status = unsafe { ((*raw.vtable).plain)(raw.object, NC_OK, &mut plain_out) };
         assert_eq!(status, expected);
         assert_eq!(plain_out, 0xfeed_beef);
@@ -131,16 +131,16 @@ fn generated_thunks_normalize_early_receiver_admission_errors() {
             },
         };
         let mut object_out = neocogi_com_sdk::NcRawSharedOwner { view: sentinel.view };
-        // SAFETY: object_out is writable; failing admission never initializes or reads it.
+        // SAFETY: object_out is writable. The borrow error leaves it untouched.
         let status = unsafe { ((*raw.vtable).object)(raw.object, NC_OK, core::ptr::from_mut(&mut object_out).cast()) };
         assert_eq!(status, expected);
         assert_eq!(object_out.view, sentinel.view);
         match view.object(NC_OK) {
-            Ok(_) => panic!("failing receiver admission unexpectedly produced an object"),
+            Ok(_) => panic!("receiver borrow error unexpectedly produced an object"),
             Err(status) => assert_eq!(status, expected),
         }
 
-        // SAFETY: void has no output slot; admission still normalizes its status.
+        // SAFETY: the receiver stays live and void takes no output pointer.
         let status = unsafe { ((*raw.vtable).void)(raw.object, NC_OK) };
         assert_eq!(status, expected);
         assert_eq!(view.void(NC_OK), Err(expected));

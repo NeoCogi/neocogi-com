@@ -28,8 +28,8 @@ The signed interface determines the `Send` and `Sync` implementations of
 will run there. The model records the change of holder in `.transfer`.
 Consuming interface selection also moves the same token and may narrow its mode.
 The idle-owner and narrowing checks are modeled separately. `Wire.lean` models
-checked adoption after an ABI transfer. Each by-value input in a generated thunk
-has its own admission and settlement obligation.
+checked conversion after an ABI transfer. The generated thunk handles the
+conversion and cleanup of each by-value input independently.
 -/
 
 namespace ComProof.Boxed
@@ -121,7 +121,7 @@ theorem reachable_writer_is_alone
     claims .exclusive root borrowState.borrows = [(.exclusive, target)] :=
   writer_is_only_claim (reachable_borrows_valid reach) writer
 
-/-- During a thunk's rejected entry, an admitted box or an original boxed
+/-- During a thunk's rejected entry, a successfully converted box or an original boxed
 rejection token still owes one drop. The producer supplies genuine transfer
 and idle-owner authority for each complete input. -/
 private def rejectedEntryOwner : Wire.ResultCompletion → Option Wire.PresentPair
@@ -129,42 +129,42 @@ private def rejectedEntryOwner : Wire.ResultCompletion → Option Wire.PresentPa
   | .rejected _ (some (.boxed owner)) => some owner
   | _ => none
 
-/-- All by-value inputs are admitted independently before early return from
+/-- All by-value inputs are converted independently before early return from
 the generated thunk. An error in one slot cannot skip custody in another. -/
 def rejectedEntryCleanup (tables : Wire.TableLookup) (inputs : List (Wire.Identity × Wire.RawPair)) :
     List Wire.PresentPair :=
-  inputs.filterMap fun (expected, raw) => rejectedEntryOwner (Wire.adoptBoxedInput tables expected raw)
+  inputs.filterMap fun (expected, raw) => rejectedEntryOwner (Wire.tryBoxFromRaw tables expected raw)
 
 /-- Neither half-null input owes a box. With another complete box, either
 parameter order leaves one drop at the genuine original allocation. This
 covers both failed boxed identity and failed canonical table selection. -/
 theorem malformed_moved_input_preserves_other_cleanup
     {bad good : Wire.RawPair}
-    (malformed : bad.admitRequired = .error .malformedPair)
-    (admitted : good.admitRequired = .ok original) :
+    (malformed : bad.tryIntoPresent = .error .malformedPair)
+    (converted : good.tryIntoPresent = .ok original) :
     ∃ owner : Wire.PresentPair, owner.objectWord = original.objectWord ∧
       rejectedEntryCleanup tables [(badIdentity, bad), (goodIdentity, good)] = [owner] ∧
       rejectedEntryCleanup tables [(goodIdentity, good), (badIdentity, bad)] = [owner] := by
-  have badCleanup : rejectedEntryOwner (Wire.adoptBoxedInput tables badIdentity bad) = none := by
-    simp [Wire.adoptBoxedInput, malformed, rejectedEntryOwner]
+  have badCleanup : rejectedEntryOwner (Wire.tryBoxFromRaw tables badIdentity bad) = none := by
+    simp [Wire.tryBoxFromRaw, malformed, rejectedEntryOwner]
   suffices goodCleanup : ∃ owner : Wire.PresentPair, owner.objectWord = original.objectWord ∧
-      rejectedEntryOwner (Wire.adoptBoxedInput tables goodIdentity good) = some owner by
+      rejectedEntryOwner (Wire.tryBoxFromRaw tables goodIdentity good) = some owner by
     obtain ⟨owner, origin, cleanup⟩ := goodCleanup
     exact ⟨owner, origin, by simp [rejectedEntryCleanup, badCleanup, cleanup],
       by simp [rejectedEntryCleanup, badCleanup, cleanup]⟩
   cases supplied : Wire.checkPresent tables.suppliedIdentity goodIdentity original with
   | error =>
-      exact ⟨original, rfl, by simp [Wire.adoptBoxedInput, admitted, Wire.adoptBoxedPair, supplied,
+      exact ⟨original, rfl, by simp [Wire.tryBoxFromRaw, converted, Wire.tryBoxFromPair, supplied,
         rejectedEntryOwner]⟩
   | ok checked =>
       cases checked
       cases canonical : tables.boxedCanonical original.objectWord goodIdentity with
       | error =>
-          exact ⟨original, rfl, by simp [Wire.adoptBoxedInput, admitted, Wire.adoptBoxedPair, supplied,
+          exact ⟨original, rfl, by simp [Wire.tryBoxFromRaw, converted, Wire.tryBoxFromPair, supplied,
             canonical, rejectedEntryOwner]⟩
       | ok table =>
           exact ⟨{ original with tableWord := table }, rfl, by
-            simp [Wire.adoptBoxedInput, admitted, Wire.adoptBoxedPair, supplied, canonical,
+            simp [Wire.tryBoxFromRaw, converted, Wire.tryBoxFromPair, supplied, canonical,
               rejectedEntryOwner]⟩
 
 /-!

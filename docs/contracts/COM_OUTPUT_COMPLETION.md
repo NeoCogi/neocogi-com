@@ -114,7 +114,7 @@ drops owners still in its locals. If the thunk rejects the call, its adopted
 locals drop. Once the implementation receives the boxes, Rust manages them
 according to the implementation's moves.
 
-A failed status leaves output storage unread. A successful call moves an admitted
+A failed status leaves output storage unread. A successful call moves a typed
 owner from the result slot before buffer validation. A successful optional
 owner result writes two null words for absence or two non-null words carrying
 the strong credit. The caller completes companion buffers in either case.
@@ -148,10 +148,10 @@ its own allocation's boxed backing.
 
 [Output.lean](../../proof/ComProof/Output.lean) checks reported prefix bounds,
 group publication, the first failing element and buffer, and the private count
-for a single forwarded output. It records the cleanup obligation for admitted boxed, strong shared, and
+for a single forwarded output. It records the cleanup obligation for transferred boxed, strong shared, and
 weak shared returns. Negative status leaves the entire out slot unread. The
 null optional pair carries no cleanup. The raw import proofs cover rejection
-before an admitted owner can be supplied.
+before a typed owner can be constructed.
 [SharedCustody.lean](../../proof/ComProof/SharedCustody.lean) composes the typed
 shared result with grouped completion and one count decrement at the original
 object on late failure. Present success supplies a typed pair and a transferred
@@ -166,7 +166,7 @@ The model assumes valid raw storage and takes codec outcomes as inputs.
 The generated Rust tests observe actual returned-owner settlement through
 [`boxed_return_drops_on_late_output_error`](../../tests/com/integration-tests/support/output_completion_fixture.rs),
 [`unit_calls_and_malformed_storage`](../../crates/idl/tests/fixtures/unit_values.rs), and
-[`adopted_weak_result_drops_on_late_output_error`](../../crates/idl/tests/fixtures/weak_shared.rs).
+[`returned_weak_owner_drops_on_late_output_error`](../../crates/idl/tests/fixtures/weak_shared.rs).
 
 [Native C](../../tests/com/integration-tests/fixtures/native-c-abi/native/caller.c)
 uses independent output signatures and raw storage. Readable-input regressions

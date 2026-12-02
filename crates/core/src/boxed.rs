@@ -59,19 +59,24 @@ impl<I: ComInterface> ComBox<I> {
 }
 
 impl<T: ComInterface + ?Sized> ComBox<T> {
-    /// Adopts the sole owner transferred by an exclusive provider, preserving its table.
-    /// This unchecked transfer trusts the supplied pairing; checked ABI adoption
-    /// independently validates identities and selects canonical dispatch.
+    /// Takes ownership of a raw boxed pair and preserves its supplied table.
+    /// [`Self::try_from_raw`] checks the incoming identity and selects the
+    /// canonical table from the allocation.
     ///
     /// # Safety
+    /// **🛑 Passing a null object or vtable to this function is undefined behavior.**
+    /// Use [`Self::into_raw`] to transfer an owner. Copying [`Self::as_raw`]
+    /// and constructing another owner from that copy can cause a double free.
+    ///
     /// The present raw pair transfers one unique initialized owner, with common
     /// boxed storage and exact T identity. The value has no outstanding
     /// borrows, and its provider stays loaded until its owner is released.
+    /// The supplied table and its method code must stay live for every use of
+    /// the returned box and its borrows.
     /// Every advertised interface honors its signed threading declaration, which
     /// covers inherited and queried access and permits destruction on another
     /// thread if the interface allows transfer. The provider's catalog contains
     /// the exact tables for every declared base and canonical `IUnknown`.
-    /// Both addresses must be non-null.
     pub unsafe fn from_raw(raw: ComRaw<T>) -> Self {
         Self {
             raw: unsafe { NonNullComRaw::from_present(raw) },
@@ -91,7 +96,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// Checks a raw boxed owner and selects its canonical interface table.
     /// Validates the supplied identity independently before selecting the table;
     /// copied equivalent tables are accepted without retaining another reference.
-    /// `boxed_adoption_uses_canonical_table` and `canonical_rejection_keeps_boxed_cleanup`
+    /// `try_box_from_raw_uses_canonical_table` and `canonical_rejection_keeps_boxed_cleanup`
     /// in `proof/ComProof/Wire.lean` describe the success and cleanup decisions.
     ///
     /// # Safety
@@ -122,7 +127,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
         })
     }
 
-    /// Transfers ownership without destruction; the recipient must adopt it once.
+    /// Transfers the sole owner to the caller, who must take responsibility for releasing it.
     pub fn into_raw(self) -> ComRaw<T> {
         ManuallyDrop::new(self).raw.as_raw()
     }

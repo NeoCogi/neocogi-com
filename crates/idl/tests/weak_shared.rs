@@ -130,7 +130,7 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
         "raw_null_weak_result_is_rejected_before_publication",
         "later_weak_field_rejection_releases_earlier_counts",
         "wrong_expired_weak_result_releases_its_final_count",
-        "adopted_weak_result_drops_on_late_output_error",
+        "returned_weak_owner_drops_on_late_output_error",
     ] {
         let expected = format!("test tests::{test} ... ok");
         assert!(execution.lines().any(|line| line == expected), "{test} must execute\n{execution}");
