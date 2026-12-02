@@ -268,7 +268,7 @@ fn generated_thunks_normalize_value_conversion_errors() {
                 let item = ComBox::<IItemAbi>::new(Item(drops.clone()));
                 let mut out = sentinel_wire;
                 let before_calls = calls.load(Ordering::SeqCst);
-                let status = unsafe {{ ((*raw.vtable).round_trip)(raw.object, item.into_raw(), input_wire, &mut out) }};
+                let status = unsafe {{ ((*raw.vtable).round_trip)(raw.object, item, input_wire, &mut out) }};
                 assert_eq!(status, expected);
                 assert_eq!(out.code, sentinel_wire.code);
                 assert_eq!(calls.load(Ordering::SeqCst), before_calls);
@@ -280,7 +280,7 @@ fn generated_thunks_normalize_value_conversion_errors() {
                 let drops = Arc::new(AtomicUsize::new(0));
                 let item = ComBox::<IItemAbi>::new(Item(drops.clone()));
                 let mut out = sentinel_wire;
-                let status = unsafe {{ ((*raw.vtable).round_trip)(raw.object, item.into_raw(), input_wire, &mut out) }};
+                let status = unsafe {{ ((*raw.vtable).round_trip)(raw.object, item, input_wire, &mut out) }};
                 assert_eq!(status, expected);
                 assert_eq!(out.code, sentinel_wire.code);
                 assert_eq!(calls.load(Ordering::SeqCst), before_calls + 1);

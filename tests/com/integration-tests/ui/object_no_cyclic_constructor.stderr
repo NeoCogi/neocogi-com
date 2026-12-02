@@ -7,6 +7,7 @@ error[E0599]: no associated function or constant named `new_cyclic` found for st
 note: if you're trying to build a new `ComArc<IUnknown>` consider using one of the following associated functions:
       ComArc::<I>::new
       ComArc::<T>::from_raw
+      ComArc::<T>::from_optional_raw
       ComArc::<T>::__nc_from_non_null_parts
   --> $WORKSPACE/crates/core/src/arc.rs
    |
@@ -17,6 +18,9 @@ note: if you're trying to build a new `ComArc<IUnknown>` consider using one of t
 ...
    |       pub unsafe fn from_raw(raw: NcRawSharedOwner<T>) -> Self {
    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   |       pub unsafe fn from_optional_raw(raw: NcRawSharedOwner<T>) -> Option<Self> {
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ...
    |       pub unsafe fn __nc_from_non_null_parts(object: NonNull<c_void>, vtable: NonNull<T::VTable>) -> Self {
    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

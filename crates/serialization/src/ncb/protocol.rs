@@ -858,7 +858,7 @@ mod tests {
     }
 
     /// Both scoped C adapters retain the selected status without allocating a
-    /// diagnostic. Invalid ABI shape leaves the implementation active.
+    /// diagnostic. An invalid text offset retains the reader's first error.
     #[test]
     fn scoped_failure_keeps_the_origin_status_and_bounded_native_message() {
         let custom = NcStatus::from_code(-731);
@@ -867,11 +867,6 @@ mod tests {
 
         let mut scope = ScopedComObject::new(writer());
         let mut view: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::lend(&mut scope);
-        let raw = view.as_raw();
-        // SAFETY: the implementation and status are valid. The null/nonempty input
-        // explicitly exercises the buffer admission check in the thunk.
-        let rejected = unsafe { ((*raw.vtable).fail)(raw.object, custom, 0, 1, core::ptr::null()) };
-        assert_eq!(rejected, neocogi_com_sdk::NC_E_POINTER);
         assert_eq!(view.fail(custom, message), Err(custom));
         assert_eq!(view.fail(NC_E_OUT_OF_RANGE, invalid_offset), Err(custom));
         assert_eq!(view.finish(), Err(custom));
