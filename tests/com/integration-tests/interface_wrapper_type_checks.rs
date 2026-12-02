@@ -245,6 +245,11 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "E0505",
         ),
         (
+            "a scoped call reserves its mutable argument while lending a different object",
+            "fn read(lender: &super::ComArc<super::boxed::IContainerLenderAbi>, input: &mut super::ComBox<super::boxed::IValueAbi>) { let _ = super::boxed::IContainerLenderAbi::with_inspect_container(lender.as_com_ref(), input.as_com_mut(), |_| input.value()); }",
+            "E0502",
+        ),
+        (
             "remaining shared child prevents a writer",
             "fn write(owner: &mut super::ComBox<super::boxed::IContainerAbi>) { let child = owner.child().unwrap(); let _ = owner.child_mut(); let _ = child.value(); }",
             "E0502",
@@ -506,6 +511,20 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "{error}"
         );
     }
+
+    // The returned ordinary child reborrows the scoped container and cannot leave the callback.
+    let escaped = check(
+        r#"
+        fn escape<'a>(lender: &'a super::ComArc<super::boxed::IContainerLenderAbi>, input: &mut super::ComBox<super::boxed::IValueAbi>) -> Option<super::ComRef<'a, super::boxed::IValueAbi>> {
+            super::boxed::IContainerLenderAbi::with_inspect_container(lender.as_com_ref(), input.as_com_mut(), |container| container.child().unwrap())
+        }
+    "#,
+    );
+    let errors = String::from_utf8_lossy(&escaped.stderr);
+    assert!(
+        !escaped.status.success() && (errors.contains("lifetime may not live long enough") || errors.contains("E0515")),
+        "{errors}"
+    );
 
     let output = check("fn send<T:?Sized+Send>(){} fn sync<T:?Sized+Sync>(){} fn local(){send::<IDerivedWrapper>();sync::<IDerivedWrapper>();}");
     let errors = String::from_utf8_lossy(&output.stderr);

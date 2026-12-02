@@ -121,3 +121,11 @@ interface ISiblings {
 interface IIndependentOrdinary {
     fn outside_read(&mut self) -> &ISharedRead;
 }
+
+/// A scoped method can lend its argument or a separately owned container.
+interface IContainerLender {
+    #[scoped]
+    fn inspect_container(&self, input: &mut IValue) -> Option<&IContainer>;
+    #[scoped]
+    fn inspect_input(&self, input: Option<&mut IValue>) -> Option<&IValue>;
+}

@@ -278,10 +278,58 @@ impl IOutput for ForwardOutput {
 fn moving_input_completes_the_forwarded_writer() {
     let target = ::neocogi_com_sdk::ComArc::<IOutputAbi>::new(Output);
     let outer = ::neocogi_com_sdk::ComArc::<IOutputAbi>::new(ForwardOutput { target });
-    let owner = ComBox::<IItemAbi>::new(Item { drops: Arc::default() });
-    let original = owner.as_raw().object;
+    let drops = Arc::new(AtomicUsize::new(0));
+    let owner = ComBox::<IItemAbi>::new(Item { drops: drops.clone() });
+    let original = owner.as_raw();
     let mut output = NcOutputBuffer::new();
     let owner = outer.consuming(owner, output.output(0, 1)).unwrap();
-    assert_eq!(owner.as_raw().object, original);
+    assert_eq!(owner.as_raw(), original);
     assert_eq!(output.as_slice(), &[deep()]);
+    drop(outer);
+    assert_eq!(drops.load(Ordering::SeqCst), 0);
+    drop(owner);
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+}
+
+/// Moves the input through the generated method, then supplies an out-of-range
+/// companion count. The caller must dispose of the returned box before publishing.
+unsafe extern "C" fn overreport_after_echo(
+    object: *mut core::ffi::c_void,
+    input: ComBox<IItemAbi>,
+    offset: u64,
+    capacity: u64,
+    output: *mut <Deep as ComValue>::AbiRepr,
+    written: *mut u64,
+    result: *mut ComBox<IItemAbi>,
+) -> NcStatus {
+    // SAFETY: the test calls this slot through the live Output object with the generated signature.
+    let status = unsafe { (IOutputVtblFor::<Output>::VTABLE.consuming)(object, input, offset, capacity, output, written, result) };
+    if status.is_ok() {
+        // SAFETY: the caller provides the count slot. No out-of-bounds data is written.
+        unsafe { written.write(capacity + 1) };
+    }
+    status
+}
+
+#[test]
+fn returned_input_drops_once_on_bad_companion_count() {
+    static TABLE: IOutputVTable = IOutputVTable {
+        consuming: overreport_after_echo,
+        ..IOutputVtblFor::<Output>::VTABLE
+    };
+    let output = ComArc::<IOutputAbi>::new(Output);
+    let raw = ComRaw {
+        object: output.as_raw().object,
+        vtable: &TABLE,
+    };
+    // SAFETY: output holds the live allocation for this call. TABLE implements its exact interface.
+    let caller = unsafe { ComRef::<IOutputAbi>::try_from_raw(raw) }.unwrap();
+    let drops = Arc::new(AtomicUsize::new(0));
+    let input = ComBox::<IItemAbi>::new(Item { drops: drops.clone() });
+    let mut buffer = NcOutputBuffer::new();
+    assert_eq!(caller.consuming(input, buffer.output(0, 1)).unwrap_err(), NC_E_OUT_OF_RANGE);
+    assert!(buffer.is_empty());
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+    drop(output);
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
 }

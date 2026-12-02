@@ -23,6 +23,8 @@ inductive Origin where
   | owner
   | reborrow (scope : Scope)
   | reservation (call : Nat)
+  | argument (call : Nat)
+  | implementationBorrow (call : Nat) (scope : Scope)
   | result (grant : ResultGrant) (delivery : ResultDelivery)
   deriving BEq, DecidableEq, Repr
 
@@ -40,9 +42,18 @@ structure Frame where
   /-- An invocation is issued once; completion never restores its first delivery. -/
   issued : List Nat := []
   delivered : List Nat := []
-  deriving BEq, DecidableEq, Repr
+  deriving BEq, DecidableEq, Repr, Inhabited
 
 def Frame.find (f : Frame) (key : Nat) : Option Edge := f.edges.find? (·.key == key)
+
+/-- The implementation's receiver, arguments, and local reborrows belong to
+exactly one invocation. The caller can use a separately held or delivered edge. -/
+def Edge.implementationCall (edge : Edge) : Option Nat :=
+  match edge.origin with
+  | .argument id | .reservation id | .implementationBorrow id _ => some id
+  | .owner | .result _ _ | .reborrow _ => none
+
+def Edge.callerVisible (edge : Edge) : Bool := edge.implementationCall.isNone
 
 def Frame.uses (f : Frame) (key : Nat) : List Access :=
   f.edges.flatMap fun e => e.depends.filterMap fun (parent, access) => if parent == key then access else none
@@ -97,11 +108,22 @@ structure Selection where
   taken : Access
   grant : ResultGrant
   delivery : ResultDelivery
+  /-- Source edges of the borrowed interface arguments, in signature order. -/
+  arguments : List (Option Nat) := []
   deriving BEq, DecidableEq, Repr
+
+/-- Borrowed interface parameter of a generated method. A present argument supplies
+the interface declared by the signature; this model checks access and duration. -/
+structure Parameter where
+  access : Access
+  optional : Bool := false
 
 structure Context where
   results : CheckedResults
   selected : Nat → Option Selection
+  parameters : SlotId → List Parameter := fun _ => []
+  /-- A fallible ordinary getter returns Err(status). A direct borrowed getter panics. -/
+  returnsResult : SlotId → Bool := fun _ => false
   /-- Selected field at this particular live source. Same-place reborrows
   additionally check the source's own object and signed permissions. -/
   fieldAt : Edge → Place → Option Nat
@@ -109,7 +131,27 @@ structure Context where
 structure Call where
   selection : Selection
   reservation : Nat
+  /-- (caller source, implementation reborrow) for each present argument. -/
+  arguments : List (Nat × Nat) := []
   deriving BEq, DecidableEq, Repr
+
+/-- Reborrow every present argument in order, as rustc does when preparing a call.
+The new edges exclude conflicting uses of their sources. Absent optional arguments
+create no edge. Mismatched arity, missing required arguments, and alias conflicts
+leave the caller's original immutable frame available. -/
+private def reserveArguments (call : Nat) (frame : Frame) :
+    List Parameter → List (Option Nat) → Option (List (Nat × Nat) × Frame)
+  | [], [] => some ([], frame)
+  | param :: ps, none :: args => do
+      guard param.optional
+      reserveArguments call frame ps args
+  | param :: ps, some key :: args => do
+      let source ← frame.find key
+      guard (source.callerVisible && frame.available source param.access)
+      let reserved := frame.install { source.view with access := param.access } (.argument call) [(key, some param.access)]
+      let (rest, after) ← reserveArguments call reserved ps args
+      return ((key, frame.next) :: rest, after)
+  | _, _ => none
 
 def beginCall (context : Context) (f : Frame) (call : Nat) : Option (Call × Frame) := do
   let selected ← context.selected call
@@ -118,12 +160,13 @@ def beginCall (context : Context) (f : Frame) (call : Nat) : Option (Call × Fra
   guard (context.results.invokedSlot call == some g.slot &&
     context.results.slots g.slot == some (g.declaration selected.delivery) &&
     (selected.delivery != .callback || g.optional) &&
-    !f.issued.contains call && call == g.invocation && receiver.view.place == g.receiver &&
+    !f.issued.contains call && call == g.invocation && receiver.callerVisible && receiver.view.place == g.receiver &&
     receiver.view.object == g.receiverObject && receiver.view.mode == g.receiverMode &&
     f.available receiver g.receiverAccess)
   let next := f.install { receiver.view with access := g.receiverAccess } (.reservation call)
     [(receiver.key, some g.receiverAccess)]
-  return (⟨selected, f.next⟩, { next with issued := call :: f.issued })
+  let (arguments, after) ← reserveArguments call next (context.parameters g.slot) selected.arguments
+  return (⟨selected, f.next, arguments⟩, { after with issued := call :: f.issued })
 
 /-- The result borrows the actual implementation lender and keeps the caller reservation alive.
 If they are the same original edge, project through the reservation exactly once. -/
@@ -134,8 +177,10 @@ def installResult (context : Context) (call : Call) (f : Frame) : Option Frame :
   let reserved ← f.find call.reservation
   guard (reserved.origin == .reservation g.invocation)
   let sharedEdge := s.receiver == s.lender
-  let source ← if sharedEdge then some reserved else f.find s.lender
-  guard (source.view.access == g.lenderAccess && source.view.mode == g.lenderMode &&
+  let source ← if sharedEdge then some reserved else f.find ((call.arguments.lookup s.lender).getD s.lender)
+  -- A grant from an independent source cannot expose another invocation's
+  -- private argument, receiver, or worker to this implementation.
+  guard (source.implementationCall.all (· == g.invocation) && source.view.access == g.lenderAccess && source.view.mode == g.lenderMode &&
     f.available source s.taken && permitsAccess s.taken g.access)
   let samePlace := source.view.place == g.lender
   if samePlace then
@@ -159,16 +204,74 @@ structure Deliver (context : Context) (call : Call) (before after : Frame) : Pro
 /-- Owner move/drop and callback return use the same leaf rule with their
 own origin; a result or its worker prevents either dependency from ending. -/
 abbrev moveOwner (f : Frame) (key : Nat) := f.finish key .owner
-abbrev returnFrom (f : Frame) (call : Call) := f.finish call.reservation (.reservation call.selection.grant.invocation)
+/-- A method's borrowed parameters end on native return. Any outstanding
+implementation reborrow must finish first. An ordinary result still borrows
+its receiver after native return, independently of those parameters. -/
+def releaseArguments (f : Frame) (call : Call) : Option Frame :=
+  call.arguments.foldlM (fun frame arg => frame.finish arg.2 (.argument call.selection.grant.invocation)) f
+
+def endReceiver (f : Frame) (call : Call) : Option Frame :=
+  f.finish call.reservation (.reservation call.selection.grant.invocation)
+
+def returnFrom (f : Frame) (call : Call) : Option Frame := do
+  endReceiver (← releaseArguments f call) call
+
+/-- End an ordinary result at its last use and release the receiver it borrowed.
+The first dependency installed for every result is its invocation's receiver. -/
+def endOrdinary (f : Frame) (key : Nat) : Option Frame := do
+  let edge ← f.find key
+  let .result grant .ordinary := edge.origin | none
+  let (receiver, _) :: _ := edge.depends | none
+  let closed ← f.finish key edge.origin
+  closed.finish receiver (.reservation grant.invocation)
+
+/-- Scoped implementations may hold their own reborrows across delivery, e.g.
+a worker reading an argument which the user callback can also read. -/
+inductive LocalEvent where
+  | borrow (key : Nat) (scope : Scope) (access : Access)
+  | finish (key : Nat) (scope : Scope)
+
+def localSteps (call : Call) (f : Frame) (steps : List LocalEvent) : Option Frame :=
+  steps.foldlM (fun frame step => match step with
+    | .borrow key scope access => do
+        let edge ← frame.find key
+        guard (edge.implementationCall == some call.selection.grant.invocation &&
+          frame.available edge access && (scope != .worker || canSend edge.view.mode access))
+        return frame.install { edge.view with access } (.implementationBorrow call.selection.grant.invocation scope) [(key, some access)]
+    | .finish key scope => frame.finish key (.implementationBorrow call.selection.grant.invocation scope)) f
+
+/-- Normal return of an ordinary getter with no borrow. Generated direct borrowed
+getters panic on an ABI error. Only a Rust Result-returning method can return that
+error to a callback that continues executing. -/
+def ordinaryWithoutBorrow (context : Context) (call : Call) : Wire.NativeStatus → Bool
+  | .success => call.selection.grant.optional
+  | .failure _ => context.returnsResult call.selection.grant.slot
 
 mutual
 /-- During callback execution reborrows and joins can touch the live result
 and other edges. Nested native calls must also return against their own grant. -/
 inductive CallbackBody (context : Context) : Frame → Frame → Prop where
   | done : CallbackBody context f f
-  | reborrow (step : f.reborrow key scope access = some next) (rest : CallbackBody context next last) :
+  | reborrow (visible : (f.find key).any Edge.callerVisible)
+      (step : f.reborrow key scope access = some next) (rest : CallbackBody context next last) :
       CallbackBody context f last
   | finish (step : f.finish key (.reborrow scope) = some next) (rest : CallbackBody context next last) :
+      CallbackBody context f last
+  /-- An ordinary getter returns a borrow, which the callback can use after
+  the getter returns. Only its receiver and actual lender stay borrowed
+  through the result's last use. Its original arguments are released. -/
+  | ordinaryPresent (began : beginCall context f invocation = some (call, reserved))
+      (ordinary : call.selection.delivery = .ordinary)
+      (entered : Deliver context call reserved live)
+      (returned : releaseArguments live call = some ready)
+      (rest : CallbackBody context ready last) : CallbackBody context f last
+  | endOrdinary (ended : ComProof.Borrow.Call.endOrdinary f key = some next)
+      (rest : CallbackBody context next last) : CallbackBody context f last
+  /-- Error and successful optional absence leave no ordinary result borrow. -/
+  | ordinaryEmpty (began : beginCall context f invocation = some (call, reserved))
+      (ordinary : call.selection.delivery = .ordinary)
+      (empty : ordinaryWithoutBorrow context call status = true)
+      (ended : returnFrom reserved call = some next) (rest : CallbackBody context next last) :
       CallbackBody context f last
   | nested (began : beginCall context f invocation = some (call, reserved))
       (returned : NormalReturn context call reserved events status next) (rest : CallbackBody context next last) :
@@ -185,10 +288,12 @@ inductive NormalReturn (context : Context) : Call → Frame → List (Option Wir
       (ended : returnFrom f call = some after) :
       NormalReturn context call f [none] .success after
   | present (callbackSlot : call.selection.delivery = .callback)
-      (entered : Deliver context call f running)
+      (beforeDelivery : localSteps call f prepare = some prepared)
+      (entered : Deliver context call prepared running)
       (callback : CallbackBody context running busy)
-      (closed : busy.finish f.next (.result call.selection.grant .callback) = some finished)
-      (ended : returnFrom finished call = some after) :
+      (closed : busy.finish prepared.next (.result call.selection.grant .callback) = some finished)
+      (afterDelivery : localSteps call finished cleanup = some joined)
+      (ended : returnFrom joined call = some after) :
       NormalReturn context call f [some call.selection.grant.pair] .success after
 end
 
@@ -236,14 +341,15 @@ private def contextFor (s : Selection) (field : Nat) : Context where
   fieldAt _ _ := some field
 
 private def opened (s : Selection) (f : Frame) : Option (Call × Frame) := do
-  let c := contextFor s s.grant.lenderObject
+  let c := { contextFor s s.grant.lenderObject with
+    parameters := fun _ => s.arguments.map fun _ => ⟨.exclusive, false⟩ }
   let (call, reserved) ← beginCall c f s.grant.invocation
   let delivered ← installResult c call reserved
   return (call, delivered)
 
 private def staticRead : Selection := make 0 0 1 .exclusive .shared .shared (root 1 .exclusive).view .ordinary
 private def relay (invocation lender : Nat) (v : View) : Selection :=
-  make invocation 2 lender .shared .exclusive .exclusive v .callback
+  { make invocation 2 lender .shared .exclusive .exclusive v .callback with arguments := [some lender] }
 
 /-- An ordinary mutable receiver reserves its own root and the independent
 source. An unrelated owner can move, and the worker must join before the
@@ -283,12 +389,12 @@ example : (do
     let (_, ordinary) ← opened mutableChild start
     let v := (← ordinary.find 4).view
     let (first, active) ← opened (relay 2 4 v) ordinary
-    let (second, nested) ← opened (relay 3 6 v) active
-    let worker ← nested.reborrow 8 .worker .exclusive
-    let (_, third) ← opened (relay 4 9 v) worker
+    let (second, nested) ← opened (relay 3 7 v) active
+    let worker ← nested.reborrow 10 .worker .exclusive
+    let (_, third) ← opened (relay 4 11 v) worker
     return ((returnFrom third first).isNone && (returnFrom third second).isNone &&
-      (third.finish 8 (.result second.selection.grant .callback)).isNone &&
-      (third.find 11).map (·.view.object) == some 51)) = some true := rfl
+      (third.finish 10 (.result second.selection.grant .callback)).isNone &&
+      (third.find 14).map (·.view.object) == some 51)) = some true := rfl
 
 private def guardField : View := ⟨(Place.root 1).descend [0], 42, both, .shared⟩
 private def guardedRead : Selection := make 5 0 1 .shared .shared .shared guardField .callback
@@ -311,12 +417,12 @@ example : ¬ NormalReturn ctx call f [] .success after := by intro completed; ca
 example : ¬ NormalReturn ctx call f [a, b] .success after := by intro completed; cases completed
 example : ¬ NormalReturn ctx call f [a] (.failure code) after := by intro completed; cases completed
 
-private def scopedCall : Call := ⟨guardedRead, 3⟩
+private def scopedCall : Call := ⟨guardedRead, 3, []⟩
 private def scopedCtx := contextFor guardedRead 42
 private def reserved : Frame := ((beginCall scopedCtx start 5).map Prod.snd).getD start
 
 example : ∃ after, NormalReturn scopedCtx scopedCall reserved [some guardedRead.grant.pair] .success after := by
-  exact ⟨_, .present rfl ⟨⟨rfl, ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩ .done rfl rfl⟩
+  exact ⟨_, .present (prepare := []) (cleanup := []) rfl rfl ⟨⟨rfl, ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩ .done rfl rfl rfl⟩
 
 example : ∃ after, NormalReturn scopedCtx scopedCall reserved [none] .success after :=
   ⟨_, .absent rfl (by decide) rfl rfl⟩
@@ -363,5 +469,126 @@ example :
       return (result.origin == .result g .callback && result.view.object == 42 &&
         (moveOwner live 0).isNone && (returnFrom live call).isNone &&
         (live.finish 2 (.reborrow .ordinary)).isNone)) = some true := rfl
+
+
+/-- Rust: the implementation receives a mutable argument and lends its own
+container. Inside the callback, an ordinary getter returns that container's
+separately allocated child. No return value extends the mutable input borrow. -/
+private def containerView : View := ⟨(Place.root 0).descend [0], 84, both, .shared⟩
+private def inspectContainer : Selection :=
+  { make 20 0 0 .shared .shared .shared containerView .callback with
+    arguments := [some 1], grant.lenderAccess := .shared, grant.slot := ⟨2, 20⟩ }
+
+private def childView : View := ⟨containerView.place.descend [0], 42, both, .shared⟩
+private def childOfContainer : Selection :=
+  { make 21 5 5 .shared .shared .shared childView .ordinary with
+    grant.receiver := containerView.place, grant.receiverObject := 84, grant.lenderAccess := .shared,
+    grant.optional := true, grant.identity := ⟨5, 10⟩, grant.pair := ⟨42, 43⟩ }
+
+private def nestedContext : Context where
+  selected n := if n == 20 then some inspectContainer else if n == 21 then some childOfContainer else none
+  parameters slot := if slot == inspectContainer.grant.slot then [⟨.exclusive, false⟩] else []
+  fieldAt edge place := if edge.view.place == containerView.place && place == childView.place then some 42
+    else if edge.view.place == Place.root 0 && place == containerView.place then some 84 else none
+  results := {
+    slots := fun slot => if slot == inspectContainer.grant.slot then some (inspectContainer.grant.declaration .callback)
+      else if slot == childOfContainer.grant.slot then some (childOfContainer.grant.declaration .ordinary) else none
+    invokedSlot := fun n => if n == 20 then some inspectContainer.grant.slot else if n == 21 then some childOfContainer.grant.slot else none
+    granted := fun g d => (g = inspectContainer.grant ∧ d = .callback) ∨ (g = childOfContainer.grant ∧ d = .ordinary)
+    identityAt := fun table => if table == 42 then some signature else if table == 43 then some ⟨5, 10⟩ else none }
+
+private def outerCall : Call := ⟨inspectContainer, 3, [(1, 4)]⟩
+private def innerCall : Call := ⟨childOfContainer, 6, []⟩
+private def outerReserved := ((beginCall nestedContext start 20).map Prod.snd).get!
+private def containerLive := (installResult nestedContext outerCall outerReserved).get!
+private def innerReserved := ((beginCall nestedContext containerLive 21).map Prod.snd).get!
+private def childLive := (installResult nestedContext innerCall innerReserved).get!
+
+private theorem outerDelivered : Deliver nestedContext outerCall outerReserved containerLive :=
+  ⟨⟨rfl, Or.inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
+private theorem childDelivered : Deliver nestedContext innerCall innerReserved childLive :=
+  ⟨⟨rfl, Or.inr ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
+
+set_option maxHeartbeats 1000000 in
+/-- A worker reads the ordinary child after the inner method returns. Its
+outstanding reborrow prevents ending the child; the live child prevents
+returning the outer callback. The caller regains its argument on final return. -/
+example : ∃ after, Completed nestedContext 20 start [some inspectContainer.grant.pair] .success after ∧
+    (after.reborrow 1 .ordinary .exclusive).isSome := by
+  let joined := ((childLive.reborrow 7 .worker .shared).get!.finish 8 (.reborrow .worker)).get!
+  have body : CallbackBody nestedContext containerLive (endOrdinary joined 7).get! := by
+    exact .ordinaryPresent (invocation := 21) (call := innerCall) (reserved := innerReserved) rfl rfl childDelivered rfl
+      (.reborrow (key := 7) (scope := .worker) (access := .shared) rfl rfl
+        (.finish (key := 8) (scope := .worker) rfl (.endOrdinary (key := 7) rfl .done)))
+  exact ⟨_, ⟨outerCall, outerReserved, rfl, .present (prepare := []) (cleanup := []) rfl rfl outerDelivered body rfl rfl rfl⟩, rfl⟩
+
+example : (childLive.finish 5 (.result inspectContainer.grant .callback)).isNone ∧
+    (endOrdinary (childLive.reborrow 7 .worker .shared).get! 7).isNone := ⟨rfl, rfl⟩
+
+set_option maxHeartbeats 1000000 in
+/-- Successful absence on an optional ordinary getter creates no child edge. -/
+example : ∃ after, Completed nestedContext 20 start [some inspectContainer.grant.pair] .success after := by
+  exact ⟨_, ⟨outerCall, outerReserved, rfl, .present (prepare := []) (cleanup := []) rfl rfl outerDelivered
+    (.ordinaryEmpty (invocation := 21) (call := innerCall) (reserved := innerReserved) (status := .success) rfl rfl rfl rfl .done)
+    rfl rfl rfl⟩⟩
+
+/-- A nested getter with a separate receiver and no arguments cannot borrow
+the outer implementation's private ComMut, even with the same signed pair. -/
+private def hiddenArgument := make 23 2 4 .shared .shared .shared (root 1 .exclusive).view .ordinary
+private def hiddenCall : Call := ⟨hiddenArgument, 6, []⟩
+private def hiddenReserved := ((beginCall (contextFor hiddenArgument 11) containerLive 23).map Prod.snd).get!
+
+example :
+    (contextFor hiddenArgument 11).results.MatchesGrant hiddenArgument.grant .ordinary ∧
+    ¬ ∃ f, Deliver (contextFor hiddenArgument 11) hiddenCall hiddenReserved f := by
+  refine ⟨⟨rfl, ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, ?_⟩
+  rintro ⟨_, delivery⟩
+  have refused : installResult (contextFor hiddenArgument 11) hiddenCall hiddenReserved = none := rfl
+  have step := delivery.step
+  rw [refused] at step
+  contradiction
+
+/-- For inner native failure a direct getter cannot return normally. An
+otherwise identical Result-returning getter can hand Err to its caller. -/
+example :
+    ordinaryWithoutBorrow nestedContext innerCall (.failure 7) = false ∧
+    ordinaryWithoutBorrow { nestedContext with returnsResult := (· == childOfContainer.grant.slot) }
+      innerCall (.failure 7) = true := ⟨rfl, rfl⟩
+
+/-- Pre-established mutable argument reborrows are live through the whole
+callback. The receiver's independent field grants no access to the argument. -/
+example : (do
+    let before ← start.reborrow 1 .ordinary .exclusive
+    let s := { inspectContainer with arguments := [some 3] }
+    let ctx := { nestedContext with selected := fun _ => some s }
+    let (call, reserved) ← beginCall ctx before 20
+    let live ← installResult ctx call reserved
+    guard ((live.finish 3 (.reborrow .ordinary)).isNone && (live.reborrow 1 .ordinary .shared).isNone &&
+      (live.reborrow 3 .ordinary .shared).isNone)
+    let closed ← live.finish reserved.next (.result s.grant .callback)
+    let after ← returnFrom closed call
+    let resumed ← after.finish 3 (.reborrow .ordinary)
+    return (resumed.reborrow 1 .ordinary .shared).isSome) = some true := rfl
+
+example :
+    let selectArgs (args : List (Option Nat)) (decl : List Parameter) : Context :=
+      { nestedContext with selected := fun _ => some { inspectContainer with arguments := args }, parameters := fun _ => decl }
+    (beginCall (selectArgs [] [⟨.exclusive, false⟩]) start 20).isNone ∧
+    (beginCall (selectArgs [none] [⟨.exclusive, false⟩]) start 20).isNone ∧
+    (beginCall (selectArgs [none] [⟨.exclusive, true⟩]) start 20).isSome ∧
+    (beginCall (selectArgs [some 1, some 1] [⟨.exclusive, false⟩, ⟨.exclusive, false⟩]) start 20).isNone ∧
+    (beginCall (selectArgs [some 1, some 1] [⟨.shared, false⟩, ⟨.shared, false⟩]) start 20).isSome :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-- An implementation may reborrow its mutable input twice for shared access.
+Its own worker lives across the ABI delivery and joins before native return. -/
+example :
+    let s := { make 22 0 1 .shared .shared .shared (root 1 .exclusive).view .callback with arguments := [some 1] }
+    let ctx := { contextFor s 11 with parameters := fun _ => [⟨.exclusive, true⟩] }
+    ∃ after, Completed ctx 22 start [some s.grant.pair] .success after ∧
+      (after.reborrow 1 .ordinary .exclusive).isSome := by
+  dsimp only
+  refine ⟨_, ⟨_, _, rfl, .present (prepare := [.borrow 4 .worker .shared]) (cleanup := [.finish 5 .worker])
+    rfl rfl ⟨⟨rfl, ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩ .done rfl rfl rfl⟩, rfl⟩
 
 end ComProof.Borrow.Call

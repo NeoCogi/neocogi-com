@@ -528,6 +528,11 @@ structure WeakAttempt where
   expected : Wire.Identity
   deriving DecidableEq, Repr
 
+/-- A call to `ComWeak<T>::upgrade` borrows this control and requests its fixed T.
+The lower-level selector also accepts independent identities in its rollback tests. -/
+def WeakAttempt.fromLender (lender : Shared.WeakLender tables signed) (epoch invocation : Nat) : WeakAttempt :=
+  ⟨invocation, ⟨lender.control, epoch⟩, signed⟩
+
 abbrev PromotionKey := AllocationLifetime × Nat
 
 def WeakAttempt.key (attempt : WeakAttempt) : PromotionKey :=
@@ -614,6 +619,18 @@ inductive FinishPromotion (context : WeakContext) (limit : Nat)
       (step : StepAt limit attempt.control .lookupFailed before.counts after.counts)
       (recorded : after.ledger = recordSlot before.ledger attempt.key .settled) :
       FinishPromotion context limit attempt before (.rejected error) after
+
+/-- The immutable interface tables already contain T for a lawful typed weak
+handle. After acquiring a strong count its own lookup cannot take the rollback path. -/
+theorem typed_promotion_cannot_reject (context : WeakContext) (lender : Shared.WeakLender context.tables signed) :
+    ¬ FinishPromotion context limit (.fromLender lender epoch invocation) before (.rejected error) after := by
+  intro step
+  obtain ⟨table, found⟩ := lender.exact
+  cases step with
+  | rollback _ _ missing _ _ =>
+    change context.tables.lookup lender.control signed = .error error at missing
+    rw [found] at missing
+    cases missing
 
 /-- Count and destructor events that do not create or consume a pending credit. -/
 def ledgerNeutral : Shared.Action → Prop
@@ -1023,11 +1040,25 @@ private def weakLender : Shared.WeakLender tables identity := ⟨7, 10, rfl⟩
 
 private def field : Shared.SharedLender implementationIdentityAt identity := ⟨original, rfl⟩
 
-/-- Both independent budget limits precede retain, even at capacity. -/
-example : DecodeStrong 1 field 0 1 (world 1) (.error .budgetOutOfRange) (world 1) ∧
-    DecodeStrong 1 field 1 0 (world 1) (.error .budgetOutOfRange) (world 1) ∧
-    SaveRoot 1 tables field ⟨2, 3⟩ 0 1 (world 1) (.error .budgetOutOfRange) (world 1) :=
-  ⟨.reject (by decide) rfl, .reject (by decide) rfl, .reject (by decide) rfl⟩
+/-- All allocations are within the common strong and weak limit. Allocation 7
+has two ordinary owners and an explicit weak in addition to its implicit weak. -/
+private theorem saturated_world_valid (key : Nat) : Shared.Valid 2 (world 2 key) := by
+  unfold world
+  split
+  · exact ⟨by decide, by decide, by decide, fun _ => by decide⟩
+  · split
+    · exact ⟨by decide, by decide, by decide, fun _ => by decide⟩
+    · exact Shared.initial_valid (by decide)
+
+/-- Both independent budget refusals precede retain in a valid saturated world.
+With one credit available, successful decoding spends precisely that last credit. -/
+example : (∀ key, Shared.Valid 2 (world 2 key)) ∧ ((world 2) 7).strong = 2 ∧
+    DecodeStrong 2 field 0 1 (world 2) (.error .budgetOutOfRange) (world 2) ∧
+    DecodeStrong 2 field 1 0 (world 2) (.error .budgetOutOfRange) (world 2) ∧
+    SaveRoot 2 tables field ⟨2, 3⟩ 0 1 (world 2) (.error .budgetOutOfRange) (world 2) ∧
+    DecodeStrong 2 field 1 1 (world 1) (.ok original) (update (world 1) 7 ⟨2, 0, 1, .live⟩) :=
+  ⟨saturated_world_valid, rfl, .reject (by decide) rfl, .reject (by decide) rfl, .reject (by decide) rfl,
+    .acquire rfl rfl (StepAt.ofLocal (.retainStrong (by decide) (by decide)))⟩
 
 example : ¬ DecodeStrong 4 field 1 1 (world 1) (.ok original) (update (world 1) 8 ⟨2, 1, 1, .live⟩) := by
   intro decoded
@@ -1135,14 +1166,15 @@ example : ¬ QueryWeak 4 weakLender ⟨9, 9⟩
 
 The native [cross-image fixture](../../tests/com/integration-tests/plugin_abi_generation.rs)
 holds the same control while another image promotes it. The examples add a
-schedule where two invocations borrow one token and acquire separate credits.
+schedule where two invocations borrow the same typed weak handle, request its
+fixed interface, and each acquire a count. Both return the same signed view.
 An ordinary release and a successful handoff restore a previous numeric
 snapshot while the second invocation still has a pending credit.
 -/
 
 private def lifetime : AllocationLifetime := ⟨7, 0⟩
-private def attempt : WeakAttempt := ⟨1, lifetime, identity⟩
-private def rejectedAttempt : WeakAttempt := ⟨2, lifetime, ⟨3, 2⟩⟩
+private def attempt : WeakAttempt := .fromLender weakLender lifetime.epoch 1
+private def secondAttempt : WeakAttempt := .fromLender weakLender lifetime.epoch 2
 
 private def weakContext : WeakContext where
   lendsToken _ := True
@@ -1151,7 +1183,8 @@ private def weakContext : WeakContext where
   tables := tables
 
 example : ¬ weakContext.lends { attempt with lifetime := ⟨7, 1⟩ } := fun held => by cases held.2
-example : weakContext.lends { attempt with lifetime := ⟨8, 0⟩ } := ⟨trivial, rfl⟩
+private def otherWeak : Shared.WeakLender tables identity := ⟨8, 10, rfl⟩
+example : weakContext.lends (.fromLender otherWeak 0 1) := ⟨trivial, rfl⟩
 
 private def start : PromotionState := ⟨world 1, fun _ => .unused⟩
 
@@ -1164,7 +1197,7 @@ private def onePending : PromotionState :=
   recordAt start attempt ⟨1, 1, 1, .live⟩ (.pending identity)
 
 private def twoPending : PromotionState :=
-  recordAt onePending rejectedAttempt ⟨1, 2, 1, .live⟩ (.pending rejectedAttempt.expected)
+  recordAt onePending secondAttempt ⟨1, 2, 1, .live⟩ (.pending secondAttempt.expected)
 
 private def released : PromotionState :=
   { twoPending with counts := update twoPending.counts 7 ⟨0, 2, 1, .live⟩ }
@@ -1173,12 +1206,12 @@ private def firstFinished : PromotionState :=
   recordAt released attempt ⟨1, 1, 1, .live⟩ .settled
 
 private def bothFinished : PromotionState :=
-  recordAt firstFinished rejectedAttempt ⟨1, 0, 1, .live⟩ .settled
+  recordAt firstFinished secondAttempt ⟨2, 0, 1, .live⟩ .settled
 
 private theorem first_acquired : PromotionAcquired weakContext 4 attempt start onePending :=
   ⟨⟨trivial, rfl⟩, rfl, StepAt.ofLocal (.acquireForUpgrade (by decide) (by decide) (by decide)), rfl⟩
 
-private theorem second_acquired : PromotionAcquired weakContext 4 rejectedAttempt onePending twoPending :=
+private theorem second_acquired : PromotionAcquired weakContext 4 secondAttempt onePending twoPending :=
   ⟨⟨trivial, rfl⟩, rfl, StepAt.ofLocal (.acquireForUpgrade (by decide) (by decide) (by decide)), rfl⟩
 
 private theorem ordinary_released : CountDuringPromotion 4 7 .releaseStrong twoPending released :=
@@ -1188,25 +1221,26 @@ private theorem first_published :
     FinishPromotion weakContext 4 attempt released (.published original) firstFinished :=
   .handoff ⟨trivial, rfl⟩ rfl rfl (StepAt.ofLocal (.lookupSucceeded (by decide))) rfl
 
-private theorem second_rejected :
-    FinishPromotion weakContext 4 rejectedAttempt firstFinished (.rejected .wrongIdentity) bothFinished :=
-  .rollback ⟨trivial, rfl⟩ rfl rfl (StepAt.ofLocal (.lookupFailed (by decide))) rfl
+private theorem second_published :
+    FinishPromotion weakContext 4 secondAttempt firstFinished (.published original) bothFinished :=
+  .handoff ⟨trivial, rfl⟩ rfl rfl (StepAt.ofLocal (.lookupSucceeded (by decide))) rfl
 
 theorem interleaved_promotions_cannot_replay :
     PromotionTrace weakContext 4 start bothFinished ∧
     firstFinished.counts 7 = onePending.counts 7 ∧
-    firstFinished.ledger rejectedAttempt.key = .pending rejectedAttempt.expected ∧
+    firstFinished.ledger secondAttempt.key = .pending secondAttempt.expected ∧
     (∀ result after, ¬ FinishPromotion weakContext 4 attempt firstFinished result after) ∧
+    bothFinished.ledger secondAttempt.key = .settled ∧ (bothFinished.counts 7).owners = 2 ∧
     bothFinished.counts 8 = start.counts 8 := by
   have beforeHandoff : PromotionTrace weakContext 4 start released :=
     .append (.append (.append .nil (.acquire first_acquired)) (.acquire second_acquired))
       (.count ordinary_released)
-  exact ⟨.append (.append beforeHandoff (.finish first_published)) (.finish second_rejected),
-    rfl, second_rejected.pending_entry,
-    fun _ _ => (first_published.no_replay (acquired := start) .nil).2, rfl⟩
+  exact ⟨.append (.append beforeHandoff (.finish first_published)) (.finish second_published),
+    rfl, second_published.pending_entry,
+    fun _ _ => (first_published.no_replay (acquired := start) .nil).2, second_published.settled_entry, rfl, rfl⟩
 
 /-- Changing the request on the same invocation cannot reuse its pending entry. -/
-example : ¬ FinishPromotion weakContext 4 { attempt with expected := rejectedAttempt.expected }
+example : ¬ FinishPromotion weakContext 4 { attempt with expected := ⟨3, 2⟩ }
     onePending result after := by
   intro wrongRequest
   have invalid := wrongRequest.pending_entry
@@ -1257,6 +1291,10 @@ example :
   exact ⟨.append (.append beforeFinish (.finish finished)) (.count strongDrop),
     finished.from_acquisition beforeFinish rfl,
     fun _ _ => (finished.no_replay (acquired := start) (.append .nil (.count strongDrop))).2, rfl⟩
+
+/-- The internal selector in the Rust lifetime tests takes a control and a
+separate requested identity. Here the request is absent from this allocation. -/
+private def rejectedAttempt : WeakAttempt := ⟨2, lifetime, ⟨3, 2⟩⟩
 
 private def rejectedPending : PromotionState :=
   recordAt start rejectedAttempt ⟨1, 1, 1, .live⟩ (.pending rejectedAttempt.expected)

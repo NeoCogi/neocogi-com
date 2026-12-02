@@ -85,9 +85,9 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
     ///
     /// # Safety
     /// The non-null token must own one weak reference to NcSharedLifetimeState with
-    /// matching implementation metadata at the original allocation address.
-    /// Its implementation supports atomic promotion and keeps the immutable interface
-    /// lookup valid until the last weak reference is released. T's signed
+    /// metadata at the original allocation address. Its immutable interface tables
+    /// must contain the exact signed interface `T` for the token’s entire lifetime.
+    /// The allocation supports atomic promotion until strong zero. T's signed
     /// permissions govern promotion and its rollback, including destruction,
     /// and final weak deallocation. A selected projection uses its own signed
     /// permissions. All cleanup uses the originating implementation's operations.
@@ -126,8 +126,9 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
         core::mem::forget(self);
         raw
     }
-    /// Acquires the original object if it still exists, validating its exact contract.
-    /// Destruction returns None; interface/signature/implementation errors remain errors.
+    /// Acquires one strong owner of the same interface `T` if its value is live.
+    /// Terminal strong zero returns `Ok(None)`. Each successful call on this weak
+    /// handle selects the same `T` in the allocation's immutable interface tables.
     /// `successful_lookup_transfers_acquired_owner` in `proof/ComProof/Shared.lean`
     /// describes moving the acquired strong count into the returned `ComArc`.
     pub fn upgrade(&self) -> Result<Option<ComArc<T>>, NcStatus> {

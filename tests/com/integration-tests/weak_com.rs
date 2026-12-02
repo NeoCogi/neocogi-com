@@ -270,7 +270,8 @@ unsafe impl neocogi_com_sdk::ComInterface for AbsentLocal {
     const THREADING: neocogi_com_sdk::NcAbiThreadingMode = neocogi_com_sdk::NcAbiThreadingMode::LocalOnly;
 }
 
-/// Generated promotion transfers one owner and does not prolong expiration after it drops.
+/// Two upgrades borrowing the same typed weak handle return the identical signed
+/// view and each own one independent reference until dropped.
 #[test]
 fn typed_promotion_balances_owners_and_expiration() {
     use neocogi_com_sdk::NC_E_NOINTERFACE;
@@ -282,18 +283,21 @@ fn typed_promotion_balances_owners_and_expiration() {
     });
     let weak = owner.query::<IValueAbi>().unwrap().downgrade();
     assert_eq!(weak.query::<AbsentLocal>().unwrap_err(), NC_E_NOINTERFACE);
-    let promoted = weak.upgrade().unwrap().unwrap();
+    let first = weak.upgrade().unwrap().unwrap();
+    let second = weak.upgrade().unwrap().unwrap();
+    assert_eq!(first.as_raw(), second.as_raw());
+    // SAFETY: the stack owns the original and both upgrades. The probe acquires
+    // and releases one additional reference on the same allocation.
     unsafe {
-        assert_eq!(testing::validate_interface(promoted.as_raw()), Ok(()));
-        assert_eq!(testing::retain_shared(owner.as_raw_lender()), 3);
-        assert_eq!(testing::release_shared(neocogi_com_sdk::NcRawSharedOwner { view: owner.as_raw() }), 2);
-    }
-    drop(promoted);
-    unsafe {
-        assert_eq!(testing::retain_shared(owner.as_raw_lender()), 2);
-        assert_eq!(testing::release_shared(neocogi_com_sdk::NcRawSharedOwner { view: owner.as_raw() }), 1);
+        assert_eq!(testing::validate_interface(first.as_raw()), Ok(()));
+        assert_eq!(testing::retain_shared(owner.as_raw_lender()), 4);
+        assert_eq!(testing::release_shared(neocogi_com_sdk::NcRawSharedOwner { view: owner.as_raw() }), 3);
     }
     drop(owner);
+    drop(first);
+    assert_eq!(drops.load(Ordering::SeqCst), 0);
+    assert_eq!(second.value(), Ok(42));
+    drop(second);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
     assert!(weak.upgrade().unwrap().is_none());
 }

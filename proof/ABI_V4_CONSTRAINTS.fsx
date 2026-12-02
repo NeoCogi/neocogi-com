@@ -48,14 +48,19 @@ module Wire =
     /// A raw weak transfer carries its shared control address alone.
     type RawWeak = { ControlWord: nativeint }
 
+    /// A non-null table pointer, like Rust's NonNull<IUnknownVTable>. Only raw
+    /// pair conversion and construction of immutable interface tables create one.
+    type TableAddress = private TableAddress of nativeint with
+        member this.Word = let (TableAddress address) = this in address
+
     /// Both raw words have passed a presence check. Identity follows separately.
     type PresentPair =
         private
-        | PresentPair of objectWord: nativeint * tableWord: nativeint
+        | PresentPair of objectWord: nativeint * table: TableAddress
         member this.ObjectWord = let (PresentPair (objectWord, _)) = this in objectWord
-        member this.TableWord = let (PresentPair (_, tableWord)) = this in tableWord
+        member this.TableWord = let (PresentPair (_, table)) = this in table.Word
 
-    let withTable (pair: PresentPair) table = PresentPair (pair.ObjectWord, table)
+    let withTable (pair: PresentPair) (table: TableAddress) = PresentPair (pair.ObjectWord, table)
 
     let toRaw (pair: PresentPair) : RawPair =
         { ObjectWord = pair.ObjectWord; TableWord = pair.TableWord }
@@ -67,10 +72,10 @@ module Wire =
         match raw.ObjectWord, raw.TableWord with
         | 0n, 0n -> Absent
         | 0n, _ | _, 0n -> Malformed
-        | objectWord, tableWord -> Complete (PresentPair (objectWord, tableWord))
+        | objectWord, tableWord -> Complete (PresentPair (objectWord, TableAddress tableWord))
 
-    /// Errors have the same granularity as Lean. Both wrong IID and stale
-    /// digest use WrongIdentity. The native status is stored by magnitude.
+    /// Incoming identity checks group wrong IID and digest. Allocation lookup
+    /// distinguishes WrongIdentity from StaleDigest. Native errors use magnitudes.
     type Error =
         | Native of uint32
         | MalformedPair
@@ -164,22 +169,43 @@ module Wire =
     /// A present receiver address passes to storage recovery before dispatch.
     let withReceiver (view: PresentPair) recover = recover view.ObjectWord
 
-    /// Readable supplied metadata and selection of the implementation’s table on genuine boxed backing.
-    /// A successful lookup of the implementation’s table supplies a nonzero table address.
-    type TableLookup =
-        { SuppliedIdentity: nativeint -> Identity option
-          ImplementationTable: nativeint -> Identity -> Result<nativeint, Error> }
+    /// The allocation's IUnknown vtable and one immutable entry per interface ID.
+    /// All successful lookups carry the non-null table established at construction.
+    type InterfaceTables =
+        private { IUnknown: Identity
+                  IdentityAt: nativeint -> Identity option
+                  Allocations: Map<nativeint, TableAddress * Map<Guid, Identity * TableAddress>> }
+        member this.IUnknownIdentity = this.IUnknown
+        member this.IUnknownVtable control = fst this.Allocations[control]
+        member this.Lookup control (requested: Identity) =
+            match Map.tryFind control this.Allocations |> Option.bind (snd >> Map.tryFind requested.Iid) with
+            | None -> Error WrongIdentity
+            | Some (signed, _) when signed <> requested -> Error StaleDigest
+            | Some (_, table) -> Ok table
 
-    let tryBoxFromRaw tables expected raw =
+    let interfaceTables (identityAt: nativeint -> Identity option) (iunknown: Identity) allocations =
+        let entry address =
+            if address = 0n then invalidArg "tables" "A vtable pointer must be non-null."
+            match identityAt address with
+            | Some signed -> signed.Iid, (signed, TableAddress address)
+            | None -> invalidArg "tables" "Every vtable needs a signed interface identity."
+        let index (control, addresses) =
+            match List.map entry addresses with
+            | (_, (root, first)) :: _ as entries when root = iunknown ->
+                let indexed = Map.ofList entries
+                if indexed.Count <> entries.Length then invalidArg "tables" "Duplicate interface ID."
+                control, (first, indexed)
+            | _ -> invalidArg "tables" "Expected the implementation's IUnknown vtable at index zero."
+        { IUnknown = iunknown; IdentityAt = identityAt; Allocations = allocations |> List.map index |> Map.ofList }
+
+    /// The incoming exact identity is checked before looking up the allocation's
+    /// own table. Both rejections owe the original, transferred box.
+    let tryBoxFromRaw (tables: InterfaceTables) expected raw =
         match tryIntoPresent raw with
         | Error error -> Rejected (error, None)
         | Ok pair ->
-            // An error before or during lookup still owes the original box.
-            let implementationTable =
-                checkPresent tables.SuppliedIdentity expected pair
-                |> Result.bind (fun () -> tables.ImplementationTable pair.ObjectWord expected)
-            match implementationTable with
-            | Ok table -> acceptOwner (Boxed (PresentPair (pair.ObjectWord, table)))
+            match checkPresent tables.IdentityAt expected pair |> Result.bind (fun () -> tables.Lookup pair.ObjectWord expected) with
+            | Ok table -> acceptOwner (Boxed (withTable pair table))
             | Error error -> Rejected (error, Some (Boxed pair))
 
     let trySharedFromRaw identityAt expected raw =
@@ -200,9 +226,9 @@ module Wire =
 
     /// A successful lookup returns the implementation’s table for the exact requested interface.
     /// A selected table is a nonzero address under the native slot contract.
-    let selectSharedView (lookup: nativeint -> Identity -> Result<nativeint, Error>) expected (source: PresentPair) =
+    let selectSharedView (lookup: nativeint -> Identity -> Result<TableAddress, Error>) expected (source: PresentPair) =
         lookup source.ObjectWord expected
-        |> Result.map (fun table -> PresentPair (source.ObjectWord, table))
+        |> Result.map (withTable source)
 
     let selectRawSharedView lookup expected raw =
         tryIntoPresent raw |> Result.bind (selectSharedView lookup expected)
@@ -644,16 +670,38 @@ module Borrow =
 /// Stable edge identities and receiver/lender obligations from BorrowCall.lean.
 module BorrowCall =
     open Borrow
-    type Origin = Owner | Reborrow of Scope | Reservation of uint64 | Result of ResultGrant * Delivery
+    // Reservation and Argument identify the ComRef/ComMut reborrows passed to one
+    // invocation. ImplementationBorrow is a local reborrow of either (e.g. a worker).
+    type Origin =
+        | Owner | Reborrow of Scope | Result of ResultGrant * Delivery
+        | Reservation of invocation: uint64 | Argument of invocation: uint64
+        | ImplementationBorrow of invocation: uint64 * Scope
     type View = { Place: Place; Object: nativeint; Mode: Threading; Access: Access }
     type Edge = { Key: uint64; View: View; Origin: Origin; Depends: (uint64 * Access option) list }
     type Frame = { Edges: Map<uint64, Edge>; Next: uint64; Issued: Set<uint64>; Delivered: Set<uint64> }
-    type Selection = { Receiver: uint64; Lender: uint64; Taken: Access; Grant: ResultGrant; Delivery: Delivery }
-    type Context = { Results: CheckedResults; Selected: uint64 -> Selection option; FieldAt: Edge -> Place -> nativeint option }
+    // Arguments names the caller's source edge for each borrowed interface
+    // parameter in declaration order. E.g. Option<ComMut<I>> uses
+    // { Access = Exclusive; Optional = true } and None or Some source.
+    type Selection =
+        { Receiver: uint64; Lender: uint64; Taken: Access; Grant: ResultGrant; Delivery: Delivery
+          Arguments: uint64 option list }
+    type Parameter = { Access: Access; Optional: bool }
+    type Context =
+        { Results: CheckedResults; Selected: uint64 -> Selection option
+          Parameters: SlotId -> Parameter list; ReturnsResult: SlotId -> bool
+          FieldAt: Edge -> Place -> nativeint option }
     type Call =
-        private { CalledSelection: Selection; Reserved: uint64 }
+        // Each pair records a present caller argument and its invocation-local reborrow.
+        private { CalledSelection: Selection; Reserved: uint64; Arguments: (uint64 * uint64) list }
         member this.Selection = this.CalledSelection
         member this.Reservation = this.Reserved
+
+    let private implementationCall edge =
+        match edge.Origin with
+        | Argument id | Reservation id | ImplementationBorrow (id, _) -> Some id
+        | Owner | Reborrow _ | Result _ -> None
+
+    let private callerVisible edge = (implementationCall edge).IsNone
 
     let private uses key frame =
         frame.Edges |> Map.values |> Seq.collect _.Depends |> Seq.choose (fun (parent, taken) -> if parent = key then taken else None)
@@ -689,30 +737,50 @@ module BorrowCall =
             Some (install frame { edge.View with Access = taken } (Reborrow scope) [(key, Some taken)])
         | _ -> None
 
+    // A present interface argument acquires a reborrow for this invocation.
+    // Sequential reservation also checks conflicts among arguments and the receiver.
+    let rec private reserveArguments invocation frame parameters inputs =
+        match parameters, inputs with
+        | [], [] -> Some ([], frame)
+        | param :: ps, None :: args when param.Optional -> reserveArguments invocation frame ps args
+        | param :: ps, Some key :: args ->
+            match Map.tryFind key frame.Edges with
+            | Some source when callerVisible source && available frame source param.Access ->
+                let next = install frame { source.View with Access = param.Access } (Argument invocation) [(key, Some param.Access)]
+                reserveArguments invocation next ps args |> Option.map (fun (rest, after) -> (key, frame.Next) :: rest, after)
+            | _ -> None
+        | _ -> None
+
     let beginCall context invocation frame =
         context.Selected invocation
         |> Option.bind (fun s ->
             let g = s.Grant
             match Map.tryFind s.Receiver frame.Edges with
-            | Some edge when context.Results.InvokedSlot invocation = Some g.Slot
+            | Some edge when callerVisible edge && context.Results.InvokedSlot invocation = Some g.Slot
                              && context.Results.Slots g.Slot = Some (declaration g s.Delivery)
                              && (s.Delivery <> Delivery.Callback || g.Optional)
                              && not (Set.contains invocation frame.Issued) && g.Invocation = invocation
                              && edge.View.Place = g.Receiver && edge.View.Object = g.ReceiverObject
                              && edge.View.Mode = g.ReceiverMode && available frame edge g.ReceiverAccess ->
                 let next = install frame { edge.View with Access = g.ReceiverAccess } (Reservation invocation) [(edge.Key, Some g.ReceiverAccess)]
-                Some ({ CalledSelection = s; Reserved = frame.Next }, { next with Issued = Set.add invocation frame.Issued })
+                reserveArguments invocation next (context.Parameters g.Slot) s.Arguments
+                |> Option.map (fun (args, after) ->
+                    { CalledSelection = s; Reserved = frame.Next; Arguments = args }, { after with Issued = Set.add invocation frame.Issued })
             | _ -> None)
 
     let deliver context (call: Call) frame =
         let s = call.Selection
         let g = s.Grant
         let one = s.Receiver = s.Lender
-        let sourceKey = if one then call.Reservation else s.Lender
+        let sourceKey =
+            if one then call.Reservation
+            else call.Arguments |> List.tryPick (fun (source, reserved) -> if source = s.Lender then Some reserved else None)
+                                |> Option.defaultValue s.Lender
         match Map.tryFind call.Reservation frame.Edges, Map.tryFind sourceKey frame.Edges with
         | Some reserved, Some source
             when reserved.Origin = Reservation g.Invocation && context.Selected g.Invocation = Some s
                  && not (Set.contains g.Invocation frame.Delivered) && matchesGrant context.Results g s.Delivery
+                 && Option.forall ((=) g.Invocation) (implementationCall source)
                  && source.View.Mode = g.LenderMode && source.View.Access = g.LenderAccess
                  && available frame source s.Taken && permits s.Taken g.Access ->
             let actual =
@@ -726,7 +794,13 @@ module BorrowCall =
                 Some { next with Delivered = Set.add g.Invocation frame.Delivered }
         | _ -> None
 
-    let returnFrom (call: Call) frame = finish call.Reservation (Reservation call.Selection.Grant.Invocation) frame
+    let private releaseArguments (call: Call) frame =
+        (Some frame, call.Arguments) ||> List.fold (fun next (_, arg) ->
+            next |> Option.bind (finish arg (Argument call.Selection.Grant.Invocation)))
+
+    let private endReceiver (call: Call) frame = finish call.Reservation (Reservation call.Selection.Grant.Invocation) frame
+
+    let returnFrom (call: Call) frame = releaseArguments call frame |> Option.bind (endReceiver call)
 
     /// A normal generated return carries the receipt of its invoking continuation.
     /// The trace counts ABI delivery of absence even when no user closure runs.
@@ -745,23 +819,67 @@ module BorrowCall =
     type BodyEvent =
         | BorrowFrom of uint64 * Scope * Access
         | EndReborrow of uint64 * Scope
+        // container.child(): the ordinary call returns now; the result stays live until EndOrdinary.
+        | OrdinaryPresent of invocation: uint64
+        | EndOrdinary of resultKey: uint64
+        | OrdinaryEmpty of invocation: uint64 * status: int32
         | Nested of invocation: uint64 * status: int32 * ScopedReturn
-    and ScopedReturn = Refusal | Absence | Present of BodyEvent list
+    and ScopedReturn =
+        | Refusal | Absence | Present of BodyEvent list
+        // The implementation may hold its own reborrows across the user's callback.
+        | WithLocalBorrows of beforeDelivery: LocalEvent list * callback: BodyEvent list * afterDelivery: LocalEvent list
+    and LocalEvent = LocalBorrow of uint64 * Scope * Access | LocalFinish of uint64 * Scope
+
+    let private localSteps (call: Call) events frame =
+        (Some frame, events) ||> List.fold (fun state event ->
+            state |> Option.bind (fun current ->
+                match event with
+                | LocalBorrow (key, scope, access) ->
+                    match Map.tryFind key current.Edges with
+                    | Some edge when implementationCall edge = Some call.Selection.Grant.Invocation
+                                     && available current edge access && (scope <> Scope.Worker || canSend edge.View.Mode access) ->
+                        Some (install current { edge.View with Access = access }
+                                (ImplementationBorrow (call.Selection.Grant.Invocation, scope)) [(key, Some access)])
+                    | _ -> None
+                | LocalFinish (key, scope) -> finish key (ImplementationBorrow (call.Selection.Grant.Invocation, scope)) current))
+
+    let private endOrdinary key frame =
+        match Map.tryFind key frame.Edges with
+        | Some { Origin = Result (g, Delivery.Ordinary) as origin; Depends = (receiver, _) :: _ } ->
+            finish key origin frame |> Option.bind (finish receiver (Reservation g.Invocation))
+        | _ -> None
 
     let rec scopedReturn ctx (call: Call) status outcome frame =
         match outcome with
         | Refusal -> refuse call status frame
         | Absence -> absent call status frame
-        | Present body when status >= 0 && call.Selection.Delivery = Delivery.Callback ->
-            deliver ctx call frame |> Option.bind (runBody ctx body)
-            |> Option.bind (finish frame.Next (Result (call.Selection.Grant, Delivery.Callback)))
+        | Present body -> scopedReturn ctx call status (WithLocalBorrows ([], body, [])) frame
+        | WithLocalBorrows (prepare, body, cleanup) when status >= 0 && call.Selection.Delivery = Delivery.Callback ->
+            localSteps call prepare frame |> Option.bind (fun prepared ->
+                deliver ctx call prepared |> Option.bind (runBody ctx body)
+                |> Option.bind (finish prepared.Next (Result (call.Selection.Grant, Delivery.Callback))))
+            |> Option.bind (localSteps call cleanup)
             |> Option.bind (returnFrom call)
             |> Option.map (fun after -> Receipt (call, status, [Some call.Selection.Grant.Pair], after))
-        | Present _ -> None
+        | WithLocalBorrows _ -> None
     and private runBody ctx events frame =
         let step current = function
-            | BorrowFrom (key, scope, taken) -> reborrow key scope taken current
+            | BorrowFrom (key, scope, taken) ->
+                Map.tryFind key current.Edges |> Option.filter callerVisible
+                |> Option.bind (fun _ -> reborrow key scope taken current)
             | EndReborrow (key, scope) -> finish key (Reborrow scope) current
+            | EndOrdinary key -> endOrdinary key current
+            | OrdinaryPresent invocation ->
+                beginCall ctx invocation current |> Option.bind (fun (call, reserved) ->
+                    if call.Selection.Delivery <> Delivery.Ordinary then None
+                    else deliver ctx call reserved |> Option.bind (releaseArguments call))
+            | OrdinaryEmpty (invocation, status) ->
+                beginCall ctx invocation current |> Option.bind (fun (call, reserved) ->
+                    // Rust direct borrowed getters panic on negative status; only a
+                    // Result-returning getter returns Err to an outer callback.
+                    let returns = if status < 0 then ctx.ReturnsResult call.Selection.Grant.Slot else call.Selection.Grant.Optional
+                    if call.Selection.Delivery = Delivery.Ordinary && returns
+                    then returnFrom call reserved else None)
             | Nested (invocation, status, outcome) ->
                 beginCall ctx invocation current |> Option.bind (fun (nested, reserved) ->
                     scopedReturn ctx nested status outcome reserved
@@ -806,8 +924,25 @@ module Boxed =
             Some State.Destroyed
         | _ -> None
 
-    // Each established pair moves into a local. A later error drops the remaining locals.
-    let settleMoved (keep: Wire.PresentPair -> bool) (inputs: Wire.PresentPair list) = List.partition keep inputs
+    /// A successful boxed result can return one of the transferred inputs.
+    /// Earlier and later argument lists identify its original position.
+    type BoxExit = LocalOnly of Wire.PresentPair list
+                 | ReturnInput of earlier: Wire.PresentPair list * box: Wire.PresentPair * later: Wire.PresentPair list
+
+    type MovedBoxes = { Stored: Wire.PresentPair list; Dropped: Wire.PresentPair list; Returned: Wire.PresentPair option }
+
+    let settleMoved keep exit =
+        let locals, returned =
+            match exit with
+            | LocalOnly inputs -> inputs, None
+            | ReturnInput (earlier, box, later) -> earlier @ later, Some box
+        let stored, dropped = List.partition keep locals
+        { Stored = stored; Dropped = dropped; Returned = returned }
+
+    /// Output completion either publishes the returned box or owes its one drop.
+    let completeReturn settled buffers =
+        settled.Returned |> Option.map (fun box ->
+            Output.complete (Wire.completeNativeOwner 0 (Wire.RequiredBoxed (fun () -> box))) buffers)
 
 module Shared =
     /// These phases distinguish final strong release from the implicit weak decrement.
@@ -911,41 +1046,13 @@ module Shared =
     let checkRootBudget objects depth =
         if objects = 0I || depth = 0I then Error Wire.BudgetOutOfRange else Ok (objects - 1I)
 
-    /// One nominal entry per allocation and the implementation's IUnknown vtable at index zero.
-    type InterfaceTables =
-        private { IUnknown: Wire.Identity
-                  Allocations: Map<nativeint, nativeint * Map<Guid, Wire.Identity * nativeint>> }
-        member this.IUnknownIdentity = this.IUnknown
-        member this.IUnknownVtable control = fst this.Allocations[control]
-        member this.Lookup control (requested: Wire.Identity) =
-            match Map.tryFind control this.Allocations |> Option.bind (snd >> Map.tryFind requested.Iid) with
-            | None -> Error Wire.WrongIdentity
-            | Some (signed, _) when signed <> requested -> Error Wire.StaleDigest
-            | Some (_, table) -> Ok table
-
-    let interfaceTables (identityAt: nativeint -> Wire.Identity option) (iunknown: Wire.Identity) allocations =
-        let index (control, tables) =
-            match tables with
-            | [] -> invalidArg "tables" "Expected the IUnknown vtable at index zero."
-            | first :: _ ->
-                let entries =
-                    tables |> List.map (fun table ->
-                        match identityAt table with
-                        | Some signed when table <> 0n -> signed.Iid, (signed, table)
-                        | _ -> invalidArg "tables" "Expected a present signed table.")
-                let indexed = Map.ofList entries
-                if identityAt first <> Some iunknown || indexed.Count <> List.length entries then
-                    invalidArg "tables" "Expected the implementation’s IUnknown vtable at index zero and one entry per nominal IID."
-                control, (first, indexed)
-        { IUnknown = iunknown; Allocations = allocations |> List.map index |> Map.ofList }
-
     type WeakLender =
-        private { ControlWord: nativeint; ExactIdentity: Wire.Identity; Header: InterfaceTables }
+        private { ControlWord: nativeint; ExactIdentity: Wire.Identity; Header: Wire.InterfaceTables }
         member this.Control = this.ControlWord
         member this.Identity = this.ExactIdentity
         member this.InterfaceTables = this.Header
 
-    let weakLenderFromRaw (tables: InterfaceTables) expected (raw: Wire.RawWeak) =
+    let weakLenderFromRaw (tables: Wire.InterfaceTables) expected (raw: Wire.RawWeak) =
         if raw.ControlWord = 0n then Error Wire.RequiredPairAbsent
         else
             tables.Lookup raw.ControlWord expected
@@ -989,7 +1096,7 @@ module SharedCustody =
             | Ok (selected: Wire.PresentPair) when selected.ObjectWord = source.ObjectWord -> clone limit selected before
             | Ok _ -> None)
 
-    let query limit (tables: Shared.InterfaceTables) (lender: Shared.SharedLender) requested before =
+    let query limit (tables: Wire.InterfaceTables) (lender: Shared.SharedLender) requested before =
         let source = lender.View
         if requested = lender.Signed then clone limit source before
         elif requested = tables.IUnknownIdentity then
@@ -1137,7 +1244,7 @@ module SharedCustody =
     type Registration =
         { Issuer: uint64
           Root: Wire.Identity
-          InterfaceTables: Shared.InterfaceTables
+          InterfaceTables: Wire.InterfaceTables
           Invoke: uint64 -> int32 * (unit -> Wire.PresentPair)
           Transfers: uint64 -> Wire.PresentPair -> Shared.State -> bool }
 
@@ -1178,6 +1285,11 @@ module SharedCustody =
           Invocation: uint64
           Expected: Wire.Identity }
 
+    /// Rust `weak.upgrade()` fixes both the control and the requested interface.
+    /// Lean WeakAttempt.fromLender constructs the matching engine request.
+    let attemptFromLender (lender: Shared.WeakLender) epoch invocation =
+        { Lifetime = { Control = lender.Control; Epoch = epoch }; Invocation = invocation; Expected = lender.Identity }
+
     type PromotionSlot =
         | Unused
         | Pending of Wire.Identity
@@ -1198,7 +1310,7 @@ module SharedCustody =
     type WeakContext =
         { Lends: WeakAttempt -> bool
           ActiveEpoch: Map<nativeint, uint64>
-          Lookup: nativeint -> Wire.Identity -> Result<nativeint, Wire.Error> }
+          Lookup: nativeint -> Wire.Identity -> Result<Wire.TableAddress, Wire.Error> }
 
     let private recordPromotion before attempt slot effect =
         { Counts = effect.After
@@ -1238,7 +1350,7 @@ module SharedCustody =
             | Error error -> settle (Rollback error) Shared.LookupFailed
             | Ok table ->
                 // A successful lookup in the allocation’s interface tables supplies a present pair.
-                match Wire.tryIntoPresent { ObjectWord = control; TableWord = table } with
+                match Wire.tryIntoPresent { ObjectWord = control; TableWord = table.Word } with
                 | Ok owner -> settle (Handoff owner) Shared.LookupSucceeded
                 | Error _ -> None
         | _ -> None
@@ -1264,11 +1376,13 @@ module WireExamples =
         let identity : Wire.Identity = { Iid = Guid.Empty; Digest = Wire.digest (List.replicate 32 0uy) }
         let stale = { identity with Digest = Wire.digest (List.replicate 32 1uy) }
         let wrong = { identity with Iid = Guid("00000000-0000-0000-0000-000000000001") }
+        let iunknown = { identity with Iid = Guid("00000000-0000-0000-0000-000000000002") }
         let identityAt = function
             | 10n | 11n -> Some identity
             | 12n -> Some stale
             | 13n -> Some wrong
             | 14n -> None
+            | 15n -> Some iunknown
             | _ -> unread ()
         let raw : Wire.RawPair = { ObjectWord = 7n; TableWord = 10n }
         let empty : Wire.RawPair = { ObjectWord = 0n; TableWord = 0n }
@@ -1349,21 +1463,30 @@ module WireExamples =
         // F# constraint (Lean Wire.tryBoxFromRaw). Exact alternate (7, 11)
         // selects the implementation’s own table (7, 10). A rejected complete transfer still owes
         // one drop for its original object and carries those original words.
-        let lookup objectWord requested =
-            if objectWord = 7n && requested = identity then Ok 10n else Error Wire.WrongIdentity
-        let tables : Wire.TableLookup = { SuppliedIdentity = identityAt; ImplementationTable = lookup }
+        let tables = Wire.interfaceTables identityAt iunknown [7n, [15n; 10n]; 8n, [15n]]
+        let lookup control expected = tables.Lookup control expected
         let token = Wire.Shared pair
         let sharedResult = Wire.Accepted (Some (Wire.Owned token))
-        check "box keeps the original object and selects its implementation’s table"
+        check "box keeps its object and uses its implementation's table"
             (Wire.tryBoxFromRaw tables identity (Wire.toRaw alternate) = Wire.Accepted (Some (Wire.Owned (Wire.Boxed pair))))
-        let earlyTables = { tables with ImplementationTable = fun _ _ -> unread () }
-        check "wrong boxed identity skips lookup and owes original box"
-            (Wire.tryBoxFromRaw earlyTables identity (Wire.toRaw stalePair) =
+        // The stale incoming pair fails before allocation lookup could accept the declared identity.
+        check "wrong incoming identity owes the original box"
+            (Wire.tryBoxFromRaw tables identity (Wire.toRaw stalePair) =
               Wire.Rejected (Wire.WrongIdentity, Some (Wire.Boxed stalePair)))
-        let rejectingTables = { tables with ImplementationTable = fun _ _ -> Error Wire.WrongIdentity }
-        check "boxed implementation table lookup failure owes original table"
-            (Wire.tryBoxFromRaw rejectingTables identity (Wire.toRaw alternate) =
-              Wire.Rejected (Wire.WrongIdentity, Some (Wire.Boxed alternate)))
+        check "exact incoming identity, stale allocation revision"
+            (Wire.tryBoxFromRaw tables stale (Wire.toRaw stalePair) =
+              Wire.Rejected (Wire.StaleDigest, Some (Wire.Boxed stalePair)))
+        let absentMember = Wire.tryIntoPresent { raw with ObjectWord = 8n } |> get
+        check "exact incoming identity, absent allocation member"
+            (Wire.tryBoxFromRaw tables identity (Wire.toRaw absentMember) =
+              Wire.Rejected (Wire.WrongIdentity, Some (Wire.Boxed absentMember)))
+        let erased = Wire.withTable pair (tables.IUnknownVtable pair.ObjectWord)
+        check "typed erasure always encodes both words"
+            (Wire.shape (Wire.encodeOptional (Some erased)) = Wire.Complete erased && erased.TableWord = 15n)
+        let rejectsNullTable =
+            try Wire.interfaceTables unread iunknown [(7n, [0n])] |> ignore; false
+            with :? ArgumentException -> true
+        check "a zero word cannot enter the immutable vtables" rejectsNullTable
         // Rust raw weak transfer (crates/core/src/weak.rs and testing.rs).
         //     let weak_wire = observer.into_raw();  // one control word
         //     let missing = NcSharedWeakRaw { control: core::ptr::null_mut() };
@@ -1397,7 +1520,7 @@ module WireExamples =
         check "dynamic projection selects another table at the same address"
             (Wire.completeDynamicProjection lookup identity alternate = sharedResult)
         check "dynamic projection rejection names original transfer"
-            (Wire.completeDynamicProjection lookup stale alternate = Wire.Rejected (Wire.WrongIdentity, Some (Wire.Shared alternate)))
+            (Wire.completeDynamicProjection lookup stale alternate = Wire.Rejected (Wire.StaleDigest, Some (Wire.Shared alternate)))
 
         // Rust in tests/com/integration-tests/borrowed_calls.rs, scenario 0.
         //     let mut good = NcOutputBuffer::new();
@@ -1910,9 +2033,11 @@ module BorrowExamples =
                     Identity = identity 4 9uy; Pair = pair target.Object 42n
                     Optional = (delivery = Delivery.Callback) }
             let selected: BorrowCall.Selection =
-                { Receiver = receiver; Lender = lender; Taken = taken; Grant = grant; Delivery = delivery }
+                { Receiver = receiver; Lender = lender; Taken = taken; Grant = grant; Delivery = delivery; Arguments = [] }
             let context: BorrowCall.Context =
                 { Results = fixtures [(slot, declaration grant delivery)] [(grant, delivery)]
+                  Parameters = fun _ -> []
+                  ReturnsResult = fun _ -> false
                   Selected = fun id -> if id = invocation then Some selected else None
                   FieldAt = fun _ _ -> Some target.Object }
             context, selected
@@ -1945,13 +2070,16 @@ module BorrowExamples =
         let child = { baseFrame.Edges[0UL].View with Place = descend (root 0UL) [0UL]; Object = 51n }
         let _, carrying = openCall (make 1UL 0UL 0UL Access.Exclusive Access.Exclusive Access.Exclusive child Delivery.Ordinary baseFrame) baseFrame
         let relay id lender (f: BorrowCall.Frame) =
-            openCall (make id 2UL lender Access.Shared Access.Exclusive Access.Exclusive f.Edges[lender].View Delivery.Callback f) f
+            let ctx, s = make id 2UL lender Access.Shared Access.Exclusive Access.Exclusive f.Edges[lender].View Delivery.Callback f
+            let s = { s with Arguments = [Some lender] }
+            openCall ({ ctx with Parameters = fun _ -> [{ Access = Access.Exclusive; Optional = false }]
+                                 Selected = fun invocation -> if invocation = id then Some s else None }, s) f
         let first, nested = relay 2UL 4UL carrying
-        let second, deeper = relay 3UL 6UL nested
-        let joinedSource = BorrowCall.reborrow 8UL Scope.Worker Access.Exclusive deeper |> Option.get
-        let _, deepest = relay 4UL 9UL joinedSource
+        let second, deeper = relay 3UL 7UL nested
+        let joinedSource = BorrowCall.reborrow 10UL Scope.Worker Access.Exclusive deeper |> Option.get
+        let _, deepest = relay 4UL 11UL joinedSource
         require "relays through ordinary child, callback, and worker keep the same selected object"
-            (deepest.Edges[11UL].View.Object = child.Object && BorrowCall.returnFrom first deepest = None
+            (deepest.Edges[14UL].View.Object = child.Object && BorrowCall.returnFrom first deepest = None
              && BorrowCall.returnFrom second deepest = None)
 
         let readers = BorrowCall.reborrow 1UL Scope.Worker Access.Shared baseFrame |> Option.get
@@ -2009,13 +2137,112 @@ module BorrowExamples =
             (visiting.Edges[4UL].Origin = BorrowCall.Result (call.Selection.Grant, Delivery.Callback)
              && call.Selection.Grant.Pair = pair 42n 42n && BorrowCall.finish 2UL (BorrowCall.Reborrow Scope.Ordinary) visiting = None)
 
+
+        // Rust: with_inspect_container(receiver, input.as_com_mut(), |container| {
+        //     let child = container.child().unwrap(); child.value()
+        // }). The callback result and ordinary child have different addresses and
+        // interface tables. beginCall reborrows input even though neither result uses it.
+        let container = { baseFrame.Edges[0UL].View with Place = descend (root 0UL) [0UL]; Object = 84n; Access = Access.Shared }
+        let _, outer = make 20UL 0UL 0UL Access.Shared Access.Shared Access.Shared container Delivery.Callback baseFrame
+        let outer =
+            { outer with Arguments = [Some 1UL]
+                         Grant = { outer.Grant with LenderAccess = Access.Shared; Slot = { DeclaringInterface = 2UL; Ordinal = 20UL } } }
+        let mutableInput : BorrowCall.Parameter = { Access = Access.Exclusive; Optional = false }
+        let withOuter selections =
+            let grants = selections |> List.map (fun (s: BorrowCall.Selection) -> s.Grant, s.Delivery)
+            { Results = fixtures (grants |> List.map (fun (g, d) -> g.Slot, declaration g d)) grants
+              Selected = fun invocation -> selections |> List.tryFind (fun s -> s.Grant.Invocation = invocation)
+              Parameters = fun slot -> if slot = outer.Grant.Slot then [mutableInput] else []
+              ReturnsResult = fun _ -> false
+              FieldAt = fun source place ->
+                  if source.View.Place = root 0UL && place = container.Place then Some 84n
+                  elif source.View.Place = container.Place && place = descend container.Place [0UL] then Some 42n
+                  else None } : BorrowCall.Context
+        let _, during = openCall (withOuter [outer], outer) baseFrame
+        let child = { container with Place = descend container.Place [0UL]; Object = 42n }
+        let _, inner = make 21UL 5UL 5UL Access.Shared Access.Shared Access.Shared child Delivery.Ordinary during
+        let inner = { inner with Grant = { inner.Grant with Identity = identity 5 10uy; Pair = pair 42n 43n; Optional = true } }
+        let ctx = withOuter [outer; inner]
+        let run events = BorrowCall.runCall ctx 20UL 0 (BorrowCall.Present events) baseFrame
+        let getter = BorrowCall.OrdinaryPresent 21UL
+        let read = BorrowCall.BorrowFrom (7UL, Scope.Worker, Access.Shared)
+        let join = BorrowCall.EndReborrow (8UL, Scope.Worker)
+        let lastUse = BorrowCall.EndOrdinary 7UL
+        require "ordinary getter returns to the callback; child is usable until its last use and cannot escape"
+            (run [getter; read; join; lastUse] |> Option.exists (fun (_, _, f) -> BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive f |> Option.isSome))
+        require "outstanding ordinary child or worker prevents outer callback return"
+            (run [getter] = None && run [getter; read; lastUse] = None)
+        let failure = BorrowCall.Present [BorrowCall.OrdinaryEmpty (21UL, -7)]
+        let fallible = { ctx with ReturnsResult = fun slot -> slot = inner.Grant.Slot }
+        require "optional absence returns normally; an error returns to the callback only for a Result getter"
+            ((run [BorrowCall.OrdinaryEmpty (21UL, 0)] |> Option.isSome)
+             && BorrowCall.runCall ctx 20UL 0 failure baseFrame = None
+             && (BorrowCall.runCall fallible 20UL 0 failure baseFrame |> Option.isSome))
+
+        // A nested getter can obtain its own argument or an independent lender.
+        // It cannot steal the outer call's private ComMut, even with an exact grant.
+        let _, hidden = make 23UL 2UL 4UL Access.Shared Access.Shared Access.Shared during.Edges[4UL].View Delivery.Ordinary during
+        let hiddenCtx = withOuter [outer; hidden]
+        require "a signed grant does not lend another invocation's private argument"
+            (matchesGrant hiddenCtx.Results hidden.Grant hidden.Delivery
+             && BorrowCall.runCall hiddenCtx 20UL 0 (BorrowCall.Present [BorrowCall.OrdinaryPresent 23UL; BorrowCall.EndOrdinary 7UL]) baseFrame = None)
+
+        // Rust: the callback cannot finish a reborrow supplied as an argument,
+        // capture its original ComBox mutably, or name the implementation's ComMut.
+        // After the call, ending that reborrow restores all access to the original.
+        let preborrowed = BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive baseFrame |> Option.get
+        let pre = { outer with Arguments = [Some 3UL] }
+        let runPre events = BorrowCall.runCall (withOuter [pre]) 20UL 0 (BorrowCall.Present events) preborrowed
+        require "this argument outlives the callback regardless of the distinct returned object"
+            (runPre [BorrowCall.EndReborrow (3UL, Scope.Ordinary)] = None
+             && runPre [BorrowCall.BorrowFrom (1UL, Scope.Ordinary, Access.Shared)] = None
+             && runPre [BorrowCall.BorrowFrom (5UL, Scope.Ordinary, Access.Shared)] = None
+             && (runPre [] |> Option.exists (fun (_, _, f) ->
+                    BorrowCall.finish 3UL (BorrowCall.Reborrow Scope.Ordinary) f
+                    |> Option.bind (BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive) |> Option.isSome)))
+        let beginArgs args parameters =
+            let selected = { outer with Arguments = args }
+            let context = { withOuter [selected] with Parameters = fun _ -> parameters }
+            BorrowCall.beginCall context 20UL baseFrame |> Option.isSome
+        let sharedInput = { mutableInput with Access = Access.Shared }
+        require "borrowed parameters enforce arity, required presence, and simultaneous access"
+            (not (beginArgs [] [mutableInput]) && not (beginArgs [None] [mutableInput])
+             && beginArgs [None] [{ mutableInput with Optional = true }]
+             && not (beginArgs [Some 1UL; Some 1UL] [mutableInput; mutableInput])
+             && beginArgs [Some 1UL; Some 1UL] [sharedInput; sharedInput])
+
+        // Rust: inspect_input starts a worker with input.as_com_ref(), delivers
+        // a sibling ComRef, and joins after deliver returns. The implementation
+        // alone can name those reborrows; a missing join prevents method return.
+        let local, argument = make 22UL 0UL 1UL Access.Shared Access.Shared Access.Shared staticSource Delivery.Callback baseFrame
+        let argument = { argument with Arguments = [Some 1UL] }
+        let ctx = { local with Selected = fun _ -> Some argument
+                               Parameters = fun _ -> [{ mutableInput with Optional = true }] }
+        let beginWorker = BorrowCall.LocalBorrow (4UL, Scope.Worker, Access.Shared)
+        let joinWorker = BorrowCall.LocalFinish (5UL, Scope.Worker)
+        let withWorker body cleanup =
+            BorrowCall.runCall ctx 22UL 0 (BorrowCall.WithLocalBorrows ([beginWorker], body, cleanup)) baseFrame
+        require "implementation worker joins after delivery and before returning its borrowed parameter"
+            ((withWorker [] [joinWorker] |> Option.isSome) && withWorker [] [] = None
+             && withWorker [BorrowCall.BorrowFrom (5UL, Scope.Worker, Access.Shared)] [joinWorker] = None)
+
     // Forwarded implementations receive all exact boxes, including callable alternate tables.
     let private movedInputCustody () =
         let left, right = pair 7n 19n, pair 8n 13n
         require "both input boxes are locally dropped on late refusal"
-            (Boxed.settleMoved (fun _ -> false) [left; right] = ([], [left; right]))
-        require "an implementation may retain the exact first box across a later error"
-            (Boxed.settleMoved ((=) left) [left; right] = ([left], [right]))
+            ((Boxed.settleMoved (fun _ -> false) (Boxed.LocalOnly [left; right])).Dropped = [left; right])
+        let kept = Boxed.settleMoved ((=) left) (Boxed.LocalOnly [left; right])
+        require "a stored box survives a later error" (kept.Stored = [left] && kept.Dropped = [right] && kept.Returned.IsNone)
+        // Rust: let result = factory.consuming(input, output)?; drop(result);
+        // Boxed.returned_input_published and returned_input_released_on_buffer_error
+        // keep the original object's two words through either caller outcome.
+        let sent = Boxed.settleMoved ((=) left) (Boxed.ReturnInput ([left], right, []))
+        let badCount : Output.Prefix = { Capacity = 0UL; Written = 1UL; Check = fun _ -> failwith "over-capacity prefix was read" }
+        require "return moves the exact argument out of local custody"
+            (sent.Stored = [left] && sent.Dropped.IsEmpty && sent.Returned = Some right)
+        require "caller publishes or releases the returned input once"
+            (Boxed.completeReturn sent [] = Some (Output.Success (Some (Wire.Owned (Wire.Boxed right)), []))
+             && Boxed.completeReturn sent [badCount] = Some (Output.Failure (Output.Error.CountOutOfRange, Some (Wire.Boxed right))))
 
     let run () =
         reborrowScopes ()
@@ -2061,7 +2288,7 @@ module SharedExamples =
 
     let private knownControl control = control = 7n || control = 8n
 
-    let private tables = interfaceTables identityAt rootIdentity [7n, [10n; 11n; 12n]; 8n, [10n; 11n; 12n]]
+    let private tables = Wire.interfaceTables identityAt rootIdentity [7n, [10n; 11n; 12n]; 8n, [10n; 11n; 12n]]
     let private lookup control requested = tables.Lookup control requested
 
     let private root = pair 7n 10n
@@ -2176,12 +2403,17 @@ module SharedExamples =
         // A zero object or depth budget returns BudgetOutOfRange before looking up
         // the interface or retaining the owner. A valid budget allows one facet retain.
         let full = Map.add 7n (state 3I 0I 1I Live) world
+        require "the saturated allocation and its neighbors satisfy both count bounds"
+            (full |> Map.forall (fun _ snapshot -> valid 3I snapshot))
         let inactive _ _ = failwith "budget refusal reached interface table lookup"
         for objects, depth in [ 0I, 1I; 1I, 0I ] do
             require "save refuses a depleted budget even at count capacity"
                 (saveRoot 3I inactive facetAIdentity lender objects depth full = Some (Error Wire.BudgetOutOfRange, full))
             require "strong field budget precedes retain even at capacity"
                 (decode 3I lender objects depth full = Some (Error Wire.BudgetOutOfRange, full))
+        let lastCredit = Map.add 7n (state 2I 0I 1I Live) before
+        require "a successful field retain spends the last available credit"
+            (decode 3I lender 1I 1I lastCredit = Some (Ok alternateRoot, full))
         let drop owner = stepAt 3I 7n (Ordinary ReleaseStrong) owner |> some "strong drop" |> fun e -> e.After
         let _, refusedField = decode 3I lender 0I 1I before |> some "field refusal"
         require "refused field permits final drop; accepted field keeps the weak observer live"
@@ -2332,20 +2564,35 @@ module SharedExamples =
         require "bind checks the actual signed root before bootstrap"
             (Result.isError (bindRoot stale registration) && Result.isError (bindRoot facetAIdentity registration) && calls.Count = 0)
         let bound = bindRoot rootIdentity registration |> ok
-        let typed = acquireFactory bound 1UL Typed receipts world |> some "bound success"
+        // Rust receives one existing factory reference from each successful call.
+        // The binding itself owns neither of these two references.
+        let funded = Map.add 7n (state 2I 0I 1I Live) world
+        let typed = acquireFactory bound 1UL Typed receipts funded |> some "bound success"
         let status, published, unchanged, once = typed
         require "typed publication preserves positive status, alternate table and all counts"
-            (status = 1 && published = Some alternateRoot && unchanged = world && once[1UL, 1UL] = Published)
+            (status = 1 && published = Some alternateRoot && unchanged = funded && once[1UL, 1UL] = Published)
         require "terminal publication cannot take another credit for that call"
-            (acquireFactory bound 1UL Typed once world = None && calls.Count = 1)
-        let status, erased, unchanged, twice = acquireFactory bound 2UL Erased once world |> some "bound erasure"
+            (acquireFactory bound 1UL Typed once funded = None && calls.Count = 1)
+        let status, erased, unchanged, twice = acquireFactory bound 2UL Erased once funded |> some "bound erasure"
         require "a fresh call on the same binding moves the original owner using the implementation’s IUnknown vtable at index zero"
-            (status = 1 && erased = Some root && unchanged = world && twice[1UL, 2UL] = Published)
+            (status = 1 && erased = Some root && unchanged = funded && twice[1UL, 2UL] = Published)
         require "negative status skips the inactive owner reader"
-            (acquireFactory bound 3UL Typed twice world = Some (-5, None, world, Map.add (1UL, 3UL) NoTransfer twice))
+            (acquireFactory bound 3UL Typed twice funded = Some (-5, None, funded, Map.add (1UL, 3UL) NoTransfer twice))
         let foreign = bindRoot rootIdentity { registration with Issuer = 2UL } |> ok
         require "identical invocation numbers cannot consume a different host's receipt"
-            (acquireFactory foreign 1UL Typed receipts world = None && calls.Count = 3)
+            (acquireFactory foreign 1UL Typed receipts funded = None && calls.Count = 3)
+
+        let dropOwner (owner: Wire.PresentPair) before =
+            stepAt 4I owner.ObjectWord (Ordinary ReleaseStrong) before |> some "drop published owner" |> fun step -> step.After
+        let oneLeft = dropOwner (published |> some "typed owner") unchanged
+        let destroying = dropOwner (erased |> some "erased owner") oneLeft
+        let destroyed = stepAt 4I 7n (Ordinary FinishDestruction) destroying |> some "finish factory destruction"
+        let reclaimed = stepAt 4I 7n (Ordinary ReleaseWeak) destroyed.After |> some "release final weak"
+        require "two published views drop once each and the observer keeps storage until its own drop"
+            (oneLeft[7n] = state 1I 0I 1I Live && destroying[7n] = state 0I 0I 1I (Destroying false)
+             && destroyed.After[7n] = state 0I 0I 1I Destroyed && reclaimed.After[7n].Weak = 0I
+             && stepAt 4I 7n (Ordinary FinishDestruction) destroyed.After = None
+             && reclaimed.After[8n] = funded[8n])
 
     // Rust in borrowed_calls.rs (scenario 0, returned Some(owner) and bad bool).
     //     let result = borrowed.malformed_output(good.output(0, 1), bad.output(0, 1), 0);
@@ -2396,13 +2643,15 @@ module SharedExamples =
                 (completeTyped inactive = Output.Failure (cause, None) && settle inactive InFlight = None)
 
     let private checkPromotion () =
-        let lifetime = { Control = 7n; Epoch = 0UL }
-        let first = { Lifetime = lifetime; Invocation = 1UL; Expected = rootIdentity }
-        let second = { first with Invocation = 2UL; Expected = stale }
+        let weak = weakLenderFromRaw tables rootIdentity { ControlWord = 7n } |> ok
+        let otherWeak = weakLenderFromRaw tables rootIdentity { ControlWord = 8n } |> ok
+        let first = attemptFromLender weak 0UL 1UL
+        let second = attemptFromLender weak 0UL 2UL
+        let lifetime = first.Lifetime
         let context =
             { Lends = fun _ -> true
               ActiveEpoch = Map.ofList [7n, 0UL; 8n, 0UL]
-              Lookup = lookup }
+              Lookup = weak.InterfaceTables.Lookup }
         let start = { Counts = world; Ledger = Map.empty }
         let acquire attempt before =
             match startPromotion 4I context attempt before with
@@ -2413,8 +2662,9 @@ module SharedExamples =
         let finish attempt before =
             finishPromotion 4I context attempt before |> some "pending promotion completion"
 
-        // Rust calls weak.upgrade() once per invocation. Its CAS acquires a
-        // strong count and lookup either returns ComArc or rolls it back.
+        // Rust: let a = weak.upgrade()?.unwrap(); let b = weak.upgrade()?.unwrap();
+        // Each call acquires a strong count and selects the same T from the
+        // immutable interface tables of this typed weak handle.
         // F# constraint (Lean SharedCustody.interleaved_promotions_cannot_replay).
         // Two calls on one weak can have pending credits at once. With the
         // same count snapshot as after the first CAS, the first invocation
@@ -2422,23 +2672,28 @@ module SharedExamples =
         let reused = { first with Lifetime = { lifetime with Epoch = 1UL } }
         require "only one generation at a control may be active in the trace"
             (startPromotion 4I context reused start = None
-             && startPromotion 4I context { first with Lifetime = { lifetime with Control = 8n } } start <> None)
+             && startPromotion 4I context (attemptFromLender otherWeak 0UL 1UL) start <> None)
         let one = acquire first start
         let two = acquire second one
         require "two invocations may share one explicit weak anchor"
             (two.Counts[7n].Strong = 3I && two.Counts[7n].WeakOwners = 1I
-             && slotOf first two = Pending rootIdentity && slotOf second two = Pending stale)
+             && slotOf first two = Pending rootIdentity && slotOf second two = Pending rootIdentity)
         require "a changed request cannot reuse an invocation"
             (finishPromotion 4I context { first with Expected = stale } two = None)
         let released = ordinary 7n ReleaseStrong two
         let handed, firstFinished = finish first released
         require "handoff consumes only its own entry and preserves header counts"
             (handed = Handoff root && firstFinished.Counts = one.Counts
-             && slotOf second firstFinished = Pending stale && slotOf first firstFinished = Settled)
-        let rejected, bothFinished = finish second firstFinished
-        require "second attempt rolls back and frames the other allocation"
-            (rejected = Rollback Wire.StaleDigest && bothFinished.Counts = start.Counts
+             && slotOf second firstFinished = Pending rootIdentity && slotOf first firstFinished = Settled)
+        let secondOwner, bothFinished = finish second firstFinished
+        require "the second call publishes the same view with its own strong reference"
+            (secondOwner = Handoff root && bothFinished.Counts[7n] = state 2I 0I 1I Live
+             && bothFinished.Counts[8n] = start.Counts[8n]
              && slotOf second bothFinished = Settled && slotOf first bothFinished = Settled)
+        let oneLeft = ordinary 7n ReleaseStrong bothFinished
+        let destroying = ordinary 7n ReleaseStrong oneLeft
+        require "each promoted owner can drop once while the original weak remains"
+            (oneLeft.Counts[7n] = state 1I 0I 1I Live && destroying.Counts[7n] = state 0I 0I 1I (Destroying false))
         require "settled invocation cannot replay against another invocation's pending count"
             (finishPromotion 4I context first firstFinished = None
              && startPromotion 4I context first bothFinished = None)
@@ -2472,8 +2727,10 @@ module SharedExamples =
         // dropped, a stale lookup rolls the pending count back to zero
         // and starts destruction. Expired upgrade skips negotiation.
         // The final explicit weak release reclaims the storage.
-        let pendingAlone = acquire second start |> ordinary 7n ReleaseStrong
-        let rejected, destroying = finish second pendingAlone
+        // The internal selector fixture supplies this independent stale request.
+        let rawAttempt = { Lifetime = lifetime; Invocation = 2UL; Expected = stale }
+        let pendingAlone = acquire rawAttempt start |> ordinary 7n ReleaseStrong
+        let rejected, destroying = finish rawAttempt pendingAlone
         require "failed final lookup starts rollback destruction with borrowed weak anchor"
             (rejected = Rollback Wire.StaleDigest && destroying.Counts[7n] = state 0I 0I 1I (Destroying true)
              && ordinaryDuringPromotion 4I 7n ReleaseWeak destroying = None)

@@ -876,9 +876,10 @@ fn shared_counter_exhaustion_cannot_unwind_to_its_caller() {
     }
 }
 
-/// Typed local promotion negotiates exact tables and transfers only its acquired owner.
+/// The internal selector accepts an independent interface request and must
+/// balance the acquired strong reference on either lookup outcome.
 #[test]
-fn typed_promotion_balances_success_and_negotiation_errors() {
+fn raw_promotion_balances_success_and_negotiation_errors() {
     use crate::NC_E_NOINTERFACE;
     let (control, observed) = allocation();
     let missing = crate::INcBytesAbi::INTERFACE_ID;

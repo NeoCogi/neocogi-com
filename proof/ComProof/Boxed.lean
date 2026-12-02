@@ -1,4 +1,5 @@
 import ComProof.Borrow
+import ComProof.Output
 
 /-!
 # Unique boxed ownership
@@ -121,32 +122,94 @@ theorem reachable_writer_is_alone
     claims .exclusive root borrowState.borrows = [(.exclusive, target)] :=
   writer_is_only_claim (reachable_borrows_valid reach) writer
 
-/-- A typed producer moves all `ComBox` values before the method body runs.
-The implementation may store a box even if it subsequently returns an error.
-The remaining locals are dropped by their allocating module. -/
+/-- A method either settles all moved arguments locally or returns exactly one
+of them. The split retains the position of that argument and its exact incoming
+table. A forwarded call can itself supply this returned box. -/
+inductive BoxExit where
+  | localOnly (inputs : List Wire.PresentPair)
+  | returnInput (earlier : List Wire.PresentPair) (box : Wire.PresentPair) (later : List Wire.PresentPair)
+
+def BoxExit.inputs : BoxExit → List Wire.PresentPair
+  | .localOnly inputs => inputs
+  | .returnInput earlier box later => earlier ++ box :: later
+
+/-- Stored boxes belong to the object. Locals drop on exit. A returned box
+moves to the caller before companion output conversion. -/
 structure MovedBoxes where
   stored : List Wire.PresentPair
   dropped : List Wire.PresentPair
+  returned : Option Wire.PresentPair
 
-def settleMoved (keep : Wire.PresentPair → Bool) (moved : List Wire.PresentPair) : MovedBoxes :=
-  ⟨moved.filter keep, moved.filter (fun p => !keep p)⟩
+def settleMoved (keep : Wire.PresentPair → Bool) (exit : BoxExit) : MovedBoxes :=
+  let (locals, result) := match exit with
+    | .localOnly inputs => (inputs, none)
+    | .returnInput earlier box later => (earlier ++ later, some box)
+  ⟨locals.filter keep, locals.filter (fun p => !keep p), result⟩
 
-/-- Every moved pair, including an alternate exact table, stays in precisely
-one custody path. Lawful input has one credit per distinct boxed allocation. -/
-theorem moved_pairs_settle_once (keep : Wire.PresentPair → Bool) (pairs : List Wire.PresentPair)
+/-- Every moved argument occurs once across all destinations, including the
+single result slot. A lawful caller supplies a distinct allocation per box. -/
+theorem moved_pairs_settle_once (keep : Wire.PresentPair → Bool) (exit : BoxExit)
     (p : Wire.PresentPair) :
-    (settleMoved keep pairs).stored.count p + (settleMoved keep pairs).dropped.count p = pairs.count p := by
-  induction pairs with
-  | nil => rfl
-  | cons head tail ih =>
-    simp only [settleMoved] at *
-    cases k : keep head <;> by_cases eq : head = p <;> simp_all [List.count_cons] <;> omega
+    let settled := settleMoved keep exit
+    settled.stored.count p + settled.dropped.count p + settled.returned.toList.count p = exit.inputs.count p := by
+  have partition (xs : List Wire.PresentPair) :
+      (xs.filter keep).count p + (xs.filter (fun x => !keep x)).count p = xs.count p := by
+    induction xs with
+    | nil => rfl
+    | cons head tail ih => cases k : keep head <;> by_cases eq : head = p <;> simp_all [List.count_cons] <;> omega
+  cases exit with
+  | localOnly inputs => simpa [settleMoved, BoxExit.inputs] using partition inputs
+  | returnInput earlier box later =>
+    have left := partition earlier
+    have right := partition later
+    simp [settleMoved, BoxExit.inputs, List.count_cons, List.count_append]
+    omega
+
+/-- The returned owner's sole occurrence leaves the implementation. It cannot
+also appear in the stored or locally destroyed boxes. -/
+theorem returned_input_leaves_locals (keep : Wire.PresentPair → Bool)
+    (once : (BoxExit.returnInput earlier box later).inputs.count box = 1) :
+    let settled := settleMoved keep (.returnInput earlier box later)
+    settled.stored.count box = 0 ∧ settled.dropped.count box = 0 := by
+  let settled := settleMoved keep (.returnInput earlier box later)
+  have h := moved_pairs_settle_once keep (.returnInput earlier box later) box
+  rw [once] at h
+  have one : settled.returned.toList.count box = 1 := by simp [settled, settleMoved]
+  change settled.stored.count box + settled.dropped.count box + settled.returned.toList.count box = 1 at h
+  rw [one] at h
+  change settled.stored.count box = 0 ∧ settled.dropped.count box = 0
+  omega
+
+/-- On native success the generated caller takes the returned argument and
+holds it through validation of the entire output group. -/
+def MovedBoxes.completeReturn (settled : MovedBoxes) (buffers : List Output.Prefix) : Option Output.Completion :=
+  settled.returned.map fun box => Output.complete (Wire.completeNativeOwner .boxed 0 (fun () => box)) buffers
+
+theorem returned_input_published (keep : Wire.PresentPair → Bool)
+    (valid : ∀ buffer ∈ buffers, Output.Prefix.Valid buffer) :
+    (settleMoved keep (.returnInput earlier box later)).completeReturn buffers =
+      some (.success (some (.owned (.boxed box))) (buffers.map Output.Prefix.written)) := by
+  exact congrArg some (Output.complete_native_owner_success (slot := .boxed) (status := 0)
+    (read := fun () => box) rfl rfl valid)
+
+/-- On the first invalid companion buffer the original box is the single
+cleanup obligation in the caller. The implementation has already moved it. -/
+theorem returned_input_released_on_buffer_error (keep : Wire.PresentPair → Bool)
+    (valid : ∀ buffer ∈ previous, Output.Prefix.Valid buffer)
+    (failed : Output.acquirePrefix bad = .error error) :
+    (settleMoved keep (.returnInput earlier box later)).completeReturn (previous ++ bad :: following) =
+      some (.failure error (some (.boxed box))) := by
+  exact congrArg some (Output.complete_native_owner_first_error (slot := .boxed) (status := 0)
+    (read := fun () => box) rfl rfl valid failed following)
 
 example :
-    let pairs : List Wire.PresentPair := [⟨7, 19⟩, ⟨8, 13⟩]
-    (settleMoved (fun _ => false) pairs).dropped = pairs ∧
-    (settleMoved (fun p => p.objectWord == 7) pairs).stored = [⟨7, 19⟩] ∧
-    (settleMoved (fun p => p.objectWord == 7) pairs).dropped = [⟨8, 13⟩] := ⟨rfl, rfl, rfl⟩
+    let left : Wire.PresentPair := ⟨7, 19⟩
+    let right : Wire.PresentPair := ⟨8, 13⟩
+    (settleMoved (fun _ => false) (.localOnly [left, right])).dropped = [left, right] ∧
+    (settleMoved (· == left) (.localOnly [left, right])).stored = [left] ∧
+    (settleMoved (· == left) (.returnInput [left] right [])).stored = [left] ∧
+    (settleMoved (· == left) (.returnInput [left] right [])).dropped = [] ∧
+    (settleMoved (· == left) (.returnInput [left] right [])).returned = some right := by decide
 
 /-!
 ## Dropping a box after its borrow ends

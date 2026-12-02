@@ -1059,3 +1059,55 @@ fn shared_guard_projection_overlaps_whole_guard_reader() {
     });
     assert_eq!(result, Some(42));
 }
+
+/// Keeps the container independent of the mutable argument supplied by its caller.
+#[com_object(IContainerLender)]
+struct ContainerLender(ComBox<IContainerAbi>);
+
+impl IContainerLender for ContainerLender {
+    fn inspect_container<R>(&self, input: ComMut<'_, IValueAbi>, deliver: impl for<'a> FnOnce(Option<ComRef<'a, IContainerAbi>>) -> R) -> R {
+        assert_eq!(input.value(), Ok(42));
+        deliver(Some(self.0.as_com_ref()))
+    }
+
+    fn inspect_input<R>(&self, input: Option<ComMut<'_, IValueAbi>>, deliver: impl for<'a> FnOnce(Option<ComRef<'a, IValueAbi>>) -> R) -> R {
+        let Some(input) = input else { return deliver(None) };
+        std::thread::scope(|scope| {
+            let sibling = input.as_com_ref();
+            let worker = scope.spawn(move || sibling.value());
+            let answer = deliver(Some(input.as_com_ref()));
+            assert_eq!(worker.join().unwrap(), Ok(42));
+            answer
+        })
+    }
+}
+
+#[test]
+fn scoped_argument_and_nested_ordinary_getter_use_their_actual_borrows() {
+    let mut input = ComBox::<IValueAbi>::new(value());
+    let child = ComBox::<IValueAbi>::new(value());
+    let child_address = child.as_raw().object;
+    let container = ComBox::<IContainerAbi>::new(Container { child: Some(child) });
+    let container_address = container.as_raw().object;
+    let lender = ComArc::<IContainerLenderAbi>::new(ContainerLender(container));
+    let answer = IContainerLenderAbi::with_inspect_container(lender.as_com_ref(), input.as_com_mut(), |view| {
+        assert_eq!(view.as_raw().object, container_address);
+        let child = view.child().unwrap();
+        assert_ne!(child.as_raw().object, container_address);
+        assert_eq!(child.as_raw().object, child_address);
+        child.value()
+    });
+    assert_eq!(answer, Some(Ok(42)));
+    assert_eq!(
+        IContainerLenderAbi::with_inspect_input(lender.as_com_ref(), Some(input.as_com_mut()), |view| view.value()),
+        Some(Ok(42))
+    );
+
+    assert_eq!(IContainerLenderAbi::with_inspect_input(lender.as_com_ref(), None, |view| view.value()), None);
+    let empty = ComArc::<IContainerLenderAbi>::new(ContainerLender(ComBox::new(Container { child: None })));
+    assert_eq!(
+        IContainerLenderAbi::with_inspect_container(empty.as_com_ref(), input.as_com_mut(), |view| view.child().is_none()),
+        Some(true)
+    );
+    assert_eq!(input.set(73), Ok(()));
+}

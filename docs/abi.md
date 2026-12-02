@@ -432,10 +432,12 @@ credit at the same control address. Both paths work after target expiration
 and need no table lookup. `into_unknown(self)` moves the existing weak credit.
 Cloning changes only weak ownership. Promotion acquires a strong owner before
 selecting the exact requested interface, and never resurrects a destroyed value.
-Rust `upgrade()` returns `Ok(None)` when the strong count is zero, before exact
-interface negotiation. Negotiation errors remain errors and release the acquired
-strong owner, which can itself be the final release. The successful Rust
-owner retains the original common header.
+Rust `ComWeak<T>::upgrade()` returns `Ok(None)` when the strong count is zero.
+A live typed handle requests its own exact `T`, which the allocation’s immutable
+interface tables contain. Each successful upgrade acquires one strong owner
+of that interface on the original allocation. The lower-level selector can be
+given an independent interface request. A lookup error there releases the
+acquired strong owner, which can itself be the final release.
 Allocation addresses remain unique while weak owners prevent storage reuse.
 
 Objects are constructed from completely initialized values. Generated construction
