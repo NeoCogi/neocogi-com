@@ -97,7 +97,7 @@ typedef struct NcRawSharedLender {
 
 Rust names the generic method view `ComRaw<T>`. Its `object` is the receiver
 address and `vtable` selects one method implementation. An owned view uses the
-original allocation address. A method loan can also refer to a header-free
+original allocation address. A method borrow can also refer to a header-free
 stack adapter under its lender's access grant. Ordinary receivers take
 `void *object`. Method tables share the identity-only
 `IUnknownVTable` prefix. Tables contain no owner offsets and objects contain
@@ -109,17 +109,17 @@ Every successfully constructed `ComArc<T>`, `ComBox<T>`, `ComRef<'_, T>` and
 preserve both non-null words. Optional interface slots reserve the two-null
 pair for absence. Rust's `Option` layout stays internal to Rust.
 
-A generated loan slot carries an existing typed contract. Its producer
+A generated slot for a borrowed handle carries an existing typed contract. Its producer
 supplies the exact view and the lifetime and access declared by the slot.
 The receiving side uses those words directly. Checked raw imports check both
 initialized words before reading either pointee.
 
 | Input | Outcome | Pointer access and ownership |
 | --- | --- | --- |
-| Optional interface pair with both words null | Absence | Carries no loan or ownership. |
-| Optional interface pair with both words non-null | Present | Supplies the declared exact loan or owner. |
+| Optional interface pair with both words null | Absence | Carries no borrow or ownership. |
+| Optional interface pair with both words non-null | Present | Supplies the declared exact borrow or owner. |
 | Checked raw import with a null word | `NC_E_POINTER` | Zero pointee reads or ownership effects. |
-| Checked raw import with two non-null words | Present pair | Check the exact identity and apply the import's loan or custody rule. |
+| Checked raw import with two non-null words | Present pair | Check the exact identity and apply the import's borrow or custody rule. |
 | Negative method or factory status | Return the status | Leave the inactive result unread. Any moved input already transferred at dispatch follows its own slot contract. |
 
 Presence establishes the shape of the two words. The declared slot and its
@@ -153,11 +153,11 @@ transfers one ownership credit. Its recipient preserves the selected view.
 For boxes, this includes an exact alternate table supplied by the provider.
 The checked raw boxed adapter still establishes canonical dispatch at import.
 
-Optional interface loans and optional shared-owner results use the same
+Optional interface borrows and optional shared-owner results use the same
 two-word C layout as their present pair. Two null words mean absence.
 A present slot supplies two non-null words of the exact declared interface.
 A half-null pair or an inexact present pair violates the producer contract of
-a generated loan or optional shared-owner slot. The decoder selects absence
+a generated borrow or optional shared-owner slot. The decoder selects absence
 from the object word, with the table word constrained by the same contract.
 Copied values can still use their own explicit discriminators.
 
@@ -181,7 +181,7 @@ A shared or mutable input lends a live object/table pair for the call. A
 mutable pair grants exclusive access to the target across all its projections.
 The receiver and all arguments must jointly obey their declared borrowing
 rules. The generated caller lends the pair from its typed `ComRef` or `ComMut`.
-A nullable object word selects the optional case. Present loans are formed
+A nullable object word selects the optional case. Present borrows are formed
 under the established contract, without checking shape or identity again.
 
 An ordinary borrowed result writes a pair on success. The receiver borrow
@@ -191,15 +191,17 @@ mutable receiver still retains that mutable receiver borrow. The successful
 provider lends the exact required pair or the optional pair. Borrowed results
 transfer no ownership.
 
-An explicitly scoped result replaces the out slot with a caller context and
-`void (*visit)(void *context, NcOptionalInterface loan)`, where the optional
-pair is passed by value. The provider retains its
-actual lender, such as a field guard, until delivery finishes. Success calls
-the continuation once on the invoking thread, including for absence. Failure
-calls it zero times. The continuation must not unwind or use a present pair
-after it returns. The Rust wrapper checks delivery cardinality and runs the
-visitor for a present loan. Any workers
-borrowing that loan must finish before the visit ends.
+An explicitly scoped result gives a Rust `FnOnce` callback a `ComRef` or
+`ComMut` for the duration of that callback. The provider keeps the actual
+lender, such as a field guard, live until the ABI callback returns. The
+native method takes an opaque context pointer and
+`void (*callback)(void *context, NcOptionalInterface borrowed)`.
+It passes the optional pair by value. On the invoking thread, the provider
+calls the ABI callback once on success, including for absence, and zero times
+on error. The Rust wrapper
+checks the number of calls and runs the Rust callback only for a present
+borrow. The borrow cannot escape the callback, and any workers using it must
+join before it returns. Neither callback may unwind across the ABI.
 
 Direct and checked Rust projections of the same native slot share its ABI
 signature. Optional absence in an ordinary borrowed or copied result is a
@@ -230,10 +232,10 @@ Inherited lookup borrows the physical table prefix, uses the base
 interface's signed permissions and incurs no ownership traffic.
 
 A scoped getter's declaring ABI marker supplies a Rust helper accepting the
-same physical first-base inheritance path from a live shared or exclusive loan. A hidden unsafe
+same physical first-base inheritance path from a live shared or exclusive borrow. A hidden unsafe
 Rust witness certifies the offset-zero prefix and exact declaring marker. The
 helper casts the borrowed table pointer for dispatch, preserves its object
-address, and uses the synchronous guarded visitor. Its native slot, ownership,
+address, and uses the synchronous guarded callback. Its native slot, ownership,
 status and lifetime rules follow the declaration.
 
 The former `ComClientInterface`, `NcClientPointer`, associated `Client<M>` and
@@ -280,11 +282,11 @@ describes their scope.
 `ComArc::query` checks both GUID and ABI signature and acquires one owner
 of the same allocation. `supports_interface_id` checks the exact table without
 retaining. Clone and drop change the common header's strong count once. A live lender supplies `ComRef` for shared methods or
-`ComMut` from a mutable lender borrow. Both loans leave the count unchanged.
-A mutable loan can be moved and may lend a shared reborrow.
+`ComMut` from a mutable lender borrow. Both borrows leave the count unchanged.
+A mutable borrow can be moved and may lend a shared reborrow.
 
 A unit method uses a status-only slot. A scoped getter uses a synchronous
-continuation. Other successful results use an ordinary result slot. A negative
+callback. Other successful results use an ordinary result slot. A negative
 `NcStatus` leaves that slot unwritten and the caller must leave it unread.
 Writable buffer arguments can already contain modified bytes on failure. Their
 publication rules are described under [Raw output parameter](#raw-output-parameter).
@@ -384,7 +386,7 @@ typedef struct NcBoxedLifetimeState {
     const NcObjectTypeInfo *type_info;
  } NcBoxedLifetimeState;
 
-/* Takes the sole owner supplied by a declared boxed slot after all loans end. */
+/* Takes the sole owner supplied by a declared boxed slot after all borrows end. */
 static inline void nc_dispose_boxed(NcRawInterface owner) {
     if (!owner.object || !owner.vtable) return;
     const NcObjectTypeInfo *info =
@@ -464,8 +466,8 @@ whose authored or inherited methods need whole-value exclusive access.
 
 Boxed storage contains a fully initialized provider value and starts with the
 typed metadata prefix. All access derives from its sole owner or a live target
-loan. Exclusive lending suspends the owner's conflicting use for the loan's
-whole lifetime. Once the last loan ends, the owner can move or be destroyed.
+borrow. Exclusive lending suspends the owner's conflicting use for the borrow's
+whole lifetime. Once the last borrow ends, the owner can move or be destroyed.
 The ordinary boxed path requires no runtime borrow counter. Native callers
 must uphold the same liveness, aliasing and provenance contract. Stack format
 adapters retain their separate admission guard.
@@ -517,8 +519,8 @@ is reached, with neither pointer dereferenced for that pair. All other genuine
 transfers are still settled. On rejection, successfully adopted locals drop.
 
 Native producers supply independent boxed owners with live, readable metadata
-and code, honor the declared thread capabilities, and end loans that depend
-on a moved owner before dispatch. This includes a receiver loan derived from
+and code, honor the declared thread capabilities, and end borrows that depend
+on a moved owner before dispatch. This includes a receiver borrow derived from
 an owner being moved. Safe Rust enforces these obligations at generated calls.
 
 After admission, the provider may drop, store, forward, or return the box through
@@ -570,9 +572,9 @@ an independent reference under the same rule. Boxed `query_ref` and `query_mut`
 use that rule and borrow the owner. A Shared owner can lend a Local facet
 without giving up its own permissions. A Local owner cannot select a Shared
 facet. Direct reborrows keep their interface, and inherited method lookup
-uses the base interface. Generated input, result and visitor slots use their
+uses the base interface. Generated input, result and callback slots use their
 declared interface. A Local receiver can lend a Shared result from an actual
-lender that supplies the required access for the loan's full lifetime.
+lender that supplies the required access for the borrow's full lifetime.
 
 Native factories, persistence providers and handwritten vtable adapters obey
 the same signed interface contract. They keep their tables, immutable weak
@@ -870,7 +872,7 @@ The accessor and native export return metadata without registration or acquisiti
 | Native getter | `NcGetPluginDescriptor`, exported as `nc_get_plugin_descriptor` by `#[plugin]` under `dynamic-plugin`. |
 | Validation | `validate_plugin_descriptor` checks metadata without acquiring a factory or checking whether providers are registered. |
 | Static registration | `RuntimeHandle::register_plugin_descriptor` validates and publishes the descriptor after requiring registered hard providers. It returns a `RegisteredPlugin`. |
-| Unregistered library inspection | `RuntimeHandle::with_plugin_library_descriptor` lends the validated descriptor to a synchronous visitor. |
+| Unregistered library inspection | `RuntimeHandle::with_plugin_library_descriptor` lends the validated descriptor to a synchronous callback. |
 | Registered inspection output | `NcPluginInfo` / owned `PluginInfo`, including first registration origin. |
 | Factory acquisition | `RegisteredPlugin::acquire_root` checks the exact contract and returns one COM owner. |
 
@@ -1146,13 +1148,13 @@ unloading, path discovery, recursive dependency loading or an independently init
 
 ## Unregistered inspection and errors
 
-`RuntimeHandle::with_plugin_library_descriptor(path, visitor)` remains unsafe: the
+`RuntimeHandle::with_plugin_library_descriptor(path, callback)` remains unsafe: the
 path selects trusted native code, and opening can execute platform loader code.
-It validates a descriptor and invokes the visitor synchronously exactly once,
+It validates a descriptor and invokes the callback synchronously exactly once,
 without registering the plugin, acquiring a factory or following dependencies.
 The descriptor graph is borrowed only during the callback; copy needed metadata.
 Do not retain descriptor pointers or panic across the C callback boundary. Once
-opened, the mapping is pinned even if validation or the visitor later fails.
+opened, the mapping is pinned even if validation or the callback later fails.
 
 | Operation | Failure policy |
 | --- | --- |
@@ -1161,7 +1163,7 @@ opened, the mapping is pinned even if validation or the visitor later fails.
 | Raw live-load arguments | Invalid null pointers or path shape return statuses before loading. The application facade treats these as fatal. Load and registration write the complete view only on success. |
 | Factory acquisition | Invalid raw index, interface/signature mismatch or bootstrap error. Catalog absence is reported by GUID lookup. A bootstrap can itself return `NC_E_NOT_FOUND`. |
 | Registered metadata | `None` for missing Rust lookup; raw `NC_E_NOT_FOUND`; copy/allocation errors remain statuses. |
-| Unregistered inspection | Recoverable loader/validation/visitor status. Callback status is returned unchanged by C; Rust visitor errors are normalized. |
+| Unregistered inspection | Recoverable loader/validation/callback status. Callback status is returned unchanged by C; Rust callback errors are normalized. |
 
 A required native loading failure delivers its typed plugin error event
 synchronously before attempting the console diagnostic. Console writes are best
@@ -1267,7 +1269,7 @@ including failures originating in the codec's own allocation.
 Recipe validation begins after accepting the complete document and finishes
 before constructing any object. The same live context can retry after a failure.
 Each `IPersistenceFactory::restore` call receives a required two-word
-`IObjectChildren` loan. The host lends an immutable adapter over the build
+`IObjectChildren` borrow. The host lends an immutable adapter over the build
 frame's ordered child owners for the duration of the call. A leaf receives a
 live list with count zero, and its `get` returns `NC_E_OUT_OF_RANGE`. A successful
 `get` gives the factory an independent child owner.
@@ -1439,7 +1441,7 @@ The independent sample exercises typed factory construction, inherited interface
 calls, shared-provider state changes, domain notifications delivered into the host's concrete queue,
 canonical weak-origin identity, fresh copied output (nested enum/boolean and short
 prefix) through ABI v4, transfer of a boxed mount with shared and mutable child
-loans, provider-side destruction of the child after host release, persistence
+borrows, provider-side destruction of the child after host release, persistence
 through provider-owned byte buffers,
 restoration through a host-implemented factory adapter, promotion while live,
 and failed promotion after final object release. All assertions execute in
@@ -1538,7 +1540,7 @@ Optimized library tests exercise the actual shared count bounds, including the l
 available owner, capped diagnostics, non-unwinding exhaustion, and terminal
 promotion. Generated and native tests exercise explicit credits, exact interface
 lookup, and cleanup through the original allocation before and after expiration.
-Miri skips process-abort probes. The interpreter can check the header-free loan
+Miri skips process-abort probes. The interpreter can check the header-free borrow
 and the original owning pointers used for provider-local cleanup.
 
 ## Published archive validation

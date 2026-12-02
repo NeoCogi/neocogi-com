@@ -156,7 +156,7 @@ describes the local Rust value graph and its consumers.
 
 Generated shared owners expose shared references. A shared provider may
 protect mutable fields through Rust interior mutability. Boxed providers may
-also accept exclusive target loans. Borrowed views derive their permissions
+also accept exclusive target borrows. Borrowed views derive their permissions
 from a live owner or lender.
 
 ## Lifetime state machine
@@ -164,7 +164,7 @@ from a live owner or lender.
 | Storage | Words of common header | Liveness |
 | --- | --- | --- |
 | `NcSharedLifetimeState` | Type information, strong count, weak count | A strong owner holds the value. Weak observers can retain allocation metadata after it is destroyed. |
-| `NcBoxedLifetimeState` | Type information | The sole owner holds the value. It can move or drop only after its loans end. |
+| `NcBoxedLifetimeState` | Type information | The sole owner holds the value. It can move or drop only after its borrows end. |
 
 ```mermaid
 stateDiagram-v2
@@ -173,8 +173,8 @@ stateDiagram-v2
         Expired --> Freed: destructor finishes and final weak releases
     }
     state Boxed {
-        Owned --> Borrowed: supply a target loan
-        Borrowed --> Owned: dependent loans end
+        Owned --> Borrowed: supply a target borrow
+        Borrowed --> Owned: dependent borrows end
         Owned --> Freed: consume owner and destroy value
     }
 ```
@@ -427,7 +427,7 @@ by 2,356 bytes and was reverted; this is not a blanket recommendation to outline
 ## Verification and reproduction
 
 Tests cover all query pairs in a repeated diamond, exact contracts, one final
-destruction, shared and exclusive target loans, aligned generic state, inherited calls,
+destruction, shared and exclusive target borrows, aligned generic state, inherited calls,
 optional malformed pairs, returned object substitution and failed adoption.
 Native C tests exercise by-value borrowed pairs, owned result pairs and lifecycle
 calls. Dynamic plugin fixtures exercise discovery and factory normalization.

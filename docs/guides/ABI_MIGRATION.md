@@ -26,12 +26,12 @@ contract. A handwritten bootstrap now returns `NcFactoryResult` by value. Its
 status selects either the `NcRawSharedOwner` or the error arm. The generated
 `#[plugin]` adapter converts the authored Rust `Result` automatically.
 
-Use `ComBox` as a sole owner with owner-dependent loans. Replace former
+Use `ComBox` as a sole owner with owner-dependent borrows. Replace former
 boxed observers with an owner-mediated lookup or a shared owner with a weak
 observer, depending on when the application must destroy the value. Shared
 providers use shared receivers and synchronize mutable fields explicitly.
 A direct borrowed output now uses the receiver's lifetime. Mark access
-through a temporary guard with `#[scoped]` and deliver through a visitor.
+through a temporary guard with `#[scoped]` and deliver through a callback.
 
 A boxed argument moves at the call. Rust providers take `ComBox<IAbi>` in
 declaration order and can forward it through an ordinary call. A native
@@ -74,14 +74,14 @@ retention authority and `into_raw()` transfers one two-word owner record.
 Use `from_raw` when the caller already establishes the owner's invariants.
 Factory results, generated boxed inputs, and checked imports verify raw shape
 and exact identity at their respective adapters. Generated borrowed calls pass
-the already-typed loan under its declared contract. Checkout fixtures use
+the already-typed borrow under its declared contract. Checkout fixtures use
 `neocogi_com_sdk::testing` for standalone raw checks and counter observations.
 The `test-support` Cargo feature makes those adapters available to integration
 tests that compile the SDK as a dependency.
 Generated methods and host restore move admitted owners directly. An optional
 shared result writes either the admitted owner's two words or two null words.
 Optional borrowed inputs, ordinary outputs, and scoped callback arguments use
-the same encodings for a loan. Factory bootstrap uses a checked
+the same encodings for a borrow. Factory bootstrap uses a checked
 `NcRawSharedOwner` proposal.
 Shared fields in borrowed aggregate wires use `NcSharedLender` from an exact
 owner. The fixtures can also check explicitly authored `NcRawSharedLender`
@@ -92,7 +92,7 @@ incoming table will fail identity validation.
 Selection reads the original allocation's catalog. It takes no reference.
 An owning query retains once after successful exact selection. Clone and drop
 operate directly on the shared header. Boxed drop uses the boxed metadata after
-dependent loans end. A scoped or ordinary method loan grants dispatch for its
+dependent borrows end. A scoped or ordinary method borrow grants dispatch for its
 declared lifetime.
 
 Several facets of one concrete object carry the same original allocation

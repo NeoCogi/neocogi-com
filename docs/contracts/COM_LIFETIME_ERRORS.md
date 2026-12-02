@@ -22,10 +22,10 @@ capability. A zero shared owner count is terminal. Weak tokens keep the control
 allocation available for promotion and accounting. The [construction contract](COM_OBJECT_CONSTRUCTION.md)
 defines when factories may publish their interfaces.
 
-`ComBox` is the sole boxed owner. Rust requires its loans and their scoped
+`ComBox` is the sole boxed owner. Rust requires its borrows and their scoped
 workers to end before owner destruction. Native callers must uphold the same
 rule. Dropping the owner synchronously destroys the value and its owned
-descendants. A raw pair saved past the end of its loan is outside the ABI
+descendants. A raw pair saved past the end of its borrow is outside the ABI
 contract.
 
 Shared weak promotion is an internal typed Rust operation returning `Ok(None)`
@@ -39,7 +39,7 @@ failures remain errors. Neither status changes handle or vtable layout.
 
 A live receiver may return `NC_E_DROPPED` from an expired dependency or
 `NC_E_CLOSED` from a service it calls. Neither result proves the receiver itself
-was destroyed. A strong owner or an active loan supplies live access. Promote
+was destroyed. A strong owner or an active borrow supplies live access. Promote
 a weak handle before using the target, and propagate method errors independently.
 
 ## Verification boundaries
@@ -50,7 +50,7 @@ rejection drops both. If the provider is invoked, it receives both and can
 drop them or store them even when it returns an error. Consuming `ComBox::query`
 has a separate failure contract that returns the unchanged original owner.
 The generated exclusive tests exercise transfer, rejection, and joined workers
-using owner-dependent loans. [Generated boxed calls](../../tests/com/integration-tests/exclusive_com.rs)
+using owner-dependent borrows. [Generated boxed calls](../../tests/com/integration-tests/exclusive_com.rs)
 Shared-object tests check successful promotion of a logically closed receiver and
 failed promotion after final destruction. The [native C fixture](../../tests/com/integration-tests/native_c_abi.rs) checks
 raw weak promotion and its status through the ABI. The

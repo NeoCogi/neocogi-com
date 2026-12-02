@@ -67,10 +67,10 @@ An exclusive owner can lend `&mut self` to a generated interface method. Rust
 checks this borrow, and a native caller must supply the same exclusive access
 for the call and any receiver-bound result. Shared owners expose `&self`
 methods. A shared provider synchronizes whichever fields it needs to mutate and
-decides how to handle conflicting operations. A scoped visitor lets the provider
-keep a field guard alive during a short loan. Stack-backed protocol adapters
+decides how to handle conflicting operations. A scoped callback lets the provider
+keep a field guard alive during a short borrow. Stack-backed protocol adapters
 also check admission before dispatch. The [current ABI](../abi.md) defines
-the layouts, ownership transfer and loan lifetimes.
+the layouts, ownership transfer and borrow lifetimes.
 
 ## Independent-build compatibility
 

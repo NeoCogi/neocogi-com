@@ -131,7 +131,7 @@ using the same COM protocol. Borrowed input and fixed output use nonretainable
 scoped COM objects. The enclosing Rust scope lends a mutable `ComMut` to
 the serializer or deserializer facade. A required `UnsafeCell` and busy flag
 admit one mutable foreign call at a time. The state reborrow ends before
-the gate releases. The lender keeps the value live for the loan. The method
+the gate releases. The lender keeps the value live for the borrow. The method
 view grants no shared-retain authority.
 
 NCB conveniences preserve detailed local byte-offset errors. COM format methods

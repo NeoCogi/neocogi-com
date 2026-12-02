@@ -59,7 +59,7 @@ deployed. Both compositions print `factory object: 44 x 31` after checking typed
 construction, inherited/mutable calls, copied output, domain notifications,
 weak-origin promotion/expiry, persistence and final release. The host also
 receives a boxed mount, reads and edits its child through receiver-bound
-loans, and checks that dropping the mount destroys the child in the provider.
+borrows, and checks that dropping the mount destroys the child in the provider.
 
 The host implements a concrete observer and queues owned `ExtentNotification`
 facts with weak producer identity; UI is not involved. Its persistence adapter

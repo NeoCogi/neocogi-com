@@ -38,7 +38,7 @@ Every boundary conversion follows the same rules:
 * Records, arrays, options, and sequence elements recursively use these rules.
 * Strings validate UTF-8 before acquiring owned text.
 * Shared COM fields carry an admitted complete pair with the exact signed
-  interface. Decoding acquires one reference before the producer's loan expires.
+  interface. Decoding acquires one reference before the producer's borrow expires.
 
 Root `Result<()>` remains a status-only method result with no output slot. A
 named unit-containing result has real checked output storage. Bare unit method
@@ -125,8 +125,8 @@ the receiving method cannot retain its temporary wire or backing storage.
 | Parameter | What the receiver borrows | Retention beyond the call |
 | --- | --- | --- |
 | `NcValueRef<'_, T>` | A checked value's raw record and producer-owned backing storage | Acquire `T` with `to_owned()` before returning. |
-| `ComRef<'_, I>` | A live interface loan for shared dispatch | The loan ends at method completion. |
-| `ComMut<'_, I>` | A live interface loan permitting mutable dispatch | The loan ends at method completion. |
+| `ComRef<'_, I>` | A live interface borrow for shared dispatch | The borrow ends at method completion. |
+| `ComMut<'_, I>` | A live interface borrow permitting mutable dispatch | The borrow ends at method completion. |
 | `NcCopyFromBufferOffset<'_, T>` | Readable elements for this call | Copy needed contents into owned application storage during the call. |
 | `NcOutputWriter<'_, T>` | Fresh copied output on the provider | Encode directly into raw slots; never read old contents or retain the writer. Callers supply `NcOutput<'_, T>`. |
 
@@ -177,7 +177,7 @@ encoding and decoding have their separately defined symmetric structural limits.
 Raw callers must supply initialized, aligned, readable, live active storage and
 valid COM headers. A checked decoder cannot prove arbitrary address readability.
 Every active shared field has already passed shape and identity admission
-before a typed read of its enclosing record or element. Its source loan covers
+before a typed read of its enclosing record or element. Its source borrow covers
 acquisition, and the selected table, catalog and provider code remain live for
 every acquired owner.
 These obligations do not require a boolean byte or enum tag already to be valid;

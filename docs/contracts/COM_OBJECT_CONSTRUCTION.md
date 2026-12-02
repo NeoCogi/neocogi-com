@@ -39,7 +39,7 @@ A factory that needs a weak source identity performs these steps:
 2. Allocate a complete value with a valid empty event destination.
 3. Obtain the weak source interface, then connect the destination using
    application-owned state shared with the provider. Shared interface owners
-   supply weak identities. Boxed owners supply loans from the live owner.
+   supply weak identities. Boxed owners supply borrows from the live owner.
 4. Expose the capability only after that wiring succeeds.
 
 The temporary empty destination belongs to private construction, not an
@@ -64,7 +64,7 @@ table. The allocation header supplies the provider metadata and cleanup
 callbacks. Final strong release destroys the complete value, and the implicit
 weak reference retains storage through the destructor. A box has one owner
 and can lend from its value. The boxed prefix supplies its provider metadata.
-After its loans end, provider-local callbacks destroy the value once and
+After its borrows end, provider-local callbacks destroy the value once and
 deallocate the original storage.
 
 ## Typed storage and implementation proof

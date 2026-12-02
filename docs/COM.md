@@ -353,14 +353,14 @@ ownership. `ComArc<I>` lends shared access, with no equivalent of `Arc::get_mut`
 Interior mutability belongs to the provider. It can use `RefCell` for local
 state or synchronization such as `Mutex` for shared state. Use `&self` for
 shared storage and take the needed field access inside the provider. Use
-`&mut self` for whole-value exclusive access through a box or its mutable loan.
+`&mut self` for whole-value exclusive access through a box or its mutable borrow.
 
 ## ABI rules
 
 - Interface calls are `extern "C"` vtable functions returning `NcStatus`.
 - Compatibility requires both generated interface ID and exact ABI signature.
 - Borrowed interface parameters lend access for the duration of the call.
-- Owners and loans use the same generated Rust method wrapper. Derived
+- Owners and borrows use the same generated Rust method wrapper. Derived
   wrappers provide inherited lookup without generating another calling trait.
   These views are unsized, with private core storage: mutable lookup permits
   declared mutable calls but cannot replace the lender's object/table pair.
@@ -373,8 +373,8 @@ shared storage and take the needed field access inside the provider. Use
   use only the native status. The direct method discards the status and the
   checked method returns it.
 - `fn count(&self) -> u32` uses an ordinary result slot on success. A scoped
-  getter uses a continuation. Successful absence leaves the user visitor
-  uncalled.
+  getter gives a `ComRef` or `ComMut` to a synchronous Rust callback.
+  Successful absence leaves the Rust callback uncalled.
 - Copied records and payload enums use generated checked wire layouts.
 - Variable-size values use call-scoped checked views that the receiver acquires;
   shared byte/string services can also cross as explicit COM owners.
@@ -383,7 +383,7 @@ shared storage and take the needed field access inside the provider. Use
   ownership, unwinding, and `Any` do not cross the ABI.
 
 The signed interface determines each pointer's Rust `Send` and `Sync` bounds.
-Rust checks those bounds and the lifetime of any loan sent to a scoped worker.
+Rust checks those bounds and the lifetime of any borrow sent to a scoped worker.
 
 `neocogi-idl` computes one SHA-256 fingerprint from the canonical typed
 module graph, derives a distinct signature for each declaration, and embeds

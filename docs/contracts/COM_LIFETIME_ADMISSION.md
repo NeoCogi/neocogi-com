@@ -15,16 +15,16 @@ receiver rejects the proposed method table's identity.
 | Operation | Producer or lender proof | Checked behavior |
 | --- | --- | --- |
 | Shared owner transfer | A complete `NcRawSharedOwner` transfers one strong reference on the original common shared header. | Check pair shape and exact method identity. Adopt one transferred credit on success and release a complete rejected record through its original header. |
-| Retainable shared loan | `NcRawSharedLender` lends the live source and coherent shared backing throughout acquisition. | Admit shape and exact identity before publishing an `NcSharedLender`. Rejection leaves the count unchanged. Acquiring from the admitted lender adds one independent owner. |
+| Retainable shared borrow | `NcRawSharedLender` lends the live source and coherent shared backing throughout acquisition. | Admit shape and exact identity before publishing an `NcSharedLender`. Rejection leaves the count unchanged. Acquiring from the admitted lender adds one independent owner. |
 | Shared raw weak | `NcSharedWeakRaw.control: *mut NcSharedLifetimeState` points to retained shared backing. | Check presence and exact interface. Failed owned adoption releases one shared weak. Admit an exact borrowed token as `NcSharedWeakLender` before typed decode. |
 | Boxed owner transfer | The complete pair transfers a genuine boxed allocation with a readable table. | Check pair shape and both incoming and canonical identity. Release a complete rejected transfer through boxed allocation metadata. |
-| Checked raw loan import | The live lender grants the requested access if identity matches. | Check shape and exact signed interface. The table selects dispatch within the lifetime of that loan. Acceptance and rejection both leave ownership untouched. |
+| Checked raw borrow import | The live lender grants the requested access if identity matches. | Check shape and exact signed interface. The table selects dispatch within the lifetime of that borrow. Acceptance and rejection both leave ownership untouched. |
 | Typed handle or matched callback | Construction, an existing owner or the unsafe matched native contract. | Operate on the declared backing directly. |
 
 Wrong-policy tokens violate the producer contract. Do not classify them using
 metadata or function addresses. A checked raw import with a null word
 returns `NC_E_POINTER` without dereferencing its pointers or changing ownership.
-Generated loans and optional shared results carry the typed contract across
+Generated borrows and optional shared results carry the typed contract across
 the call. An optional pair is either two nulls or a complete typed pair.
 Successful typed handles keep both pointer words
 non-null through cloning, reborrowing and encoding. At a checked raw boundary,
@@ -57,9 +57,9 @@ identity, boxed backing and custody. It preserves those words directly.
 
 ## Destruction and weak retention
 
-Boxed release consumes the sole owner after its loans end. The allocating
+Boxed release consumes the sole owner after its borrows end. The allocating
 provider destroys the value and frees its storage. Native callers uphold owner
-uniqueness and joint access rules for the receiver, arguments and result loans.
+uniqueness and joint access rules for the receiver, arguments and result borrows.
 
 Weak promotion acquires a nonzero strong count before exact lookup. Zero is
 terminal and takes precedence over interface negotiation. Failed lookup drops
