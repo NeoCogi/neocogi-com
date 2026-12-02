@@ -116,7 +116,7 @@ pub enum MethodType {
     MutableBorrowedInterfaceResult(ValueType),
     /// Optional exclusive target loan tied to the receiver borrow.
     OptionalMutableBorrowedInterfaceResult(ValueType),
-    /// Tagged optional transfer of one shared owner in an output slot.
+    /// Optional transfer of one shared owner with two-null absence.
     OptionalOwnedInterface(ValueType),
     /// Optional read-only interface loan delivered through a synchronous visitor.
     ScopedBorrowedInterface(ValueType),

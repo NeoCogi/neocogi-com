@@ -116,13 +116,9 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
                 }
                 _ => unreachable!("filtered interface loans"),
             };
-            let abi_ty = match access {
-                InterfaceBorrow::OptionalShared | InterfaceBorrow::OptionalMutable => syn::parse_quote!(#nc::ValueOption<#nc::ComRaw<#interface>>),
-                InterfaceBorrow::Shared | InterfaceBorrow::Mutable => syn::parse_quote!(#nc::ComRaw<#interface>),
-            };
             (
                 rust_type(rust_ty)?,
-                abi_ty,
+                syn::parse_quote!(#nc::ComRaw<#interface>),
                 AbiArgKind::ComRef {
                     interface_ty: Box::new(interface),
                     access,
@@ -192,11 +188,7 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
             } else {
                 loan
             };
-            let abi_ty = if optional {
-                syn::parse_quote!(#nc::ValueOption<#nc::ComRaw<#interface_ty>>)
-            } else {
-                syn::parse_quote!(#nc::ComRaw<#interface_ty>)
-            };
+            let abi_ty = syn::parse_quote!(#nc::ComRaw<#interface_ty>);
             let interface_ty = Box::new(interface_ty);
             let kind = if matches!(passing, ReturnPassing::ScopedLoan { .. }) {
                 AbiReturnKind::ScopedLoan { interface_ty, mutable }
@@ -218,9 +210,10 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
     } else {
         owner.clone()
     };
-    // A present owning slot transfers the typed owner directly.
+    // Required slots transfer the typed owner. Optional shared ownership
+    // reserves the two-null raw owner record for absence.
     let abi_ty = if optional {
-        syn::parse_quote!(#nc::ValueOption<#owner>)
+        syn::parse_quote!(#nc::NcRawSharedOwner<#interface>)
     } else {
         rust_type(owner)?
     };

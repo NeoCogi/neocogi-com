@@ -2,18 +2,18 @@
 
 use core::{cell::Cell, ffi::c_void, ptr};
 
-use crate::{ComInterface, ComMut, ComRaw, ComRef, NC_E_INVALID_ARG, NcStatus, ValueOption};
+use crate::{ComInterface, ComMut, ComRaw, ComRef, NC_E_INVALID_ARG, NcStatus};
 
 /// C continuation for delivery of a call-scoped interface loan.
 ///
 /// The provider passes the caller's context unchanged and invokes the callback
-/// on the calling thread before returning. Tag zero denotes absence. A present
-/// pair must remain live under its declared access and threading capability for
-/// the complete callback. The declared slot supplies its own permission.
+/// on the calling thread before returning. Two null words denote absence.
+/// A present pair supplies the exact declared interface and remains live under
+/// its declared access and threading capability for the complete callback.
 /// Workers using permitted loans must finish before the callback returns.
 /// The callback must not unwind.
 #[doc(hidden)]
-pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, loan: ValueOption<ComRaw<I>>);
+pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, loan: ComRaw<I>);
 
 /// Invokes a scoped getter and returns the Rust visitor's output if it saw a loan.
 ///
@@ -32,9 +32,9 @@ pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, 
 ///
 /// `invoke` may use the callback and context only synchronously on this thread.
 /// It must pass the context unchanged and preserve it through every invocation.
-/// Present pairs must expose readable common tables and identities. A pair with
-/// the exact identity must identify a live matching interface with the declared
-/// slot mode of `I`, supported by its lender for the callback's entire execution.
+/// An absent pair has two null words. A present pair has two non-null words and
+/// identifies a live exact interface with the declared slot mode of `I`,
+/// supported by its lender for the callback's entire execution.
 /// An inherited operation uses the base interface's signed permissions. The
 /// callback, context and loans must not be used after their respective scopes.
 #[doc(hidden)]
@@ -46,7 +46,8 @@ where
     I: ComInterface,
 {
     let state = VisitorState::new(visit);
-    run_visitor(&state, state.shared_callback::<I>(), invoke)
+    let callback = state.shared_callback::<I>();
+    run_visitor(state, callback, invoke)
 }
 
 /// Invokes an exclusive scoped visitor whose callable result remains valid
@@ -66,7 +67,8 @@ where
     I: ComInterface,
 {
     let state = VisitorState::new(visit);
-    run_visitor(&state, state.mutable_callback::<I>(), invoke)
+    let callback = state.mutable_callback::<I>();
+    run_visitor(state, callback, invoke)
 }
 
 /// The caller owns the callback context until native return, including any
@@ -74,45 +76,42 @@ where
 /// `completeVisitor` in `proof/ComProof/Wire.lean` describes the status and
 /// cardinality check. The Rust state also carries the actual visitor result.
 fn run_visitor<I: ComInterface, F, R>(
-    state: &VisitorState<F, R>,
+    state: VisitorState<F, R>,
     callback: NcScopedResultCallback<I>,
     invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
 ) -> Result<Option<R>, NcStatus> {
-    let status = invoke(ptr::from_ref(state).cast_mut().cast(), callback);
-    match (state.delivery.get(), status.is_ok()) {
-        (Delivery::Unvisited, false) => Err(status),
-        (Delivery::Once, true) => state.result.take().ok_or(NC_E_INVALID_ARG)?,
-        (Delivery::Duplicate, _) | (Delivery::Once, false) | (Delivery::Unvisited, true) => Err(NC_E_INVALID_ARG),
+    let status = invoke(ptr::from_ref(&state).cast_mut().cast(), callback);
+    match (state.delivery.into_inner(), status.is_ok()) {
+        (Delivery::Unvisited(_), false) => Err(status),
+        (Delivery::Once(_), true) => Ok(state.result.into_inner()),
+        (Delivery::Duplicate(_), _) | (Delivery::Once(_), false) | (Delivery::Unvisited(_), true) => Err(NC_E_INVALID_ARG),
     }
 }
 
-/// Delivery is marked before validation, and duplicate delivery is terminal.
-#[derive(Clone, Copy)]
-enum Delivery {
-    /// Native code has not called the continuation.
-    Unvisited,
-    /// The first delivery is in progress or has completed.
-    Once,
-    /// Native code attempted at least one additional delivery.
-    Duplicate,
+/// Delivery is marked before invoking the visitor. Duplicate delivery is terminal.
+enum Delivery<F> {
+    /// Native code has yet to call the continuation. This owns the visitor.
+    Unvisited(F),
+    /// The first delivery is in progress or has completed. An absent delivery
+    /// keeps its unused visitor here until native return.
+    Once(Option<F>),
+    /// Additional delivery attempts retain the unused visitor, if any.
+    Duplicate(Option<F>),
 }
 
 /// Stack-owned visitor and first-delivery result, isolated to the calling thread.
 struct VisitorState<F, R> {
-    /// Sticky cardinality across validation, visitor execution and reentry.
-    delivery: Cell<Delivery>,
-    /// Moved out only when a present exact loan can be delivered.
-    visit: Cell<Option<F>>,
-    /// First delivery, including canonical absence or a validation failure.
-    result: Cell<Option<Result<Option<R>, NcStatus>>>,
+    /// Sticky cardinality across decoding, visitor execution and reentry.
+    delivery: Cell<Delivery<F>>,
+    /// Visitor result for a present first delivery.
+    result: Cell<Option<R>>,
 }
 
 impl<F, R> VisitorState<F, R> {
     /// Starts a delivery while retaining the visitor until native code supplies a loan.
     fn new(visit: F) -> Self {
         Self {
-            delivery: Cell::new(Delivery::Unvisited),
-            visit: Cell::new(Some(visit)),
+            delivery: Cell::new(Delivery::Unvisited(visit)),
             result: Cell::new(None),
         }
     }
@@ -133,60 +132,56 @@ impl<F, R> VisitorState<F, R> {
         Self::receive_mut::<I>
     }
 
-    /// Validates the first pair and records the output without retaining the loan.
+    /// Lends the first present pair for the duration of the shared visitor.
     ///
     /// # Safety
     ///
     /// The context is the shared-derived pointer to this invocation's live state.
     /// The raw pair and calling thread satisfy the enclosing invocation contract.
-    unsafe extern "C" fn receive<I>(context: *mut c_void, raw: ValueOption<ComRaw<I>>)
+    unsafe extern "C" fn receive<I>(context: *mut c_void, raw: ComRaw<I>)
     where
         I: ComInterface,
         F: for<'loan> FnOnce(ComRef<'loan, I>) -> R,
     {
         // SAFETY: The invocation supplies this exact state for one synchronous call.
         let state = unsafe { &*context.cast::<Self>() };
-        state.deliver(
-            // SAFETY: The native call supplies the live declared lender.
-            || unsafe { ComRef::<'_, I>::try_from_optional_raw(raw) },
-            |visit, loan| visit(loan),
-        );
+        // SAFETY: The native call supplies the live declared lender.
+        state.deliver(|| unsafe { ComRef::<'_, I>::from_optional_raw(raw) });
     }
 
-    /// Exclusive entry selects the mutable validator while sharing the same
+    /// Exclusive entry borrows the pair mutably while sharing the same
     /// one-delivery state machine and lifetime-independent visitor result.
-    unsafe extern "C" fn receive_mut<I>(context: *mut c_void, raw: ValueOption<ComRaw<I>>)
+    ///
+    /// # Safety
+    /// The context, pair, and thread satisfy the enclosing exclusive invocation contract.
+    unsafe extern "C" fn receive_mut<I>(context: *mut c_void, raw: ComRaw<I>)
     where
         I: ComInterface,
         F: for<'loan> FnOnce(ComMut<'loan, I>) -> R,
     {
         // SAFETY: The synchronous caller supplied this exact context.
         let state = unsafe { &*context.cast::<Self>() };
-        state.deliver(
-            // SAFETY: The native call supplies a live exclusive target loan.
-            || unsafe { ComMut::<'_, I>::try_from_optional_raw(raw) },
-            |visit, loan| visit(loan),
-        );
+        // SAFETY: The native call supplies a live exclusive target loan.
+        state.deliver(|| unsafe { ComMut::<'_, I>::from_optional_raw(raw) });
     }
 
     /// Mark the callback before invoking foreign code. A reentrant duplicate
     /// changes only cardinality and never consumes the visitor or its output.
-    /// `advanceVisitor` in `proof/ComProof/Wire.lean` checks the first pair and
-    /// models later attempts without validating them again.
-    fn deliver<L>(&self, validate: impl FnOnce() -> Result<Option<L>, NcStatus>, invoke: impl FnOnce(F, L) -> R) {
-        match self.delivery.get() {
-            Delivery::Unvisited => self.delivery.set(Delivery::Once),
-            Delivery::Once | Delivery::Duplicate => {
-                self.delivery.set(Delivery::Duplicate);
-                return;
+    /// Only the first delivery decodes the optional pair. Decoding examines
+    /// the raw words and cannot reenter. The user visitor may reenter.
+    fn deliver<L>(&self, decode: impl FnOnce() -> Option<L>)
+    where
+        F: FnOnce(L) -> R,
+    {
+        match self.delivery.replace(Delivery::Once(None)) {
+            Delivery::Unvisited(visit) => match decode() {
+                Some(loan) => self.result.set(Some(visit(loan))),
+                None => self.delivery.set(Delivery::Once(Some(visit))),
+            },
+            Delivery::Once(unused) | Delivery::Duplicate(unused) => {
+                self.delivery.set(Delivery::Duplicate(unused));
             }
         }
-        let result = validate().and_then(|loan| {
-            let Some(loan) = loan else { return Ok(None) };
-            let visit = self.visit.take().ok_or(NC_E_INVALID_ARG)?;
-            Ok(Some(invoke(visit, loan)))
-        });
-        self.result.set(Some(result));
     }
 }
 

@@ -22,9 +22,6 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
         AbiReturnKind::Void => quote! {
             #[doc = "Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer."]
         },
-        AbiReturnKind::ComArc { optional: true, .. } => quote! {
-            #[doc = "Returns `NcStatus`. A negative status leaves the output unread. Success initializes the optional owner tag and initializes the owner only for tag one."]
-        },
         AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
             #[doc = "Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful."]
         },
@@ -77,10 +74,10 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
         AbiArgKind::BorrowedValue { .. } => "The pointed-to checked representation is borrowed; the receiver acquires owned fields before retaining data.",
         AbiArgKind::Plain => "Passed by value.",
         AbiArgKind::ComRef { access, .. } => match access {
-            InterfaceBorrow::Shared => "The non-null object/table pair lends live shared access through the call.",
-            InterfaceBorrow::OptionalShared => "Tag zero denotes absence. A present pair lends live shared access through the call.",
-            InterfaceBorrow::Mutable => "The non-null pair grants exclusive target access through the call.",
-            InterfaceBorrow::OptionalMutable => "Tag zero denotes absence. A present pair grants exclusive target access through the call.",
+            InterfaceBorrow::Shared => "Supply two non-null pointers to the exact interface with live shared access through the call.",
+            InterfaceBorrow::OptionalShared => "Supply two null pointers for absence or two non-null pointers to the exact interface with live shared access through the call.",
+            InterfaceBorrow::Mutable => "Supply two non-null pointers to the exact interface with exclusive target access through the call.",
+            InterfaceBorrow::OptionalMutable => "Supply two null pointers for absence or two non-null pointers to the exact interface with exclusive target access through the call.",
         },
         AbiArgKind::CopyFromBufferOffset { .. } => "The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.",
         AbiArgKind::OutputBuffer { .. } => {
@@ -109,7 +106,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
         AbiReturnKind::ScopedLoan { mutable, .. } => {
             let access = loan_access(*mutable);
             vec![literal_doc(
-                format!("A present pair lends {access} for the complete callback and transfers no ownership. Tag zero denotes successful absence."),
+                format!("Two null pointers denote successful absence. A present pair has two non-null pointers to the exact interface and lends {access} for the complete callback without transferring ownership."),
                 ok.rust_ty.span(),
             )]
         }
@@ -128,13 +125,13 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
         AbiReturnKind::BorrowedLoan { mutable, optional, .. } => {
             let access = loan_access(*mutable);
             let presence = if *optional {
-                "Tag zero denotes successful absence."
+                "Two null pointers denote successful absence."
             } else {
                 "A successful required result has two non-null pointers."
             };
             vec![literal_doc(
                 format!(
-                    "A present pair lends {access} and transfers no ownership. Keep the receiver borrow active until the returned loan's last use. {presence}"
+                    "A present pair supplies the exact interface and lends {access} without transferring ownership. Keep the receiver borrow active until the returned loan's last use. {presence}"
                 ),
                 ok.rust_ty.span(),
             )]
@@ -143,7 +140,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
             let physical = ok.abi_ty.to_token_stream();
             let native = ok.rust_ty.to_token_stream();
             let contract = if *optional {
-                "Tag one transfers one admitted shared owner. Tag zero still completes companion outputs."
+                "Two non-null pointers transfer one shared owner of the exact interface. Two null pointers denote absence and still complete companion outputs."
             } else {
                 returned_ownership(*ownership)
             };
@@ -168,9 +165,6 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
         AbiReturnKind::ScopedLoan { .. } => unreachable!("scoped marker helpers have their own docs"),
         AbiReturnKind::Void => quote! {
             #[doc = "This safe wrapper invokes the status-only raw vtable function."]
-        },
-        AbiReturnKind::ComArc { optional: true, .. } => quote! {
-            #[doc = "Success selects the tagged slot. The generated caller reads the typed owner only for tag one."]
         },
         AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedLoan { .. } => quote! {
             #[doc = "This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful."]

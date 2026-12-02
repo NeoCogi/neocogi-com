@@ -16,7 +16,7 @@
 //
 // I gives the signed interface identity and thread permissions. A borrow
 // reserves the lender for its scope. A counted owner acts on its allocation.
-// Wire owns the status, tag and shape decisions. Output publishes checked
+// Wire owns status gating, typed absence and checked raw admission. Output publishes checked
 // prefixes. Borrow and Boxed own loan dependencies. Shared owns one header's
 // arithmetic and SharedCustody relates it to concrete addresses and calls.
 open System
@@ -67,7 +67,6 @@ module Wire =
     type Error =
         | Native of uint32
         | MalformedPair
-        | InvalidTag
         | MissingIdentity
         | WrongIdentity
         | RequiredPairAbsent
@@ -86,17 +85,6 @@ module Wire =
     let classifyNativeStatus (status: int32) =
         if status < 0 then Failure (uint32 (-int64 status)) else Success
 
-    /// Its deferred read represents the storage selected only by tag 1.
-    type Tagged<'a> = { Tag: byte; Read: unit -> 'a }
-
-    let present value = { Tag = 1uy; Read = fun () -> value }
-
-    let decodeTagged slot =
-        match slot.Tag with
-        | 0uy -> Ok None
-        | 1uy -> Ok (Some (slot.Read ()))
-        | _ -> Error InvalidTag
-
     let checkPresent (identityAt: nativeint -> Identity option) expected (pair: PresentPair) =
         match identityAt pair.TableWord with
         | None -> Error MissingIdentity
@@ -107,25 +95,20 @@ module Wire =
         admitRequired raw
         |> Result.bind (fun pair -> checkPresent identityAt expected pair |> Result.map (fun () -> pair))
 
-    /// Only the optional loan form has a byte tag.
+    /// An optional typed pair occupies two words. The producer initializes
+    /// both words and uses two zeros for absence.
+    let encodeOptional = function
+        | None -> { ObjectWord = 0n; TableWord = 0n }
+        | Some pair -> toRaw pair
+
+    /// Generated loans already carry a present exact pair or lawful absence.
     type BorrowedSlot =
-        | Required of RawPair
-        | Optional of Tagged<RawPair>
+        | Required of PresentPair
+        | Optional of PresentPair option
 
-    let encodeOptional inactive value =
-        match value with
-        | None -> { Tag = 0uy; Read = inactive }
-        | Some pair -> present (toRaw pair)
-
-    let checkBorrowedPair identityAt expected slot =
-        let selected =
-            match slot with
-            | Required raw -> Ok (Some raw)
-            | Optional tagged -> decodeTagged tagged
-        selected
-        |> Result.bind (function
-            | None -> Ok None
-            | Some raw -> checkRequiredPair identityAt expected raw |> Result.map Some)
+    let selectBorrowed = function
+        | Required pair -> Some pair
+        | Optional pair -> pair
 
     /// The owner carried by the declared slot. Count arithmetic belongs to Shared.
     type OwnerToken =
@@ -154,26 +137,21 @@ module Wire =
     /// These readers already carry the producer's typed-owner premise.
     type OwnerSlot =
         | RequiredShared of (unit -> PresentPair)
-        | OptionalShared of (unit -> Tagged<PresentPair>)
+        | OptionalShared of (unit -> PresentPair option)
         | RequiredBoxed of (unit -> PresentPair)
         | RequiredWeak of (unit -> nativeint)
 
     let completeNativeOwner status slot =
         let readSelected () =
             match slot with
-            | RequiredShared read -> Ok (Some (Shared (read ())))
-            | OptionalShared read -> decodeTagged (read ()) |> Result.map (Option.map Shared)
-            | RequiredBoxed read -> Ok (Some (Boxed (read ())))
-            | RequiredWeak read -> Ok (Some (WeakShared (read ())))
-        readResult (classifyNativeStatus status) readSelected (function
-            | Ok owner -> Accepted (Option.map Owned owner)
-            | Error error -> Rejected (error, None))
+            | RequiredShared read -> Some (Shared (read ()))
+            | OptionalShared read -> Option.map Shared (read ())
+            | RequiredBoxed read -> Some (Boxed (read ()))
+            | RequiredWeak read -> Some (WeakShared (read ()))
+        readResult (classifyNativeStatus status) readSelected (Option.map Owned >> Accepted)
 
-    let completeResult identityAt expected access status read =
-        readResult status read (fun slot ->
-            match checkBorrowedPair identityAt expected slot with
-            | Ok pair -> Accepted (pair |> Option.map (fun pair -> Borrowed (access, pair)))
-            | Error error -> Rejected (error, None))
+    let completeResult access status read =
+        readResult status read (selectBorrowed >> Option.map (fun pair -> Borrowed (access, pair)) >> Accepted)
 
     /// Raw receiver admission recovers one present address before dispatch.
     let withReceiver word recover =
@@ -240,33 +218,29 @@ module Wire =
     type VisitorProgress =
         | Unvisited
         | Visiting
-        | Finished of Result<Delivery, Error>
+        | Finished of Delivery
         | Duplicate
 
     type VisitorEvent =
-        | Attempt of Tagged<RawPair>
+        | Attempt of PresentPair option
         | Finish
 
-    let advanceVisitor identityAt expected progress event =
+    let advanceVisitor progress event =
         match progress, event with
-        | Unvisited, Attempt wire ->
-            match checkBorrowedPair identityAt expected (Optional wire) with
-            | Ok (Some _) -> Some Visiting
-            | Ok None -> Some (Finished (Ok Delivery.Absent))
-            | Error error -> Some (Finished (Error error))
+        | Unvisited, Attempt None -> Some (Finished Delivery.Absent)
+        | Unvisited, Attempt (Some _) -> Some Visiting
         | _, Attempt _ -> Some Duplicate
-        | Visiting, Finish -> Some (Finished (Ok Delivery.Visited))
+        | Visiting, Finish -> Some (Finished Delivery.Visited)
         | Duplicate, Finish -> Some Duplicate
         | _, Finish -> None
 
-    let replayVisitor identityAt expected progress events =
+    let replayVisitor progress events =
         events
-        |> List.fold (fun state event -> state |> Option.bind (fun prior -> advanceVisitor identityAt expected prior event))
-            (Some progress)
+        |> List.fold (fun state event -> Option.bind (fun prior -> advanceVisitor prior event) state) (Some progress)
 
     let completeVisitor status progress =
         match status, progress with
-        | Success, Finished result -> result
+        | Success, Finished delivery -> Ok delivery
         | Failure code, Unvisited -> Error (Native code)
         | _ -> Error VisitorCardinality
 
@@ -419,7 +393,7 @@ module Borrow =
         context.Slots grant.Slot = Some (declaration grant delivery)
         && context.Granted grant delivery
         && grant.Pair.ObjectWord = grant.LenderObject
-        && Wire.checkRequiredPair context.IdentityAt grant.Identity (Wire.toRaw grant.Pair) = Ok grant.Pair
+        && context.IdentityAt grant.Pair.TableWord = Some grant.Identity
         && context.InvokedSlot grant.Invocation = Some grant.Slot
 
     let independent grant = grant.Receiver.RootId <> grant.Lender.RootId
@@ -546,7 +520,7 @@ module Borrow =
     [<RequireQualifiedAccess>]
     type Event =
         | At of Branch list * LoanEvent
-        | NoLoan of invocation: uint64 * slot: SlotId * wire: Wire.Tagged<Wire.RawPair>
+        | NoLoan of invocation: uint64 * slot: SlotId * pair: Wire.PresentPair option
 
     let private issueEdge (authority: Authority) = function
         | Request.Reborrow (scope, access) ->
@@ -629,21 +603,17 @@ module Borrow =
     // already acquired by the adapter. Only visitors use this ledger.
     let advance context authority state = function
         | Event.At (path, (LoanEvent.Issue (Request.ReturnResult (Delivery.Visitor, grant)) as event)) ->
-            let previous = progress grant.Invocation state
-
-            if previous = Wire.VisitorProgress.Unvisited && fitsRoot authority grant then
-                loanStep context authority state.Loans path event
-                |> Option.bind (fun loans ->
-                    let payload = Wire.present (Wire.toRaw grant.Pair)
-                    match Wire.advanceVisitor context.IdentityAt grant.Identity previous (Wire.VisitorEvent.Attempt payload) with
-                    | Some Wire.VisitorProgress.Visiting ->
-                        Some (record grant.Invocation Wire.VisitorProgress.Visiting { state with Loans = loans })
-                    | _ -> None)
+            if fitsRoot authority grant then
+                match Wire.advanceVisitor (progress grant.Invocation state) (Wire.Attempt (Some grant.Pair)) with
+                | Some Wire.Visiting ->
+                    loanStep context authority state.Loans path event
+                    |> Option.map (fun loans -> record grant.Invocation Wire.Visiting { state with Loans = loans })
+                | _ -> None
             else None
         | Event.At (path, (LoanEvent.FinishResult grant as event)) ->
             loanStep context authority state.Loans path event
             |> Option.bind (fun loans ->
-                Wire.advanceVisitor context.IdentityAt grant.Identity (progress grant.Invocation state)
+                Wire.advanceVisitor (progress grant.Invocation state)
                     Wire.VisitorEvent.Finish
                 |> Option.map (fun next -> record grant.Invocation next { state with Loans = loans }))
         | Event.At (path, event) ->
@@ -652,8 +622,8 @@ module Borrow =
         | Event.NoLoan (invocation, slot, wire) when context.InvokedSlot invocation = Some slot ->
             match context.Slots slot with
             | Some declared when declared.Delivery = Delivery.Visitor ->
-                match Wire.advanceVisitor context.IdentityAt declared.Identity (progress invocation state)
-                          (Wire.VisitorEvent.Attempt wire) with
+                match Wire.advanceVisitor (progress invocation state)
+                          (Wire.Attempt wire) with
                 | Some Wire.VisitorProgress.Visiting | None -> None
                 | Some next -> Some (record invocation next state)
             | _ -> None
@@ -941,7 +911,7 @@ module SharedCustody =
     /// Only generated shared-owner slots can enter TypedTransferStep.
     type TypedSharedSlot =
         | RequiredShared of (unit -> Wire.PresentPair)
-        | OptionalShared of (unit -> Wire.Tagged<Wire.PresentPair>)
+        | OptionalShared of (unit -> Wire.PresentPair option)
 
     type TypedSharedCall =
         { Status: int32
@@ -1102,9 +1072,8 @@ module WireExamples =
         let pair = Wire.admitRequired raw |> get
         let alternate = Wire.admitRequired { raw with TableWord = 11n } |> get
         let stalePair = Wire.admitRequired { raw with TableWord = 12n } |> get
-        let absent : Wire.Tagged<Wire.RawPair> = Wire.encodeOptional unread None
 
-        // Rust in crates/core/src/arc.rs (nullable_slots_and_header_free_borrows).
+        // Rust in crates/core/src/arc.rs (ComRef::try_from_raw).
         //     let borrow = unsafe { ComRef::try_from_raw(view) }.unwrap();
         //     assert_eq!(borrow.as_raw(), view);
         //     let missing = ComRaw { vtable: core::ptr::null(), ..view };
@@ -1112,39 +1081,24 @@ module WireExamples =
         // F# constraint (Lean Wire.checkRequiredPair). The exact view keeps
         // (object 7, table 10). Either missing word stops before identity
         // lookup. Wire distinguishes two nulls from a single missing word.
-        check "required absent" (Wire.checkRequiredPair unread identity empty = Error Wire.RequiredPairAbsent)
+        check "required raw import rejects absence" (Wire.checkRequiredPair unread identity empty = Error Wire.RequiredPairAbsent)
         for half in [halfObject; halfTable] do
-            check "required half-null skips table" (Wire.checkRequiredPair unread identity half = Error Wire.MalformedPair)
+            check "required raw import skips table for half-null" (Wire.checkRequiredPair unread identity half = Error Wire.MalformedPair)
             check "raw selection half-null skips catalog" (Wire.selectRawSharedView (fun _ _ -> unread ()) identity half = Error Wire.MalformedPair)
-        check "required exact pair preserves words" (Wire.checkRequiredPair identityAt identity raw = Ok pair)
+        check "required raw import preserves exact words" (Wire.checkRequiredPair identityAt identity raw = Ok pair)
         // Rust in crates/host/src/persistence/children/tests.rs.
         //     let adapter = Children { values: &[] };
         //     let list = adapter.as_com_ref();
         //     assert_eq!(list.count(), Ok(0));
         //     assert_eq!(list.get(0).unwrap_err(), NC_E_OUT_OF_RANGE);
-        // F# constraint (Lean Wire.checkRequiredPair). (20, 21) is the required
-        // list loan. The list's count is zero after successful admission.
-        // A missing word, another interface, or a stale digest skips count.
-        let childrenIdentity = { identity with Iid = Guid("00000000-0000-0000-0000-000000000002") }
+        // F# constraint (Lean Wire.BorrowedSlot.select). The declared
+        // (20, 21) loan already names the live list with its exact table.
         let children : Wire.RawPair = { ObjectWord = 20n; TableWord = 21n }
-        let childListIdentityAt = function
-            | 21n -> Some childrenIdentity
-            | 22n -> Some { childrenIdentity with Digest = stale.Digest }
-            | table -> identityAt table
+        let liveChildren = Wire.admitRequired children |> get
         let countChildren (from: Wire.PresentPair) =
-            if from.ObjectWord = 20n then 0 else unread ()
+            if from = liveChildren then 0 else unread ()
         check "required leaf dispatches a live empty list"
-            (Wire.checkRequiredPair childListIdentityAt childrenIdentity children |> Result.map countChildren = Ok 0)
-        for table in [10n; 22n] do
-            check "wrong leaf IID or digest skips count"
-                (Wire.checkRequiredPair childListIdentityAt childrenIdentity { children with TableWord = table }
-                 |> Result.map unread = Error Wire.WrongIdentity)
-        for missing, error in
-            [ empty, Wire.RequiredPairAbsent
-              { children with ObjectWord = 0n }, Wire.MalformedPair
-              { children with TableWord = 0n }, Wire.MalformedPair ] do
-            check "incomplete leaf skips table and count"
-                (Wire.checkRequiredPair unread childrenIdentity missing |> Result.map unread = Error error)
+            (Wire.selectBorrowed (Wire.Required liveChildren) |> Option.map countChildren = Some 0)
 
         // A Rust method thunk recovers its receiver before dispatch.
         // F# constraint (Lean Wire.withReceiver). Zero skips recovery. A live
@@ -1152,34 +1106,17 @@ module WireExamples =
         check "receiver recovery sees the original address" (Wire.withReceiver raw.ObjectWord Ok = Ok 7n)
         check "null receiver skips recovery" (Wire.withReceiver 0n unread = Error Wire.RequiredPairAbsent)
 
-        // Rust in crates/core/src/arc.rs (nullable_slots_and_header_free_borrows).
-        //     let raw_absent = ValueOption::<ComRaw<IUnknown>>::from_option(None);
-        //     let raw_null = ValueOption::from_option(Some(ComRaw::<IUnknown>::null()));
-        //     let raw_invalid = ValueOption { present: 2, payload: MaybeUninit::uninit() };
-        //     unsafe {
-        //         assert!(ComRef::<IUnknown>::try_from_optional_raw(raw_absent).unwrap().is_none());
-        //         assert_eq!(ComRef::<IUnknown>::try_from_optional_raw(raw_null).unwrap_err(), NC_E_POINTER);
-        //         assert_eq!(ComRef::<IUnknown>::try_from_optional_raw(raw_invalid).unwrap_err(), NC_E_INVALID_TAG);
-        //     }
-        // F# constraint (Lean Wire.checkBorrowedPair and Wire.Tagged.decode).
-        // Tag 0 returns Ok None without reading the pair. Tag 1 reads it and
-        // requires both words. Every other tag returns InvalidTag without a read.
-        for tag in [0uy .. 255uy] do
-            let wire : Wire.Tagged<Wire.RawPair> =
-                { Tag = tag; Read = if tag = 1uy then (fun () -> raw) else unread }
-            let expected =
-                match tag with
-                | 0uy -> Ok None
-                | 1uy -> Ok (Some pair)
-                | _ -> Error Wire.InvalidTag
-            check "all 256 optional loan tags" (Wire.checkBorrowedPair identityAt identity (Wire.Optional wire) = expected)
-        check "selected both-null is a required-pair error"
-            (Wire.checkBorrowedPair unread identity (Wire.Optional (Wire.present empty)) = Error Wire.RequiredPairAbsent)
-        for half in [halfObject; halfTable] do
-            check "selected half-null skips identity lookup"
-                (Wire.checkBorrowedPair unread identity (Wire.Optional (Wire.present half)) = Error Wire.MalformedPair)
-        check "optional round trip keeps the alternative exact table"
-            (Wire.checkBorrowedPair identityAt identity (Wire.Optional (Wire.encodeOptional unread (Some alternate))) = Ok (Some alternate))
+        // Rust in crates/idl/src/codegen/interface.rs (optional loan publication).
+        //     value.as_ref().map(|loan| loan.as_raw()).unwrap_or_default()
+        // ComRaw::default() supplies the null pair.
+        // F# constraint (Lean Wire.optional_wire_shape and
+        // Wire.optional_absence_iff_null_object). Both words are written.
+        // Only the zero object word is needed to select absence.
+        check "optional absence writes both null words"
+            (Wire.encodeOptional None = empty && Wire.selectBorrowed (Wire.Optional None) = None)
+        check "optional present encoding preserves an alternate exact view"
+            (Wire.encodeOptional (Some alternate) = Wire.toRaw alternate
+             && Wire.selectBorrowed (Wire.Optional (Some alternate)) = Some alternate)
         // Rust in crates/core/src/arc.rs (validate_present_table).
         // A mismatched IID returns NC_E_NOINTERFACE. A stale digest for the
         // same IID returns NC_E_ABI_VERSION. Missing metadata returns NC_E_POINTER.
@@ -1188,14 +1125,19 @@ module WireExamples =
         for tableWord, error in [12n, Wire.WrongIdentity; 13n, Wire.WrongIdentity; 14n, Wire.MissingIdentity] do
             check "signed rejection after shape"
                 (Wire.checkRequiredPair identityAt identity { raw with TableWord = tableWord } = Error error)
-        // F# constraint (Lean Wire.completeResult). The Rust caller checks
-        // status before reading its output slot. On success the IDL declaration
-        // supplies Access.Exclusive for a returned ComMut.
-        check "negative status skips even the tag and table readers"
-            (Wire.completeResult unread identity Access.Exclusive (Wire.Failure 4u) unread = Wire.Rejected (Wire.Native 4u, None))
-        check "typed ordinary result records declared access and exact pair"
-            (Wire.completeResult identityAt identity Access.Exclusive Wire.Success (fun () -> Wire.Required raw) =
-              Wire.Accepted (Some (Wire.Borrowed (Access.Exclusive, pair))))
+        // Rust's generated ordinary result recovers a ComRef or ComMut
+        // after a successful native status. The lender already supplied
+        // both words and the exact signed interface.
+        // F# constraint (Lean Wire.completeResult). Failure leaves output
+        // unread. Required and present optional loans borrow the same pair.
+        check "negative status skips the typed loan slot"
+            (Wire.completeResult Access.Exclusive (Wire.Failure 4u) unread = Wire.Rejected (Wire.Native 4u, None))
+        for slot in [Wire.Required pair; Wire.Optional (Some pair)] do
+            check "typed ordinary result preserves the declared access and original pair"
+                (Wire.completeResult Access.Exclusive Wire.Success (fun () -> slot) =
+                  Wire.Accepted (Some (Wire.Borrowed (Access.Exclusive, pair))))
+        check "absent optional loan completes without custody"
+            (Wire.completeResult Access.Shared Wire.Success (fun () -> Wire.Optional None) = Wire.Accepted None)
         check "native minimum status magnitude" (Wire.classifyNativeStatus Int32.MinValue = Wire.Failure 2147483648u)
 
         // Rust in crates/core/src/boxed.rs (ComBox::try_from_raw).
@@ -1291,7 +1233,7 @@ module WireExamples =
             [ Wire.RequiredShared (fun () -> pair), token
               Wire.RequiredBoxed (fun () -> pair), Wire.Boxed pair
               Wire.RequiredWeak (fun () -> 7n), Wire.WeakShared 7n
-              Wire.OptionalShared (fun () -> Wire.present pair), token ]
+              Wire.OptionalShared (fun () -> Some pair), token ]
         for slot, credit in slots do
             let owned = Some (Wire.Owned credit)
             check "all selected typed owner forms publish with valid buffers"
@@ -1301,21 +1243,17 @@ module WireExamples =
         for slot in [Wire.RequiredShared unread; Wire.RequiredBoxed unread; Wire.RequiredWeak unread; Wire.OptionalShared unread] do
             check "negative method status gates every owner slot"
                 (Output.complete (Wire.completeNativeOwner -4 slot) [unreachable] = Output.Failure (Output.Error.Result (Wire.Native 4u), None))
-        // Rust Option<ComArc<I>> and companion NcOutputBuffer values.
-        // Rust in borrowed_calls.rs, scenario 2, writes an optional None
-        // while the second output still contains an invalid bool.
-        //     unsafe { out.write(ValueOption::from_option(None)) };
+        // Rust in borrowed_calls.rs, scenario 2, has a bad second bool.
+        //     unsafe { out.write(NcRawSharedOwner { view: ComRaw::null() }) };
         //     return NcStatus::from_code(1);
         // F# constraint (Lean Wire.completeNativeOwner and Output.complete).
-        // With status 1 and tag 0, valid companion lengths still publish and
-        // a bad prefix still rejects the call. An invalid tag skips all prefixes.
-        let optional tag = Wire.OptionalShared (fun () -> { Tag = tag; Read = unread })
-        check "tag zero still publishes both valid nonempty prefixes"
-            (Output.complete (Wire.completeNativeOwner 1 (optional 0uy)) [good; good] = Output.Success (None, [1UL; 1UL]))
-        check "absent still checks capacity"
-            (Output.complete (Wire.completeNativeOwner 1 (optional 0uy)) [countError] = Output.Failure (Output.Error.CountOutOfRange, None))
-        check "invalid tag skips payload and buffers"
-            (Output.complete (Wire.completeNativeOwner 0 (optional 255uy)) [unreachable] = Output.Failure (Output.Error.Result Wire.InvalidTag, None))
+        // The two null words carry no owner. Successful status still
+        // completes both companion prefixes or returns their first error.
+        let optional = Wire.OptionalShared (fun () -> None)
+        check "shared absence still publishes both valid nonempty prefixes"
+            (Output.complete (Wire.completeNativeOwner 1 optional) [good; good] = Output.Success (None, [1UL; 1UL]))
+        check "shared absence still checks capacity"
+            (Output.complete (Wire.completeNativeOwner 1 optional) [countError] = Output.Failure (Output.Error.CountOutOfRange, None))
 
         // Rust in examples/com-host/src/main.rs (empty caption).
         //     assert_eq!(ExampleObjectAbi::with_caption(object.as_com_ref(), |_| ()), Ok(None));
@@ -1323,31 +1261,30 @@ module WireExamples =
         // completes without opening a loan. A present delivery completes
         // only after the visitor returns.
         let visit status events =
-            Wire.replayVisitor identityAt identity Wire.Unvisited events
+            Wire.replayVisitor Wire.Unvisited events
             |> Option.map (Wire.completeVisitor status)
-        let deliver = Wire.Attempt (Wire.present raw)
+        let deliver = Wire.Attempt (Some pair)
         check "first absent delivery completes without visitor"
-            (visit Wire.Success [Wire.Attempt absent] = Some (Ok Wire.Delivery.Absent))
+            (visit Wire.Success [Wire.Attempt None] = Some (Ok Wire.Delivery.Absent))
         check "present delivery completes after one finish"
             (visit Wire.Success [deliver; Wire.Finish] = Some (Ok Wire.Delivery.Visited))
         // Rust in crates/core/src/scoped_result/tests.rs (reentrant duplicate).
         //     assert!(matches!(result, Err(NC_E_INVALID_ARG)));
         //     assert_eq!(visits.get(), 1);
         //     assert_eq!(drops.get(), 1);
-        // F# constraint (Lean Wire.later_delivery_does_not_validate and
-        // Wire.replay_duplicate). The second Attempt ignores the payload,
-        // even inside a visit. Finish preserves the duplicate error.
-        check "duplicate skips payload and stays terminal on finish"
-            (visit Wire.Success [deliver; Wire.Attempt { Tag = 1uy; Read = unread }; Wire.Finish] =
+        // F# constraint (Lean Wire.later_delivery_skips_loan and
+        // Wire.replay_duplicate). The second Attempt opens no loan, even
+        // inside a visit. Finish preserves the duplicate error.
+        check "duplicate opens no second loan and stays terminal on finish"
+            (visit Wire.Success [deliver; Wire.Attempt (Some alternate); Wire.Finish] =
               Some (Error Wire.VisitorCardinality))
         check "missing callback on successful status is a protocol error"
             (visit Wire.Success [] = Some (Error Wire.VisitorCardinality))
         check "native failure before delivery is preserved"
             (visit (Wire.Failure 11u) [] = Some (Error (Wire.Native 11u)))
         check "native failure after absent callback is a protocol error"
-            (visit (Wire.Failure 11u) [Wire.Attempt absent] = Some (Error Wire.VisitorCardinality))
-        check "invalid tag consumes the first attempt without using its reader"
-            (visit Wire.Success [Wire.Attempt { Tag = 2uy; Read = unread }] = Some (Error Wire.InvalidTag))
+            (visit (Wire.Failure 11u) [Wire.Attempt None] = Some (Error Wire.VisitorCardinality))
+
 module BorrowExamples =
     open Borrow
 
@@ -1675,28 +1612,21 @@ module BorrowExamples =
         // F# constraint (Lean Borrow.Step.noLoan and Borrow.Step.finish).
         // The duplicate opens no loan and the first loan stays installed
         // until its visitor returns. After that, the invocation remains failed.
-        let unread () = failwith "An inactive or duplicate callback read its payload."
-        let duplicate = advance visited (Event.NoLoan (grant.Invocation, baseSlot, { Tag = 1uy; Read = unread }))
+        let duplicate = advance visited (Event.NoLoan (grant.Invocation, baseSlot, Some grant.Pair))
         require "A duplicate leaves the original callback's loan live." (duplicate.Loans = visited.Loans)
         let closed = advance duplicate (finishResult [] grant)
         require "Duplicate survives callback return."
             (closed.Loans = Tree.Idle && completion grant closed = Error Wire.Error.VisitorCardinality)
 
         // Rust's empty caption example returns Ok(None) without a visit.
-        // F# constraint (Lean Borrow.Step.noLoan). An absent or invalid
-        // first delivery leaves Tree.Idle and consumes the invocation.
-        let firstNonLoans: (Wire.Tagged<Wire.RawPair> * Result<Wire.Delivery, Wire.Error>) list =
-            [({ Tag = 0uy; Read = unread }, Ok Wire.Delivery.Absent)
-             ({ Tag = 2uy; Read = unread }, Error Wire.Error.InvalidTag)
-             (Wire.present (raw 0n 41n), Error Wire.Error.MalformedPair)]
-
-        for slot, expected in firstNonLoans do
-            let absentOrRejected = advance start (Event.NoLoan (grant.Invocation, baseSlot, slot))
-            require "An absent or rejected first delivery owns no loan."
-                (absentOrRejected.Loans = Tree.Idle && completion grant absentOrRejected = expected)
-            refused context authority absentOrRejected entry
-        refused context authority start (Event.NoLoan (grant.Invocation, unrelatedSlot, { Tag = 0uy; Read = unread }))
-        refused context authority start (Event.NoLoan (grant.Invocation, baseSlot, Wire.present (Wire.toRaw grant.Pair)))
+        // F# constraint (Lean Borrow.Step.noLoan). An absent first delivery
+        // leaves Tree.Idle and consumes the invocation.
+        let absent = advance start (Event.NoLoan (grant.Invocation, baseSlot, None))
+        require "An absent first delivery opens no loan."
+            (absent.Loans = Tree.Idle && completion grant absent = Ok Wire.Delivery.Absent)
+        refused context authority absent entry
+        refused context authority start (Event.NoLoan (grant.Invocation, unrelatedSlot, None))
+        refused context authority start (Event.NoLoan (grant.Invocation, baseSlot, Some grant.Pair))
 
         // A Shared guard can first select a Local view, then keep that mode
         // through the scoped visit. The worker cannot inherit the guard's Sync.
@@ -2120,7 +2050,7 @@ module SharedExamples =
         let skippedPrefix : Output.Prefix = { shortPrefix with Check = fun _ -> failwith "inactive buffer checked" }
         let call =
             { Status = 1
-              Slot = OptionalShared (fun () -> Wire.present original)
+              Slot = OptionalShared (fun () -> Some original)
               Prefixes = [shortPrefix; badPrefix; skippedPrefix]
               Transfers = fun proposal _ -> proposal = original }
         let settle call phase = settleTyped 4I knownControl call phase world
@@ -2141,14 +2071,11 @@ module SharedExamples =
              && settle { call with Prefixes = [skippedPrefix] } Published = None)
         require "another transfer declaration cannot settle this invocation's typed credit"
             (settle { call with Transfers = fun proposal _ -> proposal = root } InFlight = None)
-        let tagged tag = OptionalShared (fun () -> { Tag = tag; Read = fun () -> failwith "inactive typed owner read" })
-        let absent = { call with Slot = tagged 0uy; Prefixes = [badPrefix] }
-        let invalid = { call with Slot = tagged 2uy; Prefixes = [skippedPrefix] }
+        let absent = { call with Slot = OptionalShared (fun () -> None); Prefixes = [badPrefix] }
         let failed =
-            { call with Status = -5; Slot = OptionalShared (fun () -> failwith "negative status read tag")
+            { call with Status = -5; Slot = OptionalShared (fun () -> failwith "negative status read owner")
                         Prefixes = [skippedPrefix] }
-        for inactive, cause in
-            [ absent, Output.Error.Element 4u; invalid, Output.Error.Result Wire.InvalidTag; failed, Output.Error.Result (Wire.Native 5u) ] do
+        for inactive, cause in [absent, Output.Error.Element 4u; failed, Output.Error.Result (Wire.Native 5u)] do
             require "without an active typed owner there is no settlement"
                 (completeTyped inactive = Output.Failure (cause, None) && settle inactive InFlight = None)
 

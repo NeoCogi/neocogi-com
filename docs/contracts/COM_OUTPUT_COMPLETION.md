@@ -115,10 +115,9 @@ locals drop. Once the implementation receives the boxes, Rust manages them
 according to the implementation's moves.
 
 A failed status leaves output storage unread. A successful call moves an admitted
-owner from the result slot before buffer validation. For an optional owner,
-success selects the tagged slot. Tag zero leaves the payload unread and still
-completes the companion buffers. Tag one moves the typed owner. An invalid tag
-rejects before buffer completion.
+owner from the result slot before buffer validation. A successful optional
+owner result writes two null words for absence or two non-null words carrying
+the strong credit. The caller completes companion buffers in either case.
 Other result representations use their declared decoders. If a later buffer
 fails, any result still local to the wrapper drops and every buffer remains
 unpublished. See [by-value boxed arguments](../abi.md#by-value-boxed-arguments)
@@ -150,8 +149,8 @@ its own allocation's boxed backing.
 [Output.lean](../../proof/ComProof/Output.lean) checks reported prefix bounds,
 group publication, the first failing element and buffer, and the private count
 for a single forwarded output. It records the cleanup obligation for admitted boxed, strong shared, and
-weak shared returns. Negative status leaves the optional slot unread. Tag zero leaves the
-owner payload unread. The raw import proofs additionally cover rejection
+weak shared returns. Negative status leaves the entire out slot unread. The
+null optional pair carries no cleanup. The raw import proofs cover rejection
 before an admitted owner can be supplied.
 [SharedCustody.lean](../../proof/ComProof/SharedCustody.lean) composes the typed
 shared result with grouped completion and one count decrement at the original

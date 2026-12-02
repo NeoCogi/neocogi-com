@@ -14,10 +14,12 @@ provider implementation and actual deallocation are outside the model.
 ## Rust correspondence
 
 `NonNullComRaw` in `crates/core/src/arc.rs` carries both non-null words after
-construction or raw admission. Optional ABI slots use a byte tag and a lazy payload reader. Zero and invalid
-tags ignore the payload. A present loan rejects either null word before
-exact identity validation. Backing and authority come
-from the slot's producer or actual live lender.
+construction or raw admission. A generated loan already carries the exact
+pair of its declared interface. The model represents optional typed pairs by
+`Option PresentPair`, the two valid forms of the two-word wire. Null object
+selects absence under the premise that the table is null as well. A present
+typed pair carries the provider's exact view and actual lender. Checked raw
+imports admit both words and check identity.
 
 On a full pair, the model's optional lookup represents Rust's separate check
 for a null identity pointer. Rust reports `NC_E_POINTER` for missing identity.
@@ -26,8 +28,7 @@ The model's `.wrongIdentity` groups the distinct IID and signature errors.
 `completeResult` models an ordinary borrowed return before the SDK applies a direct
 Rust return projection. `safe_wrapper_method_body` in
 `crates/idl/src/codegen/interface.rs` checks the native status before reading
-the output. The checked constructors on `ComRef` and `ComMut` in
-`crates/core/src/arc.rs` inspect method pairs. `completeNativeFactory` models
+the output. The generated caller recovers the admitted pair directly. `completeNativeFactory` models
 the status-selected shared factory transfer. Its active arm uses
 `adoptSharedInput`, which also models `testing::try_shared_from_raw`. Generated owning methods use
 `completeNativeOwner` to check the status and move the owner selected by the declared slot.
@@ -56,7 +57,7 @@ structure RawPair where
 
 def RawPair.null : RawPair := ⟨none, none⟩
 
-/-- A shape-checked pair has both words. Identity is checked separately. -/
+/-- Both words are present. Exact interface comes from the declaration or raw admission. -/
 structure PresentPair where
   objectWord : Nat
   tableWord : Nat
@@ -65,7 +66,7 @@ structure PresentPair where
 def PresentPair.toRaw (pair : PresentPair) : RawPair :=
   ⟨some pair.objectWord, some pair.tableWord⟩
 
--- The same shape decisions apply to every declared two-word ABI slot.
+-- A checked raw import admits its proposed pair before reading the table.
 inductive PairShape where
   | absent
   | malformed
@@ -113,50 +114,12 @@ def classifyNativeStatus (status : Int32) : NativeStatus :=
 inductive Error where
   | native (code : Nat)
   | malformedPair
-  | invalidTag
   | missingIdentity
   | wrongIdentity
   | requiredPairAbsent
   | visitorCardinality
   | budgetOutOfRange
   deriving DecidableEq, Repr
-
-/-- The initialized byte of a native optional slot and its conditionally
-initialized payload. Only tag 1 makes the reader available. -/
-structure Tagged (α : Type) where
-  tag : UInt8
-  read : Unit → α
-
-/-- Canonical tag for a producer publishing an initialized payload. -/
-def Tagged.present (value : α) : Tagged α := ⟨1, fun () => value⟩
-
-/-- Tag 0 and invalid tags leave the payload unread. -/
-def Tagged.decode (slot : Tagged α) : Except Error (Option α) :=
-  if slot.tag = 0 then .ok none
-  else if slot.tag = 1 then .ok (some (slot.read ()))
-  else .error .invalidTag
-
-@[simp] theorem Tagged.decode_absent (read : Unit → α) :
-    (Tagged.mk 0 read).decode = .ok none := rfl
-
-@[simp] theorem Tagged.decode_present (value : α) :
-    (Tagged.present value).decode = .ok (some value) := rfl
-
-theorem Tagged.decode_invalid (slot : Tagged α) (nonzero : slot.tag ≠ 0)
-    (notPresent : slot.tag ≠ 1) : slot.decode = .error .invalidTag := by
-  simp [Tagged.decode, nonzero, notPresent]
-
-theorem Tagged.decode_absent_iff (slot : Tagged α) :
-    slot.decode = .ok none ↔ slot.tag = 0 := by
-  by_cases absent : slot.tag = 0 <;> by_cases present : slot.tag = 1 <;>
-    simp [Tagged.decode, absent, present]
-
-theorem Tagged.decode_present_iff (slot : Tagged α) :
-    slot.decode = .ok (some value) ↔ slot.tag = 1 ∧ slot.read () = value := by
-  by_cases absent : slot.tag = 0
-  · have notPresent : slot.tag ≠ 1 := by rw [absent]; decide
-    simp [Tagged.decode, absent, notPresent]
-  · by_cases present : slot.tag = 1 <;> simp [Tagged.decode, absent, present]
 
 /-- A required raw slot accepts a complete pair and rejects the two other shapes. -/
 def RawPair.admitRequired (raw : RawPair) : Except Error PresentPair :=
@@ -221,7 +184,8 @@ theorem exact_pair_preserves_words_and_identity
           subst original
           exact ⟨required_admission_preserves_words.mp admitted, (checkPresent_ok_iff _ _ _).mp signed⟩
 
-/-- A typed lender arrives as the same direct exact pair. -/
+/-- Explicit raw admission accepts a present pair exactly when its signed
+identity matches the request. -/
 theorem checkRequiredPair_ok_iff (pair : PresentPair) :
     checkRequiredPair identityAt expected pair.toRaw = .ok pair ↔
       identityAt pair.tableWord = some expected := by
@@ -232,96 +196,44 @@ theorem checkRequiredPair_ok_iff (pair : PresentPair) :
     have signed := (checkPresent_ok_iff identityAt expected pair).mpr exactId
     simp [checkRequiredPair, signed, Except.map]
 
-/-- The required and optional native forms of a declared loan. The tag belongs
-only to an optional slot. -/
+/-- The two-word representation of an optional typed pair. The producer
+initializes both words, with two nulls for absence. -/
+def encodeOptional : Option PresentPair → RawPair
+  | none => .null
+  | some pair => pair.toRaw
+
+/-- Under the typed premise, the object word alone distinguishes absence. -/
+theorem optional_absence_iff_null_object (pair : Option PresentPair) :
+    (encodeOptional pair).objectWord = none ↔ pair = none := by
+  cases pair <;> simp [encodeOptional, RawPair.null, PresentPair.toRaw]
+
+/-- The two lawful encodings preserve both words of a present pair or write
+both null words. A half-null pair cannot be published by this encoder. -/
+theorem optional_wire_shape (pair : Option PresentPair) :
+    (encodeOptional pair).shape = (match pair with
+      | none => .absent
+      | some present => .present present) := by
+  cases pair <;> rfl
+
+/-- Generated required and optional loans use the producer's typed pair.
+An optional loan arrives as exactly one of the two forms of `encodeOptional`. -/
 inductive BorrowedSlot where
-  | required (raw : RawPair)
-  | optional (wire : Tagged RawPair)
+  | required (pair : PresentPair)
+  | optional (pair : Option PresentPair)
 
-/-- Select the raw loan payload before checking its words or reading its
-method table. A selected loan follows the same admission in both slots. -/
-def BorrowedSlot.select : BorrowedSlot → Except Error (Option RawPair)
-  | .required raw => .ok (some raw)
-  | .optional wire => wire.decode
+def BorrowedSlot.select : BorrowedSlot → Option PresentPair
+  | .required pair => some pair
+  | .optional pair => pair
 
-/-- An input loan, ordinary borrowed result, or first scoped delivery keeps
-the selected pair after checking its shape and exact identity. -/
-def checkBorrowedPair (identityAt : Nat → Option Identity) (expected : Identity)
-    (slot : BorrowedSlot) : Except Error (Option PresentPair) :=
-  match slot.select with
-  | .error error => .error error
-  | .ok none => .ok none
-  | .ok (some raw) => (checkRequiredPair identityAt expected raw).map some
+/-- The required loan writes its exact pair. The optional loan uses the two
+word absence encoding. -/
+def BorrowedSlot.toRaw : BorrowedSlot → RawPair
+  | .required pair => pair.toRaw
+  | .optional pair => encodeOptional pair
 
-private theorem checked_borrow_absent_iff :
-    checkBorrowedPair identityAt expected slot = .ok none ↔ slot.select = .ok none := by
-  cases selected : slot.select with
-  | error => simp [checkBorrowedPair, selected]
-  | ok loan =>
-      cases loan with
-      | none => simp [checkBorrowedPair, selected]
-      | some raw =>
-          cases checked : checkRequiredPair identityAt expected raw <;>
-            simp [checkBorrowedPair, selected, checked, Except.map]
-
-/-- An optional loan whose tag is zero cannot trigger a payload or identity read. -/
-theorem optional_borrow_absent (read : Unit → RawPair) :
-    checkBorrowedPair identityAt expected (.optional ⟨0, read⟩) = .ok none := rfl
-
-/-- An invalid optional tag takes precedence over shape or identity validation. -/
-theorem optional_borrow_invalid (wire : Tagged RawPair) (nonzero : wire.tag ≠ 0)
-    (notPresent : wire.tag ≠ 1) :
-    checkBorrowedPair identityAt expected (.optional wire) = .error .invalidTag := by
-  simp [checkBorrowedPair, BorrowedSlot.select, wire.decode_invalid nonzero notPresent]
-
-/-- All selected malformed shapes fail before identity lookup. Required
-loans enter directly, and tag 1 does not grant a null-pair exception. -/
-theorem selected_borrow_bad_shape_ignores_identity {slot : BorrowedSlot}
-    (selected : slot.select = .ok (some raw)) (admission : raw.admitRequired = .error error) :
-    checkBorrowedPair identityAt expected slot = .error error := by
-  simp [checkBorrowedPair, selected, checkRequiredPair, admission, Except.map]
-
-/-- The optional encoder selects an exact pair whenever it emits tag 1.
-An absent payload is intentionally abstract. -/
-def encodeOptional (inactive : Unit → RawPair) : Option PresentPair → Tagged RawPair
-  | none => ⟨0, inactive⟩
-  | some pair => .present pair.toRaw
-
-theorem encoder_never_selects_incomplete_pair (inactive : Unit → RawPair)
-    (input : Option PresentPair) (selected : (encodeOptional inactive input).decode = .ok (some raw)) :
-    ∃ pair : PresentPair, raw = pair.toRaw := by
-  cases input with
-  | none => simp [encodeOptional] at selected
-  | some pair => exact ⟨pair, by simpa [encodeOptional, Eq.comm] using selected⟩
-
-/-- Optional raw admission recovers a lawfully encoded, exact loan. -/
-theorem optional_admission_roundtrip (inactive : Unit → RawPair) (input : Option PresentPair)
-    (signed : ∀ pair ∈ input, identityAt pair.tableWord = some expected) :
-    checkBorrowedPair identityAt expected (.optional (encodeOptional inactive input)) = .ok input := by
-  cases input with
-  | none => rfl
-  | some pair =>
-      have checked := (checkRequiredPair_ok_iff pair).mpr (signed pair rfl)
-      simp [encodeOptional, checkBorrowedPair, BorrowedSlot.select, checked, Except.map]
-
-/-- A checked ordinary or scoped loan keeps the selected exact pair. The
-provider still supplies the actual live lender and the declared access. -/
-theorem checked_borrow_preserves_words_and_identity
-    (checked : checkBorrowedPair identityAt expected slot = .ok (some pair)) :
-    slot.select = .ok (some pair.toRaw) ∧ identityAt pair.tableWord = some expected := by
-  cases selected : slot.select with
-  | error => simp [checkBorrowedPair, selected] at checked
-  | ok loan =>
-      cases loan with
-      | none => simp [checkBorrowedPair, selected] at checked
-      | some raw =>
-          cases signed : checkRequiredPair identityAt expected raw with
-          | error => simp [checkBorrowedPair, selected, signed, Except.map] at checked
-          | ok original =>
-              simp [checkBorrowedPair, selected, signed, Except.map] at checked
-              subst original
-              obtain ⟨words, exactId⟩ := exact_pair_preserves_words_and_identity signed
-              exact ⟨by rw [words], exactId⟩
+theorem BorrowedSlot.selected_preserves_words (slot : BorrowedSlot) :
+    slot.toRaw = encodeOptional slot.select := by
+  cases slot <;> rfl
 
 /-- The authority owed cleanup on identity rejection or late output error. A
 shared token names the original transferred pair. Its declared backing grants release authority. -/
@@ -376,55 +288,42 @@ theorem failed_status_skips_result_reader (code : Nat) (read : Unit → α)
     (decode : α → ResultCompletion) :
     readResult (.failure code) read decode = .rejected (.native code) none := rfl
 
-/-- The ABI result slot is either the typed owner itself or a tagged owner.
-The choice is fixed by the declaration. -/
+/-- The ABI result slot carries a typed owner. Optional shared uses the
+two-word encoding of `Option PresentPair`. The declaration fixes the form. -/
 def OwnerSlot.ResultWire : OwnerSlot → Type
-  | .shared true => Tagged PresentPair
+  | .shared true => Option PresentPair
   | .shared false | .boxed => PresentPair
   | .weakShared => Nat
 
-/-- The declared required slot selects its entire typed owner; the optional
-slot selects its existing typed owner only on tag 1. -/
-def OwnerSlot.select : (slot : OwnerSlot) → slot.ResultWire → Except Error (Option slot.Payload)
-  | .shared true, wire => wire.decode
-  | .shared false, owner | .boxed, owner => .ok (some owner)
-  | .weakShared, owner => .ok (some owner)
+/-- Select a typed owner's existing credit if the slot supplies one. -/
+def OwnerSlot.select : (slot : OwnerSlot) → slot.ResultWire → Option slot.Payload
+  | .shared true, owner => owner
+  | .shared false, owner | .boxed, owner => some owner
+  | .weakShared, owner => some owner
 
-/-- Complete a generated owner after native status, then select the payload
-of the declared slot. No raw pair or catalog check follows an admitted owner. -/
+/-- Complete a generated owner after native status. The producer has
+already supplied the exact owner of this interface and backing. -/
 def completeNativeOwner (slot : OwnerSlot) (status : Int32)
     (read : Unit → slot.ResultWire) : ResultCompletion :=
   readResult (classifyNativeStatus status) read fun wire =>
-    match slot.select wire with
-    | .error error => .rejected error none
-    | .ok owner => .accepted (owner.map (fun owner => .owned (slot.token owner)))
+    .accepted ((slot.select wire).map (fun owner => .owned (slot.token owner)))
 
 theorem typed_owner_error_ignores_output (slot : OwnerSlot) (status : Int32)
     (negative : status.toInt = .negSucc code) (read : Unit → slot.ResultWire) :
     completeNativeOwner slot status read = .rejected (.native (code + 1)) none := by
   simp [completeNativeOwner, classifyNativeStatus, negative, readResult]
 
-theorem optional_owner_absence_ignores_payload (status : Int32)
-    (success : classifyNativeStatus status = .success) (read : Unit → PresentPair) :
-    completeNativeOwner (.shared true) status (fun () => ⟨0, read⟩) = .accepted none := by
+theorem optional_owner_absent (status : Int32)
+    (success : classifyNativeStatus status = .success) :
+    completeNativeOwner (.shared true) status (fun () => none) = .accepted none := by
   simp [completeNativeOwner, success, readResult, OwnerSlot.select]
 
-theorem optional_owner_absence_iff (status : Int32) (read : Unit → Tagged PresentPair) :
+theorem optional_owner_absence_iff (status : Int32) (read : Unit → Option PresentPair) :
     completeNativeOwner (.shared true) status read = .accepted none ↔
-      classifyNativeStatus status = .success ∧ (read ()).tag = 0 := by
-  cases signed : classifyNativeStatus status with
-  | failure => simp [completeNativeOwner, signed, readResult]
-  | success =>
-      rw [← (read ()).decode_absent_iff]
-      cases decoded : (read ()).decode with
-      | error => simp [completeNativeOwner, signed, readResult, OwnerSlot.select, decoded]
-      | ok loan => cases loan <;> simp [completeNativeOwner, signed, readResult, OwnerSlot.select, decoded]
-
-theorem optional_owner_invalid_tag (status : Int32)
-    (success : classifyNativeStatus status = .success) (wire : Tagged PresentPair)
-    (nonzero : wire.tag ≠ 0) (notPresent : wire.tag ≠ 1) :
-    completeNativeOwner (.shared true) status (fun () => wire) = .rejected .invalidTag none := by
-  simp [completeNativeOwner, success, readResult, OwnerSlot.select, wire.decode_invalid nonzero notPresent]
+      classifyNativeStatus status = .success ∧ (encodeOptional (read ())).objectWord = none := by
+  rw [optional_absence_iff_null_object]
+  cases signed : classifyNativeStatus status <;> cases selected : read () <;>
+    simp [completeNativeOwner, signed, readResult, OwnerSlot.select, selected]
 
 theorem required_owner_never_absent {slot : OwnerSlot} (required : slot ≠ .shared true)
     (status : Int32) (read : Unit → slot.ResultWire) :
@@ -436,7 +335,7 @@ theorem required_owner_never_absent {slot : OwnerSlot} (required : slot ≠ .sha
 
 theorem typed_owner_success_preserves_transfer {slot : OwnerSlot} {status : Int32}
     {read : Unit → slot.ResultWire} {owner : slot.Payload}
-    (success : classifyNativeStatus status = .success) (selected : slot.select (read ()) = .ok (some owner)) :
+    (success : classifyNativeStatus status = .success) (selected : slot.select (read ()) = some owner) :
     completeNativeOwner slot status read = .accepted (some (.owned (slot.token owner))) := by
   simp [completeNativeOwner, success, readResult, selected]
 
@@ -444,10 +343,10 @@ example (pair : PresentPair) :
     completeNativeOwner (.shared false) 1 (fun () => pair) = .accepted (some (.owned (.shared pair))) := rfl
 
 example (pair : PresentPair) :
-    completeNativeOwner (.shared true) 1 (fun () => .present pair) = .accepted (some (.owned (.shared pair))) := rfl
+    completeNativeOwner (.shared true) 1 (fun () => some pair) = .accepted (some (.owned (.shared pair))) := rfl
 
-example (read : Unit → PresentPair) :
-    completeNativeOwner (.shared true) 1 (fun () => ⟨0, read⟩) = .accepted none := rfl
+example :
+    completeNativeOwner (.shared true) 1 (fun () => none) = .accepted none := rfl
 
 example (pair : PresentPair) :
     completeNativeOwner .boxed 1 (fun () => pair) = .accepted (some (.owned (.boxed pair))) := rfl
@@ -501,72 +400,51 @@ def adoptBoxedInput (tables : TableLookup) (expected : Identity) (raw : RawPair)
   | .error error => .rejected error none
   | .ok pair => adoptBoxedPair tables expected pair
 
-/-- Check an ordinary borrowed result after the native status selects it. -/
-def completeResult (tables : TableLookup) (expected : Identity)
-    (access : Access) (status : NativeStatus) (read : Unit → BorrowedSlot) :
+/-- Recover the declared typed result after native status initializes the
+slot. Its exact interface and lender are producer premises. -/
+def completeResult (access : Access) (status : NativeStatus) (read : Unit → BorrowedSlot) :
     ResultCompletion :=
   readResult status read fun slot =>
-    match checkBorrowedPair tables.suppliedIdentity expected slot with
-    | .error error => .rejected error none
-    | .ok admitted => .accepted (admitted.map (Capability.borrowed access))
+    .accepted (slot.select.map (Capability.borrowed access))
 
 /-- A failed ordinary result skips reading either an optional or required loan. -/
-theorem failed_result_ignores_output (tables : TableLookup) (expected : Identity)
-    (access : Access) (code : Nat) (read : Unit → BorrowedSlot) :
-    completeResult tables expected access (.failure code) read =
-      .rejected (.native code) none := rfl
+theorem failed_result_ignores_output (access : Access) (code : Nat) (read : Unit → BorrowedSlot) :
+    completeResult access (.failure code) read = .rejected (.native code) none := rfl
 
-/-- Successful absence requires the optional slot and an initialized zero
-tag. The optional payload need not be initialized. -/
-theorem checked_absence_iff_successful_zero_tag (tables : TableLookup)
-    (expected : Identity) (access : Access) (status : NativeStatus) (read : Unit → BorrowedSlot) :
-    completeResult tables expected access status read = .accepted none ↔
-      status = .success ∧ ∃ wire : Tagged RawPair, read () = .optional wire ∧ wire.tag = 0 := by
-  cases status with
-  | failure => simp [completeResult, readResult]
-  | success =>
-      have absent : (∃ wire : Tagged RawPair, read () = .optional wire ∧ wire.tag = 0) ↔
-          (read ()).select = .ok none := by
-        cases slot : read () with
-        | required raw => simp [BorrowedSlot.select]
-        | optional wire => simp [BorrowedSlot.select, wire.decode_absent_iff]
-      rw [absent, ← checked_borrow_absent_iff (identityAt := tables.suppliedIdentity) (expected := expected)]
-      cases checked : checkBorrowedPair tables.suppliedIdentity expected (read ()) with
-      | error => simp [completeResult, readResult, checked]
-      | ok loan => cases loan <;> simp [completeResult, readResult, checked]
+/-- Successful absence uses the optional shape with both words null. -/
+theorem borrowed_absence_iff_successful_null_pair
+    (access : Access) (status : NativeStatus) (read : Unit → BorrowedSlot) :
+    completeResult access status read = .accepted none ↔
+      status = .success ∧ (read ()).toRaw = .null := by
+  rw [BorrowedSlot.selected_preserves_words]
+  cases status <;> cases selected : (read ()).select <;>
+    simp [completeResult, readResult, encodeOptional, selected, PresentPair.toRaw, RawPair.null]
 
 /-- An ordinary borrowed result never retains or releases an owner. -/
-theorem borrowed_result_has_no_owned_effect (tables : TableLookup)
-    (expected : Identity) (access : Access) (status : NativeStatus)
+theorem borrowed_result_has_no_owned_effect (access : Access) (status : NativeStatus)
     (read : Unit → BorrowedSlot) :
-    match completeResult tables expected access status read with
+    match completeResult access status read with
     | .accepted (some (.owned _)) | .rejected _ (some _) => False
     | _ => True := by
-  cases status with
-  | failure => simp [completeResult, readResult]
-  | success =>
-      cases checked : checkBorrowedPair tables.suppliedIdentity expected (read ()) with
-      | error => simp [completeResult, readResult, checked]
-      | ok loan => cases loan <;> simp [completeResult, readResult, checked]
+  cases status <;> cases selected : (read ()).select <;> simp [completeResult, readResult, selected]
 
-/-- Successful ordinary result completion exposes the admitted pair unchanged. -/
-theorem borrowed_result_preserves_words_and_identity {read : Unit → BorrowedSlot}
-    (result : completeResult tables expected access status read =
-      .accepted (some (.borrowed access pair))) :
-    status = .success ∧ (read ()).select = .ok (some pair.toRaw) ∧
-      tables.suppliedIdentity pair.tableWord = some expected := by
+/-- Successful completion exposes both original words. Exact identity is
+provided by the producer's typed-slot premise. -/
+theorem borrowed_result_preserves_words_and_identity
+    {identityAt : Nat → Option Identity} {read : Unit → BorrowedSlot}
+    (exact : ∀ view ∈ (read ()).select, identityAt view.tableWord = some expected)
+    (result : completeResult access status read = .accepted (some (.borrowed access pair))) :
+    status = .success ∧ (read ()).toRaw = pair.toRaw ∧ identityAt pair.tableWord = some expected := by
   cases status with
   | failure => simp [completeResult, readResult] at result
   | success =>
-      cases checked : checkBorrowedPair tables.suppliedIdentity expected (read ()) with
-      | error => simp [completeResult, readResult, checked] at result
-      | ok loan =>
-          cases loan with
-          | none => simp [completeResult, readResult, checked] at result
-          | some original =>
-              have same : original = pair := by simpa [completeResult, readResult, checked] using result
-              subst original
-              exact ⟨rfl, checked_borrow_preserves_words_and_identity checked⟩
+      cases selected : (read ()).select with
+      | none => simp [completeResult, readResult, selected] at result
+      | some original =>
+          have same : original = pair := by simpa [completeResult, readResult, selected] using result
+          subst original
+          exact ⟨rfl, by simp [BorrowedSlot.selected_preserves_words, selected, encodeOptional],
+            exact pair (by simp [selected])⟩
 
 /-- A complete box rejected by the supplied identity check owes one release
 from its original boxed header. -/
@@ -747,12 +625,12 @@ theorem successful_factory_projection_preserves_owner (owner : PresentPair)
 or a transferred owner token. -/
 theorem same_pair_respects_declared_custody (tables : TableLookup) (pair : PresentPair)
     (exactId : checkPresent tables.suppliedIdentity expected pair = .ok ()) :
-    completeResult tables expected access .success (fun () => .required pair.toRaw) =
+    completeResult access .success (fun () => .required pair) =
       .accepted (some (.borrowed access pair)) ∧
     adoptSharedInput tables.suppliedIdentity expected pair.toRaw =
       .accepted (some (.owned (.shared pair))) := by
   refine ⟨?_, ?_⟩
-  · simp [completeResult, readResult, checkBorrowedPair, BorrowedSlot.select, checkRequiredPair, Except.map, exactId]
+  · rfl
   · rw [adopt_admitted_shared_input (required_admission_roundtrip pair)]
     simp [adoptSharedPair, exactId]
 
@@ -833,109 +711,90 @@ theorem weak_identity_rejection_releases_weak {checkWeak : Nat → Identity → 
       .rejected err (some (.weakShared addr)) := by
   simp [adoptWeakInput, rejected]
 
-/-- A callback records only whether it observed absence or visited a valid loan.
-The callable loan belongs to the callback's live region, not this record. -/
+/-- A callback records whether a typed pair was absent or the visitor returned.
+The callable loan belongs to the callback's live region. -/
 inductive Delivery where
   | absent
   | visited
   deriving DecidableEq, Repr
 
-/-- First-entry progress for a synchronous scoped callback. The state carries
-an outcome summary. Rust separately stores the visitor's owned result. -/
+/-- Progress of synchronous scoped delivery. Rust separately stores the
+visitor's owned result. A duplicate overrides the first outcome. -/
 inductive VisitorProgress where
   | unvisited
-  /-- The first pair checked exact and the visitor has yet to return. -/
   | visiting
-  /-- Absence, rejection, or a visitor that has returned. -/
-  | finished (result : Except Error Delivery)
-  /-- A second attempt overrides the first outcome. -/
+  | finished (delivery : Delivery)
   | duplicate
 
-/-- An actual callback attempt or the return of its admitted visitor. -/
+/-- A callback attempt supplies a lawful optional pair, or the event records
+the return of its admitted visitor. -/
 inductive VisitorEvent where
-  | attempt (wire : Tagged RawPair)
+  | attempt (pair : Option PresentPair)
   | finish
 
-/-- At first entry Rust marks the attempt before validating immutable metadata.
-Validation calls no user code, so entry and validation form one model step.
-Any later attempt skips validation. A late return from the first visit leaves
-duplicate sticky, regardless of the value Rust stores and later drops. -/
-def advanceVisitor (identityAt : Nat → Option Identity) (expected : Identity) :
-    VisitorProgress → VisitorEvent → Option VisitorProgress
-  | .unvisited, .attempt wire =>
-      some (match checkBorrowedPair identityAt expected (.optional wire) with
-      | .ok (some _) => .visiting
-      | .ok none => .finished (.ok .absent)
-      | .error error => .finished (.error error))
+/-- First entry selects absence or starts the visit to the admitted pair.
+Later entry marks a duplicate without using its pair. A late return from
+the first visit leaves duplicate sticky. -/
+def advanceVisitor : VisitorProgress → VisitorEvent → Option VisitorProgress
+  | .unvisited, .attempt none => some (.finished .absent)
+  | .unvisited, .attempt (some _) => some .visiting
   | _, .attempt _ => some .duplicate
-  | .visiting, .finish => some (.finished (.ok .visited))
+  | .visiting, .finish => some (.finished .visited)
   | .duplicate, .finish => some .duplicate
   | _, .finish => none
 
-/-- Replay in chronological order. An invalid finish before duplicate delivery
-rejects the event list; once `.duplicate` is reached, later events remain absorbing. -/
-def replayVisitor (identityAt : Nat → Option Identity) (expected : Identity)
-    (progress : VisitorProgress) : List VisitorEvent → Option VisitorProgress
+/-- Replay in chronological order. An out-of-order finish has no transition. -/
+def replayVisitor (progress : VisitorProgress) : List VisitorEvent → Option VisitorProgress
   | [] => some progress
   | event :: rest => do
-      let next ← advanceVisitor identityAt expected progress event
-      replayVisitor identityAt expected next rest
+      let next ← advanceVisitor progress event
+      replayVisitor next rest
 
-/-- Apply the status matrix after native return. No pair or live loan remains.
-A protocol error cannot undo user effects from the first visitor entry. -/
+/-- Native return settles the observation after the live loan has ended.
+A cardinality error cannot undo user effects from the first visitor. -/
 def completeVisitor (status : NativeStatus) (progress : VisitorProgress) :
     Except Error Delivery :=
   match status, progress with
-  | .success, .finished delivery => delivery
+  | .success, .finished delivery => .ok delivery
   | .failure code, .unvisited => .error (.native code)
   | _, _ => .error .visitorCardinality
 
-/-- Every attempt after first entry skips its tagged loan. -/
-theorem later_delivery_does_not_validate (progress : VisitorProgress)
+/-- Entry after the first delivery never opens a loan. -/
+theorem later_delivery_skips_loan (progress : VisitorProgress)
     (started : progress ≠ .unvisited) :
-    advanceVisitor identityAt expected progress (.attempt wire) = some .duplicate := by
+    advanceVisitor progress (.attempt pair) = some .duplicate := by
   cases progress <;> simp_all [advanceVisitor]
 
-/-- Duplicate is terminal even for later replay events that would be invalid
-in a live visit. All further attempts and finishes preserve duplicate. -/
+/-- Duplicate stays terminal through every later attempt and finish. -/
 theorem replay_duplicate (events : List VisitorEvent) :
-    replayVisitor identityAt expected .duplicate events = some .duplicate := by
+    replayVisitor .duplicate events = some .duplicate := by
   induction events with
   | nil => rfl
   | cons event _ ih => cases event <;> simpa [replayVisitor, advanceVisitor] using ih
 
-/-- A completed record is unchanged only through the end of the replay.
-Any further event either marks a duplicate or is an invalid finish. -/
-private theorem replay_finished_visited_iff (events : List VisitorEvent)
-    (result : Except Error Delivery) :
-    replayVisitor identityAt expected (.finished result) events = some (.finished (.ok .visited)) ↔
-      events = [] ∧ result = .ok .visited := by
+private theorem replay_finished_visited_iff (events : List VisitorEvent) (delivery : Delivery) :
+    replayVisitor (.finished delivery) events = some (.finished .visited) ↔
+      events = [] ∧ delivery = .visited := by
   cases events with
   | nil => simp [replayVisitor]
   | cons event _ => cases event <;> simp [replayVisitor, advanceVisitor, replay_duplicate]
 
-/-- A running checked visit can reach success by finishing once. -/
 private theorem replay_visiting_visited_iff (events : List VisitorEvent) :
-    replayVisitor identityAt expected .visiting events = some (.finished (.ok .visited)) ↔
-      events = [.finish] := by
+    replayVisitor .visiting events = some (.finished .visited) ↔ events = [.finish] := by
   cases events with
   | nil => simp [replayVisitor]
   | cons event _ =>
       cases event <;> simp [replayVisitor, advanceVisitor, replay_duplicate, replay_finished_visited_iff]
 
-/-- Successful visitation requires the actual first tag to select an exact pair and
-the visitor to return. This claim starts at the initial state, before checking
-any pair. The synchronous live-lender and callable-pair premises come from Rust. -/
-theorem visitor_success_iff_one_checked_delivery (status : NativeStatus)
-    (events : List VisitorEvent) :
-    (replayVisitor identityAt expected .unvisited events).map (completeVisitor status) =
-        some (.ok .visited) ↔
-      status = .success ∧ ∃ wire pair,
-        events = [.attempt wire, .finish] ∧ checkBorrowedPair identityAt expected (.optional wire) = .ok (some pair) := by
-  have accepted : (replayVisitor identityAt expected .unvisited events).map (completeVisitor status) =
-        some (.ok .visited) ↔ status = .success ∧
-          replayVisitor identityAt expected .unvisited events = some (.finished (.ok .visited)) := by
-    cases status <;> cases replayVisitor identityAt expected .unvisited events with
+/-- Successful visitation requires a present first delivery, one finish
+and successful native status. Exact identity and the live lender are premises. -/
+theorem visitor_success_iff_one_delivery (status : NativeStatus) (events : List VisitorEvent) :
+    (replayVisitor .unvisited events).map (completeVisitor status) = some (.ok .visited) ↔
+      status = .success ∧ ∃ pair, events = [.attempt (some pair), .finish] := by
+  have accepted :
+      (replayVisitor .unvisited events).map (completeVisitor status) = some (.ok .visited) ↔
+        status = .success ∧ replayVisitor .unvisited events = some (.finished .visited) := by
+    cases status <;> cases replayVisitor .unvisited events with
     | none => simp
     | some progress => cases progress <;> simp [completeVisitor]
   rw [accepted]
@@ -947,30 +806,21 @@ theorem visitor_success_iff_one_checked_delivery (status : NativeStatus)
       cases event with
       | finish => simp [replayVisitor, advanceVisitor]
       | attempt wire =>
-          cases checked : checkBorrowedPair identityAt expected (.optional wire) with
-          | error =>
-              simp [replayVisitor, advanceVisitor, checked, replay_finished_visited_iff]
-          | ok loan =>
-              cases loan with
-              | none =>
-                  simp [replayVisitor, advanceVisitor, checked, replay_finished_visited_iff]
-              | some pair =>
-                  simp [replayVisitor, advanceVisitor, checked, replay_visiting_visited_iff]
-                  exact ⟨fun done => ⟨wire, ⟨rfl, done⟩, pair, checked⟩,
-                    fun ⟨_, ⟨_, done⟩, _, _⟩ => done⟩
+          cases wire with
+          | none => simp [replayVisitor, advanceVisitor, replay_finished_visited_iff]
+          | some pair => simp [replayVisitor, advanceVisitor, replay_visiting_visited_iff]
 
-/-- Successful visitation ties tag 1 and the selected exact pair to the
-callback that ran. The actual lender remains a live premise. -/
-theorem visitor_success_preserves_words_and_identity (status : NativeStatus)
+/-- A visit uses the original signed pair supplied by the producer. -/
+theorem visitor_success_preserves_words_and_identity
+    {identityAt : Nat → Option Identity} (status : NativeStatus)
     (events : List VisitorEvent)
-    (visited : (replayVisitor identityAt expected .unvisited events).map (completeVisitor status) =
-      some (.ok .visited)) :
-    ∃ (wire : Tagged RawPair) (pair : PresentPair), events = [.attempt wire, .finish] ∧
-      wire.tag = 1 ∧ wire.read () = pair.toRaw ∧ identityAt pair.tableWord = some expected := by
-  obtain ⟨_, wire, pair, delivery, checked⟩ := (visitor_success_iff_one_checked_delivery status events).mp visited
-  obtain ⟨selected, exactId⟩ := checked_borrow_preserves_words_and_identity checked
-  obtain ⟨tag, words⟩ := wire.decode_present_iff.mp selected
-  exact ⟨wire, pair, delivery, tag, words, exactId⟩
+    (exact : ∀ pair, VisitorEvent.attempt (some pair) ∈ events →
+      identityAt pair.tableWord = some expected)
+    (visited : (replayVisitor .unvisited events).map (completeVisitor status) = some (.ok .visited)) :
+    ∃ pair : PresentPair, events = [.attempt (some pair), .finish] ∧
+      encodeOptional (some pair) = pair.toRaw ∧ identityAt pair.tableWord = some expected := by
+  obtain ⟨_, pair, delivery⟩ := (visitor_success_iff_one_delivery status events).mp visited
+  exact ⟨pair, delivery, rfl, exact pair (by simp [delivery])⟩
 
 /-- The native status is selected as the error's cause only before entry.
 Rust can emit the same status value for a native cause and a protocol cause. -/
@@ -1003,35 +853,24 @@ private def firstOwner : PresentPair := ⟨11, 20⟩
 private def secondOwner : PresentPair := ⟨12, 21⟩
 
 /-!
-## Checking a tagged borrowed result
+## Completing a declared borrowed result
 
-The generated checked caller tests native status before reading a result.
-On successful optional output, tag 0 ignores the payload, tag 1 selects a
-loan for shape and exact table checks, and any other tag rejects the output.
-Required outputs and present optional payloads reject any null word.
+The caller checks native status before reading the initialized pair. A typed
+optional output writes two null words for absence. A present result carries
+the provider's exact view and borrows the actual lender.
 
-[`ValueOption`](../../crates/core/src/value.rs),
-[`ComRef::try_from_optional_raw`](../../crates/core/src/arc.rs),
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs).
 -/
 
-example (inactive : Unit → RawPair) :
-    completeResult tables expected .shared .success (fun () => .optional ⟨0, inactive⟩) = .accepted none := rfl
+example : completeResult .shared .success (fun () => .optional none) = .accepted none := rfl
 
-example (inactive : Unit → RawPair) :
-    completeResult tables expected .shared .success (fun () => .optional ⟨2, inactive⟩) =
-      .rejected .invalidTag none := rfl
+example : completeResult .exclusive .success (fun () => .required firstOwner) =
+    .accepted (some (.borrowed .exclusive firstOwner)) := rfl
 
-example : completeResult tables expected .shared .success (fun () => .required RawPair.null) =
-    .rejected .requiredPairAbsent none := rfl
+example : completeResult .shared .success (fun () => .optional (some firstOwner)) =
+    .accepted (some (.borrowed .shared firstOwner)) := rfl
 
-example : completeResult tables expected .shared .success (fun () => .optional (.present RawPair.null)) =
-    .rejected .requiredPairAbsent none := rfl
-
-example : completeResult tables expected .shared .success (fun () => .optional (.present ⟨some 11, none⟩)) =
-    .rejected .malformedPair none := rfl
-
-example (read : Unit → BorrowedSlot) : completeResult tables expected .shared (.failure 2) read =
+example (read : Unit → BorrowedSlot) : completeResult .shared (.failure 2) read =
     .rejected (.native 2) none := rfl
 
 /-! The next examples use symbolic pairs to exercise exact identity,
@@ -1085,19 +924,14 @@ example : checkRequiredPair identityAt expected (⟨11, 32⟩ : PresentPair).toR
 example : adoptBoxedInput tables expected ⟨some 11, some 32⟩ =
     .rejected .missingIdentity (some (.boxed ⟨11, 32⟩)) := rfl
 
-example : completeResult tables expected .shared .success (fun () => .optional (.present ⟨some 11, some 32⟩)) =
-    .rejected .missingIdentity none := rfl
-
-example : completeResult tables expected .exclusive .success (fun () => .required firstOwner.toRaw) =
-    .accepted (some (.borrowed .exclusive firstOwner)) := rfl
-
-example : completeResult tables expected .shared .success (fun () => .optional (.present ⟨none, some 30⟩)) =
-    .rejected .malformedPair none := rfl
+example : checkRequiredPair identityAt expected ⟨none, some 30⟩ =
+    .error .malformedPair := rfl
 
 example : adoptBoxedInput tables expected
     ⟨some 11, some 30⟩ = .rejected .wrongIdentity (some (.boxed ⟨11, 30⟩)) := rfl
 
-example : completeResult tables expected .shared .success (fun () => .required ⟨some 11, some 31⟩) = .rejected .wrongIdentity none := rfl
+example : checkRequiredPair identityAt expected ⟨some 11, some 31⟩ =
+    .error .wrongIdentity := rfl
 
 /-!
 ### Converting a 1-word raw weak owner
@@ -1146,113 +980,53 @@ example : adoptBoxedInput tables expected
     ⟨some 11, none⟩ = .rejected .malformedPair none := rfl
 
 /-- Replay the worked fixture from the same initial state as the theorem. -/
-private def replay := replayVisitor identityAt expected .unvisited
+private def replay := replayVisitor .unvisited
 
 /-!
 ## Finishing a scoped visitor
 
-The first callback marks delivery before validation. Reentry marks a
-duplicate and returns before validating its pair. The first entry can
-still store the visitor's owned result, and final completion rejects the
-duplicate. Lean's `VisitorProgress.visiting` starts after exact pair
-validation and a late finish preserves the duplicate state.
+The first callback marks delivery and selects the typed loan. A duplicate
+returns before recovering another loan. The first entry can still store its
+visitor result. Later status completion rejects the duplicate.
 
 ```rust
-match (state.delivery.get(), status.is_ok()) {
-    (Delivery::Unvisited, false) => Err(status),
-    (Delivery::Once, true) => state.result.take().ok_or(NC_E_INVALID_ARG)?,
-    (Delivery::Duplicate, _) | (Delivery::Once, false) | (Delivery::Unvisited, true) => Err(NC_E_INVALID_ARG),
+match (state.delivery.into_inner(), status.is_ok()) {
+    (Delivery::Unvisited(_), false) => Err(status),
+    (Delivery::Once(_), true) => Ok(state.result.into_inner()),
+    (Delivery::Duplicate(_), _) | (Delivery::Once(_), false) | (Delivery::Unvisited(_), true) => Err(NC_E_INVALID_ARG),
 }
 ```
 
-The provider supplies the live lender and calls the continuation
-synchronously on the invoking thread. The generated higher-ranked closure
-bounds the Rust handle's lifetime. [`VisitorState::deliver`](../../crates/core/src/scoped_result.rs#L176),
-[`run_visitor`](../../crates/core/src/scoped_result.rs#L76),
-[`with_child_mut` fixture](../../tests/com/integration-tests/exclusive_com.rs#L775).
+The provider supplies the live lender and delivers synchronously on the
+invoking thread. The callback bounds the caller's use of the typed loan.
+[`scoped_result.rs`](../../crates/core/src/scoped_result.rs),
+[`with_child_mut` fixture](../../tests/com/integration-tests/exclusive_com.rs).
 -/
 
-example : (replay [.attempt ⟨0, fun () => RawPair.null⟩]).map (completeVisitor .success) = some (.ok .absent) := rfl
+example : (replay [.attempt none]).map (completeVisitor .success) = some (.ok .absent) := rfl
 
-example : (replay [.attempt (.present firstOwner.toRaw), .finish]).map (completeVisitor .success) =
+example : (replay [.attempt (some firstOwner), .finish]).map (completeVisitor .success) =
     some (.ok .visited) := rfl
 
 example : (replay []).map (completeVisitor .success) = some (.error .visitorCardinality) := rfl
 
-example : (replay [.attempt (.present firstOwner.toRaw)]).map (completeVisitor .success) =
+example : (replay [.attempt (some firstOwner)]).map (completeVisitor .success) =
     some (.error .visitorCardinality) := rfl
 
-/-!
-The absence fixture attempts a second delivery after a zero tag. Its unused
-visitor is dropped after native return. The reentry fixture calls the callback
-from inside the first visitor and checks that the visitor runs once.
+-- Absence consumes first-entry authority even when the visitor never runs.
+example : replay [.attempt none] = some (.finished .absent) ∧
+    replay [.attempt none, .attempt (some firstOwner)] = some .duplicate := ⟨rfl, rfl⟩
 
-```rust
-callback(context, ValueOption::from_option(None));
-callback(context, ValueOption::from_option(Some(view(&lender, &SCOPED))));
-assert_eq!(drops.get(), 0);
-```
-
-[`a_duplicate_after_absence_drops_the_unused_visitor_after_return`](../../crates/core/src/scoped_result/tests.rs#L201),
-[`a_reentrant_duplicate_is_terminal_and_drops_the_result_after_return`](../../crates/core/src/scoped_result/tests.rs#L166).
--/
-
--- An absent first attempt finishes before any visitor can run.
-example : replay [.attempt ⟨0, fun () => RawPair.null⟩] = some (.finished (.ok .absent)) ∧
-    replay [.attempt ⟨0, fun () => RawPair.null⟩, .attempt (.present firstOwner.toRaw)] = some .duplicate := ⟨rfl, rfl⟩
-
--- The first exact attempt enters the visitor. Reentry skips its own pair,
--- and the first callback's return leaves the duplicate sticky.
-example : replay [.attempt (.present firstOwner.toRaw)] = some .visiting ∧
-    replay [.attempt (.present firstOwner.toRaw), .attempt (.present firstOwner.toRaw)] = some .duplicate ∧
-    (replay [.attempt (.present firstOwner.toRaw), .attempt (.present firstOwner.toRaw), .finish]).map
+-- The first callback's return keeps duplicate sticky after a reentrant attempt.
+example : replay [.attempt (some firstOwner)] = some .visiting ∧
+    replay [.attempt (some firstOwner), .attempt (some secondOwner)] = some .duplicate ∧
+    (replay [.attempt (some firstOwner), .attempt (some secondOwner), .finish]).map
       (completeVisitor .success) = some (.error .visitorCardinality) := ⟨rfl, rfl, rfl⟩
 
-example (inactive : Unit → RawPair) :
-    (replay [.attempt ⟨9, inactive⟩]).map (completeVisitor .success) = some (.error .invalidTag) := rfl
-
-example : (replay [.attempt (.present RawPair.null)]).map (completeVisitor .success) =
-    some (.error .requiredPairAbsent) := rfl
-
-example : (replay [.attempt (.present ⟨some 11, none⟩)]).map (completeVisitor .success) =
-    some (.error .malformedPair) := rfl
-
-example : replay [.attempt (.present ⟨some 11, none⟩), .finish] = none := rfl
-
-/-!
-The malformed-delivery fixture checks half-null, different IID, different
-digest and a null identity pointer against a live lender.
-
-```rust
-assert_eq!(deliver(ValueOption::from_option(Some(pair)), NC_OK, &visits), Err(expected));
-```
-
-The fixture also checks that none of these pairs enters user code.
-[`malformed_deliveries_do_not_invoke_the_visitor`](../../crates/core/src/scoped_result/tests.rs#L64).
--/
-
-example : (replay [.attempt (.present ⟨some 11, some 32⟩)]).map (completeVisitor .success) =
-    some (.error .missingIdentity) := rfl
-
-example : (replay [.attempt (.present ⟨some 11, some 30⟩)]).map (completeVisitor .success) =
-    some (.error .wrongIdentity) := rfl
-
-/-!
-The Lean examples distinguish a native failure before delivery from a
-protocol failure after an absent callback. Rust can expose both as
-`NC_E_INVALID_ARG`.
-
-```rust
-assert_eq!(deliver(ValueOption::from_option(None), NC_E_INVALID_ARG, &visits), Err(NC_E_INVALID_ARG));
-assert_eq!(visits.get(), 0);
-```
-
-[`status_and_delivery_must_indicate_one_completion`](../../crates/core/src/scoped_result/tests.rs#L99).
--/
-
+-- The same NC_E_INVALID_ARG can come from native status or the protocol.
 example : (replay []).map (completeVisitor (.failure 4)) = some (.error (.native 4)) := rfl
 
-example : (replay [.attempt ⟨0, fun () => RawPair.null⟩]).map (completeVisitor (.failure 4)) =
+example : (replay [.attempt none]).map (completeVisitor (.failure 4)) =
     some (.error .visitorCardinality) := rfl
 
 end Examples

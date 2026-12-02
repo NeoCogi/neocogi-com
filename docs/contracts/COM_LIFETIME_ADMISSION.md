@@ -18,14 +18,14 @@ receiver rejects the proposed method table's identity.
 | Retainable shared loan | `NcRawSharedLender` lends the live source and coherent shared backing throughout acquisition. | Admit shape and exact identity before publishing an `NcSharedLender`. Rejection leaves the count unchanged. Acquiring from the admitted lender adds one independent owner. |
 | Shared raw weak | `NcSharedWeakRaw.control: *mut NcSharedLifetimeState` points to retained shared backing. | Check presence and exact interface. Failed owned adoption releases one shared weak. Admit an exact borrowed token as `NcSharedWeakLender` before typed decode. |
 | Boxed owner transfer | The complete pair transfers a genuine boxed allocation with a readable table. | Check pair shape and both incoming and canonical identity. Release a complete rejected transfer through boxed allocation metadata. |
-| Ordinary method loan | The live lender grants the declared shared or exclusive target access. | Check shape and exact signed interface. The table selects dispatch within the lifetime of that loan. Acceptance and rejection both leave ownership untouched. |
+| Checked raw loan import | The live lender grants the requested access if identity matches. | Check shape and exact signed interface. The table selects dispatch within the lifetime of that loan. Acceptance and rejection both leave ownership untouched. |
 | Typed handle or matched callback | Construction, an existing owner or the unsafe matched native contract. | Operate on the declared backing directly. |
 
 Wrong-policy tokens violate the producer contract. Do not classify them using
-metadata or function addresses. A null required record or a partial record
+metadata or function addresses. A checked raw import with a null word
 returns `NC_E_POINTER` without dereferencing its pointers or changing ownership.
-An optional slot uses tag zero for absence. Tag zero and unknown tags skip
-the payload. Tag one requires a complete loan pair or a typed owner.
+Generated loans and optional shared results carry the typed contract across
+the call. An optional pair is either two nulls or a complete typed pair.
 Successful typed handles keep both pointer words
 non-null through cloning, reborrowing and encoding. At a checked raw boundary,
 admit the pair once and use the admitted pair for exact identity and the slot's
@@ -53,8 +53,6 @@ A boxed input transfers its pair by value at dispatch. The thunk settles every
 genuine transfer before any early return. Adopted boxes drop on rejection.
 `ComBox::from_raw` requires the caller to establish both words, exact
 identity, boxed backing and custody. It preserves those words directly.
-In checked optional slots, tag zero denotes absence before any payload access.
-A selected raw pair with either word null is rejected.
 [By-value boxed arguments](../abi.md#by-value-boxed-arguments)
 
 ## Destruction and weak retention

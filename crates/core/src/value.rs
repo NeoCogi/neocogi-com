@@ -347,10 +347,9 @@ unsafe impl ComValue for bool {
 // SAFETY: boolean wire bytes do not borrow any source storage.
 unsafe impl ComInlineValue for bool {}
 
-/// C-layout optional slot for raw loans, moved owners, and copied wire values.
+/// C-layout optional value used by the recursive value codecs.
 ///
 /// The discriminant selects the active payload. The carrier has no destructor.
-/// A present owner is moved exactly once through the declared transfer.
 #[repr(C)]
 pub struct ValueOption<W> {
     /// Zero denotes absent; one denotes the initialized payload.

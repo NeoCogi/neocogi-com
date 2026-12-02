@@ -2,40 +2,29 @@
 
 use super::*;
 use crate::serialization::scope;
-use crate::{INcStringAbi, IUnknown, IUnknownVTable, NC_E_ABI_VERSION, NC_E_BUSY, NC_E_NOINTERFACE, NC_E_POINTER, NC_OK, NcAbiDigest, NcInterfaceId};
+use crate::{IUnknown, IUnknownVTable, NC_E_BUSY, NC_OK};
 
 /// One valid thread-local scoped table. The lender supplies a live stack object.
 static SCOPED: IUnknownVTable = IUnknownVTable { interface_id: &IUnknown::INTERFACE_ID };
 
-/// A foreign slot can deliver valid common storage with the wrong interface IID.
-static OTHER_INTERFACE: IUnknownVTable = IUnknownVTable {
-    interface_id: &INcStringAbi::INTERFACE_ID,
-};
-
-/// The same IID with a different exact signature is independently rejected.
-static OTHER_REVISION: IUnknownVTable = IUnknownVTable {
-    interface_id: &NcInterfaceId::new(IUnknown::IID, NcAbiDigest::from_static(&[7; 32])),
-};
-/// The table is present and readable even though it has no identity metadata.
-static MISSING_IDENTITY: IUnknownVTable = IUnknownVTable { interface_id: ptr::null() };
-
-/// Raw callback shapes for the stack lender used by each protocol test.
-fn view(lender: &scope::ScopedComProvider<u8>, vtable: &'static IUnknownVTable) -> ComRaw<IUnknown> {
+/// Shared callback view of the stack lender used by the protocol tests.
+fn view(lender: &scope::ScopedComProvider<u8>) -> ComRaw<IUnknown> {
     ComRaw {
         object: ptr::from_ref(lender).cast_mut().cast(),
-        vtable,
+        vtable: &SCOPED,
     }
 }
 
 /// Tests one native outcome and optional delivery without adopting an owner.
-fn deliver(raw: ValueOption<ComRaw<IUnknown>>, status: NcStatus, visits: &Cell<usize>) -> Result<Option<*mut c_void>, NcStatus> {
-    // SAFETY: Tests call this only with live scoped storage, a checked null shape,
-    // or a readable common table with missing or mismatching identity metadata.
+fn deliver(lender: Option<&scope::ScopedComProvider<u8>>, status: NcStatus, visits: &Cell<usize>) -> Result<Option<ComRaw<IUnknown>>, NcStatus> {
+    let raw = lender.map_or_else(ComRaw::null, view);
+    // SAFETY: The stand-in supplies a live exact loan or the absent pair on
+    // this thread. Tests exercise status/cardinality independently of the pair.
     unsafe {
         __nc_with_scoped_result::<IUnknown, _>(
             |loan| {
                 visits.set(visits.get() + 1);
-                loan.as_raw().object
+                loan.as_raw()
             },
             |context, callback| {
                 callback(context, raw);
@@ -49,49 +38,43 @@ fn deliver(raw: ValueOption<ComRaw<IUnknown>>, status: NcStatus, visits: &Cell<u
 #[test]
 fn present_and_absent_deliveries_are_distinct() {
     let lender = scope::ScopedComProvider::new(31u8);
-    let raw = view(&lender, &SCOPED);
     let visits = Cell::new(0);
-    assert_eq!(
-        deliver(ValueOption::from_option(Some(raw)), NcStatus::from_code(1), &visits),
-        Ok(Some(raw.object))
-    );
-    assert_eq!(deliver(ValueOption::from_option(None), NC_OK, &visits), Ok(None));
+    assert_eq!(deliver(Some(&lender), NcStatus::from_code(1), &visits), Ok(Some(view(&lender))));
+    assert_eq!(deliver(None, NC_OK, &visits), Ok(None));
     assert_eq!(visits.get(), 1);
 }
 
-/// Both half-null forms and all identity rejections avoid user code.
+/// The exclusive callback borrows the exact present pair and supports absence.
 #[test]
-fn malformed_deliveries_do_not_invoke_the_visitor() {
-    let lender = scope::ScopedComProvider::new(31u8);
-    let visits = Cell::new(0);
-    for (pair, expected) in [
-        (
-            ComRaw {
-                object: ptr::null_mut(),
-                vtable: ptr::dangling(),
-            },
-            NC_E_POINTER,
-        ),
-        (
-            ComRaw {
-                object: ptr::dangling_mut(),
-                vtable: ptr::null(),
-            },
-            NC_E_POINTER,
-        ),
-        (ComRaw::null(), NC_E_POINTER),
-        (view(&lender, &OTHER_INTERFACE), NC_E_NOINTERFACE),
-        (view(&lender, &OTHER_REVISION), NC_E_ABI_VERSION),
-        (view(&lender, &MISSING_IDENTITY), NC_E_POINTER),
-    ] {
-        assert_eq!(deliver(ValueOption::from_option(Some(pair)), NC_OK, &visits), Err(expected));
-    }
-    let invalid = ValueOption {
-        present: 2,
-        payload: core::mem::MaybeUninit::uninit(),
+fn exclusive_callback_preserves_the_optional_pair() {
+    let mut lender = scope::ScopedComProvider::new(31u8);
+    let raw = ComRaw {
+        object: ptr::from_mut(&mut lender).cast(),
+        vtable: &SCOPED,
     };
-    assert_eq!(deliver(invalid, NC_OK, &visits), Err(crate::NC_E_INVALID_TAG));
-    assert_eq!(visits.get(), 0);
+    // SAFETY: The exact stack lender grants exclusive access for the
+    // synchronous callback; the returned words are only compared.
+    let present = unsafe {
+        __nc_with_scoped_mut_result::<IUnknown, _>(
+            |mut loan| loan.as_com_mut().as_raw(),
+            |context, callback| {
+                callback(context, raw);
+                NC_OK
+            },
+        )
+    };
+    assert_eq!(present, Ok(Some(raw)));
+    // SAFETY: The stand-in delivers canonical absence on the invoking thread.
+    let absent = unsafe {
+        __nc_with_scoped_mut_result::<IUnknown, ()>(
+            |_| panic!("unexpected visitor entry"),
+            |context, callback| {
+                callback(context, ComRaw::null());
+                NC_OK
+            },
+        )
+    };
+    assert_eq!(absent, Ok(None));
 }
 
 /// Valid pre-delivery rejection differs from missing or late native failure.
@@ -105,12 +88,9 @@ fn status_and_delivery_must_indicate_one_completion() {
     let lender = scope::ScopedComProvider::new(31u8);
     let visits = Cell::new(0);
     // A callback followed by native failure also reports this same public code.
-    assert_eq!(deliver(ValueOption::from_option(None), NC_E_INVALID_ARG, &visits), Err(NC_E_INVALID_ARG));
+    assert_eq!(deliver(None, NC_E_INVALID_ARG, &visits), Err(NC_E_INVALID_ARG));
     assert_eq!(visits.get(), 0);
-    assert_eq!(
-        deliver(ValueOption::from_option(Some(view(&lender, &SCOPED))), NC_E_BUSY, &visits),
-        Err(NC_E_INVALID_ARG)
-    );
+    assert_eq!(deliver(Some(&lender), NC_E_BUSY, &visits), Err(NC_E_INVALID_ARG));
     assert_eq!(visits.get(), 1);
 }
 
@@ -123,7 +103,7 @@ fn visitor_result_is_independent_of_native_status() {
         __nc_with_scoped_result::<IUnknown, _>(
             |_| Err::<(), _>(NC_E_BUSY),
             |context, callback| {
-                callback(context, ValueOption::from_option(Some(view(&lender, &SCOPED))));
+                callback(context, view(&lender));
                 NC_OK
             },
         )
@@ -146,19 +126,16 @@ impl Drop for DropProbe<'_> {
     }
 }
 
-/// Later callback attempts must preserve the first result without validating a pair.
+/// Later callback attempts preserve the first result without decoding a pair.
 #[test]
-fn duplicate_deliveries_skip_pair_validation() {
-    let state = VisitorState::new(());
-    state.deliver(|| Ok(Some(17u8)), |(), loan| loan);
+fn duplicate_deliveries_skip_pair_decoding() {
+    let state = VisitorState::new(|loan| loan);
+    state.deliver(|| Some(17u8));
     for _ in 0..2 {
-        state.deliver(
-            || -> Result<Option<u8>, NcStatus> { panic!("duplicate delivery must skip validation") },
-            |(), _| panic!("duplicate delivery must skip the visitor"),
-        );
+        state.deliver(|| -> Option<u8> { panic!("duplicate delivery must skip decoding") });
     }
-    assert!(matches!(state.delivery.get(), Delivery::Duplicate));
-    assert_eq!(state.result.take(), Some(Ok(Some(17))));
+    assert!(matches!(state.delivery.into_inner(), Delivery::Duplicate(None)));
+    assert_eq!(state.result.into_inner(), Some(17));
 }
 
 /// Duplicate delivery under reentry must preserve R through native return.
@@ -176,14 +153,14 @@ fn a_reentrant_duplicate_is_terminal_and_drops_the_result_after_return() {
             |_| {
                 visits.set(visits.get() + 1);
                 let (context, callback) = reentry.get().unwrap();
-                callback(context, ValueOption::from_option(Some(view(&lender, &SCOPED))));
+                callback(context, view(&lender));
                 DropProbe { in_call: &in_call, drops: &drops }
             },
             |context, callback| {
                 in_call.set(true);
                 reentry.set(Some((context, callback)));
-                callback(context, ValueOption::from_option(Some(view(&lender, &SCOPED))));
-                callback(context, ValueOption::from_option(Some(view(&lender, &SCOPED))));
+                callback(context, view(&lender));
+                callback(context, view(&lender));
                 reentry.set(None);
                 assert_eq!(drops.get(), 0);
                 in_call.set(false);
@@ -209,8 +186,8 @@ fn a_duplicate_after_absence_drops_the_unused_visitor_after_return() {
             move |_| drop(probe),
             |context, callback| {
                 in_call.set(true);
-                callback(context, ValueOption::from_option(None));
-                callback(context, ValueOption::from_option(Some(view(&lender, &SCOPED))));
+                callback(context, ComRaw::null());
+                callback(context, view(&lender));
                 assert_eq!(drops.get(), 0);
                 in_call.set(false);
                 NC_OK

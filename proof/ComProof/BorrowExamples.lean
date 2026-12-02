@@ -183,7 +183,7 @@ impl IContainer for Container {
 The scoped part of the fixture checks the local owner on both sides of native
 callback completion. `Boxed.owner_action_requires_idle` applies to destruction
 of the provider-local owner. Once the loan ends the provider can keep or drop
-that owner independently of the caller. See also `Wire.visitor_success_iff_one_checked_delivery`
+that owner independently of the caller. See also `Wire.visitor_success_iff_one_delivery`
 for checked callback delivery.
 
 ```rust
@@ -221,7 +221,7 @@ private def movedContext : CheckedResults := fixtures
 private def movedVisit : Tree := .reading movedRoot ⟨.visitor, safeMode, .result movedGrant⟩ .idle .idle
 private def movedVisiting : State := observed movedVisit movedGrant .visiting
 private def movedFinished : State :=
-  ⟨.idle, movedVisiting.progress.record movedGrant.invocation (.finished (.ok .visited))⟩
+  ⟨.idle, movedVisiting.progress.record movedGrant.invocation (.finished .visited)⟩
 
 /-- The provider's local input owner remains live until its named visitor ends. -/
 theorem provider_local_loan_ends_before_moved_input_drops :
@@ -340,7 +340,7 @@ example : ∃ last, Trace guardContext .exclusive guardRoot localMode State.star
       (projectGuard guardGrant (guardReborrow (guardVisit guardWorker))) :=
     .inWriter (.inWriter (.inWriter (.writeIdle .reborrow rfl) trivial) trivial) trivial
   let finished := (observed .idle guardGrant .visiting).progress.record guardGrant.invocation
-    (.finished (.ok .visited))
+    (.finished .visited)
   refine ⟨⟨.idle, finished⟩, ?_, rfl, rfl⟩
   exact .next (.next (.next (.next (.next (.next (.next
     (.next .refl (.plain project trivial)) (.plain (.inWriter (.writeIdle (.reborrow (scope := .ordinary)) trivial) trivial) trivial))
@@ -530,7 +530,7 @@ example : Trace sameAllocationContext .shared guardedSharedRoot safeMode State.s
     [.issue .visitor (.result sameAllocationGrant), .issue .worker .reborrow,
       .finish .worker, .finishResult sameAllocationGrant]
     ⟨.idle, (observed guardedSharedVisit sameAllocationGrant .visiting).progress.record
-      sameAllocationGrant.invocation (.finished (.ok .visited))⟩ := by
+      sameAllocationGrant.invocation (.finished .visited)⟩ := by
   have issueWorker : LoanStep sameAllocationContext .shared guardedSharedRoot safeMode guardedSharedVisit
       (.issue .worker .reborrow) guardedSharedRunning :=
     .inReader (.readIdle .reborrow rfl) trivial
@@ -583,13 +583,13 @@ example : ¬ LoanOrigin sameAllocationContext guardedSharedRoot safeMode .shared
   rw [admitted.2.1.2] at scope
   cases scope
 
-example : (Wire.replayVisitor sharedTableIdentity sharedIdentity .unvisited
-    [.attempt (.present deliveredPair.toRaw), .finish, .attempt (.present deliveredPair.toRaw)]).map (Wire.completeVisitor .success) =
+example : (Wire.replayVisitor .unvisited
+    [.attempt (some deliveredPair), .finish, .attempt (some deliveredPair)]).map (Wire.completeVisitor .success) =
       some (.error .visitorCardinality) := rfl
 
 private def firstVisiting : State := observed guardedSharedVisit sameAllocationGrant .visiting
 private def firstFinished : State :=
-  ⟨.idle, firstVisiting.progress.record sameAllocationGrant.invocation (.finished (.ok .visited))⟩
+  ⟨.idle, firstVisiting.progress.record sameAllocationGrant.invocation (.finished .visited)⟩
 private def firstDuplicate : State :=
   ⟨guardedSharedVisit, firstVisiting.progress.record sameAllocationGrant.invocation .duplicate⟩
 
@@ -602,15 +602,15 @@ private theorem finishFirst : Step sameAllocationContext .shared guardedSharedRo
   .finish .endRead rfl
 
 /-- The loan remains usable during a reentrant duplicate. The duplicate skips
-validation and the original visit can still end before status completion. -/
+loan recovery and the original visit can still end before status completion. -/
 example : ∃ last, Trace sameAllocationContext .shared guardedSharedRoot safeMode State.start
     [.issue .visitor (.result sameAllocationGrant),
-      .noLoan sameAllocationGrant.invocation sameAllocationSlot (.present ⟨some 10, none⟩),
+      .noLoan sameAllocationGrant.invocation sameAllocationSlot (some deliveredPair),
       .finishResult sameAllocationGrant] last ∧
     last.loans = .idle ∧
     Wire.completeVisitor .success (last.progress sameAllocationGrant.invocation) = .error .visitorCardinality := by
   have duplicate : Step sameAllocationContext .shared guardedSharedRoot safeMode firstVisiting
-      (.noLoan sameAllocationGrant.invocation sameAllocationSlot (.present ⟨some 10, none⟩)) firstDuplicate :=
+      (.noLoan sameAllocationGrant.invocation sameAllocationSlot (some deliveredPair)) firstDuplicate :=
     .noLoan rfl rfl rfl rfl (by intro same; cases same)
   exact ⟨_, .next (.next (.next .refl enterFirst) duplicate) (.finish .endRead rfl), rfl, rfl⟩
 
@@ -639,17 +639,15 @@ example : ∃ last, Trace sameAllocationContext .shared guardedSharedRoot safeMo
   exact ⟨_, .next (.next (.next (.next .refl enterFirst) finishFirst)
     (.enter placement (fun _ => ⟨rfl, rfl, rfl, within_self _⟩) rfl)) (.finish .endRead rfl), rfl, rfl, rfl⟩
 
-/-- An absent tag, invalid tag or malformed selected pair consumes first-entry authority. -/
-example (inactive : Unit → Wire.RawPair) (wire : Wire.Tagged Wire.RawPair)
-    (noLoan : wire = ⟨0, inactive⟩ ∨ wire = ⟨2, inactive⟩ ∨ wire = .present ⟨none, some 41⟩) :
+/-- An absent first callback consumes the invocation without lending. -/
+example :
     ∃ next, Step sameAllocationContext .shared guardedSharedRoot safeMode State.start
-      (.noLoan sameAllocationGrant.invocation sameAllocationSlot wire) next ∧
+      (.noLoan sameAllocationGrant.invocation sameAllocationSlot none) next ∧
     next.loans = .idle ∧
     ∀ after, ¬ Step sameAllocationContext .shared guardedSharedRoot safeMode next
-      (.issue .visitor (.result sameAllocationGrant)) after := by
-  rcases noLoan with rfl | rfl | rfl <;>
-    exact ⟨_, .noLoan rfl rfl rfl rfl (by intro same; cases same), rfl,
-      fun _ entry => by cases entry.enter_fresh⟩
+      (.issue .visitor (.result sameAllocationGrant)) after :=
+  ⟨_, .noLoan rfl rfl rfl rfl (by intro same; cases same), rfl,
+    fun _ entry => by cases entry.enter_fresh⟩
 
 /-- A table for an unrelated IID or a stale signature cannot install the
 declared visitor even when the proposed permissions are unchanged. -/
@@ -1033,7 +1031,7 @@ example : Trace inheritedContext .exclusive root localMode State.start
       .finish .ordinary, .issue .visitor (.result inheritedVisit), .issue .worker .reborrow,
       .finish .worker, .finishResult inheritedVisit]
     ⟨.idle, (observed inheritedVisitTree inheritedVisit .visiting).progress.record inheritedVisit.invocation
-      (.finished (.ok .visited))⟩ := by
+      (.finished .visited)⟩ := by
   have read : LoanStep inheritedContext .exclusive root localMode .idle
       (.issue .ordinary (.result inheritedRead)) inheritedReadTree :=
     .writeIdle (fieldOrigin (delivery := .ordinary) ⟨rfl, rfl, rfl, rfl, rfl⟩) trivial

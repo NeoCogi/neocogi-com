@@ -1,19 +1,19 @@
 //! Explicit C representation of an object and one selected interface table.
 //!
-//! A raw pair carries no Rust ownership or lifetime. Admission checks its two
-//! pointer words before touching either target. The declaring slot supplies
-//! ownership or borrow authority. A checked typed slot also verifies the table's
-//! interface identity. Rust handles carry the admitted non-null pointers.
+//! A raw pair carries no Rust ownership or lifetime. The declaring slot supplies
+//! ownership or borrow authority. A checked raw import checks the pointer words
+//! and the table's interface identity. Admitted typed slots already carry the
+//! required authority and exact interface.
 
 use core::ffi::c_void;
 use crate::ComInterface;
 
 /// Two-word C ABI record for an object address and an interface dispatch table.
 ///
-/// A present loan or owner requires both fields non-null. Optional loans carry
-/// this record inside a tagged slot. The producer of a
-/// present pair supplies the matching live object and readable table for the
-/// declaring slot. Presence alone establishes neither validity nor authority.
+/// A present loan or owner requires both fields non-null. Optional interface
+/// slots use two null words for absence. A present pair supplies the matching
+/// live object and readable exact table under the declaring slot's contract.
+/// The producer of an admitted optional slot must not supply a half-null pair.
 /// Copying the record acquires no strong credit. Public fields support foreign
 /// adapters. Dereferencing either pointer requires the slot's safety contract.
 #[repr(C)]
@@ -82,9 +82,11 @@ impl<T: ComInterface + ?Sized> Eq for ComRaw<T> {}
 
 /// C transfer of one strong owner, independently of its selected method table.
 ///
-/// An incomplete record transfers no owner.
 /// A complete record transfers exactly one credit on a common shared header at
 /// the original object address. The declared slot and producer supply this authority.
+/// A checked raw import treats an incomplete record as carrying no owner. An
+/// admitted optional owner uses two null words for absence and requires both
+/// non-null words for a transfer.
 ///
 /// ```compile_fail
 /// use neocogi_com::{IUnknown, NcRawSharedOwner};

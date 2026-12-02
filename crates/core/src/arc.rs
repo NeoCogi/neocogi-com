@@ -62,6 +62,17 @@ impl<T: ComInterface + ?Sized> NonNullComRaw<T> {
         }
     }
 
+    /// Imports a pair from an already admitted optional slot.
+    ///
+    /// # Safety
+    /// The two words are either both null or both non-null.
+    unsafe fn from_optional(raw: ComRaw<T>) -> Option<Self> {
+        let object = NonNull::new(raw.object)?;
+        // SAFETY: A present object in an admitted slot has a present table.
+        let vtable = unsafe { NonNull::new_unchecked(raw.vtable.cast_mut()) };
+        Some(Self { object, vtable })
+    }
+
     /// Borrows a C record without transferring a reference.
     pub(crate) fn as_raw(self) -> ComRaw<T> {
         ComRaw {
@@ -232,6 +243,17 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
         }
     }
 
+    /// Adopts an optional strong transfer without retaining.
+    ///
+    /// # Safety
+    /// Absence is two null words. A present record satisfies the exact interface,
+    /// shared backing, permissions, and ownership obligations of [`Self::from_raw`].
+    #[doc(hidden)]
+    pub unsafe fn from_optional_raw(raw: NcRawSharedOwner<T>) -> Option<Self> {
+        // SAFETY: The slot supplies absence or one established strong transfer.
+        unsafe { NonNullComRaw::from_optional(raw.view) }.map(|raw| Self { raw })
+    }
+
     /// Publishes one transferred strong owner from already present parts.
     ///
     /// # Safety
@@ -332,16 +354,6 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
         // SAFETY: exact validation and the actual lender establish the loan.
         Ok(unsafe { Self::from_present_borrowed(raw) })
     }
-    /// Checks a tagged optional shared loan from a declared ABI slot.
-    ///
-    /// # Safety
-    /// Tag one initializes the raw pair. A complete pair supplies readable
-    /// table metadata. An exact match grants the live shared loan.
-    #[doc(hidden)]
-    pub unsafe fn try_from_optional_raw(raw: crate::ValueOption<ComRaw<T>>) -> Result<Option<Self>, NcStatus> {
-        // SAFETY: the declaring slot supplies its initialized arm and live lender.
-        unsafe { raw.into_option() }?.map(|present| unsafe { Self::try_from_raw(present) }).transpose()
-    }
 
     /// Wraps a borrowed pair without retaining it.
     ///
@@ -353,6 +365,17 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
         let raw = unsafe { NonNullComRaw::from_present(raw) };
         // SAFETY: the raw caller establishes the exact shared loan.
         unsafe { Self::from_present_borrowed(raw) }
+    }
+
+    /// Wraps an optional shared loan from an admitted ABI slot.
+    ///
+    /// # Safety
+    /// Absence is two null words. A present pair satisfies the exact interface,
+    /// lender lifetime, and shared access obligations of [`Self::from_raw`].
+    #[doc(hidden)]
+    pub unsafe fn from_optional_raw(raw: ComRaw<T>) -> Option<Self> {
+        // SAFETY: The slot supplies absence or one established shared loan.
+        unsafe { NonNullComRaw::from_optional(raw) }.map(|raw| unsafe { Self::from_present_borrowed(raw) })
     }
 
     /// Wraps an established loan whose pair is already present.
@@ -394,15 +417,26 @@ impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
         Ok(unsafe { Self::from_present_borrowed(raw) })
     }
 
-    /// Checks a tagged optional exclusive target loan.
+    /// Wraps an established exclusive loan from a present pair.
     ///
     /// # Safety
-    /// Tag one initializes the raw pair. A complete pair supplies readable
-    /// table metadata. An exact match grants the live exclusive loan.
+    /// Both words are non-null. The pair implements T and grants exclusive target
+    /// access. The lender keeps the value, allocation, table and provider code
+    /// live for 'a and satisfies T's signed access and worker permissions.
+    pub unsafe fn from_raw(raw: ComRaw<T>) -> Self {
+        // SAFETY: The caller establishes presence and exclusive target authority.
+        unsafe { Self::from_present_borrowed(NonNullComRaw::from_present(raw)) }
+    }
+
+    /// Wraps an optional exclusive loan from an admitted ABI slot.
+    ///
+    /// # Safety
+    /// Absence is two null words. A present pair satisfies the exact interface,
+    /// lender lifetime, and exclusive access obligations of [`Self::from_raw`].
     #[doc(hidden)]
-    pub unsafe fn try_from_optional_raw(raw: crate::ValueOption<ComRaw<T>>) -> Result<Option<Self>, NcStatus> {
-        // SAFETY: the declaring slot supplies its initialized arm and live lender.
-        unsafe { raw.into_option() }?.map(|present| unsafe { Self::try_from_raw(present) }).transpose()
+    pub unsafe fn from_optional_raw(raw: ComRaw<T>) -> Option<Self> {
+        // SAFETY: The slot supplies absence or one established exclusive loan.
+        unsafe { NonNullComRaw::from_optional(raw) }.map(|raw| unsafe { Self::from_present_borrowed(raw) })
     }
 
     /// Wraps an established loan whose pair is already present.
@@ -528,19 +562,14 @@ mod tests {
     /// word is unreadable. A stack dispatch loan never reads a shared header.
     #[test]
     fn nullable_slots_and_header_free_borrows() {
-        let raw_absent: crate::ValueOption<ComRaw<IUnknown>> = crate::ValueOption::from_option(None);
-        let raw_null = crate::ValueOption::from_option(Some(ComRaw::null()));
-        let raw_invalid = crate::ValueOption {
-            present: 2,
-            payload: core::mem::MaybeUninit::uninit(),
-        };
-        // SAFETY: Only the selected null pair is inspected and it has no authority.
+        // SAFETY: Two null words denote absence for every admitted optional slot.
         unsafe {
-            assert!(ComRef::<IUnknown>::try_from_optional_raw(raw_absent).unwrap().is_none());
-            assert_eq!(ComRef::<IUnknown>::try_from_optional_raw(raw_null).unwrap_err(), NC_E_POINTER);
-            assert_eq!(ComRef::<IUnknown>::try_from_optional_raw(raw_invalid).unwrap_err(), crate::NC_E_INVALID_TAG);
+            assert!(ComRef::<IUnknown>::from_optional_raw(ComRaw::null()).is_none());
+            assert!(ComMut::<IUnknown>::from_optional_raw(ComRaw::null()).is_none());
+            assert!(ComArc::<IUnknown>::from_optional_raw(NcRawSharedOwner::null()).is_none());
         }
         for view in [
+            ComRaw::null(),
             ComRaw {
                 object: core::ptr::dangling_mut(),
                 vtable: core::ptr::null(),
@@ -553,10 +582,7 @@ mod tests {
             // SAFETY: A partial record transfers no reference and validates shape
             // before reading any pointer. This applies to loans and owners alike.
             unsafe {
-                assert_eq!(
-                    ComRef::<IUnknown>::try_from_optional_raw(crate::ValueOption::from_option(Some(view))).unwrap_err(),
-                    NC_E_POINTER
-                );
+                assert_eq!(ComRef::<IUnknown>::try_from_raw(view).unwrap_err(), NC_E_POINTER);
                 assert_eq!(
                     crate::testing::try_shared_from_raw::<IUnknown>(NcRawSharedOwner { view }).unwrap_err(),
                     NC_E_POINTER
@@ -575,9 +601,21 @@ mod tests {
         // only through this scope. The object is smaller than a header.
         let borrow = unsafe { ComRef::try_from_raw(view) }.unwrap();
         assert_eq!(borrow.as_raw(), view);
+        // SAFETY: The same live stack lender also grants the optional read loan.
+        assert_eq!(unsafe { ComRef::from_optional_raw(view) }.unwrap().as_raw(), view);
         let missing = IUnknownVTable { interface_id: core::ptr::null() };
         // SAFETY: The stack pair and missing identity prefix are both readable.
         let failed = unsafe { ComRef::<IUnknown>::try_from_raw(ComRaw { vtable: &missing, ..view }) };
         assert_eq!(failed.unwrap_err(), NC_E_POINTER);
+
+        let mut storage = 0_u8;
+        let view = ComRaw::<IUnknown> {
+            object: core::ptr::from_mut(&mut storage).cast(),
+            vtable: &IUNKNOWN_VTABLE,
+        };
+        // SAFETY: The stack storage grants each loan exclusive access until
+        // that loan's last use. The exact dispatch table stays live for both.
+        assert_eq!(unsafe { ComMut::from_raw(view) }.as_raw(), view);
+        assert_eq!(unsafe { ComMut::from_optional_raw(view) }.unwrap().as_raw(), view);
     }
 }

@@ -114,25 +114,37 @@ fn absent_and_half_null_boxed_owner_shapes_never_read_either_pointer() {
     }
 }
 
-/// A mutable nullable position rejects half-null pairs without touching storage.
+/// Checked mutable imports reject incomplete pairs without touching storage.
 #[test]
-fn optional_mutable_loan_checks_presence_before_interface_metadata() {
+fn raw_mutable_loan_checks_presence_before_interface_metadata() {
     type Loan<'a> = crate::ComMut<'a, IUnknown>;
     let object = core::ptr::NonNull::<u8>::dangling().as_ptr().cast::<c_void>();
     let table = core::ptr::NonNull::<IUnknownVTable>::dangling().as_ptr();
-    // SAFETY: null supplies absence and neither half-null value supplies a loan.
+    // SAFETY: These incomplete shapes supply no loan and need no readable pointees.
     unsafe {
-        assert!(matches!(Loan::try_from_optional_raw(crate::ValueOption::from_option(None)), Ok(None)));
+        assert!(matches!(Loan::try_from_raw(ComRaw::null()), Err(NC_E_POINTER)));
+        assert!(matches!(Loan::try_from_raw(ComRaw { object, vtable: core::ptr::null() }), Err(NC_E_POINTER)));
         assert!(matches!(
-            Loan::try_from_optional_raw(crate::ValueOption::from_option(Some(ComRaw { object, vtable: core::ptr::null() }))),
-            Err(NC_E_POINTER)
-        ));
-        assert!(matches!(
-            Loan::try_from_optional_raw(crate::ValueOption::from_option(Some(ComRaw {
+            Loan::try_from_raw(ComRaw {
                 object: core::ptr::null_mut(),
                 vtable: table
-            }))),
+            }),
             Err(NC_E_POINTER)
         ));
     }
+}
+
+/// An admitted optional owner preserves its exact view and adopts one credit.
+#[test]
+fn optional_shared_transfer_preserves_the_incoming_view() {
+    let (control, observed) = allocation();
+    let copied = IUnknownVTable { ..ROOT };
+    let view = ComRaw::<IUnknown> { object: control.cast(), vtable: &copied };
+    // SAFETY: This moves the fixture's initial credit with an exact live table.
+    let owner = unsafe { crate::ComArc::from_optional_raw(NcRawSharedOwner { view }) }.unwrap();
+    assert_eq!(owner.as_raw(), view);
+    assert_eq!(unsafe { &*control }.strong_count.load(Ordering::Relaxed), 1);
+    drop(owner);
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }

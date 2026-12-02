@@ -405,24 +405,16 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 let ident = &arg.binding;
                 let interface_ty = interface_ty.as_ref();
                 let (loan, decode) = match access {
-                    InterfaceBorrow::Shared => (quote! { ComRef }, quote! { try_from_raw }),
-                    InterfaceBorrow::OptionalShared => (quote! { ComRef }, quote! { try_from_optional_raw }),
-                    InterfaceBorrow::Mutable => (quote! { ComMut }, quote! { try_from_raw }),
-                    InterfaceBorrow::OptionalMutable => (quote! { ComMut }, quote! { try_from_optional_raw }),
+                    InterfaceBorrow::Shared => (quote! { ComRef }, quote! { from_raw }),
+                    InterfaceBorrow::OptionalShared => (quote! { ComRef }, quote! { from_optional_raw }),
+                    InterfaceBorrow::Mutable => (quote! { ComMut }, quote! { from_raw }),
+                    InterfaceBorrow::OptionalMutable => (quote! { ComMut }, quote! { from_optional_raw }),
                 };
-                let checked = quote! {
-                    match unsafe {
-                        // SAFETY: The raw thunk checks the call-scoped pointer
-                        // against the callee's expected full interface identity.
-                        // The caller lends live storage with this slot's access
-                        // contract for the entire synchronous operation.
-                        #nc::#loan::<#interface_ty>::#decode(#ident)
-                    } {
-                        ::core::result::Result::Ok(#value_local) => #value_local,
-                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
-                    }
-                };
-                quote! { let #ident = #checked; }
+                quote! {
+                    // SAFETY: The caller supplies this slot's exact live
+                    // view and declared access for the entire call.
+                    let #ident = unsafe { #nc::#loan::<#interface_ty>::#decode(#ident) };
+                }
             }
         });
         let error_arm = quote! { ::core::result::Result::Err(#status_local) => #status_local.normalize_error(), };
@@ -481,7 +473,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             },
             AbiReturnKind::BorrowedLoan { optional, .. } => {
                 let pair = if *optional {
-                    quote! { #nc::ValueOption::from_option(#value_local.as_ref().map(|#value_local| #value_local.as_raw())) }
+                    quote! { #value_local.as_ref().map(|#value_local| #value_local.as_raw()).unwrap_or_default() }
                 } else {
                     quote! { #value_local.as_raw() }
                 };
@@ -496,7 +488,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             },
             AbiReturnKind::ComArc { optional, .. } => {
                 let owner = if *optional {
-                    quote! { #nc::ValueOption::from_option(#value_local) }
+                    quote! { #value_local.map(#nc::ComArc::into_raw).unwrap_or_default() }
                 } else {
                     quote! { #value_local }
                 };
@@ -859,7 +851,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
         }
     });
     let arg_preparations = method.args.iter().filter_map(|arg| safe_arg_preparation(nc, arg));
-    let arg_names = method.args.iter().flat_map(|arg| safe_vtable_call_args(nc, arg)).collect::<Vec<_>>();
+    let arg_names = method.args.iter().flat_map(safe_vtable_call_args).collect::<Vec<_>>();
     let buffer_acquisition = method
         .args
         .iter()
@@ -895,30 +887,30 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                     (unsafe { #nc::decode_inline::<#rust_ret>(#output_local.assume_init_ref()) })?
                 },
                 AbiReturnKind::ComArc { optional: true, .. } => quote! {
-                    // SAFETY: Successful status initializes the tagged slot.
-                    // Only tag one transfers the provider's admitted typed owner.
-                    (unsafe { #output_local.assume_init().into_option() })?
+                    // SAFETY: Success supplies an exact transferred shared
+                    // owner or the two-null absence record.
+                    unsafe { #nc::ComArc::from_optional_raw(#output_local.assume_init()) }
                 },
                 AbiReturnKind::ComArc { optional: false, .. } => quote! {
                     unsafe { #output_local.assume_init() }
                 },
                 AbiReturnKind::BorrowedLoan { interface_ty, mutable, optional } => {
                     // Borrow.exclusive_source_suspends_lender in proof/ComProof/Borrow.lean
-                    // describes the source authority after checked acquisition.
+                    // describes the source authority of the admitted loan.
                     let handle = if *mutable {
                         quote! { ComMut }
                     } else {
                         quote! { ComRef }
                     };
                     let decode = if *optional {
-                        quote! { try_from_optional_raw }
+                        quote! { from_optional_raw }
                     } else {
-                        quote! { try_from_raw }
+                        quote! { from_raw }
                     };
                     quote! {
                         // SAFETY: native success lends the exact interface
                         // for the receiver-bounded lifetime under the signed slot.
-                        (unsafe { #nc::#handle::<#interface_ty>::#decode(#output_local.assume_init()) })?
+                        unsafe { #nc::#handle::<#interface_ty>::#decode(#output_local.assume_init()) }
                     }
                 }
                 AbiReturnKind::Void | AbiReturnKind::ScopedLoan { .. } => unreachable!(),
@@ -1213,7 +1205,7 @@ fn safe_arg_preparation(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> 
 }
 
 /// Emits the raw values passed for one source-level safe argument.
-fn safe_vtable_call_args(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
+fn safe_vtable_call_args(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.binding;
     match &arg.kind {
         AbiArgKind::ComBox { .. } => vec![quote! { #ident.into_raw() }],
@@ -1223,7 +1215,7 @@ fn safe_vtable_call_args(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) ->
             access: InterfaceBorrow::OptionalShared | InterfaceBorrow::OptionalMutable,
             ..
         } => {
-            vec![quote! { #nc::ValueOption::from_option(#ident.as_ref().map(|#ident| #ident.as_raw())) }]
+            vec![quote! { #ident.as_ref().map(|#ident| #ident.as_raw()).unwrap_or_default() }]
         }
         AbiArgKind::ComRef { .. } => vec![quote! { #ident.as_raw() }],
         AbiArgKind::CopyFromBufferOffset { .. } => vec![quote! { #ident.offset() }, quote! { #ident.len() }, quote! { #ident.as_ptr() }],

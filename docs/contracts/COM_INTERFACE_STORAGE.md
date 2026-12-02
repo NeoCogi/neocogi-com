@@ -70,9 +70,9 @@ operate on its common header.
 exclusive access within the lender's lifetime. A `ComBox<T>` uses the pair for
 its sole owner. Each signed projection supplies its own thread permissions.
 
-Optional slots carry a presence tag and examine the payload only for tag one.
-An admitted raw pair requires both words. An incomplete selected pair returns
-`NC_E_POINTER` before any metadata access or ownership operation.
+Optional interface slots use two null words for absence and two non-null words
+for the declared typed view. An incomplete pair at a checked raw import
+returns `NC_E_POINTER` before any metadata access or ownership operation.
 
 Erasing a raw table type to `ComRaw<IUnknown>` preserves the selected table's
 identity. It allows identity inspection through the prefix. An actual

@@ -24,11 +24,11 @@ pub(super) fn callback_check(nc: &Path, callback: &Ident) -> TokenStream {
     }
 }
 
-/// Delivers a tagged optional loan while the receiver guard lives.
+/// Delivers a two-word optional loan while the receiver guard lives.
 pub(super) fn success_arm(nc: &Path, value: &Ident, context: &Ident, callback: &Ident, raw: &Ident) -> TokenStream {
     quote! {
         ::core::result::Result::Ok(#value) => {
-            let #raw = #nc::ValueOption::from_option(#value.as_ref().map(|#value| #value.as_raw()));
+            let #raw = #value.as_ref().map(|#value| #value.as_raw()).unwrap_or_default();
             // SAFETY: The caller supplies the callback and opaque context. The
             // provider's lender and the receiver guard cover its complete use.
             unsafe { #callback(#context, #raw) };
@@ -71,7 +71,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         quote! { #binding: #ty }
     });
     let preparation = method.args.iter().filter_map(|argument| safe_arg_preparation(nc, argument)).collect::<Vec<_>>();
-    let wire_arguments = method.args.iter().flat_map(|arg| safe_vtable_call_args(nc, arg));
+    let wire_arguments = method.args.iter().flat_map(safe_vtable_call_args);
     let docs = &method.doc_attrs;
     let moves = method
         .args

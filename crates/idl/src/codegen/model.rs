@@ -116,7 +116,7 @@ pub enum AbiReturnKind {
         interface_ty: Box<Type>,
         /// Whether the lender supplies an exclusive reborrow.
         mutable: bool,
-        /// Whether the pair is carried in a tagged optional slot.
+        /// Whether a two-null pair denotes absence.
         optional: bool,
     },
     /// Optional interface loan delivered while its lender is active.
@@ -128,7 +128,7 @@ pub enum AbiReturnKind {
     },
     /// Owned interface reference transferred through an output pointer.
     ComArc {
-        /// Whether success initializes a tag before any transferred owner.
+        /// Whether success can initialize a two-null owner record for absence.
         optional: bool,
         /// Distinguishes shared owners, unique owners, and weak control tokens.
         ownership: InterfaceOwnership,

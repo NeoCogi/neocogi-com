@@ -19,8 +19,8 @@ Each compiler keeps its private Rust layouts inside its binary.
 Published SDK 0.4.0 uses [ABI v3/core 21](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md).
 Published SDK 0.3.0 uses [ABI v2/core 19](https://github.com/NeoCogi/neocogi-com/blob/v0.3.0/docs/abi-v2.md).
 The [ABI v1 specification](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md)
-is available at its release tag. The `NCAY` marker identifies this ABI v4
-cutover and rejects earlier layouts, including `NCAX`, `NCAW`, `NCAV`, `NCAU`,
+is available at its release tag. The `NCAZ` marker identifies this ABI v4
+cutover and rejects earlier layouts, including `NCAY`, `NCAX`, `NCAW`, `NCAV`, `NCAU`,
 `NCAO`, `NCAF` and `NCAB`, before reading descriptor or host table tails.
 
 The persistence service borrows shared-owned roots and factories. Construction
@@ -39,7 +39,7 @@ Opening an image may still execute its initializers and descriptor getter.
 | Native ABI | NC_COM_ABI_VERSION == 4; checked in the plugin descriptor and host bundle |
 | Native getter | `nc_get_plugin_descriptor`; fixed C signature and descriptor header |
 | Interface contract | IID plus exact 32-byte ABI signature; checked for a particular interface |
-| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN; canonical encoding v21 with tagged optional COM slots |
+| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v22 with two-word optional COM slots |
 | NCB format | Version 1; independent of live object ownership and lifetime layout |
 
 Live method/vtable dispatch, checked recursive
@@ -80,10 +80,7 @@ typedef struct NcRawInterface {
     const IUnknownVTable *vtable;
 } NcRawInterface;
 
-typedef struct NcOptionalInterface {
-    uint8_t present;
-    NcRawInterface payload;
-} NcOptionalInterface;
+typedef NcRawInterface NcOptionalInterface;
 
 struct IUnknownVTable {
     const NcInterfaceId *interface_id;
@@ -109,18 +106,20 @@ no embedded interface headers.
 Every successfully constructed `ComArc<T>`, `ComBox<T>`, `ComRef<'_, T>` and
 `ComMut<'_, T>` holds a non-null object address and a non-null method table in
 `NonNullComRaw<T>`. Typed cloning, reborrowing and encoding a present handle
-preserve both non-null words. An optional slot selects the raw pair using
-its tag. Rust's `Option` layout stays internal to Rust.
+preserve both non-null words. Optional interface slots reserve the two-null
+pair for absence. Rust's `Option` layout stays internal to Rust.
 
-A checked boundary selects the payload before checking the pair. It checks
-both initialized words before reading either pointee.
+A generated loan slot carries an existing typed contract. Its producer
+supplies the exact view and the lifetime and access declared by the slot.
+The receiving side uses those words directly. Checked raw imports check both
+initialized words before reading either pointee.
 
 | Input | Outcome | Pointer access and ownership |
 | --- | --- | --- |
-| Optional tag zero | Absence | The payload is unread and carries no ownership. |
-| Unrecognized optional tag | `NC_E_INVALID_TAG` | The payload is unread and carries no ownership. |
-| Required or selected raw pair with a null word | `NC_E_POINTER` | Zero pointee reads or ownership effects. |
-| Required or selected raw pair with two non-null words | Present pair | Check the exact identity and apply the slot's loan or custody rule. |
+| Optional interface pair with both words null | Absence | Carries no loan or ownership. |
+| Optional interface pair with both words non-null | Present | Supplies the declared exact loan or owner. |
+| Checked raw import with a null word | `NC_E_POINTER` | Zero pointee reads or ownership effects. |
+| Checked raw import with two non-null words | Present pair | Check the exact identity and apply the import's loan or custody rule. |
 | Negative method or factory status | Return the status | Leave the inactive result unread. Any moved input already transferred at dispatch follows its own slot contract. |
 
 Presence establishes the shape of the two words. The declared slot and its
@@ -154,17 +153,17 @@ transfers one ownership credit. Its recipient preserves the selected view.
 For boxes, this includes an exact alternate table supplied by the provider.
 The checked raw boxed adapter still establishes canonical dispatch at import.
 
-Optional COM slots use the C layout `ValueOption<W>`. Its leading `uint8_t`
-tag precedes the payload at its natural alignment. Tag zero means absence
-and leaves the payload unread. Tag one selects an initialized payload.
-Other tags return `NC_E_INVALID_TAG`. The payload is an admitted typed owner
-for an optional shared output or a raw object/table pair for a loan.
-A selected raw pair requires both words and the exact interface. Required
-slots carry their payload directly.
+Optional interface loans and optional shared-owner results use the same
+two-word C layout as their present pair. Two null words mean absence.
+A present slot supplies two non-null words of the exact declared interface.
+A half-null pair or an inexact present pair violates the producer contract of
+a generated loan or optional shared-owner slot. The decoder selects absence
+from the object word, with the table word constrained by the same contract.
+Copied values can still use their own explicit discriminators.
 
-Successful method status initializes the optional result tag and any
-selected payload. Negative status leaves the entire out slot unread.
-Successful shared absence still completes companion output buffers.
+Successful method status initializes both words of an optional interface
+result. Negative status leaves the entire out slot unread. Successful shared
+absence still completes companion output buffers.
 
 Factory bootstrap and forwarding can receive a proposed `NcRawSharedOwner`.
 Their adapter checks both pointer words and exact identity before yielding the
@@ -180,24 +179,26 @@ admitted shared field acquires one independent owner of the original pair.
 
 A shared or mutable input lends a live object/table pair for the call. A
 mutable pair grants exclusive access to the target across all its projections.
-An optional input uses the tagged raw loan slot. The receiver and all arguments
-must jointly obey their declared borrowing rules.
+The receiver and all arguments must jointly obey their declared borrowing
+rules. The generated caller lends the pair from its typed `ComRef` or `ComMut`.
+A nullable object word selects the optional case. Present loans are formed
+under the established contract, without checking shape or identity again.
 
 An ordinary borrowed result writes a pair on success. The receiver borrow
 bounds the caller's use. The actual lender supplies the signed slot permissions
 and keeps the target live for that entire lifetime. A read result from a
-mutable receiver still retains that mutable receiver borrow. A selected
-pair requires both words. Optional results use the tagged slot. Borrowed results
-transfer no ownership and rejected pairs require no ownership cleanup.
+mutable receiver still retains that mutable receiver borrow. The successful
+provider lends the exact required pair or the optional pair. Borrowed results
+transfer no ownership.
 
 An explicitly scoped result replaces the out slot with a caller context and
-`void (*visit)(void *context, NcOptionalInterface loan)`, where the tagged
-payload is an `NcRawInterface` pair. The provider retains its
+`void (*visit)(void *context, NcOptionalInterface loan)`, where the optional
+pair is passed by value. The provider retains its
 actual lender, such as a field guard, until delivery finishes. Success calls
 the continuation once on the invoking thread, including for absence. Failure
 calls it zero times. The continuation must not unwind or use a present pair
-after it returns. The Rust wrapper checks pair shape, exact identity and
-cardinality. It runs the visitor only for a valid present loan. Any workers
+after it returns. The Rust wrapper checks delivery cardinality and runs the
+visitor for a present loan. Any workers
 borrowing that loan must finish before the visit ends.
 
 Direct and checked Rust projections of the same native slot share its ABI
@@ -876,10 +877,10 @@ The accessor and native export return metadata without registration or acquisiti
 The stable getter takes a pointer to one descriptor-pointer output slot and
 returns `NcStatus`. The descriptor starts with C fields `uint32_t abi_magic`
 and `uint32_t abi_version` at byte offsets 0 and 4. The consumer reads the
-version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e434159`).
+version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e43415a`).
 The version must equal `NC_COM_ABI_VERSION` before the consumer reads the
 complete immutable descriptor. Static registration checks the same header.
-The `NCAY` marker admits this ABI v4 draft. Earlier `NCAX`, `NCAW`, `NCAV`, `NCAU`, `NCAO`, `NCAF`, `NCAB`, `NCOM` and
+The `NCAZ` marker admits this ABI v4 draft. Earlier `NCAY`, `NCAX`, `NCAW`, `NCAV`, `NCAU`, `NCAO`, `NCAF`, `NCAB`, `NCOM` and
 unmarked layouts are rejected before reading the complete descriptor or host
 table. The getter name and both descriptor field offsets remain fixed.
 

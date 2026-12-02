@@ -240,9 +240,11 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             fn actions(&self, input: &[Action], output: &mut [Action]) -> Result<()>;
             fn modes(&self, input: &[Mode]) -> Result<Mode>;
             fn borrow(&self, value: &Payload, object: &Owned) -> Result<()>;
+            fn borrow_optional(&self, object: Option<&Owned>) -> Result<bool>;
             fn consume(&self, owner: ComBox<Owned>) -> Result<()>;
             fn number(&self, value: u32) -> Result<u32>;
             fn shared(&self) -> Result<ComArc<Owned>>;
+            fn optional_shared(&self, present: bool) -> Result<Option<ComArc<Owned>>>;
             fn exclusive(&self) -> Result<ComBox<Owned>>;
             fn weak_shared(&self) -> Result<ComWeak<Owned>>;
             fn borrowed(&self) -> Result<&Owned>;
@@ -269,29 +271,29 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         .iter()
         .find(|field| field.ident.as_ref().is_some_and(|ident| ident == "borrow"))
         .unwrap();
-    assert!(definition_docs(&raw_borrow.attrs).contains("lends live shared access through the call"));
+    assert!(definition_docs(&raw_borrow.attrs).contains("exact interface with live shared access through the call"));
     assert!(generated.contains("is a required shared loan"));
     for (table, method, receiver, loan, presence) in [
         (
             "ShapesVTable",
             "borrowed",
             "shared target access for the call",
-            "lends shared target access and transfers no ownership",
+            "lends shared target access without transferring ownership",
             "A successful required result has two non-null pointers",
         ),
         (
             "ExclusiveLoansVTable",
             "borrowed_mut",
             "exclusive target access across all projections for the call",
-            "lends exclusive target access and transfers no ownership",
-            "Tag zero denotes successful absence",
+            "lends exclusive target access without transferring ownership",
+            "Two null pointers denote successful absence",
         ),
         (
             "ExclusiveLoansVTable",
             "scoped_mut",
             "shared target access for the call",
             "lends exclusive target access for the complete callback",
-            "Tag zero denotes successful absence",
+            "Two null pointers denote successful absence",
         ),
     ] {
         let slot = file
@@ -315,6 +317,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         ("actions", vec![3, 6]),
         ("modes", vec![3]),
         ("borrow", vec![1, 2]),
+        ("borrow_optional", vec![1]),
         ("consume", vec![1]),
         ("number", vec![1]),
     ] {
@@ -330,10 +333,15 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         for parameter in parameters {
             let physical = signature.inputs[parameter].ty.to_token_stream().to_string();
             assert!(docs.contains(&format!("ABI storage `{physical}`")), "{method}: {physical}: {docs}");
+            if method == "borrow_optional" {
+                assert_eq!(signature.inputs[parameter].ty, syn::parse_quote!(::neocogi_com_sdk::ComRaw<self::OwnedAbi>));
+                assert!(docs.contains("two null pointers for absence"));
+            }
         }
     }
     for (method, contract) in [
         ("shared", "one shared owner"),
+        ("optional_shared", "Two null pointers denote absence"),
         ("exclusive", "sole exclusive owner"),
         ("weak_shared", "shared weak control token"),
     ] {
@@ -353,6 +361,9 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         let returned = docs.lines().find(|line| line.starts_with("On success,")).unwrap();
         assert!(returned.contains(&format!("`out` receives `{physical}`")), "{method}: {docs}");
         assert!(returned.contains(contract), "{method}: {docs}");
+        if method == "optional_shared" {
+            assert_eq!(&*out.elem, &syn::parse_quote!(::neocogi_com_sdk::NcRawSharedOwner<self::OwnedAbi>));
+        }
         if method == "weak_shared" {
             assert!(physical.contains("ComWeak"));
             assert!(!returned.contains("object/table pair"), "a shared weak result transfers one header token");
@@ -375,9 +386,15 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             fn borrow(&self, value: NcValueRef<'_, Payload>, _object: ComRef<'_, OwnedAbi>) -> Result<(), NcStatus> {
                 assert_eq!(value.to_owned()?.value, 73); Ok(())
             }
+            fn borrow_optional(&self, object: Option<ComRef<'_, OwnedAbi>>) -> Result<bool, NcStatus> {
+                Ok(object.is_some())
+            }
             fn consume(&self, owner: ComBox<OwnedAbi>) -> Result<(), NcStatus> { drop(owner); Ok(()) }
             fn number(&self, value: u32) -> Result<u32, NcStatus> { Ok(value) }
             fn shared(&self) -> Result<ComArc<OwnedAbi>, NcStatus> { Ok(self.shared.clone()) }
+            fn optional_shared(&self, present: bool) -> Result<Option<ComArc<OwnedAbi>>, NcStatus> {
+                Ok(present.then(|| self.shared.clone()))
+            }
             fn exclusive(&self) -> Result<ComBox<OwnedAbi>, NcStatus> {
                 Ok(ComBox::new(UniqueValue))
             }
@@ -394,6 +411,10 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             assert_eq!(calls.modes(NcCopyFromBufferOffset::new(0, &[Mode::On])), Ok(Mode::On));
             let shared = calls.shared().unwrap();
             calls.borrow(NcValueRef::new(&Payload { value: 73 }).unwrap(), shared.as_com_ref()).unwrap();
+            assert_eq!(calls.borrow_optional(None), Ok(false));
+            assert_eq!(calls.borrow_optional(Some(shared.as_com_ref())), Ok(true));
+            assert!(calls.optional_shared(false).unwrap().is_none());
+            assert_eq!(calls.optional_shared(true).unwrap().unwrap().as_raw(), shared.as_raw());
             assert_eq!(calls.borrowed().unwrap().as_raw(), shared.as_raw());
             let unique = calls.exclusive().unwrap();
             calls.consume(unique).unwrap();

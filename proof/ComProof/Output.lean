@@ -194,30 +194,19 @@ theorem complete_native_owner_error (slot : Wire.OwnerSlot) (status : Int32)
   rw [Wire.typed_owner_error_ignores_output slot status negative]
   rfl
 
-/-- The zero tag leaves the typed owner unread and still completes buffers. -/
+/-- Two null words select shared-owner absence and still complete buffers. -/
 theorem complete_native_owner_absent (status : Int32)
-    (success : Wire.classifyNativeStatus status = .success)
-    (read : Unit → Wire.PresentPair) (prefixes : List Prefix) :
-    complete (Wire.completeNativeOwner (.shared true) status (fun () => ⟨0, read⟩)) prefixes =
+    (success : Wire.classifyNativeStatus status = .success) (prefixes : List Prefix) :
+    complete (Wire.completeNativeOwner (.shared true) status (fun () => none)) prefixes =
       complete (.accepted none) prefixes := by
-  rw [Wire.optional_owner_absence_ignores_payload status success]
-
-/-- An invalid tag makes the result fail before any companion buffer commits
-and establishes no cleanup obligation. -/
-theorem complete_native_owner_invalid_tag (status : Int32)
-    (success : Wire.classifyNativeStatus status = .success) (wire : Wire.Tagged Wire.PresentPair)
-    (nonzero : wire.tag ≠ 0) (notPresent : wire.tag ≠ 1) (prefixes : List Prefix) :
-    complete (Wire.completeNativeOwner (.shared true) status (fun () => wire)) prefixes =
-      .failure (.result .invalidTag) none := by
-  rw [Wire.optional_owner_invalid_tag status success wire nonzero notPresent]
-  rfl
+  rw [Wire.optional_owner_absent status success]
 
 /-- The first failing buffer leaves the original typed owner as the exact
 cleanup obligation, for any declared owning slot. -/
 theorem complete_native_owner_first_error {slot : Wire.OwnerSlot} {status : Int32}
     {read : Unit → slot.ResultWire} {owner : slot.Payload}
     (success : Wire.classifyNativeStatus status = .success)
-    (selected : slot.select (read ()) = .ok (some owner))
+    (selected : slot.select (read ()) = some owner)
     {earlier : List Prefix} {bad : Prefix} {error : Error}
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
     (badCheck : acquirePrefix bad = .error error) (later : List Prefix) :
@@ -231,7 +220,7 @@ owner and the checked prefix counts. -/
 theorem complete_native_owner_success {slot : Wire.OwnerSlot} {status : Int32}
     {read : Unit → slot.ResultWire} {owner : slot.Payload}
     (success : Wire.classifyNativeStatus status = .success)
-    (selected : slot.select (read ()) = .ok (some owner))
+    (selected : slot.select (read ()) = some owner)
     (valid : ∀ buffer ∈ prefixes, buffer.Valid) :
     complete (Wire.completeNativeOwner slot status read) prefixes =
       .success (some (.owned (slot.token owner))) (prefixes.map Prefix.written) :=
@@ -324,12 +313,12 @@ example : complete sharedReturn [shortPrefix, shortPrefix] =
 example : complete sharedReturn [shortPrefix, invalidFlag] =
     .failure (.element 1) (some (.shared ⟨11, 20⟩)) := rfl
 
-example (read : Unit → Wire.PresentPair) :
-    complete (Wire.completeNativeOwner (.shared true) 1 (fun () => ⟨0, read⟩)) [shortPrefix] =
+example :
+    complete (Wire.completeNativeOwner (.shared true) 1 (fun () => none)) [shortPrefix] =
       .success none [1] := rfl
 
-example (read : Unit → Wire.PresentPair) :
-    complete (Wire.completeNativeOwner (.shared true) 1 (fun () => ⟨0, read⟩)) [shortPrefix, invalidFlag] =
+example :
+    complete (Wire.completeNativeOwner (.shared true) 1 (fun () => none)) [shortPrefix, invalidFlag] =
       .failure (.element 1) none := rfl
 
 /-!

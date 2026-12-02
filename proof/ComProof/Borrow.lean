@@ -175,15 +175,15 @@ def ResultGrant.declaration (grant : ResultGrant) (delivery : ResultDelivery) : 
   ⟨grant.receiverAccess, grant.access, grant.mode, delivery, grant.identity⟩
 
 /-- Binding declarations and provider admission evidence. The latter attests
-that this checked call has a real lender through the required lifetime.
-Ordinary and scoped delivery use the same present pair checked in `Wire.lean`.
-Scoped authority starts at the first exact present callback pair. -/
+that this typed call has a real lender through the required lifetime.
+Ordinary and scoped delivery carry the same exact present pair.
+Scoped authority starts at the first present callback. -/
 structure CheckedResults where
   /-- Exact declaration lookup by the invoked slot. -/
   slots : SlotId → Option ResultSlot
   /-- Checked invocation and lawful live-lender premise for a concrete result. -/
   granted : ResultGrant → ResultDelivery → Prop
-  /-- Identity read from each readable native table. -/
+  /-- Identity supplied by each table, used to state the exact-view premise. -/
   identityAt : Nat → Option Wire.Identity
   /-- Actual declaring slot of each distinct native invocation. -/
   invokedSlot : Nat → Option SlotId
@@ -198,7 +198,7 @@ def CheckedResults.Admits (context : CheckedResults) (grant : ResultGrant)
   context.slots grant.slot = some (grant.declaration delivery) ∧
     context.granted grant delivery ∧
     grant.pair.objectWord = grant.lenderObject ∧
-    Wire.checkRequiredPair context.identityAt grant.identity grant.pair.toRaw = .ok grant.pair ∧
+    context.identityAt grant.pair.tableWord = some grant.identity ∧
     context.invokedSlot grant.invocation = some grant.slot
 
 /-- Source recorded on the issue event and on the installed edge. -/
@@ -352,7 +352,7 @@ inductive Event where
   | issue (scope : Scope) (source : LoanSource)
   | finish (scope : Scope)
   /-- A callback attempt that supplies no new loan. -/
-  | noLoan (invocation : Nat) (slot : SlotId) (wire : Wire.Tagged Wire.RawPair)
+  | noLoan (invocation : Nat) (slot : SlotId) (wire : Option Wire.PresentPair)
   /-- Return from precisely the installed scoped result. -/
   | finishResult (grant : ResultGrant)
 
@@ -552,7 +552,7 @@ def Event.isPlain : Event → Prop
   | _ => True
 
 /-- Only the real Wire first-entry transition can install an ABI result visitor.
-Absence, rejection and duplicates update the invocation without opening loans.
+Absence and duplicates update the invocation without opening loans.
 Finishing removes the matched edge and keeps that invocation's history. -/
 inductive Step (context : CheckedResults) (access : Access) (place : Place) (mode : Threading) :
     State → Event → State → Prop where
@@ -560,18 +560,18 @@ inductive Step (context : CheckedResults) (access : Access) (place : Place) (mod
       Step context access place mode ⟨before, progress⟩ event ⟨after, progress⟩
   | enter : LoanStep context access place mode before (.issue .visitor (.result grant)) after →
       grant.fitsRoot access place mode →
-      Wire.advanceVisitor context.identityAt grant.identity (progress grant.invocation)
-        (.attempt (.present grant.pair.toRaw)) = some .visiting →
+      Wire.advanceVisitor (progress grant.invocation)
+        (.attempt (some grant.pair)) = some .visiting →
       Step context access place mode ⟨before, progress⟩ (.issue .visitor (.result grant))
         ⟨after, progress.record grant.invocation .visiting⟩
   | noLoan : context.invokedSlot invocation = some slot →
       context.slots slot = some declaration → declaration.delivery = .visitor →
-      Wire.advanceVisitor context.identityAt declaration.identity (progress invocation) (.attempt wire) =
+      Wire.advanceVisitor (progress invocation) (.attempt wire) =
         some next → next ≠ .visiting →
       Step context access place mode ⟨loans, progress⟩ (.noLoan invocation slot wire)
         ⟨loans, progress.record invocation next⟩
   | finish : LoanStep context access place mode before (.finishResult grant) after →
-      Wire.advanceVisitor context.identityAt grant.identity (progress grant.invocation) .finish =
+      Wire.advanceVisitor (progress grant.invocation) .finish =
         some next →
       Step context access place mode ⟨before, progress⟩ (.finishResult grant)
         ⟨after, progress.record grant.invocation next⟩
@@ -586,7 +586,7 @@ theorem Step.enter_fresh
       rename_i before after progress
       by_cases unused : progress grant.invocation = .unvisited
       · exact unused
-      · rw [Wire.later_delivery_does_not_validate _ unused] at first
+      · rw [Wire.later_delivery_skips_loan _ unused] at first
         cases first
 
 /-- The installed visitor's invocation starts tracking the running visit. -/
@@ -611,7 +611,7 @@ theorem Step.enter_admitted
       | visitor => exact admitted
 
 private theorem advance_stays_started (advanced :
-    Wire.advanceVisitor identityAt expected progress event = some next) : next ≠ .unvisited := by
+    Wire.advanceVisitor progress event = some next) : next ≠ .unvisited := by
   intro unused
   subst next
   cases progress <;> cases event <;> simp [Wire.advanceVisitor] at advanced

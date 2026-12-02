@@ -8,8 +8,8 @@ extern crate self as fixture_borrowed_calls;
 test_contracts::borrowed_calls!();
 
 use neocogi_com_sdk::{
-    ComArc, ComInterface, ComRaw, ComRef, ComWeak, IUnknownVTable, NcOutputBuffer, NcRawSharedOwner, NcStatus, ValueOption, NC_E_ABI_VERSION, NC_E_CLOSED,
-    NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_OK,
+    ComArc, ComInterface, ComRaw, ComRef, ComWeak, IUnknownVTable, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_INVALID_ARG, NC_OK, NcOutputBuffer, NcRawSharedOwner,
+    NcStatus,
     lifetime::{IUNKNOWN_VTABLE, NcObjectTypeInfo, NcSharedLifetimeState},
 };
 use std::{
@@ -81,7 +81,7 @@ unsafe extern "C" fn call_receiver(
     bad: *mut u8,
     bad_written: *mut u64,
     scenario: u8,
-    out: *mut ValueOption<ComArc<IDerivedCounterAbi>>,
+    out: *mut NcRawSharedOwner<IDerivedCounterAbi>,
 ) -> NcStatus {
     assert_eq!((good_len, bad_len), (1, 1));
     // SAFETY: The paired stack adapter and all prepared outputs are live.
@@ -94,19 +94,10 @@ unsafe extern "C" fn call_receiver(
     }
     match scenario {
         2 => {
-            unsafe { out.write(ValueOption::from_option(None)) };
+            unsafe { out.write(NcRawSharedOwner { view: ComRaw::null() }) };
             return NcStatus::from_code(1);
         }
-        3 => {
-            unsafe {
-                out.write(ValueOption {
-                    present: 2,
-                    payload: core::mem::MaybeUninit::uninit(),
-                })
-            };
-            return NC_OK;
-        }
-        4 => return NC_E_CLOSED,
+        3 => return NC_E_CLOSED,
         _ => {}
     }
     let object = Box::into_raw(Box::new(Returned {
@@ -134,7 +125,7 @@ unsafe extern "C" fn call_receiver(
     } else {
         result
     };
-    unsafe { out.write(ValueOption::from_option(Some(result))) };
+    unsafe { out.write(result.into_raw()) };
     NcStatus::from_code(1)
 }
 
@@ -150,7 +141,7 @@ unsafe extern "C" fn call_result(
     _: *mut u8,
     _: *mut u64,
     _: u8,
-    _: *mut ValueOption<ComArc<IDerivedCounterAbi>>,
+    _: *mut NcRawSharedOwner<IDerivedCounterAbi>,
 ) -> NcStatus {
     NC_E_CLOSED
 }
@@ -192,8 +183,7 @@ fn header_free_receiver_survives_rejected_result_and_late_output_failure() {
         (0, NC_E_INVALID_ARG, 1),
         (1, NC_E_ABI_VERSION, 1),
         (2, NC_E_INVALID_ARG, 0),
-        (3, NC_E_INVALID_TAG, 0),
-        (4, NC_E_CLOSED, 0),
+        (3, NC_E_CLOSED, 0),
     ] {
         let events = Rc::new(Events::default());
         let receiver = Receiver {

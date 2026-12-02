@@ -660,13 +660,8 @@ const _: () = {
                 __nc_arg_1_0_offset,
                 __nc_arg_1_0_values.as_slice(),
             );
-            let __nc_arg_2_0 = match unsafe {
-                crate::ComRef::<self::IObjectChildrenAbi>::try_from_raw(__nc_arg_2_0)
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
-                }
+            let __nc_arg_2_0 = unsafe {
+                crate::ComRef::<self::IObjectChildrenAbi>::from_raw(__nc_arg_2_0)
             };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)

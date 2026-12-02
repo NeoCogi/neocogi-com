@@ -207,7 +207,7 @@ theorem settle_rejected_factory_transfer (ready : FactoryTransferReady call comm
   exact ⟨_, ⟨ready, ⟨error, rejected⟩, release⟩, release.release_decrements, release.frame⟩
 
 /-- A generated method returns a typed strong owner. A successful optional
-slot selects its owner by tag. Failure leaves the entire slot inactive. -/
+slot carries its exact pair or two null words. Failure leaves the slot unread. -/
 structure TypedSharedCall where
   /-- Whether the declared shared slot permits absence. -/
   optional : Bool
@@ -220,7 +220,7 @@ structure TypedSharedCall where
   /-- The producer declares the credit moved by this call's active slot. -/
   transfers : Wire.PresentPair → Shared.State → Prop
 
-/-- Status and any optional tag select the typed owner before companion buffers. -/
+/-- Status and any optional absence select the typed owner before companion buffers. -/
 def TypedSharedCall.readResult (call : TypedSharedCall) : Wire.ResultCompletion :=
   Wire.completeNativeOwner (.shared call.optional) call.status call.read
 
@@ -787,7 +787,7 @@ identify the returned credit.
 private def typedOriginal : Wire.PresentPair := ⟨7, 11⟩
 
 private def typedCall : TypedSharedCall :=
-  ⟨true, 1, fun () => .present typedOriginal, [shortPrefix, badPrefix], fun pair _ => pair = typedOriginal⟩
+  ⟨true, 1, fun () => some typedOriginal, [shortPrefix, badPrefix], fun pair _ => pair = typedOriginal⟩
 
 private theorem typed_ready : TypedTransferReady typedCall sharedBacking typedOriginal (world 1) :=
   ⟨rfl, rfl, by decide, Or.inl rfl⟩
@@ -810,19 +810,16 @@ example : typedSuccess.completion = .success (some (.owned (.shared typedOrigina
     TypedTransferStep typedSuccess sharedBacking 4 typedOriginal .inFlight (world 1) .published (world 1) :=
   publish_typed_output ⟨rfl, rfl, typed_ready.counted, typed_ready.backing⟩ shortPrefix_valid
 
-/-- Absence still checks the bad buffer. An invalid tag or negative status
-skips buffers and leaves the typed caller without an owner to settle. -/
-example (inactive : Unit → Wire.PresentPair) :
-    let absent := { typedCall with read := fun () => ⟨0, inactive⟩ }
-    let invalid := { typedCall with read := fun () => ⟨2, inactive⟩ }
+/-- Absence still checks the bad buffer. Negative status keeps the slot
+unread and skips buffers. Neither outcome can settle an owner. -/
+example :
+    let absent := { typedCall with read := fun () => none }
     let failed := { typedCall with status := -5 }
     absent.completion = .failure (.element 7) none ∧
-      invalid.completion = .failure (.result .invalidTag) none ∧
       failed.completion = .failure (.result (.native 5)) none ∧
       (∀ next, ¬ TypedTransferStep absent sharedBacking 4 typedOriginal .inFlight (world 1) .released next) ∧
-      (∀ next, ¬ TypedTransferStep invalid sharedBacking 4 typedOriginal .inFlight (world 1) .released next) ∧
       (∀ next, ¬ TypedTransferStep failed sharedBacking 4 typedOriginal .inFlight (world 1) .released next) := by
-  refine ⟨rfl, rfl, rfl, ?_, ?_, ?_⟩
+  refine ⟨rfl, rfl, ?_, ?_⟩
   all_goals
     intro next
     exact no_untransferred_settlement (fun ready => by cases ready.admitted)

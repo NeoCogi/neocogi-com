@@ -68,6 +68,8 @@ fn main(runtime: RuntimeHandle) {
     alias.set_caption(Some(second.as_com_ref())).unwrap();
     let caption = ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| caption.to_string().unwrap()).unwrap();
     assert_eq!(caption.as_deref(), Some("replacement caption"));
+    alias.set_caption(None).unwrap();
+    assert_eq!(ExampleObjectAbi::with_caption(object.as_com_ref(), |_| ()), Ok(None));
     drop(alias);
 
     object.resize(Extent { width: 44, height: 31 }).expect("replace dimensions");
