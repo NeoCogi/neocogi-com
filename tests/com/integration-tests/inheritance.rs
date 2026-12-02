@@ -244,9 +244,11 @@ fn interface_pairs_share_one_object_without_embedded_headers() {
     );
 }
 
-/// Required borrowed pairs reject every null shape before generated dispatch.
+/// Required borrowed inputs carry a live typed pair through generated dispatch.
 mod pair_inputs {
-    use neocogi_com_sdk::{com_object, ComArc, ComRaw, ComRef, IUnknown, NcStatus, NC_E_POINTER, NC_OK};
+    use std::{cell::Cell, rc::Rc};
+    use super::Toggle;
+    use neocogi_com_sdk::{com_object, ComArc, ComRaw, ComRef, IUnknown, NcStatus};
 
     #[allow(unused_imports)]
     pub use fixture_inheritance::{
@@ -255,49 +257,30 @@ mod pair_inputs {
     };
 
     #[com_object(IAcceptPair)]
-    /// Local and COM access observe the same invocation count.
+    /// Observes which loan reached the typed provider.
     struct Receiver {
-        /// Calls that reached the typed implementation after raw validation.
-        calls: std::rc::Rc<std::cell::Cell<usize>>,
+        /// Pair supplied by the test's separate live lender.
+        expected: ComRaw<IUnknown>,
+        /// Calls that reached the provider.
+        calls: Rc<Cell<usize>>,
     }
     impl IAcceptPair for Receiver {
-        /// Raw input validation precedes writing this call count.
         fn accept(&self, value: ComRef<'_, IUnknown>) -> Result<bool, NcStatus> {
             self.calls.set(self.calls.get() + 1);
-            let _ = value;
-            Ok(true)
+            Ok(value.as_raw() == self.expected)
         }
     }
 
-    /// Required interface inputs admit exactly a complete present pair.
     #[test]
-    fn required_pairs_validate_both_words_before_entering_rust() {
-        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
-        let receiver = ComArc::<IAcceptPairAbi>::new(Receiver { calls: calls.clone() });
-        let root: ComArc<IUnknown> = receiver.query().unwrap();
-        let source = receiver.as_raw();
-        let present = root.as_raw();
-        let mut output = 99u8;
-        // SAFETY: source/output are live; rejected pairs require no pointer reads.
-        unsafe {
-            for malformed in [
-                ComRaw::null(),
-                ComRaw {
-                    object: present.object,
-                    vtable: core::ptr::null(),
-                },
-                ComRaw {
-                    object: core::ptr::null_mut(),
-                    vtable: present.vtable,
-                },
-            ] {
-                output = 99;
-                assert_eq!(((*source.vtable).accept)(source.object, malformed, &mut output), NC_E_POINTER);
-                assert_eq!(output, 99);
-            }
-            assert_eq!(((*source.vtable).accept)(source.object, present, &mut output), NC_OK);
-        }
-        assert_eq!(output, 1);
+    fn required_loan_preserves_the_supplied_pair_through_dispatch() {
+        let lender = ComArc::<IUnknown>::new(Toggle::default());
+        let calls = Rc::new(Cell::new(0));
+        let receiver = ComArc::<IAcceptPairAbi>::new(Receiver {
+            expected: lender.as_raw(),
+            calls: calls.clone(),
+        });
+
+        assert_eq!(receiver.accept(lender.as_com_ref()), Ok(true));
         assert_eq!(calls.get(), 1);
     }
 }

@@ -36,8 +36,8 @@ interface IToggle: IButton {
 }
 
 #[id("cdd59aae-c8a3-57cb-a507-36da69d84fda")]
-/// A mutating receiver makes accidental entry with malformed arguments visible.
+/// A fixture for forwarding an established required loan to its provider.
 interface PairInputsIAcceptPair {
-    /// Reports presence and counts only successfully decoded invocations.
+    /// Reports whether the provider received the expected object and table.
     fn accept(&self, value: &IUnknown) -> Result<bool>;
 }
