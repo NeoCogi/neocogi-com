@@ -27,15 +27,38 @@ The [proof boundary](#proof-boundary) describes the manual correspondence.
 
 ## Run the F# examples
 
-The [F# constraints script](ABI_V4_CONSTRAINTS.fsx) gives concrete executable
-traces and pairs Rust examples with their F# constraints in the comments.
-The script uses modeled addresses and IDs. The Lean theorems prove the
-stated properties of the Lean model, and the native tests exercise Rust.
-From the repository root, run it with the .NET SDK.
+The [F# constraints script](ABI_V4_CONSTRAINTS.fsx) runs concrete traces of the
+same ABI v4 models as the Lean project. Run it from the repository root with
+the .NET SDK.
 
 ```sh
 dotnet fsi --warnaserror+ --exec proof/ABI_V4_CONSTRAINTS.fsx
 ```
+
+| Lean model | What the F# examples check |
+| --- | --- |
+| [Wire](ComProof/Wire.lean) and [Output](ComProof/Output.lean) | Status and tag gating, exact admission of required and optional pairs, the scoped delivery protocol, preservation of a transferred view or its cleanup obligation, and grouped output publication after the first-result and prefix checks |
+| [Borrow](ComProof/Borrow.lean), [Borrow examples](ComProof/BorrowExamples.lean), and [Boxed](ComProof/Boxed.lean) | Evidence for each declared result and its actual lender, the order in which borrowers and workers can enter and finish, retained progress after a scoped edge ends, and transfer or destruction of an idle boxed owner |
+| [Shared](ComProof/Shared.lean) and [Shared custody](ComProof/SharedCustody.lean) | Bounded local counts and terminal expiration, allocation-indexed weak acquisition, signed selection and budget gates, typed and erased result settlement, and one-time promotion completion across interleavings |
+
+The script evaluates wire and output decisions and checks each transition or
+supplied evidence record in the example traces. Lean proves the stated
+properties for every input or trace satisfying its premises. The
+correspondence between the models is maintained by hand.
+
+Both models use symbolic addresses and assume live storage, readable active
+fields, the provider's actual lender or transferred ownership credit, exact
+catalog metadata, and signed thread permissions. The
+[proof boundary](#proof-boundary) lists the Rust obligations, including
+pointer validity and layout, lexical scope, and atomic ordering. The native
+tests exercise the Rust implementation.
+
+The F# traces use Lean's current boundaries. Shared count operations use a
+local snapshot except where [Shared custody](ComProof/SharedCustody.lean)
+indexes them by allocation. Raw factory rejection models one release, and the
+catalog supplies canonical selection as a premise. The loan model checks
+ordinary results and scoped relays using the lender and nesting rules in
+[Borrow](ComProof/Borrow.lean).
 
 ## Find the proof from the Rust code
 
