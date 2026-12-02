@@ -1,7 +1,9 @@
 // Run from the repository root with dotnet fsi --warnaserror+ --exec proof/ABI_V4_CONSTRAINTS.fsx
 //
-// Start with the examples below. Each check executes a concrete trace of the
-// corresponding Lean rules. The Lean build checks the quantified theorems.
+// Start at WireExamples for ABI values, BorrowExamples for ComRef/ComMut and
+// ComBox, or SharedExamples for ComArc/ComWeak. Read each Rust excerpt with the
+// F# constraint beside it. The check below the pair executes that constraint.
+// The Lean build checks the corresponding quantified rules.
 // Addresses and IDs are symbolic. Readable metadata, actual lender authority,
 // ownership on transfer, and atomic publication are premises of both models.
 //
@@ -1080,6 +1082,7 @@ module WireExamples =
         | Ok value -> value
         | Error error -> failwithf "Unexpected wire rejection %A" error
 
+    // Put unread in a slot, table, or element reader to assert it is skipped.
     let private unread _ = failwith "Inactive storage was read."
 
     let run () =
@@ -1101,28 +1104,66 @@ module WireExamples =
         let stalePair = Wire.admitRequired { raw with TableWord = 12n } |> get
         let absent : Wire.Tagged<Wire.RawPair> = Wire.encodeOptional unread None
 
-        // Rust ComRef::try_from_raw rejects either missing word before reading
-        // a table. In the required restore call, a live leaf's list has count 0.
-        //     assert_eq!(children.count(), Ok(0));
-        //     assert_eq!(children.get(0).unwrap_err(), NC_E_OUT_OF_RANGE);
-        // Lean distinguishes the both-null and half-null causes.
+        // Rust in crates/core/src/arc.rs (nullable_slots_and_header_free_borrows).
+        //     let borrow = unsafe { ComRef::try_from_raw(view) }.unwrap();
+        //     assert_eq!(borrow.as_raw(), view);
+        //     let missing = ComRaw { vtable: core::ptr::null(), ..view };
+        //     assert_eq!(unsafe { ComRef::try_from_raw(missing) }.unwrap_err(), NC_E_POINTER);
+        // F# constraint (Lean Wire.checkRequiredPair). The exact view keeps
+        // (object 7, table 10). Either missing word stops before identity
+        // lookup. Wire distinguishes two nulls from a single missing word.
         check "required absent" (Wire.checkRequiredPair unread identity empty = Error Wire.RequiredPairAbsent)
         for half in [halfObject; halfTable] do
             check "required half-null skips table" (Wire.checkRequiredPair unread identity half = Error Wire.MalformedPair)
             check "raw selection half-null skips catalog" (Wire.selectRawSharedView (fun _ _ -> unread ()) identity half = Error Wire.MalformedPair)
         check "required exact pair preserves words" (Wire.checkRequiredPair identityAt identity raw = Ok pair)
+        // Rust in crates/host/src/persistence/children/tests.rs.
+        //     let adapter = Children { values: &[] };
+        //     let list = adapter.as_com_ref();
+        //     assert_eq!(list.count(), Ok(0));
+        //     assert_eq!(list.get(0).unwrap_err(), NC_E_OUT_OF_RANGE);
+        // F# constraint (Lean Wire.checkRequiredPair). (20, 21) is the required
+        // list loan. The list's count is zero after successful admission.
+        // A missing word, another interface, or a stale digest skips count.
+        let childrenIdentity = { identity with Iid = Guid("00000000-0000-0000-0000-000000000002") }
+        let children : Wire.RawPair = { ObjectWord = 20n; TableWord = 21n }
+        let childListIdentityAt = function
+            | 21n -> Some childrenIdentity
+            | 22n -> Some { childrenIdentity with Digest = stale.Digest }
+            | table -> identityAt table
         let countChildren (from: Wire.PresentPair) =
-            // The fixture represents the list at object 7 as empty.
-            if from.ObjectWord = 7n then 0 else unread ()
+            if from.ObjectWord = 20n then 0 else unread ()
         check "required leaf dispatches a live empty list"
-            (Wire.checkRequiredPair identityAt identity raw |> Result.map countChildren = Ok 0)
+            (Wire.checkRequiredPair childListIdentityAt childrenIdentity children |> Result.map countChildren = Ok 0)
+        for table in [10n; 22n] do
+            check "wrong leaf IID or digest skips count"
+                (Wire.checkRequiredPair childListIdentityAt childrenIdentity { children with TableWord = table }
+                 |> Result.map unread = Error Wire.WrongIdentity)
+        for missing, error in
+            [ empty, Wire.RequiredPairAbsent
+              { children with ObjectWord = 0n }, Wire.MalformedPair
+              { children with TableWord = 0n }, Wire.MalformedPair ] do
+            check "incomplete leaf skips table and count"
+                (Wire.checkRequiredPair unread childrenIdentity missing |> Result.map unread = Error error)
+
+        // A Rust method thunk recovers its receiver before dispatch.
+        // F# constraint (Lean Wire.withReceiver). Zero skips recovery. A live
+        // receiver supplies the original object address to recovery.
         check "receiver recovery sees the original address" (Wire.withReceiver raw.ObjectWord Ok = Ok 7n)
         check "null receiver skips recovery" (Wire.withReceiver 0n unread = Error Wire.RequiredPairAbsent)
 
-        // Rust ValueOption selects one arm after the declared byte. The complete
-        // caller then checks the selected loan or takes an already typed owner.
-        //     let absent = ValueOption::<ComRaw<IUnknown>>::from_option(None);
-        //     assert!(unsafe { ComRef::try_from_optional_raw(absent) }.unwrap().is_none());
+        // Rust in crates/core/src/arc.rs (nullable_slots_and_header_free_borrows).
+        //     let raw_absent = ValueOption::<ComRaw<IUnknown>>::from_option(None);
+        //     let raw_null = ValueOption::from_option(Some(ComRaw::<IUnknown>::null()));
+        //     let raw_invalid = ValueOption { present: 2, payload: MaybeUninit::uninit() };
+        //     unsafe {
+        //         assert!(ComRef::<IUnknown>::try_from_optional_raw(raw_absent).unwrap().is_none());
+        //         assert_eq!(ComRef::<IUnknown>::try_from_optional_raw(raw_null).unwrap_err(), NC_E_POINTER);
+        //         assert_eq!(ComRef::<IUnknown>::try_from_optional_raw(raw_invalid).unwrap_err(), NC_E_INVALID_TAG);
+        //     }
+        // F# constraint (Lean Wire.checkBorrowedPair and Wire.Tagged.decode).
+        // Tag 0 returns Ok None without reading the pair. Tag 1 reads it and
+        // requires both words. Every other tag returns InvalidTag without a read.
         for tag in [0uy .. 255uy] do
             let wire : Wire.Tagged<Wire.RawPair> =
                 { Tag = tag; Read = if tag = 1uy then (fun () -> raw) else unread }
@@ -1134,11 +1175,22 @@ module WireExamples =
             check "all 256 optional loan tags" (Wire.checkBorrowedPair identityAt identity (Wire.Optional wire) = expected)
         check "selected both-null is a required-pair error"
             (Wire.checkBorrowedPair unread identity (Wire.Optional (Wire.present empty)) = Error Wire.RequiredPairAbsent)
+        for half in [halfObject; halfTable] do
+            check "selected half-null skips identity lookup"
+                (Wire.checkBorrowedPair unread identity (Wire.Optional (Wire.present half)) = Error Wire.MalformedPair)
         check "optional round trip keeps the alternative exact table"
             (Wire.checkBorrowedPair identityAt identity (Wire.Optional (Wire.encodeOptional unread (Some alternate))) = Ok (Some alternate))
+        // Rust in crates/core/src/arc.rs (validate_present_table).
+        // A mismatched IID returns NC_E_NOINTERFACE. A stale digest for the
+        // same IID returns NC_E_ABI_VERSION. Missing metadata returns NC_E_POINTER.
+        // F# constraint (Lean Wire.checkPresent). Table 12 has a stale digest,
+        // table 13 a different IID. Lean groups these under WrongIdentity.
         for tableWord, error in [12n, Wire.WrongIdentity; 13n, Wire.WrongIdentity; 14n, Wire.MissingIdentity] do
             check "signed rejection after shape"
                 (Wire.checkRequiredPair identityAt identity { raw with TableWord = tableWord } = Error error)
+        // F# constraint (Lean Wire.completeResult). The Rust caller checks
+        // status before reading its output slot. On success the IDL declaration
+        // supplies Access.Exclusive for a returned ComMut.
         check "negative status skips even the tag and table readers"
             (Wire.completeResult unread identity Access.Exclusive (Wire.Failure 4u) unread = Wire.Rejected (Wire.Native 4u, None))
         check "typed ordinary result records declared access and exact pair"
@@ -1146,9 +1198,12 @@ module WireExamples =
               Wire.Accepted (Some (Wire.Borrowed (Access.Exclusive, pair))))
         check "native minimum status magnitude" (Wire.classifyNativeStatus Int32.MinValue = Wire.Failure 2147483648u)
 
-        // Rust raw boxed import admits the supplied table before searching the
-        // allocation's catalog. Checked raw transfers keep the original custody.
+        // Rust in crates/core/src/boxed.rs (ComBox::try_from_raw).
+        //     let wire = boxed.into_raw();  // moves the right to drop the box
         //     let child = unsafe { ComBox::<IValueAbi>::try_from_raw(wire) }?;
+        // F# constraint (Lean Wire.adoptBoxedInput). Exact alternate (7, 11)
+        // becomes canonical (7, 10). A rejected complete transfer still owes
+        // one drop for its original object and carries those original words.
         let lookup objectWord requested =
             if objectWord = 7n && requested = identity then Ok 10n else Error Wire.WrongIdentity
         let tables : Wire.TableLookup = { SuppliedIdentity = identityAt; BoxedCanonical = lookup }
@@ -1164,6 +1219,13 @@ module WireExamples =
         check "boxed canonical rejection owes original table"
             (Wire.adoptBoxedInput rejectingTables identity (Wire.toRaw alternate) =
               Wire.Rejected (Wire.WrongIdentity, Some (Wire.Boxed alternate)))
+        // Rust raw weak transfer (crates/core/src/weak.rs and testing.rs).
+        //     let weak_wire = observer.into_raw();  // one control word
+        //     let missing = NcSharedWeakRaw { control: core::ptr::null_mut() };
+        //     assert_eq!(unsafe { testing::try_weak_from_raw::<IValueAbi>(missing) }.unwrap_err(), NC_E_POINTER);
+        // F# constraint (Lean Wire.adoptWeakInput). Zero carries no credit and
+        // skips identity checks. A complete rejected transfer still owes one
+        // weak release at its original control address.
         check "raw null weak has no cleanup"
             (Wire.adoptWeakInput (fun _ _ -> unread ()) identity { ControlWord = 0n } =
               Wire.Rejected (Wire.RequiredPairAbsent, None))
@@ -1173,6 +1235,12 @@ module WireExamples =
         check "raw exact weak carries its control"
             (Wire.adoptWeakInput (fun control expected -> if control = 7n && expected = identity then Ok () else unread ())
                 identity { ControlWord = 7n } = Wire.Accepted (Some (Wire.Owned (Wire.WeakShared 7n))))
+        // Rust in crates/core/src/factory_result.rs (complete_present).
+        //     if self.status.is_err() { return Err(self.status); }
+        //     let owner = ManuallyDrop::into_inner(unsafe { self.payload.owner });
+        // F# constraint (Lean Wire.completeNativeFactory). A negative status
+        // skips the owner arm. Positive status 1 selects a required transfer.
+        // A complete stale transfer still owes its original strong release.
         check "negative factory status skips the raw arm"
             (Wire.completeNativeFactory unread identity -4 unread = Wire.Rejected (Wire.Native 4u, None))
         check "factory code one forwards original exact pair"
@@ -1186,14 +1254,17 @@ module WireExamples =
         check "erased projection rejection names original transfer"
             (Wire.completeFactoryProjection lookup stale alternate = Wire.Rejected (Wire.WrongIdentity, Some (Wire.Shared alternate)))
 
-        // Rust initializes one admitted owner on native success, and moves it
-        // into a local before fallible output conversion. In borrowed_calls.rs
-        // an invalid second bool leaves both prefixes unpublished and drops the owner.
+        // Rust in tests/com/integration-tests/borrowed_calls.rs, scenario 0.
         //     let mut good = NcOutputBuffer::new();
         //     let mut bad = NcOutputBuffer::new();
         //     let result = borrowed.malformed_output(good.output(0, 1), bad.output(0, 1), 0);
         //     assert_eq!(result.unwrap_err(), NC_E_INVALID_ARG);
         //     assert!(good.is_empty() && bad.is_empty());
+        //     assert_eq!(events.destroyed.get(), 1);
+        // F# constraint (Lean Output.complete). Read the main result first.
+        // If an element in the second prefix fails, publish no lengths and
+        // return the original transferred owner for release. Code 4 is the
+        // magnitude of NC_E_INVALID_ARG. A returned loan owes no release.
         let good : Output.Prefix = { Capacity = 1UL; Written = 1UL; Check = fun _ -> Ok () }
         let late : Output.Prefix =
             { Capacity = 3UL; Written = 3UL
@@ -1212,6 +1283,10 @@ module WireExamples =
             (Output.complete sharedResult [good] |> Output.forwardedCount = 1UL)
         check "a rejected prefix leaves the forwarded count at zero"
             (Output.complete sharedResult [countError] |> Output.forwardedCount = 0UL)
+        // Rust generated methods return ComArc, ComBox, or ComWeak by value.
+        // F# constraint (Lean Wire.completeNativeOwner and Output.complete). These slots
+        // carry one owner each. Valid outputs publish the owner. A later
+        // failure returns the same owner as a cleanup obligation.
         let slots =
             [ Wire.RequiredShared (fun () -> pair), token
               Wire.RequiredBoxed (fun () -> pair), Wire.Boxed pair
@@ -1226,6 +1301,14 @@ module WireExamples =
         for slot in [Wire.RequiredShared unread; Wire.RequiredBoxed unread; Wire.RequiredWeak unread; Wire.OptionalShared unread] do
             check "negative method status gates every owner slot"
                 (Output.complete (Wire.completeNativeOwner -4 slot) [unreachable] = Output.Failure (Output.Error.Result (Wire.Native 4u), None))
+        // Rust Option<ComArc<I>> and companion NcOutputBuffer values.
+        // Rust in borrowed_calls.rs, scenario 2, writes an optional None
+        // while the second output still contains an invalid bool.
+        //     unsafe { out.write(ValueOption::from_option(None)) };
+        //     return NcStatus::from_code(1);
+        // F# constraint (Lean Wire.completeNativeOwner and Output.complete).
+        // With status 1 and tag 0, valid companion lengths still publish and
+        // a bad prefix still rejects the call. An invalid tag skips all prefixes.
         let optional tag = Wire.OptionalShared (fun () -> { Tag = tag; Read = unread })
         check "tag zero still publishes both valid nonempty prefixes"
             (Output.complete (Wire.completeNativeOwner 1 (optional 0uy)) [good; good] = Output.Success (None, [1UL; 1UL]))
@@ -1234,9 +1317,11 @@ module WireExamples =
         check "invalid tag skips payload and buffers"
             (Output.complete (Wire.completeNativeOwner 0 (optional 255uy)) [unreachable] = Output.Failure (Output.Error.Result Wire.InvalidTag, None))
 
-        // Rust with_caption returns Ok(None) after one absent delivery. A
-        // duplicate skips its payload and returns NC_E_INVALID_ARG on completion.
+        // Rust in examples/com-host/src/main.rs (empty caption).
         //     assert_eq!(ExampleObjectAbi::with_caption(object.as_com_ref(), |_| ()), Ok(None));
+        // F# constraint (Lean Wire.replayVisitor). One absent delivery
+        // completes without opening a loan. A present delivery completes
+        // only after the visitor returns.
         let visit status events =
             Wire.replayVisitor identityAt identity Wire.Unvisited events
             |> Option.map (Wire.completeVisitor status)
@@ -1245,6 +1330,13 @@ module WireExamples =
             (visit Wire.Success [Wire.Attempt absent] = Some (Ok Wire.Delivery.Absent))
         check "present delivery completes after one finish"
             (visit Wire.Success [deliver; Wire.Finish] = Some (Ok Wire.Delivery.Visited))
+        // Rust in crates/core/src/scoped_result/tests.rs (reentrant duplicate).
+        //     assert!(matches!(result, Err(NC_E_INVALID_ARG)));
+        //     assert_eq!(visits.get(), 1);
+        //     assert_eq!(drops.get(), 1);
+        // F# constraint (Lean Wire.later_delivery_does_not_validate and
+        // Wire.replay_duplicate). The second Attempt ignores the payload,
+        // even inside a visit. Finish preserves the duplicate error.
         check "duplicate skips payload and stays terminal on finish"
             (visit Wire.Success [deliver; Wire.Attempt { Tag = 1uy; Read = unread }; Wire.Finish] =
               Some (Error Wire.VisitorCardinality))
@@ -1322,8 +1414,9 @@ module BorrowExamples =
     let private child = Branch.Child
     let private older = Branch.OlderReader
 
-    // Executable counterparts of Borrow.Trace.preserves, claim_within and
-    // writer_is_only_claim for each successful step in these traces.
+    // accepted runs Borrow.advance and expects Some nextState. refused expects
+    // None. Each accepted transition also checks the claims and tree validity
+    // from Borrow.Trace.preserves, claim_within, and writer_is_only_claim.
     let private accepted context authority state event =
         let next = advance context authority state event |> expect "Borrow event should advance."
         let active = claims authority.Access authority.Place next.Loans
@@ -1339,12 +1432,13 @@ module BorrowExamples =
     let private completion grant state =
         Wire.completeVisitor Wire.NativeStatus.Success (progress grant.Invocation state)
 
-    // Borrow.lean, "Reading through a writer before reborrowing mutably".
-    // The Rust operations are scoped as follows.
-    // let mut writer = owner.as_com_mut();
-    // { let reader = writer.as_com_ref(); let _ = reader.as_raw(); }
-    // let writer_again = writer.as_com_mut();
-    // F# uses the child path to leave the outer writer's loan installed.
+    // Rust with a ComBox owner.
+    //     let mut writer = owner.as_com_mut();
+    //     { let reader = writer.as_com_ref(); let _ = reader.as_raw(); }
+    //     let writer_again = writer.as_com_mut();
+    // F# constraint (Lean Borrow.LoanStep). While the nested reader is
+    // live, a new writer and ending the outer writer both fail. Finish
+    // the reader at [child] to permit the next mutable reborrow there.
     let private reborrowScopes () =
         let authority = { Access = Access.Exclusive; Place = receiverRoot; Mode = local }
         let advance = accepted empty authority
@@ -1365,9 +1459,15 @@ module BorrowExamples =
         refused empty { authority with Mode = send } start (reborrow [] Scope.Worker Access.Shared)
         refused empty authority start (issue [] (Request.SelectFacet (Access.Exclusive, shared)))
 
-    // BorrowExamples.lean, "A shared result from a mutable receiver".
-    // Rust's Container::child_read lends a read-only child from &mut self.
-    // The caller's Box remains reserved until the child finishes.
+    // Rust in exclusive_com.rs (Container::child_read takes &mut self).
+    //     let read = container.child_read().unwrap();
+    //     assert!(read.value().is_ok()); // last use of the child loan
+    //     container.remove().unwrap();
+    // The proof/tests/fail/read_mutably_borrowed_source.rs probe places a
+    // receiver access before the child's last use and gets E0502.
+    // F# constraint (Lean Borrow.exclusive_source_suspends_lender). The
+    // grant's ReceiverAccess is Exclusive while Access is Shared. That
+    // leaves one read claim on the child and no access to the receiver.
     let private receiverReservationAndOwner () =
         let grant = fieldGrant 1UL { DeclaringInterface = 1UL; Ordinal = 6UL } Access.Exclusive local Access.Shared shared
         let context = fixtures [(grant.Slot, declaration grant Delivery.Ordinary)] [(grant, Delivery.Ordinary)]
@@ -1380,6 +1480,12 @@ module BorrowExamples =
              && claims authority.Access authority.Place borrowed.Loans = [(Access.Shared, field)])
         refused context authority borrowed (reborrow [] Scope.Ordinary Access.Shared)
 
+        // Rust compiler probe in interface_wrapper_type_checks.rs.
+        //     let view = input.as_com_ref();
+        //     parent.store(input); // E0505 while view is still used
+        //     let _ = view.value();
+        // F# constraint (Lean Boxed.owner_action_requires_idle). Transfer
+        // and Destroy both fail on active. Finish the loan to permit either.
         let owner = Boxed.start 1UL
         let apply = Boxed.advance context local receiverRoot
         let active = apply owner (Boxed.Action.Borrow issue) |> expect "The owner lends its child."
@@ -1391,9 +1497,14 @@ module BorrowExamples =
         require "Cross-thread movement takes Send." (Boxed.advance context send receiverRoot idle (Boxed.Action.Transfer 2UL) = Some (Boxed.start 2UL))
         require "Sync alone supplies no owner transfer." (Boxed.advance context sync receiverRoot idle (Boxed.Action.Transfer 2UL) = None)
 
-    // BorrowExamples.lean, "Two readers of one child" and "A Shared parent
-    // and a Send-only child". End the older sibling independently, and
-    // check that nested workers inherit the facet actually selected.
+    // Rust in exclusive_com.rs (abi_container_transfer_and_removal_preserve_exclusive_ownership).
+    //     let first = container.child().unwrap();
+    //     let second = container.child().unwrap();
+    //     assert!(first.same_object(second));
+    //     let mut child = container.child_mut().unwrap(); // after both reads
+    // F# constraint (Lean Borrow.Tree and Borrow.LoanStep). Two edges can
+    // name the same field. Finish [older] to remove just the first one.
+    // A writer needs both edges to end.
     let private siblingsAndModes () =
         let make invocation ordinal receiverAccess access mode =
             fieldGrant invocation { DeclaringInterface = 3UL; Ordinal = ordinal } receiverAccess local access mode
@@ -1410,11 +1521,22 @@ module BorrowExamples =
         require "Both child readers coexist with the lender's residual read."
             (claims authority.Access authority.Place readers.Loans = [(Access.Shared, field); (Access.Shared, field); (Access.Shared, receiverRoot)])
         refused context authority readers (result [] Delivery.Ordinary writer)
+        // Rust in local_shared_owner_lends_two_interfaces_from_one_boxed_child.
+        //     let shared = receiver.shared_child();
+        //     let transfer = receiver.transfer_child();
+        //     assert_eq!(shared.as_raw().object, transfer.as_raw().object);
+        //     std::thread::scope(|scope| {
+        //         assert_eq!(scope.spawn(move || shared.value()).join().unwrap(), Ok(42));
+        //     });
+        // F# constraint (Lean Borrow.read_worker_requires_sync). The newest
+        // edge is Send-only, so its read cannot go to a worker. The older
+        // Shared facet has Sync. Its worker must join before that edge ends.
         refused context authority readers (reborrow [child] Scope.Worker Access.Shared)
         let running = advance readers (reborrow [older; child] Scope.Worker Access.Shared)
         refused context authority running (finish [older] Scope.Ordinary)
         let joined = advance running (finish [older; child] Scope.Worker)
         let stillReading = advance joined (finish [older] Scope.Ordinary)
+        refused context authority stillReading (result [] Delivery.Ordinary writer)
         let idle = advance stillReading (finish [] Scope.Ordinary)
         advance idle (result [] Delivery.Ordinary writer) |> ignore
 
@@ -1422,15 +1544,19 @@ module BorrowExamples =
         let widenedContext = { context with Granted = fun _ _ -> true }
         refused widenedContext authority start (result [] Delivery.Ordinary stronger)
 
-    // This call is from scoped_mutable_result_holds_field_guard_through_joined_worker.
-    // IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut loan| {
-    //     std::thread::scope(|scope| {
-    //         let mut loan = loan.as_com_mut();
-    //         scope.spawn(move || loan.set(84)).join().unwrap().unwrap();
-    //     });
-    //     assert_eq!(loan.value(), Ok(84));
-    // }).unwrap().unwrap();
-    // F# leaves the RefCell guard's projection live through the same join.
+    // Rust in exclusive_com.rs (scoped_mutable_result_holds_field_guard_through_joined_worker).
+    //     IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |mut loan| {
+    //         std::thread::scope(|scope| {
+    //             let mut loan = loan.as_com_mut();
+    //             scope.spawn(move || loan.set(84)).join().unwrap().unwrap();
+    //         });
+    //         assert_eq!(loan.value(), Ok(84));
+    //     }).unwrap().unwrap();
+    // F# constraint (Lean Borrow.Step and Borrow.writing_worker_checks_returned_permission).
+    // The provider's RefCell guard owns the selected field projection. The
+    // path is guard -> field -> reborrow -> visitor -> worker. The returned
+    // facet has Send and no Sync, so the worker can write. Join it before
+    // finishing the visit, then end the reborrow and the field projection.
     let private independentGuard () =
         let guard = root 2UL
         let selected = descend guard [0UL]
@@ -1472,17 +1598,30 @@ module BorrowExamples =
         refused context authority (project replacement) (result [child] Delivery.Visitor grant)
         refused context { authority with Place = sibling } start (result [] Delivery.Visitor grant)
 
-        // Borrow.Event.canNest limits the relay to ordinary guard operations.
+        // F# constraint (Lean Borrow.Event.canNest). The projection and its
+        // reborrow above can relay the visit. An ordinary result edge has
+        // no rule for relaying an independent visit.
         let carriedThroughResult = advance start (result [] Delivery.Ordinary relay)
         refused context authority carriedThroughResult (result [child] Delivery.Visitor grant)
-        // Ordinary borrowed results from independently retained external storage
-        // fall outside this receiver/descendant model. The native ABI still
-        // requires the actual lender to cover the full receiver-bounded lifetime.
+        // Rust analogue with an independent lender that covers the full
+        // receiver-bounded lifetime.
+        //     static EXTERNAL: u32 = 63;
+        //     fn ordinary_result(_receiver: &mut ()) -> &u32 { &EXTERNAL }
+        // F# constraint (Lean Borrow.LoanOrigin). There is no ordinary
+        // result case with a different authority root. This refusal exposes
+        // an existing limit of the model for the valid Rust lifetime above.
         refused context authority projected (result [child] Delivery.Ordinary external)
 
-    // Rust local_receiver_lends_an_independently_owned_facet_of_its_allocation
-    // lends another facet of the same allocation from a different guard tree.
-    // The invocation ledger retains first-entry history after that visit ends.
+    // Rust in exclusive_com.rs (local_receiver_lends_an_independently_owned_facet_of_its_allocation).
+    // In ISameAllocationLenderAbi::with_lend's callback:
+    //     let raw_loan = loan.as_raw();
+    //     assert_eq!(raw_loan, exact_shared);
+    //     assert_eq!(raw_loan.object, raw_local.object);
+    //     assert_ne!(raw_loan.vtable.cast::<c_void>(), raw_local.vtable.cast::<c_void>());
+    // F# constraint (Lean Borrow.LoanOrigin and Borrow.Step.enter_admitted).
+    // Receiver and Lender share an allocation address. Their RootId values
+    // differ because the retained guard supplies the loan. The visitor
+    // records the invocation and exact table, which must match at entry.
     let private visitorLedger () =
         let guard = root 3UL
         let baseSlot = { DeclaringInterface = 6UL; Ordinal = 0UL }
@@ -1529,6 +1668,13 @@ module BorrowExamples =
         refused generous authority start (result [] Delivery.Visitor { grant with Identity = otherIdentity; Pair = pair grant.LenderObject 42n })
         refused generous authority start (result [] Delivery.Visitor { grant with Pair = pair 12n grant.Pair.TableWord })
 
+        // Rust in scoped_result/tests.rs (reentrant duplicate).
+        //     assert!(matches!(result, Err(NC_E_INVALID_ARG)));
+        //     assert_eq!(visits.get(), 1);
+        //     assert_eq!(drops.get(), 1);
+        // F# constraint (Lean Borrow.Step.noLoan and Borrow.Step.finish).
+        // The duplicate opens no loan and the first loan stays installed
+        // until its visitor returns. After that, the invocation remains failed.
         let unread () = failwith "An inactive or duplicate callback read its payload."
         let duplicate = advance visited (Event.NoLoan (grant.Invocation, baseSlot, { Tag = 1uy; Read = unread }))
         require "A duplicate leaves the original callback's loan live." (duplicate.Loans = visited.Loans)
@@ -1536,6 +1682,9 @@ module BorrowExamples =
         require "Duplicate survives callback return."
             (closed.Loans = Tree.Idle && completion grant closed = Error Wire.Error.VisitorCardinality)
 
+        // Rust's empty caption example returns Ok(None) without a visit.
+        // F# constraint (Lean Borrow.Step.noLoan). An absent or invalid
+        // first delivery leaves Tree.Idle and consumes the invocation.
         let firstNonLoans: (Wire.Tagged<Wire.RawPair> * Result<Wire.Delivery, Wire.Error>) list =
             [({ Tag = 0uy; Read = unread }, Ok Wire.Delivery.Absent)
              ({ Tag = 2uy; Read = unread }, Error Wire.Error.InvalidTag)
@@ -1560,9 +1709,17 @@ module BorrowExamples =
         require "The selected view can end after its callback returns."
             ((advance localFinished (finish [] Scope.Ordinary)).Loans = Tree.Idle)
 
-    // The inherited calls in BorrowExamples.lean use the base's slot while
-    // reserving the derived receiver. Rust's derived.child_read() and
-    // IExclusiveLenderAbi::with_child_visit take the same mutable receiver.
+    // Rust in exclusive_com.rs (derived_mutable_loan_uses_inherited_ordinary_and_scoped_lenders).
+    //     let read = derived.child_read().unwrap();
+    //     std::thread::scope(|scope| scope.spawn(move || assert_eq!(read.value(), Ok(42))).join().unwrap());
+    //     derived.reset().unwrap();
+    //     let written = IExclusiveLenderAbi::with_child_visit(derived.as_com_mut(), |mut child| {
+    //         std::thread::scope(|scope| scope.spawn(move || child.set(73)).join().unwrap())
+    //     });
+    //     assert_eq!(written, Ok(Some(Ok(()))));
+    // F# constraint (Lean BorrowExamples.lean). Both grants use slots from
+    // the base interface and reserve the derived receiver. Its next use
+    // waits for the worker and result loan to finish.
     let private inheritedLoans () =
         let baseSlot = { DeclaringInterface = 5UL; Ordinal = 0UL }
         let read = fieldGrant 14UL baseSlot Access.Exclusive local Access.Shared shared
@@ -1586,9 +1743,18 @@ module BorrowExamples =
         require "Ordinary and visitor results release the same receiver after their workers join."
             (finished.Loans = Tree.Idle && completion visit finished = Ok Wire.Delivery.Visited)
 
-    // Rust moved_inputs_support_receiver_and_scoped_loans lets visit_input
-    // lend(Some(child.as_com_ref())) before dropping its provider-local box.
-    // Boxed.advance uses that local box as the visitor's independent root.
+    // Rust in exclusive_com.rs (moved_inputs_support_receiver_and_scoped_loans).
+    //     assert_eq!(
+    //         IContainerAbi::with_visit_input(container.as_com_ref(), child, |loan| {
+    //             assert_eq!(local_drops.load(Ordering::SeqCst), 0);
+    //             loan.value().unwrap()
+    //         }),
+    //         Some(42)
+    //     );
+    //     assert_eq!(local_drops.load(Ordering::SeqCst), 1);
+    // F# constraint (Lean BorrowExamples.provider_local_loan_ends_before_moved_input_drops).
+    // The call owns the moved box. Its local authority root lends to the
+    // visitor. Destroy can succeed only after the callback loan ends.
     let private movedInputLoan () =
         let providerBox = root 4UL
         let slot = { DeclaringInterface = 1UL; Ordinal = 7UL }
@@ -1603,9 +1769,15 @@ module BorrowExamples =
         let finished = apply active (Boxed.Action.Borrow (finishResult [] grant)) |> expect "The provider callback returns."
         require "The provider can drop after callback return." (apply finished Boxed.Action.Destroy = Some Boxed.State.Destroyed)
 
-    // Boxed.malformed_moved_input_preserves_other_cleanup. A generated thunk
-    // settles both transferred boxes even if the first failing slot prevents
-    // provider dispatch. A successful adoption can change its table.
+    // Rust in exclusive_com.rs (boxed_inputs_drop_on_early_rejection).
+    //     let status = unsafe { ((*raw.vtable).offer)(raw.object, half, 0, right.into_raw(), &mut output) };
+    //     assert_eq!(status, NC_E_POINTER);
+    //     assert_eq!(drops.load(Ordering::SeqCst), 1);
+    //     assert_eq!(calls.get(), 0);
+    // F# constraint (Lean Boxed.malformed_moved_input_preserves_other_cleanup).
+    // The half-null slot contributes no box. The other slot still owes
+    // its drop, whichever parameter came first. A valid import can
+    // canonicalize its table while preserving the original allocation.
     let private movedInputCustody () =
         let exact = identity 8 0uy
         let stale = identity 8 1uy
@@ -1679,6 +1851,10 @@ module SharedExamples =
 
     let private root = pair 7n 10n
     let private alternateRoot = pair 7n 13n
+    // state owners pending weakOwners phase counts one allocation's handles.
+    // An ordinary owner and a pending upgrade each supply one strong count.
+    // weakOwners counts ComWeak handles. Shared.State adds the implicit weak
+    // count that keeps the allocation in place during value destruction.
     let private world = Map.ofList [ 7n, state 1I 0I 1I Live; 8n, state 1I 1I 1I Live ]
     let private expired = state 0I 0I 1I Destroyed
     let private expiredWorld = Map.ofList [ 7n, expired; 8n, expired ]
@@ -1705,6 +1881,15 @@ module SharedExamples =
                                     require "zero weak admits no transition" (before.Weak > 0I)
                                     require "destroyed stays destroyed" (before.Phase <> Destroyed || after.Phase = Destroyed)
 
+        // Rust with one live ComArc and a ComWeak, using the successful branch.
+        //     let promoted = weak.upgrade().unwrap().unwrap();
+        //     drop(owner);
+        //     assert_eq!(promoted.as_raw().object, weak.as_raw().control.cast());
+        //     drop(promoted);
+        //     assert!(weak.upgrade().unwrap().is_none());
+        // F# constraint (Lean Shared.Step and Shared.terminal_zero). If last
+        // release wins, upgrade cannot acquire. If the upgrade CAS wins,
+        // its pending count survives release and becomes the published owner.
         let anchored = world[7n]
         let ownerWins = trace 2I anchored [ Ordinary ReleaseStrong; Ordinary FinishDestruction ]
         let promotionWins = trace 2I anchored [ AcquireForUpgrade; Ordinary ReleaseStrong; LookupSucceeded ]
@@ -1719,6 +1904,10 @@ module SharedExamples =
             (step 2I AcquireForUpgrade (state 1I 1I 1I Live) = None)
         require "lookup requires acquisition"
             (step 2I LookupSucceeded anchored = None && step 2I LookupFailed anchored = None)
+        // Rust's value destructor may drop a weak-to-self field.
+        // F# constraint (Lean Shared.finish_destruction_releases_implicit_weak).
+        // Dropping that field during Destroying removes an explicit count.
+        // FinishDestruction releases the implicit count after the value is gone.
         let droppedSelf = trace 2I initial [ Ordinary RetainWeak; Ordinary ReleaseStrong; Ordinary ReleaseWeak ]
         require "ordinary destructor keeps implicit storage after its sole weak drops"
             (droppedSelf = Some (state 0I 0I 0I (Destroying false)))
@@ -1735,6 +1924,16 @@ module SharedExamples =
             (canTransferShared true true && not (canTransferShared true false)
              && not (canTransferShared false true) && not (canTransferShared false false))
 
+    // Rust in interface_wrappers.rs (shared_identity_queries_preserve_the_exact_adapter_view).
+    //     let original = owner.as_raw();
+    //     let cloned = owner.clone();
+    //     assert_eq!(cloned.as_raw(), original);
+    //     let equivalent = owner.query::<EquivalentDerived>().unwrap();
+    //     assert_eq!(equivalent.as_raw().cast::<IDerivedAbi>(), original);
+    //     assert_eq!(owner.query::<OtherDerivedRevision>().unwrap_err(), NC_E_ABI_VERSION);
+    // F# constraint (Lean Shared.CheckedAcquisition). The exact
+    // query keeps alternateRoot (7, 13) and increments strong once, like
+    // clone. The canonical table is 10. A stale digest does not retain.
     let private checkStrongSelection () =
         let before = world[7n]
         let refused = query 3I lookup rootIdentity stale root before
@@ -1751,6 +1950,13 @@ module SharedExamples =
         let lender = lenderFromRaw identityAt rootIdentity (Wire.toRaw alternateRoot) |> ok
         require "strong decode retains the exact original pair"
             (decode 3I lender before = Some (Ok alternateRoot, state 2I 0I 1I Live))
+        // Rust in crates/host/src/persistence/save_object_tree.rs.
+        //     let remaining_after_root = limits.objects.checked_sub(1).ok_or(NC_E_OUT_OF_RANGE)?;
+        //     if limits.depth == 0 { return Err(NC_E_OUT_OF_RANGE); }
+        // Later, the writer can call object.query::<IPersistableAbi>().
+        // F# constraint (Lean Shared.checkRootBudget and Shared.selectSaveRoot).
+        // A zero object or depth budget returns BudgetOutOfRange before the
+        // catalog or strong retain. A valid budget allows one facet retain.
         let full = state 3I 0I 1I Live
         let inactive _ _ = failwith "budget refusal reached catalog lookup"
         for objects, depth in [ 0I, 1I; 1I, 0I ] do
@@ -1762,8 +1968,15 @@ module SharedExamples =
         require "downgrade retains the original control"
             (downgrade 4I root before = Some (7n, state 1I 0I 2I Live))
 
-        // SharedCustody.face_views_share_one_owner_domain composes local selection
-        // and retain with the same count location for each view.
+        // Rust example with one Face implementing IFaceA and IFaceB.
+        //     let a = owner.query::<IFaceAAbi>().unwrap();
+        //     let b = owner.query::<IFaceBAbi>().unwrap();
+        //     assert_eq!(a.as_raw().object, b.as_raw().object);
+        //     drop(a);
+        //     drop(b);
+        // F# constraint (Lean SharedCustody.face_views_share_one_owner_domain).
+        // Tables 11 and 12 share object 7. The count goes 1 -> 2 -> 3
+        // on query, then back to 1 on drop. Object 8 never changes.
         let acquire requested (current: World) =
             let result, next = query 4I lookup rootIdentity requested root current[7n] |> some "facet retain"
             let selected = ok result
@@ -1777,6 +1990,30 @@ module SharedExamples =
              && one[8n] = world[8n] && two[8n] = world[8n] && droppedB.After = world)
 
     let private checkWeak () =
+        // Rust with one live ComArc.
+        //     let weak = owner.downgrade();
+        //     let copy = weak.clone();
+        //     assert_eq!(copy.as_raw().control.cast(), owner.as_raw().object);
+        //     let promoted = copy.upgrade().unwrap().unwrap();
+        //     assert_eq!(promoted.as_raw().object, owner.as_raw().object);
+        // F# constraint (Lean Shared.Step). Downgrade and weak clone give
+        // two explicit weak counts. AcquireForUpgrade adds a pending
+        // strong count. LookupSucceeded turns it into an ordinary owner
+        // while leaving the total strong count at two.
+        let withCopy = trace 4I initial [ Ordinary RetainWeak; Ordinary RetainWeak ] |> some "two weak owners"
+        let acquiring = step 4I AcquireForUpgrade withCopy |> some "upgrade acquired"
+        let promoted = step 4I LookupSucceeded acquiring |> some "upgrade published"
+        require "downgrade and clone preserve strong while upgrade publishes once"
+            (withCopy.Strong = 1I && withCopy.WeakOwners = 2I && withCopy.Weak = 3I
+             && acquiring.Pending = 1I && acquiring.Strong = 2I
+             && promoted.Pending = 0I && promoted.Owners = 2I && promoted.Strong = 2I)
+
+        // Rust in lifetime/tests.rs (checked_weak_transport_balances_tokens_before_and_after_destruction).
+        //     let acquired = unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::default()) }.unwrap();
+        // F# constraint (Lean SharedCustody.WeakAcquisition). With an
+        // explicit token still held, a decoded weak can retain even after
+        // strong reaches zero. Only the original control changes. A
+        // budget error keeps both counts unchanged.
         let check control requested =
             if knownControl control && requested = rootIdentity then Ok () else Error Wire.WrongIdentity
         let lender = weakLenderFromRaw check rootIdentity { ControlWord = 7n } |> ok
@@ -1797,6 +2034,13 @@ module SharedExamples =
         let staleDecode = decodeFixtureWeak 4I check stale { ControlWord = 7n } inactiveBudget expiredWorld
         require "weak fixture cannot decode a mismatched signature"
             (staleDecode = Some (Error Wire.WrongIdentity, expiredWorld))
+        // Rust in lifetime/tests.rs (expired_query_retains_a_second_weak_owner).
+        //     let selected = ManuallyDrop::new(source.query::<AlternateInterface>().unwrap());
+        //     assert!(source.same_object(&*selected));
+        // F# constraint (Lean SharedCustody.expired_weak_query_preserves_control).
+        // A query for another exact facet uses the original catalog. It takes
+        // one weak count on control 7 with strong still zero. Same-exact
+        // queries reuse the identity without a catalog search.
         let same = queryWeak 4I unreadableCatalog rootIdentity lender expiredWorld
         require "same exact weak query skips catalog" (same = Some (Ok 7n, retained))
         require "expired weak re-query retains the original allocation"
@@ -1808,6 +2052,16 @@ module SharedExamples =
             (queryWeak 4I (fun _ _ -> failwith "reclaimed storage reached catalog") stale lender freed = None
              && decodeWeak 4I lender (fun () -> Error Wire.BudgetOutOfRange) freed = None)
 
+    // Rust in factory_result.rs (typed_and_factory_transfers_use_the_same_exact_identity_and_original_release).
+    // The test runs the following branch with status NcStatus::from_code(1).
+    //     let accepted = result.unwrap();
+    //     assert_eq!(accepted.view, view);
+    // The stale branch instead observes one destruction and the weak
+    // token still holding the storage.
+    // F# constraint (Lean SharedCustody.settle_rejected_factory_transfer).
+    // Exact raw adoption keeps the incoming alternate table. A rejected
+    // complete transfer releases control 7, leaving control 8 alone.
+    // Negative status or an incomplete pair supplies no release obligation.
     let private checkFactory () =
         let declares (original: Wire.PresentPair) _ = original = alternateRoot
         let call =
@@ -1833,6 +2087,12 @@ module SharedExamples =
                 (completeFactory inactive = Wire.Rejected (cause, None)
                  && rejectFactory 4I knownControl inactive world = None)
 
+        // Rust in factory_result.rs (erased factory result).
+        //     let pair = unsafe { self.complete_present(&expected) }?;
+        //     let pair = unsafe { raw::select_shared_owner(pair, &IUnknown::INTERFACE_ID) }?;
+        // F# constraint (Lean SharedCustody.FactoryProjectionStep). The
+        // model projects to facet A. Success swaps only the table and
+        // transfers the existing strong count. Failure releases it once.
         let published = settleErasedProjection 4I knownControl call lookup facetAIdentity InFlight world
         require "erased publication substitutes only the table and moves its credit"
             (published = Some (Publication (pair 7n 11n, world)))
@@ -1844,10 +2104,19 @@ module SharedExamples =
                 (settleErasedProjection 4I knownControl call (fun _ _ -> failwith "terminal phase looked up catalog")
                     stale (phaseOf settled) world = None)
 
+    // Rust in borrowed_calls.rs (scenario 0, returned Some(owner) and bad bool).
+    //     let result = borrowed.malformed_output(good.output(0, 1), bad.output(0, 1), 0);
+    //     assert_eq!(result.unwrap_err(), NC_E_INVALID_ARG);
+    //     assert!(good.is_empty() && bad.is_empty());
+    //     assert_eq!(events.destroyed.get(), 1);
+    // F# constraint (Lean SharedCustody.settle_typed_late_output). The typed
+    // slot transfers the pair (7, 11). After the bad output, the release is
+    // on object 7 once. On success, publish that pair and the checked
+    // lengths without changing any count.
     let private checkTypedOutput () =
         let original = pair 7n 11n
         let shortPrefix : Output.Prefix = { Capacity = 2UL; Written = 1UL; Check = fun _ -> Ok () }
-        let badPrefix : Output.Prefix = { shortPrefix with Check = fun _ -> Error 7u }
+        let badPrefix : Output.Prefix = { shortPrefix with Check = fun _ -> Error 4u }
         let skippedPrefix : Output.Prefix = { shortPrefix with Check = fun _ -> failwith "inactive buffer checked" }
         let call =
             { Status = 1
@@ -1856,9 +2125,9 @@ module SharedExamples =
               Transfers = fun proposal _ -> proposal = original }
         let settle call phase = settleTyped 4I knownControl call phase world
         require "late typed output error exposes only cleanup of the original owner"
-            (completeTyped call = Output.Failure (Output.Error.Element 7u, Some (Wire.Shared original)))
+            (completeTyped call = Output.Failure (Output.Error.Element 4u, Some (Wire.Shared original)))
         match settle call InFlight |> some "typed output release" with
-        | Rejection (Output.Error.Element 7u, release) ->
+        | Rejection (Output.Error.Element 4u, release) ->
             require "typed rejection releases only the transferred allocation"
                 (release.Control = 7n && release.After[7n].Strong = 0I && release.After[8n] = world[8n])
         | other -> failwithf "Unexpected typed settlement %A" other
@@ -1879,7 +2148,7 @@ module SharedExamples =
             { call with Status = -5; Slot = OptionalShared (fun () -> failwith "negative status read tag")
                         Prefixes = [skippedPrefix] }
         for inactive, cause in
-            [ absent, Output.Error.Element 7u; invalid, Output.Error.Result Wire.InvalidTag; failed, Output.Error.Result (Wire.Native 5u) ] do
+            [ absent, Output.Error.Element 4u; invalid, Output.Error.Result Wire.InvalidTag; failed, Output.Error.Result (Wire.Native 5u) ] do
             require "without an active typed owner there is no settlement"
                 (completeTyped inactive = Output.Failure (cause, None) && settle inactive InFlight = None)
 
@@ -1901,8 +2170,12 @@ module SharedExamples =
         let finish attempt before =
             finishPromotion 4I context attempt before |> some "pending promotion completion"
 
-        // Lean's first handoff restores an earlier numeric snapshot while the
-        // second invocation still holds its pending credit on this same control.
+        // Rust calls weak.upgrade() once per invocation. Its CAS acquires a
+        // strong count and lookup either returns ComArc or rolls it back.
+        // F# constraint (Lean SharedCustody.interleaved_promotions_cannot_replay).
+        // Two calls on one weak can have pending credits at once. With the
+        // same count snapshot as after the first CAS, the first invocation
+        // may already be settled and only the second may finish.
         let one = acquire first start
         let two = acquire second one
         require "two invocations may share one explicit weak anchor"
@@ -1922,6 +2195,9 @@ module SharedExamples =
         require "settled invocation cannot replay against another invocation's pending count"
             (finishPromotion 4I context first firstFinished = None
              && startPromotion 4I context first bothFinished = None)
+        // F# constraint (Lean SharedCustody.PromotionKey). An allocation at
+        // a reused address still has its own lifetime key. Epoch here
+        // models that distinction for call history.
         require "a reused native address gets a distinct lifetime key"
             (slotOf { first with Lifetime = { lifetime with Epoch = 1UL } } bothFinished = Unused)
 
@@ -1936,6 +2212,19 @@ module SharedExamples =
             (droppedClone.Counts[7n] = state 2I 0I 1I Live && droppedClone.Counts[8n] = world[8n]
              && finishPromotion 4I context first droppedClone = None)
 
+        // Rust in lifetime/tests.rs (failed_promotion_rollback_destroys_the_final_owner).
+        // With expected = NC_E_ABI_VERSION for the stale digest:
+        //     assert_eq!(upgrade(control, &requested).unwrap_err(), expected);
+        //     assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+        //     assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
+        //     assert_eq!(upgrade(control, &requested).unwrap(), None);
+        //     NcSharedLifetimeState::weak_release(present(control));
+        //     // After weak_release, observed.freed is 1.
+        // F# constraint (Lean SharedCustody.FinishPromotion.rollback_retains_weak_anchor
+        // and expired_cannot_negotiate). If the last ordinary owner has
+        // dropped, a stale lookup rolls the pending count back to zero
+        // and starts destruction. Expired upgrade skips negotiation.
+        // The final explicit weak release reclaims the storage.
         let pendingAlone = acquire second start |> ordinary 7n ReleaseStrong
         let rejected, destroying = finish second pendingAlone
         require "failed final lookup starts rollback destruction with borrowed weak anchor"
