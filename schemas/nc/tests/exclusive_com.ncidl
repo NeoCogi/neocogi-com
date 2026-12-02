@@ -99,3 +99,25 @@ interface IChildFacets {
     fn shared_child(&self) -> &IValue;
     fn transfer_child(&self) -> &ITransferCell;
 }
+
+/// The provider relays the call's live mutable argument.
+interface IMutableRelay {
+    #[scoped]
+    fn relay_mut(&self, target: &mut IValue) -> Result<Option<&mut IValue>>;
+}
+
+/// The provider relays the call's live shared argument.
+interface ISharedRelay {
+    #[scoped]
+    fn relay_read(&self, target: &IValue) -> Result<Option<&IValue>>;
+}
+
+/// Two shared child borrows from the same parent authority.
+interface ISiblings {
+    fn relay_child(&self) -> &ISharedRelay;
+    fn value_child(&self) -> &IValue;
+}
+
+interface IIndependentOrdinary {
+    fn outside_read(&mut self) -> &ISharedRead;
+}

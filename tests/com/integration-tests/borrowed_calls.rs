@@ -69,7 +69,7 @@ unsafe extern "C" fn result_value(_: *mut c_void, out: *mut u32) -> NcStatus {
     NC_OK
 }
 
-/// Simulates a native call with one valid prefix and one invalid bool byte.
+/// Returns an optional owner and two boolean output prefixes. Scenario 4 publishes both prefixes.
 unsafe extern "C" fn call_receiver(
     this: *mut c_void,
     _: u64,
@@ -83,17 +83,23 @@ unsafe extern "C" fn call_receiver(
     scenario: u8,
     out: *mut NcRawSharedOwner<IDerivedCounterAbi>,
 ) -> NcStatus {
-    assert_eq!((good_len, bad_len), (1, 1));
+    assert_eq!((good_len, bad_len), (1, if scenario == 4 { 2 } else { 1 }));
     // SAFETY: The paired stack adapter and all prepared outputs are live.
     let receiver = unsafe { &*this.cast::<Receiver>() };
     unsafe {
         good.write(1);
         good_written.write(1);
-        bad.write(2);
-        bad_written.write(1);
+        if scenario == 4 {
+            bad.write(0);
+            bad.add(1).write(1);
+            bad_written.write(2);
+        } else {
+            bad.write(2);
+            bad_written.write(1);
+        }
     }
     match scenario {
-        2 => {
+        2 | 4 => {
             unsafe { out.write(NcRawSharedOwner { view: ComRaw::null() }) };
             return NcStatus::from_code(1);
         }
@@ -227,4 +233,24 @@ fn borrowed_builtin_handles_share_copy_and_utf8_validation() {
     let mut out = [0; 3];
     borrowed.copy_to(9, &mut out).unwrap();
     assert_eq!(&out, "☃".as_bytes());
+}
+
+#[test]
+fn absent_shared_owner_still_publishes_both_valid_prefixes() {
+    let events = Rc::new(Events::default());
+    let receiver = Receiver { events: events.clone(), returned: RefCell::new(None) };
+    // SAFETY: the stack adapter lends its exact pair throughout this test.
+    let borrowed = unsafe {
+        ComRef::<IDerivedCounterAbi>::from_raw(ComRaw {
+            object: core::ptr::from_ref(&receiver).cast_mut().cast(),
+            vtable: &RECEIVER_TABLE,
+        })
+    };
+    let mut good = NcOutputBuffer::new();
+    let mut bad = NcOutputBuffer::new();
+    let result = borrowed.malformed_output(good.output(0, 1), bad.output(0, 2), 4).unwrap();
+    assert!(result.is_none());
+    assert_eq!(good.as_slice(), [true]);
+    assert_eq!(bad.as_slice(), [false, true]);
+    assert_eq!(events.destroyed.get(), 0);
 }

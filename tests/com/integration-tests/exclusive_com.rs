@@ -906,3 +906,186 @@ fn local_shared_owner_lends_two_interfaces_from_one_boxed_child() {
     });
     assert_eq!(transfer.value(), Ok(42));
 }
+
+#[com_object(interfaces(IMutableRelay, ISharedRelay))]
+struct Relay;
+
+impl IMutableRelay for Relay {
+    fn relay_mut<R>(&self, input: ComMut<'_, IValueAbi>, deliver: impl for<'borrow> FnOnce(Result<Option<ComMut<'borrow, IValueAbi>>, NcStatus>) -> R) -> R {
+        deliver(Ok(Some(input)))
+    }
+}
+
+impl ISharedRelay for Relay {
+    fn relay_read<R>(&self, input: ComRef<'_, IValueAbi>, deliver: impl for<'borrow> FnOnce(Result<Option<ComRef<'borrow, IValueAbi>>, NcStatus>) -> R) -> R {
+        deliver(Ok(Some(input)))
+    }
+}
+
+#[test]
+fn relay_preserves_live_ordinary_scoped_and_worker_ancestry() {
+    let relay = ComArc::<IMutableRelayAbi>::new(Relay);
+    let mut parent = ComBox::<IContainerAbi>::new(Container { child: Some(ComBox::new(value())) });
+    let mut child = parent.child_mut().unwrap();
+    let object = child.as_raw().object;
+    assert_eq!(
+        IMutableRelayAbi::with_relay_mut(relay.as_com_ref(), child.as_com_mut(), |mut inner| {
+            assert_eq!(inner.as_raw().object, object);
+            inner.set(55).unwrap();
+        }),
+        Ok(Some(()))
+    );
+    assert_eq!(child.value(), Ok(55));
+
+    let mut parent = ComBox::<IDerivedExclusiveLenderAbi>::new(DerivedLender { child: ComBox::new(value()) });
+    let origin = std::thread::current().id();
+    let result = IExclusiveLenderAbi::with_child_visit(parent.as_com_mut(), |mut outer| {
+        assert_eq!(
+            IMutableRelayAbi::with_relay_mut(relay.as_com_ref(), outer.as_com_mut(), |mut inner| {
+                inner.set(61).unwrap();
+            }),
+            Ok(Some(()))
+        );
+        assert_eq!(outer.value(), Ok(61));
+
+        std::thread::scope(|scope| {
+            let worker = outer.as_com_mut();
+            scope
+                .spawn(move || {
+                    let worker_id = std::thread::current().id();
+                    assert_ne!(worker_id, origin);
+                    let worker_relay = ComArc::<IMutableRelayAbi>::new(Relay);
+                    assert_eq!(
+                        IMutableRelayAbi::with_relay_mut(worker_relay.as_com_ref(), worker, |mut inner| {
+                            assert_eq!(std::thread::current().id(), worker_id);
+                            inner.set(73).unwrap();
+                        }),
+                        Ok(Some(()))
+                    );
+                })
+                .join()
+                .unwrap();
+        });
+        assert_eq!(outer.value(), Ok(73));
+    });
+    assert_eq!(result, Ok(Some(())));
+    assert_eq!(parent.child_read().unwrap().value(), Ok(73));
+}
+
+#[com_object(ISiblings, ownership = exclusive)]
+struct Siblings {
+    relay: ComArc<ISharedRelayAbi>,
+    value: ComBox<IValueAbi>,
+}
+
+impl ISiblings for Siblings {
+    fn relay_child(&self) -> ComRef<'_, ISharedRelayAbi> {
+        self.relay.as_com_ref()
+    }
+    fn value_child(&self) -> ComRef<'_, IValueAbi> {
+        self.value.as_com_ref()
+    }
+}
+
+#[test]
+fn scoped_borrow_from_receiver_sibling() {
+    let parent = ComBox::<ISiblingsAbi>::new(Siblings {
+        relay: ComArc::new(Relay),
+        value: ComBox::new(value()),
+    });
+    let receiver = parent.relay_child();
+    let lender = parent.value_child();
+    assert_ne!(receiver.as_raw().object, lender.as_raw().object);
+    assert_eq!(
+        ISharedRelayAbi::with_relay_read(receiver, lender, |inner| {
+            assert_eq!(inner.as_raw(), lender.as_raw());
+            inner.value().unwrap()
+        }),
+        Ok(Some(42))
+    );
+}
+
+#[com_object(ISharedRead)]
+struct ExternalRead(u32);
+
+impl ISharedRead for ExternalRead {
+    fn value(&self) -> Result<u32, NcStatus> {
+        Ok(self.0)
+    }
+}
+
+static EXTERNAL_OWNER: std::sync::OnceLock<ComArc<ISharedReadAbi>> = std::sync::OnceLock::new();
+
+#[com_object(IIndependentOrdinary, ownership = exclusive)]
+struct IndependentOrdinary;
+
+impl IIndependentOrdinary for IndependentOrdinary {
+    fn outside_read(&mut self) -> ComRef<'_, ISharedReadAbi> {
+        EXTERNAL_OWNER.get_or_init(|| ComArc::new(ExternalRead(123))).as_com_ref()
+    }
+}
+
+#[test]
+fn ordinary_result_borrows_static_owner() {
+    let mut receiver = ComBox::<IIndependentOrdinaryAbi>::new(IndependentOrdinary);
+    let receiver_object = receiver.as_raw().object;
+    let borrowed = receiver.outside_read();
+    assert_ne!(borrowed.as_raw().object, receiver_object);
+    assert_eq!(borrowed.as_raw(), EXTERNAL_OWNER.get().unwrap().as_raw());
+    std::thread::scope(|scope| {
+        assert_eq!(scope.spawn(move || borrowed.value()).join().unwrap(), Ok(123));
+    });
+    drop(receiver);
+    assert_eq!(EXTERNAL_OWNER.get().unwrap().value(), Ok(123));
+}
+
+struct GuardState {
+    child: ComArc<ISharedReadAbi>,
+}
+
+// The helper takes the whole guarded state on each read.
+fn read_whole_guard(state: &GuardState) -> u32 {
+    state.child.value().unwrap()
+}
+
+#[com_object(ISameAllocationLender)]
+struct SharedProjection {
+    state: RefCell<GuardState>,
+    signal: Arc<std::sync::Barrier>,
+}
+
+impl ISameAllocationLender for SharedProjection {
+    fn lend<R>(&self, callback: impl for<'b> FnOnce(Option<ComRef<'b, ISharedReadAbi>>) -> R) -> R {
+        let mut owner_guard = self.state.borrow_mut();
+        let guard: &mut GuardState = &mut owner_guard;
+        std::thread::scope(|scope| {
+            let existing: &GuardState = &*guard;
+            let gate = self.signal.clone();
+            let reader = scope.spawn(move || {
+                gate.wait();
+                let n = read_whole_guard(existing);
+                gate.wait();
+                n
+            });
+            let result = callback(Some(guard.child.as_com_ref()));
+            assert_eq!(reader.join().unwrap(), 42);
+            result
+        })
+    }
+}
+
+#[test]
+fn shared_guard_projection_overlaps_whole_guard_reader() {
+    let signal = Arc::new(std::sync::Barrier::new(2));
+    let receiver = ComArc::<ISameAllocationLenderAbi>::new(SharedProjection {
+        state: RefCell::new(GuardState { child: ComArc::new(ExternalRead(42)) }),
+        signal: signal.clone(),
+    });
+    let result = ISameAllocationLenderAbi::with_lend(receiver.as_com_ref(), |child| {
+        signal.wait();
+        let actual = child.value().unwrap();
+        signal.wait();
+        actual
+    });
+    assert_eq!(result, Some(42));
+}
