@@ -20,7 +20,7 @@ mod diagnostics;
 mod plugin;
 
 pub use diagnostics::{RuntimeDiagnostics, DebugMessenger};
-pub use plugin::{FactoryInfo, PluginInfo, PluginOrigin, RegisteredPlugin};
+pub use plugin::{BoundRoot, FactoryInfo, PluginInfo, PluginOrigin, RegisteredPlugin};
 
 /// Maximum number of elements copied by one Rust runtime-facade enumeration.
 ///
@@ -92,7 +92,7 @@ impl RuntimeHandle {
         assert_eq!(status, NC_OK, "host returned an invalid plugin registration status");
         // SAFETY: NC_OK initializes the complete record from the admitted table.
         let info = unsafe { out.assume_init() };
-        Ok(RegisteredPlugin::issued(api, info, Some(plugin.plugin_id)))
+        Ok(RegisteredPlugin::issued(api, info))
     }
 
     /// Loads a trusted plugin shared library into the selected runtime.
@@ -135,7 +135,7 @@ impl RuntimeHandle {
             fatal_plugin_load(status);
         }
         // SAFETY: NC_OK initializes the complete record from the admitted table.
-        RegisteredPlugin::issued(api, unsafe { out.assume_init() }, None)
+        RegisteredPlugin::issued(api, unsafe { out.assume_init() })
     }
 
     /// Loads trusted plugin libraries sequentially and returns registrations in input order.

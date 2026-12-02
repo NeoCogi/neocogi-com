@@ -38,10 +38,7 @@ pub(crate) const ABI_TESTS: &[(&str, &str)] = &[
     ),
     ("exclusive_com", "abi_container_transfer_and_removal_preserve_exclusive_ownership"),
     ("weak_com", "weak_tokens_do_not_retain_values_and_all_projections_share_identity"),
-    (
-        "recursive_interfaces",
-        "full_pointer_checks_reject_incompatible_arguments_and_release_owned_returns",
-    ),
+    ("recursive_interfaces", "raw_adapter_rejects_incompatible_borrows_and_releases_rejected_owners"),
 ];
 
 /// Select an exact maintained sentinel without depending on table order.

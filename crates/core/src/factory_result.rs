@@ -28,6 +28,11 @@ pub struct NcFactoryResult {
 }
 
 impl NcFactoryResult {
+    /// Returns the native status without reading the payload.
+    pub const fn status(&self) -> NcStatus {
+        self.status
+    }
+
     /// Adapts a typed factory result to the C return record.
     /// The signed root interface determines the shared owner's permissions.
     #[doc(hidden)]
@@ -53,13 +58,13 @@ impl NcFactoryResult {
         }
     }
 
-    /// Forwards the original, validated factory record with `NC_OK`.
+    /// Encodes an established factory owner with `NC_OK`.
     ///
     /// # Safety
     /// `owner` transfers one live shared reference, checked against the exact
     /// factory identity. It supplies readable matching lifecycle storage and
     /// honors the signed threading contract for the receiving caller. Its
-    /// exact view is callable and its identity is in the allocation's catalog.
+    /// exact view is callable and its identity is in the allocation's table array.
     #[doc(hidden)]
     pub unsafe fn __nc_from_validated_raw(owner: NcRawSharedOwner<IUnknown>) -> Self {
         Self {
@@ -68,9 +73,10 @@ impl NcFactoryResult {
         }
     }
 
-    /// Consumes a factory result, returning its exact accepted record.
-    /// `Wire.completeFactory` in `proof/ComProof/Wire.lean` models arm
-    /// selection, record validation and the rejected transfer's release.
+    /// Checks a raw proposal and takes its shared owner. A negative native
+    /// status returns that error without inspecting the payload. An incomplete
+    /// pair returns a pointer error. Rejection of a complete pair releases
+    /// its strong credit. Success preserves the producer's selected table.
     ///
     /// # Safety
     /// The producer initialized the selected arm. A complete record in the
@@ -78,53 +84,67 @@ impl NcFactoryResult {
     /// common prefix, readable identity when present, and matching lifecycle
     /// callbacks valid on this thread, even when identity validation rejects it.
     /// An accepted view is callable with the signed permissions, and its exact
-    /// identity appears in the allocation's catalog. Any present expected or
+    /// identity appears in the allocation's table array. Any present expected or
     /// actual digest is readable and immutable.
     /// Incomplete records transfer no reference and need no readable pointees.
-    #[doc(hidden)]
-    pub unsafe fn __nc_complete(self, expected: NcInterfaceId) -> Result<NcRawSharedOwner<IUnknown>, NcStatus> {
-        let pair = unsafe { self.complete_present(&expected) }?;
-        Ok(NcRawSharedOwner { view: pair.as_raw() })
-    }
-
-    /// Checks the transferred factory and constructs its typed owner with the same pair.
-    ///
-    /// # Safety
-    /// The producer satisfies `__nc_complete`'s contract for T's exact signed view.
-    #[doc(hidden)]
-    pub unsafe fn __nc_complete_typed<T: ComInterface>(self) -> Result<ComArc<T>, NcStatus> {
-        let pair = unsafe { self.complete_present(&T::INTERFACE_ID) }?;
-        // SAFETY: exact validation and the declared transfer establish one owned T.
-        Ok(unsafe { ComArc::__nc_from_non_null_parts(pair.object, pair.vtable.cast()) })
-    }
-
-    /// Completes an exact factory transfer and moves it to canonical IUnknown.
-    ///
-    /// # Safety
-    /// The producer satisfies `__nc_complete`'s contract for the supplied identity.
-    #[doc(hidden)]
-    pub unsafe fn __nc_complete_erased(self, expected: NcInterfaceId) -> Result<ComArc<IUnknown>, NcStatus> {
-        let pair = unsafe { self.complete_present(&expected) }?;
-        // SAFETY: The caller transferred one strong reference and complete_present
-        // checked its exact interface. The owner supplies IUnknown's Local permissions.
-        let pair = unsafe { raw::select_shared_owner(pair, &IUnknown::INTERFACE_ID) }?;
-        Ok(unsafe { ComArc::__nc_from_non_null_parts(pair.object, pair.vtable) })
-    }
-
-    /// Checks the status before reading and validating the transferred pair.
-    ///
-    /// # Safety
-    /// The selected arm and expected identity meet `__nc_complete`'s raw contract.
-    unsafe fn complete_present(self, expected: &NcInterfaceId) -> Result<NonNullComRaw<IUnknown>, NcStatus> {
+    pub unsafe fn try_into_raw_owner(self, expected: NcInterfaceId) -> Result<NcRawSharedOwner<IUnknown>, NcStatus> {
         if self.status.is_err() {
             return Err(self.status);
         }
         // SAFETY: A nonnegative status selects the initialized owner arm.
         let owner = ManuallyDrop::into_inner(unsafe { self.payload.owner });
-        // SAFETY: the selected arm supplies the complete-transfer contract.
         let pair = NonNullComRaw::new(owner.view).ok_or(crate::NC_E_POINTER)?;
-        unsafe { raw::check_shared_transfer(pair.object, pair.vtable, expected) }?;
-        Ok(pair)
+        // SAFETY: A complete pair transfers its original credit even on rejection.
+        unsafe { raw::check_shared_transfer(pair.object, pair.vtable, &expected) }?;
+        Ok(owner)
+    }
+
+    /// Checks a raw producer's proposed transfer before publishing it as a bound
+    /// factory result. Preserves the native success status and selected table.
+    ///
+    /// # Safety
+    /// The proposal and expected identity satisfy [`Self::try_into_raw_owner`]'s
+    /// requirements, including ownership of a complete rejected record.
+    pub unsafe fn check_raw(self, expected: NcInterfaceId) -> Self {
+        let status = self.status;
+        match unsafe { self.try_into_raw_owner(expected) } {
+            Ok(owner) => Self {
+                status,
+                payload: NcFactoryPayload { owner: ManuallyDrop::new(owner) },
+            },
+            Err(error) => Self::__nc_failure(error),
+        }
+    }
+
+    /// Takes the exact owner promised by a bound factory.
+    ///
+    /// # Safety
+    /// Success transfers a complete, live, uniquely accounted strong credit
+    /// with the exact selected table and signed permissions of T.
+    #[doc(hidden)]
+    pub unsafe fn __nc_complete_typed<T: ComInterface>(self) -> Result<ComArc<T>, NcStatus> {
+        if self.status.is_err() {
+            return Err(self.status);
+        }
+        let owner = ManuallyDrop::into_inner(unsafe { self.payload.owner });
+        Ok(unsafe { ComArc::from_raw(owner.cast()) })
+    }
+
+    /// Transfers the successful owner's credit to its allocation's `IUnknown` vtable.
+    ///
+    /// # Safety
+    /// Success transfers a valid shared owner. The first interface table entry contains the
+    /// original provider's exact IUnknown table, live for this owner's lifetime.
+    #[doc(hidden)]
+    pub unsafe fn __nc_complete_erased(self) -> Result<ComArc<IUnknown>, NcStatus> {
+        if self.status.is_err() {
+            return Err(self.status);
+        }
+        let owner = ManuallyDrop::into_inner(unsafe { self.payload.owner });
+        let pair = unsafe { NonNullComRaw::from_present(owner.view) };
+        let control = pair.object.cast::<crate::lifetime::NcSharedLifetimeState>();
+        let root = unsafe { control.as_ref().iunknown_vtable() };
+        Ok(unsafe { ComArc::__nc_from_non_null_parts(pair.object, root) })
     }
 }
 
@@ -208,9 +228,9 @@ mod tests {
                     inactive: [0xff; core::mem::size_of::<NcRawSharedOwner<IUnknown>>()],
                 },
             };
-            assert_eq!(failed.__nc_complete(IUnknown::INTERFACE_ID).unwrap_err(), NC_E_CLOSED);
+            assert_eq!(failed.try_into_raw_owner(IUnknown::INTERFACE_ID).unwrap_err(), NC_E_CLOSED);
             let nonnegative_error = NcFactoryResult::__nc_from_result::<IUnknown>(Err(NC_OK));
-            assert_eq!(nonnegative_error.__nc_complete(IUnknown::INTERFACE_ID).unwrap_err(), NC_E_INVALID_ARG);
+            assert_eq!(nonnegative_error.try_into_raw_owner(IUnknown::INTERFACE_ID).unwrap_err(), NC_E_INVALID_ARG);
             // Mask 0 is absent. Masks 1 and 2 are partial records.
             for mask in 0..3 {
                 let view = ComRaw {
@@ -223,7 +243,7 @@ mod tests {
                         owner: ManuallyDrop::new(NcRawSharedOwner { view }),
                     },
                 };
-                assert_eq!(malformed.__nc_complete(IProbe::INTERFACE_ID).unwrap_err(), NC_E_POINTER);
+                assert_eq!(malformed.try_into_raw_owner(IProbe::INTERFACE_ID).unwrap_err(), NC_E_POINTER);
                 let typed = || NcRawSharedOwner { view: view.cast() };
                 assert_eq!(crate::testing::try_shared_from_raw::<IProbe>(typed()).unwrap_err(), NC_E_POINTER);
             }
@@ -259,7 +279,7 @@ mod tests {
                             status,
                             payload: NcFactoryPayload { owner: ManuallyDrop::new(owner.cast()) },
                         }
-                        .__nc_complete(IProbe::INTERFACE_ID)
+                        .try_into_raw_owner(IProbe::INTERFACE_ID)
                         .map(NcRawSharedOwner::cast::<IProbe>)
                     } else {
                         crate::testing::try_shared_from_raw::<IProbe>(owner).map(ComArc::into_raw)

@@ -6,18 +6,17 @@ import ComProof.Output
 
 The native producer declares a transferred credit or a held weak token and
 supplies matching backing. This module composes the checked wire decision
-with the existing local count transition. A symbolic key denotes one canonical
-object or control word for the modeled lifetime, including retained expired
+with the existing local count transition. A symbolic key denotes the object or control word for the modeled lifetime, including retained expired
 storage. The shared header remains the same when another image operates on it.
 The frame describes a count step, before any separate destructor side effects.
 -/
 
 namespace ComProof.SharedCustody
 
-/-- Snapshots indexed by the canonical allocation word. -/
+/-- Snapshots indexed by the allocation word. -/
 abbrev World := Nat → Shared.State
 
-/-- One existing count step at its canonical key. -/
+/-- One existing count step at its allocation key. -/
 structure StepAt (limit key : Nat) (action : Shared.Action) (before after : World) : Prop where
   /-- The shared engine determines the selected allocation's count effect. -/
   localStep : Shared.Step limit (before key) action (after key)
@@ -60,6 +59,103 @@ theorem StepAt.release_decrements (step : StepAt limit key .releaseStrong before
     (after key).strong + 1 = (before key).strong :=
   local_release_decrements step.localStep
 
+/-- Clone, including a cloned child and a same-exact query, retains the very
+pair supplied by the live ordinary owner. `retainStrong` itself requires this owner. -/
+structure CloneStrong (limit : Nat) (source : Wire.PresentPair) (before : World)
+    (result : Wire.PresentPair) (after : World) : Prop where
+  original : result = source
+  retained : StepAt limit source.objectWord .retainStrong before after
+
+/-- Checked selection and copied-field decoding run preflight before obtaining
+a new credit. The operation's borrowed ordinary owner must exist on either path. -/
+inductive StrongAcquisition (limit : Nat) (source : Wire.PresentPair)
+    (checked : Except Wire.Error Wire.PresentPair) (before : World) :
+    Except Wire.Error Wire.PresentPair → World → Prop where
+  | reject (live : 0 < (before source.objectWord).owners) (failed : checked = .error e) :
+      StrongAcquisition limit source checked before (.error e) before
+  | acquire (passed : checked = .ok result) (sameObject : result.objectWord = source.objectWord)
+      (retained : StepAt limit source.objectWord .retainStrong before after) :
+      StrongAcquisition limit source checked before (.ok result) after
+
+theorem StrongAcquisition.ordinary_source
+    (acq : StrongAcquisition limit source checked before result after) :
+    0 < (before source.objectWord).owners := by
+  cases acq with
+  | reject live _ => exact live
+  | acquire _ _ step =>
+    have h := step.localStep
+    generalize before source.objectWord = first at h ⊢
+    generalize after source.objectWord = next at h
+    cases h <;> assumption
+
+theorem StrongAcquisition.rejected (acq : StrongAcquisition limit source checked before (.error e) after) :
+    checked = .error e ∧ after = before := by cases acq <;> exact ⟨‹_›, rfl⟩
+
+theorem StrongAcquisition.retained (acq : StrongAcquisition limit source checked before (.ok pair) after) :
+    pair.objectWord = source.objectWord ∧ checked = .ok pair ∧
+      StepAt limit source.objectWord .retainStrong before after := by
+  cases acq <;> exact ⟨‹_›, ‹_›, ‹_›⟩
+
+theorem StepAt.retain_counts (step : StepAt limit key .retainStrong before after) :
+    (after key).strong = (before key).strong + 1 ∧ (after key).weak = (before key).weak := by
+  have localStep := step.localStep
+  generalize before key = first at localStep ⊢
+  generalize after key = next at localStep ⊢
+  cases localStep
+  exact ⟨by simp [Shared.State.strong, Nat.add_right_comm], rfl⟩
+
+/-- The statically known source and target signatures choose same-view clone,
+fixed root lookup or dynamic selection. Only the latter can reject a facet. -/
+def selectStrong (tables : Wire.InterfaceTables identityAt) (source : Shared.SharedLender identityAt signed)
+    (requested : Wire.Identity) : Except Wire.Error Wire.PresentPair :=
+  if requested = signed then .ok source.pair
+  else if requested = Wire.iunknown then .ok (tables.erase source.pair)
+  else Wire.selectSharedView identityAt tables requested source.pair
+
+abbrev QueryStrong (limit : Nat) (tables : Wire.InterfaceTables identityAt)
+    (source : Shared.SharedLender identityAt signed) (requested : Wire.Identity) :=
+  StrongAcquisition limit source.pair (selectStrong tables source requested)
+
+theorem successful_query_retains_original {tables : Wire.InterfaceTables identityAt}
+    {source : Shared.SharedLender identityAt signed}
+    (query : QueryStrong limit tables source requested before (.ok pair) after) :
+    identityAt pair.tableWord = some requested ∧ pair.objectWord = source.pair.objectWord ∧
+    StepAt limit source.pair.objectWord .retainStrong before after := by
+  obtain ⟨origin, chosen, retained⟩ := query.retained
+  refine ⟨?_, origin, retained⟩
+  unfold selectStrong at chosen
+  split at chosen
+  · rename_i same
+    cases chosen
+    exact same ▸ source.exactIdentity
+  · split at chosen
+    · rename_i root
+      cases chosen
+      exact root ▸ tables.iunknownIdentity _
+    · exact (Wire.selected_view_keeps_origin _ chosen).2
+
+abbrev DecodeStrong (limit : Nat) (lender : Shared.SharedLender identityAt expected) (values depth : Nat) :=
+  StrongAcquisition limit lender.pair ((Shared.checkRootBudget values depth).map fun _ => lender.pair)
+
+theorem shared_lender_retains_original (lender : Shared.SharedLender identityAt expected)
+    (decode : DecodeStrong limit lender values depth before (.ok pair) after) :
+    pair = lender.pair ∧ StepAt limit lender.pair.objectWord .retainStrong before after := by
+  obtain ⟨_, checked, retained⟩ := decode.retained
+  cases h : Shared.checkRootBudget values depth <;> simp [h, Except.map] at checked
+  exact ⟨checked.symm, retained⟩
+
+abbrev SaveRoot (limit : Nat) (tables : Wire.InterfaceTables identityAt)
+    (root : Shared.SharedLender identityAt expected) (facet : Wire.Identity) (values depth : Nat) :=
+  StrongAcquisition limit root.pair (Shared.selectSaveRoot identityAt tables root facet values depth)
+
+/-- A downgrade borrows the strong source; its weaker low-level operation alone
+also allows weak-only anchors and cannot establish this precondition. -/
+structure Downgrade (limit : Nat) (source : Wire.PresentPair) (before : World)
+    (control : Nat) (after : World) : Prop where
+  live : 0 < (before source.objectWord).owners
+  original : control = source.objectWord
+  retained : StepAt limit source.objectWord .retainWeak before after
+
 /-- Acquire a weak token after the preceding fallible check. A successful
 typed operation borrows a genuine explicit token at this control through
 its check and any retain. Counter exhaustion is outside normal completion. -/
@@ -100,53 +196,61 @@ theorem WeakAcquisition.source_retained {control : Nat}
 
 /-- A copied-value decode checks its depth and value budget before retaining
 the control block named by its typed weak lender. -/
-abbrev DecodeWeak (limit : Nat) (lender : Shared.WeakLender checkWeak expected)
+abbrev DecodeWeak {tables : Wire.InterfaceTables identityAt} (limit : Nat) (lender : Shared.WeakLender tables expected)
     (budget : Except Wire.Error Unit) (before : World) :=
   WeakAcquisition limit lender.control budget before
 
 /-- The fixture can check a raw lender before exercising the typed decoder.
 A rejected borrowed proposal transfers no credit and never reaches the decoder. -/
-def decodeFixtureWeak (limit : Nat) (checkWeak : Nat → Wire.Identity → Except Wire.Error Unit)
+def decodeFixtureWeak (limit : Nat) (tables : Wire.InterfaceTables identityAt)
     (expected : Wire.Identity) (raw : Option Nat) (budget : Except Wire.Error Unit)
     (before : World) (result : Except Wire.Error Nat) (after : World) : Prop :=
-  match Shared.weakLenderFromRaw checkWeak expected raw with
+  match Shared.weakLenderFromRaw tables expected raw with
   | .error error => result = .error error ∧ after = before
   | .ok lender => DecodeWeak limit lender budget before result after
 
-/-- Query reuses the source signature on full identity equality. Otherwise
-the immutable catalog checks the requested identity at the same control. -/
-def checkWeakQuery (source : Shared.WeakLender checkWeak sourceIdentity)
-    (catalog : Wire.SharedCatalog identityAt) (requested : Wire.Identity) : Except Wire.Error Unit :=
-  if requested = sourceIdentity then .ok ()
-  else (catalog.lookup source.control requested).map (fun _ => ())
+/-- Both known identities avoid a search because the weak result carries only a control word. -/
+def checkWeakQuery (source : Shared.WeakLender tables sourceIdentity) (requested : Wire.Identity) :
+    Except Wire.Error Unit :=
+  if requested = sourceIdentity ∨ requested = Wire.iunknown then .ok ()
+  else (tables.lookup source.control requested).map (fun _ => ())
 
-/-- Query retains bookkeeping on the source control without promoting it. -/
-abbrev QueryWeak (limit : Nat) (source : Shared.WeakLender checkWeak sourceIdentity)
-    (catalog : Wire.SharedCatalog identityAt) (requested : Wire.Identity) (before : World) :=
-  WeakAcquisition limit source.control (checkWeakQuery source catalog requested) before
+abbrev QueryWeak {tables : Wire.InterfaceTables identityAt} (limit : Nat) (source : Shared.WeakLender tables sourceIdentity)
+    (requested : Wire.Identity) (before : World) :=
+  WeakAcquisition limit source.control (checkWeakQuery source requested) before
 
-/-- A successful query either reuses the exact source signature or selected
-a table with the requested signature at the source control. -/
-theorem QueryWeak.exact_identity
-    {checkWeak : Nat → Wire.Identity → Except Wire.Error Unit}
-    {source : Shared.WeakLender checkWeak sourceIdentity}
-    {identityAt : Nat → Option Wire.Identity} {catalog : Wire.SharedCatalog identityAt}
-    (query : QueryWeak limit source catalog requested before (.ok owner) after) :
-    (requested = sourceIdentity ∧ checkWeak source.control requested = .ok ()) ∨
-      ∃ table, catalog.lookup source.control requested = .ok table ∧ identityAt table = some requested := by
-  by_cases same : requested = sourceIdentity
-  · subst requested
-    exact .inl ⟨rfl, source.exact⟩
-  · cases query with
-    | acquired passed _ _ =>
-        cases choice : catalog.lookup source.control requested with
-        | error => simp [checkWeakQuery, same, choice, Except.map] at passed
-        | ok table => exact .inr ⟨table, rfl, catalog.exactTable choice⟩
+theorem QueryWeak.exact_identity {tables : Wire.InterfaceTables identityAt}
+    {source : Shared.WeakLender tables sourceIdentity}
+    (query : QueryWeak limit source requested before (.ok owner) after) :
+    ∃ table, tables.lookup source.control requested = .ok table ∧ identityAt table = some requested := by
+  have membership : ∃ table, tables.lookup source.control requested = .ok table := by
+    by_cases static : requested = sourceIdentity ∨ requested = Wire.iunknown
+    · rcases static with rfl | rfl
+      · exact source.exact
+      · exact ⟨_, tables.lookup_iunknown _⟩
+    · cases query with
+      | acquired passed _ _ =>
+        cases choice : tables.lookup source.control requested with
+        | error => simp [checkWeakQuery, static, choice, Except.map] at passed
+        | ok table => exact ⟨table, rfl⟩
+  obtain ⟨table, found⟩ := membership
+  exact ⟨table, found, tables.exactTable found⟩
+
+/-- Consuming weak erasure moves its existing credit and one-word control.
+No counter or interface table lookup runs on this path. -/
+def intoIUnknown (lender : Shared.WeakLender tables signed) : Shared.WeakLender tables Wire.iunknown :=
+  ⟨lender.control, tables.iunknownVtable lender.control, tables.lookup_iunknown lender.control⟩
+
+theorem weak_erasure_moves_credit (lender : Shared.WeakLender tables signed) (before : World)
+    (live : 0 < (before lender.control).weakOwners) :
+    (intoIUnknown lender).control = lender.control ∧ 0 < (before (intoIUnknown lender).control).weakOwners :=
+  ⟨rfl, live⟩
 
 /-- An expired weak source can acquire another token at the same address
 while the strong count remains zero. -/
-theorem expired_weak_query_preserves_control
-    (query : QueryWeak limit source catalog requested before (.ok owner) after)
+theorem expired_weak_query_preserves_control {tables : Wire.InterfaceTables identityAt}
+    {source : Shared.WeakLender tables sourceIdentity}
+    (query : QueryWeak limit source requested before (.ok owner) after)
     (expired : (before source.control).strong = 0) :
     owner = source.control ∧ (after source.control).strong = 0 ∧
       (after source.control).weak = (before source.control).weak + 1 ∧
@@ -154,8 +258,37 @@ theorem expired_weak_query_preserves_control
   obtain ⟨same, strong, weak, frame⟩ := query.acquired_effect
   exact ⟨same, strong.trans expired, weak, frame⟩
 
+/-- Stages of a single result transfer in the caller. -/
+inductive Settlement where
+  | inFlight
+  | published
+  | released
+  | noTransfer
+  deriving DecidableEq, Repr
+
+/-- An invocation ID is scoped to its issuing host. Its receipt is ghost state;
+the native caller's local ownership implements the consumption. -/
+abbrev Invocation := Nat × Nat
+abbrev Receipts := Invocation → Settlement
+
+inductive SettleAt (id : Invocation) (receipts : Receipts) : Settlement → Receipts → Prop where
+  | settle (openCall : receipts id = .inFlight) (terminal : phase ≠ .inFlight) :
+      SettleAt id receipts phase (fun key => if key = id then phase else receipts key)
+
+theorem SettleAt.finished {id : Invocation} (step : SettleAt id before phase after) : after id = phase ∧ phase ≠ .inFlight := by
+  cases step <;> simp_all
+
+theorem SettleAt.other_call {id : Invocation} (step : SettleAt id before phase after) (other : key ≠ id) : after key = before key := by
+  cases step <;> simp_all
+
+theorem SettleAt.no_replay {id : Invocation} (step : SettleAt id before phase after) : ¬ SettleAt id after again later := by
+  intro second
+  cases second with
+  | settle openCall => exact step.finished.2 (step.finished.1.symm.trans openCall)
+
 /-- A factory call with a status-selected raw shared owner. -/
 structure FactoryCall where
+  invocation : Invocation
   /-- Exact identity lookup for readable table prefixes. -/
   identityAt : Nat → Option Wire.Identity
   /-- The factory's expected signed interface. -/
@@ -188,7 +321,8 @@ structure FactoryTransferReady (call : FactoryCall) (commonBacking : Nat → Pro
 
 /-- Settlement of the genuine owner carried by a rejected factory arm. -/
 structure FactoryRejection (call : FactoryCall) (commonBacking : Nat → Prop) (limit : Nat)
-    (original : Wire.PresentPair) (before after : World) : Prop where
+    (original : Wire.PresentPair) (receipts : Receipts) (before after : World) (settled : Receipts) : Prop where
+  once : SettleAt call.invocation receipts .released settled
   /-- The active raw arm supplied a genuine credit. -/
   transfer : FactoryTransferReady call commonBacking original before
   /-- Actual wire rejection named this original owner for cleanup. -/
@@ -199,12 +333,13 @@ structure FactoryRejection (call : FactoryCall) (commonBacking : Nat → Prop) (
 /-- A rejected complete factory transfer owes one release on the original
 allocation. The frame ends at the count step, before destructor effects. -/
 theorem settle_rejected_factory_transfer (ready : FactoryTransferReady call commonBacking original before)
-    (rejected : call.completion = .rejected error (some (.shared original))) :
-    ∃ after, FactoryRejection call commonBacking limit original before after ∧
+    (rejected : call.completion = .rejected error (some (.shared original)))
+    (openCall : receipts call.invocation = .inFlight) :
+    ∃ after settled, FactoryRejection call commonBacking limit original receipts before after settled ∧
       (after original.objectWord).strong + 1 = (before original.objectWord).strong ∧
       ∀ other, other ≠ original.objectWord → after other = before other := by
   let release := StepAt.ofLocal (Shared.Step.releaseStrong (limit := limit) ready.counted)
-  exact ⟨_, ⟨ready, ⟨error, rejected⟩, release⟩, release.release_decrements, release.frame⟩
+  exact ⟨_, _, ⟨.settle openCall (by decide), ready, ⟨error, rejected⟩, release⟩, release.release_decrements, release.frame⟩
 
 /-- A generated method returns a typed strong owner. A successful optional
 slot carries its exact pair or two null words. Failure leaves the slot unread. -/
@@ -241,59 +376,76 @@ structure TypedTransferReady (call : TypedSharedCall) (commonBacking : Nat → P
   /-- The original allocation carries a genuine shared header. -/
   backing : commonBacking original.objectWord
 
-/-- Stages of a single result transfer in the caller. -/
-inductive Settlement where
-  | inFlight
-  | published
-  | released
-  deriving DecidableEq, Repr
+/-- A registration binds its stable issuing host, callable and signed root.
+The reader abstracts the active C union arm. The bootstrap's typed result
+supplies the table signature and credit at the original allocation. -/
+structure Registration (identityAt : Nat → Option Wire.Identity) where
+  issuer : Nat
+  root : Wire.Identity
+  tables : Wire.InterfaceTables identityAt
+  status : Nat → Int32
+  read : Nat → Unit → Wire.PresentPair
+  signed : ∀ invocation, Wire.classifyNativeStatus (status invocation) = .success →
+    identityAt (read invocation ()).tableWord = some root
+  member : ∀ invocation, Wire.classifyNativeStatus (status invocation) = .success →
+    ∃ providerTable, tables.lookup (read invocation ()).objectWord root = .ok providerTable
+  transfers : Nat → Wire.PresentPair → Shared.State → Prop
 
-/-- A successful factory conversion carries the original typed view and that invocation's
-genuine transfer into erased completion. -/
-structure FactoryOwnerReady (call : FactoryCall) (commonBacking : Nat → Prop)
-    (original : Wire.PresentPair) (before : World) : Prop where
-  /-- The producer supplies a declared and counted transfer at this pair. -/
-  transfer : FactoryTransferReady call commonBacking original before
-  /-- Factory completion selected the active union arm and accepted this pair. -/
-  accepted : call.completion = .accepted (some (.owned (.shared original)))
+structure BoundRoot (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity) where
+  registration : Registration identityAt
+  exact : registration.root = expected
 
-/-- Erased completion selects directly from the original typed pair. It may change
-the table while keeping the credit and allocation fixed. Failure consumes
-that same credit through the common header. -/
-inductive FactoryProjectionStep (call : FactoryCall) (commonBacking : Nat → Prop)
-    (catalog : Wire.SharedCatalog call.identityAt) (expected : Wire.Identity) (limit : Nat)
-    (original : Wire.PresentPair) (before : World) : Settlement → Settlement → World → Prop where
-  | publish (ready : FactoryOwnerReady call commonBacking original before)
-      (chosen : Wire.selectSharedView call.identityAt catalog expected original = .ok selected) :
-      FactoryProjectionStep call commonBacking catalog expected limit original before .inFlight .published before
-  | reject (ready : FactoryOwnerReady call commonBacking original before)
-      (failed : Wire.selectSharedView call.identityAt catalog expected original = .error error)
-      (release : StepAt limit original.objectWord .releaseStrong before after) :
-      FactoryProjectionStep call commonBacking catalog expected limit original before .inFlight .released after
+def bindRoot (r : Registration identityAt) (expected : Wire.Identity) :
+    Except Wire.Error (BoundRoot identityAt expected) :=
+  if r.root.iid ≠ expected.iid then .error .wrongIdentity
+  else if exact : r.root = expected then .ok ⟨r, exact⟩ else .error .staleDigest
 
-/-- The erased projection settles the transferred credit at its original
-allocation. The atomic release frame ends before destructor effects. -/
-theorem settle_erased_factory_projection
-    (ready : FactoryOwnerReady call commonBacking original before)
-    (catalog : Wire.SharedCatalog call.identityAt) (expected : Wire.Identity) :
-    ∃ endPhase after, FactoryProjectionStep call commonBacking catalog expected limit original before
-        .inFlight endPhase after ∧
-      match endPhase with
-      | .inFlight => False
-      | .published => after = before
-      | .released => (after original.objectWord).strong + 1 = (before original.objectWord).strong ∧
-          ∀ other, other ≠ original.objectWord → after other = before other := by
-  cases choice : Wire.selectSharedView call.identityAt catalog expected original with
-  | ok => exact ⟨.published, before, .publish ready choice, rfl⟩
-  | error =>
-    let release := StepAt.ofLocal (Shared.Step.releaseStrong (limit := limit) ready.transfer.counted)
-    exact ⟨.released, _, .reject ready choice release, release.release_decrements, release.frame⟩
+inductive FactoryView where
+  | typed
+  | erased
 
-/-- The erased projection's final stages cannot consume its credit again. -/
-theorem no_repeat_factory_projection (ended : start ≠ .inFlight) :
-    ¬ FactoryProjectionStep call commonBacking catalog expected limit original before start next after := by
-  intro step
-  cases step <;> exact ended rfl
+/-- The host forwards the original signed status, including positive success.
+Negative status selects no owner. A generated success uses the exact incoming
+pair or selects the provider’s IUnknown vtable at index zero on that allocation for erased dispatch. -/
+def BoundRoot.acquire (b : BoundRoot identityAt expected)
+    (invocation : Nat) (view : FactoryView) : Int32 × Option Wire.PresentPair :=
+  let r := b.registration
+  let status := r.status invocation
+  (status, match Wire.classifyNativeStatus status with
+    | .failure _ => none
+    | .success =>
+      let original := r.read invocation ()
+      some (match view with | .typed => original | .erased => r.tables.erase original))
+
+/-- On a bound success the one published owner has the selected pair, unchanged
+counts and the receipt of this issuer and invocation. -/
+inductive PublishFactory (b : BoundRoot identityAt expected)
+    (invocation : Nat) (view : FactoryView) (before : World) (receipts : Receipts) :
+    Wire.PresentPair → World → Receipts → Prop where
+  | publish (selected : b.acquire invocation view = (status, some result))
+      (credit : b.registration.transfers invocation (b.registration.read invocation ())
+        (before (b.registration.read invocation ()).objectWord))
+      (counted : 0 < (before (b.registration.read invocation ()).objectWord).owners)
+      (once : SettleAt (b.registration.issuer, invocation) receipts .published settled) :
+      PublishFactory b invocation view before receipts result before settled
+
+theorem bound_factory_returns_provider_iunknown (b : BoundRoot identityAt expected)
+    (success : Wire.classifyNativeStatus (b.registration.status invocation) = .success) :
+    let original := b.registration.read invocation ()
+    b.acquire invocation .typed = (b.registration.status invocation, some original) ∧
+    b.acquire invocation .erased = (b.registration.status invocation,
+      some ⟨original.objectWord, b.registration.tables.iunknownVtable original.objectWord⟩) ∧
+    identityAt (b.registration.tables.iunknownVtable original.objectWord) = some Wire.iunknown := by
+  exact ⟨by simp [BoundRoot.acquire, success], by simp [BoundRoot.acquire, success, Wire.InterfaceTables.erase],
+    b.registration.tables.iunknownIdentity _⟩
+
+/-- A native refusal ends this invocation. It cannot publish or release a credit. -/
+theorem bound_factory_failure (b : BoundRoot identityAt expected) (invocation : Nat)
+    (failed : Wire.classifyNativeStatus (b.registration.status invocation) = .failure code)
+    (fresh : receipts (b.registration.issuer, invocation) = .inFlight) :
+    b.acquire invocation view = (b.registration.status invocation, none) ∧
+      ∃ settled, SettleAt (b.registration.issuer, invocation) receipts .noTransfer settled :=
+  ⟨by simp [BoundRoot.acquire, failed], _, .settle fresh (by decide)⟩
 
 /-- Settle one incoming credit using the boundary's custody witness and grouped
 completion. Publication and release both end the invocation's custody. -/
@@ -413,19 +565,28 @@ theorem recordSlot_other (ledger : PromotionLedger) (slot : PromotionSlot) (diff
 
 /-- Each attempted promotion has a real weak lender for the named lifetime.
 Two simultaneous invocations can borrow the same explicit weak token. The
-provider supplies its immutable catalog and genuine shared header. -/
+provider supplies its immutable interface tables and genuine shared header. -/
 structure WeakContext where
-  lends : WeakAttempt → Prop
-  commonBacking : AllocationLifetime → Prop
+  lendsToken : WeakAttempt → Prop
+  activeEpoch : Nat → Option Nat
   identityAt : Nat → Option Wire.Identity
-  catalog : Wire.SharedCatalog identityAt
+  tables : Wire.InterfaceTables identityAt
+
+/-- The lender pins the one active generation at its control for this trace. -/
+def WeakContext.lends (context : WeakContext) (attempt : WeakAttempt) : Prop :=
+  context.lendsToken attempt ∧ context.activeEpoch attempt.control = some attempt.lifetime.epoch
+
+theorem WeakContext.pinned_epoch {context : WeakContext} {first second : WeakAttempt} (a : context.lends first) (b : context.lends second)
+    (same : first.control = second.control) : first.lifetime.epoch = second.lifetime.epoch := by
+  have aEpoch := a.2
+  rw [same, b.2] at aEpoch
+  exact (Option.some.inj aEpoch).symm
 
 /-- A successful CAS can create a pending entry only for a fresh invocation.
 The arithmetic step and entry creation occur together in the model. -/
 structure PromotionAcquired (context : WeakContext) (limit : Nat)
     (attempt : WeakAttempt) (before after : PromotionState) : Prop where
   held : context.lends attempt
-  backing : context.commonBacking attempt.lifetime
   fresh : before.ledger attempt.key = .unused
   step : StepAt limit attempt.control .acquireForUpgrade before.counts after.counts
   recorded : after.ledger = recordSlot before.ledger attempt.key (.pending attempt.expected)
@@ -442,14 +603,14 @@ inductive FinishPromotion (context : WeakContext) (limit : Nat)
   | handoff
       (held : context.lends attempt)
       (pending : before.ledger attempt.key = .pending attempt.expected)
-      (found : context.catalog.lookup attempt.control attempt.expected = .ok table)
+      (found : context.tables.lookup attempt.control attempt.expected = .ok table)
       (step : StepAt limit attempt.control .lookupSucceeded before.counts after.counts)
       (recorded : after.ledger = recordSlot before.ledger attempt.key .settled) :
       FinishPromotion context limit attempt before (.published ⟨attempt.control, table⟩) after
   | rollback
       (held : context.lends attempt)
       (pending : before.ledger attempt.key = .pending attempt.expected)
-      (failed : context.catalog.lookup attempt.control attempt.expected = .error error)
+      (failed : context.tables.lookup attempt.control attempt.expected = .error error)
       (step : StepAt limit attempt.control .lookupFailed before.counts after.counts)
       (recorded : after.ledger = recordSlot before.ledger attempt.key .settled) :
       FinishPromotion context limit attempt before (.rejected error) after
@@ -539,6 +700,16 @@ theorem expired_cannot_negotiate (zero : (before.counts attempt.control).strong 
   rw [fresh] at pending
   cases pending
 
+structure ExpiredPromotion (context : WeakContext) (attempt : WeakAttempt) (before : PromotionState) : Prop where
+  held : context.lends attempt
+  anchored : 0 < (before.counts attempt.control).weakOwners
+  zero : (before.counts attempt.control).strong = 0
+  fresh : before.ledger attempt.key = .unused
+
+theorem ExpiredPromotion.no_lookup (observed : ExpiredPromotion context attempt before) :
+    ¬ FinishPromotion context limit attempt before result after :=
+  (expired_cannot_negotiate (limit := limit) (acquired := before) observed.zero observed.fresh).2
+
 /-- A settled call cannot retry acquisition or consume a different pending
 strong count, even if the numerical snapshot has returned to an old value. -/
 theorem settled_cannot_replay (settled : before.ledger attempt.key = .settled) :
@@ -554,7 +725,7 @@ theorem settled_cannot_replay (settled : before.ledger attempt.key = .settled) :
     rw [settled] at pending
     cases pending
 
-/-- Publication uses the original control and exact catalog entry. The
+/-- Publication uses the original control and exact interface table entry. The
 acquired credit becomes an ordinary owner while the weak count is unchanged. -/
 theorem FinishPromotion.handoff_effect
     (finished : FinishPromotion context limit attempt before (.published owner) after) :
@@ -565,7 +736,7 @@ theorem FinishPromotion.handoff_effect
       ∀ other, other ≠ attempt.control → after.counts other = before.counts other := by
   cases finished with
   | handoff _ _ found step _ =>
-    exact ⟨rfl, context.catalog.exactTable found,
+    exact ⟨rfl, context.tables.exactTable found,
       (Shared.successful_lookup_transfers_acquired_owner step.localStep).2,
       handoff_keeps_weak step.localStep, step.frame⟩
 
@@ -706,7 +877,7 @@ theorem FinishPromotion.no_replay
 /-!
 ## Two allocations that share a method table
 
-The examples use keys 7 and 8. Both use the same table. The canonical object
+The examples use keys 7 and 8. Both use the same table. The original object
 or control word distinguishes the allocations. The native
 [generated release fixture](../../tests/com/integration-tests/borrowed_calls.rs)
 checks reference balance at the declared allocation.
@@ -726,7 +897,7 @@ private theorem shortPrefix_valid : ∀ buffer ∈ [shortPrefix], buffer.Valid :
   exact ⟨by decide, fun _ _ => rfl⟩
 
 private def factory : FactoryCall :=
-  ⟨tableIdentity, identity, 1, fun () => original.toRaw,
+  ⟨(1, 0), tableIdentity, identity, 1, fun () => original.toRaw,
     fun record _ => record = original⟩
 
 /-- The second allocation may hold its own pending promotion concurrently. -/
@@ -738,24 +909,21 @@ private theorem factory_ready (nonzero : 0 < owners) :
     FactoryTransferReady factory sharedBacking original (world owners) :=
   ⟨⟨1, rfl⟩, rfl, rfl, nonzero, Or.inl rfl⟩
 
-example : FactoryOwnerReady factory sharedBacking original (world 1) :=
-  ⟨factory_ready (by decide), rfl⟩
-
-example : ¬ FactoryRejection factory sharedBacking 4 original (world 1) after := by
+example : ¬ FactoryRejection factory sharedBacking 4 original receipts (world 1) after settled := by
   intro settlement
   obtain ⟨_, rejected⟩ := settlement.rejected
   cases rejected
 
 private def wrongIdentityFactory : FactoryCall := { factory with expected := ⟨3, 2⟩ }
 
-example : ∃ after,
-    FactoryRejection wrongIdentityFactory sharedBacking 4 original (world 1) after ∧
+example : ∃ after settled,
+    FactoryRejection wrongIdentityFactory sharedBacking 4 original (fun _ => .inFlight) (world 1) after settled ∧
     (after 7).strong + 1 = (world 1 7).strong ∧ after 8 = world 1 8 := by
   have ready : FactoryTransferReady wrongIdentityFactory sharedBacking original (world 1) :=
     ⟨⟨1, rfl⟩, rfl, rfl, by decide, Or.inl rfl⟩
-  obtain ⟨after, release, strong, frame⟩ :=
-    settle_rejected_factory_transfer (limit := 4) ready (error := .wrongIdentity) rfl
-  exact ⟨after, release, strong, frame 8 (by decide)⟩
+  obtain ⟨after, settled, release, strong, frame⟩ :=
+    settle_rejected_factory_transfer (limit := 4) (receipts := fun _ => .inFlight) ready (error := .wrongIdentity) rfl rfl
+  exact ⟨after, settled, release, strong, frame 8 (by decide)⟩
 
 private def expiredWorld : World := update (world 1) 7 ⟨0, 0, 1, .destroyed⟩
 
@@ -833,10 +1001,89 @@ lender denotes 7. A retain at 8 cannot justify a successful decode at 7.
 
 private def expiredPair : World := fun _ => ⟨0, 0, 1, .destroyed⟩
 
-private def checkWeak (control : Nat) (requested : Wire.Identity) : Except Wire.Error Unit :=
-  if (control = 7 ∨ control = 8) ∧ requested = identity then .ok () else .error .wrongIdentity
+private def providerIdentityAt (table : Nat) : Option Wire.Identity :=
+  match table with
+  | 9 | 19 => some Wire.iunknown
+  | 10 => some identity
+  | 11 => some ⟨2, 3⟩
+  | _ => none
 
-private def weakLender : Shared.WeakLender checkWeak identity := ⟨7, rfl⟩
+private def tables : Wire.InterfaceTables providerIdentityAt where
+  iunknownVtable _ := 9
+  iunknownIdentity _ := rfl
+  facets control iid :=
+    if control = 7 ∨ control = 8 then
+      match iid with
+      | 1 => some ⟨2, 10, rfl⟩
+      | 2 => some ⟨3, 11, rfl⟩
+      | _ => none
+    else none
+
+private def weakLender : Shared.WeakLender tables identity := ⟨7, 10, rfl⟩
+
+private def field : Shared.SharedLender providerIdentityAt identity := ⟨original, rfl⟩
+
+/-- Both independent budget limits precede retain, even at capacity. -/
+example : DecodeStrong 1 field 0 1 (world 1) (.error .budgetOutOfRange) (world 1) ∧
+    DecodeStrong 1 field 1 0 (world 1) (.error .budgetOutOfRange) (world 1) ∧
+    SaveRoot 1 tables field ⟨2, 3⟩ 0 1 (world 1) (.error .budgetOutOfRange) (world 1) :=
+  ⟨.reject (by decide) rfl, .reject (by decide) rfl, .reject (by decide) rfl⟩
+
+example : ¬ DecodeStrong 4 field 1 1 (world 1) (.ok original) (update (world 1) 8 ⟨2, 1, 1, .live⟩) := by
+  intro decoded
+  have counts := decoded.retained.2.2.retain_counts.1
+  change 1 = 2 at counts
+  contradiction
+
+example : ¬ DecodeStrong 4 field 0 0 (fun _ => ⟨0, 1, 1, .live⟩) (.error .budgetOutOfRange) after :=
+  fun decoded => (by decide : ¬ 0 < 0) decoded.ordinary_source
+
+example (control : Nat) : ¬ Downgrade 4 original expiredWorld control after :=
+  fun downgraded => (by decide : ¬ 0 < 0) downgraded.live
+
+example :
+    let first := world 1
+    let retained := update first 7 ⟨2, 0, 1, .live⟩
+    let stillLive := update retained 7 ⟨1, 0, 1, .live⟩
+    let final := update first 7 ⟨0, 0, 1, .destroying false⟩
+    DecodeStrong 4 field 1 1 first (.ok original) retained ∧
+    StepAt 4 7 .releaseStrong retained stillLive ∧ (stillLive 7).strong = 1 ∧
+    DecodeStrong 4 field 1 0 first (.error .budgetOutOfRange) first ∧
+    StepAt 4 7 .releaseStrong first final ∧ (final 7).strong = 0 ∧ (final 7).weakOwners = 1 := by
+  exact ⟨.acquire rfl rfl (StepAt.ofLocal (.retainStrong (by decide) (by decide))),
+    StepAt.ofLocal (.releaseStrong (by decide)), rfl, .reject (by decide) rfl,
+    StepAt.ofLocal (.releaseStrong (by decide)), rfl, rfl⟩
+
+private def rootRegistration : Registration providerIdentityAt where
+  issuer := 5
+  root := Wire.iunknown
+  tables := tables
+  status invocation := if invocation = 2 then -7 else 1
+  read _ _ := ⟨7, 19⟩
+  signed _ _ := rfl
+  member _ _ := ⟨_, tables.lookup_iunknown _⟩
+  transfers _ pair _ := pair = ⟨7, 19⟩
+
+private def boundRoot : BoundRoot providerIdentityAt Wire.iunknown := ⟨rootRegistration, rfl⟩
+example : bindRoot rootRegistration ⟨0, 1⟩ = .error .staleDigest ∧
+    boundRoot.acquire 1 .typed = (1, some ⟨7, 19⟩) ∧
+    boundRoot.acquire 3 .erased = (1, some ⟨7, 9⟩) ∧
+    boundRoot.acquire 2 .typed = (-7, none) := ⟨rfl, rfl, rfl, rfl⟩
+
+example :
+    ∃ once twice, PublishFactory boundRoot 1 .typed (world 2) (fun _ => .inFlight)
+      ⟨7, 19⟩ (world 2) once ∧
+    PublishFactory boundRoot 3 .erased (world 2) once ⟨7, 9⟩ (world 2) twice ∧
+    ∀ again, ¬ SettleAt (5, 1) twice .released again := by
+  refine ⟨_, _, .publish rfl rfl (by decide) (.settle rfl (by decide)),
+    .publish rfl rfl (by decide) (.settle rfl (by decide)), ?_⟩
+  intro again repeated
+  cases repeated with | settle start => cases start
+
+example :
+    let alternate : Shared.SharedLender providerIdentityAt Wire.iunknown := ⟨⟨7, 19⟩, rfl⟩
+    selectStrong tables alternate Wire.iunknown = .ok ⟨7, 19⟩ ∧
+    selectStrong tables field Wire.iunknown = .ok ⟨7, 9⟩ := ⟨rfl, rfl⟩
 
 private def weakRetainedAt (control : Nat) : World :=
   update expiredPair control ⟨0, 0, 2, .destroyed⟩
@@ -856,42 +1103,30 @@ example (result : Nat) : ¬ DecodeWeak 4 weakLender (.ok ()) expiredPair (.ok re
 example : DecodeWeak 4 weakLender (.error .budgetOutOfRange) expiredPair (.error .budgetOutOfRange) expiredPair :=
   .rejected rfl (by decide)
 
-example : decodeFixtureWeak 4 checkWeak identity none (.ok ()) expiredPair (.error .requiredPairAbsent) expiredPair ∧
-    decodeFixtureWeak 4 checkWeak ⟨9, 9⟩ (some 7) (.ok ()) expiredPair (.error .wrongIdentity) expiredPair :=
+example : decodeFixtureWeak 4 tables identity none (.ok ()) expiredPair (.error .requiredPairAbsent) expiredPair ∧
+    decodeFixtureWeak 4 tables ⟨9, 9⟩ (some 7) (.ok ()) expiredPair (.error .wrongIdentity) expiredPair :=
   ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
 
 example (result : Nat) :
-    ¬ decodeFixtureWeak 4 checkWeak identity (some 7) (.ok ()) expiredPair (.ok result) (weakRetainedAt 8) := by
+    ¬ decodeFixtureWeak 4 tables identity (some 7) (.ok ()) expiredPair (.ok result) (weakRetainedAt 8) := by
   intro decoded
   have typed : DecodeWeak 4 weakLender (.ok ()) expiredPair (.ok result) (weakRetainedAt 8) := decoded
   have count := typed.acquired_effect.2.2.1
   change 1 = 2 at count
   cases count
 
-private def alternateIdentity : Wire.Identity := ⟨1, 3⟩
-private def alternateTable (table : Nat) : Option Wire.Identity :=
-  if table = 11 then some alternateIdentity else none
-private def weakQueryLookup (control : Nat) (requested : Wire.Identity) : Except Wire.Error Nat :=
-  if control = 7 ∧ requested = alternateIdentity then .ok 11 else .error .wrongIdentity
-private def weakQueryCatalog : Wire.SharedCatalog alternateTable :=
-  ⟨weakQueryLookup, by
-    intro control requested table found
-    unfold weakQueryLookup at found
-    split at found
-    · rename_i exactRequest
-      obtain rfl : 11 = table := Except.ok.inj found
-      simp [alternateTable, exactRequest.2]
-    · cases found⟩
+example : QueryWeak 4 weakLender identity expiredPair (.ok 7) (weakRetainedAt 7) ∧
+    QueryWeak 4 weakLender ⟨2, 3⟩ expiredPair (.ok 7) (weakRetainedAt 7) ∧
+    QueryWeak 4 weakLender Wire.iunknown expiredPair (.ok 7) (weakRetainedAt 7) :=
+  ⟨.acquired rfl (by decide) weak_retains_at_source, .acquired rfl (by decide) weak_retains_at_source,
+    .acquired rfl (by decide) weak_retains_at_source⟩
 
-example : QueryWeak 4 weakLender weakQueryCatalog identity expiredPair (.ok 7) (weakRetainedAt 7) ∧
-    QueryWeak 4 weakLender weakQueryCatalog alternateIdentity expiredPair (.ok 7) (weakRetainedAt 7) :=
-  ⟨.acquired rfl (by decide) weak_retains_at_source, .acquired rfl (by decide) weak_retains_at_source⟩
-
-example : QueryWeak 4 weakLender weakQueryCatalog ⟨9, 9⟩ expiredPair (.error .wrongIdentity) expiredPair :=
-  .rejected rfl (by decide)
+example : QueryWeak 4 weakLender ⟨9, 9⟩ expiredPair (.error .wrongIdentity) expiredPair ∧
+    QueryWeak 4 weakLender ⟨1, 3⟩ expiredPair (.error .staleDigest) expiredPair :=
+  ⟨.rejected rfl (by decide), .rejected rfl (by decide)⟩
 
 /-- A signed source label cannot authorize a lookup after the last token departs. -/
-example : ¬ QueryWeak 4 weakLender weakQueryCatalog ⟨9, 9⟩
+example : ¬ QueryWeak 4 weakLender ⟨9, 9⟩
     (fun _ => ⟨0, 0, 0, .destroyed⟩) (.error .wrongIdentity) after :=
   fun query => (by decide : ¬ 0 < 0) query.source_retained
 
@@ -909,20 +1144,14 @@ private def lifetime : AllocationLifetime := ⟨7, 0⟩
 private def attempt : WeakAttempt := ⟨1, lifetime, identity⟩
 private def rejectedAttempt : WeakAttempt := ⟨2, lifetime, ⟨3, 2⟩⟩
 
-private def promotionLookup (control : Nat) (requested : Wire.Identity) : Except Wire.Error Nat :=
-  if (control = 7 ∨ control = 8) ∧ requested = identity then .ok 10 else .error .wrongIdentity
-
 private def weakContext : WeakContext where
-  lends report := report.lifetime = lifetime
-  commonBacking allocation := sharedBacking allocation.control
-  identityAt := tableIdentity
-  catalog := ⟨promotionLookup, by
-    intro control requested table found
-    unfold promotionLookup at found
-    split at found
-    · obtain rfl : 10 = table := Except.ok.inj found
-      simp_all [tableIdentity]
-    · cases found⟩
+  lendsToken _ := True
+  activeEpoch control := if control = 7 ∨ control = 8 then some 0 else none
+  identityAt := providerIdentityAt
+  tables := tables
+
+example : ¬ weakContext.lends { attempt with lifetime := ⟨7, 1⟩ } := fun held => by cases held.2
+example : weakContext.lends { attempt with lifetime := ⟨8, 0⟩ } := ⟨trivial, rfl⟩
 
 private def start : PromotionState := ⟨world 1, fun _ => .unused⟩
 
@@ -947,21 +1176,21 @@ private def bothFinished : PromotionState :=
   recordAt firstFinished rejectedAttempt ⟨1, 0, 1, .live⟩ .settled
 
 private theorem first_acquired : PromotionAcquired weakContext 4 attempt start onePending :=
-  ⟨rfl, Or.inl rfl, rfl, StepAt.ofLocal (.acquireForUpgrade (by decide) (by decide) (by decide)), rfl⟩
+  ⟨⟨trivial, rfl⟩, rfl, StepAt.ofLocal (.acquireForUpgrade (by decide) (by decide) (by decide)), rfl⟩
 
 private theorem second_acquired : PromotionAcquired weakContext 4 rejectedAttempt onePending twoPending :=
-  ⟨rfl, Or.inl rfl, rfl, StepAt.ofLocal (.acquireForUpgrade (by decide) (by decide) (by decide)), rfl⟩
+  ⟨⟨trivial, rfl⟩, rfl, StepAt.ofLocal (.acquireForUpgrade (by decide) (by decide) (by decide)), rfl⟩
 
 private theorem ordinary_released : CountDuringPromotion 4 7 .releaseStrong twoPending released :=
   ⟨trivial, StepAt.ofLocal (.releaseStrong (by decide)), rfl⟩
 
 private theorem first_published :
     FinishPromotion weakContext 4 attempt released (.published original) firstFinished :=
-  .handoff rfl rfl rfl (StepAt.ofLocal (.lookupSucceeded (by decide))) rfl
+  .handoff ⟨trivial, rfl⟩ rfl rfl (StepAt.ofLocal (.lookupSucceeded (by decide))) rfl
 
 private theorem second_rejected :
     FinishPromotion weakContext 4 rejectedAttempt firstFinished (.rejected .wrongIdentity) bothFinished :=
-  .rollback rfl rfl rfl (StepAt.ofLocal (.lookupFailed (by decide))) rfl
+  .rollback ⟨trivial, rfl⟩ rfl rfl (StepAt.ofLocal (.lookupFailed (by decide))) rfl
 
 theorem interleaved_promotions_cannot_replay :
     PromotionTrace weakContext 4 start bothFinished ∧
@@ -1019,7 +1248,7 @@ example :
   have weakDrop : CountDuringPromotion 4 7 .releaseWeak clonedWeak droppedWeak :=
     ⟨trivial, StepAt.ofLocal (.releaseWeak (by decide) (Or.inr (by decide))), rfl⟩
   have finished : FinishPromotion weakContext 4 attempt droppedWeak (.published original) finishedAfterClones :=
-    .handoff rfl rfl rfl (StepAt.ofLocal (.lookupSucceeded (by decide))) rfl
+    .handoff ⟨trivial, rfl⟩ rfl rfl (StepAt.ofLocal (.lookupSucceeded (by decide))) rfl
   have strongDrop : CountDuringPromotion 4 7 .releaseStrong finishedAfterClones droppedClone :=
     ⟨trivial, StepAt.ofLocal (.releaseStrong (by decide)), rfl⟩
   have beforeFinish : PromotionTrace weakContext 4 start droppedWeak :=
@@ -1048,11 +1277,11 @@ example :
     (∀ next, ¬ StepAt 4 7 .releaseWeak finalRollback.counts next) ∧
     destroyedAfterRollback.counts 8 = start.counts 8 := by
   have acquired : PromotionAcquired weakContext 4 rejectedAttempt start rejectedPending :=
-    ⟨rfl, Or.inl rfl, rfl, StepAt.ofLocal (.acquireForUpgrade (by decide) (by decide) (by decide)), rfl⟩
+    ⟨⟨trivial, rfl⟩, rfl, StepAt.ofLocal (.acquireForUpgrade (by decide) (by decide) (by decide)), rfl⟩
   have lastOwner : CountDuringPromotion 4 7 .releaseStrong rejectedPending pendingAlone :=
     ⟨trivial, StepAt.ofLocal (.releaseStrong (by decide)), rfl⟩
   have finished : FinishPromotion weakContext 4 rejectedAttempt pendingAlone (.rejected .wrongIdentity) finalRollback :=
-    .rollback rfl rfl rfl (StepAt.ofLocal (.lookupFailed (by decide))) rfl
+    .rollback ⟨trivial, rfl⟩ rfl rfl (StepAt.ofLocal (.lookupFailed (by decide))) rfl
   have destroyed : CountDuringPromotion 4 7 .finishDestruction finalRollback destroyedAfterRollback :=
     ⟨trivial, StepAt.ofLocal (.finishDestruction rfl), rfl⟩
   exact ⟨.append (.append (.append (.append .nil (.acquire acquired)) (.count lastOwner)) (.finish finished)) (.count destroyed),
@@ -1074,51 +1303,31 @@ private def faceBIdentity : Wire.Identity := ⟨21, 41⟩
 
 private def faceIdentityAt (table : Nat) : Option Wire.Identity :=
   match table with
+  | 9 => some Wire.iunknown
   | 10 => some faceRootIdentity
   | 11 => some faceAIdentity
   | 12 => some faceBIdentity
   | _ => none
 
-private def faceLookup (object : Nat) (requested : Wire.Identity) : Except Wire.Error Nat :=
-  if object ≠ 7 then .error .wrongIdentity
-  else if requested = faceRootIdentity then .ok 10
-  else if requested = faceAIdentity then .ok 11
-  else if requested = faceBIdentity then .ok 12
-  else .error .wrongIdentity
-
-private def faceCatalog : Wire.SharedCatalog faceIdentityAt where
-  lookup := faceLookup
-  exactTable := by
-    intro object expected table found
-    unfold faceLookup at found
-    split at found
-    · cases found
-    · split at found
-      · obtain rfl : 10 = table := Except.ok.inj found
-        simp_all [faceIdentityAt]
-      · split at found
-        · obtain rfl : 11 = table := Except.ok.inj found
-          simp_all [faceIdentityAt]
-        · split at found
-          · obtain rfl : 12 = table := Except.ok.inj found
-            simp_all [faceIdentityAt]
-          · cases found
+private def faceTables : Wire.InterfaceTables faceIdentityAt where
+  iunknownVtable _ := 9
+  iunknownIdentity _ := rfl
+  facets object iid :=
+    if object ≠ 7 then none else
+    match iid with
+    | 19 => some ⟨39, 10, rfl⟩
+    | 20 => some ⟨40, 11, rfl⟩
+    | 21 => some ⟨41, 12, rfl⟩
+    | _ => none
 
 private def faceRoot : Wire.PresentPair := ⟨7, 10⟩
+private def faceSource : Shared.SharedLender faceIdentityAt faceRootIdentity := ⟨faceRoot, rfl⟩
 private def facetA : Wire.PresentPair := ⟨7, 11⟩
 private def facetB : Wire.PresentPair := ⟨7, 12⟩
 
-/-- Failure for an absent exact contract leaves the sole Face owner live. -/
-example : Shared.CheckedAcquisition 3 Shared.State.initial
-    (Wire.selectSharedView faceIdentityAt faceCatalog ⟨20, 99⟩ faceRoot)
-    (.error .wrongIdentity) Shared.State.initial :=
-  .reject .wrongIdentity
-
-private theorem checkedRetain
-    (acquired : Shared.CheckedAcquisition limit before checked (.ok owner) after) :
-    Shared.Step limit before .retainStrong after := by
-  cases acquired with
-  | retain _ step => exact step
+/-- A known nominal IID with a different digest is a recoverable dynamic failure. -/
+example : QueryStrong 3 faceTables faceSource ⟨20, 99⟩ (world 1) (.error .staleDigest) (world 1) :=
+  .reject (by decide) rfl
 
 /-- The two checked Face acquisitions and their two releases all affect the
 same key, even though the selected method tables differ. Another allocation
@@ -1137,16 +1346,12 @@ theorem face_views_share_one_owner_domain :
       facetA.objectWord = faceRoot.objectWord ∧ facetB.objectWord = faceRoot.objectWord ∧
       droppedB 8 = before 8 := by
   intro before one two droppedA droppedB
-  have acquiredA : Shared.CheckedAcquisition 4 (before 7)
-      (Wire.selectSharedView faceIdentityAt faceCatalog faceAIdentity faceRoot) (.ok facetA) (one 7) :=
-    .retain facetA (.retainStrong (by decide) (by decide))
-  have acquiredB : Shared.CheckedAcquisition 4 (one 7)
-      (Wire.selectSharedView faceIdentityAt faceCatalog faceBIdentity faceRoot) (.ok facetB) (two 7) :=
-    .retain facetB (.retainStrong (by decide) (by decide))
-  have selectedA := Shared.successful_query_retains_original (source := faceRoot) acquiredA
-  have selectedB := Shared.successful_query_retains_original (source := faceRoot) acquiredB
-  exact ⟨StepAt.ofLocal (checkedRetain acquiredA), StepAt.ofLocal (checkedRetain acquiredB),
+  have acquiredA : QueryStrong 4 faceTables faceSource faceAIdentity before (.ok facetA) one :=
+    .acquire rfl rfl (StepAt.ofLocal (.retainStrong (by decide) (by decide)))
+  have acquiredB : QueryStrong 4 faceTables faceSource faceBIdentity one (.ok facetB) two :=
+    .acquire rfl rfl (StepAt.ofLocal (.retainStrong (by decide) (by decide)))
+  exact ⟨acquiredA.retained.2.2, acquiredB.retained.2.2,
     StepAt.ofLocal (.releaseStrong (by decide)), StepAt.ofLocal (.releaseStrong (by decide)),
-    by decide, selectedA.1, selectedB.1, rfl⟩
+    by decide, acquiredA.retained.1, acquiredB.retained.1, rfl⟩
 
 end ComProof.SharedCustody

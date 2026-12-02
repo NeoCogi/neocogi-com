@@ -31,22 +31,38 @@ impl<'a, T: ComInlineValue> NcOutputWriter<'a, T> {
     /// Checks output capacity and pointer shape without reading destination bytes.
     ///
     /// # Safety
-    /// Nonempty storage is aligned, exclusively writable for `capacity` wire
-    /// elements, and live for `'a`. The count is distinct from that storage.
+    /// Nonempty storage that passes the null and alignment checks is exclusively
+    /// writable for `capacity` wire elements and live for `'a`. The count is distinct.
     /// The caller must not read slots until successful count publication. Neither
     /// the elements nor their restricted fields need to be initialized on entry.
     #[doc(hidden)]
     pub unsafe fn from_raw(offset: u64, pointer: *mut T::AbiRepr, capacity: u64, written: &'a mut u64) -> Result<Self, NcStatus> {
+        unsafe { Self::borrow_slots::<true>(offset, pointer, capacity, written) }
+    }
+
+    /// Borrows the destination of a matched generated method.
+    ///
+    /// # Safety
+    /// For nonzero capacity, the pointer is aligned, non-null and exclusively
+    /// writable for the requested elements. Empty storage may use null.
+    /// The count is separate and valid for the duration of the call.
+    #[doc(hidden)]
+    pub unsafe fn from_call(offset: u64, pointer: *mut T::AbiRepr, capacity: u64, written: &'a mut u64) -> Result<Self, NcStatus> {
+        unsafe { Self::borrow_slots::<false>(offset, pointer, capacity, written) }
+    }
+
+    /// Capacity bounds apply to every caller. Raw imports also check pointer shape.
+    unsafe fn borrow_slots<const CHECK_POINTER: bool>(offset: u64, pointer: *mut T::AbiRepr, capacity: u64, written: &'a mut u64) -> Result<Self, NcStatus> {
         crate::check_buffer_output::<T>(capacity)?;
         let count = usize::try_from(capacity).map_err(|_| NC_E_OUT_OF_RANGE)?;
         let pointer = match count {
             0 => core::ptr::NonNull::<MaybeUninit<T::AbiRepr>>::dangling().as_ptr(),
-            _ if pointer.is_null() || pointer.align_offset(core::mem::align_of::<T::AbiRepr>()) != 0 => return Err(NC_E_POINTER),
+            _ if CHECK_POINTER && (pointer.is_null() || !pointer.is_aligned()) => return Err(NC_E_POINTER),
             _ => pointer.cast(),
         };
         *written = 0;
-        // SAFETY: shape is checked; the ABI caller grants the exclusive region
-        // for this call. MaybeUninit introduces no initialization assumption.
+        // SAFETY: the caller supplies the exclusive region for the checked capacity.
+        // MaybeUninit permits borrowing slots before their first write.
         let slots = unsafe { core::slice::from_raw_parts_mut(pointer, count) };
         Ok(Self {
             offset,

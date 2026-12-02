@@ -71,6 +71,7 @@ fn complete_records_are_coherent_owned_and_stable_across_growth() {
     assert_eq!(unsafe { (api.plugin_info)(consumer.plugin_id, &mut lookup) }, NC_OK);
     assert_eq!(lookup, saved);
     let discovered = runtime.find_plugin(consumer.plugin_id).unwrap();
+    let bound = plugin.bind_root::<IUnknown>().unwrap();
     assert_eq!(discovered.plugin_id(), consumer.plugin_id);
     assert_eq!(unsafe { (api.plugin_count)() }, 3);
     assert_eq!(saved.dependencies, deps.as_ptr());
@@ -123,12 +124,15 @@ fn complete_records_are_coherent_owned_and_stable_across_growth() {
     assert_eq!(ACQUIRES.load(Ordering::SeqCst), 0);
     // SAFETY: Exact process-lived identity. The out-of-range ordinal is the
     // documented raw bounds rejection input.
-    let invalid = unsafe { (api.acquire_factory_plugin)(NcPluginRegistration::new(67), IUnknown::INTERFACE_ID).__nc_complete(IUnknown::INTERFACE_ID) };
-    assert_eq!(invalid.map(|_| ()), Err(NC_E_OUT_OF_RANGE));
+    let mut binding = core::mem::MaybeUninit::uninit();
+    let invalid = unsafe { (api.bind_factory_plugin)(NcPluginRegistration::new(67), IUnknown::INTERFACE_ID, binding.as_mut_ptr()) };
+    assert_eq!(invalid, NC_E_OUT_OF_RANGE);
     assert_eq!(ACQUIRES.load(Ordering::SeqCst), 0);
-    assert_eq!(plugin.acquire_root::<IUnknown>().unwrap_err(), NC_E_NOT_FOUND);
+    // The same binding still names the consumer after the backing vector grows.
+    assert_eq!(bound.acquire().unwrap_err(), NC_E_NOT_FOUND);
+    assert_eq!(bound.acquire().unwrap_err(), NC_E_NOT_FOUND);
     assert_eq!(discovered.acquire_root_erased().unwrap_err(), NC_E_NOT_FOUND);
-    assert_eq!(ACQUIRES.load(Ordering::SeqCst), 2);
+    assert_eq!(ACQUIRES.load(Ordering::SeqCst), 3);
 }
 
 // This final test executable owns its isolated process runtime.
@@ -137,5 +141,5 @@ extern crate neocogi_com_host as _;
 /// Initializes this final test executable's selected host and admits its static tables.
 fn host_runtime() -> neocogi_com_sdk::RuntimeHandle {
     // SAFETY: the explicit implementation owns its complete process-lived graph.
-    unsafe { neocogi_com_sdk::RuntimeHandle::__from_host_api(neocogi_com_host::initialize_process()) }.expect("test host API is compatible")
+    unsafe { neocogi_com_sdk::RuntimeHandle::try_from_host_api(neocogi_com_host::initialize_process()) }.expect("test host API is compatible")
 }

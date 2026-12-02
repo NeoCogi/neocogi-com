@@ -96,7 +96,7 @@ unsafe impl ComObject for StringObject {
 impl NcBytes {
     /// Wraps a `Vec<u8>` as a thread-local COM byte sequence.
     pub fn from_vec(value: Vec<u8>) -> ComArc<INcBytesAbi> {
-        // SAFETY: BytesObject's catalog and thunks use this shared storage.
+        // SAFETY: BytesObject's vtables and method thunks use this shared storage.
         unsafe { __ComSharedInner::into_shared(BytesObject { value }) }
     }
 

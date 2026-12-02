@@ -8,7 +8,7 @@ use std::string::String;
 use std::vec::Vec;
 
 use crate::{
-    ComInterface, ComArc, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcFactoryResult, NcPluginApi, NcPluginDescriptor, NcGuid,
+    ComInterface, ComArc, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcBoundFactory, NcPluginApi, NcPluginDescriptor, NcGuid,
     NcInterfaceId, NcPluginInfo, NcPluginRegistration, NcStatus,
 };
 
@@ -85,21 +85,12 @@ pub struct RegisteredPlugin {
 impl RegisteredPlugin {
     /// Builds a handle from a successful registered view on its issuing table.
     /// Called only by the admitted runtime operations that receive this view.
-    pub(super) fn issued(api: &'static NcPluginApi, info: NcPluginInfo, expected_id: Option<NcGuid>) -> Self {
-        assert!(!info.plugin_id.is_nil(), "host returned a plugin registration without a GUID");
-        if let Some(expected_id) = expected_id {
-            assert_eq!(info.plugin_id, expected_id, "host returned a registration for a different plugin");
-        }
-        let root_factory = info.factory.interface;
-        assert!(
-            !root_factory.iid.is_nil() && !root_factory.abi_signature.is_empty(),
-            "host returned a plugin registration without a signed root factory"
-        );
+    pub(super) fn issued(api: &'static NcPluginApi, info: NcPluginInfo) -> Self {
         Self {
             api,
             registration: info.registration,
             plugin_id: info.plugin_id,
-            root_factory,
+            root_factory: info.factory.interface,
         }
     }
 
@@ -108,36 +99,55 @@ impl RegisteredPlugin {
         self.plugin_id
     }
 
-    /// Acquires one owned root factory with the exact signed interface `T`.
-    ///
-    /// The issuing host checks the requested identity before bootstrap. This
-    /// method validates the transfer before adopting the factory with
-    /// the signed interface `T`. Interface mismatch and provider errors are returned.
+    /// Checks the signed interface on the issuing host once. Binding never invokes
+    /// the provider. Every subsequent acquisition runs its bootstrap independently.
+    pub fn bind_root<T: ComInterface>(&self) -> Result<BoundRoot<T>, NcStatus> {
+        Ok(BoundRoot {
+            binding: self.bind(T::INTERFACE_ID)?,
+            interface: core::marker::PhantomData,
+        })
+    }
+
+    /// Binds and acquires one root. Retain a `BoundRoot` for repeated acquisitions.
     pub fn acquire_root<T: ComInterface>(&self) -> Result<ComArc<T>, NcStatus> {
-        let result = self.acquire(T::INTERFACE_ID);
-        // SAFETY: The issuing host supplies the status-selected result arm and
-        // honors the shared transfer and signed T permissions on success.
-        unsafe { result.__nc_complete_typed::<T>() }
+        self.bind_root::<T>()?.acquire()
     }
 
-    /// Acquires one root and projects it to canonical, thread-local [`IUnknown`].
-    ///
-    /// The issuing handle supplies the exact signed root. Successful selection
-    /// transfers its existing owner with the canonical table. On failure the
-    /// original header settles that credit.
+    /// Acquires the declared factory and returns the same owner as `ComArc<IUnknown>`.
+    /// The allocation's first interface table supplies its `IUnknown` vtable.
     pub fn acquire_root_erased(&self) -> Result<ComArc<IUnknown>, NcStatus> {
-        let result = self.acquire(self.root_factory);
-        // SAFETY: The issuing host supplies the status-selected result arm and
-        // a genuine shared transfer on success. The root identity remains live.
-        unsafe { result.__nc_complete_erased(self.root_factory) }
+        let binding = self.bind(self.root_factory)?;
+        // SAFETY: A successful binding returns the declared root. Its first interface table
+        // implements IUnknown and the result transfers one strong reference.
+        unsafe { (binding.acquire)(binding.context).__nc_complete_erased() }
     }
 
-    /// Calls the issuing table and returns the native transfer for completion.
-    /// `expected` comes from a static marker or the issuing host's pinned registration.
-    fn acquire(&self, expected: NcInterfaceId) -> NcFactoryResult {
-        // SAFETY: The issuing table supplied the ordinal and the expected
-        // identity remains live. Admitted callbacks honor factory transfer.
-        unsafe { (self.api.acquire_factory_plugin)(self.registration, expected) }
+    /// Captures the issuer's reusable callback and context for this exact contract.
+    fn bind(&self, expected: NcInterfaceId) -> Result<NcBoundFactory, NcStatus> {
+        let mut out = core::mem::MaybeUninit::uninit();
+        // SAFETY: The issuing host supplied this ordinal. The requested contract
+        // is static or pinned, and success initializes the complete binding.
+        status_to_result(unsafe { (self.api.bind_factory_plugin)(self.registration, expected, out.as_mut_ptr()) })?;
+        Ok(unsafe { out.assume_init() })
+    }
+}
+
+/// Access to the exact root interface `T` on the host which issued the binding.
+/// The host keeps provider code pinned. Each acquisition transfers its own credit.
+/// Callers may share this binding between threads, including for local interfaces.
+/// Each returned owner follows `T`'s threading contract on its acquiring thread.
+pub struct BoundRoot<T: ComInterface> {
+    /// The process-lived callback and context from this registration's host.
+    binding: NcBoundFactory,
+    /// Records the result interface without granting any existing owner to a thread.
+    interface: core::marker::PhantomData<fn() -> T>,
+}
+
+impl<T: ComInterface> BoundRoot<T> {
+    /// Calls the bound provider without looking up its registration or identity again.
+    pub fn acquire(&self) -> Result<ComArc<T>, NcStatus> {
+        // SAFETY: The bound callback transfers exactly T on a nonnegative status.
+        unsafe { (self.binding.acquire)(self.binding.context).__nc_complete_typed::<T>() }
     }
 }
 
@@ -229,8 +239,7 @@ impl RuntimeHandle {
     /// registration. An admitted host must return only `NC_OK` or
     /// `NC_E_NOT_FOUND` for a lookup with valid output storage.
     pub fn find_plugin(&self, plugin_id: NcGuid) -> Option<RegisteredPlugin> {
-        self.raw_plugin_info(plugin_id)
-            .map(|info| RegisteredPlugin::issued(self.runtime_api(), info, Some(plugin_id)))
+        self.raw_plugin_info(plugin_id).map(|info| RegisteredPlugin::issued(self.runtime_api(), info))
     }
 
     /// Returns one complete owned plugin record, or `None` for an unknown GUID.

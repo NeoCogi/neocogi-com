@@ -18,9 +18,10 @@ const _: () = {
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
         identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
-        identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
-        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
+        identity as __nc_scoped_call, identity as __nc_identity, identity as __nc_this_0,
+        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
+        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
+        identity as __nc_out_1,
     };
     impl<__NcProvider> IObjectChildrenVtblFor<__NcProvider>
     where
@@ -67,18 +68,13 @@ const _: () = {
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
+        /// Required pointers are non-null, aligned and valid for their declared storage.
+        /// Each boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn count_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
-                __nc_this,
-            ) else {
-                return crate::NC_E_POINTER;
-            };
-            if __nc_out.is_null() {
-                return crate::NC_E_POINTER;
-            }
+            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
@@ -99,7 +95,7 @@ const _: () = {
                         }
                     };
                     unsafe {
-                        *__nc_out = __nc_raw;
+                        __nc_out.write(__nc_raw);
                     }
                     crate::NC_OK
                 }
@@ -116,19 +112,14 @@ const _: () = {
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
+        /// Required pointers are non-null, aligned and valid for their declared storage.
+        /// Each boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn get_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
             __nc_out: *mut crate::ComArc<crate::IUnknown>,
         ) -> crate::NcStatus {
-            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
-                __nc_this,
-            ) else {
-                return crate::NC_E_POINTER;
-            };
-            if __nc_out.is_null() {
-                return crate::NC_E_POINTER;
-            }
+            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_arg_0 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0)
             } {
@@ -177,13 +168,14 @@ const _: () = {
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
         identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
-        identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
-        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
-        identity as __nc_this_2, identity as __nc_status_2, identity as __nc_result_2,
-        identity as __nc_out_2, identity as __nc_this_3, identity as __nc_status_3,
-        identity as __nc_result_3, identity as __nc_out_3, identity as __nc_this_4,
-        identity as __nc_status_4, identity as __nc_result_4, identity as __nc_out_4,
+        identity as __nc_scoped_call, identity as __nc_identity, identity as __nc_this_0,
+        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
+        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
+        identity as __nc_out_1, identity as __nc_this_2, identity as __nc_status_2,
+        identity as __nc_result_2, identity as __nc_out_2, identity as __nc_this_3,
+        identity as __nc_status_3, identity as __nc_result_3, identity as __nc_out_3,
+        identity as __nc_this_4, identity as __nc_status_4, identity as __nc_result_4,
+        identity as __nc_out_4,
     };
     impl<__NcProvider> IPersistableVtblFor<__NcProvider>
     where
@@ -233,18 +225,13 @@ const _: () = {
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
+        /// Required pointers are non-null, aligned and valid for their declared storage.
+        /// Each boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn type_id_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <crate::NcGuid as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
-                __nc_this,
-            ) else {
-                return crate::NC_E_POINTER;
-            };
-            if __nc_out.is_null() {
-                return crate::NC_E_POINTER;
-            }
+            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
@@ -265,7 +252,7 @@ const _: () = {
                         }
                     };
                     unsafe {
-                        *__nc_out = __nc_raw;
+                        __nc_out.write(__nc_raw);
                     }
                     crate::NC_OK
                 }
@@ -282,18 +269,13 @@ const _: () = {
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
+        /// Required pointers are non-null, aligned and valid for their declared storage.
+        /// Each boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn schema_version_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
-                __nc_this,
-            ) else {
-                return crate::NC_E_POINTER;
-            };
-            if __nc_out.is_null() {
-                return crate::NC_E_POINTER;
-            }
+            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
@@ -314,7 +296,7 @@ const _: () = {
                         }
                     };
                     unsafe {
-                        *__nc_out = __nc_raw;
+                        __nc_out.write(__nc_raw);
                     }
                     crate::NC_OK
                 }
@@ -331,18 +313,13 @@ const _: () = {
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
+        /// Required pointers are non-null, aligned and valid for their declared storage.
+        /// Each boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn save_state_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut crate::ComArc<crate::INcBytesAbi>,
         ) -> crate::NcStatus {
-            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
-                __nc_this,
-            ) else {
-                return crate::NC_E_POINTER;
-            };
-            if __nc_out.is_null() {
-                return crate::NC_E_POINTER;
-            }
+            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
@@ -374,18 +351,13 @@ const _: () = {
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
+        /// Required pointers are non-null, aligned and valid for their declared storage.
+        /// Each boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn child_count_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
-                __nc_this,
-            ) else {
-                return crate::NC_E_POINTER;
-            };
-            if __nc_out.is_null() {
-                return crate::NC_E_POINTER;
-            }
+            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_dispatch_value = match unsafe {
                 <__NcProvider as crate::ComObject>::borrow_abi_ref(__nc_this)
             } {
@@ -406,7 +378,7 @@ const _: () = {
                         }
                     };
                     unsafe {
-                        *__nc_out = __nc_raw;
+                        __nc_out.write(__nc_raw);
                     }
                     crate::NC_OK
                 }
@@ -423,19 +395,14 @@ const _: () = {
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
+        /// Required pointers are non-null, aligned and valid for their declared storage.
+        /// Each boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn child_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
             __nc_out: *mut crate::ComArc<crate::IUnknown>,
         ) -> crate::NcStatus {
-            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
-                __nc_this,
-            ) else {
-                return crate::NC_E_POINTER;
-            };
-            if __nc_out.is_null() {
-                return crate::NC_E_POINTER;
-            }
+            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_arg_0 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0)
             } {
@@ -499,9 +466,10 @@ const _: () = {
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
         identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
-        identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
-        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
+        identity as __nc_scoped_call, identity as __nc_identity, identity as __nc_this_0,
+        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
+        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
+        identity as __nc_out_1,
     };
     impl<__NcProvider> IPersistenceFactoryVtblFor<__NcProvider>
     where
@@ -548,6 +516,8 @@ const _: () = {
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
+        /// Required pointers are non-null, aligned and valid for their declared storage.
+        /// Each boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn validate_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -556,11 +526,7 @@ const _: () = {
             __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
             __nc_arg_2: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
-            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
-                __nc_this,
-            ) else {
-                return crate::NC_E_POINTER;
-            };
+            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_arg_0 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0)
             } {
@@ -572,7 +538,7 @@ const _: () = {
             let __nc_arg_1_values = match unsafe {
                 crate::DecodedInput::<
                     ::core::primitive::u8,
-                >::from_raw(__nc_arg_1_ptr, __nc_arg_1_len)
+                >::from_call(__nc_arg_1_ptr, __nc_arg_1_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
                 ::core::result::Result::Err(__nc_status) => {
@@ -621,6 +587,8 @@ const _: () = {
         /// The interface belongs to the exact live provider storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
+        /// Required pointers are non-null, aligned and valid for their declared storage.
+        /// Each boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn restore_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -630,14 +598,7 @@ const _: () = {
             __nc_arg_2_0: crate::ComRaw<self::IObjectChildrenAbi>,
             __nc_out: *mut crate::ComArc<crate::IUnknown>,
         ) -> crate::NcStatus {
-            let ::core::option::Option::Some(__nc_this) = ::core::ptr::NonNull::new(
-                __nc_this,
-            ) else {
-                return crate::NC_E_POINTER;
-            };
-            if __nc_out.is_null() {
-                return crate::NC_E_POINTER;
-            }
+            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_arg_0_0 = match unsafe {
                 crate::decode_inline::<::core::primitive::u32>(&__nc_arg_0_0)
             } {
@@ -649,7 +610,7 @@ const _: () = {
             let __nc_arg_1_0_values = match unsafe {
                 crate::DecodedInput::<
                     ::core::primitive::u8,
-                >::from_raw(__nc_arg_1_0_ptr, __nc_arg_1_0_len)
+                >::from_call(__nc_arg_1_0_ptr, __nc_arg_1_0_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
                 ::core::result::Result::Err(__nc_status) => {

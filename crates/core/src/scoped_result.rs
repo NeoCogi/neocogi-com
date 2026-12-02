@@ -1,8 +1,8 @@
-//! One checked Rust callback for a synchronous optional interface borrow.
+//! One Rust callback for a synchronous optional interface borrow.
 
-use core::{cell::Cell, ffi::c_void, ptr};
+use core::{ffi::c_void, marker::PhantomData, ptr};
 
-use crate::{ComInterface, ComMut, ComRaw, ComRef, NC_E_INVALID_ARG, NcStatus};
+use crate::{ComInterface, ComMut, ComRaw, ComRef, NcStatus};
 
 /// C callback for delivering a scoped interface borrow.
 ///
@@ -14,6 +14,46 @@ use crate::{ComInterface, ComMut, ComRaw, ComRef, NC_E_INVALID_ARG, NcStatus};
 /// The callback must not unwind.
 #[doc(hidden)]
 pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, borrow: ComRaw<I>);
+
+/// Affine permission to complete one generated provider invocation. Invariance
+/// prevents substituting a completion obtained from a nested invocation.
+#[doc(hidden)]
+pub struct __NcScopedCall<'id>(PhantomData<fn(&'id ()) -> &'id ()>);
+
+/// Only the continuation holding the matching call can create this receipt.
+#[doc(hidden)]
+pub struct __NcScopedCompletion<'id> {
+    _call: __NcScopedCall<'id>,
+    status: NcStatus,
+}
+
+impl<'id> __NcScopedCall<'id> {
+    /// Records the status selected by this invocation's generated continuation.
+    pub fn finish(self, status: NcStatus) -> __NcScopedCompletion<'id> {
+        __NcScopedCompletion { _call: self, status }
+    }
+}
+
+/// Gives a thunk one fresh completion permission. The thunk moves it into its
+/// sole continuation. A normally returning provider must return that
+/// continuation's opaque result to produce a receipt of the required brand.
+///
+/// ```compile_fail
+/// use neocogi_com::{__nc_scoped_provider, NC_OK};
+/// __nc_scoped_provider(|_| NC_OK); // A success status cannot complete the call.
+/// ```
+///
+/// ```compile_fail
+/// use neocogi_com::{__nc_scoped_provider, NC_OK};
+/// __nc_scoped_provider(|outer| {
+///     __nc_scoped_provider(|_inner| outer.finish(NC_OK));
+///     panic!()
+/// });
+/// ```
+#[doc(hidden)]
+pub fn __nc_scoped_provider(run: impl for<'id> FnOnce(__NcScopedCall<'id>) -> __NcScopedCompletion<'id>) -> NcStatus {
+    run(__NcScopedCall(PhantomData)).status
+}
 
 /// Invokes a scoped getter and returns the Rust callback's output for a present pair.
 ///
@@ -31,7 +71,9 @@ pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, 
 /// # Safety
 ///
 /// `invoke` may use the ABI callback and context only synchronously on this thread.
-/// It must pass the context unchanged and preserve it through every invocation.
+/// It must pass the context unchanged and call the ABI callback exactly once
+/// on a successful return (including absence), or zero times on error.
+/// Native calls and their callbacks must not unwind across the C boundary.
 /// An absent pair has two null words. A present pair has two non-null words and
 /// identifies a live exact interface with the declared slot mode of `I`,
 /// supported by its lender for the callback's entire execution.
@@ -70,49 +112,28 @@ where
     run_callback(state, abi_callback, invoke)
 }
 
-/// The caller owns the callback context until native return, including any
-/// rejected result or unused Rust callback that still needs to be dropped.
-/// `completeCallback` in `proof/ComProof/Wire.lean` describes the status and
-/// cardinality check. The Rust state also carries the actual callback result.
+/// The native status controls publication. The two owned options also handle
+/// a local Rust invoker unwinding before or after a native call. Neither
+/// missing-delivery nor duplicate-delivery checks run on normal return.
 fn run_callback<I: ComInterface, F, R>(
-    state: CallbackState<F, R>,
+    mut state: CallbackState<F, R>,
     abi_callback: NcScopedResultCallback<I>,
     invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
 ) -> Result<Option<R>, NcStatus> {
-    let status = invoke(ptr::from_ref(&state).cast_mut().cast(), abi_callback);
-    match (state.delivery.into_inner(), status.is_ok()) {
-        (Delivery::NotCalled(_), false) => Err(status),
-        (Delivery::Once(_), true) => Ok(state.result.into_inner()),
-        (Delivery::Duplicate(_), _) | (Delivery::Once(_), false) | (Delivery::NotCalled(_), true) => Err(NC_E_INVALID_ARG),
-    }
+    let status = invoke(ptr::from_mut(&mut state).cast(), abi_callback);
+    if status.is_err() { Err(status) } else { Ok(state.result) }
 }
 
-/// Delivery is marked before invoking the callback. Duplicate delivery is terminal.
-enum Delivery<F> {
-    /// Native code has yet to call the ABI callback. This owns the Rust callback.
-    NotCalled(F),
-    /// The first delivery is in progress or has completed. An absent delivery
-    /// keeps its unused callback here until native return.
-    Once(Option<F>),
-    /// Additional delivery attempts retain the unused callback, if any.
-    Duplicate(Option<F>),
-}
-
-/// Stack-owned callback and first-delivery result, isolated to the calling thread.
+/// Both Rust types stay in this caller's stack frame. Absence leaves the unused
+/// closure here until native return. Present delivery moves it out and stores R.
 struct CallbackState<F, R> {
-    /// Sticky cardinality across decoding, callback execution and reentry.
-    delivery: Cell<Delivery<F>>,
-    /// Callback result for a present first delivery.
-    result: Cell<Option<R>>,
+    callback: Option<F>,
+    result: Option<R>,
 }
 
 impl<F, R> CallbackState<F, R> {
-    /// Stores the Rust callback and records that delivery has yet to occur.
     fn new(callback: F) -> Self {
-        Self {
-            delivery: Cell::new(Delivery::NotCalled(callback)),
-            result: Cell::new(None),
-        }
+        Self { callback: Some(callback), result: None }
     }
 
     /// Selects the ABI entry point for a shared borrow and this Rust callback type.
@@ -131,11 +152,11 @@ impl<F, R> CallbackState<F, R> {
         Self::receive_mut::<I>
     }
 
-    /// Lends the first present pair for the duration of the shared callback.
+    /// Lends a present pair for the duration of the shared callback.
     ///
     /// # Safety
     ///
-    /// The context is the shared-derived pointer to this invocation's live state.
+    /// The context is the unique pointer to this invocation's live state.
     /// The raw pair and calling thread satisfy the enclosing invocation contract.
     unsafe extern "C" fn receive<I>(context: *mut c_void, raw: ComRaw<I>)
     where
@@ -143,12 +164,12 @@ impl<F, R> CallbackState<F, R> {
         F: for<'borrow> FnOnce(ComRef<'borrow, I>) -> R,
     {
         // SAFETY: The invocation supplies this exact state for one synchronous call.
-        let state = unsafe { &*context.cast::<Self>() };
+        let state = unsafe { &mut *context.cast::<Self>() };
         // SAFETY: The native call supplies the live declared lender.
-        state.deliver(|| unsafe { ComRef::<'_, I>::from_optional_raw(raw) });
+        unsafe { state.deliver(ComRef::<'_, I>::from_optional_raw(raw)) };
     }
 
-    /// Passes the first present pair as an exclusive reference to the Rust callback.
+    /// Passes a present pair as an exclusive reference to the Rust callback.
     ///
     /// # Safety
     /// The context, pair, and thread satisfy the enclosing exclusive invocation contract.
@@ -158,27 +179,22 @@ impl<F, R> CallbackState<F, R> {
         F: for<'borrow> FnOnce(ComMut<'borrow, I>) -> R,
     {
         // SAFETY: The synchronous caller supplied this exact context.
-        let state = unsafe { &*context.cast::<Self>() };
+        let state = unsafe { &mut *context.cast::<Self>() };
         // SAFETY: The native call supplies a live exclusive target borrow.
-        state.deliver(|| unsafe { ComMut::<'_, I>::from_optional_raw(raw) });
+        unsafe { state.deliver(ComMut::<'_, I>::from_optional_raw(raw)) };
     }
 
-    /// Record delivery before invoking the Rust callback. A reentrant duplicate
-    /// changes only cardinality and never consumes the callback or its output.
-    /// Only the first delivery decodes the optional pair. Decoding examines
-    /// the raw words and cannot reenter. The user callback may reenter.
-    fn deliver<L>(&self, decode: impl FnOnce() -> Option<L>)
+    /// # Safety
+    /// This is the sole synchronous delivery for this context.
+    unsafe fn deliver<L>(&mut self, borrow: Option<L>)
     where
         F: FnOnce(L) -> R,
     {
-        match self.delivery.replace(Delivery::Once(None)) {
-            Delivery::NotCalled(callback) => match decode() {
-                Some(borrow) => self.result.set(Some(callback(borrow))),
-                None => self.delivery.set(Delivery::Once(Some(callback))),
-            },
-            Delivery::Once(unused) | Delivery::Duplicate(unused) => {
-                self.delivery.set(Delivery::Duplicate(unused));
-            }
+        if let Some(borrow) = borrow {
+            // SAFETY: only this invocation's single ABI delivery can take the
+            // closure. Generated providers must return its branded completion.
+            let callback = unsafe { self.callback.take().unwrap_unchecked() };
+            self.result = Some(callback(borrow));
         }
     }
 }

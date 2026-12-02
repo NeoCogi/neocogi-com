@@ -83,10 +83,11 @@ does not establish compatibility with a different revision.
 Plugin metadata publishes identity/version, hard dependencies, the signed
 factory IID and signature, and a bootstrap pointer. Registration validates
 and publishes the metadata atomically and returns a `RegisteredPlugin`.
-Acquisition uses that registration and checks the complete factory identity
+Binding uses that registration and checks the complete factory identity
 before bootstrap. A wrong IID returns `NC_E_NOINTERFACE`. A wrong signature
 returns `NC_E_ABI_VERSION`.
-Interface queries and pointer transfers also check their contracts.
+General interface discovery and checked raw imports validate exact identity.
+Matched generated slots move owners and borrow live interfaces directly.
 
 Unconnected revisions can coexist in one process. Plugin dependencies define
 registration order; the host supplies paths. Library loading, getters, bootstrap

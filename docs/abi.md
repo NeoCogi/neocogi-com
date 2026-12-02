@@ -19,8 +19,8 @@ Each compiler keeps its private Rust layouts inside its binary.
 Published SDK 0.4.0 uses [ABI v3/core 21](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md).
 Published SDK 0.3.0 uses [ABI v2/core 19](https://github.com/NeoCogi/neocogi-com/blob/v0.3.0/docs/abi-v2.md).
 The [ABI v1 specification](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md)
-is available at its release tag. The `NCAZ` marker identifies this ABI v4
-cutover and rejects earlier layouts, including `NCAY`, `NCAX`, `NCAW`, `NCAV`, `NCAU`,
+is available at its release tag. The `NCBA` marker identifies this ABI v4
+cutover and rejects earlier layouts, including `NCAZ`, `NCAY`, `NCAX`, `NCAW`, `NCAV`, `NCAU`,
 `NCAO`, `NCAF` and `NCAB`, before reading descriptor or host table tails.
 
 The persistence service borrows shared-owned roots and factories. Construction
@@ -39,7 +39,7 @@ Opening an image may still execute its initializers and descriptor getter.
 | Native ABI | NC_COM_ABI_VERSION == 4; checked in the plugin descriptor and host bundle |
 | Native getter | `nc_get_plugin_descriptor`; fixed C signature and descriptor header |
 | Interface contract | IID plus exact 32-byte ABI signature; checked for a particular interface |
-| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v22 with two-word optional COM slots |
+| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v23 with typed boxed inputs, required callbacks and bound factory acquisition |
 | NCB format | Version 1; independent of live object ownership and lifetime layout |
 
 Live method/vtable dispatch, checked recursive
@@ -56,16 +56,21 @@ metadata, raw tokens and bootstrap names to this development contract.
 
 ## Interface identity and calls
 
-The canonical `IUnknown` IID is reserved. Every owned COM object supplies that
-projection, and IDL rejects authored callable interfaces that claim its IID.
+Every owned COM object implements `IUnknown`, the base interface. Its ID is
+reserved. Its vtable contains the interface identity and has no callable methods.
+NCIDL rejects another interface that claims this ID.
 
-Each common shared or boxed lifetime catalog contains one canonical table per
-advertised nominal IID, including the exact canonical `IUnknown`. Each entry
-supplies one full ABI digest. Generated catalogs enforce this rule, and
-handwritten providers must supply the same invariant. Distinct IIDs can
-appear in any order. Lookup returns the table for an exact IID and digest,
-`NC_E_ABI_VERSION` for a known IID with a different digest, and
-`NC_E_NOINTERFACE` for an absent IID.
+`NcObjectTypeInfo::interfaces` points to an array of vtable pointers, one per
+interface the object implements. `interface_count` is its length. The allocating
+provider puts its `IUnknown` vtable at index zero. For example, an object
+implementing `IFaceA` and `IFaceB` can supply `[IUnknown, IFaceA, IFaceB]`.
+Each view carries the same object address and selects a different vtable.
+A handle can also carry an equivalent table at another address. When an
+operation requests the provider's own `IUnknown` vtable it loads `interfaces[0]`.
+
+Other table entries can appear in any order. Each interface IID has one full
+ABI digest. An exact lookup returns the provider's table, `NC_E_ABI_VERSION` for
+a known IID with a different digest, or `NC_E_NOINTERFACE` for a missing IID.
 
 Every generated interface has a Rust marker, a `#[repr(C)]` method table,
 an exact GUID/signature identity, and separate inspection descriptions. The
@@ -109,6 +114,14 @@ Every successfully constructed `ComArc<T>`, `ComBox<T>`, `ComRef<'_, T>` and
 preserve both non-null words. Optional interface slots reserve the two-null
 pair for absence. Rust's `Option` layout stays internal to Rust.
 
+For generated methods the caller supplies a live receiver, writable and
+properly aligned result/count storage where declared, and an actual callback
+for a scoped getter. These pointers and any writable buffers respect Rust's
+aliasing rules. Results may start uninitialized. Providers write through raw
+pointers before callers read successful outputs. Empty buffer data may be null.
+Count/capacity limits, checked copied values, guard failures and status remain
+observable in typed calls.
+
 A generated slot for a borrowed handle carries an existing typed contract. Its producer
 supplies the exact view and the lifetime and access declared by the slot.
 The receiving side uses those words directly. Checked raw imports check both
@@ -151,7 +164,7 @@ two-word pair for shared and boxed results, and one shared control pointer
 for weak results. The written value carries the declared exact contract and
 transfers one ownership credit. Its recipient preserves the selected view.
 For boxes, this includes an exact alternate table supplied by the provider.
-The checked raw boxed adapter still establishes canonical dispatch at import.
+The checked raw boxed adapter looks up the provider's vtable for the requested interface.
 
 Optional interface borrows and optional shared-owner results use the same
 two-word C layout as their present pair. Two null words mean absence.
@@ -165,11 +178,13 @@ Successful method status initializes both words of an optional interface
 result. Negative status leaves the entire out slot unread. Successful shared
 absence still completes companion output buffers.
 
-Factory bootstrap and forwarding can receive a proposed `NcRawSharedOwner`.
-Their adapter checks both pointer words and exact identity before yielding the
-owner. Rejection of a complete transfer releases its original credit. A
-compatible alternate callable table may have a distinct address. Its exact
-identity belongs to the allocation's catalog.
+A bound factory transfers one exact shared owner on any nonnegative status.
+The stock host forwards that status and owner directly. Binding checks the
+registered IID and digest before the first acquisition. A producer that
+accepts a raw owner proposal checks it before it publishes a typed success.
+On checked rejection, a complete genuine transfer releases its original
+credit. A typed transfer preserves the accepted table, including an alternate
+table with the same exact identity.
 
 A typed shared owner lends `NcSharedLender` directly as a two-word C record
 with both fields present. The fixture adapters can check an explicitly authored
@@ -199,8 +214,9 @@ native method takes an opaque context pointer and
 It passes the optional pair by value. On the invoking thread, the provider
 calls the ABI callback once on success, including for absence, and zero times
 on error. The Rust wrapper
-checks the number of calls and runs the Rust callback only for a present
-borrow. The borrow cannot escape the callback, and any workers using it must
+runs the Rust callback only for a present borrow. The generated provider
+instantiates its generic continuation with a private completion value scoped
+to that invocation. Only its single-use continuation can return that value. The borrow cannot escape the callback, and any workers using it must
 join before it returns. Neither callback may unwind across the ABI.
 
 Direct and checked Rust projections of the same native slot share its ABI
@@ -218,7 +234,7 @@ pair and uses compatible prefix slots. An owned base projection selects the
 exact base table through shared selection and retain or through consuming boxed
 selection. The derived table retains its static inherited slots.
 
-Shared selection reads the allocation's immutable catalog and finds the table
+Shared selection searches the allocation's interface tables
 for the requested exact interface. An owned query retains separately after a
 successful lookup. Selection failure acquires nothing. Comparing `object`
 tests allocation identity. Comparing both words of a method view tests the
@@ -359,8 +375,8 @@ let _ = NcAbiDigest::from_static(&WRONG_WIDTH);
 
 Every shared allocation supports weak ownership. `ComArc::downgrade`
 infallibly acquires one bounded weak credit at the original allocation address.
-Its immutable catalog remains available until final weak release. The selected
-view's exact IID and digest appear in that catalog, including for callable
+Its immutable interface tables remain available until final weak release. The selected
+view's exact IID and digest appear in those tables, including for callable
 alternate tables supplied by native producers.
 
 The raw shared weak token contains one opaque allocation address:
@@ -388,7 +404,6 @@ typedef struct NcBoxedLifetimeState {
 
 /* Takes the sole owner supplied by a declared boxed slot after all borrows end. */
 static inline void nc_dispose_boxed(NcRawInterface owner) {
-    if (!owner.object || !owner.vtable) return;
     const NcObjectTypeInfo *info =
         ((const NcBoxedLifetimeState *)owner.object)->type_info;
     void (*destroy)(void *) = info->destroy_value;
@@ -400,7 +415,7 @@ static inline void nc_dispose_boxed(NcRawInterface owner) {
 
 The callbacks destroy the initialized value and free the storage in its
 allocating binary. The interface table array is immutable and contains one
-canonical entry per IID, including `IUnknown`. Ownership follows construction
+vtable per IID, with `IUnknown` first. Ownership follows construction
 and the declared slot. The type information carries no ownership tag.
 
 Checked adoption validates presence and exact interface identity. An owner
@@ -410,13 +425,16 @@ preconditions for each boundary are in the
 [lifetime contract](contracts/COM_RAW_CONVERSIONS.md).
 
 A shared `ComWeak<T>` owns one weak reference and occupies one pointer word.
+Querying it for its own exact interface or exact `IUnknown` retains one weak
+credit at the same control address. Both paths work after target expiration
+and need no table lookup. `into_unknown(self)` moves the existing weak credit.
 Cloning changes only weak ownership. Promotion acquires a strong owner before
 selecting the exact requested interface, and never resurrects a destroyed value.
 Rust `upgrade()` returns `Ok(None)` when the strong count is zero, before exact
 interface negotiation. Negotiation errors remain errors and release the acquired
 strong owner, which can itself be the final release. The successful Rust
 owner retains the original common header.
-Canonical control addresses remain unique while weak owners prevent storage reuse.
+Allocation addresses remain unique while weak owners prevent storage reuse.
 
 Objects are constructed from completely initialized values. Generated construction
 publishes one shared strong owner with an implicit weak storage reference, or one exclusive owner. There is no cyclic initializer, unpublished callable
@@ -431,7 +449,7 @@ facts remain readable after their weak source expires.
 
 Every shared allocation starts with `NcSharedLifetimeState`, at the same address
 all its facets carry. The common engine increments and decrements that header's
-atomic counts and looks up exact interface identities in its static catalog.
+atomic counts and looks up exact interface identities in its static interface tables.
 The provider supplies concrete value destruction and storage deallocation through
 `NcObjectTypeInfo`. Each cleanup runs in the allocating provider.
 
@@ -441,8 +459,7 @@ destroys the concrete value. Final weak release frees the original storage.
 The SDK's opt-in `testing` module supplies fixture probes for raw transfers,
 selection and reference counts. Its count probes report the count at the
 atomic step, capped at `UINT32_MAX`, and return zero for an incomplete record.
-Selection requires a live lender and finds the exact canonical table without
-retaining. Plain borrowed and scoped method views carry access from their actual
+With the allocation kept alive, selection returns the provider's vtable for the exact interface without retaining. Plain borrowed and scoped method views carry access from their actual
 lenders.
 
 Suppose a concrete `Face` implements `IReadFace` and `IEditFace` with shared
@@ -491,15 +508,15 @@ fields can release safely. Final weak release frees storage exactly once.
 
 > [!CAUTION]
 > **🛑 Calling a raw vtable slot bypasses Rust's ownership and lifetime checks.**
-> Application code should move the `ComBox<I>` into the generated Rust method.
-> The ABI test deliberately passes a half-null `ComRaw<I>` straight to a slot
-> whose current contract checks boxed inputs before reading either pointer.
-> Passing the same pair to `ComBox::from_raw` or a slot
-> requiring a complete owner can cause **undefined behavior**. A non-null pair
-> copied from `as_raw()` also carries no ownership to transfer.
+> Move the `ComBox<I>` into the generated Rust method. A direct native caller
+> must supply the same live, uniquely owned object and exact method table.
+> Passing a half-null pair here is **undefined behavior**. Copying a live
+> owner's `as_raw()` and passing it as a second owner can cause a double free.
+> Check genuinely raw proposals at the explicit checked converter before dispatch.
 
 A required `ComBox<I>` input moves one exclusive owner. The native argument is
-the two-word `NcRawInterface` (`ComRaw<I>` in Rust), passed by value. A declared
+the two-word `NcRawInterface` in C. The Rust vtable declares the layout-compatible
+owning `ComBox<I>` parameter by value. A declared
 owned result still uses a separate output pair. The inspection tag
 `NC_ABI_PASSING_COM_BOX_IN` is `0x17`. Tag `0x09` is reserved for the retired
 writable-slot layout.
@@ -516,16 +533,15 @@ fn insert(&mut self, child: ComBox<IWidgetAbi>, slot: u32) -> Result<(), NcStatu
 }
 ```
 
-The caller wrapper holds its local owners during preparation and transfers them
-at native dispatch. Preparation failure drops those locals. On entry, the thunk
-settles every boxed transfer before any early status, then checks the receiver
-and result destinations, checks arguments in declaration order, and borrows the
-receiver. A complete pair supplies one genuine boxed owner. Checked
-adoption validates the incoming IID/signature and uses the allocation's canonical
-table. A complete transfer rejected on identity is consumed through boxed
-cleanup. A null or half-null input yields `NC_E_POINTER` when its argument check
-is reached, with neither pointer dereferenced for that pair. All other genuine
-transfers are still settled. On rejection, successfully adopted locals drop.
+The caller prepares every argument before moving any box. At dispatch each
+box becomes an owning parameter in the provider thunk. An early error in
+a copied value, a resource budget, or a receiver guard drops every local box
+still held by that thunk. A stored or forwarded box carries the sender's
+exact table, including alternate tables. The table and its code must stay
+live through all uses of the box and its borrows. The typed call performs no
+pair-shape check, interface comparison, or vtable lookup on a moved box.
+`ComBox::try_from_raw` performs those checks when converting a genuinely raw
+proposal and can replace a call-lived incoming table with the provider's vtable.
 
 Native producers supply independent boxed owners with live, readable metadata
 and code, honor the declared thread capabilities, and end borrows that depend
@@ -542,8 +558,8 @@ and status projections apply. See [prepared output completion](contracts/COM_OUT
 `ComBox::query` returns the original owner when dynamic lookup fails. A query
 of the same exact interface reuses its validated table. Selection compares the
 IID and complete ABI signature. `ComBox::upcast` selects a statically declared
-base or canonical `IUnknown` and transfers the same sole owner. Every boxed
-catalog supplies the exact tables for all declared bases and canonical `IUnknown`.
+base or `IUnknown` and transfers the same sole owner. Every boxed
+allocation supplies the exact tables for all declared bases and `IUnknown`.
 An owned projection uses that exact table. An inherited borrowed view can use
 the physical method prefix of the original table.
 
@@ -551,7 +567,7 @@ the physical method prefix of the original table.
 
 `ComArc::new(value)` and `ComBox::new(value)` take a fully initialized Rust
 value and construct the exact signed interface selected by the expected owner
-type. The build checks the generated provider's static catalog for that
+type. The build checks the generated provider's static interface tables for that
 interface. Callers access owned objects through signed interfaces, and
 providers keep concrete state in ordinary Rust storage.
 
@@ -883,15 +899,15 @@ The accessor and native export return metadata without registration or acquisiti
 | Static registration | `RuntimeHandle::register_plugin_descriptor` validates and publishes the descriptor after requiring registered hard providers. It returns a `RegisteredPlugin`. |
 | Unregistered library inspection | `RuntimeHandle::with_plugin_library_descriptor` lends the validated descriptor to a synchronous callback. |
 | Registered inspection output | `NcPluginInfo` / owned `PluginInfo`, including first registration origin. |
-| Factory acquisition | `RegisteredPlugin::acquire_root` checks the exact contract and returns one COM owner. |
+| Factory binding and acquisition | `bind_root::<T>()` checks the exact contract. Each `BoundRoot<T>::acquire()` transfers an independent owner on success. |
 
 The stable getter takes a pointer to one descriptor-pointer output slot and
 returns `NcStatus`. The descriptor starts with C fields `uint32_t abi_magic`
 and `uint32_t abi_version` at byte offsets 0 and 4. The consumer reads the
-version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e43415a`).
+version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e434241`).
 The version must equal `NC_COM_ABI_VERSION` before the consumer reads the
 complete immutable descriptor. Static registration checks the same header.
-The `NCAZ` marker identifies this ABI v4 draft. Earlier `NCAY`, `NCAX`, `NCAW`, `NCAV`, `NCAU`, `NCAO`, `NCAF`, `NCAB`, `NCOM` and
+The `NCBA` marker identifies this ABI v4 draft. Earlier `NCAZ`, `NCAY`, `NCAX`, `NCAW`, `NCAV`, `NCAU`, `NCAO`, `NCAF`, `NCAB`, `NCOM` and
 unmarked layouts are rejected before reading the complete descriptor or host
 table. The getter name and both descriptor field offsets remain fixed.
 
@@ -900,8 +916,11 @@ the entire graph to remain immutable for the process lifetime, including referen
 text, dependency tables and signature bytes. A static root reference alone does
 not prove these raw-pointer lifetimes. Dynamic registration pins the exporting
 library. Descriptor copies own neither those allocations nor a library mapping.
-The native getter clears a usable output slot before validation, leaves it null
-on failure, and returns `NC_E_POINTER` for null output.
+The generated getter returns `NC_E_POINTER` for a null output. For a writable
+slot it writes the immutable descriptor directly. Const checks cover the signed
+root and the values of dependency GUIDs, including aliases, duplicates, nil
+and self dependencies. The receiving loader validates the actual descriptor
+and its origin before registering the image.
 
 `NcPluginInfo` is a borrowed view projected from a registered catalog record.
 It includes the registration index and first origin. The SDK's owned `PluginInfo`
@@ -983,7 +1002,7 @@ persistence contexts keep their thread-local and exclusive-borrow restrictions.
 | --- | --- |
 | `register_plugin_descriptor` | Validate and atomically register a static descriptor. Write its complete registered view on success. |
 | `load_plugin_library_utf8` | Open a mandatory trusted plugin library, pin its code and register it. Write its complete registered view on success. |
-| `acquire_factory_plugin` | Select the registered catalog index, match the exact signed interface, and return the bootstrap result by value. |
+| `bind_factory_plugin` | Check the issuing registration and expected IID/digest. On success write an `NcBoundFactory` with a stable context and acquisition function. |
 | `plugin_info` | Write one complete borrowed record, or return `NC_E_NOT_FOUND`. |
 | `plugin_count` | Snapshot number of all registered plugins, including static ones. |
 | `plugin_infos` | Fill complete records in successful registration order under one read guard. |
@@ -1063,7 +1082,7 @@ typed acquisition; catalog tests exercise these direct methods against C tables.
 
 A generic host can call `registered.acquire_root_erased()` to obtain a
 thread-local `ComArc<IUnknown>`. See [acquisition and ownership](#acquisition-and-ownership)
-for the root transfer and canonical query.
+for how the caller moves the root to the provider's `IUnknown` vtable.
 
 ## Acquisition and ownership
 
@@ -1071,11 +1090,13 @@ Acquisition means obtaining one owned root factory COM reference. The descriptor
 stores `acquire: Option<NcAcquirePluginFactory>`; generated bootstrap code adapts
 the implementation's typed construction policy to that fixed supplied-host ABI.
 The raw bootstrap is `unsafe extern "C" fn(*const NcHostApi) -> NcFactoryResult`.
-The host acquisition slot takes the issued `NcPluginRegistration` and the
-expected `NcInterfaceId` and returns the same record by value.
-The authored `#[plugin]` function accepts one `RuntimeHandle` and returns
-`Result<ComArc<RootAbi>, NcStatus>`. The generated adapter validates the supplied
-host before calling the provider.
+The host binds a registration and expected `NcInterfaceId` once. The returned
+C record holds a process-lived opaque context and an
+`unsafe extern "C" fn(*const c_void) -> NcFactoryResult`. Its issuer pins the
+registration, host graph and callbacks through all acquisitions. The authored
+`#[plugin]` function receives that issuer's `RuntimeHandle` and returns
+`Result<ComArc<RootAbi>, NcStatus>`. `RuntimeHandle::try_from_host_api` validates
+an independently supplied raw graph. A generated bootstrap uses the validated graph.
 
 ```c
 typedef union {
@@ -1099,28 +1120,22 @@ owner arm.
 A provider may create a fresh factory or retain an existing instance. The runtime
 promises no singleton and no identity reuse between successful calls.
 
-The caller uses a registration issued by this plugin table. The host checks
-the catalog index bounds and compares the requested IID and full signed digest
-before invoking bootstrap. The digest carries the threading minimum. The typed
-facade adopts `ComArc<T>` for that exact interface. A registration
-is stable through catalog growth and scoped to its issuing table. Distinct
-hosts may issue the same numeric index. The runtime copies the validated
-bootstrap callback and releases the catalog guard before running provider code.
-Provider bootstrap can run concurrently. A provider returning the same factory
-from multiple acquisitions must support the overlapping access it grants.
-The successful bootstrap record itself must advertise the declared root IID and
-full signature. The host validates the provider's transfer and forwards the
-original complete record with the same table and strong credit. A wrong IID returns
-`NC_E_NOINTERFACE`, a wrong signature returns `NC_E_ABI_VERSION`, and a null,
-partial record, or missing identity returns `NC_E_POINTER`. Rejection consumes
-one complete successful transfer through the original shared header. The
-host's result crosses a separate raw boundary, so the SDK checks it before
-adopting one strong credit with the supplied table. Typed acquisition preserves
-exact alternate tables, including an alternate `IUnknown` table. After checking
-the supplied root, the SDK's `acquire_root_erased` selects canonical `IUnknown`
-from the original allocation's catalog. On success it moves the existing
-credit with the selected table. On failure it releases that credit once.
-Product construction occurs through factory methods.
+A registration belongs to its issuing table. Separate hosts can issue the
+same numeric ordinal. `RegisteredPlugin::bind_root::<T>()` checks the index,
+IID and exact signature while the registry is borrowed. Binding can fail
+before any provider code runs. Registry growth leaves the binding usable.
+`BoundRoot<T>::acquire()` invokes the bound function without a registry lock
+or further identity lookup. Bootstrap can reenter the host and run concurrently.
+Each success transfers an independent strong reference. The stock host returns
+the provider's result unchanged, including a positive status such as +1. On
+error only the status is inspected. The caller reads the owner only on success.
+
+Typed acquisition preserves the incoming exact table. Erased acquisition
+moves the same strong credit to the allocating provider’s `IUnknown` vtable at
+`type_info.interfaces[0]`. An explicit checked importer still rejects
+missing words, wrong IID or stale signature before publishing a typed success
+and releases a genuine complete rejected transfer. Product construction occurs
+through factory methods.
 
 Loading and metadata queries never acquire factories. Registration does not need
 an application factory type and does not traverse the IDL contract graph. Exact
@@ -1170,7 +1185,8 @@ opened, the mapping is pinned even if validation or the callback later fails.
 | Static registration | Ordinary validation/dependency/identity status; no partial publication. |
 | Required live loading | Native loading, description, dependency, identity or capacity failures diagnose and abort. |
 | Raw live-load arguments | Invalid null pointers or path shape return statuses before loading. The application facade treats these as fatal. Load and registration write the complete view only on success. |
-| Factory acquisition | Invalid raw index, interface/signature mismatch or bootstrap error. Catalog absence is reported by GUID lookup. A bootstrap can itself return `NC_E_NOT_FOUND`. |
+| Factory binding | An invalid registration index or incompatible IID/signature fails before bootstrap. GUID lookup reports catalog absence. |
+| Bound factory acquisition | Each invocation returns its bootstrap status, including a provider's `NC_E_NOT_FOUND`. |
 | Registered metadata | `None` for missing Rust lookup; raw `NC_E_NOT_FOUND`; copy/allocation errors remain statuses. |
 | Unregistered inspection | Recoverable loader/validation/callback status. Callback status is returned unchanged by C; Rust callback errors are normalized. |
 
@@ -1226,7 +1242,7 @@ receive a pointer to a complete, exact `NcRawSharedOwner` record, expressed as
 must be readable, aligned, unchanged and backed by the caller's live credit
 through the synchronous call and its callbacks. The caller establishes
 both pointer words and the exact declared identity before calling either
-slot. The factory table, catalog and provider code stay live for the
+slot. The selected factory table, its other interface tables and provider code stay live for the
 registry's retained factory. Restore writes a typed `ComArc<IUnknown>`
 using the same two-word C layout. Contexts do not
 populate or replace the global plugin catalog. Mutation/destruction requires

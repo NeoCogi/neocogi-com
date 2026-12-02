@@ -12,6 +12,10 @@ The tree records live borrows. Its root identifies the handle lending the value.
 A provider grant can identify the allocation separately from that handle. All independently callable routes
 to a boxed value must belong to the same tree for the exclusion theorem to apply.
 
+The multi-root operations for a generated invocation are in [BorrowCall](BorrowCall.lean).
+The callback replay relation in this single-tree model retains the checked
+protocol’s sticky duplicate error as a reference for invalid traces.
+
 ## Rust correspondence
 
 `ComBox::as_com_ref` and `ComBox::as_com_mut` in `crates/core/src/boxed.rs`
@@ -133,6 +137,8 @@ structure ResultSlot where
   delivery : ResultDelivery
   /-- IID and signature of the declared returned interface. -/
   identity : Wire.Identity
+  /-- A required result cannot deliver absence. The IDL permits only optional scoped slots. -/
+  optional : Bool
   deriving DecidableEq, Repr
 
 /-- One checked result and the provider's actual, already selected lender.
@@ -168,11 +174,12 @@ structure ResultGrant where
   lenderMode : Threading
   /-- Actual root place for an independent guarded result. -/
   guard : Place
+  optional : Bool
   deriving DecidableEq, Repr
 
 /-- The declaration the grant must satisfy exactly. -/
 def ResultGrant.declaration (grant : ResultGrant) (delivery : ResultDelivery) : ResultSlot :=
-  ⟨grant.receiverAccess, grant.access, grant.mode, delivery, grant.identity⟩
+  ⟨grant.receiverAccess, grant.access, grant.mode, delivery, grant.identity, grant.optional⟩
 
 /-- Slot declarations and provider evidence that a typed call has a live lender
 for the required lifetime.
@@ -362,17 +369,15 @@ def Borrow.finishEvent (borrow : Borrow) : Event :=
   | .callback, .result grant => .finishResult grant
   | scope, _ => .finish scope
 
-/-- An independent callback can nest in the ordinary borrow chain carrying its
-guarded lender. The result origin checks the actual place, access and mode at
-the final edge. Worker and callback borrows confer no independent entry. -/
+/-- A live result or guard projection at the selected place keeps its original
+object. Its scope does not limit which nested call can borrow it. The full
+receiver and lender dependencies of generated calls are in BorrowCall. -/
 def Event.canNest (parent : Borrow) : Event → Prop
   | .issue .callback (.result grant) =>
-      grant.receiver.rootId ≠ grant.lender.rootId →
-        parent.scope = .ordinary ∧
-          match parent.source with
-          | .reborrow | .facetSelection => True
-          | .guardProjection selected => selected.lenderObject = grant.lenderObject
-          | .result _ => False
+      match parent.source with
+      | .guardProjection selected | .result selected =>
+        selected.lender = grant.lender → selected.lenderObject = grant.lenderObject
+      | .reborrow | .facetSelection => True
   | _ => True
 
 /-- Each issued result must match its invocation's grant, independent of edge placement. -/

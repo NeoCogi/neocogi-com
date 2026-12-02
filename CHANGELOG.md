@@ -6,6 +6,12 @@ Historical draft numbers do not define additional supported COM baselines.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Use WIP marker `NCBA` and IDL signature encoding v23. Rebuild hosts and
+  providers together. Generated calls move the sender's exact boxed owner
+  and require live receiver, result storage and scoped callback arguments.
+  A registered plugin can bind its signed root once for repeated acquisitions.
+  The provider's `IUnknown` vtable is the first interface table. The numeric ABI stays at 4.
+
 - Lend a required child list to persistence factories, with zero entries for a
   leaf. Borrow the build frame's child owners directly and remove heap allocation
   of the list adapter. The ABI v4 draft marker is `NCAY`.
@@ -122,7 +128,7 @@ provider and all generated bindings with the same SDK version. See the
   child-storage allocation returns `NC_E_OUT_OF_MEMORY`.
 - The NCB writer reports allocation refusal as `NC_E_OUT_OF_MEMORY` during
   factory creation and active writes. NCB-v1 documents keep their byte format.
-- IDL reserves the canonical `IUnknown` IID for the built-in callable interface.
+- IDL reserves the `IUnknown` IID for the built-in callable interface.
   Generated borrow docs explain how a successful retain grants ownership.
 - Native qualification selects the actual inspector integration target on
   Linux, macOS and Windows. The Linux row also compares min-size diagnostics
@@ -165,7 +171,7 @@ merge and on the compiler and graph shape.
   No ABI or interface-identity change.
 
 - Make consuming boxed weak interface erasure move its existing token after exact
-  canonical IUnknown lookup. Preserve live/expired operation and threading without
+  lookup of the provider's IUnknown vtable. Preserve live/expired operation and threading without
   a transient weak retain/release, including at the weak counter limit. Borrowed
   queries and clones still retain independent observers. No ABI change.
 

@@ -13,8 +13,8 @@ result transfers. Successful status-only and decoded copied results supply
 `.accepted none` and no cleanup obligation. Copied-result decoding happens
 before this group model. NCIDL requires a checked `Result` for writable buffers
 and excludes borrowed and scoped returns with buffers. The provider contract
-supplies an initialized owner on present success and performs no owner write
-on failure or absence. The model proves when the caller reads and settles that
+initializes the exact required or present owner on success, and both null words
+for absent shared success. A negative status leaves the output unread. The model proves when the caller reads and settles that
 owner. Rust and C tests check the actual storage and owner destruction.
 
 ## Rust correspondence
@@ -32,18 +32,15 @@ if status.is_err() {
     return Err(status);
 }
 let returned = unsafe { owned_return.assume_init() };
-unsafe {
-    words.convert_output()?;
-    flags.convert_output()?;
-}
+let words = unsafe { words.convert_output()? };
+let flags = unsafe { flags.convert_output()? };
 words.publish();
 flags.publish();
 Ok(returned)
 ```
 
 `complete_success_iff` and `complete_first_buffer_error` describe what this
-sequence exposes. On a late error the unpublished guards clear the safe
-outputs and Rust drops `returned`. The earlier move into the provider is
+sequence exposes. On a late error the public output lengths remain zero and Rust drops `returned`. The earlier move into the provider is
 outside the completion rule.
 -/
 
@@ -145,14 +142,46 @@ private theorem firstBufferError_none_iff {prefixes : List Prefix} :
     firstBufferError prefixes = none ↔ ∀ buffer ∈ prefixes, buffer.Valid := by
   simp [firstBufferError, errorCode_none_iff, acquirePrefix_ok_iff, Function.comp_apply]
 
+/-- Successful local conversion creates the acquired output stage. A prepared
+prefix supplies storage. Only an acquired guard supplies a published count. -/
+structure AcquiredOutput (buffer : Prefix) where
+  count : Nat
+  checked : acquirePrefix buffer = .ok count
+
+def convertOutput (buffer : Prefix) : Except Error (AcquiredOutput buffer) :=
+  match checked : acquirePrefix buffer with
+  | .error e => .error e
+  | .ok count => .ok ⟨count, checked⟩
+
+def AcquiredOutput.publish (guard : AcquiredOutput buffer) := guard.count
+
+theorem AcquiredOutput.publish_checked (guard : AcquiredOutput buffer) :
+    guard.publish = buffer.written ∧ buffer.Valid :=
+  ⟨(acquirePrefix_ok_iff.mp guard.checked).2, (acquirePrefix_ok_iff.mp guard.checked).1⟩
+
+/-- Grouped evidence acquired before the generator can publish any member.
+Individual prepared and acquired guards are consuming Rust types. Lean's
+ordinary values are reusable; this type states exactly what publication needs. -/
+structure Acquired (buffers : List Prefix) : Prop where
+  ready : ∀ buffer ∈ buffers, Nonempty (AcquiredOutput buffer)
+
+def publish (buffers : List Prefix) (_ : Acquired buffers) : List Nat := buffers.map Prefix.written
+
 /-- Keep acquired results local until every destination passes its check. -/
 def complete (checked : Wire.ResultCompletion) (prefixes : List Prefix) : Completion :=
   match checked with
   | .rejected error owner => .failure (.result error) owner
   | .accepted result =>
-      match firstBufferError prefixes with
+      match h : firstBufferError prefixes with
       | some error => .failure error (ownerOf result)
-      | none => .success result (prefixes.map Prefix.written)
+      | none => .success result (publish prefixes ⟨fun buffer m => ⟨⟨_, acquirePrefix_ok_iff.mpr ⟨firstBufferError_none_iff.mp h buffer m, rfl⟩⟩⟩⟩)
+
+private theorem complete_accepted (result : Option Wire.Capability) (buffers : List Prefix) :
+    complete (.accepted result) buffers = match firstBufferError buffers with
+      | some e => .failure e (ownerOf result)
+      | none => .success result (buffers.map Prefix.written) := by
+  simp only [complete]
+  split <;> simp_all [publish]
 
 /-- Publication requires a successful result and a valid prefix for every output buffer.
 The published counts follow the vtable parameter order. -/
@@ -162,7 +191,9 @@ theorem complete_success_iff {checked : Wire.ResultCompletion} {prefixes : List 
       checked = .accepted result ∧ (∀ buffer ∈ prefixes, buffer.Valid) ∧
       counts = prefixes.map Prefix.written := by
   rw [← firstBufferError_none_iff]
-  cases checked <;> cases hs : firstBufferError prefixes <;> simp [complete, hs, eq_comm]
+  cases checked with
+  | rejected => simp [complete]
+  | accepted => rw [complete_accepted]; cases hs : firstBufferError prefixes <;> simp [eq_comm]
 
 /-- A rejected declared result preserves its error and cleanup without using any buffer. -/
 theorem complete_rejected_result (error : Wire.Error) (owner : Option Wire.OwnerToken)
@@ -184,7 +215,7 @@ theorem complete_first_buffer_error {result : Option Wire.Capability}
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
     (badCheck : acquirePrefix bad = .error error) (later : List Prefix) :
     complete (.accepted result) (earlier ++ bad :: later) = .failure error (ownerOf result) := by
-  simp [complete, firstBufferError_append validEarlier badCheck later]
+  simp [complete_accepted, firstBufferError_append validEarlier badCheck later]
 
 /-- A negative native status skips the typed owner slot and every buffer. -/
 theorem complete_native_owner_error (slot : Wire.OwnerSlot) (status : Int32)
@@ -232,7 +263,7 @@ theorem complete_transferred_owner (token : Wire.OwnerToken) (prefixes : List Pr
     match complete (.accepted (some (.owned token))) prefixes with
     | .success result _ => result = some (.owned token)
     | .failure _ release => release = some token := by
-  cases acquired : firstBufferError prefixes <;> simp [complete, acquired, ownerOf]
+  cases acquired : firstBufferError prefixes <;> simp [complete_accepted, acquired, ownerOf]
 
 /-- The outer writer starts with a private count of zero and lends exactly one
 destination. Inner completion publishes only that destination's checked count. -/
@@ -289,6 +320,10 @@ private def exchangeResult : Wire.ResultCompletion :=
   Wire.completeNativeOwner .boxed 0 (fun () => ⟨11, 20⟩)
 
 private def shortPrefix : Prefix := ⟨2, 1, fun _ => .ok ()⟩
+/-- A successful two-null owner transfers no credit and completes both buffers. -/
+example : complete (Wire.completeNativeOwner (.shared true) 1 (fun () => none))
+    [shortPrefix, { shortPrefix with written := 2 }] = .success none [1, 2] := rfl
+
 private def invalidFlag : Prefix := { shortPrefix with check := fun _ => .error 1 }
 
 example : complete exchangeResult [shortPrefix, shortPrefix] =

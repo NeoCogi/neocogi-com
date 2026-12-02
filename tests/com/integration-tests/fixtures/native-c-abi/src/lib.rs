@@ -170,16 +170,12 @@ mod tests {
         made_value: i32,
         borrowed_value: i32,
         reset_status: i32,
-        null_reset_status: i32,
-        null_method_status: i32,
         add_ref_count: u32,
         release_extra_count: u32,
         release_query_count: u32,
         release_value_count: u32,
         buffer_sum: u64,
         filled_buffer: [u8; 4],
-        null_copy_from_status: i32,
-        null_copy_to_status: i32,
         zero_copy_from_status: i32,
         zero_copy_to_status: i32,
         aggregate: <NativeAggregate as neocogi_com_sdk::ComValue>::AbiRepr,
@@ -393,16 +389,12 @@ mod tests {
         assert_eq!(results.made_value, 42);
         assert_eq!(results.borrowed_value, 42);
         assert_eq!(results.reset_status, NC_OK.code());
-        assert_eq!(results.null_reset_status, NC_E_POINTER.code());
-        assert_eq!(results.null_method_status, NC_E_POINTER.code());
         assert_eq!(results.add_ref_count, 3);
         assert_eq!(results.release_extra_count, 2);
         assert_eq!(results.release_query_count, 1);
         assert_eq!(results.release_value_count, 0);
         assert_eq!(results.buffer_sum, 25);
         assert_eq!(results.filled_buffer, [7, 8, 9, 10]);
-        assert_eq!(results.null_copy_from_status, NC_E_POINTER.code());
-        assert_eq!(results.null_copy_to_status, NC_E_POINTER.code());
         assert_eq!(results.zero_copy_from_status, NC_OK.code());
         assert_eq!(results.zero_copy_to_status, NC_OK.code());
         assert_eq!(
@@ -426,7 +418,6 @@ unsafe extern "C" {
             *mut u64,
             *mut u32,
         ) -> NcStatus,
-        pointer_status: NcStatus,
     ) -> i32;
 }
 
@@ -438,7 +429,7 @@ fn c_output_getter_uses_fresh_wire_storage_and_separate_prefix_count() {
     let raw = source.as_raw();
     // SAFETY: C invokes the exact raw signature using live, aligned foreign slots.
     assert_eq!(
-        unsafe { nc_c_exercise_choice_output(raw.object, (*raw.vtable).output, neocogi_com_sdk::NC_E_POINTER) },
+        unsafe { nc_c_exercise_choice_output(raw.object, (*raw.vtable).output) },
         1
     );
 }
@@ -585,13 +576,13 @@ mod callable_slots {
             root: ComRaw<INativeBoxedActionsAbi>,
             thread: extern "C" fn() -> *const c_void,
         ) -> i32;
-        fn nc_c_move_boxed_child(root: ComRaw<INativeBoxedActionsAbi>, child: ComRaw<INativeBoxedActionsAbi>) -> NcStatus;
+        fn nc_c_move_boxed_child(root: ComRaw<INativeBoxedActionsAbi>, child: ComBox<INativeBoxedActionsAbi>) -> NcStatus;
         fn nc_c_adverse_optional_result(object: *mut c_void, mode: u32, out: *mut NcRawSharedOwner<INativeValueAbi>) -> NcStatus;
-        fn nc_c_adverse_scoped_result(
+        fn nc_c_scoped_result(
             object: *mut c_void,
             mode: u32,
             context: *mut c_void,
-            callback: Option<NcScopedResultCallback<INativeValueAbi>>,
+            callback: NcScopedResultCallback<INativeValueAbi>,
         ) -> NcStatus;
     }
 
@@ -702,7 +693,7 @@ mod callable_slots {
     static FOREIGN: INativeCapabilityVTable = INativeCapabilityVTable {
         find: nc_c_adverse_optional_result,
         load: nc_c_adverse_optional_result,
-        observed: nc_c_adverse_scoped_result,
+        observed: nc_c_scoped_result,
         stable: native_borrowed_result,
         direct_loan: native_borrowed_result,
         ..INativeCapabilityVtblFor::<Capability>::VTABLE
@@ -764,7 +755,7 @@ mod callable_slots {
         let identity = child.as_raw();
         // SAFETY: C receives a live exclusive reborrow of the root and an
         // independent sole child owner. Its exact slot transfers that owner.
-        let status = unsafe { nc_c_move_boxed_child(root.as_com_mut().as_raw(), child.into_raw()) };
+        let status = unsafe { nc_c_move_boxed_child(root.as_com_mut().as_raw(), child) };
         assert_eq!(status, neocogi_com_sdk::NC_OK);
         let child = root.child().unwrap();
         assert_eq!(child.as_raw(), identity);
@@ -825,19 +816,10 @@ mod callable_slots {
             INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 0, unexpected_callback),
             Ok(None::<()>)
         );
-        for (mode, expected) in [(2, NC_E_DROPPED), (3, NC_E_INVALID_ARG), (4, NC_E_INVALID_ARG), (5, NC_E_INVALID_ARG)] {
-            assert_eq!(
-                INativeCapabilityAbi::with_observed(receiver.as_com_ref(), mode, unexpected_callback),
-                Err(expected)
-            );
-        }
-        let mut visits = 0;
-        let duplicate = INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 1, |borrow| {
-            visits += 1;
-            borrow.value()
-        });
-        assert_eq!(duplicate, Err(NC_E_INVALID_ARG));
-        assert_eq!(visits, 1);
+        assert_eq!(
+            INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 2, unexpected_callback),
+            Err(NC_E_DROPPED)
+        );
         assert_eq!(
             INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 7, |borrow| borrow.value()),
             Ok(Some(Ok(42)))

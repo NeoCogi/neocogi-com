@@ -22,7 +22,7 @@ mod runtime;
 use persistence::PERSISTENCE_API;
 
 use inspection::{inspect_plugin_library_utf8, plugin_count, plugin_info, plugin_infos};
-use runtime::{acquire_factory_plugin, load_plugin_library_utf8, register_plugin_descriptor};
+use runtime::{bind_factory_plugin, load_plugin_library_utf8, register_plugin_descriptor};
 
 /// Immutable runtime-operation table supplied by the host API description.
 pub(super) static RUNTIME_API: NcPluginApi = NcPluginApi {
@@ -30,7 +30,7 @@ pub(super) static RUNTIME_API: NcPluginApi = NcPluginApi {
 
     register_plugin_descriptor,
     load_plugin_library_utf8,
-    acquire_factory_plugin,
+    bind_factory_plugin,
     plugin_info,
     plugin_count,
     plugin_infos,
@@ -109,7 +109,7 @@ unsafe fn copy_to_out<T: Copy>(items: impl ExactSizeIterator<Item = T>, out: *mu
 }
 
 /// Delivers one synchronous error message through the global debug registry.
-fn emit_error(value_type: u32, status: NcStatus, text: &str) {
+pub(crate) fn emit_error(value_type: u32, status: NcStatus, text: &str) {
     // Debug dispatch is synchronous, so this borrowed text remains valid for
     // every callback and need not be copied into runtime-owned storage.
     let message = NcDebugMessage::new(status, NcUtf8View { data: text.as_ptr(), len: text.len() });

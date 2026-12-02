@@ -13,7 +13,7 @@ use neocogi_com::NcStatus;
 /// # Safety
 ///
 /// An implementation recovers the exact initialized value from its class's
-/// shared or boxed storage. The canonical tables and the lifetime header must
+/// shared or boxed storage. The interface tables and the lifetime header must
 /// agree for every instance. Shared storage permits only shared value access.
 /// Every advertised interface fulfills its own signed threading minimum.
 /// Shared and boxed owners carry the mode of their selected interface. The supplied mode covers inherited and
@@ -21,9 +21,9 @@ use neocogi_com::NcStatus;
 /// applicable. A transferable handle can put destruction or deallocation on a
 /// different thread, including deallocation after the final weak release.
 pub unsafe trait ComObject: Sized + 'static {
-    /// Canonical IUnknown prefix for the declared ownership policy.
+    /// The allocating provider's `IUnknown` vtable, also stored in `VTABLES[0]`.
     const UNKNOWN_VTABLE: &'static crate::IUnknownVTable;
-    /// Immutable exact interface tables paired with this concrete storage.
+    /// Immutable exact tables for this storage. Slot zero holds IUnknown.
     const VTABLES: &'static [*const crate::IUnknownVTable];
 
     /// Recovers the live target for a shared borrow.

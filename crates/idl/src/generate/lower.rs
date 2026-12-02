@@ -130,7 +130,7 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
             let nc = &graph.support;
             (
                 rust_type(quote! { #nc::ComBox<#interface> })?,
-                syn::parse_quote!(#nc::ComRaw<#interface>),
+                syn::parse_quote!(#nc::ComBox<#interface>),
                 AbiArgKind::ComBox { interface_ty: Box::new(interface) },
             )
         }

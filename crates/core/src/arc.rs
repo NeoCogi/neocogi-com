@@ -132,7 +132,7 @@ impl<I: ComInterface> ComArc<I> {
     /// Allocates one shared provider and selects its exact signed interface.
     ///
     /// The concrete value must satisfy the selected interface's Rust bounds.
-    /// Building the call requires that interface in the provider's static catalog.
+    /// Building the call requires that interface in the provider's static table array.
     pub fn new<T: __NcSharedConstructor>(value: T) -> Self
     where
         I: __NcSupportedBy<T>,
@@ -233,7 +233,7 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// # Safety
     /// A complete record must identify a live T implementation with a valid
     /// reference on a common shared header at the original object address.
-    /// The header's immutable catalog includes this view's exact signed identity,
+    /// The header's immutable table array includes this view's exact signed identity,
     /// even if the incoming callable table is an alternate for that identity.
     /// The selected interface authorizes the provider lifecycle on this thread
     /// and any worker it permits. Both addresses must be non-null.
@@ -282,7 +282,7 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// Creates one weak observer of the same allocation.
     pub fn downgrade(&self) -> crate::ComWeak<T> {
         let control = self.raw.object.cast::<NcSharedLifetimeState>();
-        // SAFETY: This strong owner protects the common header and exact catalog
+        // SAFETY: This strong owner protects the common header and interface tables
         // through weak acquisition. The new token inherits the signed permissions.
         unsafe {
             control.as_ref().weak_retain();
@@ -313,8 +313,10 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
         let control = self.raw.object.cast::<NcSharedLifetimeState>();
         let vtable = if identical {
             self.raw.vtable.cast()
+        } else if const { U::INTERFACE_ID.const_eq(crate::IUnknown::INTERFACE_ID) } {
+            unsafe { control.as_ref().iunknown_vtable() }.cast()
         } else {
-            // SAFETY: the source keeps the shared catalog live and the signed
+            // SAFETY: the source keeps the shared table array live and the signed
             // bound permits the selected interface's threading mode.
             unsafe { control.as_ref().try_cast(&U::INTERFACE_ID) }?.cast()
         };
@@ -333,7 +335,7 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
 
     /// Selects and checks an exact table without acquiring another owner.
     pub fn supports_interface_id(&self, expected: &crate::NcInterfaceId) -> Result<(), NcStatus> {
-        // SAFETY: the source keeps the common allocation and its catalog live.
+        // SAFETY: the source keeps the common allocation and its table array live.
         let control = unsafe { self.raw.object.cast::<NcSharedLifetimeState>().as_ref() };
         unsafe { control.try_cast(expected) }.map(|_| ())
     }
@@ -391,7 +393,7 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
         self.raw.as_raw()
     }
     /// Compares two live capabilities without querying or borrowing object state.
-    /// The object/table ABI guarantees one canonical object address across all
+    /// The object/table ABI guarantees the same allocation address across all
     /// projections. Both lenders prevent their allocations from being reused.
     pub fn same_object<U: ComInterface + ?Sized>(&self, other: ComRef<'_, U>) -> bool {
         self.raw.object == other.raw.object
@@ -495,9 +497,8 @@ impl<T: ComInterface + ?Sized> core::fmt::Debug for ComRef<'_, T> {
 
 /// Interface validation and shared ownership operations for native adapters.
 pub(crate) mod raw {
-    use super::NonNullComRaw;
     use core::{ffi::c_void, ptr::NonNull};
-    use crate::{IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, lifetime::NcSharedLifetimeState};
+    use crate::{IUnknownVTable, NcInterfaceId, NcStatus, lifetime::NcSharedLifetimeState};
 
     /// Checks the table of a complete shared transfer, settling it on rejection.
     ///
@@ -513,23 +514,6 @@ pub(crate) mod raw {
             unsafe { NcSharedLifetimeState::release(object.cast()) };
         }
         checked
-    }
-
-    /// Moves the strong reference to the selected interface or releases it if lookup fails.
-    ///
-    /// # Safety
-    /// Source transfers one genuine shared credit, and the caller supplies a
-    /// readable request and the permissions for lookup, cleanup and the new view.
-    pub(crate) unsafe fn select_shared_owner(source: NonNullComRaw<IUnknown>, expected: &NcInterfaceId) -> Result<NonNullComRaw<IUnknown>, NcStatus> {
-        let control = source.object.cast::<NcSharedLifetimeState>();
-        match unsafe { control.as_ref().try_cast(expected) } {
-            Ok(vtable) => Ok(NonNullComRaw { object: source.object, vtable }),
-            Err(status) => {
-                // SAFETY: failed lookup leaves the original credit with this operation.
-                unsafe { NcSharedLifetimeState::release(control) };
-                Err(status)
-            }
-        }
     }
 
     /// Checks a present common table's identity without accessing its object.

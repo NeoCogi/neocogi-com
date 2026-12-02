@@ -119,7 +119,7 @@ fn inspection_and_registration_share_admission_without_sharing_publication() {
             std::fs::remove_file(&path).unwrap();
             // SAFETY: every native open is process-pinned; even after unlink its code is live.
             // CLOSED on the first explicit call proves metadata operations did not bootstrap it.
-            let factory = unsafe { acquire(neocogi_com_host::initialize_process()).__nc_complete(descriptors::CASES[case].root_factory) };
+            let factory = unsafe { acquire(neocogi_com_host::initialize_process()).try_into_raw_owner(descriptors::CASES[case].root_factory) };
             assert_eq!(factory.unwrap_err(), NC_E_CLOSED);
         } else {
             assert_eq!(owned.unwrap_err().status(), Some(expected), "owned case {case}");
@@ -151,5 +151,5 @@ extern crate neocogi_com_host as _;
 /// Initializes this final test executable's selected host and admits its static tables.
 fn host_runtime() -> neocogi_com_sdk::RuntimeHandle {
     // SAFETY: the explicit implementation owns its complete process-lived graph.
-    unsafe { neocogi_com_sdk::RuntimeHandle::__from_host_api(neocogi_com_host::initialize_process()) }.expect("test host API is compatible")
+    unsafe { neocogi_com_sdk::RuntimeHandle::try_from_host_api(neocogi_com_host::initialize_process()) }.expect("test host API is compatible")
 }

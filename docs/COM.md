@@ -134,10 +134,10 @@ The Rust import roots are `neocogi_com`, `neocogi_com_sdk` and `neocogi_com_host
 2. The host registers a statically linked descriptor or loads an
    application-selected provider library. Registration checks the descriptor and
    dependencies before publishing the plugin in that host's catalog.
-3. The host requests an exact factory interface. Acquisition validates the
-   contract and invokes the provider's bootstrap with the same host API bundle.
-   The provider receives its `RuntimeHandle` and returns one owning root
-   interface reference.
+3. The host binds the registered plugin to the requested factory IID and digest.
+   Each acquisition through that binding invokes the provider's bootstrap with
+   the issuing host's API bundle. The provider receives its `RuntimeHandle`
+   and transfers one owning root interface reference on success.
 4. The caller uses factory methods to create objects and calls their interfaces
    directly through generated method wrappers. Providers can retain supplied runtime
    access when they need host services or nested plugin acquisition; those calls
@@ -334,8 +334,9 @@ The runtime supplies one complete plugin-operation table, plus debug and
 caller-scoped persistence tables. Lookup and enumeration return the same complete
 plugin description, including its exact factory contract, dependency GUIDs and
 first static or dynamic origin. [Runtime contract](abi.md#runtime-and-global-registry)
-Acquisition checks the exact factory signature before bootstrap. Unconnected
-contract revisions can coexist; incompatible pointer transfers are rejected.
+For repeated acquisitions, call `bind_root::<FactoryAbi>()` once and
+`acquire()` on the binding each time. Incompatible factory revisions fail
+at binding, before bootstrap runs.
 `neocogi-inspect` emits schema 14 with plugin/dependency/root-factory metadata,
 without constructing objects. IDL tools retain build-time source inventories.
 

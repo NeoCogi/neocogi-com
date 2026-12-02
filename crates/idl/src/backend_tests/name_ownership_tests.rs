@@ -316,7 +316,7 @@ fn plugin_implementation_items_have_private_lexical_ownership() {
                             // this generated adapter initializes the selected arm.
                             let result = unsafe {{
                                 descriptor.acquire.unwrap()(neocogi_com_host::initialize_process())
-                                    .__nc_complete(<IRootAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID)
+                                    .try_into_raw_owner(<IRootAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID)
                             }};
                             if {rejected} {{
                                 assert_eq!(result.unwrap_err(), neocogi_com_sdk::NC_E_CLOSED);

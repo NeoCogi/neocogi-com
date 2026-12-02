@@ -148,7 +148,7 @@ fn inherited_methods_and_queries_share_one_allocation() {
 fn interface_table_entries_dispatch_to_their_concrete_implementation() {
     use neocogi_com_sdk::ComObject;
 
-    // The canonical IUnknown is immediately followed by the generated chain.
+    // The generated base interface tables follow the provider's IUnknown vtable.
     let tables = &<Toggle as ComObject>::VTABLES[1..];
     assert_eq!(tables.len(), IToggleAbi::INTERFACE_CHAIN.len());
 

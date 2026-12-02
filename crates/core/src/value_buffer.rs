@@ -80,11 +80,27 @@ impl<'a, T: ComInlineValue> DecodedInput<'a, T> {
     /// Checks pointer shape and recursively validates any restricted elements.
     ///
     /// # Safety
-    /// The raw caller keeps initialized elements readable for this call.
+    /// A nonempty region that passes the shape checks contains `len` initialized
+    /// wire elements, readable throughout the returned borrow.
     pub unsafe fn from_raw(pointer: *const T::AbiRepr, len: u64) -> Result<Self, NcStatus> {
+        unsafe { Self::decode::<true>(pointer, len) }
+    }
+
+    /// Decodes a buffer borrowed by a matched generated method.
+    ///
+    /// # Safety
+    /// Nonempty input supplies an aligned, non-null pointer to the live,
+    /// initialized wire elements for the full borrow. Empty input may be null.
+    #[doc(hidden)]
+    pub unsafe fn from_call(pointer: *const T::AbiRepr, len: u64) -> Result<Self, NcStatus> {
+        unsafe { Self::decode::<false>(pointer, len) }
+    }
+
+    /// Both transports decode restricted values and bound lengths identically.
+    unsafe fn decode<const CHECK_POINTER: bool>(pointer: *const T::AbiRepr, len: u64) -> Result<Self, NcStatus> {
         match T::BORROW_ABI_REPR {
             true => {
-                let raw = unsafe { ValueSlice { pointer, len }.elements() }?;
+                let raw = unsafe { ValueSlice { pointer, len }.borrow_elements::<CHECK_POINTER>() }?;
                 // SAFETY: the unsafe codec explicitly proves equal layout and
                 // validity of every initialized bit pattern without conversion.
                 Ok(Self::Direct(unsafe { core::slice::from_raw_parts(raw.as_ptr().cast(), raw.len()) }))
@@ -92,7 +108,7 @@ impl<'a, T: ComInlineValue> DecodedInput<'a, T> {
             false => {
                 #[cfg(feature = "alloc")]
                 {
-                    Ok(Self::Converted(unsafe { crate::decode_value_buffer::<T>(pointer, len) }?))
+                    Ok(Self::Converted(unsafe { crate::value::decode_buffer::<T, CHECK_POINTER>(pointer, len) }?))
                 }
                 #[cfg(not(feature = "alloc"))]
                 {

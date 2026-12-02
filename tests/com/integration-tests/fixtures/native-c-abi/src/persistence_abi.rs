@@ -119,7 +119,8 @@ unsafe extern "C" {
     ) -> NcStatus;
 }
 
-/// The native factory slot accepts a bare borrowed pair and rejects invalid pairs before dispatch.
+/// C lends a complete child-list view even for a leaf. The generated restore
+/// method uses that required borrow directly and returns an independently owned root.
 #[test]
 fn plain_c_calls_required_restore_children_slot() {
     let observations = Rc::new(Observations::default());

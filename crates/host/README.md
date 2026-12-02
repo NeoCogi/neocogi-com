@@ -38,10 +38,12 @@ Registration validates the metadata and
 publishes one plugin atomically. Dependencies must already be registered;
 registration never invokes bootstrap or discovers provider paths.
 
-Acquisition through `RegisteredPlugin` compares the requested IID and exact
-transitive signature, which includes the threading minimum. A signature mismatch
-returns `NC_E_ABI_VERSION` before plugin code runs. After bootstrap, the returned
-projection is checked again.
+`RegisteredPlugin::bind_root::<T>()` compares the requested IID and full
+signature, including its threading requirements, with the registered root.
+A signature mismatch returns `NC_E_ABI_VERSION` before provider code runs.
+Each `BoundRoot<T>::acquire()` uses the issuing host's pinned context. The host
+forwards the bootstrap's native status and exact selected owner unchanged.
+A handwritten provider that accepts a raw proposal must check it before returning success.
 Parameterized construction happens through typed factory methods. Different
 unconnected contract revisions may coexist in the process.
 

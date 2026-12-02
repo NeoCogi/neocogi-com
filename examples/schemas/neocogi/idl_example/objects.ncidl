@@ -15,6 +15,9 @@ interface ExampleObject: IMeasured {
     fn caption(&self) -> Result<Option<&INcString>>;
     /// Copies a new transient caption, or clears it when no value was supplied.
     fn set_caption(&self, caption: Option<&INcString>) -> Result<()>;
+    /// Writes whether the extent has area, then portrait and landscape flags.
+    /// Returns an independent owner when a caption is present.
+    fn layout_info(&self, has_area: &mut [bool], orientation: &mut [bool]) -> Result<Option<ComArc<INcString>>>;
 }
 
 /// Typed construction surface for the example object.

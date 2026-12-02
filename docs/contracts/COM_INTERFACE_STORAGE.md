@@ -44,7 +44,7 @@ flowchart LR
     V --> C["Call method with object address"]
     C --> O
     S["Shared owner: one credit on the common header"] --> H
-    S --> Q["Find exact table in the allocation catalog"]
+    S --> Q["Find exact table in the object's interface tables"]
     Q --> R["Owning query retains original allocation"]
 ```
 
@@ -78,7 +78,9 @@ Erasing a raw table type to `ComRaw<IUnknown>` preserves the selected table's
 identity. It allows identity inspection through the prefix. An actual
 `IUnknown` projection requires exact selection. Plugin bootstrap transfers a
 complete `NcRawSharedOwner<IUnknown>` with the authored root's view. The host
-validates the exact root and forwards the original pair.
+checks the requested interface when binding the registration. Each acquisition
+forwards the original pair and status. Erasure selects the original allocation's
+IUnknown table at index zero.
 
 The [development COM ABI contract](../abi.md) specifies this layout,
 calling convention and ownership behavior. Discovery checks that baseline before
@@ -98,11 +100,13 @@ The generated code checks the parent marker and provider pairing and validates
 each selected entry's identity. Entries own no application value or per-object
 storage. An object macro can compose independent roots in Rust. Its const
 selection checks exact identities only across those already-deduplicated
-roots and keeps the first occurrence in attribute order after canonical
+roots and keeps the first occurrence in attribute order after
 `IUnknown`.
 
 Only the compact static vtable-pointer array reaches ordinary runtime
-dispatch. Queries scan the exact identities already in those tables.
+dispatch. General discovery scans the exact identities already in those tables.
+The provider places `IUnknown` at index zero. Generated interface tables
+take that entry from their provider image during construction.
 Inspection retains the descriptor ancestry and associated descriptions when
 explicitly requested.
 
@@ -125,11 +129,12 @@ while boxed query transfers its sole owner. A different digest returns false and
 takes checked discovery; ancestry validation separately rejects conflicting
 inherited revisions during compilation.
 
-Checked boxed-owner adoption validates the incoming table's exact identity
-and canonical allocation membership separately, then caches the canonical table.
-A boxed input moves its pair by value. The thunk drops its adopted owners on
-early rejection. The unchecked unsafe raw constructor preserves the matched
-pair supplied by its caller. See [checked boxed transfers](COM_RAW_CONVERSIONS.md#checked-boxed-transfers).
+`ComBox::try_from_raw` checks the incoming vtable’s identity and looks up that
+interface in the provider’s table array. It keeps the provider’s listed vtable.
+Generated calls move each box by value and preserve the sender's selected table.
+Rust drops the owning parameters if the thunk returns before method entry.
+The unchecked raw constructor preserves the exact pair supplied by its caller.
+See [checked boxed transfers](COM_RAW_CONVERSIONS.md#checked-boxed-transfers).
 
 A first-parent wrapper borrows the physical prefix of its derived vtable for
 method lookup and retains the derived pair. An owned projection selects the exact
@@ -139,7 +144,8 @@ retain their separate inherited method entries.
 Core storage uses exact interface casts without changing ownership.
 `try_box_cast` requires genuine retained boxed storage and returns its exact table,
 while the boxed lender remains live. Shared typed lookup uses the corresponding
-shared state's metadata. Both share one private IID/full-digest search; callers
+shared state's metadata. Both use slot zero for `IUnknown` and
+share one private IID/full-digest search for general discovery. Callers
 decide whether to retain, move or borrow a handle. These trusted operations do not
 rediscover policy. Raw ABI inputs already guarantee their declared policy; checked adoption/decoding
 validates presence and exact interfaces before creating typed owners. See [raw pointer conversions](COM_RAW_CONVERSIONS.md) for unsafe proofs,
@@ -428,9 +434,9 @@ by 2,356 bytes and was reverted; this is not a blanket recommendation to outline
 
 Tests cover all query pairs in a repeated diamond, exact contracts, one final
 destruction, shared and exclusive target borrows, aligned generic state, inherited calls,
-optional malformed pairs, returned object substitution and failed adoption.
+rejection of malformed pairs at checked raw imports, transferred results and cleanup.
 Native C tests exercise by-value borrowed pairs, owned result pairs and lifecycle
-calls. Dynamic plugin fixtures exercise discovery and factory normalization.
+calls. Dynamic plugin fixtures exercise discovery, factory binding and acquisition.
 Compile-fail tests retain unsafe-interface, lifetime and threading requirements.
 
 Use the same workspace path, compiler, profile and features for size comparisons.

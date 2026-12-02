@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 /* Independent C wire declarations for the native ABI regression fixture. */
-#define NC_COM_ABI_MAGIC UINT32_C(0x4e43415a)
+#define NC_COM_ABI_MAGIC UINT32_C(0x4e434241)
 #define NC_COM_ABI_VERSION UINT32_C(4)
 
 typedef int32_t NcStatus;
@@ -47,7 +47,7 @@ typedef struct NcInterfaceId {
     NcAbiDigest abi_signature;
 } NcInterfaceId;
 
-/* Initializer values for the canonical IUnknown identity. */
+/* Initializer values for the built-in IUnknown identity. */
 #define NC_IUNKNOWN_IID_INIT \
     { UINT32_C(0), UINT16_C(0), UINT16_C(0), { 0xc0, 0, 0, 0, 0, 0, 0, 0x46 } }
 /* SHA-256 of "neocogi:intrinsic-abi:NCAU:IUnknown:identity". */

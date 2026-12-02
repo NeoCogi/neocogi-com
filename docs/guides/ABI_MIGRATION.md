@@ -14,9 +14,10 @@ Rebuild the host, providers, compiler and generated bindings from the same SDK
 revision. The plugin descriptor and host bundle both carry `abi_magic` followed
 by `abi_version`. Initialize them with `NC_COM_ABI_MAGIC` and
 `NC_COM_ABI_VERSION`. The runtime checks the marker and version before using
-provider metadata. The generated adapter checks the same fields before using
-host tables or acquiring factories. Use the `NCAZ` marker, IDL fingerprint
-encoding v22 and inspection schema 14 for this cutover. The numeric native ABI
+provider metadata. Validate an independently supplied host graph once. A
+bound factory receives that validated graph on every acquisition.
+Use the `NCBA` marker, IDL fingerprint
+encoding v23 and inspection schema 14 for this cutover. The numeric native ABI
 remains 4. Exact IID and signature checks still apply.
 
 Keep the `RegisteredPlugin` returned by load or static registration and call
@@ -72,8 +73,9 @@ Pair the complete table with its matching allocation. For a Rust owner,
 `ComArc::as_raw()` borrows the two-word method view, `as_raw_lender()` lends
 retention authority and `into_raw()` transfers one two-word owner record.
 Use `from_raw` when the caller already establishes the owner's invariants.
-Factory results, generated boxed inputs, and checked imports verify raw shape
-and exact identity at their respective adapters. Generated borrowed calls pass
+Generated boxed inputs and successful bound factory results transfer typed owners
+with their original tables. An explicit checked raw import validates shape and
+exact identity before publishing an owner. Generated borrowed calls pass
 the already-typed borrow under its declared contract. Checkout fixtures use
 `neocogi_com_sdk::testing` for standalone raw checks and counter observations.
 The `test-support` Cargo feature makes those adapters available to integration
@@ -81,15 +83,15 @@ tests that compile the SDK as a dependency.
 Generated methods and host restore return typed owners directly. An optional
 shared result writes either the owner's two words or two null words.
 Optional borrowed inputs, ordinary outputs, and scoped callback arguments use
-the same encodings for a borrow. Factory bootstrap uses a checked
-`NcRawSharedOwner` proposal.
+the same encodings for a borrow. Bind the factory once with `bind_root::<T>()`
+and call `acquire()` on that handle for each independent factory reference.
 Shared fields in borrowed aggregate wires use `NcSharedLender` from an exact
 owner. The fixtures can also check explicitly authored `NcRawSharedLender`
 records. A complete shared record refers to a common
 `NcSharedLifetimeState` at the original allocation address, including when the
 incoming table will fail identity validation.
 
-Selection reads the original allocation's catalog. It takes no reference.
+Selection reads the original allocation's interface tables. It takes no reference.
 An owning query retains once after successful exact selection. Clone and drop
 operate directly on the shared header. Boxed drop uses the boxed metadata after
 dependent borrows end. A scoped or ordinary method borrow grants dispatch for its

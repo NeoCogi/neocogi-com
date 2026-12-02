@@ -282,8 +282,8 @@ a new dependency. Rust paths and compiler-local declaration keys do not enter AB
 signatures.
 
 Callable interfaces, including unused templates with explicit IDs, reject the
-nil UUID with `EIDL074` and the canonical `IUnknown` UUID with `EIDL075`.
-Every owned COM object supplies the canonical `IUnknown` contract. Nominal
+nil UUID with `EIDL074` and the reserved `IUnknown` UUID with `EIDL075`.
+Every owned COM object implements `IUnknown`. Nominal
 value IDs follow a separate policy and may still explicitly use nil.
 
 ### Interface borrows and return projections
@@ -351,7 +351,7 @@ slot, and bare unit inputs remain excluded. The
 [recursive value contract](RECURSIVE_VALUE_CONTRACT.md) defines conversion and budgets.
 
 Templates and concrete declarations share the explicit binary declaration
-encoder under `neocogi-idl:module-abi:v22`. The former separate template string
+encoder under `neocogi-idl:module-abi:v23`. The former separate template string
 encoding and its Debug-formatted policy values are removed. Both paths encode
 parameter positions, resolved free identities, member order, authored enum
 assignment presence, and declaration policies. Regenerate bindings and rebuild
@@ -374,7 +374,7 @@ followed by its element type. Base slots retain the explicit bound/free grammar
 described above.
 
 Interfaces have no implementation-role discriminator in their canonical encoding.
-Canonical encoding v22 covers ordinary value and callable-interface contracts,
+Canonical encoding v23 covers ordinary value and callable-interface contracts,
 including the allocation operations carried by `ComArc<I>` wires. A
 `ComBox<I>` input remains a two-word pair passed by value. Rebuild contracts,
 providers and hosts together, including built-in persistence bindings. Nominal IDs, the native ABI version, source-graph
@@ -802,7 +802,7 @@ enter generated contract data. Malformed attribute syntax and duplicate explicit
 UUID overrides remain errors.
 
 Generated nominal IDs and signatures change: rebuild contracts, providers and
-hosts together. Compiler encoding v22 records the versionless contract with
+hosts together. Compiler encoding v23 records the versionless contract with
 two-word shared transfer and lender records. COM discovery uses ABI v2 for SDK 0.3.0,
 ABI v3 for SDK 0.4.0, and ABI v4 on
 this development branch.
@@ -1203,8 +1203,9 @@ required projections and the exact identities of referenced core interfaces.
 The numeric core discovery version is a separate admission check, not a
 fingerprint input. The resolver includes exact transitive module fingerprints in each declaration
 signature. The plugin descriptor publishes its root factory's full IID and
-signature. Factory acquisition compares both before calling bootstrap;
-Interface selection and typed pointer transfers continue to check exact identity.
+signature. Binding the factory compares both before its first bootstrap.
+General interface discovery and checked raw imports validate exact identity.
+Matched generated slots carry their declared ownership and access directly.
 Different disconnected revisions can coexist. The runtime does not register a
 module graph or impose a process-wide single revision for each module.
 
@@ -1411,8 +1412,9 @@ can store or drop a box, forward it through an ordinary call, or transfer it
 through a declared owned result. The declared return type determines status
 projection. Use `&T` to pass shared services by borrow.
 
-Checked boxed inputs and results validate the incoming IID and full digest,
-then use the allocation's canonical table. For the native transfer rules see
+Generated boxed inputs and results move the exact table selected by the sender.
+Only an explicit checked raw import validates the incoming identity and selects
+the allocating provider's vtable for that interface. For the native transfer rules see
 [by-value boxed arguments](../abi.md#by-value-boxed-arguments).
 
 Methods may combine boxes with writable output slices and copied results.

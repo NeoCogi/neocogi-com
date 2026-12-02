@@ -121,7 +121,8 @@ pub use runtime_abi::{
     NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS,
     NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS, NC_DEBUG_SEVERITY_ALL, NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_SEVERITY_INFO, NC_DEBUG_SEVERITY_WARNING, NC_DEBUG_TYPE_ALL,
     NC_DEBUG_TYPE_PLUGIN, NC_DEBUG_TYPE_RUNTIME, NC_DEBUG_TYPE_VALIDATION, NcDebugApi, NcDebugCallback, NcDebugMessage, NcDebugMessengerCreateInfo,
-    NcInspectPluginDescriptorCallback, NcFactoryInfo, NcPluginInfo, NcPluginRegistration, NcPluginApi, NcUtf8View, NcHostApi, validate_host_api,
+    NcInspectPluginDescriptorCallback, NcBoundFactory, NcFactoryInfo, NcPluginInfo, NcPluginRegistration, NcPluginApi, NcUtf8View, NcHostApi,
+    validate_host_api,
 };
 pub use status::{
     NC_E_ABI_VERSION, NC_E_BUSY, NC_E_CLOSED, NC_E_DROPPED, NC_E_INSUFFICIENT_BUFFER, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_LOAD_FAILED, NC_E_NOINTERFACE,
@@ -132,10 +133,11 @@ pub use status::{
 pub use metadata::{ComInterfaceTableEntry, __nc_count_object_interfaces, __nc_object_interface_vtables};
 pub use factory_result::NcFactoryResult;
 pub use plugin_descriptor::{
-    NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NcAcquirePluginFactory, NcPluginDescriptor, NcGetPluginDescriptor, return_plugin_descriptor, validate_plugin_descriptor,
+    NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NcAcquirePluginFactory, NcPluginDescriptor, NcGetPluginDescriptor, __nc_check_plugin_contract, return_plugin_descriptor,
+    validate_plugin_descriptor,
 };
 
 pub use value_buffer::{EncodedInput, DecodedInput};
 
 #[doc(hidden)]
-pub use scoped_result::{NcScopedResultCallback, __nc_with_scoped_mut_result, __nc_with_scoped_result};
+pub use scoped_result::{NcScopedResultCallback, __NcScopedCall, __NcScopedCompletion, __nc_scoped_provider, __nc_with_scoped_mut_result, __nc_with_scoped_result};

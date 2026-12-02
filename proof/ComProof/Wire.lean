@@ -30,13 +30,13 @@ The model's `.wrongIdentity` groups the distinct IID and signature errors.
 Rust return projection. `safe_wrapper_method_body` in
 `crates/idl/src/codegen/interface.rs` checks the native status before reading
 the output. The generated caller takes the declared pair directly. `completeNativeFactory` models
-the status-selected shared factory transfer. Its active arm uses
+an explicit raw factory importer. Its active arm uses
 `trySharedFromRaw`, which also models `testing::try_shared_from_raw`. Generated owning methods use
 `completeNativeOwner` to check the status and move the owner selected by the declared slot.
 `ComBox::try_from_raw`
-in `crates/core/src/boxed.rs` selects canonical dispatch when converting a raw boxed input.
-A moved raw input has no incoming status. It uses `tryBoxFromRaw` to check
-the pair and select its table. The caller applies the return projection after
+in `crates/core/src/boxed.rs` selects dispatch through the provider’s own table when converting a raw boxed input.
+An established generated boxed input moves its exact pair directly. A raw
+proposal can use `tryBoxFromRaw` before that typed call. The caller applies the return projection after
 completing the declared result.
 -/
 
@@ -117,6 +117,7 @@ inductive Error where
   | malformedPair
   | missingIdentity
   | wrongIdentity
+  | staleDigest
   | requiredPairAbsent
   | callbackCardinality
   | budgetOutOfRange
@@ -355,22 +356,16 @@ example (pair : PresentPair) :
 example (control : Nat) :
     completeNativeOwner .weakShared 1 (fun () => control) = .accepted (some (.owned (.weakShared control))) := rfl
 
-/-- Raw receiver ingress passes a present address to storage recovery. The
-recovery operation can separately reject a busy or otherwise unavailable borrow. -/
-def withReceiver (word : Option Nat) (recover : Nat → Except Error α) : Except Error α :=
-  match word with
-  | none => .error .requiredPairAbsent
-  | some address => recover address
-
-theorem missing_receiver_skips_storage (recover : Nat → Except Error α) :
-    withReceiver none recover = .error .requiredPairAbsent := rfl
+/-- A mandatory typed receiver supplies a present address. Storage recovery
+can dynamically refuse access to a busy provider. -/
+def withReceiver (address : Nat) (recover : Nat → Except Error α) : Except Error α := recover address
 
 theorem present_receiver_passes_original_address (address : Nat) (recover : Nat → Except Error α) :
-    withReceiver (some address) recover = recover address := rfl
+    withReceiver address recover = recover address := rfl
 
-/-- The caller supplies identity reads and the result of canonical boxed lookup.
-The boxed lookup assumes established boxed backing and an immutable catalog
-with one canonical table per nominal IID, including canonical `IUnknown`.
+/-- The caller supplies the incoming table’s identity and a lookup in the boxed allocation’s interface tables.
+The boxed lookup assumes established boxed backing and immutable interface tables
+with one provider vtable per nominal IID, including the provider’s `IUnknown` vtable at index zero.
 Each entry has a permanently valid common prefix and a readable, non-null
 exact identity pointer. The lookup relies on these premises in
 [`__nc_find_interface`](../../crates/core/src/object.rs#L165).
@@ -378,18 +373,18 @@ The model takes the lookup result as input to the boxed conversion. -/
 structure TableLookup where
   /-- Identity advertised by a readable table, or `none` for a null identity pointer. -/
   suppliedIdentity : Nat → Option Identity
-  /-- Abstract canonical table selection for an already-established boxed backing. -/
-  boxedCanonical : Nat → Identity → Except Error Nat
+  /-- The provider’s table for the requested interface on an established boxed allocation. -/
+  providerTable : Nat → Identity → Except Error Nat
 
 /-- Given a present pair with boxed backing, validate the supplied table
-before selecting canonical dispatch. Rejection always owes the original
+before selecting dispatch through the provider’s own table. Rejection always owes the original
 boxed credit. Lookup may replace the table word while preserving the object. -/
 def tryBoxFromPair (tables : TableLookup) (expected : Identity) (pair : PresentPair) :
     ResultCompletion :=
   match checkPresent tables.suppliedIdentity expected pair with
   | .error error => .rejected error (some (.boxed pair))
   | .ok () =>
-      match tables.boxedCanonical pair.objectWord expected with
+      match tables.providerTable pair.objectWord expected with
       | .ok table => .accepted (some (.owned (.boxed { pair with tableWord := table })))
       | .error error => .rejected error (some (.boxed pair))
 
@@ -502,48 +497,96 @@ theorem rejected_shared_releases_original (owner : PresentPair)
   rw [shared_from_raw_of_present_pair (try_into_present_roundtrip owner)]
   simp [trySharedFromPair, rejected]
 
-/-- The immutable catalog selects an exact table for the original allocation.
-The provider supplies readable backing and the canonical table invariant. -/
-structure SharedCatalog (identityAt : Nat → Option Identity) where
-  /-- Lookup by original allocation address and signed identity. -/
-  lookup : Nat → Identity → Except Error Nat
-  /-- Each successful selection identifies the requested canonical table. -/
-  exactTable : ∀ {object expected table}, lookup object expected = .ok table →
-    identityAt table = some expected
+/-- The fixed signed IUnknown contract. The numeric values here are symbolic. -/
+def iunknown : Identity := ⟨0, 0⟩
+
+/-- A provider publishes one signed revision and provider vtable per nominal IID. -/
+structure InterfaceEntry (identityAt : Nat → Option Identity) (iid : Nat) where
+  digest : Nat
+  table : Nat
+  exactTable : identityAt table = some ⟨iid, digest⟩
+
+/-- Each allocation publishes the provider’s IUnknown vtable at index zero. Allocations
+may share interface tables. An incoming callable table can have the exact signed
+identity even when the allocation publishes a different vtable for that interface. -/
+structure InterfaceTables (identityAt : Nat → Option Identity) where
+  iunknownVtable : Nat → Nat
+  iunknownIdentity : ∀ object, identityAt (iunknownVtable object) = some iunknown
+  facets : Nat → (iid : Nat) → Option (InterfaceEntry identityAt iid)
+
+/-- Looking up any digest for a nominal IID consults the same immutable entry.
+The provider’s IUnknown vtable at index zero needs no search. -/
+def InterfaceTables.entry (tables : InterfaceTables identityAt) (object iid : Nat) :
+    Option (InterfaceEntry identityAt iid) :=
+  if h : iid = iunknown.iid then
+    some ⟨iunknown.digest, tables.iunknownVtable object, by rw [h]; exact tables.iunknownIdentity object⟩
+  else tables.facets object iid
+
+def InterfaceTables.lookup (tables : InterfaceTables identityAt) (object : Nat) (expected : Identity) :
+    Except Error Nat :=
+  match tables.entry object expected.iid with
+  | none => .error .wrongIdentity
+  | some signed => if signed.digest = expected.digest then .ok signed.table else .error .staleDigest
+
+theorem InterfaceTables.exactTable (tables : InterfaceTables identityAt)
+    (selected : tables.lookup object expected = .ok table) : identityAt table = some expected := by
+  unfold lookup at selected
+  split at selected
+  · contradiction
+  · rename_i signed _
+    split at selected
+    · obtain rfl := Except.ok.inj selected
+      rw [signed.exactTable]
+      simp_all
+    · contradiction
+
+@[simp] theorem InterfaceTables.lookup_iunknown (tables : InterfaceTables identityAt) (object : Nat) :
+    tables.lookup object iunknown = .ok (tables.iunknownVtable object) := by
+  simp [lookup, entry]
+
+theorem InterfaceTables.unique_revision (tables : InterfaceTables identityAt)
+    (first : tables.lookup object ⟨iid, d⟩ = .ok a)
+    (second : tables.lookup object ⟨iid, e⟩ = .ok b) : d = e ∧ a = b := by
+  unfold lookup at first second
+  cases choice : tables.entry object iid <;> simp [choice] at first second
+  split at first <;> split at second <;> simp_all
+
+/-- Erasure consumes its incoming credit and uses the provider’s IUnknown vtable at index zero. -/
+def InterfaceTables.erase (tables : InterfaceTables identityAt) (pair : PresentPair) : PresentPair :=
+  { pair with tableWord := tables.iunknownVtable pair.objectWord }
 
 /-- Internal shared selection starts with the present pair of a live owner
-or lender and substitutes only the table returned by its genuine catalog. -/
-def selectSharedView (identityAt : Nat → Option Identity) (catalog : SharedCatalog identityAt)
+or lender and substitutes only the vtable selected from that allocation’s interface tables. -/
+def selectSharedView (identityAt : Nat → Option Identity) (tables : InterfaceTables identityAt)
     (expected : Identity) (source : PresentPair) : Except Error PresentPair :=
-  (catalog.lookup source.objectWord expected).map fun tableWord => { source with tableWord }
+  (tables.lookup source.objectWord expected).map fun tableWord => { source with tableWord }
 
-/-- Raw selection requires both lender words before consulting the catalog. -/
-def selectRawSharedView (identityAt : Nat → Option Identity) (catalog : SharedCatalog identityAt)
+/-- Raw selection requires both lender words before consulting the interface tables. -/
+def selectRawSharedView (identityAt : Nat → Option Identity) (tables : InterfaceTables identityAt)
     (expected : Identity) (raw : RawPair) : Except Error PresentPair :=
-  raw.tryIntoPresent.bind (selectSharedView identityAt catalog expected)
+  raw.tryIntoPresent.bind (selectSharedView identityAt tables expected)
 
-theorem raw_selection_half_null_ignores_catalog (identityAt : Nat → Option Identity)
-    (catalog : SharedCatalog identityAt) (expected : Identity) (word : Nat) :
-    selectRawSharedView identityAt catalog expected ⟨none, some word⟩ = .error .malformedPair ∧
-    selectRawSharedView identityAt catalog expected ⟨some word, none⟩ = .error .malformedPair :=
+theorem raw_selection_half_null_skips_table_lookup (identityAt : Nat → Option Identity)
+    (tables : InterfaceTables identityAt) (expected : Identity) (word : Nat) :
+    selectRawSharedView identityAt tables expected ⟨none, some word⟩ = .error .malformedPair ∧
+    selectRawSharedView identityAt tables expected ⟨some word, none⟩ = .error .malformedPair :=
   ⟨rfl, rfl⟩
 
 theorem selected_view_keeps_origin (source : PresentPair)
-    (checked : selectSharedView identityAt catalog expected source = .ok selected) :
+    (checked : selectSharedView identityAt tables expected source = .ok selected) :
     selected.objectWord = source.objectWord ∧ identityAt selected.tableWord = some expected := by
-  cases choice : catalog.lookup source.objectWord expected with
+  cases choice : tables.lookup source.objectWord expected with
   | error => simp [selectSharedView, choice, Except.map] at checked
   | ok table =>
       simp [selectSharedView, choice, Except.map] at checked
       subst selected
-      exact ⟨rfl, catalog.exactTable choice⟩
+      exact ⟨rfl, tables.exactTable choice⟩
 
 /-- The selected success arm transfers one shared pair. The failure arm
 carries the native error without exposing the inactive payload. -/
 abbrev FactoryWire := Except Nat RawPair
 
-/-- Host and SDK completion use the same required shared transfer rule after
-registration selects the matching native bootstrap. -/
+/-- A handwritten producer can check a raw proposal before publishing a signed success. -/
 def completeFactory (identityAt : Nat → Option Identity) (expected : Identity) :
     FactoryWire → ResultCompletion
   | .error code => .rejected (.native code) none
@@ -602,25 +645,25 @@ theorem accepted_factory_forward_preserves_record
               have words := try_into_present_preserves_words.mp converted
               exact ⟨congrArg Except.ok words, (checkPresent_ok_iff _ _ _).mp sign, words ▸ accepted⟩
 
-/-- Erased root selection moves the original owner into the selected view or
+/-- A fallible dynamic projection moves the original owner into the selected view or
 returns its one original cleanup. It acquires no strong credit. -/
-def completeFactoryProjection (identityAt : Nat → Option Identity) (catalog : SharedCatalog identityAt)
+def completeDynamicProjection (identityAt : Nat → Option Identity) (tables : InterfaceTables identityAt)
     (expected : Identity) (owner : PresentPair) : ResultCompletion :=
-  match selectSharedView identityAt catalog expected owner with
+  match selectSharedView identityAt tables expected owner with
   | .ok view => .accepted (some (.owned (.shared view)))
   | .error error => .rejected error (some (.shared owner))
 
-theorem failed_factory_projection_releases_original (owner : PresentPair)
-    (failed : selectSharedView identityAt catalog expected owner = .error error) :
-    completeFactoryProjection identityAt catalog expected owner =
+theorem failed_dynamic_projection_releases_original (owner : PresentPair)
+    (failed : selectSharedView identityAt tables expected owner = .error error) :
+    completeDynamicProjection identityAt tables expected owner =
       .rejected error (some (.shared owner)) := by
-  simp [completeFactoryProjection, failed]
+  simp [completeDynamicProjection, failed]
 
-theorem successful_factory_projection_preserves_owner (owner : PresentPair)
-    (checked : selectSharedView identityAt catalog expected owner = .ok selected) :
-    completeFactoryProjection identityAt catalog expected owner = .accepted (some (.owned (.shared selected))) ∧
+theorem successful_dynamic_projection_preserves_owner (owner : PresentPair)
+    (checked : selectSharedView identityAt tables expected owner = .ok selected) :
+    completeDynamicProjection identityAt tables expected owner = .accepted (some (.owned (.shared selected))) ∧
       selected.objectWord = owner.objectWord ∧ identityAt selected.tableWord = some expected := by
-  exact ⟨by simp [completeFactoryProjection, checked], selected_view_keeps_origin owner checked⟩
+  exact ⟨by simp [completeDynamicProjection, checked], selected_view_keeps_origin owner checked⟩
 
 /-- The declaration determines whether the exact pair supplies only a borrow
 or a transferred owner token. -/
@@ -637,17 +680,17 @@ theorem same_pair_respects_declared_custody (tables : TableLookup) (pair : Prese
 
 /-- Checked conversion transfers the existing boxed owner and changes only its
 table. The incoming exact identity must be checked first. -/
-theorem try_box_from_raw_uses_canonical_table
+theorem try_box_from_raw_uses_provider_table
     (converted : raw.tryIntoPresent = .ok pair)
     (checked : checkPresent tables.suppliedIdentity expected pair = .ok ())
-    (canonical : tables.boxedCanonical pair.objectWord expected = .ok table) :
+    (providerTable : tables.providerTable pair.objectWord expected = .ok table) :
     tryBoxFromRaw tables expected raw =
       .accepted (some (.owned (.boxed { pair with tableWord := table }))) := by
-  simp [tryBoxFromRaw, tryBoxFromPair, converted, checked, canonical]
+  simp [tryBoxFromRaw, tryBoxFromPair, converted, checked, providerTable]
 
-/-- Successful canonical selection supplies the exact table on the same object. -/
+/-- Successful selection of the provider’s table supplies the exact table on the same object. -/
 theorem try_box_from_raw_preserves_selected_identity
-    (lookupExact : ∀ objectWord table, tables.boxedCanonical objectWord expected = .ok table →
+    (lookupExact : ∀ objectWord table, tables.providerTable objectWord expected = .ok table →
       tables.suppliedIdentity table = some expected)
     (boxed : tryBoxFromRaw tables expected raw =
       .accepted (some (.owned token))) :
@@ -660,27 +703,27 @@ theorem try_box_from_raw_preserves_selected_identity
       | error => simp [tryBoxFromRaw, tryBoxFromPair, converted, check] at boxed
       | ok passed =>
           cases passed
-          cases canonical : tables.boxedCanonical pair.objectWord expected with
+          cases providerTable : tables.providerTable pair.objectWord expected with
           | error =>
-              simp [tryBoxFromRaw, tryBoxFromPair, converted, check, canonical] at boxed
+              simp [tryBoxFromRaw, tryBoxFromPair, converted, check, providerTable] at boxed
           | ok selected =>
-              simp [tryBoxFromRaw, tryBoxFromPair, converted, check, canonical] at boxed
+              simp [tryBoxFromRaw, tryBoxFromPair, converted, check, providerTable] at boxed
               subst token
               exact ⟨pair, { pair with tableWord := selected }, try_into_present_preserves_words.mp converted,
-                rfl, rfl, lookupExact pair.objectWord selected canonical⟩
+                rfl, rfl, lookupExact pair.objectWord selected providerTable⟩
 
-/-- Failure of canonical lookup releases the original boxed allocation. -/
-theorem canonical_rejection_keeps_boxed_cleanup
+/-- Failure of lookup of the provider’s table releases the original boxed allocation. -/
+theorem provider_table_rejection_keeps_boxed_cleanup
     (converted : raw.tryIntoPresent = .ok pair)
     (checked : checkPresent tables.suppliedIdentity expected pair = .ok ())
-    (canonical : tables.boxedCanonical pair.objectWord expected = .error error) :
+    (providerTable : tables.providerTable pair.objectWord expected = .error error) :
     tryBoxFromRaw tables expected raw =
       .rejected error (some (.boxed pair)) := by
-  simp [tryBoxFromRaw, tryBoxFromPair, converted, checked, canonical]
+  simp [tryBoxFromRaw, tryBoxFromPair, converted, checked, providerTable]
 
-/-- Neither half-null box reaches the supplied identity or canonical catalog,
+/-- Neither half-null box reaches the supplied identity or provider’s interface tables,
 and neither carries a boxed credit. -/
-theorem boxed_half_null_ignores_identity_and_catalog (tables : TableLookup) (expected : Identity)
+theorem boxed_half_null_skips_identity_and_table_lookup (tables : TableLookup) (expected : Identity)
     (word : Nat) :
     tryBoxFromRaw tables expected ⟨none, some word⟩ = .rejected .malformedPair none ∧
     tryBoxFromRaw tables expected ⟨some word, none⟩ = .rejected .malformedPair none := ⟨rfl, rfl⟩
@@ -719,8 +762,8 @@ inductive Delivery where
   | called
   deriving DecidableEq, Repr
 
-/-- Progress of synchronous scoped delivery. Rust separately stores the
-callback's owned result. A duplicate overrides the first outcome. -/
+/-- Reference model of the checked callback protocol. A duplicate overrides the
+first outcome. Generated trusted calls use Borrow.Call.NormalReturn. -/
 inductive CallbackProgress where
   | notCalled
   | running
@@ -840,11 +883,11 @@ private def identityAt : Nat → Option Identity
   | 31 => some ⟨8, 19⟩
   | _ => none
 
--- The only catalog entry is table 22 for object 11. Check its identity even
+-- The only interface table entry is table 22 for object 11. Check its identity even
 -- when the supplied table already matches the request.
 private def tables : TableLookup where
   suppliedIdentity := identityAt
-  boxedCanonical := fun objectWord requested =>
+  providerTable := fun objectWord requested =>
     if objectWord = 11 then
       if identityAt 22 = some requested then .ok 22
       else .error .wrongIdentity
@@ -875,13 +918,13 @@ example (read : Unit → BorrowedSlot) : completeResult .shared (.failure 2) rea
     .rejected (.native 2) none := rfl
 
 /-! The next examples use symbolic pairs to exercise exact identity,
-declared ownership, and canonical boxed dispatch. -/
+declared ownership, and dispatch through the boxed allocation’s own table. -/
 
 /-!
 ### Converting a raw owner
 
 Shared rejection releases through the original common header. Checked boxed conversion
-checks the supplied identity before asking for the canonical table. Success
+checks the supplied identity before asking for the provider’s own table. Success
 keeps the same allocation and moves its owner to the selected table. The
 boxed error branch releases the transferred boxed owner.
 
@@ -893,11 +936,11 @@ boxed error branch releases the transferred boxed owner.
 example : tryBoxFromRaw tables expected firstOwner.toRaw =
     .accepted (some (.owned (.boxed ⟨11, 22⟩))) := rfl
 
--- The incoming identity alone cannot manufacture a canonical projection.
+-- The incoming identity alone cannot manufacture a provider table.
 example : tryBoxFromRaw tables expected secondOwner.toRaw =
     .rejected .wrongIdentity (some (.boxed secondOwner)) := rfl
 
--- Table 30 matches the request, but the canonical revision on 22 does not.
+-- Table 30 matches the request, but the provider publishes a different revision in table 22.
 example : tryBoxFromRaw tables ⟨7, 20⟩ ⟨some 11, some 30⟩ =
     .rejected .wrongIdentity (some (.boxed ⟨11, 30⟩)) := rfl
 
@@ -956,25 +999,12 @@ example : tryWeakFromRaw checkWeakControl expected none =
     .rejected .requiredPairAbsent none := rfl
 
 /-!
-## Checked conversion of moved inputs
+## Explicit checked raw boxed conversion
 
-The generated `IPair::offer` thunk runs the two checked boxed constructors on
-entry before validating the receiver or output or extracting either result.
-The Rust fixture exercises the generated slot and checks that each transferred
-owner drops once on rejection and the output sentinel remains intact.
-
-```rust
-assert_eq!(status, expected);
-assert_eq!(output, 17);
-assert_eq!(left_drops.load(Ordering::SeqCst), 1);
-assert_eq!(right_drops.load(Ordering::SeqCst), 1);
-```
-
-`tryBoxFromRaw` applies required shape and exact identity checks directly
-to a moved argument. A rejected complete pair carries cleanup. An incomplete
-pair carries no credit. `Boxed.malformed_moved_input_preserves_other_cleanup`
-shows that a separate genuine transfer still owes one drop.
-[`boxed_inputs_drop_on_early_rejection`](../../tests/com/integration-tests/exclusive_com.rs#L468).
+A raw importer checks presence and exact identity, selects its provider’s own
+table, and cleans up a rejected complete transfer. The generated by-value
+slot receives the established boxed owner directly. `Boxed.moved_pairs_settle_once`
+tracks both input owners through a subsequent provider error.
 -/
 
 example : tryBoxFromRaw tables expected
@@ -984,24 +1014,13 @@ example : tryBoxFromRaw tables expected
 private def replay := replayCallback .notCalled
 
 /-!
-## Finishing a scoped callback
+## Checked callback replay
 
-The first callback marks delivery and selects the typed borrow. A duplicate
-returns before recovering another borrow. The first entry can still store its
-callback result. Later status completion rejects the duplicate.
-
-```rust
-match (state.delivery.into_inner(), status.is_ok()) {
-    (Delivery::NotCalled(_), false) => Err(status),
-    (Delivery::Once(_), true) => Ok(state.result.into_inner()),
-    (Delivery::Duplicate(_), _) | (Delivery::Once(_), false) | (Delivery::NotCalled(_), true) => Err(NC_E_INVALID_ARG),
-}
-```
-
-The provider supplies the live lender and delivers synchronously on the
-invoking thread. The callback bounds the caller's use of the typed borrow.
-[`scoped_result.rs`](../../crates/core/src/scoped_result.rs),
-[`with_child_mut` fixture](../../tests/com/integration-tests/exclusive_com.rs).
+The checked protocol reports a duplicate after every later observation,
+including return of the first callback. These examples deliberately exercise
+invalid input to that protocol. The generated slot's branded continuation
+establishes a normal return with exactly one delivery on success or no delivery
+on error. BorrowCall.lean composes that rule with the matching live borrow.
 -/
 
 example : (replay [.attempt none]).map (completeCallback .success) = some (.ok .absent) := rfl

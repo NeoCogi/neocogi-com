@@ -97,7 +97,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
                 where
                     #target_interface: #nc::__NcSupportedBy<Self>,
                 {
-                    // SAFETY: the generated boxed borrow adapters and catalog select
+                    // SAFETY: the generated boxed borrow adapters and interface tables select
                     // this implementation's exact storage and signed dispatch.
                     unsafe { <#storage>::into_exclusive::<#target_interface>(self) }
                 }
@@ -111,7 +111,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
         #binding_imports
 
         impl #impl_generics #object_type #where_clause {
-            /// Number of queryable contracts, including canonical IUnknown.
+            /// Number of interfaces implemented by this object, including `IUnknown`.
             /// The expression depends on contract types, never implementation generics.
             /// The count type remains primitive even when a generic is named usize.
             pub const COM_INTERFACE_COUNT: ::core::primitive::usize = #interface_count;
@@ -121,9 +121,9 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
         // SAFETY: construction, typed storage recovery, tables, and threading
         // are generated together and select one concrete ownership policy.
         unsafe impl #impl_generics #nc::ComObject for #object_type #where_clause {
-            /// Canonical identity-only root of the exact interface catalog.
+            /// The allocating provider's `IUnknown` vtable.
             const UNKNOWN_VTABLE: &'static #nc::IUnknownVTable = #unknown_vtable;
-            /// One trait-owned static table; no inherent forwarding member is emitted.
+            /// The vtables for this object's interfaces, with `IUnknown` at index zero.
             const VTABLES: &'static [*const #nc::IUnknownVTable] = &{
                 // Explicit Rust roots may use aliases. Each provider's nominal
                 // vtable must agree with the marker supplying its descriptors.
@@ -132,7 +132,6 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
                         #providers::<Self>::with_identity;
                 )*
                 #nc::__nc_object_interface_vtables::<Self, { #interface_count }>(
-                    <Self as #nc::ComObject>::UNKNOWN_VTABLE,
                     #interface_chains,
                     &[#(&#providers::<Self>::INTERFACE_TABLE,)*],
                 )

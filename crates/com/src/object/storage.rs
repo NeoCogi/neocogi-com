@@ -35,16 +35,21 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
         interface_count: T::VTABLES.len(),
     };
 
-    /// Selects the exact non-null table from the catalog installed in the allocation.
+    /// Selects the provider's vtable for interface `I`.
     /// The caller instantiates this in a const block before publishing a value.
     const fn select_table<I: ComInterface>() -> (&'static NcObjectTypeInfo, NonNull<I::VTable>) {
         let class = &Self::CLASS;
-        // SAFETY: CLASS was assembled from the constructor's permanent catalog.
+        // SAFETY: CLASS was assembled from the constructor's permanent interface tables.
         let tables = unsafe { core::slice::from_raw_parts(class.interfaces, class.interface_count) };
+        // All owned allocations expose the provider's IUnknown in slot zero.
+        assert!(
+            unsafe { crate::__nc_find_interface(core::slice::from_ref(&tables[0]), &crate::IUnknown::INTERFACE_ID) }.is_ok(),
+            "interfaces[0] must point to the provider's IUnknown vtable"
+        );
         match unsafe { crate::__nc_find_interface(tables, &I::INTERFACE_ID) } {
-            // SAFETY: The exact catalog match returns a permanent table for I.
+            // SAFETY: The matching IID and digest identify a permanent vtable for I.
             Ok(table) => (class, unsafe { NonNull::new_unchecked(table.cast::<I::VTable>().cast_mut()) }),
-            Err(_) => panic!("constructor target is absent from the exact provider catalog"),
+            Err(_) => panic!("the provider has no vtable for the requested interface"),
         }
     }
 
@@ -96,7 +101,7 @@ impl<T: ComObject> __ComSharedInner<T> {
         let (class, table) = const { Self::select_table::<I>() };
         let object = Self::allocate(value, NcSharedLifetimeState::new(class));
         // SAFETY: The initialized allocation transfers its first strong credit
-        // with the exact table from the installed class catalog.
+        // with the exact table from the installed interface table array.
         unsafe { ComArc::__nc_from_non_null_parts(object, table) }
     }
 
@@ -124,7 +129,7 @@ impl<T: ComObject> __ComSharedInner<T> {
                 value: MaybeUninit::new(value),
             });
             // The allocation now transfers its first strong credit with the
-            // exact table from the installed class catalog.
+            // exact table from the installed interface table array.
             Ok(ComArc::__nc_from_non_null_parts(object.cast(), table))
         }
     }
@@ -134,7 +139,7 @@ impl<T: ComObject> __ComBoxedInner<T> {
     /// Creates and transfers the sole owner of initialized boxed storage.
     ///
     /// # Safety
-    /// T's static catalog must match this exact boxed storage, including its
+    /// T's static table array must match this exact boxed storage, including its
     /// table, threading and cleanup obligations for the selected interface.
     pub unsafe fn into_exclusive<I>(value: T) -> ComBox<I>
     where
@@ -144,7 +149,7 @@ impl<T: ComObject> __ComBoxedInner<T> {
         let (class, table) = const { Self::select_table::<I>() };
         let object = Self::allocate(value, NcBoxedLifetimeState::new(class));
         // SAFETY: The initialized allocation transfers its sole owner with
-        // the exact table from the installed class catalog.
+        // the exact table from the installed interface table array.
         unsafe { ComBox::__nc_from_non_null_parts(object, table) }
     }
 

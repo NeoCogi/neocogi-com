@@ -70,6 +70,12 @@ fn main(runtime: RuntimeHandle) {
     assert_eq!(caption.as_deref(), Some("replacement caption"));
     alias.set_caption(None).unwrap();
     assert_eq!(ExampleObjectAbi::with_caption(object.as_com_ref(), |_| ()), Ok(None));
+    // Exercise optional-owner absence and grouped publication across the loaded image.
+    let mut has_area = neocogi_com_sdk::NcOutputBuffer::new();
+    let mut orientation = neocogi_com_sdk::NcOutputBuffer::new();
+    assert!(object.layout_info(has_area.output(0, 1), orientation.output(0, 2)).unwrap().is_none());
+    assert_eq!(has_area.as_slice(), [true]);
+    assert_eq!(orientation.as_slice(), [false, true]);
     drop(alias);
 
     object.resize(Extent { width: 44, height: 31 }).expect("replace dimensions");

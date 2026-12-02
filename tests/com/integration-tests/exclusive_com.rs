@@ -159,7 +159,7 @@ struct Container {
 impl IContainer for Container {
     /// A rejected child drops from the provider local.
     fn insert(&mut self, child: ComBox<IValueAbi>, reject: bool) -> Result<(), NcStatus> {
-        // Inspect through the selected canonical table even on rejection.
+        // Inspect through the sender's selected table even on rejection.
         assert!(child.value().is_ok());
         if reject {
             return Err(NC_E_INVALID_ARG);
@@ -301,9 +301,10 @@ fn moved_inputs_support_receiver_and_scoped_borrows() {
     let first = value();
     let first_drops = first.drops.clone();
     let child = copied_value_owner(first);
-    let canonical = child.query_ref::<IValueAbi>().unwrap().as_raw().vtable;
+    let identity = child.as_raw();
+    assert_ne!(identity.vtable, child.query_ref::<IValueAbi>().unwrap().as_raw().vtable);
     container.store(child);
-    assert_eq!(container.child().unwrap().as_raw().vtable, canonical);
+    assert_eq!(container.child().unwrap().as_raw(), identity);
 
     let next = value();
     let next_drops = next.drops.clone();
@@ -420,7 +421,7 @@ impl IPair for ForwardPair {
     }
 }
 
-/// The thunk selects the canonical table for each boxed input. After an error,
+/// Both thunks preserve the supplied callable table. After an error,
 /// each owner drops in the call or stays in the provider until it drops.
 /// Boxed.owner_action_requires_idle in proof/ComProof/Boxed.lean covers the move's precondition.
 #[test]
@@ -438,7 +439,7 @@ fn forwarded_owners_drop_or_remain_stored_after_error() {
         let right = ComBox::<IValueAbi>::new(right);
         let copied_calls = COPIED_VALUE_CALLS.get();
         assert_eq!(pair.offer(left, retain, right), Err(NC_E_INVALID_ARG));
-        assert_eq!(COPIED_VALUE_CALLS.get(), copied_calls);
+        assert_eq!(COPIED_VALUE_CALLS.get(), copied_calls + 1);
         assert_eq!(left_drops.load(Ordering::SeqCst), usize::from(!retain));
         assert_eq!(right_drops.load(Ordering::SeqCst), usize::from(!retain));
         drop(pair);
@@ -447,89 +448,53 @@ fn forwarded_owners_drop_or_remain_stored_after_error() {
     }
 }
 
-/// If the thunk rejects the call before method entry, each complete boxed input
-/// drops once. Incomplete pairs transfer no owner. See try_box_from_raw_uses_canonical_table
-/// and boxed_identity_rejection_keeps_cleanup in proof/ComProof/Wire.lean.
-///
-/// # Safety of the raw test calls
-/// **🛑 This test bypasses the generated Rust method and calls a raw vtable slot.**
-/// Its malformed inputs exercise this thunk's documented error paths. A slot
-/// requiring a complete owner can use both words unchecked. Passing the same
-/// half-null pair there can cause undefined behavior.
+/// Typed boxed parameters drop on any failure before method entry, including
+/// a scalar decode error and a real refusal to borrow the receiver.
 #[test]
 fn boxed_inputs_drop_on_early_rejection() {
-    use neocogi_com_sdk::{NC_E_ABI_VERSION, NC_E_POINTER};
-    for (stale_left, copied, stale_right, null_receiver, null_output, expected) in [
-        (true, 0, false, false, false, NC_E_ABI_VERSION),
-        (false, 0, true, false, false, NC_E_ABI_VERSION),
-        (false, 2, true, false, false, NC_E_INVALID_ARG),
-        (true, 2, false, true, false, NC_E_POINTER),
-        (true, 2, false, false, true, NC_E_POINTER),
-        (false, 0, false, false, false, NC_E_BUSY),
-    ] {
-        let (mut pair, calls) = Pair::owner(expected == NC_E_BUSY);
-        let target = pair.as_com_mut();
-        let target = target.as_raw();
+    for (copied, busy, expected) in [(2, false, NC_E_INVALID_ARG), (0, true, NC_E_BUSY)] {
+        let (mut pair, calls) = Pair::owner(busy);
+        let raw = pair.as_com_mut().as_raw();
         let left = value();
         let left_drops = left.drops.clone();
         let right = value();
         let right_drops = right.drops.clone();
-        let mut left = copied_value_owner(left).into_raw();
-        let mut right = copied_value_owner(right).into_raw();
-        if stale_left {
-            left.vtable = &STALE_VALUE_TABLE;
-        }
-        if stale_right {
-            right.vtable = &STALE_VALUE_TABLE;
-        }
         let mut output = 17;
-        // SAFETY: distinct genuine transfers, initialized exact or stale table
-        // metadata, and the receiver and output use live storage or a null shape.
-        let status = unsafe {
-            ((*target.vtable).offer)(
-                if null_receiver { std::ptr::null_mut() } else { target.object },
-                left,
-                copied,
-                right,
-                if null_output { std::ptr::null_mut() } else { &mut output },
-            )
-        };
+        // SAFETY: the receiver and output are live and each box is a genuine
+        // independent owner. The thunk checks the copied boolean's raw byte.
+        let status = unsafe { ((*raw.vtable).offer)(raw.object, copied_value_owner(left), copied, copied_value_owner(right), &mut output) };
         assert_eq!(status, expected);
         assert_eq!(output, 17);
         assert_eq!(left_drops.load(Ordering::SeqCst), 1);
         assert_eq!(right_drops.load(Ordering::SeqCst), 1);
         assert_eq!(calls.get(), 0);
     }
+}
 
-    let (mut pair, calls) = Pair::owner(false);
-    let target = pair.as_com_mut();
-    let raw = target.as_raw();
-    // 🛑 Raw ABI test only. The generated Rust caller always moves a complete box.
+/// A raw producer checks its proposed input before entering a typed method.
+#[test]
+fn checked_box_import_rejects_incomplete_and_stale_pairs() {
+    use neocogi_com_sdk::{ComRaw, NC_E_ABI_VERSION, NC_E_POINTER};
     for half in [
-        neocogi_com_sdk::ComRaw {
+        ComRaw {
             object: std::ptr::dangling_mut(),
             vtable: std::ptr::null(),
         },
-        neocogi_com_sdk::ComRaw {
+        ComRaw {
             object: std::ptr::null_mut(),
             vtable: std::ptr::dangling(),
         },
     ] {
-        let right = value();
-        let drops = right.drops.clone();
-        let right = ComBox::<IValueAbi>::new(right);
-        let mut output = 17;
-        // SAFETY: this thunk checks both words before dereferencing either one.
-        // The incomplete pair transfers nothing. The other argument transfers a
-        // genuine boxed owner. The receiver and output have valid exclusive storage.
-        assert_eq!(
-            unsafe { ((*raw.vtable).offer)(raw.object, half, 0, right.into_raw(), &mut output) },
-            NC_E_POINTER,
-        );
-        assert_eq!(drops.load(Ordering::SeqCst), 1);
-        assert_eq!(output, 17);
-        assert_eq!(calls.get(), 0);
+        // SAFETY: an incomplete pair transfers nothing and neither address is dereferenced.
+        assert_eq!(unsafe { ComBox::<IValueAbi>::try_from_raw(half) }.unwrap_err(), NC_E_POINTER);
     }
+    let state = value();
+    let drops = state.drops.clone();
+    let mut raw = ComBox::<IValueAbi>::new(state).into_raw();
+    raw.vtable = &STALE_VALUE_TABLE;
+    // SAFETY: the original allocation transfers one sole owner; the stale table is readable.
+    assert_eq!(unsafe { ComBox::<IValueAbi>::try_from_raw(raw) }.unwrap_err(), NC_E_ABI_VERSION);
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 
 /// Failed consuming interface selection also returns the original allocation,
@@ -777,7 +742,9 @@ impl IGuardedCell for GuardedCell {
 /// guard ends, and a reentrant replacement drops the incoming owner.
 #[test]
 fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
-    let provider = ::neocogi_com_sdk::ComArc::<IGuardedCellAbi>::new(GuardedCell { state: RefCell::new(GuardedState { child: None }) });
+    let provider = ::neocogi_com_sdk::ComArc::<IGuardedCellAbi>::new(GuardedCell {
+        state: RefCell::new(GuardedState { child: None }),
+    });
     assert_eq!(IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |_| ()), Ok(None));
 
     let first = value();
@@ -810,7 +777,10 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
     })
     .unwrap()
     .unwrap();
-    assert_eq!(IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |borrow| borrow.value()), Ok(Some(Ok(84))));
+    assert_eq!(
+        IGuardedCellAbi::with_child_mut(provider.as_com_ref(), |borrow| borrow.value()),
+        Ok(Some(Ok(84)))
+    );
     assert_eq!(drops.load(Ordering::SeqCst), 0);
     let replacement = value();
     let replacement_drops = replacement.drops.clone();

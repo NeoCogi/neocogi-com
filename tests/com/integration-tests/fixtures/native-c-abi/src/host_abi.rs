@@ -117,25 +117,48 @@ fn check_request(registration: NcPluginRegistration, expected: NcInterfaceId) ->
     Ok(())
 }
 
-/// Creates a Rust fixture owner for a matching registered root.
-unsafe extern "C" fn acquire<const AVAILABLE: bool>(registration: NcPluginRegistration, expected: NcInterfaceId) -> NcFactoryResult {
-    if let Err(status) = check_request(registration, expected) {
-        return NcFactoryResult::__nc_failure(status);
+/// Returns the context and callback of this particular issuer. All three hosts
+/// use ordinal zero. Acquisition never consults the ordinal again.
+unsafe extern "C" fn bind<const HOST_KIND: u8>(registration: NcPluginRegistration, expected: NcInterfaceId, out: *mut NcBoundFactory) -> NcStatus {
+    if out.is_null() {
+        return NC_E_POINTER;
     }
-    if !AVAILABLE {
+    if let Err(status) = check_request(registration, expected) {
+        return status;
+    }
+    let host = match HOST_KIND {
+        0 => &HOST,
+        1 => &OTHER_HOST,
+        _ => &NATIVE_HOST,
+    };
+    unsafe {
+        out.write(NcBoundFactory {
+            context: ptr::from_ref(host).cast(),
+            acquire,
+        })
+    };
+    NC_OK
+}
+
+unsafe extern "C" fn acquire(context: *const c_void) -> NcFactoryResult {
+    let host = unsafe { &*context.cast::<NcHostApi>() };
+    // Reenter the issuing host on every acquisition.
+    assert_eq!(unsafe { ((*host.runtime).plugin_count)() }, 1);
+    if ptr::eq(host, &OTHER_HOST) {
         return NcFactoryResult::__nc_failure(NC_E_CLOSED);
+    }
+    if ptr::eq(host, &NATIVE_HOST) {
+        // The C fixture proposes raw owners, including intentionally stale ones.
+        // Check such proposals here before publishing a typed successful result.
+        return unsafe { nc_c_native_bootstrap(host).check_raw(IUnknown::INTERFACE_ID) };
     }
     NcFactoryResult::__nc_from_result(Ok(new_factory()))
 }
 
-/// Supplied-table callback exercising failures after a native positive result.
-unsafe extern "C" fn acquire_native_result(registration: NcPluginRegistration, expected: NcInterfaceId) -> NcFactoryResult {
-    if let Err(status) = check_request(registration, expected) {
-        return NcFactoryResult::__nc_failure(status);
-    }
-    // SAFETY: Only the native completion test uses this table. It sets up the
-    // C factory before issuing calls and consumes every transferred reference.
-    unsafe { nc_c_native_bootstrap(&NATIVE_HOST) }
+/// C supplies a prefix for explicit raw-host validation before trusted bootstrap.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nc_test_validate_host(host: *const NcHostApi) -> NcStatus {
+    unsafe { validate_host_api(host) }
 }
 
 /// Both fixture hosts expose one registered entry.
@@ -150,7 +173,7 @@ static RUNTIME: NcPluginApi = NcPluginApi {
     size: size_of::<NcPluginApi>(),
     register_plugin_descriptor: register,
     load_plugin_library_utf8: load,
-    acquire_factory_plugin: acquire::<true>,
+    bind_factory_plugin: bind::<0>,
     plugin_info: info,
     plugin_count: count,
     plugin_infos: infos,
@@ -178,12 +201,12 @@ static HOST: NcHostApi = NcHostApi {
     persistence: &PERSISTENCE,
 };
 static OTHER_RUNTIME: NcPluginApi = NcPluginApi {
-    acquire_factory_plugin: acquire::<false>,
+    bind_factory_plugin: bind::<1>,
     ..RUNTIME
 };
 static OTHER_HOST: NcHostApi = NcHostApi { runtime: &OTHER_RUNTIME, ..HOST };
 static NATIVE_RUNTIME: NcPluginApi = NcPluginApi {
-    acquire_factory_plugin: acquire_native_result,
+    bind_factory_plugin: bind::<2>,
     ..RUNTIME
 };
 static NATIVE_HOST: NcHostApi = NcHostApi { runtime: &NATIVE_RUNTIME, ..HOST };
@@ -208,6 +231,7 @@ unsafe extern "C" {
     fn nc_c_factory_releases() -> u32;
     fn nc_c_factory_frees() -> u32;
     fn nc_c_factory_lender() -> NcRawSharedLender<IUnknown>;
+    fn nc_c_factory_iunknown_vtable() -> *const IUnknownVTable;
     fn nc_c_native_bootstrap(host: *const NcHostApi) -> NcFactoryResult;
     fn nc_c_native_acquire(registration: NcPluginRegistration, expected: NcInterfaceId) -> NcFactoryResult;
 }
@@ -229,12 +253,25 @@ fn plain_c_forwards_host_access_to_the_typed_bootstrap() {
 fn plain_c_uses_the_issued_registration() {
     // SAFETY: Both fixtures keep their immutable tables and descriptor storage live.
     assert_eq!(unsafe { nc_c_exercise_registration(&RUNTIME, plugin_descriptor(), NC_E_OUT_OF_RANGE) }, 1);
-    let first = unsafe { RuntimeHandle::__from_host_api(&HOST) }.unwrap();
-    let second = unsafe { RuntimeHandle::__from_host_api(&OTHER_HOST) }.unwrap();
+    let first = unsafe { RuntimeHandle::try_from_host_api(&HOST) }.unwrap();
+    let second = unsafe { RuntimeHandle::try_from_host_api(&OTHER_HOST) }.unwrap();
     let first = unsafe { first.load_plugin_library("fixture") };
     let other = second.find_plugin(first.plugin_id()).unwrap();
     let lookups = LOOKUPS.load(Ordering::Relaxed);
-    drop(first.acquire_root::<IUnknown>().unwrap());
+    let bound = first.bind_root::<IUnknown>().unwrap();
+    let closed = other.bind_root::<IUnknown>().unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for _ in 0..4 {
+                drop(bound.acquire().unwrap());
+            }
+        });
+        scope.spawn(|| {
+            for _ in 0..4 {
+                assert_eq!(closed.acquire().unwrap_err(), NC_E_CLOSED);
+            }
+        });
+    });
     drop(first.acquire_root_erased().unwrap());
     assert_eq!(other.acquire_root::<IUnknown>().unwrap_err(), NC_E_CLOSED);
     assert_eq!(LOOKUPS.load(Ordering::Relaxed), lookups);
@@ -248,14 +285,15 @@ fn rust_completes_native_c_factory_results() {
     // SAFETY: Only this test uses the C provider. Its header and exact
     // signature remain live, and each successful transfer is consumed once.
     unsafe {
-        nc_c_prepare_native_factory(expected, NC_OK);
+        nc_c_prepare_native_factory(expected, NC_E_CLOSED);
         let bootstrap: NcAcquirePluginFactory = nc_c_native_bootstrap;
-        assert_eq!(bootstrap(ptr::null()).__nc_complete(*expected).unwrap_err(), NC_E_CLOSED);
-        let bootstrap_owner = bootstrap(&HOST).__nc_complete(*expected).unwrap();
+        assert_eq!(bootstrap(&HOST).try_into_raw_owner(*expected).unwrap_err(), NC_E_CLOSED);
+        nc_c_prepare_native_factory(expected, NC_OK);
+        let bootstrap_owner = bootstrap(&HOST).try_into_raw_owner(*expected).unwrap();
         let lender = nc_c_factory_lender();
         assert_eq!(bootstrap_owner.view, lender.view);
         drop(ComArc::<IUnknown>::from_raw(bootstrap_owner));
-        let acquired = nc_c_native_acquire(NcPluginRegistration::new(0), *expected).__nc_complete(*expected).unwrap();
+        let acquired = nc_c_native_acquire(NcPluginRegistration::new(0), *expected).try_into_raw_owner(*expected).unwrap();
         assert_eq!(acquired.view, nc_c_factory_lender().view);
         let owner = ComArc::<IUnknown>::from_raw(acquired);
         let weak = owner.downgrade();
@@ -271,7 +309,7 @@ fn rust_completes_native_c_factory_results() {
         assert_eq!(nc_c_factory_frees(), 2);
         let result = nc_c_native_acquire(NcPluginRegistration::new(0), *expected);
         let wrong = <super::INativeValueAbi as ComInterface>::INTERFACE_ID;
-        assert_eq!(result.__nc_complete(wrong).unwrap_err(), NC_E_NOINTERFACE);
+        assert_eq!(result.try_into_raw_owner(wrong).unwrap_err(), NC_E_NOINTERFACE);
         assert_eq!(nc_c_factory_releases(), 3);
         assert_eq!(nc_c_factory_frees(), 3);
         let mut wrong_digest = *expected.abi_signature.as_digest().unwrap();
@@ -281,23 +319,23 @@ fn rust_completes_native_c_factory_results() {
             abi_signature: NcAbiDigest::from_static(Box::leak(Box::new(wrong_digest))),
         };
         let result = nc_c_native_acquire(NcPluginRegistration::new(0), *expected);
-        assert_eq!(result.__nc_complete(wrong).unwrap_err(), NC_E_ABI_VERSION);
+        assert_eq!(result.try_into_raw_owner(wrong).unwrap_err(), NC_E_ABI_VERSION);
         assert_eq!(nc_c_factory_releases(), 4);
         assert_eq!(nc_c_factory_frees(), 4);
         let missing_id = nc_c_native_acquire(NcPluginRegistration::new(2), *expected);
-        assert_eq!(missing_id.__nc_complete(*expected).unwrap_err(), NC_E_POINTER);
+        assert_eq!(missing_id.try_into_raw_owner(*expected).unwrap_err(), NC_E_POINTER);
         assert_eq!(nc_c_factory_releases(), 5);
         assert_eq!(nc_c_factory_frees(), 5);
         let malformed = nc_c_native_acquire(NcPluginRegistration::new(1), *expected);
-        assert_eq!(malformed.__nc_complete(*expected).unwrap_err(), NC_E_POINTER);
+        assert_eq!(malformed.try_into_raw_owner(*expected).unwrap_err(), NC_E_POINTER);
         assert_eq!(nc_c_factory_releases(), 5);
         assert_eq!(nc_c_factory_frees(), 5);
         let failure = nc_c_native_acquire(NcPluginRegistration::new(3), *expected);
-        assert_eq!(failure.__nc_complete(*expected).unwrap_err(), NC_E_OUT_OF_RANGE);
+        assert_eq!(failure.try_into_raw_owner(*expected).unwrap_err(), NC_E_OUT_OF_RANGE);
         assert_eq!(nc_c_factory_releases(), 5);
         assert_eq!(nc_c_factory_frees(), 5);
 
-        let runtime = RuntimeHandle::__from_host_api(&NATIVE_HOST).unwrap();
+        let runtime = RuntimeHandle::try_from_host_api(&NATIVE_HOST).unwrap();
         let registration = runtime.register_plugin_descriptor(plugin_descriptor()).unwrap();
         nc_c_prepare_native_factory(&wrong, NC_OK);
         assert_eq!(registration.acquire_root::<IUnknown>().unwrap_err(), NC_E_ABI_VERSION);
@@ -317,6 +355,10 @@ fn rust_completes_native_c_factory_results() {
         assert_eq!(nc_c_factory_releases(), 0);
         assert_eq!(nc_c_factory_frees(), 0);
         let weak = typed.downgrade();
+        let promoted = weak.upgrade().unwrap().unwrap();
+        assert_eq!(promoted.as_raw().object, original.view.object);
+        assert_eq!(promoted.as_raw().vtable, nc_c_factory_iunknown_vtable());
+        drop(promoted);
         drop(typed);
         assert_eq!(nc_c_factory_releases(), 1);
         assert_eq!(nc_c_factory_frees(), 0);
@@ -329,8 +371,7 @@ fn rust_completes_native_c_factory_results() {
         let erased = registration.acquire_root_erased().unwrap();
         let original = nc_c_factory_lender();
         assert_eq!(erased.as_raw().object, original.view.object);
-        assert_ne!(erased.as_raw().vtable, original.view.vtable);
-        assert_eq!(*(*erased.as_raw().vtable).interface_id, *expected);
+        assert_eq!(erased.as_raw().vtable, nc_c_factory_iunknown_vtable());
         assert_eq!(nc_c_factory_releases(), 0);
         assert_eq!(nc_c_factory_frees(), 0);
         drop(erased);
@@ -340,5 +381,35 @@ fn rust_completes_native_c_factory_results() {
         assert_eq!(registration.acquire_root_erased().unwrap_err(), NC_E_CLOSED);
         assert_eq!(nc_c_factory_releases(), 0);
         assert_eq!(nc_c_factory_frees(), 0);
+        // Observe the unmodified +1 status at the actual stock host boundary.
+        // Only exact C transfers are supplied to its registered trusted bootstrap.
+        let name = "nc.tests.native_c_stock_forward";
+        let description = Box::leak(Box::new(NcPluginDescriptor {
+            plugin_id: guid_from_qualified_name(name),
+            qualified_name: NcStaticUtf8::from_static(name),
+            acquire: Some(nc_c_native_bootstrap),
+            ..*plugin_descriptor()
+        }));
+        let api = &*neocogi_com_host::initialize_process().runtime;
+        let mut info = core::mem::MaybeUninit::uninit();
+        assert_eq!((api.register_plugin_descriptor)(description, info.as_mut_ptr()), NC_OK);
+        let mut binding = core::mem::MaybeUninit::uninit();
+        assert_eq!(
+            (api.bind_factory_plugin)(info.assume_init().registration, *expected, binding.as_mut_ptr()),
+            NC_OK
+        );
+        let binding = binding.assume_init();
+        nc_c_prepare_native_factory(expected, NC_E_CLOSED);
+        let failed = (binding.acquire)(binding.context);
+        assert_eq!(failed.status(), NC_E_CLOSED);
+        assert_eq!(failed.__nc_complete_typed::<IUnknown>().unwrap_err(), NC_E_CLOSED);
+        nc_c_prepare_native_factory(expected, NC_OK);
+        let result = (binding.acquire)(binding.context);
+        assert_eq!(result.status().code(), 1);
+        let owner = result.__nc_complete_typed::<IUnknown>().unwrap();
+        assert_eq!(owner.as_raw(), nc_c_factory_lender().view);
+        drop(owner);
+        assert_eq!(nc_c_factory_releases(), 1);
+        assert_eq!(nc_c_factory_frees(), 1);
     }
 }

@@ -187,7 +187,7 @@ fn plugin_export_spelling_is_legal_with_dynamic_feature_off_and_on() {
                 // generated adapter initializes its selected result arm.
                 let raw = unsafe {{
                     descriptor.acquire.unwrap()(neocogi_com_host::initialize_process())
-                        .__nc_complete(<RootAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID)
+                        .try_into_raw_owner(<RootAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID)
                 }}.unwrap();
                 // SAFETY: success supplies a live common prefix; erasure leaves
                 // the Root identity intact rather than converting to IUnknown.

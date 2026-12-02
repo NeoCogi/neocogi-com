@@ -105,6 +105,76 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     "#,
     );
     assert!(positive.status.success(), "{}", String::from_utf8_lossy(&positive.stderr));
+    // A normal return from the provider must yield the continuation's result.
+    // No public status can substitute for R, and the FnOnce value moves on call.
+    for (implementation, diagnostic) in [("neocogi_com_sdk::NC_OK", "E0308"), ("let _ = deliver(None); deliver(None)", "E0382")] {
+        let body = format!(
+            r#"
+            struct InvalidProvider;
+            impl super::boxed::ISameAllocationLender for InvalidProvider {{
+                fn lend<R>(&self, deliver: impl for<'a> FnOnce(Option<super::ComRef<'a, super::boxed::ISharedReadAbi>>) -> R) -> R {{
+                    {implementation}
+                }}
+            }}
+        "#
+        );
+        let output = check(&body);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && error.contains(diagnostic), "{implementation}: {error}");
+    }
+    if String::from_utf8_lossy(&version.stdout).contains("nightly") {
+        let src = project.path().join("src/main.rs");
+        fs::write(
+            &src,
+            r#"
+            #![feature(min_specialization)]
+            use neocogi_com_sdk::{ComArc, ComRef, NcStatus, NC_OK, com_object};
+            include!(concat!(env!("OUT_DIR"),"/boxed.rs"));
+            trait Other<R> { fn other() -> Option<R>; }
+            impl<R> Other<R> for () { default fn other() -> Option<R> { None } }
+            impl Other<NcStatus> for () { fn other() -> Option<NcStatus> { Some(NC_OK) } }
+            #[com_object(ISameAllocationLender)]
+            struct Provider;
+            impl ISameAllocationLender for Provider {
+                fn lend<R>(&self, deliver: impl for<'a> FnOnce(Option<ComRef<'a, ISharedReadAbi>>) -> R) -> R {
+                    match <() as Other<R>>::other() { Some(other) => other, None => deliver(None) }
+                }
+            }
+            fn main() {
+                let provider = ComArc::<ISameAllocationLenderAbi>::new(Provider);
+                let raw = provider.as_raw();
+                unsafe extern "C" fn observed(context: *mut core::ffi::c_void, pair: neocogi_com_sdk::ComRaw<ISharedReadAbi>) {
+                    assert!(pair.object.is_null() && pair.vtable.is_null());
+                    unsafe { *context.cast::<usize>() += 1 };
+                }
+                let mut called = 0usize;
+                // Inspect the genuine thunk using an initialized counter, so a regression
+                // to a forgeable public status gives an ordinary assertion failure.
+                assert_eq!(unsafe { ((*raw.vtable).lend)(raw.object, core::ptr::from_mut(&mut called).cast(), observed) }, NC_OK);
+                assert_eq!(called, 1);
+            }
+        "#,
+        )
+        .unwrap();
+        // The preceding probe intentionally left the temporary library uncompilable.
+        // This binary uses the same generated sources directly.
+        fs::write(project.path().join("src/lib.rs"), "").unwrap();
+        let output = Command::new(env!("CARGO"))
+            .args(["run", "--offline", "--quiet", "--manifest-path"])
+            .arg(project.path().join("Cargo.toml"))
+            .env(
+                "CARGO_TARGET_DIR",
+                std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| facade.join("../../target").into_os_string()),
+            )
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "nightly scoped completion: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        fs::remove_file(src).unwrap();
+    }
     for (label, body) in [
         (
             "owner/borrow",
@@ -417,7 +487,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             struct Contract<T>(core::marker::PhantomData<(T, *mut ())>);
             unsafe impl<T, S: ?Sized> neocogi_com_sdk::__NcSupportedBy<S> for Contract<T> {{}}
             // SAFETY: the marker is used only for type checking and always
-            // names the canonical IUnknown table and signed Local permissions.
+            // names the provider's IUnknown vtable and signed Local permissions.
             unsafe impl<T> ComInterface for Contract<T> {{
                 const INTERFACE_ID: NcInterfaceId = IUNKNOWN_INTERFACE_ID;
                 type VTable = IUnknownVTable;

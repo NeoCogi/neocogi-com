@@ -37,11 +37,21 @@ pub struct NcObjectTypeInfo {
     pub destroy_value: unsafe extern "C" fn(*mut c_void),
     /// Frees storage in its allocating provider after value destruction has returned.
     pub deallocate: unsafe extern "C" fn(*mut c_void),
-    /// Permanent nonempty array with one canonical table and exact digest per
-    /// advertised nominal IID, including the canonical IUnknown identity.
+    /// Pointer to the provider's array of vtable pointers, one per implemented
+    /// interface IID. Entry zero points to its `IUnknown` vtable. Every entry
+    /// stays readable until the allocation is freed.
     pub interfaces: *const *const IUnknownVTable,
-    /// Number of initialized entries in the interface table array.
+    /// Number of vtable pointers in `interfaces`.
     pub interface_count: usize,
+}
+impl NcObjectTypeInfo {
+    /// Returns the allocating provider's `IUnknown` vtable at `interfaces[0]`.
+    ///
+    /// # Safety
+    /// The nonempty, immutable array begins with the provider's live `IUnknown` vtable.
+    unsafe fn iunknown_vtable(&self) -> NonNull<IUnknownVTable> {
+        unsafe { NonNull::new_unchecked((*self.interfaces).cast_mut()) }
+    }
 }
 // SAFETY: immutable type information grants no mutable application-value access.
 unsafe impl Sync for NcObjectTypeInfo {}
@@ -73,7 +83,7 @@ impl NcSharedLifetimeState {
 
 /// C allocation prefix for a boxed owner, at offset zero of its storage.
 ///
-/// Immutable metadata locates the exact interface catalog and provider cleanup.
+/// Immutable metadata locates the interface table array and provider cleanup.
 /// The sole owner and its live borrows carry value-access and destruction authority.
 #[repr(C)]
 pub struct NcBoxedLifetimeState {
@@ -174,7 +184,8 @@ impl NcSharedLifetimeState {
 }
 
 /// Decrements numeric weak ownership and synchronizes final provider cleanup.
-/// The counter borrow ends on return, before its allocation can be deallocated.
+/// A nonfinal releaser uses only the local count after the decrement. Another
+/// thread may then release the last weak and free the allocation before this returns.
 fn release_weak_count(count: &AtomicUsize) -> bool {
     let previous = count.fetch_sub(1, Ordering::Release);
     assert!(previous > 0, "COM weak release without an owner");
@@ -193,13 +204,21 @@ fn release_weak_count(count: &AtomicUsize) -> bool {
 unsafe fn try_cast(info: &NcObjectTypeInfo, requested: &NcInterfaceId) -> Result<NonNull<IUnknownVTable>, NcStatus> {
     let tables = unsafe { core::slice::from_raw_parts(info.interfaces, info.interface_count) };
     let table = unsafe { crate::__nc_find_interface(tables, requested) }?;
-    // SAFETY: the immutable catalog supplies permanent non-null table entries.
+    // SAFETY: every pointer in `info.interfaces` is non-null and remains live.
     Ok(unsafe { NonNull::new_unchecked(table.cast_mut()) })
 }
 
 impl NcSharedLifetimeState {
+    /// Reads the allocating provider's `IUnknown` vtable from `interfaces[0]`.
+    ///
+    /// # Safety
+    /// A strong or weak reference keeps the type information and its vtables live.
+    pub(crate) unsafe fn iunknown_vtable(&self) -> NonNull<IUnknownVTable> {
+        unsafe { (*self.type_info).iunknown_vtable() }
+    }
+
     /// Looks up an exact interface under an established shared storage proof.
-    /// The caller supplies shared backing. Lookup reads only the interface catalog.
+    /// The caller supplies shared backing. Lookup reads the provider’s interface table entries.
     ///
     /// # Safety
     /// The matching shared allocation retains valid metadata/tables through lookup.
@@ -210,23 +229,18 @@ impl NcSharedLifetimeState {
 }
 
 impl NcSharedLifetimeState {
-    /// Acquires a shared owner before exact interface negotiation. Expiration
-    /// returns None before lookup; a lookup error releases the acquired owner.
-    /// This is local Rust code, not a foreign status/output handshake.
-    /// `proof/ComProof/Shared.lean` follows these branches in
-    /// `upgrade_expires_before_lookup`, `acquisition_adds_pending_owner`, and
-    /// `failed_lookup_releases_acquired_owner`.
+    /// Acquires a strong credit if the value is still live.
     ///
     /// # Safety
     /// The nonnull pointer is genuine shared storage retained by a weak token
     /// throughout this operation. Metadata/code and threading proofs remain valid.
     #[inline(never)]
-    pub(crate) unsafe fn upgrade(control: NonNull<Self>, requested: &NcInterfaceId) -> Result<Option<NonNullComRaw<IUnknown>>, NcStatus> {
+    unsafe fn try_retain_live(control: NonNull<Self>) -> bool {
         let header = unsafe { control.as_ref() };
         let mut count = header.strong_count.load(Ordering::Relaxed);
         loop {
             if count == 0 {
-                return Ok(None);
+                return false;
             }
             if count >= isize::MAX as usize {
                 counter_exhausted();
@@ -247,7 +261,24 @@ impl NcSharedLifetimeState {
                 unsafe { Self::release(control) };
             }
         });
-        match unsafe { header.try_cast(requested) } {
+        true
+    }
+
+    /// Selects a table after acquiring a strong credit. An expired weak owner
+    /// skips selection. A lookup error releases that provisional credit.
+    ///
+    /// # Safety
+    /// A live weak token retains the shared control, immutable tables and code.
+    /// The selector returns the exact requested table or a lookup error and
+    /// must complete without unwinding while the provisional credit is held.
+    pub(crate) unsafe fn upgrade(
+        control: NonNull<Self>,
+        select_table: impl FnOnce(&Self) -> Result<NonNull<IUnknownVTable>, NcStatus>,
+    ) -> Result<Option<NonNullComRaw<IUnknown>>, NcStatus> {
+        if !unsafe { Self::try_retain_live(control) } {
+            return Ok(None);
+        }
+        match select_table(unsafe { control.as_ref() }) {
             Ok(vtable) => Ok(Some(NonNullComRaw { object: control.cast(), vtable })),
             Err(status) => {
                 // This acquired owner may now be final. Consume a raw pointer,
@@ -265,11 +296,15 @@ impl NcSharedLifetimeState {
 /// A nonnull pointer identifies genuine, initialized boxed storage with matching
 /// metadata and tables retained by an owner or live borrow through the call.
 /// Construction or the declared ABI slot supplies boxed backing.
-pub(crate) unsafe fn try_box_cast(control: NonNull<NcBoxedLifetimeState>, requested: &NcInterfaceId) -> Result<NonNull<IUnknownVTable>, NcStatus> {
+pub(crate) unsafe fn try_box_cast<T: crate::ComInterface + ?Sized>(control: NonNull<NcBoxedLifetimeState>) -> Result<NonNull<IUnknownVTable>, NcStatus> {
     // SAFETY: the caller supplies the live boxed prefix.
     let header = unsafe { control.as_ref() };
     // SAFETY: retained boxed storage keeps its metadata and interface tables live.
-    unsafe { try_cast(&*header.type_info, requested) }
+    let info = unsafe { &*header.type_info };
+    if const { T::INTERFACE_ID.const_eq(IUnknown::INTERFACE_ID) } {
+        return Ok(unsafe { info.iunknown_vtable() });
+    }
+    unsafe { try_cast(info, &T::INTERFACE_ID) }
 }
 
 impl NcSharedLifetimeState {
@@ -295,7 +330,7 @@ impl NcSharedLifetimeState {
     #[inline(never)]
     pub(crate) unsafe fn weak_release(control: NonNull<Self>) {
         let control = control.as_ptr();
-        // The arithmetic borrow returns before a callback can free its backing.
+        // The final releaser ends its own counter access before calling deallocate.
         if release_weak_count(unsafe { &(*control).weak_count }) {
             let deallocate = unsafe { (*(*control).type_info).deallocate };
             unsafe { deallocate(control.cast()) };

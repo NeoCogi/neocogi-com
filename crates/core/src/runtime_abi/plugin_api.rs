@@ -8,6 +8,23 @@ use core::ffi::c_void;
 use crate::{NcFactoryResult, NcPluginDescriptor, NcGuid, NcInterfaceId, NcStatus};
 use super::{NcInspectPluginDescriptorCallback, NcPluginInfo, NcPluginRegistration};
 
+/// Issuer-bound acquisition of a registered exact root. Each call may return a
+/// new owner or fail. Copies retain access to the process-lived context and code.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct NcBoundFactory {
+    /// Stable issuer-supplied context, passed back unchanged with every call.
+    pub context: *const c_void,
+    /// A successful call transfers the original exact root pair and one strong
+    /// reference. A negative status leaves the payload inactive. The function is
+    /// callable concurrently and reentrantly with the context from this binding.
+    pub acquire: unsafe extern "C" fn(context: *const c_void) -> NcFactoryResult,
+}
+
+// SAFETY: The issuing host keeps the context and callback live and permits concurrent acquisition.
+unsafe impl Send for NcBoundFactory {}
+unsafe impl Sync for NcBoundFactory {}
+
 /// Plugin operations supplied by the host.
 ///
 /// The callbacks register, inspect and acquire plugins in the selected host.
@@ -42,16 +59,11 @@ pub struct NcPluginApi {
     /// recoverable loading mode. Raw argument errors return a status before
     /// loading; application loading wrappers must treat those as fatal too.
     pub load_plugin_library_utf8: unsafe extern "C" fn(path: *const u8, path_len: usize, out: *mut NcPluginInfo) -> NcStatus,
-    /// Acquires one registered root factory after matching its signed interface
-    /// against `expected`, before invoking bootstrap. The caller must use the
-    /// registration with the table that issued it and supply a readable immutable
-    /// expected digest if present. Out-of-range ordinals, incompatible contracts
-    /// and bootstrap failures return errors.
-    ///
-    /// Each success transfers the original factory object/table pair and one
-    /// shared reference. The factory's signed identity includes its threading
-    /// contract. Factories may be newly created or retained existing objects.
-    pub acquire_factory_plugin: unsafe extern "C" fn(registration: NcPluginRegistration, expected: NcInterfaceId) -> NcFactoryResult,
+    /// Binds the requested IID and digest to a registration from this host before
+    /// invoking provider code. On success, writes a process-lived binding to
+    /// `out`, which must be aligned and writable. Failure leaves output untouched.
+    /// The issuer pins the registration and provider code through registry growth.
+    pub bind_factory_plugin: unsafe extern "C" fn(registration: NcPluginRegistration, expected: NcInterfaceId, out: *mut NcBoundFactory) -> NcStatus,
     /// Writes one complete plugin record, without acquiring its factory.
     /// `out` must be writable and aligned for one record. Null returns
     /// `NC_E_POINTER`. With valid storage, a registered GUID returns `NC_OK`

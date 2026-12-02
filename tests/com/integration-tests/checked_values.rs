@@ -177,6 +177,23 @@ fn unrestricted_buffers_borrow_in_place_and_restricted_buffers_are_separate() {
     assert_ne!(decoded.as_slice().as_ptr(), restricted.as_ptr());
 }
 
+/// Checked importers can reject a proposed address before reading or writing it.
+#[test]
+fn checked_raw_pointer_imports_reject_null_and_misalignment() {
+    let mut storage = [0u32; 2];
+    let unaligned = storage.as_mut_ptr().cast::<u8>().wrapping_add(1).cast::<u32>();
+    let mut count = 9;
+    for (pointer, status) in [(core::ptr::null_mut(), NC_E_POINTER), (unaligned, NC_E_INVALID_ARG)] {
+        // SAFETY: these explicit importers check pointer shape before accessing storage.
+        unsafe {
+            assert!(matches!(NcValueRef::<u32>::from_raw(pointer), Err(error) if error == status));
+            assert!(matches!(DecodedInput::<u32>::from_raw(pointer, 1), Err(error) if error == status));
+            assert!(matches!(NcOutputWriter::<u32>::from_raw(0, pointer, 1, &mut count), Err(NC_E_POINTER)));
+        }
+    }
+    assert_eq!(count, 9);
+}
+
 /// Output identity storage stays allocation-free and exposes only the written prefix.
 #[test]
 fn writable_identity_buffers_retain_the_original_allocation() {

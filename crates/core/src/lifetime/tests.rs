@@ -66,6 +66,44 @@ fn shared_value_decodes_a_typed_lender() {
     assert_eq!(observed.freed.load(Ordering::Relaxed), 1);
 }
 
+/// Refusing a field's value/depth budget precedes even a saturated retain.
+/// The weak observer distinguishes the original credit from a decoded credit.
+#[test]
+fn strong_field_preflight_precedes_retain_and_leaves_the_original_credit() {
+    use crate::{ComArc, ComValue, ValueBudget, NC_E_OUT_OF_RANGE};
+
+    for (values, depth) in [(0, 1), (1, 0), (1, 1)] {
+        let (control, observed) = allocation();
+        let view = ComRaw::<IUnknown> { object: control.cast(), vtable: &ROOT };
+        // SAFETY: this pair transfers the fixture's sole live strong owner.
+        let owner = unsafe { ComArc::from_raw(shared_owner(view)) };
+        let weak = owner.downgrade();
+        let (wire, ()) = owner.encode_value(&mut ValueBudget::default()).unwrap();
+        let refused = values == 0 || depth == 0;
+        // This single-threaded fixture restores its real count before any drop.
+        let header = unsafe { &*control };
+        if refused {
+            header.strong_count.store(isize::MAX as usize, Ordering::Relaxed);
+        }
+        // SAFETY: owner still lends the original live pair throughout decoding.
+        let result = unsafe { ComArc::<IUnknown>::decode_value(&wire, &mut ValueBudget::new(0, values, depth)) };
+        if refused {
+            let count = header.strong_count.swap(1, Ordering::Relaxed);
+            assert_eq!(count, isize::MAX as usize);
+            assert!(matches!(result, Err(NC_E_OUT_OF_RANGE)));
+        } else {
+            assert_eq!(result.as_ref().unwrap().as_raw(), view);
+        }
+        drop(owner);
+        assert_eq!(observed.destroyed.load(Ordering::Relaxed), usize::from(refused));
+        assert_eq!(weak.upgrade().unwrap().is_none(), refused);
+        drop(result);
+        assert!(weak.upgrade().unwrap().is_none());
+        drop(weak);
+        assert_eq!(observed.freed.load(Ordering::Relaxed), 1);
+    }
+}
+
 std::thread_local! {
     /// Deterministic test-only interleaving: consume the original owner after
     /// promotion acquires another, so failed negotiation rolls back the last one.
@@ -131,7 +169,7 @@ fn present<T>(pointer: *mut T) -> NonNull<T> {
 /// # Safety
 /// The fixture keeps a genuine weak token and the request live for the call.
 unsafe fn upgrade(control: *mut NcSharedLifetimeState, expected: &NcInterfaceId) -> Result<Option<ComRaw<IUnknown>>, NcStatus> {
-    unsafe { NcSharedLifetimeState::upgrade(present(control), expected) }.map(|pair| pair.map(NonNullComRaw::as_raw))
+    unsafe { NcSharedLifetimeState::upgrade(present(control), |header| header.try_cast(expected)) }.map(|pair| pair.map(NonNullComRaw::as_raw))
 }
 
 /// Provider-specific destruction knows the exact value layout.
@@ -444,6 +482,22 @@ fn expired_query_retains_a_second_weak_owner() {
     // SAFETY: source still anchors the header.
     assert_eq!(unsafe { (*control).strong_count.load(Ordering::Relaxed) }, 0);
     assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, 2);
+    // The exact root is always available through the same control after expiration.
+    let root = selected.query::<IUnknown>().unwrap();
+    assert!(root.same_object(&source));
+    assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, 3);
+    drop(root);
+    // A different revision of the original IID still uses general exact lookup.
+    struct StaleAlternate(AlternateInterface);
+    // SAFETY: This distinct revision declares local access from every source.
+    unsafe impl<S: ?Sized> crate::__NcSupportedBy<S> for StaleAlternate {}
+    unsafe impl ComInterface for StaleAlternate {
+        const INTERFACE_ID: NcInterfaceId = NcInterfaceId::new(AlternateInterface::IID, crate::NcAbiDigest::from_static(&[5; 32]));
+        const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
+        type VTable = IUnknownVTable;
+    }
+    assert!(matches!(selected.query::<StaleAlternate>(), Err(status) if status == crate::NC_E_ABI_VERSION));
+    assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, 2);
     drop(source);
     assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
     // SAFETY: selected now holds the confirmed last explicit weak count.
@@ -475,42 +529,30 @@ fn checked_projection_balances_all_ownership_paths() {
     assert_eq!(observations.freed.load(Ordering::SeqCst), 1);
 }
 
-/// Erased interface selection moves the existing reference or releases it on failure.
+/// Erasure moves the incoming credit to the original allocation's `IUnknown` vtable,
+/// even when the incoming view is a different interface and no retain is possible.
 #[test]
-fn consuming_selection_keeps_or_releases_the_existing_credit() {
-    for expected in [AlternateInterface::INTERFACE_ID, NcInterfaceId::NONE] {
-        let (control, observed) = allocation();
-        // SAFETY: The fixture gives the raw pair its single original strong
-        // credit, and this explicit weak keeps the header live to observe the result.
-        unsafe {
-            let header = &*control;
-            header.weak_retain();
-            let source = NonNullComRaw::<IUnknown> {
-                object: present(control).cast(),
-                vtable: NonNull::from(&ROOT),
-            };
-            if expected == AlternateInterface::INTERFACE_ID {
-                // A transient retain would abort even if it were balanced before return.
-                header.strong_count.store(isize::MAX as usize, Ordering::Relaxed);
-            }
-            let selected = crate::raw::select_shared_owner(source, &expected).map(NonNullComRaw::as_raw);
-            if expected == AlternateInterface::INTERFACE_ID {
-                let selected = selected.unwrap();
-                assert_eq!(selected.object, control.cast());
-                assert_eq!(selected.vtable, &ALTERNATE_ROOT as *const _);
-                assert_eq!(header.strong_count.load(Ordering::Relaxed), isize::MAX as usize);
-                header.strong_count.store(1, Ordering::Relaxed);
-                assert_eq!(crate::testing::release_shared(shared_owner(selected)), 0);
-            } else {
-                assert_eq!(selected.unwrap_err(), crate::NC_E_NOINTERFACE);
-                assert_eq!(header.strong_count.load(Ordering::Relaxed), 0);
-            }
-            assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
-            assert_eq!(observed.freed.load(Ordering::SeqCst), 0);
-            NcSharedLifetimeState::weak_release(present(control));
-        }
-        assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
+fn erased_factory_uses_slot_zero_without_retaining() {
+    let (control, observed) = allocation();
+    unsafe {
+        let header = &*control;
+        header.strong_count.store(isize::MAX as usize, Ordering::Relaxed);
+        let input = crate::NcRawSharedOwner {
+            view: ComRaw {
+                object: control.cast(),
+                vtable: &ALTERNATE_ROOT,
+            },
+        };
+        let result = crate::NcFactoryResult::__nc_from_validated_raw(input);
+        let owner = result.__nc_complete_erased().unwrap();
+        assert_eq!(owner.as_raw().object, control.cast());
+        assert_eq!(owner.as_raw().vtable, &ROOT as *const _);
+        assert_eq!(header.strong_count.load(Ordering::Relaxed), isize::MAX as usize);
+        header.strong_count.store(1, Ordering::Relaxed);
+        drop(owner);
     }
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
 
 /// Output rejection and borrowed acquisition balance weak counts without promotion.

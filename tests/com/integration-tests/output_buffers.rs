@@ -42,7 +42,7 @@ fn raw_output_initializes_only_reported_prefix_and_reuses_capacity() {
         assert_eq!(probe.finish().attempts, 0, "round {round}");
         assert_eq!(buffer.as_slice(), &[true, false]);
         let probe = Probe::start(Some(0));
-        drop(buffer.output(0, 4).prepare().unwrap());
+        let _prepared = buffer.output(0, 4).prepare().unwrap();
         assert_eq!(probe.finish().attempts, 0);
         assert!(buffer.is_empty());
     }
@@ -99,7 +99,7 @@ fn output_view_acquisition_is_fresh_across_unwinding() {
             let second = second.output(0, 4);
             let direct = NcOutput::from_slots(0, &mut slots, &mut count).unwrap();
             if prepare_first {
-                drop(first.prepare().unwrap());
+                let _prepared = first.prepare().unwrap();
             }
             let _retained_unprepared = (second, direct);
             panic!("stop before later output preparation");
@@ -245,6 +245,8 @@ fn forgotten_acquisition_leaves_both_wire_layouts_empty() {
             *prepared.written_ptr() = 1;
             prepared.convert_output().unwrap()
         };
+        // Exercise this safe operation even if a future guard gains a destructor.
+        #[allow(clippy::forget_non_drop)]
         core::mem::forget(acquired);
         assert!(buffer.is_empty());
         assert_eq!(buffer.as_ptr(), allocation);

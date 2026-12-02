@@ -217,7 +217,7 @@ fn admitted_identity_push_and_bulk_complete_through_generated_calls() {
 /// Consumes a live input, then rejects a raw absent boxed result before publication.
 unsafe extern "C" fn absent_moved_result(
     _this: *mut core::ffi::c_void,
-    input: ComRaw<IItemAbi>,
+    input: ComBox<IItemAbi>,
     _offset: u64,
     _capacity: u64,
     _output: *mut <Deep as ComValue>::AbiRepr,
@@ -227,7 +227,7 @@ unsafe extern "C" fn absent_moved_result(
     // SAFETY: the generated caller supplies distinct writable addresses and
     // one genuine boxed token. This fixture publishes an empty output buffer.
     unsafe {
-        drop(ComBox::<IItemAbi>::from_raw(input));
+        drop(input);
         written.write(0);
     }
     match unsafe { ComBox::try_from_raw(ComRaw::null()) } {

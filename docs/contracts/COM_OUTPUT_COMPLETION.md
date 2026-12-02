@@ -49,7 +49,7 @@ sequenceDiagram
     C->>C: Acquire output views; discard every previous result
     C->>C: Admit maximum output cost; reserve native and wire capacity
     C->>T: Move boxed pairs by value and lend raw output storage
-    T->>T: Settle all boxed inputs, check arguments, and admit receiver
+    T->>T: Own the moved boxes, check copied arguments, and borrow the receiver
     T->>P: Invoke with typed owners and output writers
     P-->>T: Return success
     T->>T: Encode result and publish initialized-prefix counts
@@ -115,8 +115,8 @@ by its prepaid maximum cannot fail due to later allocation or budget exhaustion.
 
 Allocation failure during preparation returns `NC_E_OUT_OF_MEMORY`. Bounds
 failure returns `NC_E_OUT_OF_RANGE`. When preparation fails, the caller wrapper
-drops owners still in its locals. If the thunk rejects the call, its adopted
-locals drop. Once the implementation receives the boxes, Rust manages them
+drops owners still in its locals. If the thunk rejects the call, Rust drops
+its owning parameters. Once the implementation receives the boxes, Rust manages them
 according to the implementation's moves.
 
 A failed status leaves output storage unread. A successful call moves a typed

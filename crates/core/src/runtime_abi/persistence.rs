@@ -75,7 +75,7 @@ pub struct NcPersistenceApi {
     /// Borrows the caller's shared factory and retains one reference on success.
     /// The native argument points to an unchanged, live two-word owner record
     /// of the exact factory interface. Requires exclusive context access.
-    /// The selected factory table, catalog, and code stay live for the
+    /// The selected vtable, the factory's interface tables, and its method code stay live for the
     /// lifetime of the registry's retained owner.
     /// Duplicate IDs leave the map unchanged.
     /// Does not require or register a serialization provider.

@@ -435,57 +435,18 @@ theorem reclaimed_has_no_successful_step {limit : Nat} {s t : State} {action : A
 /-!
 ## Selection before retaining
 
-`ComArc::query` passes its present view to the exact catalog selector before
+`ComArc::query` passes its present view to the exact interface table lookup before
 retaining on the same allocation. The raw selector first checks that both lender
 words are present. Selection itself has no counter transition.
 Identical-interface query retains directly using its existing pair.
 `ComArc::supports_interface_id` stops after selection. Consuming factory
 projection moves an existing credit.
 
-[`ComArc::query`](../../crates/core/src/arc.rs) and the common header catalog lookup
-describe the typed SDK sequence. A live source with genuine shared backing and a
-coherent catalog remains a premise. The effect model records successful strong operations and
+[`ComArc::query`](../../crates/core/src/arc.rs) and the common header interface table lookup
+describe the typed SDK sequence. The caller must hold a live shared owner while reading its allocation’s
+interface tables. The effect model records successful strong operations and
 leaves fail-stop exhaustion outside continuing traces.
 -/
-
-/-- A checked shared acquisition makes one retain transition only after its
-validation succeeds. A rejection leaves both the original lender and state
-alone. This applies to a selected view and a decoded retainable lender. -/
-inductive CheckedAcquisition (limit : Nat) (source : State) {α : Type} :
-    Except Wire.Error α → Except Wire.Error α → State → Prop where
-  | reject (error : Wire.Error) : CheckedAcquisition limit source (.error error) (.error error) source
-  | retain (record : α) (step : Step limit source .retainStrong target) :
-      CheckedAcquisition limit source (.ok record) (.ok record) target
-
-/-- A selector failure or rejected table produces no independent owner. -/
-theorem rejected_selection_leaves_counts_unchanged {source : Wire.PresentPair}
-    (selected : Wire.selectSharedView identityAt catalog expected source = .error error)
-    (query : CheckedAcquisition limit before
-      (Wire.selectSharedView identityAt catalog expected source) result after) :
-    result = .error error ∧ after = before := by
-  rw [selected] at query
-  cases query
-  exact ⟨rfl, rfl⟩
-
-/-- A checked query reports one owner of the exact view. It preserves the
-original allocation and increments the strong count once. -/
-theorem successful_query_retains_original {source : Wire.PresentPair}
-    (query : CheckedAcquisition limit before
-      (Wire.selectSharedView identityAt catalog expected source) (.ok result) after) :
-    result.objectWord = source.objectWord ∧
-      identityAt result.tableWord = some expected ∧
-      after.strong = before.strong + 1 ∧ after.weak = before.weak := by
-  cases chosen : Wire.selectSharedView identityAt catalog expected source with
-  | error =>
-      rw [chosen] at query
-      cases query
-  | ok selected =>
-      rw [chosen] at query
-      obtain ⟨origin, exactId⟩ := Wire.selected_view_keeps_origin source chosen
-      cases query with
-      | retain _ step =>
-          cases step
-          exact ⟨origin, exactId, by simp [State.strong, Nat.add_right_comm], rfl⟩
 
 /-- A live shared lender whose present pair carries the declared interface. -/
 structure SharedLender (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity) where
@@ -519,19 +480,6 @@ theorem incomplete_input_cannot_supply_lender (identityAt : Nat → Option Wire.
     lenderFromRaw identityAt expected ⟨some word, none⟩ = .error .malformedPair :=
   ⟨rfl, rfl, rfl⟩
 
-/-- Retaining from a typed lender adds one credit and uses the original exact pair.
-The shared value decoder receives this pair in its typed wire. The unsafe
-Rust clone entry requires the caller to establish the same premise. -/
-theorem shared_lender_retains_original
-    (lender : SharedLender identityAt expected)
-    (acquired : CheckedAcquisition limit before (.ok lender.pair) (.ok result) after) :
-    result = lender.pair ∧ identityAt result.tableWord = some expected ∧
-      after.strong = before.strong + 1 ∧ after.weak = before.weak := by
-  cases acquired with
-  | retain _ step =>
-      cases step
-      exact ⟨rfl, lender.exactIdentity, by simp [State.strong, Nat.add_right_comm], rfl⟩
-
 /-- Persistence charges the root object and checks its initial depth while
 borrowing the caller's existing owner. -/
 def checkRootBudget (objects depth : Nat) : Except Wire.Error Nat :=
@@ -542,121 +490,40 @@ def checkRootBudget (objects depth : Nat) : Except Wire.Error Nat :=
 /-- Save borrows the caller's root. Its only root-related acquisition
 selects the persistence facet for the active frame after the budget passes.
 The native writer opens before this lookup, as checked by the Rust fixtures. -/
-def selectSaveRoot (identityAt : Nat → Option Wire.Identity) (catalog : Wire.SharedCatalog identityAt)
+def selectSaveRoot (identityAt : Nat → Option Wire.Identity) (tables : Wire.InterfaceTables identityAt)
     (root : SharedLender identityAt rootIdentity) (persistence : Wire.Identity)
     (objects depth : Nat) : Except Wire.Error Wire.PresentPair :=
   (checkRootBudget objects depth).bind fun _ =>
-    Wire.selectSharedView identityAt catalog persistence root.pair
+    Wire.selectSharedView identityAt tables persistence root.pair
 
-/-- Budget refusal returns its error and has no acquisition or count effect. -/
-theorem persistence_budget_refusal_skips_retain
-    (root : SharedLender identityAt rootIdentity)
-    (exhausted : objects = 0 ∨ depth = 0)
-    (save : CheckedAcquisition limit before
-      (selectSaveRoot identityAt catalog root persistence objects depth) result after) :
-    result = .error .budgetOutOfRange ∧ after = before := by
-  have budget : checkRootBudget objects depth = .error .budgetOutOfRange := by
-    rcases exhausted with rfl | rfl
-    · cases depth <;> rfl
-    · cases objects <;> rfl
-  simp [selectSaveRoot, budget, Except.bind] at save
-  cases save
-  exact ⟨rfl, rfl⟩
-
-/-- Even at capacity a refused save returns its budget error. A retain would
-require room, and the refused request never reaches that transition. -/
-theorem persistence_budget_refusal_at_capacity
-    (root : SharedLender identityAt rootIdentity)
-    (exhausted : objects = 0 ∨ depth = 0) (full : before.strong = limit)
-    (save : CheckedAcquisition limit before
-      (selectSaveRoot identityAt catalog root persistence objects depth) result after) :
-    result = .error .budgetOutOfRange ∧ after = before ∧
-      ∀ other, ¬ Step limit before .retainStrong other := by
-  obtain ⟨status, unchanged⟩ := persistence_budget_refusal_skips_retain root exhausted save
-  refine ⟨status, unchanged, ?_⟩
-  intro _ retain
-  cases retain with
-  | retainStrong _ room => exact (Nat.lt_irrefl limit) (full ▸ room)
-
-/-- A successful save borrows the original root and retains its exact
-persistence facet once. This models the active frame, before its later drop. -/
-theorem persistence_frame_retains_projection_once
-    (root : SharedLender identityAt rootIdentity)
-    (budget : checkRootBudget objects depth = .ok remaining)
-    (save : CheckedAcquisition limit before
-      (selectSaveRoot identityAt catalog root persistence objects depth) (.ok projection) after) :
-    projection.objectWord = root.pair.objectWord ∧
-      identityAt projection.tableWord = some persistence ∧
-      after.strong = before.strong + 1 ∧ after.weak = before.weak := by
-  simp [selectSaveRoot, budget, Except.bind] at save
-  exact successful_query_retains_original save
-
-/-- Cloning takes one counted retain and returns the original pair. Exact query
-uses the same operation when the caller already has the requested identity. -/
-theorem clone_retains_original_view (pair : Wire.PresentPair)
-    (cloned : CheckedAcquisition limit before (.ok pair) (.ok result) after) :
-    result = pair ∧ after.strong = before.strong + 1 ∧ after.weak = before.weak := by
-  cases cloned with
-  | retain _ step =>
-      cases step
-      exact ⟨rfl, by simp [State.strong, Nat.add_right_comm], rfl⟩
-
-/-- Same-exact query uses the already established identity as the only table
-evidence. Its acquisition is the same single retain as clone. -/
-theorem same_exact_query_retains_without_lookup {identityAt : Nat → Option Wire.Identity}
-    (pair : Wire.PresentPair)
-    (signed : identityAt pair.tableWord = some expected)
-    (acquired : CheckedAcquisition limit before (.ok pair) (.ok result) after) :
-    result = pair ∧ identityAt result.tableWord = some expected ∧
-      after.strong = before.strong + 1 ∧ after.weak = before.weak := by
-  obtain ⟨rfl, strong, weak⟩ := clone_retains_original_view pair acquired
-  exact ⟨rfl, signed, strong, weak⟩
-
-/-- Supports returns the catalog status without an ownership transition. -/
+/-- Checking support returns the lookup status and preserves counts. -/
 def checkSupport (state : State) (selection : Except Wire.Error Wire.PresentPair) :
     Except Wire.Error Unit × State := (selection.map fun _ => (), state)
 
 theorem support_keeps_state (state : State) (selection : Except Wire.Error Wire.PresentPair) :
     (checkSupport state selection).2 = state := rfl
 
-/-- A weak token is a control address. A successful downgrade retains that
-header while keeping the live strong owner in place. -/
-def downgradeControl (pair : Wire.PresentPair) : Nat := pair.objectWord
-
-theorem downgrade_retains_same_control (pair : Wire.PresentPair) (control : Nat)
-    (token : downgradeControl pair = control) (retained : Step limit before .retainWeak after) :
-    control = pair.objectWord ∧ after.strong = before.strong ∧ after.weak = before.weak + 1 := by
-  cases retained
-  exact ⟨token.symm, rfl, by simp [State.weak, State.implicitWeak, Nat.add_right_comm]⟩
-
 /-- A typed weak lender names a present control block with the declared interface.
-It uses the same catalog even when the value has expired. -/
-structure WeakLender (checkWeak : Nat → Wire.Identity → Except Wire.Error Unit)
-    (expected : Wire.Identity) where
+It uses the same interface tables even when the value has expired. -/
+structure WeakLender (tables : Wire.InterfaceTables identityAt) (expected : Wire.Identity) where
   control : Nat
-  exact : checkWeak control expected = .ok ()
+  exact : ∃ table, tables.lookup control expected = .ok table
 
-/-- Validate the weak header and exact contract before establishing a lender. -/
-def weakLenderFromRaw (checkWeak : Nat → Wire.Identity → Except Wire.Error Unit)
-    (expected : Wire.Identity) (raw : Option Nat) : Except Wire.Error (WeakLender checkWeak expected) :=
+/-- A raw proposal must belong to the same allocation interface tables used later for query. -/
+def weakLenderFromRaw (tables : Wire.InterfaceTables identityAt)
+    (expected : Wire.Identity) (raw : Option Nat) : Except Wire.Error (WeakLender tables expected) :=
   match raw with
   | none => .error .requiredPairAbsent
   | some control =>
-      match checked : checkWeak control expected with
+      match checked : tables.lookup control expected with
       | .error error => .error error
-      | .ok () => .ok ⟨control, checked⟩
+      | .ok table => .ok ⟨control, table, checked⟩
 
-theorem null_weak_lender_is_rejected (checkWeak : Nat → Wire.Identity → Except Wire.Error Unit)
-    (expected : Wire.Identity) :
-    weakLenderFromRaw checkWeak expected none = .error .requiredPairAbsent := rfl
-
-theorem mismatched_weak_lender_is_rejected {address : Nat} (checked : checkWeak address expected = .error error) :
-    weakLenderFromRaw checkWeak expected (some address) = .error error := by
-  simp only [weakLenderFromRaw]
-  split <;> simp_all
+theorem null_weak_lender_is_rejected (tables : Wire.InterfaceTables identityAt) (expected : Wire.Identity) :
+    weakLenderFromRaw tables expected none = .error .requiredPairAbsent := rfl
 
 theorem weak_lender_from_raw_preserves_control
-    (converted : weakLenderFromRaw checkWeak expected raw = .ok lender) :
+    (converted : weakLenderFromRaw tables expected raw = .ok lender) :
     raw = some lender.control := by
   cases raw with
   | none => simp [weakLenderFromRaw] at converted
@@ -906,13 +773,13 @@ example : Trace 2 State.initial [.retainStrong, .releaseStrong] State.initial :=
 /-!
 ## Selecting an interface on an expired weak token
 
-`ComWeak::query` reuses the source identity on full signed equality. Other
-queries check the catalog retained by the source weak. A successful
+`ComWeak::query` reuses the source identity on full signed equality and
+returns a weak root directly for exact IUnknown. Other queries check the interface tables retained by the source weak. A successful
 `weak_retain` maps to `Step.retainWeak` even at strong zero. The returned token
 holds the same control address and
 one separate count. The source and selected types can both observe expiration.
 Assume that the source was issued for a Shared interface and the target is
-its allocation's canonical Local IUnknown. The same weakening premise
+its allocation's Local IUnknown. The same weakening premise
 used for strong selection applies.
 
 ```rust

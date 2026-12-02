@@ -20,11 +20,11 @@ Booleans remain bytes. `extend_from_slice` uses direct bulk copying only when th
 recursive `BORROW_ABI_REPR` proof establishes identical layout and unrestricted bits;
 otherwise it uses the same checked typed encoding as individual writes.
 
-The thunk checks the count pointer and sets `written` to zero before
-validating the element pointer and capacity. An earlier rejection can leave
-the caller's count untouched. The writer uses a private count while the
-implementation runs. It writes fresh values directly into the caller's
-storage and borrows that storage for the call.
+The caller supplies a distinct writable count pointer. For nonzero capacity
+it also supplies aligned, exclusively writable element storage. Empty storage
+may use a null pointer. When the generated thunk reaches this argument, it
+zeros `written` and checks capacity. An earlier rejection can leave this
+count untouched. The writer tracks its fresh writes in a private count.
 
 On rejection after zeroing, `written` stays zero and the ordinary result
 slot stays untouched. The caller ignores any partially written buffer
@@ -56,11 +56,10 @@ buffer acquired before a later buffer failed. There is no old-value rollback:
 an application needing it retains the old state separately until the new result
 is complete.
 
-The local completion state is `Unacquired -> Acquired -> Published`. An error or
-Drop before publication clears results/count. Publication before complete
-acquisition is a binding invariant violation. Caller-side allocation and
-conservative buffer resource admission precede dispatch. Malformed successful
-output yields a checked validation error and discards the new results.
+Converting a prepared output consumes it. Only the resulting acquired output
+can publish its prefix. Dropping or forgetting either value keeps the visible
+count at zero. Caller-side allocation and resource checks precede dispatch.
+Malformed successful output yields a validation error and discards the new results.
 
 ## Foreign memory obligations
 

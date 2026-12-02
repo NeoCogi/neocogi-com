@@ -110,7 +110,7 @@ fn plugin_source(shadow: &str, explicit_version: bool, expand: bool) -> String {
             // adapter returns a selected result arm with the exact factory identity.
             let raw = unsafe {{
                 descriptor.acquire.unwrap()(neocogi_com_host::initialize_process())
-                    .__nc_complete(<IRootAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID)
+                    .try_into_raw_owner(<IRootAbi as neocogi_com_sdk::ComInterface>::INTERFACE_ID)
             }}.unwrap();
             // SAFETY: the successful transfer has a live common prefix, whose
             // identity remains IRoot even though its raw transport is erased.
@@ -220,5 +220,48 @@ fn plugin_version_is_validated_in_the_provider_crate() {
                 "{stderr}"
             );
         }
+    }
+}
+
+/// Const evaluation sees the resolved GUIDs even when authored paths differ.
+#[test]
+fn plugin_rejects_invalid_resolved_contracts() {
+    let consumer = super::test_consumer::Consumer::new("plugin-dependency-proof");
+    for (root, dependencies, message) in [
+        ("IUnknown", "[FIRST, ALIAS]", "duplicate plugin dependency GUID"),
+        ("IUnknown", "[NIL]", "nil plugin dependency"),
+        ("IUnknown", "[SELF]", "self plugin dependency"),
+        ("Unsigned", "[]", "unsigned plugin root"),
+    ] {
+        let source = format!(
+            r#"
+            use neocogi_com_sdk::{{ComArc, IUnknown, NcGuid, NcStatus, RuntimeHandle, guid_from_qualified_name}};
+            const FIRST: NcGuid = guid_from_qualified_name("nc.tests.Other");
+            const ALIAS: NcGuid = FIRST;
+            const NIL: NcGuid = NcGuid::nil();
+            const SELF: NcGuid = guid_from_qualified_name("nc.tests.Dependency");
+            struct Unsigned;
+            unsafe impl neocogi_com_sdk::__NcSupportedBy<Unsigned> for Unsigned {{}}
+            unsafe impl neocogi_com_sdk::ComInterface for Unsigned {{
+                const INTERFACE_ID: neocogi_com_sdk::NcInterfaceId =
+                    neocogi_com_sdk::NcInterfaceId::new(FIRST, neocogi_com_sdk::NcAbiDigest::EMPTY);
+                const THREADING: neocogi_com_sdk::NcAbiThreadingMode = neocogi_com_sdk::NcAbiThreadingMode::LocalOnly;
+                type VTable = neocogi_com_sdk::IUnknownVTable;
+            }}
+            #[neocogi_com_sdk::plugin(name = "nc.tests.Dependency", dependencies = {dependencies})]
+            fn root(_: RuntimeHandle) -> Result<ComArc<{root}>, NcStatus> {{ unreachable!() }}
+        "#
+        );
+        fs::write(consumer.directory.path().join("src/lib.rs"), source).unwrap();
+        let output = Command::new("cargo")
+            .args(["check", "--offline", "--manifest-path"])
+            .arg(consumer.directory.path().join("Cargo.toml"))
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && stderr.contains("error[E0080]") && stderr.contains(message),
+            "{stderr}"
+        );
     }
 }

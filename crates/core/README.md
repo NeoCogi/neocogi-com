@@ -35,7 +35,10 @@ Plugin descriptor ABI v4 publishes plugin identity/version, hard dependencies,
 the signed root factory IID and signature, and one acquisition bootstrap.
 The authored Rust function takes the host-supplied `RuntimeHandle`. Its raw C
 adapter takes the host API pointer and returns `NcFactoryResult` by value.
-Successful acquisition transfers one factory owner using the supplied host.
+Binding verifies the registered root before provider code runs. Each successful
+bound acquisition transfers one factory owner, using the supplied host. The consumer
+checks status before taking the original object/table pair. An erased acquisition
+moves the same strong reference to the provider's `IUnknown` vtable at index zero.
 `NcPluginDescriptor` is the provider-authored registration input, returned by
 `nc_get_plugin_descriptor`. `NcPluginInfo` is the runtime's borrowed view of the
 registered entry, including the issuing table's catalog index and first origin.

@@ -141,7 +141,7 @@ fn failure_discards_prefix_but_leaves_result_slot_unwritten() {
     let mut result = 17;
     // SAFETY: this lends a live exclusive receiver, transfers the boxed argument
     // once, and supplies separate writable wire, count and result storage.
-    let status = unsafe { ((*raw.vtable).direct)(raw.object, first.into_raw(), 1, 1, &mut word, &mut written, &mut result) };
+    let status = unsafe { ((*raw.vtable).direct)(raw.object, first, 1, 1, &mut word, &mut written, &mut result) };
     assert_eq!((status, word, written, result), (NC_E_CLOSED, 33, 0, 17));
     assert_eq!(calls.load(SeqCst), 1);
     assert_eq!(drops.load(SeqCst), 1);
@@ -306,8 +306,8 @@ fn maximum_variant_cost_is_admitted_before_dispatch_on_both_sides() {
     let status = unsafe {
         ((*raw.vtable).complete)(
             raw.object,
-            first.into_raw(),
-            second.into_raw(),
+            first,
+            second,
             0,
             count as u64,
             wires.as_mut_ptr(),
@@ -323,43 +323,6 @@ fn maximum_variant_cost_is_admitted_before_dispatch_on_both_sides() {
     };
     let report = probe.finish();
     assert_eq!(status, NC_E_OUT_OF_RANGE);
-    assert_eq!(report.attempts, 0);
-    assert_eq!(calls.load(SeqCst), 0);
-    assert_eq!(drops.load(SeqCst), 2);
-}
-
-#[test]
-fn raw_provider_count_failure_drops_both_owners() {
-    let (receiver, calls) = receiver();
-    let ([first, second], drops) = items();
-    let mut choice = std::mem::MaybeUninit::<<Choice as ComValue>::AbiRepr>::uninit();
-    let mut flag = std::mem::MaybeUninit::<u8>::uninit();
-    let mut output = std::mem::MaybeUninit::uninit();
-    let mut flags_written = 0;
-    let raw = receiver.as_raw();
-    let probe = Probe::start(Some(0));
-    // SAFETY: all owners and wire capacity are valid; the absent count pointer
-    // must be rejected before implementation entry and both transfers must settle.
-    let status = unsafe {
-        ((*raw.vtable).complete)(
-            raw.object,
-            first.into_raw(),
-            second.into_raw(),
-            0,
-            1,
-            choice.as_mut_ptr(),
-            std::ptr::null_mut(),
-            0,
-            1,
-            flag.as_mut_ptr(),
-            &mut flags_written,
-            0,
-            0,
-            output.as_mut_ptr(),
-        )
-    };
-    let report = probe.finish();
-    assert_eq!(status, NC_E_POINTER);
     assert_eq!(report.attempts, 0);
     assert_eq!(calls.load(SeqCst), 0);
     assert_eq!(drops.load(SeqCst), 2);
@@ -384,8 +347,8 @@ fn excessive_copied_result_fails_after_provider_retains_owner() {
 /// This test consumes both owners correctly, then writes an invalid raw bool byte.
 unsafe extern "C" fn invalid_moved_output(
     _this: *mut std::ffi::c_void,
-    first: ComRaw<IItemAbi>,
-    second: ComRaw<IItemAbi>,
+    first: ComBox<IItemAbi>,
+    second: ComBox<IItemAbi>,
     _choices_offset: u64,
     choices_len: u64,
     choices: *mut <Choice as ComValue>::AbiRepr,
@@ -402,8 +365,8 @@ unsafe extern "C" fn invalid_moved_output(
     // SAFETY: the fixture transfers independent boxed owners. Output buffers
     // have distinct initialized writable capacity for one element each.
     unsafe {
-        drop(ComBox::<IItemAbi>::from_raw(first));
-        drop(ComBox::<IItemAbi>::from_raw(second));
+        drop(first);
+        drop(second);
         *choices = encode_inline(&Choice::Filled(Details { flags: [true; 2] })).unwrap();
         *flags = 7;
         *choices_written = 1;
@@ -438,7 +401,7 @@ fn invalid_moved_output_returns_error_without_publishing_buffers() {
 /// the initialized flag and, when selected, the return's interface identity.
 unsafe extern "C" fn invalid_exchange_output<const INVALID_IDENTITY: bool>(
     this: *mut std::ffi::c_void,
-    item: ComRaw<IItemAbi>,
+    item: ComBox<IItemAbi>,
     words_offset: u64,
     words_capacity: u64,
     words: *mut u64,

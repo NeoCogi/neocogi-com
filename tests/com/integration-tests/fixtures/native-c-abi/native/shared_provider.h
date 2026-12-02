@@ -8,7 +8,7 @@ typedef struct NcLifecycleCounters {
     unsigned freed;
 } NcLifecycleCounters;
 
-/* C-owned over-aligned payload and canonical IUnknown catalog. */
+/* C-owned over-aligned payload and its array of interface tables with IUnknown at index zero. */
 NcRawSharedOwner nc_c_new_shared(NcLifecycleCounters *counters);
 
 #endif

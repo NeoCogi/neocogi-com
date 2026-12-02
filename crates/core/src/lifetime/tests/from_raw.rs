@@ -3,7 +3,7 @@ use super::*;
 use crate::{ComRaw, NcSharedWeakRaw, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_POINTER};
 
 /// This second zero-method table has valid boxed callbacks for the same concrete
-/// storage, but is intentionally omitted from that allocation's canonical list.
+/// storage, but is intentionally omitted from that allocation's interface tables.
 static UNLISTED_BOX_TABLE: IUnknownVTable = IUnknownVTable {
     interface_id: &AlternateInterface::INTERFACE_ID,
 };
@@ -69,7 +69,7 @@ fn boxed_try_from_raw_uses_the_canonical_table_and_destroys_once() {
     assert_ne!(&copied as *const _, &BOX_ROOT as *const _);
     let raw = ComRaw::<IUnknown> { object: control.cast(), vtable: &copied };
     // SAFETY: the copied table matches this genuine boxed allocation. Its
-    // identity and the allocation's canonical catalog are readable during conversion.
+    // identity and the allocation's list of interface tables are readable during conversion.
     let owner = unsafe { crate::ComBox::<IUnknown>::try_from_raw(raw) }.unwrap();
     assert_eq!(owner.as_raw().object, control.cast());
     assert_eq!(owner.as_raw().vtable, &BOX_ROOT as *const _);

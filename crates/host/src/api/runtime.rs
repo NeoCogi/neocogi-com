@@ -7,8 +7,8 @@
 //! registration and factory acquisition return ordinary statuses.
 
 use neocogi_com::{
-    NC_DEBUG_TYPE_PLUGIN, NC_DEBUG_TYPE_RUNTIME, NC_DEBUG_TYPE_VALIDATION, NC_E_INVALID_ARG, NC_E_LOAD_FAILED, NC_E_POINTER, NC_OK, NcFactoryResult,
-    NcPluginDescriptor, NcInterfaceId, NcPluginInfo, NcPluginRegistration, NcStatus,
+    NC_DEBUG_TYPE_PLUGIN, NC_DEBUG_TYPE_RUNTIME, NC_DEBUG_TYPE_VALIDATION, NC_E_INVALID_ARG, NC_E_LOAD_FAILED, NC_E_POINTER, NC_OK, NcPluginDescriptor,
+    NcInterfaceId, NcPluginInfo, NcPluginRegistration, NcStatus,
 };
 
 use crate::factory_acquisition;
@@ -73,21 +73,28 @@ pub(super) unsafe extern "C" fn load_plugin_library_utf8(path: *const u8, path_l
     }
 }
 
-/// Selects a registered root by ordinal and releases the read guard before bootstrap.
-pub(super) unsafe extern "C" fn acquire_factory_plugin(registration: NcPluginRegistration, expected: NcInterfaceId) -> NcFactoryResult {
-    let acquisition = {
+/// Checks the signed request once and returns a process-lived binding without
+/// running provider code. Later acquisitions need no registration or catalog lock.
+pub(super) unsafe extern "C" fn bind_factory_plugin(
+    registration: NcPluginRegistration,
+    expected: NcInterfaceId,
+    out: *mut neocogi_com::NcBoundFactory,
+) -> NcStatus {
+    if out.is_null() {
+        return NC_E_POINTER;
+    }
+    let binding = {
         let catalog = RuntimeState::global().read_catalog();
         factory_acquisition::resolve_factory(&catalog, registration, expected)
     };
-    // SAFETY: Resolution copies a validated process-lived callback. The raw
-    // caller provides its expected digest for this call. Provider code can re-enter
-    // the host because the catalog guard has been released.
-    match acquisition.and_then(|acquire| unsafe { factory_acquisition::acquire_factory(acquire, expected) }) {
-        // SAFETY: Completion validated the exact transferred shared pair.
-        Ok(owner) => unsafe { NcFactoryResult::__nc_from_validated_raw(owner) },
+    match binding {
+        Ok(binding) => {
+            unsafe { out.write(binding) };
+            NC_OK
+        }
         Err(status) => {
-            emit_error(NC_DEBUG_TYPE_RUNTIME, status, "interface plugin acquisition failed");
-            NcFactoryResult::__nc_failure(status)
+            emit_error(NC_DEBUG_TYPE_RUNTIME, status, "interface plugin binding failed");
+            status
         }
     }
 }

@@ -153,7 +153,7 @@ fn factory_bootstrap_transfers_the_exact_typed_root() {
     let bootstrap = plugin_descriptor().acquire.unwrap();
     // SAFETY: The linked host tables and provider are live, and the exact factory
     // identity applies to the one reference the generated bootstrap transfers.
-    let unknown = unsafe { bootstrap(neocogi_com_host::initialize_process()).__nc_complete(ValueFactoryAbi::INTERFACE_ID) }.unwrap();
+    let unknown = unsafe { bootstrap(neocogi_com_host::initialize_process()).try_into_raw_owner(ValueFactoryAbi::INTERFACE_ID) }.unwrap();
     // SAFETY: Successful acquisition transferred exactly one live reference.
     let factory = unsafe { neocogi_com_sdk::testing::try_shared_from_raw::<ValueFactoryAbi>(unknown.cast()) }
         .expect("acquisition did not return the exact declared factory table");

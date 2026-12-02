@@ -697,7 +697,7 @@ fn native_plugin_provides_format_objects_without_sharing_rust_layouts() {
         .find(|path| path.extension().is_some_and(|extension| extension == std::env::consts::DLL_EXTENSION))
         .unwrap();
     // SAFETY: this test executable owns its host implementation for the whole process.
-    let runtime = unsafe { neocogi_com_sdk::RuntimeHandle::__from_host_api(neocogi_com_host::initialize_process()) }.unwrap();
+    let runtime = unsafe { neocogi_com_sdk::RuntimeHandle::try_from_host_api(neocogi_com_host::initialize_process()) }.unwrap();
     // SAFETY: the fixture is trusted code just built by this test and stays process-pinned.
     let plugin = unsafe { runtime.load_plugin_library(artifact) };
     let format = Format::new(plugin.acquire_root::<ISerializationFormatAbi>().unwrap(), Limits::default());
@@ -810,7 +810,7 @@ fn authored_names_omit_rust_raw_identifier_prefixes() {
 #[test]
 fn statically_linked_plugin_acquires_the_common_format_root() {
     // SAFETY: this final executable owns the host tables for its complete lifetime.
-    let runtime = unsafe { neocogi_com_sdk::RuntimeHandle::__from_host_api(neocogi_com_host::initialize_process()) }.unwrap();
+    let runtime = unsafe { neocogi_com_sdk::RuntimeHandle::try_from_host_api(neocogi_com_host::initialize_process()) }.unwrap();
     let descriptor = neocogi_com_serialization::plugin_descriptor();
     // SAFETY: the descriptor and all reachable code are linked into this executable.
     let plugin = unsafe { runtime.register_plugin_descriptor(descriptor) }.unwrap();

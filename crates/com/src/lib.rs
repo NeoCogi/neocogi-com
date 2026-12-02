@@ -151,9 +151,9 @@ pub use neocogi_com::{
     NcDebugApi, NcDebugCallback, NcDebugMessage, NcDebugMessengerCreateInfo, NcPluginDescriptor, NcGetPluginDescriptor, NcGuid,
     NcInspectPluginDescriptorCallback, NcInterfaceDescriptor, NcInterfaceId, NcMethodDescriptor, NcMethodParamDescriptor, NcPersistenceApi,
     NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NcMethodReturnDescriptor, NcPluginDependencyDescriptor, NcFactoryInfo, NcFactoryResult,
-    NcPluginInfo, NcPluginRegistration, NcQualifiedNameError, NcPluginApi, NcStaticUtf8, NcStatus, NcUtf8View, NcVersionTextError, ParseGuidError,
-    QUALIFIED_NAME_INC_BYTES, QUALIFIED_NAME_INC_STRING, guid_from_qualified_name, return_plugin_descriptor, validate_plugin_descriptor,
-    validate_qualified_name, validate_version_text, validate_rust_path, NcRustPathError, NC_DESCRIPTOR_RUST_PATH_MAX_LEN,
+    NcBoundFactory, NcPluginInfo, NcPluginRegistration, NcQualifiedNameError, NcPluginApi, NcStaticUtf8, NcStatus, NcUtf8View, NcVersionTextError,
+    ParseGuidError, QUALIFIED_NAME_INC_BYTES, QUALIFIED_NAME_INC_STRING, guid_from_qualified_name, __nc_check_plugin_contract, return_plugin_descriptor,
+    validate_plugin_descriptor, validate_qualified_name, validate_version_text, validate_rust_path, NcRustPathError, NC_DESCRIPTOR_RUST_PATH_MAX_LEN,
 };
 pub use object::{ComExclusiveObject, ComObject};
 #[cfg(feature = "alloc")]
@@ -164,7 +164,7 @@ pub use neocogi_com::{__NcSupportedBy, __NcBoxConstructor, __NcSharedConstructor
 #[cfg(feature = "runtime")]
 pub use runtime::{
     RuntimeDiagnostics, DebugMessenger, NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS, NC_COM_RUNTIME_MAX_ENUMERATION_RETRIES, NC_COM_RUNTIME_MAX_INSPECTION_TEXT_BYTES,
-    FactoryInfo, PluginInfo, PluginOrigin, RegisteredPlugin,
+    BoundRoot, FactoryInfo, PluginInfo, PluginOrigin, RegisteredPlugin,
 };
 
 #[doc(hidden)]
@@ -192,7 +192,7 @@ pub use neocogi_com::{AcquiredOutput, NcOutput, NcOutputWriter, PreparedOutput};
 pub use neocogi_com::NcOutputBuffer;
 
 #[doc(hidden)]
-pub use neocogi_com::{NcScopedResultCallback, __nc_with_scoped_mut_result, __nc_with_scoped_result};
+pub use neocogi_com::{NcScopedResultCallback, __NcScopedCall, __NcScopedCompletion, __nc_scoped_provider, __nc_with_scoped_mut_result, __nc_with_scoped_result};
 
 /// Compile-time physical-prefix witnesses for generated scoped getter helpers.
 #[doc(hidden)]

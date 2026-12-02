@@ -1,6 +1,7 @@
 //! Callback protocol tests with real common ABI backing.
 
 use super::*;
+use core::cell::Cell;
 use crate::serialization::scope;
 use crate::{IUnknown, IUnknownVTable, NC_E_BUSY, NC_OK};
 
@@ -17,9 +18,10 @@ fn view(lender: &scope::ScopedComProvider<u8>) -> ComRaw<IUnknown> {
 
 /// Tests one native outcome and optional delivery without adopting an owner.
 fn deliver(lender: Option<&scope::ScopedComProvider<u8>>, status: NcStatus, calls: &Cell<usize>) -> Result<Option<ComRaw<IUnknown>>, NcStatus> {
+    assert!(status.is_ok());
     let raw = lender.map_or_else(ComRaw::null, view);
     // SAFETY: The stand-in supplies a live exact borrow or the absent pair on
-    // this thread. Tests exercise status/cardinality independently of the pair.
+    // this thread. Every success calls back exactly once.
     unsafe {
         __nc_with_scoped_result::<IUnknown, _>(
             |borrow| {
@@ -77,23 +79,6 @@ fn exclusive_callback_preserves_the_optional_pair() {
     assert_eq!(absent, Ok(None));
 }
 
-/// Valid pre-delivery rejection differs from missing or late native failure.
-#[test]
-fn status_and_delivery_must_indicate_one_completion() {
-    for (status, expected) in [(NC_E_BUSY, NC_E_BUSY), (NC_E_INVALID_ARG, NC_E_INVALID_ARG), (NC_OK, NC_E_INVALID_ARG)] {
-        // SAFETY: The native stand-in returns before calling the ABI callback.
-        let result = unsafe { __nc_with_scoped_result::<IUnknown, ()>(|_| panic!("unexpected callback entry"), |_, _| status) };
-        assert_eq!(result, Err(expected));
-    }
-    let lender = scope::ScopedComProvider::new(31u8);
-    let calls = Cell::new(0);
-    // A callback followed by native failure also reports this same public code.
-    assert_eq!(deliver(None, NC_E_INVALID_ARG, &calls), Err(NC_E_INVALID_ARG));
-    assert_eq!(calls.get(), 0);
-    assert_eq!(deliver(Some(&lender), NC_E_BUSY, &calls), Err(NC_E_INVALID_ARG));
-    assert_eq!(calls.get(), 1);
-}
-
 /// Returning an application Result preserves it as caller-owned data.
 #[test]
 fn callback_result_is_independent_of_native_status() {
@@ -126,74 +111,132 @@ impl Drop for DropProbe<'_> {
     }
 }
 
-/// Later callback attempts preserve the first result without decoding a pair.
+/// The caller keeps the unused closure until normal native return, including
+/// success with absence and failure before delivery.
 #[test]
-fn duplicate_deliveries_skip_pair_decoding() {
-    let state = CallbackState::new(|value| value);
-    state.deliver(|| Some(17u8));
-    for _ in 0..2 {
-        state.deliver(|| -> Option<u8> { panic!("duplicate delivery must skip decoding") });
+fn unused_callback_drops_after_native_return() {
+    for status in [NC_OK, NC_E_BUSY] {
+        let in_call = Cell::new(false);
+        let drops = Cell::new(0);
+        let probe = DropProbe { in_call: &in_call, drops: &drops };
+        // SAFETY: success delivers absence exactly once and failure has no delivery.
+        let result = unsafe {
+            __nc_with_scoped_result::<IUnknown, ()>(
+                move |_| drop(probe),
+                |context, abi_callback| {
+                    in_call.set(true);
+                    if status.is_ok() {
+                        abi_callback(context, ComRaw::null());
+                    }
+                    assert_eq!(drops.get(), 0);
+                    in_call.set(false);
+                    status
+                },
+            )
+        };
+        assert_eq!(result, if status.is_ok() { Ok(None) } else { Err(status) });
+        assert_eq!(drops.get(), 1);
     }
-    assert!(matches!(state.delivery.into_inner(), Delivery::Duplicate(None)));
-    assert_eq!(state.result.into_inner(), Some(17));
 }
 
-/// Duplicate delivery under reentry must preserve R through native return.
+/// Nested calls have independent caller-owned output and opaque provider
+/// completions. User results survive until after both native calls return.
 #[test]
-fn a_reentrant_duplicate_is_terminal_and_drops_the_result_after_return() {
+fn nested_calls_keep_independent_results() {
     let lender = scope::ScopedComProvider::new(31u8);
-    let reentry = Cell::new(None::<(*mut c_void, NcScopedResultCallback<IUnknown>)>);
     let in_call = Cell::new(false);
     let drops = Cell::new(0);
-    let calls = Cell::new(0);
-    // SAFETY: Both deliveries are on this thread with the exact live borrow and
-    // freshly installed context. Duplicate delivery is the tested protocol error.
+    // SAFETY: each success calls its own context with a shared borrow of the live lender.
     let result = unsafe {
         __nc_with_scoped_result::<IUnknown, _>(
             |_| {
-                calls.set(calls.get() + 1);
-                let (context, abi_callback) = reentry.get().unwrap();
-                abi_callback(context, view(&lender));
-                DropProbe { in_call: &in_call, drops: &drops }
+                __nc_with_scoped_result::<IUnknown, _>(
+                    |_| DropProbe { in_call: &in_call, drops: &drops },
+                    |context, callback| {
+                        __nc_scoped_provider(|call| {
+                            callback(context, view(&lender));
+                            call.finish(NC_OK)
+                        })
+                    },
+                )
             },
-            |context, abi_callback| {
-                in_call.set(true);
-                reentry.set(Some((context, abi_callback)));
-                abi_callback(context, view(&lender));
-                abi_callback(context, view(&lender));
-                reentry.set(None);
-                assert_eq!(drops.get(), 0);
-                in_call.set(false);
-                NC_OK
+            |context, callback| {
+                __nc_scoped_provider(|call| {
+                    in_call.set(true);
+                    callback(context, view(&lender));
+                    assert_eq!(drops.get(), 0);
+                    in_call.set(false);
+                    call.finish(NC_OK)
+                })
             },
         )
     };
-    assert!(matches!(result, Err(NC_E_INVALID_ARG)));
-    assert_eq!(calls.get(), 1);
+    assert!(matches!(result, Ok(Some(Ok(Some(_))))));
+    drop(result);
     assert_eq!(drops.get(), 1);
 }
 
-/// An absent first delivery consumes the slot without consuming the Rust callback.
+/// Rust code wrapping the non-unwinding native call can itself unwind.
+/// Either its unused closure or its produced result must still drop once.
 #[test]
-fn a_duplicate_after_absence_drops_the_unused_callback_after_return() {
+fn local_invoker_unwind_drops_the_live_value() {
     let lender = scope::ScopedComProvider::new(31u8);
-    let in_call = Cell::new(false);
-    let drops = Cell::new(0);
-    let probe = DropProbe { in_call: &in_call, drops: &drops };
-    // SAFETY: Both deliveries use the same live context and synchronous thread.
-    let result = unsafe {
-        __nc_with_scoped_result::<IUnknown, _>(
-            move |_| drop(probe),
-            |context, abi_callback| {
-                in_call.set(true);
-                abi_callback(context, ComRaw::null());
-                abi_callback(context, view(&lender));
-                assert_eq!(drops.get(), 0);
-                in_call.set(false);
-                NC_OK
-            },
-        )
-    };
-    assert_eq!(result, Err(NC_E_INVALID_ARG));
-    assert_eq!(drops.get(), 1);
+    for delivered in [false, true] {
+        let drops = Cell::new(0);
+        let in_call = Cell::new(false);
+        let probe = DropProbe { in_call: &in_call, drops: &drops };
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // SAFETY: the optional native delivery uses the original context and
+            // live lender at most once. Only the outer Rust invoker unwinds.
+            let _ = unsafe {
+                __nc_with_scoped_result::<IUnknown, _>(
+                    move |_| probe,
+                    |context, callback| {
+                        if delivered {
+                            callback(context, view(&lender));
+                        }
+                        panic!("local Rust invoker unwinds");
+                    },
+                )
+            };
+        }));
+        assert!(unwound.is_err());
+        assert_eq!(drops.get(), 1);
+    }
+}
+
+/// User code runs inside the non-unwinding C callback, including on a Rust-to-Rust call.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn panicking_callback_stops_at_the_c_boundary() {
+    const CHILD: &str = "NC_SCOPED_CALLBACK_PANIC_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let _ = std::panic::catch_unwind(|| {
+            let lender = scope::ScopedComProvider::new(31u8);
+            // SAFETY: The native invocation synchronously delivers its single live borrow.
+            unsafe {
+                __nc_with_scoped_result::<IUnknown, ()>(
+                    |_| panic!("scoped callback entered"),
+                    |context, callback| {
+                        callback(context, view(&lender));
+                        NC_OK
+                    },
+                )
+            }
+        });
+        std::process::exit(97);
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "scoped_result::tests::panicking_callback_stops_at_the_c_boundary", "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_ne!(output.status.code(), Some(97));
+    assert!(std::string::String::from_utf8_lossy(&output.stderr).contains("scoped callback entered"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(output.status.signal(), Some(6));
+    }
 }

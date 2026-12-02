@@ -178,7 +178,7 @@ pub unsafe trait ComValue: Sized + 'static {
     /// Active raw storage and pointees must be initialized, aligned, readable,
     /// and live for this call. Shared raw regions cannot be mutated during the
     /// conversion. An active `ComArc<I>` field lends a live object/table pair for
-    /// exactly `I`. Its table, catalog and code stay valid for each acquired owner.
+    /// exactly `I`. The selected vtable and the provider's interface tables and code stay live for each acquired owner.
     /// An active `ComWeak<I>` field lends one retained control pointer for `I`.
     /// Its target may already have expired. The control and its cleanup code stay
     /// live through final weak release. Each field obeys its signed access mode.
@@ -262,14 +262,14 @@ impl<'a, T: ComValue> NcValueRef<'a, T> {
     pub fn as_ptr(&self) -> *const T::AbiRepr {
         &self.wire
     }
-    /// Reconstructs a borrowed call guard at a generated COM entry point.
+    /// Imports a proposed wire pointer after checking its shape.
     ///
     /// # Safety
-    /// A non-null pointer must refer to initialized, aligned, readable wire storage.
+    /// A pointer that passes the null and alignment checks must refer to initialized,
+    /// readable wire storage.
     /// Active pointees must satisfy [`ComValue::decode_value`] for all of `'a`,
     /// including every nested allocation retained by the producer's wire storage.
     /// The returned guard does not own that storage; `'a` must not outlive it.
-    /// Generated entry points bound this borrow to the synchronous call.
     /// Each active `NcSharedLender` supplies its live object/table pair.
     /// Each active `NcSharedWeakLender` supplies its retained control pointer,
     /// including when the target has expired.
@@ -278,17 +278,25 @@ impl<'a, T: ComValue> NcValueRef<'a, T> {
         if pointer.is_null() {
             return Err(NC_E_POINTER);
         }
-        // Rust type alignment is a nonzero power of two. The mask preserves the
-        // alignment check without using APIs unavailable on our Rust 1.85 floor.
-        if (pointer as usize) & (core::mem::align_of::<T::AbiRepr>() - 1) != 0 {
+        if !pointer.is_aligned() {
             return Err(NC_E_INVALID_ARG);
         }
-        // SAFETY: the caller provides initialized, aligned raw wire storage.
-        Ok(Self {
-            wire: unsafe { pointer.read() },
+        // SAFETY: the pointer passed both checks and the caller supplies live wire storage.
+        Ok(unsafe { Self::from_wire(&*pointer) })
+    }
+
+    /// Borrows an initialized wire record supplied by a matched generated call.
+    ///
+    /// # Safety
+    /// The record and all active pointees meet the lifetime, interface and
+    /// access requirements of [`Self::from_raw`] for `'a`.
+    #[doc(hidden)]
+    pub unsafe fn from_wire(wire: &'a T::AbiRepr) -> Self {
+        Self {
+            wire: *wire,
             _storage: None,
             owner: PhantomData,
-        })
+        }
     }
 }
 
@@ -552,23 +560,25 @@ impl<W: Copy> Clone for ValueSlice<W> {
     }
 }
 impl<W: Copy> ValueSlice<W> {
-    /// Checks numeric shape; memory readability remains the raw caller's obligation.
-    pub(crate) unsafe fn elements<'a>(&self) -> Result<&'a [W], NcStatus> {
+    /// A matched call already guarantees alignment and non-null data when nonempty.
+    /// Explicit raw imports additionally check the pointer shape before reading.
+    pub(crate) unsafe fn borrow_elements<'a, const CHECK_POINTER: bool>(&self) -> Result<&'a [W], NcStatus> {
         let len = usize::try_from(self.len).map_err(|_| NC_E_OUT_OF_RANGE)?;
         if len == 0 {
             return Ok(&[]);
         }
-        if self.pointer.is_null() {
-            return Err(NC_E_POINTER);
-        }
-        // Keep the same nonzero power-of-two alignment rule on Rust 1.85.
-        if (self.pointer as usize) & (core::mem::align_of::<W>() - 1) != 0 {
-            return Err(NC_E_INVALID_ARG);
+        if CHECK_POINTER {
+            if self.pointer.is_null() {
+                return Err(NC_E_POINTER);
+            }
+            if !self.pointer.is_aligned() {
+                return Err(NC_E_INVALID_ARG);
+            }
         }
         if len.checked_mul(core::mem::size_of::<W>()).is_none_or(|bytes| bytes > isize::MAX as usize) {
             return Err(NC_E_OUT_OF_RANGE);
         }
-        // SAFETY: structural checks passed; the caller guarantees backing memory.
+        // SAFETY: the length fits, and the caller guarantees live, aligned backing.
         Ok(unsafe { core::slice::from_raw_parts(self.pointer, len) })
     }
 }
@@ -649,7 +659,7 @@ unsafe impl<T: ComValue> ComValue for Vec<T> {
             budget.sequence::<T>(len)?;
             let fixed = budget.exact_elements::<T>(len)?;
             // SAFETY: the caller supplies live raw elements; size checks precede this borrow.
-            let elements = unsafe { wire.elements() }?;
+            let elements = unsafe { wire.borrow_elements::<true>() }?;
             let mut values = Vec::new();
             values.try_reserve_exact(len).map_err(|_| NC_E_OUT_OF_MEMORY)?;
             for element in elements {
@@ -686,7 +696,7 @@ unsafe impl ComValue for String {
         budget.value(|budget| {
             budget.bytes(usize::try_from(wire.len).map_err(|_| NC_E_OUT_OF_RANGE)?)?;
             // SAFETY: the caller supplies live bytes and the size was preflighted.
-            let text = core::str::from_utf8(unsafe { wire.elements() }?).map_err(|_| NC_E_INVALID_ARG)?;
+            let text = core::str::from_utf8(unsafe { wire.borrow_elements::<true>() }?).map_err(|_| NC_E_INVALID_ARG)?;
             let mut owned = String::new();
             owned.try_reserve_exact(text.len()).map_err(|_| NC_E_OUT_OF_MEMORY)?;
             owned.push_str(text);
@@ -844,13 +854,21 @@ pub fn encode_value_buffer<T: ComInlineValue>(values: &[T]) -> Result<Vec<T::Abi
 /// Validates every raw element before exposing an application buffer.
 ///
 /// # Safety
-/// The pointer addresses len initialized raw elements, live for this call.
+/// A nonempty region that passes the shape checks contains `len` initialized
+/// wire elements, readable for this call.
 #[cfg(feature = "alloc")]
 pub unsafe fn decode_value_buffer<T: ComInlineValue>(pointer: *const T::AbiRepr, len: u64) -> Result<Vec<T>, NcStatus> {
+    unsafe { decode_buffer::<T, true>(pointer, len) }
+}
+
+/// Decodes an initialized buffer. Only an explicit raw importer checks pointer
+/// shape. Both paths apply the resource budget before reading any element.
+#[cfg(feature = "alloc")]
+pub(crate) unsafe fn decode_buffer<T: ComInlineValue, const CHECK_POINTER: bool>(pointer: *const T::AbiRepr, len: u64) -> Result<Vec<T>, NcStatus> {
     let count = usize::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)?;
     let (budget, prechecked) = buffer_budget::<T, T>(count)?;
     // SAFETY: the raw producer supplies live initialized storage for this call.
-    let elements = unsafe { ValueSlice { pointer, len }.elements() }?;
+    let elements = unsafe { ValueSlice { pointer, len }.borrow_elements::<CHECK_POINTER>() }?;
     let mut result = reserve_value_buffer(count)?;
     // SAFETY: the validated slice borrows the same live raw elements.
     unsafe { decode_buffer_elements(elements, &mut result, budget, prechecked) }?;

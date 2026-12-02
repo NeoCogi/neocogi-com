@@ -58,12 +58,19 @@ typedef struct NcFactoryResult {
 _Static_assert(offsetof(NcFactoryResult, payload) == sizeof(void *), "factory result payload alignment");
 _Static_assert(sizeof(NcFactoryResult) == 3 * sizeof(void *), "factory result size");
 
+typedef struct NcBoundFactory {
+    const void *context;
+    NcFactoryResult (*acquire)(const void *);
+} NcBoundFactory;
+_Static_assert(sizeof(NcBoundFactory) == 2 * sizeof(void *), "binding size");
+_Static_assert(offsetof(NcBoundFactory, acquire) == sizeof(void *), "binding callback offset");
+
 /* Host operations exercised by this fixture have their exact C signatures. */
 typedef struct NcPluginApi {
     size_t size;
     NcStatus (*register_plugin_descriptor)(const NcPluginDescriptor *, NcPluginInfo *);
     NcStatus (*load_plugin_library_utf8)(const uint8_t *, size_t, NcPluginInfo *);
-    NcFactoryResult (*acquire_factory_plugin)(NcPluginRegistration, NcInterfaceId);
+    NcStatus (*bind_factory_plugin)(NcPluginRegistration, NcInterfaceId, NcBoundFactory *);
     NcStatus (*plugin_info)(NcGuid, NcPluginInfo *);
     size_t (*plugin_count)(void);
     NcStatus (*plugin_infos)(NcPluginInfo *, size_t, size_t *);
@@ -217,16 +224,12 @@ typedef struct NativeCResults {
     int32_t made_value;
     int32_t borrowed_value;
     int32_t reset_status;
-    int32_t null_reset_status;
-    int32_t null_method_status;
     uint32_t add_ref_count;
     uint32_t release_extra_count;
     uint32_t release_query_count;
     uint32_t release_value_count;
     uint64_t buffer_sum;
     uint8_t filled_buffer[4];
-    int32_t null_copy_from_status;
-    int32_t null_copy_to_status;
     int32_t zero_copy_from_status;
     int32_t zero_copy_to_status;
     NativeAggregate aggregate;
@@ -385,21 +388,9 @@ NcStatus nc_c_exercise_calculator(
         goto release_calculator;
     }
 
-    results->null_method_status = calculator.vtable->add(calculator.object, 1, 1, 0);
-    if (results->null_method_status != pointer_status) {
-        status = results->null_method_status;
-        goto release_calculator;
-    }
-
     results->reset_status = calculator.vtable->reset(calculator.object);
     if (failed(results->reset_status)) {
         status = results->reset_status;
-        goto release_calculator;
-    }
-
-    results->null_reset_status = calculator.vtable->reset(0);
-    if (results->null_reset_status != pointer_status) {
-        status = results->null_reset_status;
         goto release_calculator;
     }
 
@@ -444,30 +435,6 @@ NcStatus nc_c_exercise_calculator(
         &written
     );
     if (failed(status) || written != sizeof(results->filled_buffer)) {
-        goto release_value;
-    }
-
-    results->null_copy_from_status = calculator.vtable->sum_buffer(
-        calculator.object,
-        0,
-        1,
-        0,
-        &results->buffer_sum
-    );
-    if (results->null_copy_from_status != pointer_status) {
-        status = results->null_copy_from_status;
-        goto release_value;
-    }
-
-    results->null_copy_to_status = calculator.vtable->fill_buffer(
-        calculator.object,
-        0,
-        1,
-        0,
-        &written
-    );
-    if (results->null_copy_to_status != pointer_status) {
-        status = results->null_copy_to_status;
         goto release_value;
     }
 
@@ -599,8 +566,7 @@ typedef NcStatus (*NativeChoiceOutput)(void *, uint64_t, uint64_t,
 
 /* These initialized C bytes are intentionally invalid as native Rust bool/enums.
  * The new thunk must only write them, then publish the explicit initialized prefix. */
-int32_t nc_c_exercise_choice_output(void *object, NativeChoiceOutput output,
-    NcStatus pointer_status) {
+int32_t nc_c_exercise_choice_output(void *object, NativeChoiceOutput output) {
     NativeChoiceWire slots[3];
     memset(slots, 0x55, sizeof(slots));
     NativeChoiceWire tail = slots[2];
@@ -613,12 +579,10 @@ int32_t nc_c_exercise_choice_output(void *object, NativeChoiceOutput output,
     /* Zero capacity is a valid query; required total is not its written count. */
     if (output(object, 0, 0, NULL, &written, &required) != 0 ||
         written != 0 || required != 2) return 0;
-    if (output(object, 0, 1, NULL, &written, &required) != pointer_status)
-        return 0;
-    if (output(object, 0, 0, NULL, NULL, &required) != pointer_status)
-        return 0;
     return 1;
 }
+
+extern NcStatus nc_test_validate_host(const NcHostApi *host);
 
 /* Use C's independently declared layouts to call the generated acquisition adapter. */
 int32_t nc_c_exercise_host_bootstrap(const NcHostApi *host, const NcPluginDescriptor *plugin,
@@ -641,23 +605,23 @@ int32_t nc_c_exercise_host_bootstrap(const NcHostApi *host, const NcPluginDescri
     const struct { size_t size; uint32_t family, generation; } old_host = {
         sizeof(NcHostApi), 4, 23
     };
-    if (plugin->acquire((const NcHostApi *)&old_host).status != incompatible) return 0;
+    if (nc_test_validate_host((const NcHostApi *)&old_host) != incompatible) return 0;
     const struct { size_t size; uint32_t marker, version; } marked_v4_host = {
         sizeof(NcHostApi), UINT32_C(0x4e434f4d), 4
     };
-    if (plugin->acquire((const NcHostApi *)&marked_v4_host).status != incompatible) return 0;
+    if (nc_test_validate_host((const NcHostApi *)&marked_v4_host) != incompatible) return 0;
     const struct { size_t size; uint32_t marker, version; } previous_draft_host = {
         sizeof(NcHostApi), UINT32_C(0x4e434142), 4
     };
-    if (plugin->acquire((const NcHostApi *)&previous_draft_host).status != incompatible) return 0;
+    if (nc_test_validate_host((const NcHostApi *)&previous_draft_host) != incompatible) return 0;
     const struct { size_t size; uint32_t marker, version; } previous_owner_host = {
         sizeof(NcHostApi), UINT32_C(0x4e434146), 4
     };
-    if (plugin->acquire((const NcHostApi *)&previous_owner_host).status != incompatible) return 0;
+    if (nc_test_validate_host((const NcHostApi *)&previous_owner_host) != incompatible) return 0;
     const struct { size_t size; uint32_t marker, version; } preceding_draft_host = {
         sizeof(NcHostApi), UINT32_C(0x4e43414f), 4
     };
-    return plugin->acquire((const NcHostApi *)&preceding_draft_host).status == incompatible;
+    return nc_test_validate_host((const NcHostApi *)&preceding_draft_host) == incompatible;
 }
 
 /* Calls the fixture's registration, loading, lookup and acquisition slots. */
@@ -669,11 +633,13 @@ int32_t nc_c_exercise_registration(const NcPluginApi *api, const NcPluginDescrip
         api->plugin_info(linked.plugin_id, &found) != 0) return 0;
     if (linked.registration != 0 || dynamic.registration != linked.registration ||
         found.registration != linked.registration) return 0;
-    NcFactoryResult result = api->acquire_factory_plugin(found.registration, found.factory.interface);
+    NcBoundFactory binding;
+    if (api->bind_factory_plugin(found.registration, found.factory.interface, &binding) != 0) return 0;
+    NcFactoryResult result = binding.acquire(binding.context);
     if (result.status != 0 || !result.payload.owner.view.object || !result.payload.owner.view.vtable) return 0;
     NcRawSharedOwner owner = result.payload.owner;
     if (nc_test_shared_release(owner) != 0) return 0;
-    return api->acquire_factory_plugin(SIZE_MAX, found.factory.interface).status == range_error;
+    return api->bind_factory_plugin(SIZE_MAX, found.factory.interface, &binding) == range_error;
 }
 
 /* The required restore input is a bare pair passed by value. */
@@ -830,6 +796,7 @@ unsigned nc_c_factory_releases(void) { return factory_released; }
 unsigned nc_c_factory_frees(void) { return factory_freed; }
 
 NcRawSharedLender nc_c_factory_lender(void) { return (NcRawSharedLender){ { factory_current, &FACTORY_TABLE } }; }
+const IUnknownVTable *nc_c_factory_iunknown_vtable(void) { return &ROOT_TABLE; }
 
 /* A negative result must never inspect either word of the inactive owner. */
 static NcFactoryResult native_factory_failure(NcStatus status) {
@@ -853,7 +820,7 @@ static NcFactoryResult native_factory_result(const IUnknownVTable *table, int pr
 }
 
 NcFactoryResult nc_c_native_bootstrap(const NcHostApi *host) {
-    if (!host) return native_factory_failure(NC_E_CLOSED);
+    (void)host; /* The issuing binding supplies a valid host. */
     if (factory_status < 0) return native_factory_failure(factory_status);
     return native_factory_result(&FACTORY_TABLE, 1);
 }
@@ -873,8 +840,8 @@ typedef struct NcBoxedCAllocation {
 _Static_assert(sizeof(NcObjectTypeInfo) == 4 * sizeof(void *), "object type information size");
 _Static_assert(offsetof(NcObjectTypeInfo, destroy_value) == 0, "object cleanup callback offset");
 _Static_assert(offsetof(NcObjectTypeInfo, deallocate) == sizeof(void *), "object deallocate callback offset");
-_Static_assert(offsetof(NcObjectTypeInfo, interfaces) == 2 * sizeof(void *), "object catalog offset");
-_Static_assert(offsetof(NcObjectTypeInfo, interface_count) == 3 * sizeof(void *), "object catalog length offset");
+_Static_assert(offsetof(NcObjectTypeInfo, interfaces) == 2 * sizeof(void *), "object interface tables offset");
+_Static_assert(offsetof(NcObjectTypeInfo, interface_count) == 3 * sizeof(void *), "object interface count offset");
 _Static_assert(sizeof(NcBoxedLifetimeState) == sizeof(void *), "boxed lifetime size");
 _Static_assert(offsetof(NcBoxedLifetimeState, type_info) == 0, "boxed metadata prefix");
 
@@ -1027,7 +994,6 @@ int32_t nc_c_exercise_callable_slots(NativeCapability receiver, NativeThreadProb
     if (table->observed(object, 1, &callback_state, on_native_value) != NC_OK ||
         callback_state.calls != 2 || callback_state.value != -1) return 8;
     if (table->observed(object, 2, &callback_state, on_native_value) != NC_E_DROPPED || callback_state.calls != 2) return 9;
-    if (table->observed(object, 0, NULL, NULL) != NC_E_POINTER) return 10;
     if (table->invalidate(object) != NC_OK) return 11;
     INativeValueAbi owned = output.view;
     if (owned.vtable->value(owned.object, &value) != NC_OK || value != 42) return 12;
@@ -1069,7 +1035,6 @@ int32_t nc_c_exercise_boxed_borrow_slots(NativeCapability receiver, NativeBoxedA
     NativeCallbackState callback_state = {thread, thread(), 0, 0};
     if (table->visit_child(root.object, &callback_state, on_native_boxed_actions) != NC_OK ||
         callback_state.calls != 1 || callback_state.value != NC_OK) return 7;
-    if (table->child_mut(root.object, NULL) != NC_E_POINTER) return 8;
 
     /* The child is a leaf. Its failed slot never writes an out pair. */
     if (table->child(root.object, &read) != NC_OK) return 9;
@@ -1113,15 +1078,11 @@ NcStatus nc_c_adverse_optional_result(void *object, uint32_t mode, NativeOptiona
     return nc_rust_write_value_from_raw(result, out);
 }
 
-/* Exercise presence and the synchronous delivery count independently. */
-NcStatus nc_c_adverse_scoped_result(void *object, uint32_t mode, void *context, NativeValueCallback callback) {
+/* Each successful return delivers its exact pair once, including absence. */
+NcStatus nc_c_scoped_result(void *object, uint32_t mode, void *context, NativeValueCallback callback) {
     NativeOptionalValueBorrow absent = {0};
     switch (mode) {
-        case 1: callback(context, nc_rust_optional_lender(object)); callback(context, absent); return NC_OK;
         case 2: return NC_E_DROPPED;
-        case 3: callback(context, absent); callback(context, absent); return NC_OK;
-        case 4: callback(context, absent); return NC_E_DROPPED;
-        case 5: return NC_OK;
         case 7: callback(context, nc_rust_optional_lender(object)); return INT32_C(1);
         default: callback(context, absent); return INT32_C(1);
     }

@@ -168,7 +168,7 @@ pub struct NcInterfaceDescriptor {
     /// Stable interface ID derived from `qualified_name`, except for `IUnknown`.
     pub interface_id: NcGuid,
     /// Normative qualified name from which `interface_id` is derived; the
-    /// canonical root interface instead uses the reserved name `IUnknown`.
+    /// built-in root interface uses the reserved name `IUnknown`.
     pub qualified_name: NcStaticUtf8,
     /// Precomputed validation signature for this interface declaration.
     ///

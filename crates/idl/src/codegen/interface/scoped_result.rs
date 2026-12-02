@@ -11,16 +11,7 @@ use crate::ReturnProjection;
 pub(super) fn raw_parameters(nc: &Path, interface: &Type, context: &Ident, abi_callback: &Ident) -> TokenStream {
     quote! {
         #context: *mut ::core::ffi::c_void,
-        #abi_callback: ::core::option::Option<#nc::NcScopedResultCallback<#interface>>,
-    }
-}
-
-/// Rejects a missing ABI callback before decoding arguments or borrowing the receiver.
-pub(super) fn abi_callback_check(nc: &Path, abi_callback: &Ident) -> TokenStream {
-    quote! {
-        let ::core::option::Option::Some(#abi_callback) = #abi_callback else {
-            return #nc::NC_E_POINTER;
-        };
+        #abi_callback: #nc::NcScopedResultCallback<#interface>,
     }
 }
 
@@ -93,7 +84,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
                         #pair.object,
                         #(#wire_arguments,)*
                         #context,
-                        ::core::option::Option::Some(#abi_callback),
+                        #abi_callback,
                     )
                 },
             )

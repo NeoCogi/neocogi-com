@@ -63,6 +63,17 @@ impl ExampleObject for DynamicExampleObject {
         Ok(())
     }
 
+    fn layout_info(
+        &self,
+        mut has_area: neocogi_com_sdk::NcOutputWriter<'_, bool>,
+        mut orientation: neocogi_com_sdk::NcOutputWriter<'_, bool>,
+    ) -> Result<Option<ComArc<INcStringAbi>>, NcStatus> {
+        let extent = self.extent.get();
+        has_area.push(extent.width != 0 && extent.height != 0)?;
+        orientation.extend_from_slice(&[extent.height > extent.width, extent.width > extent.height])?;
+        Ok(self.caption.try_borrow().map_err(|_| NC_E_BUSY)?.clone())
+    }
+
     /// Commits dimensions before invoking the observer.
     fn resize(&self, extent: Extent) -> Result<(), NcStatus> {
         self.extent.set(extent);

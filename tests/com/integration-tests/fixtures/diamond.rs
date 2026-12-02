@@ -87,7 +87,7 @@ fn payload_offset<T: neocogi_com_sdk::ComObject + neocogi_com_sdk::__NcSharedCon
 #[test]
 fn repeated_diamond_adds_no_per_object_interface_storage() {
     assert_eq!(ITopAbi::INTERFACE_CHAIN.len(), 15);
-    assert_eq!(Diamond::<()>::COM_INTERFACE_COUNT, 16); // Includes canonical IUnknown.
+    assert_eq!(Diamond::<()>::COM_INTERFACE_COUNT, 16); // Includes IUnknown.
     assert_eq!(
         payload_offset(Diamond {
             value: Rc::new(RefCell::new(0)),
@@ -245,7 +245,7 @@ fn conflicting_diamond_cannot_construct_an_object() {
 }
 
 #[com_object(interfaces())]
-/// An owner with no public capabilities still has a canonical IUnknown projection.
+/// An owner with no public capabilities still implements IUnknown.
 struct UnknownOnly<T: 'static> {
     /// Generic local state must not be needed to infer the absent provider list.
     value: T,

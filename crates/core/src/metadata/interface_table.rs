@@ -85,7 +85,7 @@ const fn seen_in_earlier_roots(chains: &[&[&NcInterfaceDescriptor]], root: usize
     false
 }
 
-/// Counts canonical IUnknown and the distinct projections of already-unique roots.
+/// Counts IUnknown and the distinct projections of already-unique roots.
 ///
 /// Rust attribute macros can compose roots that were resolved independently.
 /// Only cross-root duplicates need comparison, so one wide root is linear.
@@ -109,16 +109,16 @@ pub const fn __nc_count_object_interfaces(chains: &[&[&NcInterfaceDescriptor]]) 
 
 /// Assembles compact runtime pointers in canonical query order at compile time.
 ///
+/// Slot zero always points to this provider image's exact IUnknown table.
 /// Descriptors and typed entries share their selected root's ordered positions.
 /// Even a discarded duplicate must have the exact descriptor and provider pair.
 #[doc(hidden)]
 pub const fn __nc_object_interface_vtables<T, const N: usize>(
-    unknown: *const IUnknownVTable,
     chains: &[&[&NcInterfaceDescriptor]],
     providers: &[&[ComInterfaceTableEntry<T>]],
 ) -> [*const IUnknownVTable; N] {
     assert!(chains.len() == providers.len(), "object has differing interface and provider root counts");
-    let mut result = [unknown; N];
+    let mut result = [&raw const crate::lifetime::IUNKNOWN_VTABLE; N];
     let mut output = 1;
     let mut root = 0;
     while root < chains.len() {

@@ -172,12 +172,15 @@ static FOREIGN_EXCHANGE: consumer::IExchangeVTable = consumer::IExchangeVTable {
     produce: foreign_produce,
 };
 
-/// Forwards the same two-word C input to the real producer's checked thunk.
-/// The negative test supplies readable, strongly retained consumer storage.
+/// Converts a consumer argument to the producer's exact revision before forwarding.
 unsafe extern "C" fn foreign_accept(object: *mut core::ffi::c_void, value: neocogi_com_sdk::ComRaw<consumer::IValueAbi>) -> NcStatus {
-    // SAFETY: object is the live concrete producer; marker casting preserves
-    // both raw words. Its thunk checks the expected value identity before use.
-    unsafe { (producer::IExchangeVtblFor::<producer::Exchange>::VTABLE.accept)(object, value.cast()) }
+    // SAFETY: the caller lends a live pair with a readable table. The adapter
+    // must establish the producer's signed revision before entering its thunk.
+    let value = match unsafe { ComRef::<producer::IValueAbi>::try_from_raw(value.cast()) } {
+        Ok(value) => value,
+        Err(status) => return status,
+    };
+    unsafe { (producer::IExchangeVtblFor::<producer::Exchange>::VTABLE.accept)(object, value.as_raw()) }
 }
 
 /// Publishes one owned, readable value with deliberately incompatible metadata.
@@ -201,7 +204,7 @@ unsafe extern "C" fn foreign_produce(object: *mut core::ffi::c_void, output: *mu
 }
 
 #[test]
-fn full_pointer_checks_reject_incompatible_arguments_and_release_owned_returns() {
+fn raw_adapter_rejects_incompatible_borrows_and_releases_rejected_owners() {
     // Genuine dependency revisions change the complete surrounding contract.
     assert_ne!(consumer::IExchangeAbi::ABI_SIGNATURE, producer::IExchangeAbi::ABI_SIGNATURE);
     assert_ne!(consumer::IValueAbi::ABI_SIGNATURE, producer::IValueAbi::ABI_SIGNATURE);
@@ -214,8 +217,8 @@ fn full_pointer_checks_reject_incompatible_arguments_and_release_owned_returns()
     assert!(matches!(exchange_owner.query::<consumer::IExchangeAbi>(), Err(NC_E_ABI_VERSION)));
     assert_eq!(calls.get(), 0);
     // The raw fixture deliberately advertises the consumer exchange while
-    // forwarding typed slots to a different value revision. Storage and shared
-    // lifetime remain the real producer's; no incompatible Rust value is formed.
+    // checking the argument and result against the receiving revision. Storage
+    // and shared lifetime remain the real producer's.
     let raw = exchange_owner.as_raw();
     let exchange = unsafe {
         ComRef::<consumer::IExchangeAbi>::try_from_raw(neocogi_com_sdk::ComRaw {

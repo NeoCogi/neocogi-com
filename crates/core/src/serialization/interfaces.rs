@@ -10,9 +10,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    43u8, 144u8, 165u8, 19u8, 254u8, 247u8, 168u8, 79u8, 169u8, 6u8, 183u8, 72u8, 169u8,
-    185u8, 230u8, 196u8, 212u8, 224u8, 39u8, 33u8, 21u8, 235u8, 219u8, 211u8, 60u8,
-    122u8, 219u8, 185u8, 136u8, 109u8, 118u8, 204u8,
+    93u8, 94u8, 39u8, 177u8, 197u8, 240u8, 59u8, 155u8, 213u8, 16u8, 189u8, 77u8, 105u8,
+    125u8, 52u8, 3u8, 38u8, 101u8, 47u8, 232u8, 161u8, 138u8, 220u8, 59u8, 132u8, 172u8,
+    113u8, 245u8, 222u8, 166u8, 119u8, 121u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.serialization";
@@ -576,7 +576,7 @@ const _: () = {
     }
     impl crate::ComValueType for DiagnosticInfo {
         const VALUE_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-            b"\xB4\xA0\xB0m\x02>\n\x89\x88\x8E\xCE^\x97\xDE\xA8K7\xB2\xA8/\xCE&\x18\x81~\xB4\xD9\x82\xD9\x056z",
+            b"v\x1FU\x82\xE5l2\xD4^\xEF\xB8T[\x8C\xBC\xBA\x85\xFC\xBBO\xDDx+\xDF\xD4wdY\x19-\xE4\x80",
         );
     }
     unsafe impl crate::ComInlineValue for DiagnosticInfo {}
@@ -655,9 +655,9 @@ const _: () = {
 impl DiagnosticInfo {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        52u8, 105u8, 173u8, 193u8, 58u8, 46u8, 182u8, 187u8, 118u8, 142u8, 232u8, 34u8,
-        34u8, 66u8, 190u8, 85u8, 248u8, 22u8, 155u8, 50u8, 69u8, 253u8, 245u8, 31u8,
-        189u8, 218u8, 99u8, 71u8, 212u8, 255u8, 164u8, 133u8,
+        188u8, 74u8, 183u8, 188u8, 28u8, 130u8, 163u8, 187u8, 252u8, 81u8, 161u8, 188u8,
+        4u8, 99u8, 156u8, 83u8, 77u8, 177u8, 155u8, 120u8, 109u8, 6u8, 146u8, 187u8,
+        212u8, 235u8, 159u8, 43u8, 229u8, 159u8, 255u8, 239u8,
     ];
 }
 /// A mutable typed source; each value scope constructs one caller-owned value.
@@ -1140,7 +1140,7 @@ pub struct IDeserializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. The writable buffer pointer is accompanied by `offset: u64`, `capacity: u64`, and a separate `written: *mut u64`. Old contents are not input. Only the successfully reported initialized prefix may be read; count and element storage must not alias.
+    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Only the successfully reported initialized prefix may be read.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1213,7 +1213,7 @@ pub struct IDeserializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
+    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
     ///
     ///On success, `out` receives `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1344,7 +1344,7 @@ pub struct IDeserializerVTable {
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
-    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
+    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
     ///
     ///On success, `out` receives `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1372,7 +1372,7 @@ pub struct IDeserializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `status` uses ABI storage `< crate :: NcStatus as crate :: ComValue > :: AbiRepr` for `crate :: NcStatus`. Passed by value.
-    ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
+    ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -1472,43 +1472,43 @@ const _: () = {
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
         identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
-        identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
-        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
-        identity as __nc_this_2, identity as __nc_status_2, identity as __nc_result_2,
-        identity as __nc_out_2, identity as __nc_this_3, identity as __nc_status_3,
-        identity as __nc_result_3, identity as __nc_out_3, identity as __nc_this_4,
-        identity as __nc_status_4, identity as __nc_result_4, identity as __nc_out_4,
-        identity as __nc_this_5, identity as __nc_status_5, identity as __nc_result_5,
-        identity as __nc_out_5, identity as __nc_this_6, identity as __nc_status_6,
-        identity as __nc_result_6, identity as __nc_out_6, identity as __nc_this_7,
-        identity as __nc_status_7, identity as __nc_result_7, identity as __nc_out_7,
-        identity as __nc_this_8, identity as __nc_status_8, identity as __nc_result_8,
-        identity as __nc_out_8, identity as __nc_this_9, identity as __nc_status_9,
-        identity as __nc_result_9, identity as __nc_out_9, identity as __nc_this_10,
-        identity as __nc_status_10, identity as __nc_result_10, identity as __nc_out_10,
-        identity as __nc_this_11, identity as __nc_status_11, identity as __nc_result_11,
-        identity as __nc_out_11, identity as __nc_this_12, identity as __nc_status_12,
-        identity as __nc_result_12, identity as __nc_out_12, identity as __nc_this_13,
-        identity as __nc_status_13, identity as __nc_result_13, identity as __nc_out_13,
-        identity as __nc_this_14, identity as __nc_status_14, identity as __nc_result_14,
-        identity as __nc_out_14, identity as __nc_this_15, identity as __nc_status_15,
-        identity as __nc_result_15, identity as __nc_out_15, identity as __nc_this_16,
-        identity as __nc_status_16, identity as __nc_result_16, identity as __nc_out_16,
-        identity as __nc_this_17, identity as __nc_status_17, identity as __nc_result_17,
-        identity as __nc_out_17, identity as __nc_this_18, identity as __nc_status_18,
-        identity as __nc_result_18, identity as __nc_out_18, identity as __nc_this_19,
-        identity as __nc_status_19, identity as __nc_result_19, identity as __nc_out_19,
-        identity as __nc_this_20, identity as __nc_status_20, identity as __nc_result_20,
-        identity as __nc_out_20, identity as __nc_this_21, identity as __nc_status_21,
-        identity as __nc_result_21, identity as __nc_out_21, identity as __nc_this_22,
-        identity as __nc_status_22, identity as __nc_result_22, identity as __nc_out_22,
-        identity as __nc_this_23, identity as __nc_status_23, identity as __nc_result_23,
-        identity as __nc_out_23, identity as __nc_this_24, identity as __nc_status_24,
-        identity as __nc_result_24, identity as __nc_out_24, identity as __nc_this_25,
-        identity as __nc_status_25, identity as __nc_result_25, identity as __nc_out_25,
-        identity as __nc_this_26, identity as __nc_status_26, identity as __nc_result_26,
-        identity as __nc_out_26,
+        identity as __nc_scoped_call, identity as __nc_identity, identity as __nc_this_0,
+        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
+        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
+        identity as __nc_out_1, identity as __nc_this_2, identity as __nc_status_2,
+        identity as __nc_result_2, identity as __nc_out_2, identity as __nc_this_3,
+        identity as __nc_status_3, identity as __nc_result_3, identity as __nc_out_3,
+        identity as __nc_this_4, identity as __nc_status_4, identity as __nc_result_4,
+        identity as __nc_out_4, identity as __nc_this_5, identity as __nc_status_5,
+        identity as __nc_result_5, identity as __nc_out_5, identity as __nc_this_6,
+        identity as __nc_status_6, identity as __nc_result_6, identity as __nc_out_6,
+        identity as __nc_this_7, identity as __nc_status_7, identity as __nc_result_7,
+        identity as __nc_out_7, identity as __nc_this_8, identity as __nc_status_8,
+        identity as __nc_result_8, identity as __nc_out_8, identity as __nc_this_9,
+        identity as __nc_status_9, identity as __nc_result_9, identity as __nc_out_9,
+        identity as __nc_this_10, identity as __nc_status_10, identity as __nc_result_10,
+        identity as __nc_out_10, identity as __nc_this_11, identity as __nc_status_11,
+        identity as __nc_result_11, identity as __nc_out_11, identity as __nc_this_12,
+        identity as __nc_status_12, identity as __nc_result_12, identity as __nc_out_12,
+        identity as __nc_this_13, identity as __nc_status_13, identity as __nc_result_13,
+        identity as __nc_out_13, identity as __nc_this_14, identity as __nc_status_14,
+        identity as __nc_result_14, identity as __nc_out_14, identity as __nc_this_15,
+        identity as __nc_status_15, identity as __nc_result_15, identity as __nc_out_15,
+        identity as __nc_this_16, identity as __nc_status_16, identity as __nc_result_16,
+        identity as __nc_out_16, identity as __nc_this_17, identity as __nc_status_17,
+        identity as __nc_result_17, identity as __nc_out_17, identity as __nc_this_18,
+        identity as __nc_status_18, identity as __nc_result_18, identity as __nc_out_18,
+        identity as __nc_this_19, identity as __nc_status_19, identity as __nc_result_19,
+        identity as __nc_out_19, identity as __nc_this_20, identity as __nc_status_20,
+        identity as __nc_result_20, identity as __nc_out_20, identity as __nc_this_21,
+        identity as __nc_status_21, identity as __nc_result_21, identity as __nc_out_21,
+        identity as __nc_this_22, identity as __nc_status_22, identity as __nc_result_22,
+        identity as __nc_out_22, identity as __nc_this_23, identity as __nc_status_23,
+        identity as __nc_result_23, identity as __nc_out_23, identity as __nc_this_24,
+        identity as __nc_status_24, identity as __nc_result_24, identity as __nc_out_24,
+        identity as __nc_this_25, identity as __nc_status_25, identity as __nc_result_25,
+        identity as __nc_out_25, identity as __nc_this_26, identity as __nc_status_26,
+        identity as __nc_result_26, identity as __nc_out_26,
     };
     impl IDeserializerWrapper {
         /// Opens one typed value, charging nesting and construction limits.
@@ -2305,7 +2305,7 @@ const _: () = {
 impl IDeserializerAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x9E\x91\x17\x90\x1A\xCB\xE2\x81\x1F\xD7\xD0\xDB\xEEe8dSg\xBEV\x0CY\x0Fy\xC6\xBC\xD4\xFE0xs\xE0",
+        b"\x8B\x1B\xAFjY\xDB\xF3(V\xFA\xF5\xFE8\xD8\xAF\xBD0\xF3(1\x80$\x87\x9A\x9D#w0\n9\xD9\xCE",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 27usize] = [
@@ -2765,9 +2765,9 @@ impl IDeserializerAbi {
 impl IDeserializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        66u8, 87u8, 222u8, 244u8, 161u8, 16u8, 176u8, 139u8, 53u8, 8u8, 181u8, 149u8,
-        178u8, 63u8, 198u8, 228u8, 125u8, 66u8, 82u8, 223u8, 75u8, 70u8, 74u8, 198u8,
-        149u8, 163u8, 102u8, 101u8, 183u8, 239u8, 171u8, 20u8,
+        48u8, 11u8, 204u8, 162u8, 171u8, 17u8, 113u8, 242u8, 43u8, 79u8, 218u8, 118u8,
+        67u8, 92u8, 219u8, 105u8, 79u8, 178u8, 79u8, 92u8, 201u8, 82u8, 118u8, 11u8,
+        137u8, 132u8, 248u8, 195u8, 185u8, 0u8, 36u8, 25u8,
     ];
 }
 /// Immutable first-failure details on an owning serializer/deserializer session.
@@ -2835,7 +2835,7 @@ pub struct ISerializationDiagnosticsVTable {
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. The writable buffer pointer is accompanied by `offset: u64`, `capacity: u64`, and a separate `written: *mut u64`. Old contents are not input. Only the successfully reported initialized prefix may be read; count and element storage must not alias.
+    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Only the successfully reported initialized prefix may be read.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -2862,7 +2862,7 @@ pub struct ISerializationDiagnosticsVTable {
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. The writable buffer pointer is accompanied by `offset: u64`, `capacity: u64`, and a separate `written: *mut u64`. Old contents are not input. Only the successfully reported initialized prefix may be read; count and element storage must not alias.
+    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Only the successfully reported initialized prefix may be read.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -2933,11 +2933,11 @@ const _: () = {
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
         identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
-        identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
-        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
-        identity as __nc_this_2, identity as __nc_status_2, identity as __nc_result_2,
-        identity as __nc_out_2,
+        identity as __nc_scoped_call, identity as __nc_identity, identity as __nc_this_0,
+        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
+        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
+        identity as __nc_out_1, identity as __nc_this_2, identity as __nc_status_2,
+        identity as __nc_result_2, identity as __nc_out_2,
     };
     impl ISerializationDiagnosticsWrapper {
         /// Copies the first failure's status, coordinates and both text lengths.
@@ -3059,7 +3059,7 @@ const _: () = {
 impl ISerializationDiagnosticsAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xBF\xEA\xD6\0\x19\xF2\xC7Y\x0E\x81\x89U\xC4\xD0I^\xCB-\x94\x14\xCAW\xDDSQY2#\xDD\x9F\xA7\"",
+        b"\xCE\xD4\xEEJ[xv\nc\x13\x94_R\x8F\x9E\x13\xD1x\x8Fd\xB8\x9C\xB3\xD3\x13>N9E\xE5A\xC5",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
@@ -3148,9 +3148,9 @@ impl ISerializationDiagnosticsAbi {
 impl ISerializationDiagnosticsAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        233u8, 23u8, 134u8, 33u8, 114u8, 123u8, 19u8, 238u8, 52u8, 8u8, 205u8, 28u8,
-        54u8, 220u8, 235u8, 209u8, 193u8, 175u8, 216u8, 240u8, 203u8, 116u8, 67u8, 201u8,
-        211u8, 123u8, 69u8, 11u8, 207u8, 104u8, 182u8, 229u8,
+        73u8, 245u8, 68u8, 160u8, 203u8, 36u8, 58u8, 82u8, 238u8, 94u8, 129u8, 141u8,
+        187u8, 166u8, 54u8, 192u8, 251u8, 87u8, 0u8, 203u8, 85u8, 218u8, 252u8, 46u8,
+        146u8, 179u8, 170u8, 225u8, 173u8, 8u8, 15u8, 128u8,
     ];
 }
 /// A format plugin's shared root; each document receives its own exclusive session.
@@ -3230,7 +3230,7 @@ pub struct ISerializationFormatVTable {
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `input` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
+    ///- `input` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
     ///- `max_bytes` uses ABI storage `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u64`. Passed by value.
     ///- `max_elements` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///- `max_depth` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
@@ -3328,9 +3328,10 @@ const _: () = {
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
         identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
-        identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
-        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
+        identity as __nc_scoped_call, identity as __nc_identity, identity as __nc_this_0,
+        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
+        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
+        identity as __nc_out_1,
     };
     impl ISerializationFormatWrapper {
         /// Creates a bounded serializer with format-owned output storage.
@@ -3440,7 +3441,7 @@ const _: () = {
 impl ISerializationFormatAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x8E\x98\xCD\x98\xD4\xFC\xA9\x17_+O\xEC\x87\x8D\xA5j\xCC\x10y\x9Dg\xF0\x9C\xFC(\x8C\x13\xA9\x1CkD\x84",
+        b"\xFB\xEC\x0B\x1B\xE3z\x10Q$\xBBh\x97\xB6\x8D\xDF><\xA8\xC7a\x11\xF6\xDFp\x13a\xB7\x81O\x8A\xCE\x14",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3578,9 +3579,9 @@ impl ISerializationFormatAbi {
 impl ISerializationFormatAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        103u8, 125u8, 79u8, 10u8, 205u8, 171u8, 95u8, 105u8, 246u8, 204u8, 233u8, 0u8,
-        93u8, 54u8, 25u8, 96u8, 25u8, 148u8, 173u8, 84u8, 204u8, 114u8, 127u8, 166u8,
-        73u8, 130u8, 22u8, 158u8, 227u8, 10u8, 15u8, 193u8,
+        144u8, 39u8, 178u8, 71u8, 96u8, 248u8, 44u8, 198u8, 148u8, 184u8, 154u8, 35u8,
+        158u8, 180u8, 145u8, 167u8, 101u8, 77u8, 69u8, 13u8, 58u8, 141u8, 213u8, 218u8,
+        42u8, 239u8, 248u8, 227u8, 161u8, 65u8, 70u8, 212u8,
     ];
 }
 /// Byte output of a completed serializer, independent of its document format.
@@ -3644,7 +3645,7 @@ pub struct ISerializationOutputVTable {
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. The writable buffer pointer is accompanied by `offset: u64`, `capacity: u64`, and a separate `written: *mut u64`. Old contents are not input. Only the successfully reported initialized prefix may be read; count and element storage must not alias.
+    ///- `output` uses ABI storage `* mut < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcOutputWriter < '_ , :: core :: primitive :: u8 >`. Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Only the successfully reported initialized prefix may be read.
     ///
     ///On success, `out` receives `< :: core :: primitive :: u64 as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -3711,9 +3712,10 @@ const _: () = {
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
         identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
-        identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
-        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
+        identity as __nc_scoped_call, identity as __nc_identity, identity as __nc_this_0,
+        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
+        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
+        identity as __nc_out_1,
     };
     impl ISerializationOutputWrapper {
         /// Reports the complete document length after successful finish.
@@ -3793,7 +3795,7 @@ const _: () = {
 impl ISerializationOutputAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"Y\xF2\xF5\xF7\xB9\x9DFp\x824\xD5epT\xD9R *\xB9\x8EH \xE7\xC1\x836\x9F\x9D\xB2\x14\xD9 ",
+        b"\xAE?<\xB7\x17\x8D\x1B\x82d\x06-\xF6\xA6\xEDr\xB6\x05\xA3#\xB4a\xA2\xFB\xB6LH\xD0Sz<\xF1p",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3857,9 +3859,9 @@ impl ISerializationOutputAbi {
 impl ISerializationOutputAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        48u8, 220u8, 86u8, 199u8, 254u8, 237u8, 13u8, 136u8, 157u8, 91u8, 165u8, 93u8,
-        68u8, 74u8, 108u8, 225u8, 113u8, 135u8, 190u8, 90u8, 145u8, 234u8, 230u8, 222u8,
-        62u8, 159u8, 90u8, 64u8, 252u8, 148u8, 120u8, 110u8,
+        219u8, 110u8, 212u8, 234u8, 110u8, 246u8, 22u8, 223u8, 163u8, 64u8, 187u8, 90u8,
+        134u8, 43u8, 229u8, 112u8, 21u8, 247u8, 175u8, 210u8, 200u8, 136u8, 66u8, 202u8,
+        247u8, 255u8, 76u8, 127u8, 153u8, 65u8, 19u8, 71u8,
     ];
 }
 /// One serialization plugin bundles its enabled codecs, with NCB always available.
@@ -3929,7 +3931,7 @@ pub struct ISerializationPluginVTable {
     ///The caller must have shared target access for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
-    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
+    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
     ///
     ///On success, `out` receives `crate :: ComArc < self :: ISerializationFormatAbi >` for `crate :: ComArc < self :: ISerializationFormatAbi >`. The caller receives one shared owner and releases it when finished.
     #[allow(
@@ -3995,9 +3997,10 @@ const _: () = {
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
         identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
-        identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
-        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
+        identity as __nc_scoped_call, identity as __nc_identity, identity as __nc_this_0,
+        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
+        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
+        identity as __nc_out_1,
     };
     impl ISerializationPluginWrapper {
         /// Returns the unconditional default NCB format factory.
@@ -4072,7 +4075,7 @@ const _: () = {
 impl ISerializationPluginAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"'\xDE)G\xD4\0W\xAB\x11\x94\xD2\n\xA2\xBC\x91Ibm\xC4L\x1E+E\x8A\xA6\x9E~\x90\xC2Sa<",
+        b"\x1BO\x98\x1D\nb\xF9\x8F\xB1E\xD2\x85S\xC4\xD8\x1F=v\x10;z\x89\xC1\xB7\xB2\xB9pV\x80\xE1\xFA\x9D",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -4136,9 +4139,9 @@ impl ISerializationPluginAbi {
 impl ISerializationPluginAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        212u8, 253u8, 61u8, 165u8, 73u8, 226u8, 76u8, 72u8, 164u8, 223u8, 161u8, 67u8,
-        14u8, 34u8, 99u8, 17u8, 32u8, 56u8, 225u8, 221u8, 155u8, 59u8, 52u8, 39u8, 68u8,
-        96u8, 105u8, 117u8, 239u8, 249u8, 90u8, 40u8,
+        144u8, 177u8, 79u8, 223u8, 58u8, 238u8, 102u8, 179u8, 7u8, 225u8, 250u8, 165u8,
+        26u8, 62u8, 36u8, 132u8, 120u8, 82u8, 231u8, 40u8, 252u8, 111u8, 209u8, 199u8,
+        128u8, 83u8, 120u8, 71u8, 137u8, 118u8, 105u8, 126u8,
     ];
 }
 /// A mutable format session. Failures poison it; finish commits one complete document.
@@ -4567,7 +4570,7 @@ pub struct ISerializerVTable {
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///- `value` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
+    ///- `value` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4655,7 +4658,7 @@ pub struct ISerializerVTable {
     ///`this` must be the live allocation address paired with this table.
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
+    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4784,7 +4787,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
-    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
+    ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4831,7 +4834,7 @@ pub struct ISerializerVTable {
     ///The caller must have exclusive target access across all projections for the call.
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `status` uses ABI storage `< crate :: NcStatus as crate :: ComValue > :: AbiRepr` for `crate :: NcStatus`. Passed by value.
-    ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.
+    ///- `message` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
     ///
     ///On success, no output value is written.
     #[allow(
@@ -4973,41 +4976,42 @@ const _: () = {
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_writer, identity as __nc_out,
         identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
-        identity as __nc_identity, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
-        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
-        identity as __nc_this_2, identity as __nc_status_2, identity as __nc_result_2,
-        identity as __nc_out_2, identity as __nc_this_3, identity as __nc_status_3,
-        identity as __nc_result_3, identity as __nc_out_3, identity as __nc_this_4,
-        identity as __nc_status_4, identity as __nc_result_4, identity as __nc_out_4,
-        identity as __nc_this_5, identity as __nc_status_5, identity as __nc_result_5,
-        identity as __nc_out_5, identity as __nc_this_6, identity as __nc_status_6,
-        identity as __nc_result_6, identity as __nc_out_6, identity as __nc_this_7,
-        identity as __nc_status_7, identity as __nc_result_7, identity as __nc_out_7,
-        identity as __nc_this_8, identity as __nc_status_8, identity as __nc_result_8,
-        identity as __nc_out_8, identity as __nc_this_9, identity as __nc_status_9,
-        identity as __nc_result_9, identity as __nc_out_9, identity as __nc_this_10,
-        identity as __nc_status_10, identity as __nc_result_10, identity as __nc_out_10,
-        identity as __nc_this_11, identity as __nc_status_11, identity as __nc_result_11,
-        identity as __nc_out_11, identity as __nc_this_12, identity as __nc_status_12,
-        identity as __nc_result_12, identity as __nc_out_12, identity as __nc_this_13,
-        identity as __nc_status_13, identity as __nc_result_13, identity as __nc_out_13,
-        identity as __nc_this_14, identity as __nc_status_14, identity as __nc_result_14,
-        identity as __nc_out_14, identity as __nc_this_15, identity as __nc_status_15,
-        identity as __nc_result_15, identity as __nc_out_15, identity as __nc_this_16,
-        identity as __nc_status_16, identity as __nc_result_16, identity as __nc_out_16,
-        identity as __nc_this_17, identity as __nc_status_17, identity as __nc_result_17,
-        identity as __nc_out_17, identity as __nc_this_18, identity as __nc_status_18,
-        identity as __nc_result_18, identity as __nc_out_18, identity as __nc_this_19,
-        identity as __nc_status_19, identity as __nc_result_19, identity as __nc_out_19,
-        identity as __nc_this_20, identity as __nc_status_20, identity as __nc_result_20,
-        identity as __nc_out_20, identity as __nc_this_21, identity as __nc_status_21,
-        identity as __nc_result_21, identity as __nc_out_21, identity as __nc_this_22,
-        identity as __nc_status_22, identity as __nc_result_22, identity as __nc_out_22,
-        identity as __nc_this_23, identity as __nc_status_23, identity as __nc_result_23,
-        identity as __nc_out_23, identity as __nc_this_24, identity as __nc_status_24,
-        identity as __nc_result_24, identity as __nc_out_24, identity as __nc_this_25,
-        identity as __nc_status_25, identity as __nc_result_25, identity as __nc_out_25,
+        identity as __nc_scoped_call, identity as __nc_identity, identity as __nc_this_0,
+        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
+        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
+        identity as __nc_out_1, identity as __nc_this_2, identity as __nc_status_2,
+        identity as __nc_result_2, identity as __nc_out_2, identity as __nc_this_3,
+        identity as __nc_status_3, identity as __nc_result_3, identity as __nc_out_3,
+        identity as __nc_this_4, identity as __nc_status_4, identity as __nc_result_4,
+        identity as __nc_out_4, identity as __nc_this_5, identity as __nc_status_5,
+        identity as __nc_result_5, identity as __nc_out_5, identity as __nc_this_6,
+        identity as __nc_status_6, identity as __nc_result_6, identity as __nc_out_6,
+        identity as __nc_this_7, identity as __nc_status_7, identity as __nc_result_7,
+        identity as __nc_out_7, identity as __nc_this_8, identity as __nc_status_8,
+        identity as __nc_result_8, identity as __nc_out_8, identity as __nc_this_9,
+        identity as __nc_status_9, identity as __nc_result_9, identity as __nc_out_9,
+        identity as __nc_this_10, identity as __nc_status_10, identity as __nc_result_10,
+        identity as __nc_out_10, identity as __nc_this_11, identity as __nc_status_11,
+        identity as __nc_result_11, identity as __nc_out_11, identity as __nc_this_12,
+        identity as __nc_status_12, identity as __nc_result_12, identity as __nc_out_12,
+        identity as __nc_this_13, identity as __nc_status_13, identity as __nc_result_13,
+        identity as __nc_out_13, identity as __nc_this_14, identity as __nc_status_14,
+        identity as __nc_result_14, identity as __nc_out_14, identity as __nc_this_15,
+        identity as __nc_status_15, identity as __nc_result_15, identity as __nc_out_15,
+        identity as __nc_this_16, identity as __nc_status_16, identity as __nc_result_16,
+        identity as __nc_out_16, identity as __nc_this_17, identity as __nc_status_17,
+        identity as __nc_result_17, identity as __nc_out_17, identity as __nc_this_18,
+        identity as __nc_status_18, identity as __nc_result_18, identity as __nc_out_18,
+        identity as __nc_this_19, identity as __nc_status_19, identity as __nc_result_19,
+        identity as __nc_out_19, identity as __nc_this_20, identity as __nc_status_20,
+        identity as __nc_result_20, identity as __nc_out_20, identity as __nc_this_21,
+        identity as __nc_status_21, identity as __nc_result_21, identity as __nc_out_21,
+        identity as __nc_this_22, identity as __nc_status_22, identity as __nc_result_22,
+        identity as __nc_out_22, identity as __nc_this_23, identity as __nc_status_23,
+        identity as __nc_result_23, identity as __nc_out_23, identity as __nc_this_24,
+        identity as __nc_status_24, identity as __nc_result_24, identity as __nc_out_24,
+        identity as __nc_this_25, identity as __nc_status_25, identity as __nc_result_25,
+        identity as __nc_out_25,
     };
     impl ISerializerWrapper {
         /// Writes a unit value.
@@ -5664,7 +5668,7 @@ const _: () = {
 impl ISerializerAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xE3a\xB0\xCD?\xEE\xACK@\x1A\xEF\xEB\xA4\xD6\xE1n\xC3\t\xE1\x02f\xB0!\xD0\x1A=s\x14%-\xCC%",
+        b"\xB1\x0F?\x183.\xBB\x88\xF1^\xCF\xDD6\x92\x93\x13j\x1C\xF2\x94Y]\xA7\xD1\xBE\xE6\xD6\xDCIIC\xCE",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 26usize] = [
@@ -6228,8 +6232,8 @@ impl ISerializerAbi {
 impl ISerializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        77u8, 86u8, 214u8, 157u8, 136u8, 115u8, 241u8, 183u8, 118u8, 221u8, 196u8, 210u8,
-        97u8, 213u8, 210u8, 93u8, 44u8, 206u8, 30u8, 251u8, 0u8, 24u8, 151u8, 255u8,
-        174u8, 35u8, 154u8, 94u8, 185u8, 34u8, 207u8, 193u8,
+        89u8, 246u8, 101u8, 229u8, 65u8, 34u8, 247u8, 12u8, 246u8, 38u8, 127u8, 102u8,
+        221u8, 235u8, 211u8, 33u8, 64u8, 251u8, 224u8, 188u8, 34u8, 166u8, 185u8, 122u8,
+        232u8, 164u8, 123u8, 214u8, 125u8, 138u8, 12u8, 197u8,
     ];
 }

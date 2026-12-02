@@ -42,6 +42,44 @@ struct RejectedHostPrefix {
     words: [u32; 2],
 }
 
+/// The previous draft used these same fixed prefixes with a different marker.
+/// Exercise both directions with just the storage a rejected reader may inspect.
+#[test]
+fn typed_call_cutover_rejects_the_previous_draft_in_both_directions() {
+    use neocogi_com_sdk::{NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NcHostApi, NC_OK};
+    const PREVIOUS: u32 = 0x4e43_415a;
+    fn previous_descriptor(header: &[u32; 2]) -> NcStatus {
+        if header == &[PREVIOUS, 4] { NC_OK } else { NC_E_ABI_VERSION }
+    }
+    fn previous_host(header: &RejectedHostPrefix) -> NcStatus {
+        if header.size != core::mem::size_of::<NcHostApi>() {
+            return NC_E_ABI_VERSION;
+        }
+        previous_descriptor(&header.words)
+    }
+
+    let old = RejectedHostPrefix {
+        size: core::mem::size_of::<NcHostApi>(),
+        words: [PREVIOUS, 4],
+    };
+    assert_eq!(previous_host(&old), NC_OK);
+    assert_eq!(previous_descriptor(&old.words), NC_OK);
+    // SAFETY: each rejection reads only the available fixed prefix.
+    unsafe {
+        assert_eq!(neocogi_com_sdk::validate_host_api(core::ptr::from_ref(&old).cast()), NC_E_ABI_VERSION);
+        assert_eq!(neocogi_com_sdk::validate_plugin_descriptor(old.words.as_ptr().cast()), NC_E_ABI_VERSION);
+    }
+    let current = neocogi_com_host::initialize_process();
+    let host = RejectedHostPrefix {
+        size: current.size,
+        words: [current.abi_magic, current.abi_version],
+    };
+    assert_eq!(host.words, [NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION]);
+    let descriptor = host_admission::plugin_descriptor();
+    assert_eq!(previous_host(&host), NC_E_ABI_VERSION);
+    assert_eq!(previous_descriptor(&[descriptor.abi_magic, descriptor.abi_version]), NC_E_ABI_VERSION);
+}
+
 /// Old host records are rejected before children or authored code.
 #[test]
 fn retired_host_prefixes_are_rejected_before_authored_acquisition() {
@@ -69,6 +107,7 @@ fn retired_host_prefixes_are_rejected_before_authored_acquisition() {
         [0x4e43_4157, 4], // NCAW preceded tagged optional interface slots.
         [0x4e43_4158, 4], // NCAX used a tagged optional persistence children slot.
         [0x4e43_4159, 4], // NCAY checked generated borrows and used tagged optional interfaces.
+        [0x4e43_415a, 4], // NCAZ used checked boxed inputs and unbound factory acquisition.
         [NC_COM_ABI_MAGIC, 5],
         [NC_COM_ABI_MAGIC, 24],
     ] {
@@ -77,8 +116,8 @@ fn retired_host_prefixes_are_rejected_before_authored_acquisition() {
             words,
         };
         // SAFETY: An unsupported host needs only its aligned readable ABI prefix.
-        let result = unsafe { acquire(core::ptr::from_ref(&prefix).cast()) };
-        assert_eq!(unsafe { result.__nc_complete(descriptor.root_factory) }.unwrap_err(), NC_E_ABI_VERSION);
+        let status = unsafe { neocogi_com_sdk::validate_host_api(core::ptr::from_ref(&prefix).cast()) };
+        assert_eq!(status, NC_E_ABI_VERSION);
         assert_eq!(host_admission::CALLS.load(Ordering::SeqCst), 0);
     }
     let previous = RejectedHostPrefix {
@@ -119,7 +158,7 @@ fn retired_host_prefixes_are_rejected_before_authored_acquisition() {
     }
     // SAFETY: This test executable retains the selected complete process host.
     let result = unsafe { acquire(host) };
-    assert_eq!(unsafe { result.__nc_complete(descriptor.root_factory) }.unwrap_err(), NC_E_CLOSED);
+    assert_eq!(unsafe { result.try_into_raw_owner(descriptor.root_factory) }.unwrap_err(), NC_E_CLOSED);
     assert_eq!(host_admission::CALLS.load(Ordering::SeqCst), 1);
 }
 
@@ -286,7 +325,7 @@ fn generation_child() {
         return;
     }
     // SAFETY: This executable explicitly owns the immutable process host graph.
-    let runtime = unsafe { neocogi_com_sdk::RuntimeHandle::__from_host_api(neocogi_com_host::initialize_process()) }.unwrap();
+    let runtime = unsafe { neocogi_com_sdk::RuntimeHandle::try_from_host_api(neocogi_com_host::initialize_process()) }.unwrap();
     // SAFETY: Parent supplies its own trusted native fixture. Old metadata is
     // admitted only by its prefix; current metadata has complete static backing.
     let plugin = unsafe { runtime.load_plugin_library(path) };

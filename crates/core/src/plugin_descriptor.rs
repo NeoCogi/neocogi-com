@@ -23,13 +23,15 @@ pub const NC_GET_PLUGIN_DESCRIPTOR_SYMBOL: &str = "nc_get_plugin_descriptor";
 ///
 /// # Safety
 ///
-/// `host` satisfies [`crate::validate_host_api`]'s readable-prefix obligations.
+/// The issuer supplies a complete host graph previously checked at independent
+/// ingress with [`crate::validate_host_api`], or constructed by the host itself.
 /// Supported tables and callback code remain immutable for process/Wasm-instance
 /// lifetime and belong to one coherent host supporting concurrent entrypoints.
 /// Caller-owned contexts keep their operation-specific thread/borrow rules.
-/// The callback rejects incompatible hosts before provider code. It initializes
+/// The callback runs on this host without further graph validation. It initializes
 /// the selected return arm and transfers one shared owner only for nonnegative
-/// status. The exact signed interface determines the minimum threading contract.
+/// status. A handwritten bootstrap checks any raw proposal before publishing it.
+/// The exact signed interface determines the minimum threading contract.
 /// Calls may run concurrently. If separate local acquisitions return the same
 /// allocation, the provider must support the overlapping uses it grants.
 /// The callback must not unwind through the C boundary.
@@ -96,9 +98,10 @@ impl NcPluginDescriptor {
 ///
 /// The symbol and C signature are fixed across native ABI versions. A successful
 /// getter lends immutable metadata beginning with the native ABI header.
-/// Calling the getter neither registers the plugin nor acquires a factory. A usable
-/// output slot is cleared before fallible work and remains null on failure.
-/// Null output returns [`NC_E_POINTER`]; validation failures return their status.
+/// Null output returns [`NC_E_POINTER`]. Generated providers write their
+/// compile-time-checked descriptor directly to a usable slot. A handwritten
+/// getter performing fallible work clears the slot first and leaves it null
+/// on failure. Discovery validates the returned graph at the loader boundary.
 ///
 /// # Safety
 ///
@@ -151,15 +154,55 @@ pub unsafe fn validate_plugin_descriptor(plugin: *const NcPluginDescriptor) -> N
         Ok(dependencies) => dependencies,
         Err(status) => return status,
     };
-    for (index, dependency) in dependencies.iter().enumerate() {
-        if dependency.plugin_id.is_nil()
-            || dependency.plugin_id == plugin.plugin_id
-            || dependencies[..index].iter().any(|previous| previous.plugin_id == dependency.plugin_id)
-        {
-            return NC_E_INVALID_ARG;
-        }
+    if dependency_error(plugin.plugin_id, dependencies).is_some() {
+        return NC_E_INVALID_ARG;
     }
     NC_OK
+}
+
+/// A defect in the list of resolved hard dependency identities.
+enum DependencyError {
+    /// Dependencies identify concrete plugins.
+    Nil,
+    /// A plugin cannot require its own registration before it is registered.
+    SelfReference,
+    /// A single provider ID was required at two positions.
+    Duplicate,
+}
+
+/// Both generated and dynamically discovered metadata use resolved GUID values.
+const fn dependency_error(plugin: NcGuid, dependencies: &[NcPluginDependencyDescriptor]) -> Option<DependencyError> {
+    let mut index = 0;
+    while index < dependencies.len() {
+        let id = dependencies[index].plugin_id;
+        if id.is_nil() {
+            return Some(DependencyError::Nil);
+        }
+        if id.const_eq(plugin) {
+            return Some(DependencyError::SelfReference);
+        }
+        let mut previous = 0;
+        while previous < index {
+            if id.const_eq(dependencies[previous].plugin_id) {
+                return Some(DependencyError::Duplicate);
+            }
+            previous += 1;
+        }
+        index += 1;
+    }
+    None
+}
+
+/// Checks resolved values from a generated descriptor while compiling the provider.
+#[doc(hidden)]
+pub const fn __nc_check_plugin_contract(plugin: NcGuid, root: NcInterfaceId, dependencies: &[NcPluginDependencyDescriptor]) {
+    assert!(!root.iid.is_nil() && !root.abi_signature.is_empty(), "unsigned plugin root");
+    match dependency_error(plugin, dependencies) {
+        None => (),
+        Some(DependencyError::Nil) => panic!("nil plugin dependency"),
+        Some(DependencyError::SelfReference) => panic!("self plugin dependency"),
+        Some(DependencyError::Duplicate) => panic!("duplicate plugin dependency GUID"),
+    }
 }
 
 /// Publishes one validated static plugin descriptor through an export.

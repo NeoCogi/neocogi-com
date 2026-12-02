@@ -17,7 +17,7 @@ receiver rejects the proposed method table's identity.
 | Shared owner transfer | A complete `NcRawSharedOwner` transfers one strong reference on the original common shared header. | Check pair shape and exact method identity. Adopt one transferred credit on success and release a complete rejected record through its original header. |
 | Retainable shared borrow | `NcRawSharedLender` lends the live source and coherent shared backing throughout acquisition. | Check both pointer words and the exact interface before constructing an `NcSharedLender`. Rejection leaves the count unchanged. Acquiring from the typed lender adds one independent owner. |
 | Shared raw weak | `NcSharedWeakRaw.control: *mut NcSharedLifetimeState` points to retained shared backing. | Check presence and exact interface. Failed owned adoption releases one shared weak. Wrap a checked borrowed token in `NcSharedWeakLender` before typed decode. |
-| Boxed owner transfer | The complete pair transfers a genuine boxed allocation with a readable table. | Check pair shape and both incoming and canonical identity. Release a complete rejected transfer through boxed allocation metadata. |
+| Checked boxed raw import | A complete pair transfers a genuine boxed allocation with a readable table. | Check pair shape and both incoming and canonical identity. Release a complete rejected transfer through boxed allocation metadata. |
 | Checked raw borrow import | The live lender grants the requested access if identity matches. | Check shape and exact signed interface. The table selects dispatch within the lifetime of that borrow. Acceptance and rejection both leave ownership untouched. |
 | Typed handle or matched callback | Construction, an existing owner or the unsafe matched native contract. | Operate on the declared backing directly. |
 
@@ -33,10 +33,17 @@ and the ownership operation. The shape check establishes only which words are pr
 
 ## Interface validation is independent
 
-Shared selection resolves the full IID and digest in the original allocation's
-catalog without retaining. An owning query retains once after success. A support
+The allocating provider stores its `IUnknown` vtable at `type_info.interfaces[0]`.
+A bound factory erases its owner by taking that table from the original allocation.
+An independent raw producer can call `NcFactoryResult::check_raw` before
+publishing a bound result, or `try_into_raw_owner` to take the checked credit.
+Both reject incomplete pairs and release a complete rejected transfer once.
+An exact `IUnknown` weak query increments only the weak count, including after expiration.
+Promoting a live root weak owner acquires one strong credit and uses slot zero.
+General shared selection resolves the full IID and digest in the original allocation's
+table array without retaining. An owning query retains once after success. A support
 check stops at lookup. Checked shared adoption preserves the incoming callable
-table. Its exact identity must be present in the allocation's catalog, including
+table. Its exact identity must be present in the allocation's table array, including
 when the producer supplies an alternate exact table. An exact same-interface
 query keeps that callable table and changes only ownership.
 Its last strong release destroys the original concrete value regardless of
@@ -54,7 +61,7 @@ which table accompanied that owner.
 
 `ComBox::new` constructs an owner whose private object and vtable fields are both
 `NonNull`. Moving the box into a generated method transfers those same two
-addresses through `into_raw`. A half-null pair can be written directly as a
+addresses in a by-value owning parameter. A half-null pair can be written directly as a
 `ComRaw` because each of its pointer fields can be set independently. For example,
 this code deliberately changes a copy of a valid owner's raw view:
 
@@ -76,12 +83,12 @@ valid, uniquely owned transfer. Calling it on this example would violate its
 safety contract. The generated safe caller always starts with a real box.
 
 A checked boxed owner validates the incoming table's exact identity and the
-allocation's canonical catalog separately, then caches the canonical table.
+allocation's interface tables separately, then takes the vtable listed by the provider.
 Equivalent copied tables with the same identity are allowed. A matching
-incoming table cannot establish canonical membership by itself.
+incoming table alone cannot establish which interfaces the provider implements.
 
-A boxed input transfers its pair by value at dispatch. The thunk settles every
-genuine transfer before any early return. Adopted boxes drop on rejection.
+Generated calls move each box by value. Rust drops every unconsumed owning
+parameter on early return. Forwarding and storing the box preserve its table.
 `ComBox::from_raw` requires the caller to establish both words, exact
 identity, boxed backing and custody. It preserves those words directly.
 Generated method tables live in the provider's image, which must stay loaded

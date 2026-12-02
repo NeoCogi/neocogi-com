@@ -578,8 +578,7 @@ fn build_entries(modules: Vec<Module>) -> Result<Vec<ModuleEntry>, ResolutionErr
                         "choose a nonnil explicit ID or an identity derived from the qualified name",
                     ));
                 }
-                // Owned object composition supplies the canonical IUnknown
-                // projection even without an authored reference to it.
+                // Every owned object implements IUnknown even when its IDL omits it.
                 if id == neocogi_com::IID_IUNKNOWN {
                     return Err(source_error(
                         "EIDL075",
@@ -1877,7 +1876,7 @@ fn fingerprint_modules(entries: &[ModuleEntry]) -> Result<Vec<ContractDigests>, 
 /// the native ABI version. Documentation checks use this same prefix;
 /// changing source provenance or Cargo name mangling must not change its bytes.
 /// Revision 22 lowers optional COM slots to two-word records with null absence.
-pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v22\0";
+pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v23\0";
 
 /// Encodes the native contract and its Rust-only projection in canonical order.
 fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, ContractDigests)]) -> Result<ContractDigests, ResolutionError> {

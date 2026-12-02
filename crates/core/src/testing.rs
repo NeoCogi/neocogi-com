@@ -57,7 +57,7 @@ pub unsafe fn shared_lender_from_raw<T: ComInterface + ?Sized>(lender: NcRawShar
 ///
 /// # Safety
 /// A present pointer lends genuine shared weak backing through acquisition.
-/// Its catalog and provider remain live through any acquired tokens or strong
+/// Its table array and provider remain live through any acquired tokens or strong
 /// owners. The exact interface supplies the required signed permissions.
 pub unsafe fn weak_lender_from_raw<T: ComInterface + ?Sized>(lender: NcSharedWeakRaw) -> Result<NcSharedWeakLender<T>, NcStatus> {
     let control = NonNull::new(lender.control).ok_or(NC_E_POINTER)?;
@@ -79,7 +79,7 @@ pub unsafe fn clone_shared_from_raw<T: ComInterface + ?Sized>(lender: NcRawShare
 /// Selects an exact table without acquiring a reference.
 ///
 /// # Safety
-/// A complete record lends live shared backing and its immutable catalog.
+/// A complete record lends live shared backing and its immutable table array.
 /// The request remains readable through selection.
 pub unsafe fn select_shared(source: NcRawSharedLender<IUnknown>, expected: &NcInterfaceId) -> Result<ComRaw<IUnknown>, NcStatus> {
     let source = NonNullComRaw::new(source.view).ok_or(NC_E_POINTER)?;

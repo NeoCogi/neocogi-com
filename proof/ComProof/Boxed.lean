@@ -28,8 +28,8 @@ The signed interface determines the `Send` and `Sync` implementations of
 will run there. The model records the change of holder in `.transfer`.
 Consuming interface selection also moves the same token and may narrow its mode.
 The idle-owner and narrowing checks are modeled separately. `Wire.lean` models
-checked conversion after an ABI transfer. The generated thunk handles the
-conversion and cleanup of each by-value input independently.
+the explicit checked raw importer. A generated thunk takes every moved input
+as a local with the exact pair supplied by the caller before fallible work.
 -/
 
 namespace ComProof.Boxed
@@ -121,51 +121,32 @@ theorem reachable_writer_is_alone
     claims .exclusive root borrowState.borrows = [(.exclusive, target)] :=
   writer_is_only_claim (reachable_borrows_valid reach) writer
 
-/-- During a thunk's rejected entry, a successfully converted box or an original boxed
-rejection token still owes one drop. The producer supplies genuine transfer
-and idle-owner authority for each complete input. -/
-private def rejectedEntryOwner : Wire.ResultCompletion → Option Wire.PresentPair
-  | .accepted (some (.owned (.boxed owner))) => some owner
-  | .rejected _ (some (.boxed owner)) => some owner
-  | _ => none
+/-- A typed producer moves all `ComBox` values before the method body runs.
+The provider may store a box even if it subsequently returns an error.
+The remaining locals are dropped by their allocating provider. -/
+structure MovedBoxes where
+  stored : List Wire.PresentPair
+  dropped : List Wire.PresentPair
 
-/-- All by-value inputs are converted independently before early return from
-the generated thunk. An error in one slot cannot skip custody in another. -/
-def rejectedEntryCleanup (tables : Wire.TableLookup) (inputs : List (Wire.Identity × Wire.RawPair)) :
-    List Wire.PresentPair :=
-  inputs.filterMap fun (expected, raw) => rejectedEntryOwner (Wire.tryBoxFromRaw tables expected raw)
+def settleMoved (keep : Wire.PresentPair → Bool) (moved : List Wire.PresentPair) : MovedBoxes :=
+  ⟨moved.filter keep, moved.filter (fun p => !keep p)⟩
 
-/-- Neither half-null input owes a box. With another complete box, either
-parameter order leaves one drop at the genuine original allocation. This
-covers both failed boxed identity and failed canonical table selection. -/
-theorem malformed_moved_input_preserves_other_cleanup
-    {bad good : Wire.RawPair}
-    (malformed : bad.tryIntoPresent = .error .malformedPair)
-    (converted : good.tryIntoPresent = .ok original) :
-    ∃ owner : Wire.PresentPair, owner.objectWord = original.objectWord ∧
-      rejectedEntryCleanup tables [(badIdentity, bad), (goodIdentity, good)] = [owner] ∧
-      rejectedEntryCleanup tables [(goodIdentity, good), (badIdentity, bad)] = [owner] := by
-  have badCleanup : rejectedEntryOwner (Wire.tryBoxFromRaw tables badIdentity bad) = none := by
-    simp [Wire.tryBoxFromRaw, malformed, rejectedEntryOwner]
-  suffices goodCleanup : ∃ owner : Wire.PresentPair, owner.objectWord = original.objectWord ∧
-      rejectedEntryOwner (Wire.tryBoxFromRaw tables goodIdentity good) = some owner by
-    obtain ⟨owner, origin, cleanup⟩ := goodCleanup
-    exact ⟨owner, origin, by simp [rejectedEntryCleanup, badCleanup, cleanup],
-      by simp [rejectedEntryCleanup, badCleanup, cleanup]⟩
-  cases supplied : Wire.checkPresent tables.suppliedIdentity goodIdentity original with
-  | error =>
-      exact ⟨original, rfl, by simp [Wire.tryBoxFromRaw, converted, Wire.tryBoxFromPair, supplied,
-        rejectedEntryOwner]⟩
-  | ok checked =>
-      cases checked
-      cases canonical : tables.boxedCanonical original.objectWord goodIdentity with
-      | error =>
-          exact ⟨original, rfl, by simp [Wire.tryBoxFromRaw, converted, Wire.tryBoxFromPair, supplied,
-            canonical, rejectedEntryOwner]⟩
-      | ok table =>
-          exact ⟨{ original with tableWord := table }, rfl, by
-            simp [Wire.tryBoxFromRaw, converted, Wire.tryBoxFromPair, supplied, canonical,
-              rejectedEntryOwner]⟩
+/-- Every moved pair, including an alternate exact table, stays in precisely
+one custody path. Lawful input has one credit per distinct boxed allocation. -/
+theorem moved_pairs_settle_once (keep : Wire.PresentPair → Bool) (pairs : List Wire.PresentPair)
+    (p : Wire.PresentPair) :
+    (settleMoved keep pairs).stored.count p + (settleMoved keep pairs).dropped.count p = pairs.count p := by
+  induction pairs with
+  | nil => rfl
+  | cons head tail ih =>
+    simp only [settleMoved] at *
+    cases k : keep head <;> by_cases eq : head = p <;> simp_all [List.count_cons] <;> omega
+
+example :
+    let pairs : List Wire.PresentPair := [⟨7, 19⟩, ⟨8, 13⟩]
+    (settleMoved (fun _ => false) pairs).dropped = pairs ∧
+    (settleMoved (fun p => p.objectWord == 7) pairs).stored = [⟨7, 19⟩] ∧
+    (settleMoved (fun p => p.objectWord == 7) pairs).dropped = [⟨8, 13⟩] := ⟨rfl, rfl, rfl⟩
 
 /-!
 ## Dropping a box after its borrow ends

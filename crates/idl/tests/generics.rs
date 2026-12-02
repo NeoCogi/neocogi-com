@@ -175,7 +175,7 @@ fn closed_generic_calls_cross_generated_module_boundaries() {
             // SAFETY: The real process host supplies static tables and the
             // generated adapter initializes a result for this exact specialization.
             let raw = unsafe {{
-                (descriptor.acquire.unwrap())(neocogi_com_host::initialize_process()).__nc_complete(descriptor.root_factory)
+                (descriptor.acquire.unwrap())(neocogi_com_host::initialize_process()).try_into_raw_owner(descriptor.root_factory)
             }}.unwrap();
             // SAFETY: the adapter transferred the exact generated specialization.
             let owner = unsafe {{ neocogi_com_sdk::ComArc::<producer::{contract}Abi>::from_raw(raw.cast()) }};

@@ -238,7 +238,10 @@ fn borrowed_builtin_handles_share_copy_and_utf8_validation() {
 #[test]
 fn absent_shared_owner_still_publishes_both_valid_prefixes() {
     let events = Rc::new(Events::default());
-    let receiver = Receiver { events: events.clone(), returned: RefCell::new(None) };
+    let receiver = Receiver {
+        events: events.clone(),
+        returned: RefCell::new(None),
+    };
     // SAFETY: the stack adapter lends its exact pair throughout this test.
     let borrowed = unsafe {
         ComRef::<IDerivedCounterAbi>::from_raw(ComRaw {

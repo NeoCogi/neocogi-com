@@ -12,7 +12,7 @@ for event delivery is private factory wiring, not a reason for cyclic allocation
 | Exclusive | `ComBox::<I>::new(value)` → `ComBox<I>` |
 
 Each constructor allocates once and selects the exact non-null table from the
-provider's static catalog during compilation. After initializing the storage
+provider's static table array during compilation. After initializing the storage
 with the matching lifetime header and supplied value, it publishes the owner
 with that table and the original non-null allocation address. The expected
 owner type can select the interface.
@@ -31,7 +31,7 @@ compile time even though the allocation still implements that interface.
 Constructing `ComBox<IUnknown>` explicitly selects
 the universal Local interface. The Rust compiler checks the selected
 interface's `Send` and `Sync` requirements on the concrete value. A full build
-also checks exact catalog membership when instantiating the constructor.
+also checks exact interface membership when instantiating the constructor.
 
 A factory that needs a weak source identity performs these steps:
 

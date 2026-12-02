@@ -161,6 +161,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
     let output_local = names.binding("__nc_out");
     let scoped_context = names.binding("__nc_scoped_context");
     let scoped_abi_callback = names.binding("__nc_scoped_abi_callback");
+    let scoped_call = names.binding("__nc_scoped_call");
     let identity_local = names.binding("__nc_identity");
     let trait_ident = &name;
     // Implicit format captures do not pass Ident fragments to quote's span
@@ -315,41 +316,16 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
         // Argument bindings are positional and distinct from dispatch helpers.
         // Mixed-site spans additionally isolate ordinary macro expansion.
         let params = method.args.iter().flat_map(raw_vtable_arg_params);
-        // Establish cleanup for every transferred owner before any early return.
-        // Run ComBox::try_from_raw for every boxed input, then report any
-        // conversion errors in argument order. Wire.tryBoxFromRaw models that conversion.
-        // Boxed.rejectedEntryCleanup models cleanup across the arguments.
-        let boxed_inputs_from_raw = method.args.iter().filter_map(|arg| {
-            if !matches!(arg.kind, AbiArgKind::ComBox { .. }) {
-                return None;
-            }
-            let ident = &arg.binding;
-            let ty = &arg.rust_ty;
-            Some(quote! {
-                // SAFETY: the declared input transfers a sole live boxed owner
-                // with its threading capability and no outstanding borrows.
-                let #ident = unsafe { <#ty>::try_from_raw(#ident) };
-            })
-        });
+        // Each by-value ComBox parameter already owns its input when the thunk
+        // starts. Rust drops these locals on any subsequent conversion error.
         let arg_conversions = method.args.iter().map(|arg| match &arg.kind {
-            AbiArgKind::ComBox { .. } => {
-                let ident = &arg.binding;
-                quote! {
-                    let #ident = match #ident {
-                        ::core::result::Result::Ok(#value_local) => #value_local,
-                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
-                    };
-                }
-            },
+            AbiArgKind::ComBox { .. } => quote! {},
             AbiArgKind::BorrowedValue { value_ty } => {
                 let ident = &arg.binding;
                 quote! {
                     // SAFETY: the caller keeps the concrete wire record and
                     // the shared handles it borrows live through this call.
-                    let #ident = match unsafe { #nc::NcValueRef::<#value_ty>::from_raw(#ident) } {
-                        ::core::result::Result::Ok(#value_local) => #value_local,
-                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
-                    };
+                    let #ident = unsafe { #nc::NcValueRef::<#value_ty>::from_wire(&*#ident) };
                 }
             }
             AbiArgKind::Plain => {
@@ -371,7 +347,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 quote! {
                     // SAFETY: initialized input is checked before native access;
                     // identity borrowing additionally requires the codec proof.
-                    let #values = match unsafe { #nc::DecodedInput::<#element_ty>::from_raw(#ptr, #len) } {
+                    let #values = match unsafe { #nc::DecodedInput::<#element_ty>::from_call(#ptr, #len) } {
                         ::core::result::Result::Ok(#values_local) => #values_local,
                         ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
                     };
@@ -386,16 +362,13 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 let values = buffer_values_ident(ident);
                 let written = buffer_written_ident(ident);
                 quote! {
-                    if #written.is_null() || #written.align_offset(::core::mem::align_of::<::core::primitive::u64>()) != 0 {
-                        return #nc::NC_E_POINTER;
-                    }
                     // SAFETY: raw caller grants a separate writable count slot;
                     // rejection never publishes a partially produced prefix.
                     unsafe { *#written = 0; }
                     let mut #values = 0_u64;
                     // SAFETY: raw caller grants exclusive uninitialized wire
                     // capacity. No old destination field is read or decoded.
-                    let #ident = match unsafe { #nc::NcOutputWriter::<#element_ty>::from_raw(#offset, #ptr, #len, &mut #values) } {
+                    let #ident = match unsafe { #nc::NcOutputWriter::<#element_ty>::from_call(#offset, #ptr, #len, &mut #values) } {
                         ::core::result::Result::Ok(#writer_local) => #writer_local,
                         ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
                     };
@@ -437,20 +410,6 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
                 scoped_result::raw_parameters(nc, interface_ty, &scoped_context, &scoped_abi_callback)
             }
         };
-        let check_receiver_pointer = quote! {
-            let ::core::option::Option::Some(#this_local) = ::core::ptr::NonNull::new(#this_local) else {
-                return #nc::NC_E_POINTER;
-            };
-        };
-        let pointer_check = match &method.ok.kind {
-            AbiReturnKind::ScopedBorrow { .. } => scoped_result::abi_callback_check(nc, &scoped_abi_callback),
-            AbiReturnKind::Void => quote! {},
-            AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
-                if #output_local.is_null() {
-                    return #nc::NC_E_POINTER;
-                }
-            },
-        };
         let success_arm = match &method.ok.kind {
             AbiReturnKind::ScopedBorrow { .. } => {
                 scoped_result::success_arm(nc, &value_local, &scoped_context, &scoped_abi_callback, &raw_local)
@@ -463,11 +422,10 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             },
             AbiReturnKind::Plain => quote! {
                 ::core::result::Result::Ok(#value_local) => {
-                    // SAFETY: Non-void thunks checked `__nc_out` for null before the
-                    // Rust method was called.
                     let #raw_local = match #nc::encode_inline(&#value_local) { ::core::result::Result::Ok(#raw_local) => #raw_local, ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(), };
                     #(#buffer_publication)*
-                    unsafe { *#output_local = #raw_local; }
+                    // SAFETY: the caller provides aligned, writable result storage.
+                    unsafe { #output_local.write(#raw_local); }
                     #nc::NC_OK
                 }
             },
@@ -524,11 +482,13 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             };
             // The provider calls the callback before its field guard ends.
             quote! {
-                <#provider as #trait_ident>::#method_ident(#receiver, #(#arg_names,)* |#result_local| {
-                    match #delivery {
-                        #success_arm
-                        #error_arm
-                    }
+                #nc::__nc_scoped_provider(|#scoped_call| {
+                    <#provider as #trait_ident>::#method_ident(#receiver, #(#arg_names,)* |#result_local| {
+                        #scoped_call.finish(match #delivery {
+                            #success_arm
+                            #error_arm
+                        })
+                    })
                 })
             }
         } else {
@@ -563,14 +523,15 @@ fn expand_parts(plan: InterfacePlan, dispatch: ProviderDispatch, nc: &syn::Path)
             /// The interface belongs to the exact live provider storage. The
             /// receiver and every input must jointly satisfy their declared
             /// lifetime and aliasing contracts through the call and any returned reference.
+            /// Required pointers are non-null, aligned and valid for their declared storage.
+            /// Each boxed argument transfers a unique owner with its exact live method table.
             unsafe extern "C" fn #thunk_ident(
                 #this_local: *mut ::core::ffi::c_void,
                 #(#params,)*
                 #out_param
             ) -> #nc::NcStatus {
-                #(#boxed_inputs_from_raw)*
-                #check_receiver_pointer
-                #pointer_check
+                // SAFETY: the receiver is mandatory and live in every typed call.
+                let #this_local = unsafe { ::core::ptr::NonNull::new_unchecked(#this_local) };
                 #(#arg_conversions)*
                 // SAFETY: The paired table identifies the storage. The caller
                 // supplies the lifetime and access declared by this receiver.
@@ -1208,7 +1169,7 @@ fn safe_arg_preparation(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> 
 fn safe_vtable_call_args(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.binding;
     match &arg.kind {
-        AbiArgKind::ComBox { .. } => vec![quote! { #ident.into_raw() }],
+        AbiArgKind::ComBox { .. } => vec![quote! { #ident }],
         AbiArgKind::BorrowedValue { .. } => vec![quote! { #ident.as_ptr() }],
         AbiArgKind::Plain => vec![quote! { #ident }],
         AbiArgKind::ComRef {

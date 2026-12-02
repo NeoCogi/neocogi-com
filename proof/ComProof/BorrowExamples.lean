@@ -5,7 +5,9 @@ import ComProof.Wire
 # Borrow witness traces
 
 These examples instantiate the generic transitions with actual lender and child
-paths. They fail to elaborate if a positive step is accidentally removed or a
+paths. Callback progress in this file exercises the checked replay protocol.
+[BorrowCall](BorrowCall.lean) checks the generated trusted call and its two
+dependencies. These examples fail to elaborate if a positive step is accidentally removed or a
 negative example stops following from the rules. A native endpoint must still
 implement the trace with valid generated bindings and pointer provenance.
 -/
@@ -43,7 +45,7 @@ private def fixtures (slots : List (SlotId × ResultSlot))
 private def fieldGrant (call : Nat) (slot : SlotId) (receiverAccess : Access)
     (receiverMode : Threading) (access : Access) (mode : Threading) : ResultGrant :=
   ⟨call, slot, root, receiverAccess, receiverMode, 10, field, 11, access, access, mode,
-    ⟨7 + slot.declaringInterface, slot.ordinal⟩, ⟨11, 100 + 32 * slot.declaringInterface + slot.ordinal⟩, mode, root⟩
+    ⟨7 + slot.declaringInterface, slot.ordinal⟩, ⟨11, 100 + 32 * slot.declaringInterface + slot.ordinal⟩, mode, root, true⟩
 
 /-- Checked field results keep their receiver's authority tree. -/
 private theorem fieldOrigin {context : CheckedResults} {call slot receiverAccess receiverMode access mode delivery}
@@ -215,7 +217,7 @@ example : lenderAccess .exclusive storedRead = none := rfl
 private def movedSlot : SlotId := ⟨1, 3⟩
 private def movedRoot : Place := Place.root 1
 private def movedGrant : ResultGrant :=
-  ⟨2, movedSlot, root, .shared, localMode, 10, movedRoot, 12, .exclusive, .shared, safeMode, ⟨8, 3⟩, ⟨12, 201⟩, safeMode, movedRoot⟩
+  ⟨2, movedSlot, root, .shared, localMode, 10, movedRoot, 12, .exclusive, .shared, safeMode, ⟨8, 3⟩, ⟨12, 201⟩, safeMode, movedRoot, true⟩
 private def movedContext : CheckedResults := fixtures
   [(movedSlot, movedGrant.declaration .callback)] [(movedGrant, .callback)]
 private def movedCallback : Tree := .reading movedRoot ⟨.callback, safeMode, .result movedGrant⟩ .idle .idle
@@ -284,7 +286,7 @@ private def guardChild : Place := guardRoot.descend [0]
 private def guardSibling : Place := guardRoot.descend [1]
 private def guardGrant : ResultGrant :=
   ⟨3, guardedSlot, root, .shared, localMode, 10, guardChild, 11, .exclusive, .exclusive, sendMode,
-    ⟨9, 4⟩, ⟨11, 202⟩, localMode, guardRoot⟩
+    ⟨9, 4⟩, ⟨11, 202⟩, localMode, guardRoot, true⟩
 private def siblingGrant : ResultGrant :=
   { guardGrant with invocation := 30, lender := guardSibling, lenderObject := 12, pair := ⟨12, 202⟩ }
 private def replacedGrant : ResultGrant := { siblingGrant with invocation := 31, lender := guardChild }
@@ -321,7 +323,7 @@ private theorem installGuardCallback :
     BorrowStep guardContext .exclusive guardRoot localMode (projectGuard guardGrant (guardReborrow .idle))
       (.issue .callback (.result guardGrant)) (projectGuard guardGrant (guardReborrow (guardCallback .idle))) :=
   .inWriter (.inWriter (.writeIdle (.lenderCallback (grant := guardGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩
-    (by decide)) trivial) (fun _ => ⟨rfl, trivial⟩)) (fun _ => ⟨rfl, rfl⟩)
+    (by decide)) trivial) trivial) (fun _ => rfl)
 
 example : ∃ last, Trace guardContext .exclusive guardRoot localMode State.start
     [.issue .ordinary (.guardProjection guardGrant), .issue .ordinary .reborrow,
@@ -405,15 +407,12 @@ example (after : Tree) :
   intro step
   cases step with
   | inWriter _ compatible =>
-      have same := (compatible (by decide)).2
+      have same := compatible rfl
       change 12 = 11 at same
       cases same
 
 example (borrowMode : Threading) :
-    ¬ (Event.issue .callback (.result guardGrant)).canNest ⟨.worker, borrowMode, .reborrow⟩ := by
-  intro nested
-  have same := (nested (by decide)).1
-  cases same
+    (Event.issue .callback (.result guardGrant)).canNest ⟨.worker, borrowMode, .reborrow⟩ := trivial
 
 /-!
 ## Shared callbacks and independent workers
@@ -492,7 +491,7 @@ private def guardedSharedRoot : Place := Place.root 3
 private def sharedIdentity : Wire.Identity := ⟨7, 9⟩
 private def sameAllocationGrant : ResultGrant :=
   ⟨12, sameAllocationSlot, root, .shared, localMode, 10, guardedSharedRoot, 10, .shared, .shared, safeMode,
-    sharedIdentity, ⟨10, 41⟩, safeMode, guardedSharedRoot⟩
+    sharedIdentity, ⟨10, 41⟩, safeMode, guardedSharedRoot, true⟩
 private def secondAllocationGrant : ResultGrant := { sameAllocationGrant with invocation := 13 }
 private def sharedTableIdentity (table : Nat) : Option Wire.Identity :=
   match table with
@@ -693,7 +692,7 @@ private theorem enterLocalFacet :
     Step localGuardContext .shared guardedSharedRoot safeMode { State.start with borrows := selectedGuard }
       (.issue .callback (.result localGrant)) (observed selectedGuardInCallback localGrant .running) :=
   .enter (.inReader (.readIdle (.lenderCallback (grant := localGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩ (by decide))
-    trivial) (fun _ => ⟨rfl, trivial⟩)) (fun _ => ⟨rfl, rfl, rfl, within_self _⟩) rfl
+    trivial) trivial) (fun _ => ⟨rfl, rfl, rfl, within_self _⟩) rfl
 
 example : ∃ last, Trace localGuardContext .shared guardedSharedRoot safeMode State.start
     [.issue .ordinary .facetSelection, .issue .callback (.result localGrant),

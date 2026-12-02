@@ -101,7 +101,7 @@ and `downgrade`, using the core-owned member inventory. Legal data names cannot
 capture implementation support or positional locals. See the
 [identifier policy](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_GENERATED_IDENTIFIER_HYGIENE.md).
 
-`com_object` generates typed storage and an exact interface catalog. A factory
+`com_object` generates typed storage and an array of vtables for the interfaces the object implements. A factory
 publishes initialized objects through its typed methods. Handwritten helpers such as `ComStringExt::to_string` remain
 separate because they add bounded copying, allocation, and UTF-8 validation
 rather than duplicate a generated interface method.
@@ -241,7 +241,12 @@ let button = factory.create_button()?;
 
 `load_plugin_library` requires `nc_get_plugin_descriptor`, validates
 plugin metadata and hard dependencies, and registers the plugin atomically.
-Acquisition compares the exact factory signature before invoking bootstrap.
+For repeated calls, `plugin.bind_root::<MyFactoryAbi>()?` checks the full
+interface identity once. Call `acquire()?` on the resulting binding for each
+independent owner. It retains access to the host that issued the registration.
+Custom hosts can check their raw service graph at first ingress with
+`RuntimeHandle::try_from_host_api`. The issuing host supplies that same
+process-lived graph to each bound bootstrap, including nested acquisitions.
 Unconnected contract revisions can coexist; incompatible calls fail with
 `NC_E_ABI_VERSION`. Every live plugin load is mandatory: path conversion,
 loading, metadata validation, dependency and registration

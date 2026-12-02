@@ -1,18 +1,14 @@
-//! Index selection and checked completion of required root factory transfers.
+//! Binds one registered root contract and forwards its factory transfers.
 //!
-//! Resolution copies a validated bootstrap under the catalog read guard.
-//! The caller drops the guard before invoking provider code.
+//! Binding captures the process-lived descriptor while holding the catalog
+//! read guard. Each later call uses that descriptor directly.
 
-use neocogi_com::{IUnknown, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_OUT_OF_RANGE, NcAcquirePluginFactory, NcInterfaceId, NcPluginRegistration, NcStatus};
+use neocogi_com::{NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_OUT_OF_RANGE, NcBoundFactory, NcInterfaceId, NcPluginRegistration, NcStatus};
 
 use crate::plugin_registry::PluginRegistry;
 
 /// Resolves the signed root contract of an issued ordinal without running provider code.
-pub(crate) fn resolve_factory(
-    registry: &PluginRegistry,
-    registration: NcPluginRegistration,
-    expected: NcInterfaceId,
-) -> Result<NcAcquirePluginFactory, NcStatus> {
+pub(crate) fn resolve_factory(registry: &PluginRegistry, registration: NcPluginRegistration, expected: NcInterfaceId) -> Result<NcBoundFactory, NcStatus> {
     let registered = registry.plugin_at(registration).ok_or(NC_E_OUT_OF_RANGE)?;
     let description = registered.descriptor.get();
     if description.root_factory.iid != expected.iid {
@@ -21,22 +17,26 @@ pub(crate) fn resolve_factory(
     if description.root_factory.abi_signature != expected.abi_signature {
         return Err(NC_E_ABI_VERSION);
     }
-    Ok(description.acquire.expect("validated plugin descriptor has a bootstrap callback"))
+    Ok(NcBoundFactory {
+        context: core::ptr::from_ref(description).cast(),
+        acquire: acquire_bound,
+    })
 }
 
-/// Invokes the resolved bootstrap and validates its transferred owner record.
-/// `Wire.accepted_factory_forward_preserves_record` models forwarding the
-/// same object and signed root table to the SDK after completion.
+/// Runs a previously bound bootstrap without a registry lock or another identity
+/// lookup. The descriptor and its code stay pinned throughout process lifetime.
 ///
 /// # Safety
-/// The callback is the process-lived bootstrap returned by resolution and
-/// honors the admitted ABI. The expected digest remains readable and immutable
-/// for this call. The caller releases the catalog guard before provider entry.
-pub(crate) unsafe fn acquire_factory(acquire: NcAcquirePluginFactory, expected: NcInterfaceId) -> Result<neocogi_com::NcRawSharedOwner<IUnknown>, NcStatus> {
-    // SAFETY: The resolved callback remains mapped and the stock host supplies
-    // a coherent process-lived service graph. The callback grants the raw
-    // completion contract and its selected arm's initialized storage.
-    unsafe { acquire(crate::initialize_process()).__nc_complete(expected) }
+/// The context comes from `resolve_factory` on this host.
+unsafe extern "C" fn acquire_bound(context: *const core::ffi::c_void) -> neocogi_com::NcFactoryResult {
+    let descriptor = unsafe { &*context.cast::<neocogi_com::NcPluginDescriptor>() };
+    // SAFETY: Registration checked the callback once on the immutable descriptor.
+    let bootstrap = unsafe { descriptor.acquire.unwrap_unchecked() };
+    let result = unsafe { bootstrap(&crate::api::HOST_API) };
+    if result.status().is_err() {
+        crate::api::emit_error(neocogi_com::NC_DEBUG_TYPE_RUNTIME, result.status(), "interface plugin acquisition failed");
+    }
+    result
 }
 
 #[cfg(test)]
@@ -119,11 +119,16 @@ mod tests {
     };
 
     /// Registers a fixture and invokes the stock host slot with its advertised identity.
-    fn acquire_from_host(description: &'static NcPluginDescriptor) -> NcFactoryResult {
+    fn bind_from_host(description: &'static NcPluginDescriptor) -> NcBoundFactory {
         // SAFETY: The descriptor and all reachable storage remain immutable and live.
         let info = unsafe { crate::state::RuntimeState::global().register_plugin_descriptor(description) }.unwrap();
         // SAFETY: The process host issued this ordinal and the expected digest is immutable.
-        unsafe { ((*crate::initialize_process().runtime).acquire_factory_plugin)(info.registration, description.root_factory) }
+        let mut out = core::mem::MaybeUninit::uninit();
+        assert_eq!(
+            unsafe { ((*crate::initialize_process().runtime).bind_factory_plugin)(info.registration, description.root_factory, out.as_mut_ptr()) },
+            neocogi_com::NC_OK
+        );
+        unsafe { out.assume_init() }
     }
 
     /// Confirms lookup and invocation transfer one identity-checked owner.
@@ -132,9 +137,10 @@ mod tests {
         let _fixture = FIXTURE_LOCK.lock().unwrap();
         FACTORY_DROPS.store(0, Ordering::SeqCst);
         FACTORY_FREES.store(0, Ordering::SeqCst);
-        let result = acquire_from_host(&DESCRIPTION);
+        let binding = bind_from_host(&DESCRIPTION);
+        let result = unsafe { (binding.acquire)(binding.context) };
         // SAFETY: The stock host transfers the validated live fixture pair.
-        let out = unsafe { result.__nc_complete(FACTORY_INTERFACE) }.unwrap();
+        let out = unsafe { result.try_into_raw_owner(FACTORY_INTERFACE) }.unwrap();
         assert_eq!(out.view.object, FACTORY_OBJECT.load(Ordering::SeqCst));
         assert_eq!(out.view.vtable, &VTABLE as *const IUnknownVTable);
         assert_eq!(FACTORY_FREES.load(Ordering::SeqCst), 0);
@@ -167,39 +173,5 @@ mod tests {
             NC_E_OUT_OF_RANGE
         );
         assert_eq!(FACTORY_ACQUISITIONS.load(Ordering::SeqCst), 0);
-    }
-
-    /// Rejected owned pairs are consumed once without asking for another projection.
-    #[test]
-    fn rejects_the_returned_projection_without_querying_it() {
-        let _fixture = FIXTURE_LOCK.lock().unwrap();
-        static DIFFERENT_SIGNATURE: [u8; 32] = {
-            let mut bytes = [7; 32];
-            bytes[31] = 8;
-            bytes
-        };
-        for (name, expected, status) in [
-            ("nc.tests.acquisition.wrong_iid", IUnknown::INTERFACE_ID, NC_E_NOINTERFACE),
-            (
-                "nc.tests.acquisition.wrong_digest",
-                NcInterfaceId::new(FACTORY_ID, NcAbiDigest::from_static(&DIFFERENT_SIGNATURE)),
-                NC_E_ABI_VERSION,
-            ),
-        ] {
-            for counter in [&FACTORY_DROPS, &FACTORY_FREES] {
-                counter.store(0, Ordering::SeqCst);
-            }
-            let description = Box::leak(Box::new(NcPluginDescriptor {
-                plugin_id: guid_from_qualified_name(name),
-                qualified_name: NcStaticUtf8::from_static(name),
-                root_factory: expected,
-                ..DESCRIPTION
-            }));
-            let result = acquire_from_host(description);
-            assert_eq!(FACTORY_FREES.load(Ordering::SeqCst), 1);
-            assert_eq!(FACTORY_DROPS.load(Ordering::SeqCst), 1);
-            // SAFETY: The stock host result obeys the factory transfer contract.
-            assert_eq!(unsafe { result.__nc_complete(expected) }.unwrap_err(), status);
-        }
     }
 }

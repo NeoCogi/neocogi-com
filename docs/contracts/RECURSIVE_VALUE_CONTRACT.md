@@ -180,7 +180,7 @@ Raw callers must supply initialized, aligned, readable, live active storage and
 valid COM headers. A checked decoder cannot prove arbitrary address readability.
 Before a typed read, each active strong field supplies its exact object/table
 pair and each active weak field supplies its control pointer. The source borrow
-covers acquisition. The selected table, catalog and method code stay live for
+covers acquisition. The selected table, table array and method code stay live for
 each acquired strong owner. A weak reference keeps the control and its cleanup
 code live through final weak release. Decoding a weak field never upgrades it.
 These obligations do not require a boolean byte or enum tag already to be valid;

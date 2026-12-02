@@ -69,9 +69,11 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
     let native = arg.rust_ty.to_token_stream();
     let contract = match &arg.kind {
         AbiArgKind::ComBox { .. } => {
-            "The by-value pair transfers the sole boxed owner on entry regardless of status. End all dependent borrows before dispatch and supply readable metadata for that allocation."
+            "The by-value pair transfers the sole boxed owner on entry regardless of status. End all dependent borrows before dispatch. Its exact method table and code must remain live while the recipient can use the box."
         }
-        AbiArgKind::BorrowedValue { .. } => "The pointed-to checked representation is borrowed; the receiver acquires owned fields before retaining data.",
+        AbiArgKind::BorrowedValue { .. } => {
+            "Supply a non-null, aligned pointer to an initialized wire record. Keep the record and its active pointees live through the call."
+        }
         AbiArgKind::Plain => "Passed by value.",
         AbiArgKind::ComRef { access, .. } => match access {
             InterfaceBorrow::Shared => "Supply two non-null pointers to the exact interface with live shared access through the call.",
@@ -83,9 +85,11 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
                 "Supply two null pointers for absence or two non-null pointers to the exact interface with exclusive target access through the call."
             }
         },
-        AbiArgKind::CopyFromBufferOffset { .. } => "The readable buffer pointer is accompanied by `offset: u64` and `len: u64`.",
+        AbiArgKind::CopyFromBufferOffset { .. } => {
+            "Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer."
+        }
         AbiArgKind::OutputBuffer { .. } => {
-            "The writable buffer pointer is accompanied by `offset: u64`, `capacity: u64`, and a separate `written: *mut u64`. Old contents are not input. Only the successfully reported initialized prefix may be read; count and element storage must not alias."
+            "Supply the offset, capacity and aligned, exclusively writable wire storage. Empty capacity may use a null element pointer. Supply a distinct, aligned writable `written: *mut u64` even for empty storage. Only the successfully reported initialized prefix may be read."
         }
     };
     vec![literal_doc(

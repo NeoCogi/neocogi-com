@@ -25,8 +25,7 @@ use crate::{ComInterface, __NcSupportedBy};
 /// The opaque unsized field prevents safe replacement of the underlying pair,
 /// including generic `mem::swap` from the generated type's own module.
 /// The ancestry starts with this interface and then lists its exact declared
-/// bases, including all transitive bases. Implicit `IUnknown` is supplied by
-/// the object catalog.
+/// bases, including all transitive bases. Every object's interface table array also includes `IUnknown`.
 pub unsafe trait ComRustInterface: ComInterface + Sized {
     /// Generated method wrapper whose lifetime is tied to its lending handle.
     type Wrapper: ?Sized;

@@ -60,6 +60,17 @@ impl ExampleObject for ExampleObjectImplementation {
         Ok(())
     }
 
+    fn layout_info(
+        &self,
+        mut has_area: neocogi_com_sdk::NcOutputWriter<'_, bool>,
+        mut orientation: neocogi_com_sdk::NcOutputWriter<'_, bool>,
+    ) -> Result<Option<ComArc<INcStringAbi>>, NcStatus> {
+        let extent = self.extent.get();
+        has_area.push(extent.width != 0 && extent.height != 0)?;
+        orientation.extend_from_slice(&[extent.height > extent.width, extent.width > extent.height])?;
+        Ok(self.caption.try_borrow().map_err(|_| NC_E_BUSY)?.clone())
+    }
+
     /// Publishes dimensions before calling the observer.
     fn resize(&self, extent: Extent) -> Result<(), NcStatus> {
         self.extent.set(extent);
@@ -191,7 +202,7 @@ fn complete_plugin_info_and_direct_acquisition_work_without_filesystem_path() {
     // Direct root acquisition without knowing the interface type in advance.
     let root = plugin.acquire_root_erased().expect("direct root acquisition failed");
 
-    // Query canonical IUnknown and specific factory capability.
+    // Query IUnknown and the factory interface.
     let factory = root.query::<ExampleFactoryAbi>().expect("root must query ExampleFactoryAbi");
     let object = factory
         .create(
@@ -278,7 +289,7 @@ mod service_root {
         drop(first);
         assert_eq!(DROPPED.load(Ordering::SeqCst), 2);
         let erased: ComArc<IUnknown> = copy.acquire_root_erased().unwrap();
-        // SAFETY: The live erased reference supplies a canonical IUnknown table
+        // SAFETY: The live erased reference supplies the provider's IUnknown vtable
         // and its process-lived identity.
         assert_eq!(unsafe { *(*erased.as_raw().vtable).interface_id }, IUnknown::INTERFACE_ID);
         assert_eq!(erased.supports_interface_id(&IServiceAbi::INTERFACE_ID), Ok(()));
@@ -307,21 +318,21 @@ mod failed_root {
     /// Invalid host access is rejected before provider code enters, and a
     /// provider error carrying a success status is normalized.
     #[test]
-    fn bootstrap_admits_the_host_then_normalizes_provider_error() {
+    fn raw_host_validation_precedes_bootstrap_and_provider_error_is_normalized() {
         let acquire = plugin_descriptor().acquire.unwrap();
         let expected = ExampleFactoryAbi::INTERFACE_ID;
         // SAFETY: A null host is a supported rejection input, and the expected
         // interface uses its exact immutable signature.
-        assert_eq!(unsafe { acquire(core::ptr::null()).__nc_complete(expected) }.unwrap_err(), NC_E_POINTER);
+        assert_eq!(unsafe { neocogi_com_sdk::validate_host_api(core::ptr::null()) }, NC_E_POINTER);
         assert_eq!(CALLED.load(Ordering::SeqCst), 0);
         let mut incompatible = *neocogi_com_host::initialize_process();
         incompatible.abi_version += 1;
         // SAFETY: Readable unsupported prefix; all child tables remain static.
-        assert_eq!(unsafe { acquire(&incompatible).__nc_complete(expected) }.unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
+        assert_eq!(unsafe { neocogi_com_sdk::validate_host_api(&incompatible) }, neocogi_com_sdk::NC_E_ABI_VERSION);
         assert_eq!(CALLED.load(Ordering::SeqCst), 0);
         // SAFETY: The host tables live for the process, and the expected
         // identity is the root contract advertised by this bootstrap.
-        assert_eq!(unsafe { acquire(neocogi_com_host::initialize_process()).__nc_complete(expected) }.unwrap_err(), NC_E_INVALID_ARG);
+        assert_eq!(unsafe { acquire(neocogi_com_host::initialize_process()).try_into_raw_owner(expected) }.unwrap_err(), NC_E_INVALID_ARG);
         assert_eq!(CALLED.load(Ordering::SeqCst), 1);
     }
 }
@@ -329,5 +340,5 @@ mod failed_root {
 /// Initializes this final test executable's selected host and admits its static tables.
 fn host_runtime() -> neocogi_com_sdk::RuntimeHandle {
     // SAFETY: the explicit implementation owns its complete process-lived graph.
-    unsafe { neocogi_com_sdk::RuntimeHandle::__from_host_api(neocogi_com_host::initialize_process()) }.expect("test host API is compatible")
+    unsafe { neocogi_com_sdk::RuntimeHandle::try_from_host_api(neocogi_com_host::initialize_process()) }.expect("test host API is compatible")
 }

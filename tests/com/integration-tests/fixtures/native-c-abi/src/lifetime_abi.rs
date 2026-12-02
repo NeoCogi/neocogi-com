@@ -205,7 +205,7 @@ unsafe extern "C" fn nc_test_weak_upgrade(source: NcSharedWeakRaw, requested: *c
 /// Borrows the C token through the shared weak wire codec and acquires one credit.
 ///
 /// # Safety
-/// A present token keeps genuine shared backing and the canonical root catalog
+/// A present token keeps genuine shared backing and the provider's IUnknown vtable
 /// live for this call.
 unsafe fn decode_weak(source: &NcSharedWeakRaw) -> Result<ComWeak<IUnknown>, NcStatus> {
     let lender = unsafe { testing::weak_lender_from_raw(*source) }?;

@@ -27,7 +27,7 @@ pub struct RuntimeHandle {
 }
 
 impl RuntimeHandle {
-    /// Admits the raw host description for host implementation/bootstrap code.
+    /// Checks a raw host service graph at its first independent ingress.
     ///
     /// Prefix checks reject null/short/incompatible tables before complete typed
     /// borrows. Admission invokes no callbacks and retains no outer-record
@@ -41,29 +41,38 @@ impl RuntimeHandle {
     /// same host owner. Host entrypoints support concurrent access through handle
     /// copies; opaque caller-owned contexts retain their documented thread and
     /// exclusive-borrow requirements. Registered views carry stable ordinals
-    /// from this plugin table and process-lived root identities. Factory
-    /// acquisition must match the requested signed identity before bootstrap
-    /// and honor the required shared transfer and threading contracts.
+    /// from this plugin table and process-lived root identities. Binding checks
+    /// the requested signed identity once. The bound callback uses its issuing
+    /// host and honors the shared transfer and threading contracts on every call.
     /// Checks cannot prove these obligations; a static outer record alone
     /// does not establish raw child lifetimes.
-    #[doc(hidden)]
-    pub unsafe fn __from_host_api(host: *const NcHostApi) -> Result<Self, NcStatus> {
+    pub unsafe fn try_from_host_api(host: *const NcHostApi) -> Result<Self, NcStatus> {
         // SAFETY: The caller supplies the validator's prefix/backing obligations.
         let status = unsafe { validate_host_api(host) };
         if status.is_err() {
             return Err(status);
         }
+        Ok(unsafe { Self::__from_validated_host_api(host) })
+    }
+
+    /// Borrows the tables of a host graph already checked at its independent ingress.
+    ///
+    /// # Safety
+    /// `host` is a complete, current, coherent graph meeting all the process-lived
+    /// table and threading guarantees of `try_from_host_api`.
+    #[doc(hidden)]
+    pub unsafe fn __from_validated_host_api(host: *const NcHostApi) -> Self {
         // SAFETY: Admission established all current sizes/versions. The caller
         // separately guarantees valid immutable process-lived child tables/code.
         let host = unsafe { &*host };
-        Ok(Self {
+        Self {
             // SAFETY: Complete child tables and their lifetimes are promised above.
             runtime: unsafe { &*host.runtime },
             // SAFETY: Same immutable process-lived host graph.
             debug: unsafe { &*host.debug },
             // SAFETY: Same immutable process-lived host graph.
             persistence: unsafe { &*host.persistence },
-        })
+        }
     }
 
     /// Returns the admitted native ABI version for this host.

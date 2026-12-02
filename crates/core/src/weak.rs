@@ -14,7 +14,7 @@ use crate::{__NcSupportedBy, ComInterface, ComArc, IUnknown, NcStatus};
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct NcSharedWeakRaw {
-    /// Header at the allocation's canonical object address, retained through
+    /// Header at the allocation address, retained through
     /// shared weak operations even after the concrete value is destroyed.
     pub control: *mut NcSharedLifetimeState,
 }
@@ -85,7 +85,7 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
     ///
     /// # Safety
     /// The non-null token must own one weak reference to NcSharedLifetimeState with
-    /// matching provider metadata at the canonical allocation address.
+    /// matching provider metadata at the original allocation address.
     /// Its provider supports atomic promotion and keeps the immutable interface
     /// lookup valid until the last weak reference is released. T's signed
     /// permissions govern promotion and its rollback, including destruction,
@@ -132,7 +132,15 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
     /// describes moving the acquired strong count into the returned `ComArc`.
     pub fn upgrade(&self) -> Result<Option<ComArc<T>>, NcStatus> {
         // SAFETY: self retains the provider token and its original threading mode.
-        let raw = unsafe { NcSharedLifetimeState::upgrade(self.control, &T::INTERFACE_ID) }?;
+        let raw = unsafe {
+            NcSharedLifetimeState::upgrade(self.control, |header| {
+                if const { T::INTERFACE_ID.const_eq(IUnknown::INTERFACE_ID) } {
+                    Ok(header.iunknown_vtable())
+                } else {
+                    header.try_cast(&T::INTERFACE_ID)
+                }
+            })
+        }?;
         Ok(raw.map(|view| {
             // SAFETY: promotion validated T and acquired one credit on the original object.
             unsafe { ComArc::__nc_from_non_null_parts(view.object, view.vtable.cast()) }
@@ -158,11 +166,12 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
     where
         U: ComInterface + __NcSupportedBy<T>,
     {
-        if !const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) } {
+        if !const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) || U::INTERFACE_ID.const_eq(IUnknown::INTERFACE_ID) } {
             // SAFETY: this observer retains the common shared header and class tables.
             unsafe { self.control.as_ref().try_cast(&U::INTERFACE_ID) }?;
         }
-        // SAFETY: validation precedes acquisition and this token remains alive.
+        // SAFETY: This token retains the control and establishes membership for
+        // its own interface and IUnknown. Other identities were found above.
         unsafe { self.control.as_ref().weak_retain() };
         Ok(ComWeak {
             control: self.control,
@@ -170,7 +179,7 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
         })
     }
 
-    /// Compares canonical lifetime identities without promoting either object.
+    /// Compares allocation addresses without promoting either object.
     /// Retaining the control blocks prevents address reuse while comparison is possible.
     pub fn same_object<U: ComInterface + ?Sized>(&self, other: &ComWeak<U>) -> bool {
         self.control == other.control

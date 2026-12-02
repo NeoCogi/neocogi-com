@@ -29,9 +29,9 @@ pub const NC_COM_ABI_VERSION: u32 = 4;
 /// Fixed marker before the version in native plugin descriptors and host APIs.
 ///
 /// This identifies the header family before the reader consults the version.
-/// NCAZ identifies the ABI with typed interface borrows and two-word optional interface slots.
+/// NCBA identifies typed method arguments, mandatory callbacks and bound factory acquisition.
 /// It rejects previous layouts before reading their descriptor or host tails.
-pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_415a;
+pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_4241;
 
 /// Stable identity for one COM interface ABI contract.
 ///

@@ -1,6 +1,6 @@
 //! The root `IUnknown` contract and the marker for C-shaped COM interfaces.
 //!
-//! This module fixes the canonical `IUnknown` identity, raw handle pair, vtable prefix,
+//! This module fixes the `IUnknown` identity, raw handle pair, vtable prefix,
 //! and empty method descriptor. Generated and built-in interfaces implement
 //! [`ComInterface`] to describe their identity, vtable type, and common identity prefix, independent of object layout.
 
@@ -50,7 +50,7 @@ pub struct IUnknownVTable {
     pub interface_id: *const NcInterfaceId,
 }
 
-/// Canonical identity-only root method table for all owned objects.
+/// The provider's built-in `IUnknown` vtable. It contains only the interface identity.
 pub static IUNKNOWN_VTABLE: IUnknownVTable = IUnknownVTable { interface_id: &IUNKNOWN_INTERFACE_ID };
 
 // SAFETY: Vtables contain only function pointers and
@@ -95,7 +95,7 @@ unsafe impl Sync for IUnknownVTable {}
 ///   signed requirements when granting access to a method receiver. A projection
 ///   uses the selected interface's permissions.
 /// - Ownership transfers are governed by the declaring ABI slot. A shared
-///   owner relies on a common shared lifetime header with a catalog for its view.
+///   owner relies on a common shared lifetime header whose interface tables include the selected interface.
 ///   A boxed owner relies on the allocation's boxed lifetime header.
 ///
 /// Violating these invariants can make safe operations such as
@@ -133,7 +133,7 @@ pub unsafe trait __NcSupportedBy<Source: ?Sized> {}
 // SAFETY: the Local IUnknown interface requires neither Send nor Sync.
 unsafe impl<Source: ?Sized> __NcSupportedBy<Source> for IUnknown {}
 
-// SAFETY: IUnknown names the canonical common vtable contract. Its marker stores
+// SAFETY: IUnknown names the common vtable prefix. Its marker stores
 // no object data; the constants describe the exact built-in root interface.
 unsafe impl ComInterface for IUnknown {
     const INTERFACE_ID: NcInterfaceId = IUNKNOWN_INTERFACE_ID;
@@ -147,7 +147,7 @@ impl IUnknown {
     pub const ABI_SIGNATURE: NcAbiDigest = IUNKNOWN_ABI_SIGNATURE;
     /// Stable identity for this interface ABI contract.
     pub const INTERFACE_ID: NcInterfaceId = IUNKNOWN_INTERFACE_ID;
-    /// Canonical zero-method descriptor for the root COM interface.
+    /// Descriptor for the root COM interface, which has no methods.
     ///
     /// Every generated object contains exactly one mapping to this interface
     /// contract. `#[com_object]` inserts that mapping automatically; users list
@@ -162,15 +162,15 @@ impl IUnknown {
     };
 }
 
-/// Finds a canonical table by the identity already stored in its common prefix.
+/// Finds the provider's vtable whose prefix contains the requested interface identity.
 ///
 /// This shared lookup has no implementation-type parameter and reads no inspection
 /// descriptors. The caller owns reference transfer, so failed lookup cannot leak a
 /// reference and successful lookup alone does not extend the allocation's lifetime.
-/// The same selection works in constant evaluation for generated static catalogs.
+/// The same selection works in constant evaluation for generated static interface tables.
 ///
 /// # Safety
-/// The immutable provider catalog contains one canonical table per nominal IID.
+/// The provider supplies one immutable vtable per interface IID.
 /// Each table has a permanently valid, immutable IUnknownVTable prefix and a
 /// readable, immutable exact identity. Pair the returned table with its matching allocation.
 #[doc(hidden)]
@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn static_table_selection_uses_the_runtime_identity_contract() {
         const TABLES: &[*const IUnknownVTable] = &[&IUNKNOWN_VTABLE];
-        // SAFETY: the catalog contains the permanent boxed IUnknown table.
+        // SAFETY: the table array contains the permanent boxed IUnknown table.
         const EXACT: Result<*const IUnknownVTable, NcStatus> = unsafe { __nc_find_interface(TABLES, &IUNKNOWN_INTERFACE_ID) };
         const STALE: Result<*const IUnknownVTable, NcStatus> =
             unsafe { __nc_find_interface(TABLES, &NcInterfaceId::new(IID_IUNKNOWN, NcAbiDigest::from_static(&[0; 32]))) };

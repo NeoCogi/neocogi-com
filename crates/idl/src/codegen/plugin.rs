@@ -182,7 +182,6 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
     let adapter = names.fresh("__nc_acquire_plugin_root");
     let output = names.binding("__nc_output");
     let host = names.binding("__nc_host_api");
-    let status = names.binding("__nc_status");
 
     let binding_imports = names.binding_imports();
     Ok(quote! {
@@ -201,6 +200,8 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
             #(#dependencies,)*
         ];
 
+        const _: () = #nc::__nc_check_plugin_contract(#plugin_id, <#interface as #nc::ComInterface>::INTERFACE_ID, &#dependencies_name);
+
         /// Immutable plugin metadata consumed by the host runtime.
         static #descriptor_name: #nc::NcPluginDescriptor = #nc::NcPluginDescriptor {
             abi_magic: #nc::NC_COM_ABI_MAGIC,
@@ -214,19 +215,14 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
             acquire: ::core::option::Option::Some(#adapter),
         };
 
-        /// Admits the host before calling the provider and transfers one typed root
-        /// in the success arm of the native result.
+        /// Runs the provider on the issuer's validated host and transfers its exact root.
         ///
         /// # Safety
-        /// A nonnull `host` grants readable prefixes and, for a supported header,
-        /// a complete immutable coherent process-lived graph of tables and callable code,
-        /// with concurrent host entrypoints and documented per-context ownership.
+        /// The caller supplies a complete, validated process-lived host graph with
+        /// concurrently callable functions and keeps its tables and code live.
         unsafe extern "C" fn #adapter(#host: *const #nc::NcHostApi) -> #nc::NcFactoryResult {
-            // SAFETY: the caller supplies the readable, process-lived host graph.
-            match unsafe { #nc::RuntimeHandle::__from_host_api(#host) } {
-                ::core::result::Result::Ok(#host) => #nc::NcFactoryResult::__nc_from_result::<#interface>(#acquire(#host)),
-                ::core::result::Result::Err(#status) => #nc::NcFactoryResult::__nc_failure(#status),
-            }
+            let #host = unsafe { #nc::RuntimeHandle::__from_validated_host_api(#host) };
+            #nc::NcFactoryResult::__nc_from_result::<#interface>(#acquire(#host))
         }
 
         &#descriptor_name
@@ -245,8 +241,13 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
         #[cfg(feature = "dynamic-plugin")]
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn #export(#output: *mut *const #nc::NcPluginDescriptor) -> #nc::NcStatus {
-            // SAFETY: the descriptor is immutable static data owned by this library.
-            unsafe { #nc::return_plugin_descriptor(#output, #accessor()) }
+            if #output.is_null() {
+                return #nc::NC_E_POINTER;
+            }
+            // SAFETY: The caller supplied one writable slot. This immutable
+            // descriptor and its resolved dependencies were checked at compile time.
+            unsafe { #output.write(#accessor()) };
+            #nc::NC_OK
         }
         };
     })
