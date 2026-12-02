@@ -98,7 +98,7 @@ point back to the named Lean definitions and theorems.
 | A generated method can store, drop, or return a moved box. Returning or forwarding the same box preserves both incoming words and removes the sole owner from local cleanup. The caller publishes it after all companion buffers validate, or drops it once on the first error. | [Boxed](ComProof/Boxed.lean) `moved_pairs_settle_once`, `returned_input_leaves_locals`, `returned_input_published`, and `returned_input_released_on_buffer_error` | [Boxed owner](../crates/core/src/boxed.rs) with [stored and forwarded inputs](../tests/com/integration-tests/exclusive_com.rs) and [returned-input success and failure](../tests/com/integration-tests/foundation_values.rs) |
 | Moving an owner requires an idle borrow tree, and a caller checks result status before reading output; cross-call forwarding, storage across errors, and exact drop counts are established by the generated Rust fixtures. | [Boxed](ComProof/Boxed.lean) `owner_action_requires_idle`, `Step.transfer`, [Wire](ComProof/Wire.lean) `failed_result_ignores_output` | [`forwarded_owners_drop_or_remain_stored_after_error`](../tests/com/integration-tests/exclusive_com.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs) |
 | A moved input can supply a receiver-bound borrow after being stored or a scoped borrow while still local. | [Borrow examples](ComProof/BorrowExamples.lean) | `moved_inputs_support_receiver_and_scoped_borrows` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
-| The generated continuation completes its own call with one ABI delivery, including absence, on success. A refusal ends the call before delivery. A present callback and its workers finish against the same grant. | [Call dependencies](ComProof/BorrowCall.lean) `Deliver`, `NormalReturn`, `normal_return_delivery`, `finish_needs_no_dependents` | [Scoped result helper](../crates/core/src/scoped_result.rs) and [generated callback controls](../tests/com/integration-tests/exclusive_com.rs) |
+| The generated continuation completes its own call with one ABI delivery, including absence, on success. A refusal ends the call before delivery. A present callback and its workers finish against the same grant. | [Call dependencies](ComProof/BorrowCall.lean) `Deliver`, `Resume.forwarded_pair`, `NormalReturn`, `normal_return_delivery`, `finish_needs_no_dependents` | [Scoped result helper](../crates/core/src/scoped_result.rs) and [generated callback controls](../tests/com/integration-tests/exclusive_com.rs) |
 | A derived mutable borrow reaches an ordinary or scoped lender through its first base. | [Borrow examples](ComProof/BorrowExamples.lean) | Runtime test in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) and compiler probes in [interface_wrapper_type_checks.rs](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
 
 ## Proof boundary
@@ -128,18 +128,38 @@ including the inherited callback through an exclusive first base.
 [BorrowCall](ComProof/BorrowCall.lean) models the invocation using stable live
 edge identities. Beginning a call reserves the receiver and separately reborrows
 each present interface argument with the access declared for that parameter.
-An absent optional argument creates no edge. The caller regains the arguments
-when the method returns, even when the callback receives an unrelated field.
+An absent optional argument creates no edge. Returning from the method ends its
+borrow of each argument’s source, even when the callback receives an unrelated
+field. Generated Rust methods take `ComMut<'_, I>` by value. Passing a named
+`arg` moves that wrapper. Passing `arg.as_com_mut()` creates a shorter reborrow
+and lets the caller use `arg` after the call. The proof tracks access to the
+lender. Rust tracks whether the named local has moved.
 The implementation can share a mutable input between a local worker and the
 callback. That worker must join before the method returns. An ordinary getter
-called inside the callback can lend its receiver’s child. Its own arguments
-become available as soon as the getter returns. The child remains available
+called inside the callback can lend its receiver’s child. Its argument
+reservations end when the getter returns. The child remains available
 through its last use inside the callback. The generated Rust examples exercise
 both calls and rustc rejects capturing the input or returning the child.
-The result depends on the receiver reservation and its actual lender. A nested
-call can use its own private borrows. The enclosing implementation’s private
-arguments stay out of scope. An ordinary getter returning `Result` can pass an
-error back to the callback. A direct getter panics on a negative ABI status. A receiver-derived field
+An implementation can also pass its own borrowed argument to another scoped
+method. The inner method reserves that argument for its fresh invocation. The
+modeled forwarding path passes the exact object and table from its callback to
+the outer continuation. The outer implementation can keep a shared worker
+borrow across delegation and join it after the inner method returns.
+The caller uses that view while both methods are active. The outer callback
+returns first, then the inner callback and method return, then the outer method
+releases its arguments and receiver. Each implementation can name its own
+private edges. A separately invoked getter needs its own source. An implementation
+can also make scoped calls before and after delivering absence. The outer user
+closure runs only on a present delivery.
+
+For an ordinary getter, the invoking Rust binding chooses how to project the
+native status. Two bindings can invoke the same signed slot and observe the
+same error inside one callback. The fallible binding returns `Err(status)`.
+The direct binding panics after native return. In an unwind-enabled build a
+local `catch_unwind` can catch that panic inside the Rust callback. All modeled
+native returns preserve the no-unwind boundary.
+
+The result depends on the receiver reservation and its actual lender. A receiver-derived field
 uses its reservation once. A sibling or independent object has its own
 lender edge. Edges retain their actual place, object, available mode and
 signed permissions. An exclusive guard may take shared field access while a

@@ -673,35 +673,45 @@ module BorrowCall =
     // Reservation and Argument identify the ComRef/ComMut reborrows passed to one
     // invocation. ImplementationBorrow is a local reborrow of either (e.g. a worker).
     type Origin =
-        | Owner | Reborrow of Scope | Result of ResultGrant * Delivery
+        | Owner | Reborrow of Scope | Result of ResultGrant * Delivery * recipient: uint64 option
         | Reservation of invocation: uint64 | Argument of invocation: uint64
         | ImplementationBorrow of invocation: uint64 * Scope
     type View = { Place: Place; Object: nativeint; Mode: Threading; Access: Access }
     type Edge = { Key: uint64; View: View; Origin: Origin; Depends: (uint64 * Access option) list }
     type Frame = { Edges: Map<uint64, Edge>; Next: uint64; Issued: Set<uint64>; Delivered: Set<uint64> }
+    /// The Rust binding determines the projection of a native status for this invocation.
+    [<RequireQualifiedAccess>]
+    type Projection = Direct | Fallible
     // Arguments names the caller's source edge for each borrowed interface
     // parameter in declaration order. E.g. Option<ComMut<I>> uses
     // { Access = Exclusive; Optional = true } and None or Some source.
     type Selection =
         { Receiver: uint64; Lender: uint64; Taken: Access; Grant: ResultGrant; Delivery: Delivery
-          Arguments: uint64 option list }
+          Arguments: uint64 option list; Projection: Projection }
     type Parameter = { Access: Access; Optional: bool }
     type Context =
         { Results: CheckedResults; Selected: uint64 -> Selection option
-          Parameters: SlotId -> Parameter list; ReturnsResult: SlotId -> bool
+          Parameters: SlotId -> Parameter list; UnwindEnabled: bool
           FieldAt: Edge -> Place -> nativeint option }
     type Call =
         // Each pair records a present caller argument and its invocation-local reborrow.
-        private { CalledSelection: Selection; Reserved: uint64; Arguments: (uint64 * uint64) list }
+        private { CalledSelection: Selection; Reserved: uint64; Arguments: (uint64 * uint64) list; InvokedBy: uint64 option }
         member this.Selection = this.CalledSelection
         member this.Reservation = this.Reserved
 
     let private implementationCall edge =
         match edge.Origin with
         | Argument id | Reservation id | ImplementationBorrow (id, _) -> Some id
-        | Owner | Reborrow _ | Result _ -> None
+        | Result (_, _, recipient) -> recipient
+        | Owner | Reborrow _ -> None
 
-    let private callerVisible edge = (implementationCall edge).IsNone
+    // The implementation acting as the caller may also lend its own private edges.
+    let private visibleTo actor edge = (implementationCall edge).IsNone || implementationCall edge = actor
+
+    let private borrowOrigin actor scope =
+        match actor with
+        | Some invocation -> ImplementationBorrow (invocation, scope)
+        | None -> Reborrow scope
 
     let private uses key frame =
         frame.Edges |> Map.values |> Seq.collect _.Depends |> Seq.choose (fun (parent, taken) -> if parent = key then taken else None)
@@ -731,42 +741,47 @@ module BorrowCall =
             Some { frame with Edges = Map.remove key frame.Edges }
         | _ -> None
 
-    let reborrow key scope taken frame =
+    let private reborrowFor actor key scope taken frame =
         match Map.tryFind key frame.Edges with
         | Some edge when available frame edge taken && (scope <> Scope.Worker || canSend edge.View.Mode taken) ->
-            Some (install frame { edge.View with Access = taken } (Reborrow scope) [(key, Some taken)])
+            Some (install frame { edge.View with Access = taken } (borrowOrigin actor scope) [(key, Some taken)])
         | _ -> None
 
-    // A present interface argument acquires a reborrow for this invocation.
+    let reborrow key scope taken frame = reborrowFor None key scope taken frame
+
+    // Each present interface argument reserves access to its source for this call.
+    // Rust moves a named ComMut passed by value. The frame tracks the underlying lender.
     // Sequential reservation also checks conflicts among arguments and the receiver.
-    let rec private reserveArguments invocation frame parameters inputs =
+    let rec private reserveArguments actor invocation frame parameters inputs =
         match parameters, inputs with
         | [], [] -> Some ([], frame)
-        | param :: ps, None :: args when param.Optional -> reserveArguments invocation frame ps args
+        | param :: ps, None :: args when param.Optional -> reserveArguments actor invocation frame ps args
         | param :: ps, Some key :: args ->
             match Map.tryFind key frame.Edges with
-            | Some source when callerVisible source && available frame source param.Access ->
+            | Some source when visibleTo actor source && available frame source param.Access ->
                 let next = install frame { source.View with Access = param.Access } (Argument invocation) [(key, Some param.Access)]
-                reserveArguments invocation next ps args |> Option.map (fun (rest, after) -> (key, frame.Next) :: rest, after)
+                reserveArguments actor invocation next ps args |> Option.map (fun (rest, after) -> (key, frame.Next) :: rest, after)
             | _ -> None
         | _ -> None
 
-    let beginCall context invocation frame =
+    let private beginFrom actor context invocation frame =
         context.Selected invocation
         |> Option.bind (fun s ->
             let g = s.Grant
             match Map.tryFind s.Receiver frame.Edges with
-            | Some edge when callerVisible edge && context.Results.InvokedSlot invocation = Some g.Slot
+            | Some edge when visibleTo actor edge && context.Results.InvokedSlot invocation = Some g.Slot
                              && context.Results.Slots g.Slot = Some (declaration g s.Delivery)
                              && (s.Delivery <> Delivery.Callback || g.Optional)
                              && not (Set.contains invocation frame.Issued) && g.Invocation = invocation
                              && edge.View.Place = g.Receiver && edge.View.Object = g.ReceiverObject
                              && edge.View.Mode = g.ReceiverMode && available frame edge g.ReceiverAccess ->
                 let next = install frame { edge.View with Access = g.ReceiverAccess } (Reservation invocation) [(edge.Key, Some g.ReceiverAccess)]
-                reserveArguments invocation next (context.Parameters g.Slot) s.Arguments
+                reserveArguments actor invocation next (context.Parameters g.Slot) s.Arguments
                 |> Option.map (fun (args, after) ->
-                    { CalledSelection = s; Reserved = frame.Next; Arguments = args }, { after with Issued = Set.add invocation frame.Issued })
+                    { CalledSelection = s; Reserved = frame.Next; Arguments = args; InvokedBy = actor }, { after with Issued = Set.add invocation frame.Issued })
             | _ -> None)
+
+    let beginCall context invocation frame = beginFrom None context invocation frame
 
     let deliver context (call: Call) frame =
         let s = call.Selection
@@ -790,7 +805,7 @@ module BorrowCall =
             else
                 let parents = if one then [(reserved.Key, Some s.Taken)] else [reserved.Key, None; source.Key, Some s.Taken]
                 let next = install frame { Place = g.Lender; Object = g.LenderObject; Mode = g.Mode; Access = g.Access }
-                                         (Result (g, s.Delivery)) parents
+                                         (Result (g, s.Delivery, call.InvokedBy)) parents
                 Some { next with Delivered = Set.add g.Invocation frame.Delivered }
         | _ -> None
 
@@ -815,76 +830,117 @@ module BorrowCall =
            || Set.contains call.Selection.Grant.Invocation frame.Delivered then None
         else returnFrom call frame |> Option.map (fun after -> Receipt (call, status, [None], after))
 
-    /// Callback bodies replay only valid reborrows, ends, joins, and nested native calls.
+    /// Observation by the Rust binding once an ordinary slot returns without a borrow.
+    [<RequireQualifiedAccess>]
+    type EmptyOutcome = Absent | Error of int32 | Panic of int32
+
+    let ordinaryOutcome (call: Call) status =
+        if status < 0 then
+            Some (if call.Selection.Projection = Projection.Fallible then EmptyOutcome.Error status else EmptyOutcome.Panic status)
+        elif call.Selection.Grant.Optional then Some EmptyOutcome.Absent
+        else None
+
+    /// Callback code can use its own edges and invoke further native methods.
     type BodyEvent =
         | BorrowFrom of uint64 * Scope * Access
         | EndReborrow of uint64 * Scope
-        // container.child(): the ordinary call returns now; the result stays live until EndOrdinary.
         | OrdinaryPresent of invocation: uint64
         | EndOrdinary of resultKey: uint64
         | OrdinaryEmpty of invocation: uint64 * status: int32
+        // catch_unwind is local to the callback, after the native getter returned.
+        | CatchDirectError of invocation: uint64 * status: int32
         | Nested of invocation: uint64 * status: int32 * ScopedReturn
     and ScopedReturn =
         | Refusal | Absence | Present of BodyEvent list
-        // The implementation may hold its own reborrows across the user's callback.
         | WithLocalBorrows of beforeDelivery: LocalEvent list * callback: BodyEvent list * afterDelivery: LocalEvent list
-    and LocalEvent = LocalBorrow of uint64 * Scope * Access | LocalFinish of uint64 * Scope
+        | WithAbsence of beforeDelivery: LocalEvent list * afterDelivery: LocalEvent list
+        // The inner callback passes its live view to this implementation's continuation.
+        // A present inner outcome carries the final recipient's callback body.
+        | Forward of beforeCall: LocalEvent list * invocation: uint64 * innerStatus: int32 * inner: ScopedReturn * afterCall: LocalEvent list
+    and LocalEvent =
+        | LocalBorrow of uint64 * Scope * Access | LocalFinish of uint64 * Scope
+        | LocalCall of invocation: uint64 * status: int32 * ScopedReturn
 
-    let private localSteps (call: Call) events frame =
+    let private endOrdinary actor key frame =
+        match Map.tryFind key frame.Edges with
+        | Some { Origin = Result (g, Delivery.Ordinary, recipient) as origin; Depends = (receiver, _) :: _ } when actor = recipient ->
+            finish key origin frame |> Option.bind (finish receiver (Reservation g.Invocation))
+        | _ -> None
+
+    // A pending outer continuation belongs to the forwarding implementation.
+    // Resume it inside the inner callback, with the result edge still live.
+    let rec private scopedReturnTo pending ctx (call: Call) status outcome frame =
+        let grant = call.Selection.Grant
+        match outcome with
+        | Refusal -> refuse call status frame
+        | Absence -> absent call status frame
+        | WithAbsence (prepare, cleanup) when status >= 0 && call.Selection.Delivery = Delivery.Callback && grant.Optional ->
+            localSteps ctx call prepare frame
+            |> Option.filter (fun prepared -> not (Set.contains grant.Invocation prepared.Delivered))
+            |> Option.bind (localSteps ctx call cleanup) |> Option.bind (absent call status)
+        | Present body -> scopedReturnTo pending ctx call status (WithLocalBorrows ([], body, [])) frame
+        | WithLocalBorrows (prepare, body, cleanup) when status >= 0 && call.Selection.Delivery = Delivery.Callback ->
+            localSteps ctx call prepare frame |> Option.bind (fun prepared ->
+                deliver ctx call prepared |> Option.bind (resume pending ctx call prepared.Next body)
+                |> Option.bind (finish prepared.Next (Result (grant, Delivery.Callback, call.InvokedBy))))
+            |> Option.bind (localSteps ctx call cleanup)
+            |> Option.bind (returnFrom call)
+            |> Option.map (fun after -> Receipt (call, status, [Some grant.Pair], after))
+        | Forward (prepare, invocation, innerStatus, innerOutcome, cleanup) when status >= 0 && call.Selection.Delivery = Delivery.Callback ->
+            localSteps ctx call prepare frame |> Option.bind (beginFrom (Some grant.Invocation) ctx invocation)
+            |> Option.bind (fun (inner, reserved) ->
+                scopedReturnTo (call :: pending) ctx inner innerStatus innerOutcome reserved
+                |> Option.bind (fun (Receipt (_, _, deliveries, next)) ->
+                    if deliveries = [Some inner.Selection.Grant.Pair] then Some next else None))
+            |> Option.bind (localSteps ctx call cleanup) |> Option.bind (returnFrom call)
+            |> Option.map (fun after -> Receipt (call, status, [Some grant.Pair], after))
+        | WithLocalBorrows _ | WithAbsence _ | Forward _ -> None
+    and private resume pending ctx (inner: Call) key body frame =
+        match pending with
+        | [] -> runBody inner.InvokedBy ctx body frame
+        | outer :: rest when outer.Selection.Lender = key && outer.Selection.Grant.Pair = inner.Selection.Grant.Pair ->
+            deliver ctx outer frame |> Option.bind (resume rest ctx outer frame.Next body)
+            |> Option.bind (finish frame.Next (Result (outer.Selection.Grant, Delivery.Callback, outer.InvokedBy)))
+        | _ -> None
+    and private localSteps ctx (call: Call) events frame =
+        let actor = Some call.Selection.Grant.Invocation
         (Some frame, events) ||> List.fold (fun state event ->
             state |> Option.bind (fun current ->
                 match event with
                 | LocalBorrow (key, scope, access) ->
-                    match Map.tryFind key current.Edges with
-                    | Some edge when implementationCall edge = Some call.Selection.Grant.Invocation
-                                     && available current edge access && (scope <> Scope.Worker || canSend edge.View.Mode access) ->
-                        Some (install current { edge.View with Access = access }
-                                (ImplementationBorrow (call.Selection.Grant.Invocation, scope)) [(key, Some access)])
-                    | _ -> None
-                | LocalFinish (key, scope) -> finish key (ImplementationBorrow (call.Selection.Grant.Invocation, scope)) current))
-
-    let private endOrdinary key frame =
-        match Map.tryFind key frame.Edges with
-        | Some { Origin = Result (g, Delivery.Ordinary) as origin; Depends = (receiver, _) :: _ } ->
-            finish key origin frame |> Option.bind (finish receiver (Reservation g.Invocation))
-        | _ -> None
-
-    let rec scopedReturn ctx (call: Call) status outcome frame =
-        match outcome with
-        | Refusal -> refuse call status frame
-        | Absence -> absent call status frame
-        | Present body -> scopedReturn ctx call status (WithLocalBorrows ([], body, [])) frame
-        | WithLocalBorrows (prepare, body, cleanup) when status >= 0 && call.Selection.Delivery = Delivery.Callback ->
-            localSteps call prepare frame |> Option.bind (fun prepared ->
-                deliver ctx call prepared |> Option.bind (runBody ctx body)
-                |> Option.bind (finish prepared.Next (Result (call.Selection.Grant, Delivery.Callback))))
-            |> Option.bind (localSteps call cleanup)
-            |> Option.bind (returnFrom call)
-            |> Option.map (fun after -> Receipt (call, status, [Some call.Selection.Grant.Pair], after))
-        | WithLocalBorrows _ -> None
-    and private runBody ctx events frame =
+                    Map.tryFind key current.Edges |> Option.filter (fun edge -> implementationCall edge = actor)
+                    |> Option.bind (fun _ -> reborrowFor actor key scope access current)
+                | LocalFinish (key, scope) -> finish key (borrowOrigin actor scope) current
+                | LocalCall (invocation, status, outcome) ->
+                    beginFrom actor ctx invocation current |> Option.bind (fun (inner, reserved) ->
+                        scopedReturnTo [] ctx inner status outcome reserved
+                        |> Option.map (fun (Receipt (_, _, _, after)) -> after))))
+    and private runBody actor ctx events frame =
         let step current = function
             | BorrowFrom (key, scope, taken) ->
-                Map.tryFind key current.Edges |> Option.filter callerVisible
-                |> Option.bind (fun _ -> reborrow key scope taken current)
-            | EndReborrow (key, scope) -> finish key (Reborrow scope) current
-            | EndOrdinary key -> endOrdinary key current
+                Map.tryFind key current.Edges |> Option.filter (visibleTo actor)
+                |> Option.bind (fun _ -> reborrowFor actor key scope taken current)
+            | EndReborrow (key, scope) -> finish key (borrowOrigin actor scope) current
+            | EndOrdinary key -> endOrdinary actor key current
             | OrdinaryPresent invocation ->
-                beginCall ctx invocation current |> Option.bind (fun (call, reserved) ->
+                beginFrom actor ctx invocation current |> Option.bind (fun (call, reserved) ->
                     if call.Selection.Delivery <> Delivery.Ordinary then None
                     else deliver ctx call reserved |> Option.bind (releaseArguments call))
-            | OrdinaryEmpty (invocation, status) ->
-                beginCall ctx invocation current |> Option.bind (fun (call, reserved) ->
-                    // Rust direct borrowed getters panic on negative status; only a
-                    // Result-returning getter returns Err to an outer callback.
-                    let returns = if status < 0 then ctx.ReturnsResult call.Selection.Grant.Slot else call.Selection.Grant.Optional
-                    if call.Selection.Delivery = Delivery.Ordinary && returns
-                    then returnFrom call reserved else None)
+            | (OrdinaryEmpty (invocation, status) | CatchDirectError (invocation, status)) as observation ->
+                beginFrom actor ctx invocation current |> Option.bind (fun (call, reserved) ->
+                    if call.Selection.Delivery <> Delivery.Ordinary then None
+                    else
+                        match ordinaryOutcome call status, observation with
+                        | Some (EmptyOutcome.Error _ | EmptyOutcome.Absent), OrdinaryEmpty _ -> returnFrom call reserved
+                        | Some (EmptyOutcome.Panic _), CatchDirectError _ when ctx.UnwindEnabled -> returnFrom call reserved
+                        | _ -> None)
             | Nested (invocation, status, outcome) ->
-                beginCall ctx invocation current |> Option.bind (fun (nested, reserved) ->
-                    scopedReturn ctx nested status outcome reserved
+                beginFrom actor ctx invocation current |> Option.bind (fun (nested, reserved) ->
+                    scopedReturnTo [] ctx nested status outcome reserved
                     |> Option.map (fun (Receipt (_, _, _, after)) -> after))
         events |> List.fold (fun state event -> state |> Option.bind (fun current -> step current event)) (Some frame)
+
+    let scopedReturn ctx call status outcome frame = scopedReturnTo [] ctx call status outcome frame
 
     let complete call (Receipt (matching, status, deliveries, after)) =
         if matching = call then Some (status, deliveries, after) else None
@@ -2051,11 +2107,11 @@ module BorrowExamples =
                     Identity = identity 4 9uy; Pair = pair target.Object 42n
                     Optional = (delivery = Delivery.Callback) }
             let selected: BorrowCall.Selection =
-                { Receiver = receiver; Lender = lender; Taken = taken; Grant = grant; Delivery = delivery; Arguments = [] }
+                { Receiver = receiver; Lender = lender; Taken = taken; Grant = grant; Delivery = delivery; Arguments = []; Projection = BorrowCall.Projection.Direct }
             let context: BorrowCall.Context =
                 { Results = fixtures [(slot, declaration grant delivery)] [(grant, delivery)]
                   Parameters = fun _ -> []
-                  ReturnsResult = fun _ -> false
+                  UnwindEnabled = false
                   Selected = fun id -> if id = invocation then Some selected else None
                   FieldAt = fun _ _ -> Some target.Object }
             context, selected
@@ -2079,7 +2135,7 @@ module BorrowExamples =
              && BorrowCall.returnFrom call joined = None
              && Option.isSome (BorrowCall.reborrow call.Reservation Scope.Ordinary Access.Shared joined))
         let worker = BorrowCall.reborrow 4UL Scope.Worker Access.Shared active |> Option.get
-        let result = BorrowCall.Result (ordinary.Selection.Grant, Delivery.Ordinary)
+        let result = BorrowCall.Result (ordinary.Selection.Grant, Delivery.Ordinary, None)
         require "the result cannot end before its joined worker" (BorrowCall.finish 4UL result worker = None)
         let released = worker |> BorrowCall.finish 5UL (BorrowCall.Reborrow Scope.Worker) |> Option.bind (BorrowCall.finish 4UL result)
                        |> Option.bind (BorrowCall.returnFrom ordinary) |> Option.get
@@ -2152,7 +2208,7 @@ module BorrowExamples =
         let s = make 6UL 1UL 2UL Access.Shared Access.Shared Access.Shared siblings.Edges[2UL].View Delivery.Callback siblings
         let call, visiting = openCall s siblings
         require "siblings preserve the signed pair and both stable dependencies"
-            (visiting.Edges[4UL].Origin = BorrowCall.Result (call.Selection.Grant, Delivery.Callback)
+            (visiting.Edges[4UL].Origin = BorrowCall.Result (call.Selection.Grant, Delivery.Callback, None)
              && call.Selection.Grant.Pair = pair 42n 42n && BorrowCall.finish 2UL (BorrowCall.Reborrow Scope.Ordinary) visiting = None)
 
 
@@ -2171,7 +2227,7 @@ module BorrowExamples =
             { Results = fixtures (grants |> List.map (fun (g, d) -> g.Slot, declaration g d)) grants
               Selected = fun invocation -> selections |> List.tryFind (fun s -> s.Grant.Invocation = invocation)
               Parameters = fun slot -> if slot = outer.Grant.Slot then [mutableInput] else []
-              ReturnsResult = fun _ -> false
+              UnwindEnabled = false
               FieldAt = fun source place ->
                   if source.View.Place = root 0UL && place = container.Place then Some 84n
                   elif source.View.Place = container.Place && place = descend container.Place [0UL] then Some 42n
@@ -2190,12 +2246,25 @@ module BorrowExamples =
             (run [getter; read; join; lastUse] |> Option.exists (fun (_, _, f) -> BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive f |> Option.isSome))
         require "outstanding ordinary child or worker prevents outer callback return"
             (run [getter] = None && run [getter; read; lastUse] = None)
-        let failure = BorrowCall.Present [BorrowCall.OrdinaryEmpty (21UL, -7)]
-        let fallible = { ctx with ReturnsResult = fun slot -> slot = inner.Grant.Slot }
-        require "optional absence returns normally; an error returns to the callback only for a Result getter"
-            ((run [BorrowCall.OrdinaryEmpty (21UL, 0)] |> Option.isSome)
-             && BorrowCall.runCall ctx 20UL 0 failure baseFrame = None
-             && (BorrowCall.runCall fallible 20UL 0 failure baseFrame |> Option.isSome))
+        let checkedChild =
+            { inner with Projection = BorrowCall.Projection.Fallible; Grant = { inner.Grant with Invocation = 24UL } }
+        let projections = { withOuter [outer; inner; checkedChild] with UnwindEnabled = true }
+        let observe context events = BorrowCall.runCall context 20UL 0 (BorrowCall.Present events) baseFrame
+        let directError = BorrowCall.OrdinaryEmpty (21UL, -7)
+        let checkedError = BorrowCall.OrdinaryEmpty (24UL, -7)
+        let catchDirect = BorrowCall.CatchDirectError (21UL, -7)
+        let directCall, _ = BorrowCall.beginCall projections 21UL during |> Option.get
+        let checkedCall, _ = BorrowCall.beginCall projections 24UL during |> Option.get
+        require "both Rust projections of one slot see the same native error in a single outer callback"
+            (inner.Grant.Slot = checkedChild.Grant.Slot
+             && BorrowCall.ordinaryOutcome checkedCall -7 = Some (BorrowCall.EmptyOutcome.Error -7)
+             && BorrowCall.ordinaryOutcome directCall -7 = Some (BorrowCall.EmptyOutcome.Panic -7)
+             && (observe projections [checkedError; catchDirect] |> Option.exists (fun (_, _, after) ->
+                    after.Edges = baseFrame.Edges && after.Issued = Set.ofList [20UL; 21UL; 24UL]))
+             && observe projections [checkedError; directError] = None
+             && observe { projections with UnwindEnabled = false } [checkedError; catchDirect] = None
+             && observe projections [BorrowCall.CatchDirectError (24UL, -7)] = None
+             && (observe projections [BorrowCall.OrdinaryEmpty (21UL, 0)] |> Option.isSome))
 
         // A nested getter can obtain its own argument or an independent lender.
         // It cannot steal the outer call's private ComMut, even with an exact grant.
@@ -2207,7 +2276,12 @@ module BorrowExamples =
 
         // Rust: the callback cannot finish a reborrow supplied as an argument,
         // capture its original ComBox mutably, or name the implementation's ComMut.
-        // After the call, ending that reborrow restores all access to the original.
+        // Given a named mutable ComMut called input, compare the generated Rust calls:
+        // IMutableRelayAbi::with_relay_mut(relay, input.as_com_mut(), |view| view.value()); input.value(); // passes
+        // IMutableRelayAbi::with_relay_mut(relay, input, |view| view.value()); input.value(); // E0382, input moved
+        // The first spelling creates edge 3 from lender 1. It lives through the call.
+        // After return, finishing edge 3 lets lender 1 be borrowed again. Passing input
+        // by value gives up that Rust local. The lender may still be borrowed afresh.
         let preborrowed = BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive baseFrame |> Option.get
         let pre = { outer with Arguments = [Some 3UL] }
         let runPre events = BorrowCall.runCall (withOuter [pre]) 20UL 0 (BorrowCall.Present events) preborrowed
@@ -2228,6 +2302,43 @@ module BorrowExamples =
              && beginArgs [None] [{ mutableInput with Optional = true }]
              && not (beginArgs [Some 1UL; Some 1UL] [mutableInput; mutableInput])
              && beginArgs [Some 1UL; Some 1UL] [sharedInput; sharedInput])
+
+        // A relay implementation passes its own argument (4) to an inner
+        // relay, with its worker (5) reading that argument. Inside the inner
+        // callback it forwards the same view (8), then joins after native return.
+        let sharedSource = { baseFrame.Edges[1UL].View with Access = Access.Shared }
+        let relay id receiver lender argument =
+            let _, s = make id receiver 1UL Access.Shared Access.Shared Access.Shared sharedSource Delivery.Callback baseFrame
+            { s with Lender = lender; Arguments = [Some argument]
+                     Grant = { s.Grant with Slot = { DeclaringInterface = 4UL; Ordinal = 30UL }; LenderAccess = Access.Shared } }
+        let supply = relay 30UL 0UL 8UL 1UL
+        let receive = relay 31UL 2UL 4UL 4UL
+        let again = relay 32UL 2UL 4UL 4UL
+        let relayCtx selections = { withOuter selections with Parameters = fun _ -> [sharedInput] }
+        let chain = relayCtx [supply; receive; again]
+        let reader = BorrowCall.LocalBorrow (4UL, Scope.Worker, Access.Shared)
+        let joinReader = BorrowCall.LocalFinish (5UL, Scope.Worker)
+        let forward context cleanup outcome =
+            BorrowCall.runCall context 30UL 0 (BorrowCall.Forward ([reader], 31UL, 1, outcome, cleanup)) baseFrame
+        let readView key = [BorrowCall.BorrowFrom (key, Scope.Ordinary, Access.Shared); BorrowCall.EndReborrow (key + 1UL, Scope.Ordinary)]
+        require "outer callback uses the exact inner pair before both methods return"
+            (forward chain [joinReader] (BorrowCall.Present (readView 9UL)) |> Option.exists (fun (_, events, after) ->
+                events = [Some receive.Grant.Pair] && after.Edges = baseFrame.Edges
+                && after.Issued = Set.ofList [30UL; 31UL] && after.Delivered = after.Issued))
+        let _, supplyReserved = BorrowCall.beginCall chain 30UL baseFrame |> Option.get
+        let changed = { supply with Grant = { supply.Grant with Pair = pair sharedSource.Object 43n } }
+        require "caller cannot take private input or inner result, substitute a pair, or skip the outer callback"
+            (BorrowCall.beginCall chain 31UL supplyReserved = None && forward chain [joinReader] (BorrowCall.Present (readView 8UL)) = None
+             && forward chain [joinReader] (BorrowCall.Present [BorrowCall.BorrowFrom (9UL, Scope.Ordinary, Access.Shared)]) = None
+             && forward chain [] (BorrowCall.Present []) = None
+             && forward (relayCtx [changed; receive]) [joinReader] (BorrowCall.Present []) = None
+             && forward chain [joinReader] BorrowCall.Absence = None)
+        let localRead invocation key = BorrowCall.LocalCall (invocation, 0, BorrowCall.Present (readView key))
+        let absentBetweenReads = BorrowCall.WithAbsence ([localRead 31UL 7UL], [localRead 32UL 11UL])
+        require "supplier reads from two distinct inner calls around absent outer delivery"
+            (BorrowCall.runCall chain 30UL 0 absentBetweenReads baseFrame |> Option.exists (fun (_, events, after) ->
+                events = [None] && after.Edges = baseFrame.Edges && after.Issued = Set.ofList [30UL; 31UL; 32UL]
+                && after.Delivered = Set.ofList [31UL; 32UL]))
 
         // Rust: inspect_input starts a worker with input.as_com_ref(), delivers
         // a sibling ComRef, and joins after deliver returns. The implementation

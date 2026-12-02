@@ -544,7 +544,7 @@ fn native_compatible_projection_changes_reach_transitive_rust_imports() {
 #[test]
 fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_callback() {
     let contract = "
-        interface Loan { fn value(&self) -> Result<u32>; }
+        interface Loan { fn value(&self) -> Result<u32>; fn get(&self) -> Result<&Loan>; }
         interface Base {
             #[scoped] fn tooltip(&self, visible: bool) -> Option<&Loan>;
             #[scoped] fn checked(&self, state: u32) -> Result<Option<&Loan>>;
@@ -563,13 +563,18 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_callback() {
         "binding_helper::selected",
         r#"
         use binding_helper::selected::*;
-        pub use binding_helper::selected::DerivedAbi;
+        pub use binding_helper::selected::{DerivedAbi, LoanAbi};
         use neocogi_com_sdk::{com_object, ComArc, ComRef, NcStatus, NC_E_BUSY, NC_E_CLOSED};
         use std::cell::RefCell;
 
-        #[com_object(Loan)] struct Tip;
+        #[com_object(Loan)] struct Tip(std::cell::Cell<u32>);
         impl Loan for Tip {
-            fn value(&self) -> Result<u32, NcStatus> { Ok(23) }
+            fn value(&self) -> Result<u32, NcStatus> { Ok(self.0.get()) }
+            fn get(&self) -> Result<ComRef<'_, LoanAbi>, NcStatus> {
+                // Each attempt is observable even when the Rust caller projects its status as a panic.
+                self.0.set(self.0.get() + 1);
+                Err(NC_E_BUSY)
+            }
         }
         #[com_object(Derived)] pub struct Probe(std::rc::Rc<RefCell<ComArc<LoanAbi>>>);
         impl Base for Probe {
@@ -595,7 +600,7 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_callback() {
             fn with_tooltip(&self) -> Result<u32, NcStatus> { Ok(47) }
         }
         pub fn local() -> (ComArc<DerivedAbi>, std::rc::Rc<RefCell<ComArc<LoanAbi>>>) {
-            let tip = std::rc::Rc::new(RefCell::new(::neocogi_com_sdk::ComArc::new(Tip)));
+            let tip = std::rc::Rc::new(RefCell::new(::neocogi_com_sdk::ComArc::new(Tip(23.into()))));
             (::neocogi_com_sdk::ComArc::new(Probe(tip.clone())), tip)
         }
         pub fn with_writer<R>(tip: &RefCell<ComArc<LoanAbi>>, run: impl FnOnce() -> R) -> R {
@@ -604,8 +609,9 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_callback() {
         }
         "#,
     );
-    // The caller binds the same contracts independently from the implementation crate.
-    fixture.write("src/value.rs", &crate::generate_rust(&graph(contract, None), "proof.value").unwrap());
+    // The host projects the same ordinary borrowed-result slot directly.
+    let direct = contract.replace("Result<&Loan>", "&Loan");
+    fixture.write("src/value.rs", &crate::generate_rust(&graph(&direct, None), "proof.value").unwrap());
     fixture.write(
         "src/lib.rs",
         r#"
@@ -638,11 +644,34 @@ fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_callback() {
                 assert_eq!(BaseAbi::with_checked(source, 1, |_| panic!("busy checked delivery")), Err::<Option<()>, _>(NC_E_BUSY));
             });
         }
+
+        #[test] fn checked_and_direct_getters_call_the_same_signed_slot() {
+            // Both Rust bindings call get through the exact pair lent by the implementation.
+            use neocogi_com_sdk::ComInterface;
+            assert_eq!(value::LoanAbi::INTERFACE_ID, binding_implementation::LoanAbi::INTERFACE_ID);
+            let (implementation, tip) = binding_implementation::local();
+            let source = implementation.query::<BaseAbi>().unwrap();
+            let receipt = BaseAbi::with_tooltip(source.as_com_ref(), true, |direct| {
+                let checked = tip.borrow();
+                assert_eq!(direct.as_raw(), checked.as_raw().cast::<value::LoanAbi>());
+                assert!(matches!(checked.get(), Err(NC_E_BUSY)));
+                // Catch the direct projection's panic before this Rust callback returns through C.
+                let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let _ = direct.get(); }));
+                assert!(panic.is_err());
+                assert_eq!(direct.value(), Ok(25));
+                73
+            });
+            assert_eq!(receipt, Some(73));
+        }
         "#,
     );
     let result = fixture.cargo("test");
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    assert!(String::from_utf8_lossy(&result.stdout).contains("scoped_calls ... ok"));
+    let executed = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        executed.contains("scoped_calls ... ok") && executed.contains("checked_and_direct_getters_call_the_same_signed_slot ... ok"),
+        "{executed}"
+    );
     let imports = "
         mod value;
         use value::{BaseAbi, LoanAbi, UnrelatedAbi, SecondaryAbi};

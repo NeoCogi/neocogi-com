@@ -105,6 +105,22 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     "#,
     );
     assert!(positive.status.success(), "{}", String::from_utf8_lossy(&positive.stderr));
+    // Both calls release their reservation at return. Only the explicit reborrow preserves the named ComMut.
+    let reborrow = r#"
+        fn reuse(relay: super::ComRef<'_, super::boxed::IMutableRelayAbi>, mut input: super::ComMut<'_, super::boxed::IValueAbi>) {
+            let _ = super::boxed::IMutableRelayAbi::with_relay_mut(relay, input.as_com_mut(), |view| view.value());
+            let _ = input.value();
+        }
+    "#;
+    let accepted = check(reborrow);
+    assert!(accepted.status.success(), "{}", String::from_utf8_lossy(&accepted.stderr));
+    let moved = check(&reborrow.replace("input.as_com_mut()", "input"));
+    let error = String::from_utf8_lossy(&moved.stderr);
+    assert!(
+        !moved.status.success() && error.contains("error[E0382]") && error.contains("let _ = input.value();"),
+        "{error}"
+    );
+
     // A normal return from the implementation must yield the continuation's result.
     // No public status can substitute for R, and the FnOnce value moves on call.
     for (implementation, diagnostic) in [("neocogi_com_sdk::NC_OK", "E0308"), ("let _ = deliver(None); deliver(None)", "E0382")] {

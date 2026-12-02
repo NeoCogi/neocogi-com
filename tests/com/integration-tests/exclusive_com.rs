@@ -878,7 +878,11 @@ fn local_shared_owner_lends_two_interfaces_from_one_boxed_child() {
 }
 
 #[com_object(interfaces(IMutableRelay, ISharedRelay))]
-struct Relay;
+#[derive(Default)]
+struct Relay {
+    /// Borrowed throughout each shared delivery so its caller can observe the callback's extent.
+    delivery: Rc<RefCell<()>>,
+}
 
 impl IMutableRelay for Relay {
     fn relay_mut<R>(&self, input: ComMut<'_, IValueAbi>, deliver: impl for<'borrow> FnOnce(Result<Option<ComMut<'borrow, IValueAbi>>, NcStatus>) -> R) -> R {
@@ -888,13 +892,47 @@ impl IMutableRelay for Relay {
 
 impl ISharedRelay for Relay {
     fn relay_read<R>(&self, input: ComRef<'_, IValueAbi>, deliver: impl for<'borrow> FnOnce(Result<Option<ComRef<'borrow, IValueAbi>>, NcStatus>) -> R) -> R {
+        let _active = self.delivery.borrow();
         deliver(Ok(Some(input)))
     }
 }
 
+/// An implementation can lend its incoming argument to another generated scoped call.
+#[com_object(ISharedRelay)]
+struct ForwardingRelay(ComArc<ISharedRelayAbi>);
+
+impl ISharedRelay for ForwardingRelay {
+    fn relay_read<R>(&self, input: ComRef<'_, IValueAbi>, deliver: impl for<'b> FnOnce(Result<Option<ComRef<'b, IValueAbi>>, NcStatus>) -> R) -> R {
+        // A present result consumes the outer continuation inside the inner callback.
+        // On absence or failure the inner wrapper skips its callback and leaves it available.
+        let mut deliver = Some(deliver);
+        let result = ISharedRelayAbi::with_relay_read(self.0.as_com_ref(), input, |view| deliver.take().unwrap()(Ok(Some(view))));
+        match result {
+            Ok(Some(receipt)) => receipt,
+            Ok(None) => deliver.unwrap()(Ok(None)),
+            Err(status) => deliver.unwrap()(Err(status)),
+        }
+    }
+}
+
+#[test]
+fn implementation_forwards_its_argument_and_delivers_while_the_inner_callback_is_live() {
+    let delivery = Rc::new(RefCell::new(()));
+    let inner = ComArc::new(Relay { delivery: delivery.clone() });
+    let outer = ComArc::<ISharedRelayAbi>::new(ForwardingRelay(inner));
+    let input = copied_value_owner(value());
+    let result = ISharedRelayAbi::with_relay_read(outer.as_com_ref(), input.as_com_ref(), |view| {
+        assert!(delivery.try_borrow_mut().is_err());
+        assert_eq!(view.as_raw(), input.as_raw());
+        view.value().unwrap()
+    });
+    assert_eq!(result, Ok(Some(42)));
+    assert!(delivery.try_borrow_mut().is_ok());
+}
+
 #[test]
 fn relay_preserves_live_ordinary_scoped_and_worker_ancestry() {
-    let relay = ComArc::<IMutableRelayAbi>::new(Relay);
+    let relay = ComArc::<IMutableRelayAbi>::new(Relay::default());
     let mut parent = ComBox::<IContainerAbi>::new(Container { child: Some(ComBox::new(value())) });
     let mut child = parent.child_mut().unwrap();
     let object = child.as_raw().object;
@@ -924,7 +962,7 @@ fn relay_preserves_live_ordinary_scoped_and_worker_ancestry() {
                 .spawn(move || {
                     let worker_id = std::thread::current().id();
                     assert_ne!(worker_id, origin);
-                    let worker_relay = ComArc::<IMutableRelayAbi>::new(Relay);
+                    let worker_relay = ComArc::<IMutableRelayAbi>::new(Relay::default());
                     assert_eq!(
                         IMutableRelayAbi::with_relay_mut(worker_relay.as_com_ref(), worker, |mut inner| {
                             assert_eq!(std::thread::current().id(), worker_id);
@@ -960,7 +998,7 @@ impl ISiblings for Siblings {
 #[test]
 fn scoped_borrow_from_receiver_sibling() {
     let parent = ComBox::<ISiblingsAbi>::new(Siblings {
-        relay: ComArc::new(Relay),
+        relay: ComArc::new(Relay::default()),
         value: ComBox::new(value()),
     });
     let receiver = parent.relay_child();
