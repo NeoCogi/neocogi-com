@@ -1052,6 +1052,29 @@ module Shared =
         member this.Identity = this.ExactIdentity
         member this.InterfaceTables = this.Header
 
+    /// The producer establishes that this strong view's signed interface
+    /// belongs to the allocation. The incoming and installed tables may differ.
+    type SharedOwner =
+        private { Source: SharedLender; Header: Wire.InterfaceTables }
+        member this.View = this.Source.View
+
+    /// The fixture checks the producer premise at strong construction, before downgrade.
+    let ownerWithMembership (tables: Wire.InterfaceTables) (lender: SharedLender) =
+        tables.Lookup lender.View.ObjectWord lender.Signed
+        |> Result.map (fun _ -> { Source = lender; Header = tables })
+
+    /// Downgrade returns a typed weak token only after retaining a weak credit
+    /// on the strong owner's control. The producer has already supplied its membership.
+    let downgrade limit (owner: SharedOwner) (before: Map<nativeint, State>) =
+        let control = owner.View.ObjectWord
+        match Map.tryFind control before with
+        | Some source when source.Owners > 0I ->
+            step limit (Ordinary RetainWeak) source
+            |> Option.map (fun next ->
+                { ControlWord = control; ExactIdentity = owner.Source.Signed; Header = owner.Header },
+                Map.add control next before)
+        | _ -> None
+
     let weakLenderFromRaw (tables: Wire.InterfaceTables) expected (raw: Wire.RawWeak) =
         if raw.ControlWord = 0n then Error Wire.RequiredPairAbsent
         else
@@ -1109,11 +1132,6 @@ module SharedCustody =
     let saveRoot limit lookup persistence (root: Shared.SharedLender) objects depth before =
         acquireStrong limit root.View (fun () ->
             Shared.checkRootBudget objects depth |> Result.bind (fun _ -> Wire.selectSharedView lookup persistence root.View)) before
-
-    let downgrade limit (source: Wire.PresentPair) before =
-        withOwner source before (fun () ->
-            stepAt limit source.ObjectWord (Shared.Ordinary Shared.RetainWeak) before
-            |> Option.map (fun effect -> source.ObjectWord, effect.After))
 
     /// WeakAcquisition needs an actual explicit source token for both checked outcomes.
     /// The preflight only runs while that token is held. Expired values can still retain.
@@ -2282,7 +2300,7 @@ module SharedExamples =
 
     let private identityAt = function
         | 10n | 13n -> Some rootIdentity
-        | 11n -> Some facetAIdentity
+        | 11n | 14n -> Some facetAIdentity
         | 12n -> Some facetBIdentity
         | _ -> None
 
@@ -2297,7 +2315,7 @@ module SharedExamples =
     // An ordinary owner and a pending upgrade each supply one strong count.
     // weakOwners counts ComWeak handles. Shared.State adds the implicit weak
     // count that keeps the allocation in place during value destruction.
-    let private world = Map.ofList [ 7n, state 1I 0I 1I Live; 8n, state 1I 1I 1I Live ]
+    let private world = Map.ofList [ 7n, state 1I 0I 1I Live; 8n, state 1I 0I 1I Live ]
     let private expired = state 0I 0I 1I Destroyed
     let private expiredWorld = Map.ofList [ 7n, expired; 8n, expired ]
 
@@ -2418,14 +2436,16 @@ module SharedExamples =
         let _, refusedField = decode 3I lender 0I 1I before |> some "field refusal"
         require "refused field permits final drop; accepted field keeps the weak observer live"
             ((drop refusedField).[7n].Strong = 0I && (drop retained).[7n].Strong = 1I && (retained |> drop |> drop).[7n].Strong = 0I)
+        let owner = ownerWithMembership tables lender |> ok
         let pendingOnly = Map.add 7n (state 0I 1I 1I Live) world
         require "a pending promotion alone cannot supply a typed strong lender"
-            (decode 3I lender 0I 0I pendingOnly = None && downgrade 3I root expiredWorld = None)
+            (decode 3I lender 0I 0I pendingOnly = None && (downgrade 3I owner expiredWorld |> Option.isNone))
         require "save budgets before retaining one active facet"
             (checkRootBudget 2I 1I = Ok 1I
              && saveRoot 3I lookup facetAIdentity lender 2I 1I before = Some (Ok (pair 7n 11n), retained))
-        require "downgrade retains the original control"
-            (downgrade 4I root before = Some (7n, Map.add 7n (state 1I 0I 2I Live) world))
+        let observer, afterDowngrade = downgrade 4I owner before |> some "weak retained"
+        require "downgrade retains the original control and signed interface"
+            (observer.Control = 7n && observer.Identity = rootIdentity && afterDowngrade = Map.add 7n (state 1I 0I 2I Live) world)
 
         // Rust example with one Face implementing IFaceA and IFaceB.
         //     let a = owner.query::<IFaceAAbi>().unwrap();
@@ -2643,16 +2663,31 @@ module SharedExamples =
                 (completeTyped inactive = Output.Failure (cause, None) && settle inactive InFlight = None)
 
     let private checkPromotion () =
-        let weak = weakLenderFromRaw tables rootIdentity { ControlWord = 7n } |> ok
+        // The native producer supplies an alternate callable view for facet A.
+        // Its own immutable table for this IID and digest is 11.
+        let alternate = pair 7n 14n
+        let source = lenderFromRaw identityAt facetAIdentity (Wire.toRaw alternate) |> ok
+        let rootOnly = Wire.interfaceTables identityAt rootIdentity [(7n, [10n])]
+        require "an exact alternate table alone does not establish allocation membership"
+            (match ownerWithMembership rootOnly source with Error Wire.WrongIdentity -> true | _ -> false)
+        let owner = ownerWithMembership tables source |> ok
+        let beforeDowngrade = Map.add 7n initial world
+        let weak, afterDowngrade = downgrade 4I owner beforeDowngrade |> some "downgrade alternate owner"
+        require "a full weak count cannot issue a typed observer"
+            (downgrade 2I owner world |> Option.isNone)
+        require "the typed observer borrows the newly issued weak credit"
+            (source.View = alternate && weak.Control = source.View.ObjectWord && weak.Identity = source.Signed
+             && afterDowngrade[7n] = state 1I 0I 1I Live)
         let otherWeak = weakLenderFromRaw tables rootIdentity { ControlWord = 8n } |> ok
         let first = attemptFromLender weak 0UL 1UL
         let second = attemptFromLender weak 0UL 2UL
+        let neighbor = attemptFromLender otherWeak 0UL 1UL
         let lifetime = first.Lifetime
         let context =
             { Lends = fun _ -> true
               ActiveEpoch = Map.ofList [7n, 0UL; 8n, 0UL]
               Lookup = weak.InterfaceTables.Lookup }
-        let start = { Counts = world; Ledger = Map.empty }
+        let start = { Counts = afterDowngrade; Ledger = Map.empty }
         let acquire attempt before =
             match startPromotion 4I context attempt before with
             | Some (Acquired after) -> after
@@ -2671,29 +2706,46 @@ module SharedExamples =
         // may already be settled and only the second may finish.
         let reused = { first with Lifetime = { lifetime with Epoch = 1UL } }
         require "only one generation at a control may be active in the trace"
-            (startPromotion 4I context reused start = None
-             && startPromotion 4I context (attemptFromLender otherWeak 0UL 1UL) start <> None)
-        let one = acquire first start
+            (startPromotion 4I context reused start = None)
+        require "every allocation starts with no pending credit and every invocation is fresh"
+            (start.Ledger.IsEmpty && (start.Counts |> Map.forall (fun _ value -> value.Pending = 0I)))
+        let neighborPending = acquire neighbor start
+        require "the neighboring invocation acquires its own pending credit first"
+            (slotOf neighbor neighborPending = Pending rootIdentity && neighborPending.Counts[8n] = state 1I 1I 1I Live)
+        let one = acquire first neighborPending
         let two = acquire second one
         require "two invocations may share one explicit weak anchor"
             (two.Counts[7n].Strong = 3I && two.Counts[7n].WeakOwners = 1I
-             && slotOf first two = Pending rootIdentity && slotOf second two = Pending rootIdentity)
+             && slotOf first two = Pending facetAIdentity && slotOf second two = Pending facetAIdentity)
         require "a changed request cannot reuse an invocation"
             (finishPromotion 4I context { first with Expected = stale } two = None)
         let released = ordinary 7n ReleaseStrong two
         let handed, firstFinished = finish first released
         require "handoff consumes only its own entry and preserves header counts"
-            (handed = Handoff root && firstFinished.Counts = one.Counts
-             && slotOf second firstFinished = Pending rootIdentity && slotOf first firstFinished = Settled)
+            (handed = Handoff (pair 7n 11n) && firstFinished.Counts = one.Counts
+             && slotOf second firstFinished = Pending facetAIdentity && slotOf first firstFinished = Settled)
         let secondOwner, bothFinished = finish second firstFinished
         require "the second call publishes the same view with its own strong reference"
-            (secondOwner = Handoff root && bothFinished.Counts[7n] = state 2I 0I 1I Live
-             && bothFinished.Counts[8n] = start.Counts[8n]
+            (secondOwner = Handoff (pair 7n 11n) && bothFinished.Counts[7n] = state 2I 0I 1I Live
              && slotOf second bothFinished = Settled && slotOf first bothFinished = Settled)
-        let oneLeft = ordinary 7n ReleaseStrong bothFinished
+        require "every event on 7 preserves the neighbor's actual credit and pending entry"
+            ([one; two; released; firstFinished; bothFinished] |> List.forall (fun snapshot ->
+                snapshot.Counts[8n] = neighborPending.Counts[8n] && slotOf neighbor snapshot = Pending rootIdentity))
+        let neighborOwner, allFinished = finish neighbor bothFinished
+        require "each invocation settled exactly once on its own allocation"
+            (neighborOwner = Handoff (pair 8n 10n) && allFinished.Counts[7n] = bothFinished.Counts[7n]
+             && allFinished.Counts[8n] = state 2I 0I 1I Live && allFinished.Ledger.Count = 3
+             && ([first; second; neighbor] |> List.forall (fun call ->
+                    slotOf call allFinished = Settled && finishPromotion 4I context call allFinished = None)))
+        let oneLeft = ordinary 7n ReleaseStrong allFinished
         let destroying = ordinary 7n ReleaseStrong oneLeft
         require "each promoted owner can drop once while the original weak remains"
             (oneLeft.Counts[7n] = state 1I 0I 1I Live && destroying.Counts[7n] = state 0I 0I 1I (Destroying false))
+        let retry = attemptFromLender weak 0UL 3UL
+        let noLookup = { context with Lookup = fun _ _ -> failwith "expired typed upgrade performed a lookup" }
+        require "the same downgraded observer returns absence after the last strong release"
+            (startPromotion 4I noLookup retry destroying = Some (Expired destroying)
+             && slotOf retry destroying = Unused && finishPromotion 4I noLookup retry destroying = None)
         require "settled invocation cannot replay against another invocation's pending count"
             (finishPromotion 4I context first firstFinished = None
              && startPromotion 4I context first bothFinished = None)
@@ -2707,11 +2759,11 @@ module SharedExamples =
         let otherCloned = ordinary 8n RetainStrong cloned
         require "an independent ordinary event leaves the pending ledger intact"
             (otherCloned.Ledger = one.Ledger && otherCloned.Counts[7n] = cloned.Counts[7n]
-             && otherCloned.Counts[8n].Strong = world[8n].Strong + 1I)
+             && otherCloned.Counts[8n].Strong = neighborPending.Counts[8n].Strong + 1I)
         let _, handedAfterClones = finish first (ordinary 8n ReleaseStrong otherCloned)
         let droppedClone = ordinary 7n ReleaseStrong handedAfterClones
         require "interleaved clones preserve the settled marker through later releases"
-            (droppedClone.Counts[7n] = state 2I 0I 1I Live && droppedClone.Counts[8n] = world[8n]
+            (droppedClone.Counts[7n] = state 2I 0I 1I Live && droppedClone.Counts[8n] = neighborPending.Counts[8n]
              && finishPromotion 4I context first droppedClone = None)
 
         // Rust in lifetime/tests.rs (failed_promotion_rollback_destroys_the_final_owner).

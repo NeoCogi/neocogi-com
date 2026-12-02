@@ -156,6 +156,15 @@ structure Downgrade (limit : Nat) (source : Wire.PresentPair) (before : World)
   original : control = source.objectWord
   retained : StepAt limit source.objectWord .retainWeak before after
 
+/-- Downgrade carries the strong producer's signed membership to the retained
+control. An alternate incoming table may implement the same signed interface. -/
+def Downgrade.observer {control : Nat} {tables : Wire.InterfaceTables identityAt}
+    (source : Shared.SharedLender identityAt signed)
+    (retained : Downgrade limit source.pair before control after)
+    (member : ∃ table, tables.lookup source.pair.objectWord signed = .ok table) :
+    Shared.WeakLender tables signed :=
+  ⟨control, retained.original.symm ▸ member⟩
+
 /-- Acquire a weak token after the preceding fallible check. A successful
 typed operation borrows a genuine explicit token at this control through
 its check and any retain. Counter exhaustion is outside normal completion. -/
@@ -917,10 +926,10 @@ private def factory : FactoryCall :=
   ⟨(1, 0), tableIdentity, identity, 1, fun () => original.toRaw,
     fun record _ => record = original⟩
 
-/-- The second allocation may hold its own pending promotion concurrently. -/
+/-- Both modeled allocations begin with an ordinary owner and a weak token when owners = 1. -/
 private def world (owners : Nat) : World :=
   fun key => if key = 7 then ⟨owners, 0, 1, .live⟩ else
-    if key = 8 then ⟨1, 1, 1, .live⟩ else Shared.State.initial
+    if key = 8 then ⟨1, 0, 1, .live⟩ else Shared.State.initial
 
 private theorem factory_ready (nonzero : 0 < owners) :
     FactoryTransferReady factory sharedBacking original (world owners) :=
@@ -964,9 +973,7 @@ example : ¬ FactoryTransferReady nullFactory sharedBacking original before :=
 
 /-!
 The generated fixture dispatches through a separate receiver. The typed
-return carries the implementation's selected table on key 7. Key 8 has a live
-owner and an unrelated pending promotion, so count arithmetic alone cannot
-identify the returned credit.
+return carries the implementation's selected table on key 7. Key 8 holds its own ordinary owner and weak token throughout the call.
 -/
 
 private def typedOriginal : Wire.PresentPair := ⟨7, 11⟩
@@ -1021,7 +1028,7 @@ private def expiredPair : World := fun _ => ⟨0, 0, 1, .destroyed⟩
 private def implementationIdentityAt (table : Nat) : Option Wire.Identity :=
   match table with
   | 9 | 19 => some Wire.iunknown
-  | 10 => some identity
+  | 10 | 20 => some identity
   | 11 => some ⟨2, 3⟩
   | _ => none
 
@@ -1060,7 +1067,7 @@ example : (∀ key, Shared.Valid 2 (world 2 key)) ∧ ((world 2) 7).strong = 2 �
   ⟨saturated_world_valid, rfl, .reject (by decide) rfl, .reject (by decide) rfl, .reject (by decide) rfl,
     .acquire rfl rfl (StepAt.ofLocal (.retainStrong (by decide) (by decide)))⟩
 
-example : ¬ DecodeStrong 4 field 1 1 (world 1) (.ok original) (update (world 1) 8 ⟨2, 1, 1, .live⟩) := by
+example : ¬ DecodeStrong 4 field 1 1 (world 1) (.ok original) (update (world 1) 8 ⟨2, 0, 1, .live⟩) := by
   intro decoded
   have counts := decoded.retained.2.2.retain_counts.1
   change 1 = 2 at counts
@@ -1169,12 +1176,30 @@ holds the same control while another image promotes it. The examples add a
 schedule where two invocations borrow the same typed weak handle, request its
 fixed interface, and each acquire a count. Both return the same signed view.
 An ordinary release and a successful handoff restore a previous numeric
-snapshot while the second invocation still has a pending credit.
+snapshot while the second invocation still has a pending credit. A third call
+on allocation 8 acquires first and finishes last.
 -/
 
 private def lifetime : AllocationLifetime := ⟨7, 0⟩
-private def attempt : WeakAttempt := .fromLender weakLender lifetime.epoch 1
-private def secondAttempt : WeakAttempt := .fromLender weakLender lifetime.epoch 2
+
+/-- The producer supplies an alternate callable table and membership of the same
+IID and digest in this allocation's immutable tables. -/
+private def alternate : Shared.SharedLender implementationIdentityAt identity := ⟨⟨7, 20⟩, rfl⟩
+private theorem alternate_member : ∃ table, tables.lookup alternate.pair.objectWord identity = .ok table :=
+  ⟨10, rfl⟩
+
+private def beforeDowngrade : World := update (world 1) 7 Shared.State.initial
+private def start : PromotionState := ⟨world 1, fun _ => .unused⟩
+
+private theorem downgraded : Downgrade 4 alternate.pair beforeDowngrade 7 start.counts :=
+  ⟨by decide, rfl, .retainWeak (.inl (by decide)) (by decide),
+    fun other different => by
+      change other ≠ 7 at different
+      simp [start, beforeDowngrade, update, different]⟩
+
+private def observer : Shared.WeakLender tables identity := downgraded.observer alternate alternate_member
+private def attempt : WeakAttempt := .fromLender observer lifetime.epoch 1
+private def secondAttempt : WeakAttempt := .fromLender observer lifetime.epoch 2
 
 private def weakContext : WeakContext where
   lendsToken _ := True
@@ -1183,18 +1208,19 @@ private def weakContext : WeakContext where
   tables := tables
 
 example : ¬ weakContext.lends { attempt with lifetime := ⟨7, 1⟩ } := fun held => by cases held.2
-private def otherWeak : Shared.WeakLender tables identity := ⟨8, 10, rfl⟩
-example : weakContext.lends (.fromLender otherWeak 0 1) := ⟨trivial, rfl⟩
-
-private def start : PromotionState := ⟨world 1, fun _ => .unused⟩
+private def otherWeak : Shared.WeakLender tables Wire.iunknown := ⟨8, 9, rfl⟩
+private def neighbor : WeakAttempt := .fromLender otherWeak 0 1
 
 /-- Apply an already justified local step and write only the named ledger entry. -/
 private def recordAt (state : PromotionState) (issued : WeakAttempt) (next : Shared.State)
     (slot : PromotionSlot) : PromotionState :=
   ⟨update state.counts issued.control next, recordSlot state.ledger issued.key slot⟩
 
+private def neighborPending : PromotionState :=
+  recordAt start neighbor ⟨1, 1, 1, .live⟩ (.pending neighbor.expected)
+
 private def onePending : PromotionState :=
-  recordAt start attempt ⟨1, 1, 1, .live⟩ (.pending identity)
+  recordAt neighborPending attempt ⟨1, 1, 1, .live⟩ (.pending identity)
 
 private def twoPending : PromotionState :=
   recordAt onePending secondAttempt ⟨1, 2, 1, .live⟩ (.pending secondAttempt.expected)
@@ -1208,7 +1234,13 @@ private def firstFinished : PromotionState :=
 private def bothFinished : PromotionState :=
   recordAt firstFinished secondAttempt ⟨2, 0, 1, .live⟩ .settled
 
-private theorem first_acquired : PromotionAcquired weakContext 4 attempt start onePending :=
+private def allFinished : PromotionState :=
+  recordAt bothFinished neighbor ⟨2, 0, 1, .live⟩ .settled
+
+private theorem neighbor_acquired : PromotionAcquired weakContext 4 neighbor start neighborPending :=
+  ⟨⟨trivial, rfl⟩, rfl, StepAt.ofLocal (.acquireForUpgrade (by decide) (by decide) (by decide)), rfl⟩
+
+private theorem first_acquired : PromotionAcquired weakContext 4 attempt neighborPending onePending :=
   ⟨⟨trivial, rfl⟩, rfl, StepAt.ofLocal (.acquireForUpgrade (by decide) (by decide) (by decide)), rfl⟩
 
 private theorem second_acquired : PromotionAcquired weakContext 4 secondAttempt onePending twoPending :=
@@ -1225,19 +1257,61 @@ private theorem second_published :
     FinishPromotion weakContext 4 secondAttempt firstFinished (.published original) bothFinished :=
   .handoff ⟨trivial, rfl⟩ rfl rfl (StepAt.ofLocal (.lookupSucceeded (by decide))) rfl
 
+private theorem neighbor_published :
+    FinishPromotion weakContext 4 neighbor bothFinished (.published ⟨8, 9⟩) allFinished :=
+  .handoff ⟨trivial, rfl⟩ rfl rfl (StepAt.ofLocal (.lookupSucceeded (by decide))) rfl
+
+private theorem first_two_acquisitions : PromotionTrace weakContext 4 start onePending :=
+  .append (.append .nil (.acquire neighbor_acquired)) (.acquire first_acquired)
+
+/-- From an empty ledger and zero pending counts, the neighbor's CAS precedes
+both main calls. Its count and entry survive until its own successful handoff.
+Every invocation then has a terminal entry and both pending counts are zero. -/
 theorem interleaved_promotions_cannot_replay :
-    PromotionTrace weakContext 4 start bothFinished ∧
+    PromotionTrace weakContext 4 start allFinished ∧
     firstFinished.counts 7 = onePending.counts 7 ∧
     firstFinished.ledger secondAttempt.key = .pending secondAttempt.expected ∧
     (∀ result after, ¬ FinishPromotion weakContext 4 attempt firstFinished result after) ∧
-    bothFinished.ledger secondAttempt.key = .settled ∧ (bothFinished.counts 7).owners = 2 ∧
-    bothFinished.counts 8 = start.counts 8 := by
-  have beforeHandoff : PromotionTrace weakContext 4 start released :=
-    .append (.append (.append .nil (.acquire first_acquired)) (.acquire second_acquired))
-      (.count ordinary_released)
-  exact ⟨.append (.append beforeHandoff (.finish first_published)) (.finish second_published),
-    rfl, second_published.pending_entry,
-    fun _ _ => (first_published.no_replay (acquired := start) .nil).2, second_published.settled_entry, rfl, rfl⟩
+    (∀ state ∈ [onePending, twoPending, released, firstFinished, bothFinished],
+      state.counts 8 = neighborPending.counts 8 ∧ state.ledger neighbor.key = .pending neighbor.expected) ∧
+    allFinished.counts 7 = ⟨2, 0, 1, .live⟩ ∧ allFinished.counts 8 = ⟨2, 0, 1, .live⟩ ∧
+    (∀ call ∈ [attempt, secondAttempt, neighbor], allFinished.ledger call.key = .settled) := by
+  have releasedBoth := (first_two_acquisitions.append (.acquire second_acquired)).append (.count ordinary_released)
+  have publishedBoth := (releasedBoth.append (.finish first_published)).append (.finish second_published)
+  refine ⟨publishedBoth.append (.finish neighbor_published), rfl, second_published.pending_entry,
+    fun _ _ => (first_published.no_replay (acquired := start) .nil).2, ?_, rfl, rfl, ?_⟩
+  · intro state member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl⟩
+  · intro call member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl <;> rfl
+
+private def oneOwnerLeft : PromotionState :=
+  { allFinished with counts := update allFinished.counts 7 ⟨1, 0, 1, .live⟩ }
+
+private def noOwnersLeft : PromotionState :=
+  { oneOwnerLeft with counts := update oneOwnerLeft.counts 7 ⟨0, 0, 1, .destroying false⟩ }
+
+/-- Both live handoffs selected table 10 on the original control, although the
+strong view used table 20. After dropping both owners the same issued observer
+makes a fresh attempt, observes expiration and cannot negotiate a table. -/
+theorem downgraded_observer_live_and_expired :
+    let retry := WeakAttempt.fromLender observer lifetime.epoch 3
+    selectStrong tables alternate identity = .ok ⟨7, 20⟩ ∧
+    FinishPromotion weakContext 4 attempt released (.published ⟨7, 10⟩) firstFinished ∧
+    FinishPromotion weakContext 4 secondAttempt firstFinished (.published ⟨7, 10⟩) bothFinished ∧
+    PromotionTrace weakContext 4 start noOwnersLeft ∧ ExpiredPromotion weakContext retry noOwnersLeft ∧
+    (∀ result after, ¬ FinishPromotion weakContext 4 retry noOwnersLeft result after) := by
+  have dropFirst : CountDuringPromotion 4 7 .releaseStrong allFinished oneOwnerLeft :=
+    ⟨trivial, StepAt.ofLocal (.releaseStrong (by decide)), rfl⟩
+  have dropLast : CountDuringPromotion 4 7 .releaseStrong oneOwnerLeft noOwnersLeft :=
+    ⟨trivial, StepAt.ofLocal (.releaseStrong (by decide)), rfl⟩
+  have expired : ExpiredPromotion weakContext (.fromLender observer lifetime.epoch 3) noOwnersLeft :=
+    ⟨⟨trivial, rfl⟩, by decide, rfl, rfl⟩
+  exact ⟨rfl, first_published, second_published,
+    (interleaved_promotions_cannot_replay.1.append (.count dropFirst)).append (.count dropLast),
+    expired, fun _ _ => expired.no_lookup⟩
 
 /-- Changing the request on the same invocation cannot reuse its pending entry. -/
 example : ¬ FinishPromotion weakContext 4 { attempt with expected := ⟨3, 2⟩ }
@@ -1274,7 +1348,7 @@ example :
       PromotionAcquired weakContext 4 attempt before acquired ∧
       PromotionTrace weakContext 4 acquired droppedWeak) ∧
     (∀ result next, ¬ FinishPromotion weakContext 4 attempt droppedClone result next) ∧
-    droppedClone.counts 8 = start.counts 8 := by
+    droppedClone.counts 8 = neighborPending.counts 8 := by
   have strongClone : CountDuringPromotion 4 7 .retainStrong onePending clonedOwner :=
     ⟨trivial, StepAt.ofLocal (.retainStrong (by decide) (by decide)), rfl⟩
   have weakClone : CountDuringPromotion 4 7 .retainWeak clonedOwner clonedWeak :=
@@ -1285,9 +1359,7 @@ example :
     .handoff ⟨trivial, rfl⟩ rfl rfl (StepAt.ofLocal (.lookupSucceeded (by decide))) rfl
   have strongDrop : CountDuringPromotion 4 7 .releaseStrong finishedAfterClones droppedClone :=
     ⟨trivial, StepAt.ofLocal (.releaseStrong (by decide)), rfl⟩
-  have beforeFinish : PromotionTrace weakContext 4 start droppedWeak :=
-    .append (.append (.append (.append .nil (.acquire first_acquired)) (.count strongClone)) (.count weakClone))
-      (.count weakDrop)
+  have beforeFinish := ((first_two_acquisitions.append (.count strongClone)).append (.count weakClone)).append (.count weakDrop)
   exact ⟨.append (.append beforeFinish (.finish finished)) (.count strongDrop),
     finished.from_acquisition beforeFinish rfl,
     fun _ _ => (finished.no_replay (acquired := start) (.append .nil (.count strongDrop))).2, rfl⟩
