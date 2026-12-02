@@ -15,12 +15,11 @@ impl FactoryRegistry {
     pub(crate) fn new() -> Self {
         Self::default()
     }
-    /// Registers one recipe exactly once; duplicate IDs preserve the prior entry.
-    pub(crate) fn register(&mut self, id: NcGuid, factory: ComArc<IPersistenceFactoryAbi>) -> Result<(), NcStatus> {
-        // Entry matching prevents replacement and releases rejected factory owners.
+    /// Retains one reference for a new recipe. A duplicate leaves both factories untouched.
+    pub(crate) fn register(&mut self, id: NcGuid, factory: &ComArc<IPersistenceFactoryAbi>) -> Result<(), NcStatus> {
         match self.factories.entry(id.to_uuid_bytes()) {
             std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(factory);
+                entry.insert(factory.clone());
                 Ok(())
             }
             std::collections::btree_map::Entry::Occupied(_) => Err(NC_E_INVALID_ARG),

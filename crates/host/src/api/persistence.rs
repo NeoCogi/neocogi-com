@@ -49,7 +49,7 @@ unsafe extern "C" fn destroy_context(context: *mut NcPersistenceContext) {
     }
 }
 
-/// Takes an explicit exclusive registry borrow and retains a shared factory.
+/// Registers a borrowed factory. The registry retains it when the recipe is vacant.
 ///
 /// # Safety
 /// Context is exclusively borrowed on its creating thread. The caller lends
@@ -59,7 +59,8 @@ unsafe extern "C" fn register_factory(context: *mut NcPersistenceContext, id: Nc
         return NC_E_POINTER;
     }
     // SAFETY: The ABI requires exclusive context access for this operation.
-    match unsafe { &mut *context.cast::<FactoryRegistry>() }.register(id, factory.clone()) {
+    let registry = unsafe { &mut *context.cast::<FactoryRegistry>() };
+    match registry.register(id, factory) {
         Ok(()) => NC_OK,
         Err(status) => status.normalize_error(),
     }

@@ -77,7 +77,7 @@ pub struct NcPersistenceApi {
     /// of the exact factory interface. Requires exclusive context access.
     /// The selected vtable, the factory's interface tables, and its method code stay live for the
     /// lifetime of the registry's retained owner.
-    /// Duplicate IDs leave the map unchanged.
+    /// A duplicate ID returns `NC_E_INVALID_ARG` before retaining the candidate or changing the entry.
     /// Does not require or register a serialization plugin.
     pub register_factory: unsafe extern "C" fn(context: *mut NcPersistenceContext, id: NcGuid, factory: &crate::ComArc<IPersistenceFactoryAbi>) -> NcStatus,
     /// Borrows the caller's `ComArc<IUnknown>` and emits one complete document.

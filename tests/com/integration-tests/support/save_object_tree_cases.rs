@@ -28,7 +28,7 @@ struct CounterLayout {
 }
 
 #[cfg(not(miri))]
-fn strong_count(owner: &ComArc<IUnknown>) -> &std::sync::atomic::AtomicUsize {
+pub(super) fn strong_count<I: ComInterface>(owner: &ComArc<I>) -> &std::sync::atomic::AtomicUsize {
     assert_eq!(core::mem::size_of::<CounterLayout>(), core::mem::size_of::<neocogi_com_sdk::lifetime::NcSharedLifetimeState>());
     assert_eq!(core::mem::align_of::<CounterLayout>(), core::mem::align_of::<neocogi_com_sdk::lifetime::NcSharedLifetimeState>());
     let header = owner.as_raw().object.cast::<CounterLayout>();

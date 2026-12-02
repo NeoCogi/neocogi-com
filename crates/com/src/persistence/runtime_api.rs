@@ -40,10 +40,11 @@ impl FactoryRegistry {
         Ok(Self { context, api })
     }
 
-    /// Retains one factory under a recipe ID; duplicates preserve the first entry.
+    /// Registers a factory under a new recipe ID. A duplicate keeps the first entry
+    /// and returns `NC_E_INVALID_ARG`. This method consumes the supplied owner in both cases.
     pub fn register(&mut self, id: NcGuid, factory: ComArc<IPersistenceFactoryAbi>) -> Result<(), NcStatus> {
         // SAFETY: &mut self excludes competing operations, and factory lends a
-        // live interface until the runtime has retained its own reference.
+        // live interface throughout the call. Only a new entry takes a reference.
         let status = unsafe { (self.api.register_factory)(self.context.as_ptr(), id, &factory) };
         if status.is_ok() { Ok(()) } else { Err(status) }
     }

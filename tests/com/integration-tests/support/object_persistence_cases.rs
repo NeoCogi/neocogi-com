@@ -38,6 +38,40 @@ fn factory_registration_retains_the_borrowed_factory() {
     assert_eq!(counts.factories_dropped.load(Ordering::Relaxed), 1);
 }
 
+/// A duplicate recipe can be rejected even when retaining the candidate would abort.
+#[cfg(not(miri))]
+#[test]
+fn duplicate_recipe_does_not_retain_a_saturated_factory() {
+    use save_object_tree_cases::strong_count;
+    use neocogi_com_sdk::NC_OK;
+
+    // SAFETY: The linked host keeps its immutable persistence table live.
+    let api = unsafe { neocogi_com_host::initialize_process().persistence.as_ref() }.unwrap();
+    let mut context = core::ptr::null_mut();
+    // SAFETY: The output is writable and this test owns the context on this thread.
+    assert_eq!(unsafe { (api.create_context)(&mut context) }, NC_OK);
+    let counts = Arc::new(Counts::default());
+    let registered = ComArc::new(Factory { counts: counts.clone() });
+    let candidate = ComArc::new(Factory { counts: counts.clone() });
+    // SAFETY: The registry is exclusively borrowed and both owners stay live.
+    assert_eq!(unsafe { (api.register_factory)(context, KIND, &registered) }, NC_OK);
+    assert_eq!(strong_count(&registered).load(Ordering::Relaxed), 2);
+
+    // The candidate is private to this test. Restore its real count before dropping any owner.
+    let counter = strong_count(&candidate);
+    let initial = counter.swap(isize::MAX as usize, Ordering::Relaxed);
+    // SAFETY: The duplicate call borrows the candidate and the same live registry.
+    let status = unsafe { (api.register_factory)(context, KIND, &candidate) };
+    let after = counter.swap(initial, Ordering::Relaxed);
+    assert_eq!((status, after), (NC_E_INVALID_ARG, isize::MAX as usize));
+    drop(candidate);
+    drop(registered);
+    assert_eq!(counts.factories_dropped.load(Ordering::Relaxed), 1);
+    // SAFETY: All calls have returned and this thread owns the context.
+    unsafe { (api.destroy_context)(context) };
+    assert_eq!(counts.factories_dropped.load(Ordering::Relaxed), 2);
+}
+
 /// Shareable objects without persistence still report ordinary capability absence.
 #[test]
 fn shared_root_without_persistence_returns_nointerface() {

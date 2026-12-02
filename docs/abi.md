@@ -1244,7 +1244,9 @@ receive a pointer to a complete, exact `NcRawSharedOwner` record, expressed as
 must be readable, aligned, unchanged and backed by the caller's live credit
 through the synchronous call and its callbacks. The caller establishes
 both pointer words and the exact declared identity before calling either
-slot. The selected factory table, its other interface tables and implementation code stay live for the
+slot. A vacant recipe retains the factory exactly once. A duplicate returns
+`NC_E_INVALID_ARG` before retaining the candidate and keeps the original entry.
+The selected factory table, its other interface tables and implementation code stay live for the
 registry's retained factory. Restore writes a typed `ComArc<IUnknown>`
 using the same two-word C layout. Contexts do not
 populate or replace the global plugin catalog. Mutation/destruction requires
