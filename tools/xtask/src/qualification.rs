@@ -8,8 +8,8 @@ use std::{
 use serde_json::Value;
 use crate::{
     compatibility::{
-        ABI_TESTS, GENERATION_SENTINEL, IMPORTED_INTERFACE_AUTO_TRAITS_TEST, IMPORTED_INTERFACE_IMPLEMENTATION_TEST, SHARED_SOURCE_CONSUMER_TEST, abi_sentinel,
-        execute_tests, require_completed_execution, require_named_execution, words,
+        ABI_TESTS, ABI_ADMISSION_SENTINEL, IMPORTED_INTERFACE_AUTO_TRAITS_TEST, IMPORTED_INTERFACE_IMPLEMENTATION_TEST, SHARED_SOURCE_CONSUMER_TEST,
+        abi_sentinel, execute_tests, require_completed_execution, require_named_execution, words,
     },
     native_fixture::require_native_c_execution,
     packages::{PUBLISHED, require_exact_sdk_dependencies},
@@ -147,7 +147,7 @@ pub(crate) fn msrv(runner: &Runner) -> Result<()> {
 /// Exact semantic sentinels accompany complete integration target execution.
 fn floor_semantics(runner: &Runner) -> Result<()> {
     let mut rows = vec![
-        ("neocogi-com-tests", "plugin_abi_generation", vec![GENERATION_SENTINEL]),
+        ("neocogi-com-tests", "plugin_abi_admission", vec![ABI_ADMISSION_SENTINEL]),
         ("neocogi-com-tests", "interface_wrappers", vec![abi_sentinel("interface_wrappers")]),
         (
             "neocogi-com-tests",

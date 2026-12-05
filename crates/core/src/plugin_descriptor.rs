@@ -319,27 +319,19 @@ mod tests {
         assert_eq!(unsafe { validate_plugin_descriptor(&unsigned) }, NC_E_INVALID_ARG);
     }
 
-    /// Unsupported versions are rejected using only their common prefix,
-    /// without a complete descriptor borrow, signature read or bootstrap access.
+    /// A descriptor needs the permanent marker and then the supported version
+    /// before the reader can access any payload fields.
     #[test]
-    fn rejects_unsupported_versions_from_the_prefix_alone() {
+    fn rejects_incompatible_descriptor_prefixes() {
         assert_eq!(core::mem::offset_of!(NcPluginDescriptor, abi_magic), 0);
         assert_eq!(core::mem::offset_of!(NcPluginDescriptor, abi_version), 4);
-        for unmarked in [0_u32, 1, 2, 3, 4, 5, 18, 19, 21, 22, 23, 24, 0x4e43_4158, 0x4e43_4159, 0x4e43_4f4d, u32::MAX] {
+        for unmarked in [0, NC_COM_ABI_VERSION, 0x4e43_415a, u32::MAX] {
             // SAFETY: An unrecognized first word requires no trailing storage.
             assert_eq!(unsafe { validate_plugin_descriptor(ptr::from_ref(&unmarked).cast()) }, NC_E_ABI_VERSION);
         }
-        for header in [
-            [4, 23],
-            [NC_COM_ABI_MAGIC, 3],
-            [0x4e43_4f4d, 4],
-            [0x4e43_4142, 4],
-            [0x4e43_4146, 4],
-            [0x4e43_4f4d, 5],
-            [NC_COM_ABI_MAGIC, 5],
-            [NC_COM_ABI_MAGIC, 24],
-        ] {
-            // SAFETY: Each prefix holds both words. Neither header grants metadata.
+        for version in [0, NC_COM_ABI_VERSION - 1, NC_COM_ABI_VERSION + 1] {
+            let header = [NC_COM_ABI_MAGIC, version];
+            // SAFETY: The prefix holds both words. The unsupported version grants no payload.
             assert_eq!(unsafe { validate_plugin_descriptor(header.as_ptr().cast()) }, NC_E_ABI_VERSION);
         }
     }

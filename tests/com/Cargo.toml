@@ -178,8 +178,8 @@ path = "integration-tests/plugin_inspection.rs"
 required-features = ["runtime"]
 
 [[test]]
-name = "plugin_abi_generation"
-path = "integration-tests/plugin_abi_generation.rs"
+name = "plugin_abi_admission"
+path = "integration-tests/plugin_abi_admission.rs"
 required-features = ["runtime"]
 
 [[test]]

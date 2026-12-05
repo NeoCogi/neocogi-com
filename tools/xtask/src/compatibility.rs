@@ -21,8 +21,8 @@ pub(crate) const RUNTIME_TESTS: &[(&str, &str)] = &[
     ("factory_plugin_runtime", "generated_contract_factory_acquires_without_a_class_table"),
     ("object_persistence", "registry_ownership_is_local_and_releases_retained_factories"),
 ];
-/// Real legacy/current native controls required by native and compiler-floor gates.
-pub(crate) const GENERATION_SENTINEL: &str = "retired_bootstrap_is_rejected_before_its_callback";
+/// Native rejection and successful acquisition required by qualification gates.
+pub(crate) const ABI_ADMISSION_SENTINEL: &str = "incompatible_header_is_rejected_before_acquisition";
 /// Pure ABI targets do not enable unused native runtime API wrappers.
 pub(crate) const ABI_TESTS: &[(&str, &str)] = &[
     ("interface_wrappers", "shared_inherited_views_preserve_identity_and_lifecycle"),
@@ -441,9 +441,9 @@ fn ordinary_tests(runner: &Runner, build: Build, target: &Path, native: &str, li
     let mut tests: Vec<(String, Vec<OsString>, Vec<&str>)> = Vec::new();
     if sanitizer.is_none() {
         tests.push((
-            "plugin_abi_generation".into(),
-            words(&["test", "-p", "neocogi-com-tests", "--features", "runtime", "--test", "plugin_abi_generation"]),
-            vec![GENERATION_SENTINEL],
+            "plugin_abi_admission".into(),
+            words(&["test", "-p", "neocogi-com-tests", "--features", "runtime", "--test", "plugin_abi_admission"]),
+            vec![ABI_ADMISSION_SENTINEL],
         ));
     }
     if cfg!(windows) {

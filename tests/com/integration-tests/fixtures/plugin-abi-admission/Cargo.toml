@@ -1,5 +1,5 @@
 [package]
-name = "nc-legacy-bootstrap-fixture"
+name = "nc-plugin-abi-admission-fixture"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.85"
@@ -13,16 +13,9 @@ crate-type = ["cdylib"]
 [features]
 default = []
 current = []
-legacy-symbol = []
-legacy-v2-symbol = []
-legacy-v3-symbol = []
-legacy-v4-symbol = []
-legacy-unified = []
-previous-v4 = []
-registered-v4 = []
-preceding-v4 = []
+wrong-marker = []
+retired-getter = []
 dynamic-plugin = []
 
 [dependencies]
 neocogi-com-sdk = { path = "../../../../../crates/com" }
-neocogi-com = { path = "../../../../../crates/core" }

@@ -120,7 +120,7 @@ fn host_admission_rejects_unmarked_prefixes() {
         size: usize,
         first_word: u32,
     }
-    for first_word in [4, 24] {
+    for first_word in [NC_COM_ABI_VERSION, 0x4e43_415a] {
         let prefix = UnmarkedPrefix {
             size: mem::size_of::<NcHostApi>(),
             first_word,

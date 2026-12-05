@@ -348,7 +348,7 @@ fn snapshot_diagnostics(inspector: &Path, base: &serde_json::Value, directory: &
 }
 
 /// Stages two trusted native rejections from valid static storage: a retired
-/// getter and a current getter advertising an old descriptor generation. Copy
+/// getter and the current getter advertising an unsupported ABI version. Copy
 /// each exact Cargo artifact before rebuilding the fixture's other feature set.
 fn rejected_plugins(directory: &Path) -> Vec<(PathBuf, &'static str)> {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -357,7 +357,7 @@ fn rejected_plugins(directory: &Path) -> Vec<(PathBuf, &'static str)> {
         .unwrap_or_else(|| workspace.join("target"));
     let mut cases = vec![(directory.join("missing-plugin.so"), "OpenLibrary")];
     assert!(!cases[0].0.exists());
-    for (features, phase) in [(Some("legacy-symbol"), "FindSymbol"), (None, "Metadata")] {
+    for (features, phase) in [(Some("retired-getter"), "FindSymbol"), (None, "Metadata")] {
         let mut command = Command::new(env!("CARGO"));
         command
             .args([
@@ -369,7 +369,7 @@ fn rejected_plugins(directory: &Path) -> Vec<(PathBuf, &'static str)> {
                 "--message-format=json",
                 "--manifest-path",
             ])
-            .arg(workspace.join("tests/com/integration-tests/fixtures/legacy-bootstrap/Cargo.toml"))
+            .arg(workspace.join("tests/com/integration-tests/fixtures/plugin-abi-admission/Cargo.toml"))
             .arg("--target-dir")
             .arg(&target);
         if let Some(features) = features {
@@ -377,7 +377,7 @@ fn rejected_plugins(directory: &Path) -> Vec<(PathBuf, &'static str)> {
         }
         let output = command.output().expect("build trusted rejected implementation");
         assert_success("rejected plugin build", &output);
-        let artifact = shared_artifact(&output, "nc_legacy_bootstrap_fixture");
+        let artifact = shared_artifact(&output, "nc_plugin_abi_admission_fixture");
         let staging = directory.join(phase);
         std::fs::create_dir(&staging).unwrap();
         let plugin = staging.join(artifact.file_name().unwrap());
@@ -397,7 +397,7 @@ fn native_load_diagnostics(inspector: &Path, cases: &[(PathBuf, &str)], director
             let result = Command::new(inspector)
                 .arg(command)
                 .arg(plugin)
-                .env("NC_GENERATION_BOOTSTRAP_MARKER", &marker)
+                .env("NC_ABI_ADMISSION_TRACE", &marker)
                 .output()
                 .unwrap();
             let output = String::from_utf8(result.stdout).unwrap();

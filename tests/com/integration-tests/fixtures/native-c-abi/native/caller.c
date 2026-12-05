@@ -12,7 +12,7 @@ typedef struct INativeValueVTable INativeValueVTable;
 typedef struct INativeCalculatorAbi INativeCalculatorAbi;
 typedef struct INativeCalculatorVTable INativeCalculatorVTable;
 
-_Static_assert(NC_COM_ABI_MAGIC == RUST_NC_COM_ABI_MAGIC, "header and Rust draft match");
+_Static_assert(NC_COM_ABI_MAGIC == RUST_NC_COM_ABI_MAGIC, "C and Rust use the same permanent header marker");
 _Static_assert(NC_COM_ABI_VERSION == RUST_NC_COM_ABI_VERSION, "header and Rust version match");
 _Static_assert(sizeof(NcAbiDigest) == sizeof(void *), "signature view must be one pointer");
 
@@ -605,27 +605,16 @@ int32_t nc_c_exercise_host_bootstrap(const NcHostApi *host, const NcPluginDescri
     NcRawSharedOwner owner = result.payload.owner;
     if (nc_test_shared_release(owner) != 0) return 0;
 
-    /* Only the old prefix is readable. Rejection must precede any child access. */
-    const struct { size_t size; uint32_t family, generation; } old_host = {
-        sizeof(NcHostApi), 4, 23
+    /* The reader must reject an unmarked record using only size and marker. */
+    const struct { size_t size; uint32_t marker; } unmarked_host = {
+        sizeof(NcHostApi), NC_COM_ABI_VERSION
     };
-    if (nc_test_validate_host((const NcHostApi *)&old_host) != incompatible) return 0;
-    const struct { size_t size; uint32_t marker, version; } marked_v4_host = {
-        sizeof(NcHostApi), UINT32_C(0x4e434f4d), 4
+    if (nc_test_validate_host((const NcHostApi *)&unmarked_host) != incompatible) return 0;
+    /* A recognized header can still carry an unsupported ABI version. */
+    const struct { size_t size; uint32_t marker, version; } unsupported_host = {
+        sizeof(NcHostApi), NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION + 1
     };
-    if (nc_test_validate_host((const NcHostApi *)&marked_v4_host) != incompatible) return 0;
-    const struct { size_t size; uint32_t marker, version; } previous_draft_host = {
-        sizeof(NcHostApi), UINT32_C(0x4e434142), 4
-    };
-    if (nc_test_validate_host((const NcHostApi *)&previous_draft_host) != incompatible) return 0;
-    const struct { size_t size; uint32_t marker, version; } previous_owner_host = {
-        sizeof(NcHostApi), UINT32_C(0x4e434146), 4
-    };
-    if (nc_test_validate_host((const NcHostApi *)&previous_owner_host) != incompatible) return 0;
-    const struct { size_t size; uint32_t marker, version; } preceding_draft_host = {
-        sizeof(NcHostApi), UINT32_C(0x4e43414f), 4
-    };
-    return nc_test_validate_host((const NcHostApi *)&preceding_draft_host) == incompatible;
+    return nc_test_validate_host((const NcHostApi *)&unsupported_host) == incompatible;
 }
 
 /* Calls the fixture's registration, loading, lookup and acquisition slots. */

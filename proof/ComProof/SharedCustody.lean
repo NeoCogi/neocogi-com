@@ -1171,7 +1171,7 @@ example : ¬ QueryWeak 4 weakBorrow ⟨9, 9⟩
 /-!
 ## Interleaved promotions borrowing one weak token
 
-The native [cross-image fixture](../../tests/com/integration-tests/plugin_abi_generation.rs)
+The native [cross-image fixture](../../tests/com/integration-tests/plugin_abi_admission.rs)
 holds the same control while another image promotes it. The examples add a
 schedule where two invocations borrow the same typed weak handle, request its
 fixed interface, and each acquire a count. Both return the same signed view.
