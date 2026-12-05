@@ -43,7 +43,7 @@ impl FactoryRegistry {
     /// Registers a factory under a new recipe ID. A duplicate keeps the first entry
     /// and returns `NC_E_INVALID_ARG`. This method consumes the supplied owner in both cases.
     pub fn register(&mut self, id: NcGuid, factory: ComArc<IPersistenceFactoryAbi>) -> Result<(), NcStatus> {
-        // SAFETY: &mut self excludes competing operations, and factory lends a
+        // SAFETY: &mut self excludes competing operations, and factory provides a
         // live interface throughout the call. Only a new entry takes a reference.
         let status = unsafe { (self.api.register_factory)(self.context.as_ptr(), id, &factory) };
         if status.is_ok() { Ok(()) } else { Err(status) }
@@ -83,7 +83,7 @@ impl Drop for FactoryRegistry {
 }
 
 /// Saves a shared opt-in object tree to NCB bytes with the default limits.
-/// The caller lends an existing shared owner throughout the operation.
+/// The caller provides an existing shared owner throughout the operation.
 /// The application supplies a stable view of the full tree for the call,
 /// including recipe IDs, schema versions, state bytes and ordered children.
 /// Reentrant calls must preserve that view too.
@@ -154,7 +154,7 @@ unsafe extern "C" fn receive_saved_document(user_data: *mut c_void, bytes: *cons
             }
             let input = match len {
                 0 => &[],
-                // SAFETY: The runtime lends readable bytes and the length was checked.
+                // SAFETY: The runtime provides readable bytes and the length was checked.
                 _ => unsafe { slice::from_raw_parts(bytes, len) },
             };
             // Publish the completed copy only after all fallible allocation has finished.

@@ -93,11 +93,11 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             });
         }
         fn valid_swap(a: &mut super::ComArc<IDerivedAbi>, b: &mut super::ComArc<IDerivedAbi>) { std::mem::swap(a,b); }
-        fn inherited_lender(mut borrow: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
+        fn inherited_borrow_source(mut borrow: super::ComMut<'_, super::boxed::IDerivedExclusiveChildAbi>) {
             let read = borrow.child_read().unwrap();
             let _ = read.value();
             let _ = borrow.reset();
-            let _ = super::boxed::IExclusiveLenderAbi::with_child_visit(borrow.as_com_mut(), |mut child| child.set(3));
+            let _ = super::boxed::IExclusiveChildAbi::with_child_visit(borrow.as_com_mut(), |mut child| child.set(3));
             let _ = borrow.child_read();
         }
         fn shared<T: ?Sized+Send+Sync>() {}
@@ -127,8 +127,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         let body = format!(
             r#"
             struct InvalidImplementation;
-            impl super::boxed::ISameAllocationLender for InvalidImplementation {{
-                fn lend<R>(&self, deliver: impl for<'a> FnOnce(Option<super::ComRef<'a, super::boxed::ISharedReadAbi>>) -> R) -> R {{
+            impl super::boxed::ISameAllocationBorrow for InvalidImplementation {{
+                fn shared_view<R>(&self, deliver: impl for<'a> FnOnce(Option<super::ComRef<'a, super::boxed::ISharedReadAbi>>) -> R) -> R {{
                     {implementation}
                 }}
             }}
@@ -149,15 +149,15 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             trait Other<R> { fn other() -> Option<R>; }
             impl<R> Other<R> for () { default fn other() -> Option<R> { None } }
             impl Other<NcStatus> for () { fn other() -> Option<NcStatus> { Some(NC_OK) } }
-            #[com_object(ISameAllocationLender)]
+            #[com_object(ISameAllocationBorrow)]
             struct Implementation;
-            impl ISameAllocationLender for Implementation {
-                fn lend<R>(&self, deliver: impl for<'a> FnOnce(Option<ComRef<'a, ISharedReadAbi>>) -> R) -> R {
+            impl ISameAllocationBorrow for Implementation {
+                fn shared_view<R>(&self, deliver: impl for<'a> FnOnce(Option<ComRef<'a, ISharedReadAbi>>) -> R) -> R {
                     match <() as Other<R>>::other() { Some(other) => other, None => deliver(None) }
                 }
             }
             fn main() {
-                let implementation = ComArc::<ISameAllocationLenderAbi>::new(Implementation);
+                let implementation = ComArc::<ISameAllocationBorrowAbi>::new(Implementation);
                 let raw = implementation.as_raw();
                 unsafe extern "C" fn observed(context: *mut core::ffi::c_void, pair: neocogi_com_sdk::ComRaw<ISharedReadAbi>) {
                     assert!(pair.object.is_null() && pair.vtable.is_null());
@@ -166,7 +166,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
                 let mut called = 0usize;
                 // Inspect the genuine thunk using an initialized counter, so a regression
                 // to a forgeable public status gives an ordinary assertion failure.
-                assert_eq!(unsafe { ((*raw.vtable).lend)(raw.object, core::ptr::from_mut(&mut called).cast(), observed) }, NC_OK);
+                assert_eq!(unsafe { ((*raw.vtable).shared_view)(raw.object, core::ptr::from_mut(&mut called).cast(), observed) }, NC_OK);
                 assert_eq!(called, 1);
             }
         "#,
@@ -197,7 +197,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "fn swap(a:&mut super::ComBox<IDerivedAbi>,b:&mut super::ComMut<'_,IDerivedAbi>){std::mem::swap(&mut **a,&mut **b);}",
         ),
         (
-            "independent lenders",
+            "independent borrow sources",
             "fn swap<'a,'b>(a:&mut super::ComMut<'a,IDerivedAbi>,b:&mut super::ComMut<'b,IDerivedAbi>){std::mem::swap(&mut **a,&mut **b);}",
         ),
         (
@@ -241,8 +241,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "E0599",
         ),
         (
-            "shared owner cannot lend exclusive state",
-            "fn lend(owner: &mut super::ComArc<IDerivedAbi>) { let _ = owner.as_com_mut(); }",
+            "a shared owner cannot provide exclusive access",
+            "fn borrow_mut(owner: &mut super::ComArc<IDerivedAbi>) { let _ = owner.as_com_mut(); }",
             "E0599",
         ),
         (
@@ -251,8 +251,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "E0382",
         ),
         (
-            "a second mutable borrow from the same lender",
-            "fn lend(owner: &mut super::ComBox<IDerivedAbi>) { let a = owner.as_com_mut(); let b = owner.as_com_mut(); let _ = (a,b); }",
+            "a second mutable borrow from the same owner",
+            "fn borrow_mut(owner: &mut super::ComBox<IDerivedAbi>) { let a = owner.as_com_mut(); let b = owner.as_com_mut(); let _ = (a,b); }",
             "E0499",
         ),
         (
@@ -261,8 +261,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "E0505",
         ),
         (
-            "a scoped call reserves its mutable argument while lending a different object",
-            "fn read(lender: &super::ComArc<super::boxed::IContainerLenderAbi>, input: &mut super::ComBox<super::boxed::IValueAbi>) { let _ = super::boxed::IContainerLenderAbi::with_inspect_container(lender.as_com_ref(), input.as_com_mut(), |_| input.value()); }",
+            "a scoped call reserves its mutable argument while returning a borrow of a different object",
+            "fn read(inspector: &super::ComArc<super::boxed::IContainerInspectorAbi>, input: &mut super::ComBox<super::boxed::IValueAbi>) { let _ = super::boxed::IContainerInspectorAbi::with_inspect_container(inspector.as_com_ref(), input.as_com_mut(), |_| input.value()); }",
             "E0502",
         ),
         (
@@ -271,7 +271,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             "E0502",
         ),
         (
-            "a Local facet borrow from a Shared lender cannot enter a joined worker",
+            "a Local facet borrow from a Shared owner cannot enter a joined worker",
             "fn transfer(owner: &super::ComBox<ISharedAbi>) { let local = owner.query_ref::<neocogi_com_sdk::IUnknown>().unwrap(); std::thread::scope(|scope| { scope.spawn(move || local.as_raw().is_present()); }); }",
             "E0277",
         ),
@@ -435,7 +435,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     for (body, diagnostic, expression) in [
         (
             r#"
-            fn conflict(mut borrow: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
+            fn conflict(mut borrow: super::ComMut<'_, super::boxed::IDerivedExclusiveChildAbi>) {
                 let read = borrow.child_read().unwrap();
                 let _ = borrow.reset();
                 let _ = read.value();
@@ -456,8 +456,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         ),
         (
             r#"
-            fn escape(mut borrow: super::ComMut<'_, super::boxed::IDerivedExclusiveLenderAbi>) {
-                let _ = super::boxed::IExclusiveLenderAbi::with_child_visit(borrow.as_com_mut(), |child| child);
+            fn escape(mut borrow: super::ComMut<'_, super::boxed::IDerivedExclusiveChildAbi>) {
+                let _ = super::boxed::IExclusiveChildAbi::with_child_visit(borrow.as_com_mut(), |child| child);
             }
             "#,
             "lifetime may not live long enough",
@@ -531,8 +531,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     // The returned ordinary child reborrows the scoped container and cannot leave the callback.
     let escaped = check(
         r#"
-        fn escape<'a>(lender: &'a super::ComArc<super::boxed::IContainerLenderAbi>, input: &mut super::ComBox<super::boxed::IValueAbi>) -> Option<super::ComRef<'a, super::boxed::IValueAbi>> {
-            super::boxed::IContainerLenderAbi::with_inspect_container(lender.as_com_ref(), input.as_com_mut(), |container| container.child().unwrap())
+        fn escape<'a>(inspector: &'a super::ComArc<super::boxed::IContainerInspectorAbi>, input: &mut super::ComBox<super::boxed::IValueAbi>) -> Option<super::ComRef<'a, super::boxed::IValueAbi>> {
+            super::boxed::IContainerInspectorAbi::with_inspect_container(inspector.as_com_ref(), input.as_com_mut(), |container| container.child().unwrap())
         }
     "#,
     );

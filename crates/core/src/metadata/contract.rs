@@ -147,7 +147,7 @@ pub enum NcAbiPassing {
     },
     /// Required live interface borrow allowing mutable receiver calls.
     ComMut {
-        /// Threading capability of the mutable lender.
+        /// Threading capability of the mutable borrow source.
         mode: NcAbiThreadingMode,
     },
     /// Optional shared ownership transfer.

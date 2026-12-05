@@ -705,7 +705,7 @@ mod tests {
     /// Calls the generated scoped deserializer and recovers the private cursor.
     fn decode_scoped<'a>(bytes: &'a [u8], call: impl FnOnce(neocogi_com_sdk::ComMut<'_, neocogi_com_sdk::serialization::IDeserializerAbi>)) -> Decoder<'a> {
         let mut scope = ScopedComObject::new(Decoder::borrowed(bytes, Limits::default()).unwrap());
-        let view = neocogi_com_sdk::serialization::ScopedDeserializer::<Decoder<'_>>::lend(&mut scope);
+        let view = neocogi_com_sdk::serialization::ScopedDeserializer::<Decoder<'_>>::borrow_mut(&mut scope);
         call(view);
         scope.into_inner()
     }
@@ -866,7 +866,7 @@ mod tests {
         let invalid_offset = NcCopyFromBufferOffset::new(1, b"fallback");
 
         let mut scope = ScopedComObject::new(writer());
-        let mut view: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::lend(&mut scope);
+        let mut view: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::borrow_mut(&mut scope);
         assert_eq!(view.fail(custom, message), Err(custom));
         assert_eq!(view.fail(NC_E_OUT_OF_RANGE, invalid_offset), Err(custom));
         assert_eq!(view.finish(), Err(custom));
@@ -904,7 +904,7 @@ mod tests {
     #[test]
     fn scoped_capabilities_reject_reentrant_mutation() {
         let mut scope = ScopedComObject::new(writer());
-        let mut interface: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::lend(&mut scope);
+        let mut interface: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::borrow_mut(&mut scope);
         let raw = interface.as_raw();
         assert_eq!(core::mem::size_of_val(&raw), 2 * core::mem::size_of::<usize>());
         // SAFETY: this scope and the generated table share the exact implementation type.
@@ -919,7 +919,7 @@ mod tests {
     #[test]
     fn malformed_bool_wire_is_rejected_before_implementation_state_changes() {
         let mut scope = ScopedComObject::new(writer());
-        let mut interface: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::lend(&mut scope);
+        let mut interface: neocogi_com_sdk::ComMut<'_, ISerializerAbi> = ScopedSerializer::<Encoder<'_>>::borrow_mut(&mut scope);
         let raw = interface.as_raw();
         // SAFETY: only the scalar wire is malformed; the object/table pair is real and live.
         assert_eq!(unsafe { ((*raw.vtable).serialize_bool)(raw.object, 2) }, neocogi_com_sdk::NC_E_INVALID_ARG);

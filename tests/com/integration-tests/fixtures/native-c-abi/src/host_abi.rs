@@ -290,8 +290,8 @@ fn rust_completes_native_c_factory_results() {
         assert_eq!(bootstrap(&HOST).try_into_raw_owner(*expected).unwrap_err(), NC_E_CLOSED);
         nc_c_prepare_native_factory(expected, NC_OK);
         let bootstrap_owner = bootstrap(&HOST).try_into_raw_owner(*expected).unwrap();
-        let lender = nc_c_factory_borrow();
-        assert_eq!(bootstrap_owner.view, lender.view);
+        let borrow = nc_c_factory_borrow();
+        assert_eq!(bootstrap_owner.view, borrow.view);
         drop(ComArc::<IUnknown>::from_raw(bootstrap_owner));
         let acquired = nc_c_native_acquire(NcPluginRegistration::new(0), *expected).try_into_raw_owner(*expected).unwrap();
         assert_eq!(acquired.view, nc_c_factory_borrow().view);

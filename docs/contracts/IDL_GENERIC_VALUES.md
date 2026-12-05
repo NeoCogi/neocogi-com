@@ -97,7 +97,7 @@ call. `to_owned()` validates the selected payload and acquires its independent
 storage/reference before the producer's guard expires.
 
 A stored option holds an owned value such as `Option<ComArc<I>>`. In
-`&Option<ComArc<I>>`, the outer borrow lends the complete tagged enum for the
+`&Option<ComArc<I>>`, the outer borrow provides the complete tagged enum for the
 call. `None` is the enum's absence tag. A malformed tag is rejected before
 reading a payload, and `Some` requires a valid present capability.
 
@@ -107,7 +107,7 @@ interface input or a scoped result. For example, declare a method parameter as
 Passing the whole `Option<&I>` as a generic value argument takes the ordinary
 enum path, which requires an owned payload even in phantom arguments. The
 [interface borrow contract](IDL_MODULES.md#interface-borrows-and-return-projections)
-defines how the implementation lends the value.
+defines how the implementation provides the value.
 
 Generated concrete names retain the deterministic specialization suffix.
 Copied and owned payload enums both use their native generated Rust type.

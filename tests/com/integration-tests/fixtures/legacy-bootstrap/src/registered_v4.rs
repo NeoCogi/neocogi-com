@@ -108,7 +108,7 @@ unsafe extern "C" fn descriptor(out: *mut *const Descriptor) -> NcStatus {
     if out.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: the fixed getter lends distinct writable pointer storage.
+    // SAFETY: the fixed getter provides distinct writable pointer storage.
     unsafe { out.write(&DESCRIPTOR) };
     NC_OK
 }

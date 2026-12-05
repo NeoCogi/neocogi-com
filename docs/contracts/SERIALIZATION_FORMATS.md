@@ -49,7 +49,7 @@ NCB owns its input bytes; JSON owns a parsed syntax tree, with no retained
 caller pointers. A syntax failure produces a failed source with queryable details,
 rather than discarding the explanation during factory creation.
 The NCB objects retain concrete codec state in ordinary fields. The document
-owner lends exclusive access to those fields through generated mutable calls.
+owner provides exclusive access to those fields through generated mutable calls.
 Native callers supply that access under the boxed receiver contract.
 
 ## Session and container states
@@ -128,11 +128,12 @@ operations allocation-free.
 
 `neocogi_com_serialization::ncb::{to_vec,to_slice,from_slice}` and measurement are NCB conveniences
 using the same COM protocol. Borrowed input and fixed output use nonretainable
-scoped COM objects. The enclosing Rust scope lends a mutable `ComMut` to
+scoped COM objects. `ScopedSerializer::borrow_mut` and
+`ScopedDeserializer::borrow_mut` return a `ComMut` from the enclosing scope to
 the serializer or deserializer facade. A required `UnsafeCell` and busy flag
 admit one mutable foreign call at a time. The state reborrow ends before
-the gate releases. The lender keeps the value live for the borrow. The method
-view grants no shared-retain authority.
+the gate releases. The enclosing scope keeps the value live and the method
+view grants access only for that borrow.
 
 NCB conveniences preserve detailed local byte-offset errors. COM format methods
 return `NcStatus`; no Rust error representation crosses an artifact boundary.

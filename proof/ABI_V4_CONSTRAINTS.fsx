@@ -4,7 +4,7 @@
 // ComBox, or SharedExamples for ComArc/ComWeak. Read each Rust excerpt with the
 // F# constraint beside it. The check below the pair executes that constraint.
 // The Lean build checks the corresponding quantified rules.
-// Addresses and IDs are symbolic. Readable metadata, actual lender authority,
+// Addresses and IDs are symbolic. Readable metadata, actual borrow source authority,
 // ownership on transfer, and atomic publication are premises of both models.
 //
 // Rust handle       | Dispatch data             | Ownership or borrow bookkeeping
@@ -20,7 +20,7 @@
 // the borrowed handle for the duration of the callback.
 //
 // I gives the signed interface identity and thread permissions. A borrow
-// reserves the lender for its scope. A counted owner acts on its allocation.
+// reserves the borrow source for its scope. A counted owner acts on its allocation.
 // Wire owns status gating, typed absence and checked raw conversion. Output publishes checked
 // prefixes. Borrow and Boxed own borrow dependencies. Shared owns one header's
 // arithmetic and SharedCustody relates it to concrete addresses and calls.
@@ -329,7 +329,7 @@ module Output =
         | _ -> 0UL
 // The authority tree and per-invocation callback ledger follow Borrow.lean.
 module Borrow =
-    /// RootId identifies a lending handle. Fields identify a place in that
+    /// RootId identifies a providing handle. Fields identify a place in that
     /// handle's authority tree, including child objects stored separately.
     type Place = { RootId: uint64; Fields: uint64 list }
 
@@ -377,7 +377,7 @@ module Borrow =
           Identity: Wire.Identity
           Optional: bool }
 
-    /// Checked call and actual lender. A receiver and a lender may name the
+    /// Checked call and actual borrow source. A receiver and a borrow source may name the
     /// same allocation while belonging to distinct authority trees.
     type ResultGrant =
         { /// The call instance and the signed method actually invoked.
@@ -389,22 +389,22 @@ module Borrow =
           ReceiverMode: Threading
           ReceiverObject: nativeint
           /// The target's place and allocation. The pair must name this object.
-          Lender: Place
-          LenderObject: nativeint
-          /// Access available at the independent lender's guard.
-          LenderAccess: Access
+          BorrowSource: Place
+          BorrowSourceObject: nativeint
+          /// Access available at the independent borrow source's guard.
+          BorrowSourceAccess: Access
           /// Access, thread permissions, and exact interface granted to the result.
           Access: Access
           Mode: Threading
           Identity: Wire.Identity
           Pair: Wire.PresentPair
-          /// Guard mode and root before projecting the selected lender.
-          LenderMode: Threading
+          /// Guard mode and root before projecting the selected borrow source.
+          BorrowSourceMode: Threading
           Guard: Place
           Optional: bool }
 
     /// Granted supplies the native premise that this invocation selected this
-    /// live lender. The slot and wire pair are still checked independently.
+    /// live borrow source. The slot and wire pair are still checked independently.
     type CheckedResults =
         { Slots: SlotId -> ResultSlot option
           Granted: ResultGrant -> Delivery -> bool
@@ -427,22 +427,22 @@ module Borrow =
     let matchesGrant context grant delivery =
         context.Slots grant.Slot = Some (declaration grant delivery)
         && context.Granted grant delivery
-        && grant.Pair.ObjectWord = grant.LenderObject
+        && grant.Pair.ObjectWord = grant.BorrowSourceObject
         && context.IdentityAt grant.Pair.TableWord = Some grant.Identity
         && context.InvokedSlot grant.Invocation = Some grant.Slot
 
-    let independent grant = grant.Receiver.RootId <> grant.Lender.RootId
+    let independent grant = grant.Receiver.RootId <> grant.BorrowSource.RootId
 
     type Authority = { Access: Access; Place: Place; Mode: Threading }
 
     // Borrow.ResultGrant.fitsRoot checks the original guard before navigating
-    // to its selected lender, even after a shared edge has narrowed access.
+    // to its selected borrow source, even after a shared edge has narrowed access.
     let fitsRoot (authority: Authority) grant =
         not (independent grant)
-        || (grant.LenderAccess = authority.Access
+        || (grant.BorrowSourceAccess = authority.Access
             && grant.Guard = authority.Place
-            && grant.LenderMode = authority.Mode
-            && within grant.Guard grant.Lender)
+            && grant.BorrowSourceMode = authority.Mode
+            && within grant.Guard grant.BorrowSource)
 
     [<RequireQualifiedAccess>]
     type Source =
@@ -454,7 +454,7 @@ module Borrow =
     type Borrow = { Scope: Scope; Mode: Threading; Source: Source }
 
     /// A reading node keeps a tree of its own reborrows and a branch of its
-    /// older shared siblings. A writing node reserves its lender and has one
+    /// older shared siblings. A writing node reserves its borrow source and has one
     /// dependency tree, even when the granted result only reads.
     [<RequireQualifiedAccess>]
     type Tree =
@@ -462,9 +462,9 @@ module Borrow =
         | Reading of target: Place * borrow: Borrow * child: Tree * older: Tree
         | Writing of target: Place * returned: Access * borrow: Borrow * child: Tree
 
-    // A shared edge leaves shared use with the lender and its older siblings.
-    // An exclusive edge reserves the lender even when its result is read-only.
-    let lenderAccess access = function
+    // A shared edge leaves shared use with the borrow source and its older siblings.
+    // An exclusive edge reserves the borrow source even when its result is read-only.
+    let borrowSourceAccess access = function
         | Tree.Idle -> Some access
         | Tree.Reading _ -> Some Access.Shared
         | Tree.Writing _ -> None
@@ -488,16 +488,16 @@ module Borrow =
             borrow.Scope = Scope.Ordinary
             && independent grant
             && authority.Place = grant.Guard
-            && authority.Mode = grant.LenderMode
-            && authority.Access = grant.LenderAccess
-            && target = grant.Lender
+            && authority.Mode = grant.BorrowSourceMode
+            && authority.Access = grant.BorrowSourceAccess
+            && target = grant.BorrowSource
             && within grant.Guard target
             && not samePlace
             && returned = grant.Access
             && borrow.Mode = grant.Mode
             && matchesGrant context grant Delivery.Callback
         | Source.Result grant ->
-            let compatibleLender =
+            let compatibleBorrowSource =
                 if independent grant then
                     borrow.Scope = Scope.Callback && samePlace && sameAccess && borrow.Mode = authority.Mode
                 else
@@ -507,10 +507,10 @@ module Borrow =
                     && within grant.Receiver target
                     && (not samePlace || weakensTo authority.Mode borrow.Mode)
 
-            target = grant.Lender
+            target = grant.BorrowSource
             && returned = grant.Access
             && borrow.Mode = grant.Mode
-            && compatibleLender
+            && compatibleBorrowSource
             && (match borrow.Scope with
                 | Scope.Ordinary -> matchesGrant context grant Delivery.Ordinary
                 | Scope.Callback -> matchesGrant context grant Delivery.Callback
@@ -563,12 +563,12 @@ module Borrow =
         | Request.SelectFacet (access, mode) ->
             access, authority.Place, access, { Scope = Scope.Ordinary; Mode = mode; Source = Source.FacetSelection }
         | Request.ProjectGuard grant ->
-            grant.LenderAccess, grant.Lender, grant.Access,
+            grant.BorrowSourceAccess, grant.BorrowSource, grant.Access,
             { Scope = Scope.Ordinary; Mode = grant.Mode; Source = Source.GuardProjection grant }
         | Request.ReturnResult (delivery, grant) ->
             let scope = deliveryScope delivery
             let taken = if independent grant then grant.Access else grant.ReceiverAccess
-            taken, grant.Lender, grant.Access, { Scope = scope; Mode = grant.Mode; Source = Source.Result grant }
+            taken, grant.BorrowSource, grant.Access, { Scope = scope; Mode = grant.Mode; Source = Source.Result grant }
 
     let private finishEvent borrow =
         match borrow.Scope, borrow.Source with
@@ -580,7 +580,7 @@ module Borrow =
         | BorrowEvent.Issue (Request.ReturnResult (Delivery.Callback, grant)) ->
             match parent.Source with
             | Source.GuardProjection selected | Source.Result selected ->
-                selected.Lender <> grant.Lender || selected.LenderObject = grant.LenderObject
+                selected.BorrowSource <> grant.BorrowSource || selected.BorrowSourceObject = grant.BorrowSourceObject
             | Source.Reborrow | Source.FacetSelection -> true
         | _ -> true
 
@@ -661,7 +661,7 @@ module Borrow =
             | _ -> None
         | Event.NoBorrow _ -> None
 
-/// Stable edge identities and receiver/lender obligations from BorrowCall.lean.
+/// Stable edge identities and receiver/borrow source obligations from BorrowCall.lean.
 module BorrowCall =
     open Borrow
     // Reservation and Argument identify the ComRef/ComMut reborrows passed to one
@@ -681,7 +681,7 @@ module BorrowCall =
     // parameter in declaration order. E.g. Option<ComMut<I>> uses
     // { Access = Exclusive; Optional = true } and None or Some source.
     type Selection =
-        { Receiver: uint64; Lender: uint64; Taken: Access; Grant: ResultGrant; Delivery: Delivery
+        { Receiver: uint64; BorrowSource: uint64; Taken: Access; Grant: ResultGrant; Delivery: Delivery
           Arguments: uint64 option list; Projection: Projection }
     type Parameter = { Access: Access; Optional: bool }
     type Context =
@@ -700,7 +700,7 @@ module BorrowCall =
         | Result (_, _, recipient) -> recipient
         | Owner | Reborrow _ -> None
 
-    // Owner roots stand for available lenders. A borrow or returned reference
+    // Owner roots stand for available borrow sources. A borrow or returned reference
     // belongs to its Rust scope, including a top-level caller (actor = None).
     let private visibleTo actor edge =
         match edge.Origin with
@@ -728,7 +728,7 @@ module BorrowCall =
                 match access with
                 | Access.Exclusive -> Tree.Writing (edge.View.Place, access, borrow, Tree.Idle)
                 | Access.Shared -> Tree.Reading (edge.View.Place, borrow, Tree.Idle, older)) <| Tree.Idle
-        lenderAccess edge.View.Access tree |> Option.exists (fun current -> permits current taken)
+        borrowSourceAccess edge.View.Access tree |> Option.exists (fun current -> permits current taken)
 
     let private install frame view origin parents =
         let edge = { Key = frame.Next; View = view; Origin = origin; Depends = parents }
@@ -752,7 +752,7 @@ module BorrowCall =
     let reborrow key scope taken frame = reborrowFor None key scope taken frame
 
     // Each present interface argument reserves access to its source for this call.
-    // Rust moves a named ComMut passed by value. The frame tracks the underlying lender.
+    // Rust moves a named ComMut passed by value. The frame tracks the underlying borrow source.
     // Sequential reservation also checks conflicts among arguments and the receiver.
     let rec private reserveArguments actor invocation frame parameters inputs =
         match parameters, inputs with
@@ -788,25 +788,25 @@ module BorrowCall =
     let deliver context (call: Call) frame =
         let s = call.Selection
         let g = s.Grant
-        let one = s.Receiver = s.Lender
+        let one = s.Receiver = s.BorrowSource
         let sourceKey =
             if one then call.Reservation
-            else call.Arguments |> List.tryPick (fun (source, reserved) -> if source = s.Lender then Some reserved else None)
-                                |> Option.defaultValue s.Lender
+            else call.Arguments |> List.tryPick (fun (source, reserved) -> if source = s.BorrowSource then Some reserved else None)
+                                |> Option.defaultValue s.BorrowSource
         match Map.tryFind call.Reservation frame.Edges, Map.tryFind sourceKey frame.Edges with
         | Some reserved, Some source
             when reserved.Origin = Reservation g.Invocation && context.Selected g.Invocation = Some s
                  && not (Set.contains g.Invocation frame.Delivered) && matchesGrant context.Results g s.Delivery
                  && visibleTo (Some g.Invocation) source
-                 && source.View.Mode = g.LenderMode && source.View.Access = g.LenderAccess
+                 && source.View.Mode = g.BorrowSourceMode && source.View.Access = g.BorrowSourceAccess
                  && available frame source s.Taken && permits s.Taken g.Access ->
             let actual =
-                if source.View.Place = g.Lender then source.View.Object = g.LenderObject && weakensTo source.View.Mode g.Mode
-                else within source.View.Place g.Lender && context.FieldAt source g.Lender = Some g.LenderObject
+                if source.View.Place = g.BorrowSource then source.View.Object = g.BorrowSourceObject && weakensTo source.View.Mode g.Mode
+                else within source.View.Place g.BorrowSource && context.FieldAt source g.BorrowSource = Some g.BorrowSourceObject
             if not actual then None
             else
                 let parents = if one then [(reserved.Key, Some s.Taken)] else [reserved.Key, None; source.Key, Some s.Taken]
-                let next = install frame { Place = g.Lender; Object = g.LenderObject; Mode = g.Mode; Access = g.Access }
+                let next = install frame { Place = g.BorrowSource; Object = g.BorrowSourceObject; Mode = g.Mode; Access = g.Access }
                                          (Result (g, s.Delivery, call.InvokedBy)) parents
                 Some { next with Delivered = Set.add g.Invocation frame.Delivered }
         | _ -> None
@@ -896,7 +896,7 @@ module BorrowCall =
     and private resume pending ctx (inner: Call) key body frame =
         match pending with
         | [] -> runSteps inner.InvokedBy ctx body frame
-        | outer :: rest when outer.Selection.Lender = key && outer.Selection.Grant.Pair = inner.Selection.Grant.Pair ->
+        | outer :: rest when outer.Selection.BorrowSource = key && outer.Selection.Grant.Pair = inner.Selection.Grant.Pair ->
             deliver ctx outer frame |> Option.bind (resume rest ctx outer frame.Next body)
             |> Option.bind (finish frame.Next (Result (outer.Selection.Grant, Delivery.Callback, outer.InvokedBy)))
         | _ -> None
@@ -1077,7 +1077,7 @@ module Shared =
         member this.View = this.Pair
         member this.Signed = this.Identity
 
-    /// Check both words and the interface when converting a raw shared lender. The producer supplies its live backing.
+    /// Check both words and the interface when converting a raw shared borrow source. The producer supplies its live backing.
     let sharedBorrowFromRaw identityAt expected raw =
         Wire.checkRequiredPair identityAt expected raw
         |> Result.map (fun pair -> { Pair = pair; Identity = expected })
@@ -1098,9 +1098,9 @@ module Shared =
         member this.View = this.Source.View
 
     /// The fixture checks the producer premise at strong construction, before downgrade.
-    let ownerWithMembership (tables: Wire.InterfaceTables) (lender: SharedBorrow) =
-        tables.Lookup lender.View.ObjectWord lender.Signed
-        |> Result.map (fun _ -> { Source = lender; Header = tables })
+    let ownerWithMembership (tables: Wire.InterfaceTables) (borrowSource: SharedBorrow) =
+        tables.Lookup borrowSource.View.ObjectWord borrowSource.Signed
+        |> Result.map (fun _ -> { Source = borrowSource; Header = tables })
 
     /// Downgrade returns a typed weak token only after retaining a weak credit
     /// on the strong owner's control. The producer has already supplied its membership.
@@ -1158,15 +1158,15 @@ module SharedCustody =
             | Ok (selected: Wire.PresentPair) when selected.ObjectWord = source.ObjectWord -> clone limit selected before
             | Ok _ -> None)
 
-    let query limit (tables: Wire.InterfaceTables) (lender: Shared.SharedBorrow) requested before =
-        let source = lender.View
-        if requested = lender.Signed then clone limit source before
+    let query limit (tables: Wire.InterfaceTables) (borrowSource: Shared.SharedBorrow) requested before =
+        let source = borrowSource.View
+        if requested = borrowSource.Signed then clone limit source before
         elif requested = tables.IUnknownIdentity then
             acquireStrong limit source (fun () -> Ok (Wire.withTable source (tables.IUnknownVtable source.ObjectWord))) before
         else acquireStrong limit source (fun () -> Wire.selectSharedView tables.Lookup requested source) before
 
-    let decode limit (lender: Shared.SharedBorrow) values depth before =
-        acquireStrong limit lender.View (fun () -> Shared.checkRootBudget values depth |> Result.map (fun _ -> lender.View)) before
+    let decode limit (borrowSource: Shared.SharedBorrow) values depth before =
+        acquireStrong limit borrowSource.View (fun () -> Shared.checkRootBudget values depth |> Result.map (fun _ -> borrowSource.View)) before
 
     let saveRoot limit lookup persistence (root: Shared.SharedBorrow) objects depth before =
         acquireStrong limit root.View (fun () ->
@@ -1184,21 +1184,21 @@ module SharedCustody =
                 |> Option.map (fun retained -> Ok control, retained.After)
         | _ -> None
 
-    let decodeWeak limit (lender: Shared.WeakBorrow) checkBudget before =
-        acquireWeak limit lender.Control checkBudget before
+    let decodeWeak limit (borrowSource: Shared.WeakBorrow) checkBudget before =
+        acquireWeak limit borrowSource.Control checkBudget before
 
     /// A rejected raw borrow reaches neither the typed decoder nor its retain.
     let decodeFixtureWeak limit checkWeak expected control checkBudget before =
         match Shared.weakBorrowFromRaw checkWeak expected control with
         | Error error -> Some (Error error, before)
-        | Ok lender -> decodeWeak limit lender checkBudget before
+        | Ok borrowSource -> decodeWeak limit borrowSource checkBudget before
 
-    /// Exact weak queries reuse the typed lender's identity. Other queries consult the
+    /// Exact weak queries reuse the typed borrow source's identity. Other queries consult the
     /// allocation's immutable interface tables. Both retain the original control.
-    let queryWeak limit requested (lender: Shared.WeakBorrow) before =
-        acquireWeak limit lender.Control (fun () ->
-            if requested = lender.Identity || requested = lender.InterfaceTables.IUnknownIdentity then Ok ()
-            else lender.InterfaceTables.Lookup lender.Control requested |> Result.map ignore) before
+    let queryWeak limit requested (borrowSource: Shared.WeakBorrow) before =
+        acquireWeak limit borrowSource.Control (fun () ->
+            if requested = borrowSource.Identity || requested = borrowSource.InterfaceTables.IUnknownIdentity then Ok ()
+            else borrowSource.InterfaceTables.Lookup borrowSource.Control requested |> Result.map ignore) before
 
     /// The implementation's invocation-specific transfer declaration and shared backing
     /// are premises. An unrelated ordinary owner at the same key grants no custody.
@@ -1344,8 +1344,8 @@ module SharedCustody =
 
     /// Rust `weak.upgrade()` fixes both the control and the requested interface.
     /// Lean WeakAttempt.fromBorrow constructs the matching engine request.
-    let attemptFromBorrow (lender: Shared.WeakBorrow) epoch invocation =
-        { Lifetime = { Control = lender.Control; Epoch = epoch }; Invocation = invocation; Expected = lender.Identity }
+    let attemptFromBorrow (borrowSource: Shared.WeakBorrow) epoch invocation =
+        { Lifetime = { Control = borrowSource.Control; Epoch = epoch }; Invocation = invocation; Expected = borrowSource.Identity }
 
     type PromotionSlot =
         | Unused
@@ -1365,7 +1365,7 @@ module SharedCustody =
     /// The implementation supplies held-token and backing premises and a coherent exact
     /// interface tables. Two invocations can borrow one explicit token simultaneously.
     type WeakContext =
-        { Lends: WeakAttempt -> bool
+        { HasBorrow: WeakAttempt -> bool
           ActiveEpoch: Map<nativeint, uint64>
           Lookup: nativeint -> Wire.Identity -> Result<Wire.TableAddress, Wire.Error> }
 
@@ -1381,7 +1381,7 @@ module SharedCustody =
     /// no-effect observation before lookup, leaving the entry unused.
     let startPromotion limit context attempt before =
         let control = attempt.Lifetime.Control
-        if slotOf attempt before = Unused && context.Lends attempt && Map.tryFind control context.ActiveEpoch = Some attempt.Lifetime.Epoch then
+        if slotOf attempt before = Unused && context.HasBorrow attempt && Map.tryFind control context.ActiveEpoch = Some attempt.Lifetime.Epoch then
             match Map.tryFind control before.Counts with
             | Some state when state.WeakOwners > 0I && state.Strong = 0I -> Some (Expired before)
             | _ ->
@@ -1398,7 +1398,7 @@ module SharedCustody =
     let finishPromotion limit context attempt before =
         let control = attempt.Lifetime.Control
         match Map.tryFind control before.Counts with
-        | Some state when state.Pending > 0I && slotOf attempt before = Pending attempt.Expected && context.Lends attempt
+        | Some state when state.Pending > 0I && slotOf attempt before = Pending attempt.Expected && context.HasBorrow attempt
                           && Map.tryFind control context.ActiveEpoch = Some attempt.Lifetime.Epoch ->
             let settle result action =
                 stepAt limit control action before.Counts
@@ -1500,7 +1500,7 @@ module WireExamples =
             check "signed rejection after shape"
                 (Wire.checkRequiredPair identityAt identity { raw with TableWord = tableWord } = Error error)
         // Rust's generated ordinary result recovers a ComRef or ComMut
-        // after a successful native status. The lender already supplied
+        // after a successful native status. The borrow source already supplied
         // both words and the exact signed interface.
         // F# constraint (Lean Wire.completeResult). Failure leaves output
         // unread. Required and present optional borrows borrow the same pair.
@@ -1701,14 +1701,14 @@ module BorrowExamples =
           ReceiverAccess = receiverAccess
           ReceiverMode = receiverMode
           ReceiverObject = 10n
-          Lender = field
-          LenderObject = 11n
-          LenderAccess = access
+          BorrowSource = field
+          BorrowSourceObject = 11n
+          BorrowSourceAccess = access
           Access = access
           Mode = mode
           Identity = identity (int slot.DeclaringInterface) (byte slot.Ordinal)
           Pair = pair 11n (100n + nativeint slot.Ordinal)
-          LenderMode = mode
+          BorrowSourceMode = mode
           Guard = receiverRoot; Optional = true }
 
     let private fixtures declarations grants =
@@ -1782,7 +1782,7 @@ module BorrowExamples =
     //     container.remove().unwrap();
     // The proof/tests/fail/read_mutably_borrowed_source.rs probe places a
     // receiver access before the child's last use and gets E0502.
-    // F# constraint (Lean Borrow.exclusive_source_suspends_lender). The
+    // F# constraint (Lean Borrow.exclusive_source_suspends_source_access). The
     // grant's ReceiverAccess is Exclusive while Access is Shared. That
     // leaves one read claim on the child and no access to the receiver.
     let private receiverReservationAndOwner () =
@@ -1791,9 +1791,9 @@ module BorrowExamples =
         let authority = { Access = Access.Exclusive; Place = receiverRoot; Mode = local }
         let issue = result [] Delivery.Ordinary grant
         let borrowed = accepted context authority start issue
-        require "The read result of a mutable receiver still reserves the receiver." (lenderAccess authority.Access borrowed.Borrows = None)
+        require "The read result of a mutable receiver still reserves the receiver." (borrowSourceAccess authority.Access borrowed.Borrows = None)
         require "The read result refers to the separately allocated child."
-            (grant.ReceiverObject <> grant.LenderObject
+            (grant.ReceiverObject <> grant.BorrowSourceObject
              && claims authority.Access authority.Place borrowed.Borrows = [(Access.Shared, field)])
         refused context authority borrowed (reborrow [] Scope.Ordinary Access.Shared)
 
@@ -1805,7 +1805,7 @@ module BorrowExamples =
         // and Destroy both fail on active. Finish the borrow to permit either.
         let owner = Boxed.start 1UL
         let apply = Boxed.advance context local receiverRoot
-        let active = apply owner (Boxed.Action.Borrow issue) |> expect "The owner lends its child."
+        let active = apply owner (Boxed.Action.Borrow issue) |> expect "The owner provides a borrow of its child."
         require "A live borrow prevents move or drop." (apply active Boxed.Action.Destroy = None && apply active (Boxed.Action.Transfer 1UL) = None)
         let idle = apply active (Boxed.Action.Borrow (finish [] Scope.Ordinary)) |> expect "Child borrow should end."
         let sameThread = apply idle (Boxed.Action.Transfer 1UL) |> expect "An idle Local box can move on its thread."
@@ -1835,10 +1835,10 @@ module BorrowExamples =
         let authority = { Access = Access.Exclusive; Place = receiverRoot; Mode = local }
         let advance = accepted context authority
         let readers = advance (advance start (result [] Delivery.Ordinary left)) (result [] Delivery.Ordinary right)
-        require "Both child readers coexist with the lender's residual read."
+        require "Both child readers coexist with the borrow source's residual read."
             (claims authority.Access authority.Place readers.Borrows = [(Access.Shared, field); (Access.Shared, field); (Access.Shared, receiverRoot)])
         refused context authority readers (result [] Delivery.Ordinary writer)
-        // Rust in local_shared_owner_lends_two_interfaces_from_one_boxed_child.
+        // Rust in local_shared_owner_borrows_two_interfaces_from_one_boxed_child.
         //     let shared = receiver.shared_child();
         //     let transfer = receiver.transfer_child();
         //     assert_eq!(shared.as_raw().object, transfer.as_raw().object);
@@ -1879,9 +1879,9 @@ module BorrowExamples =
         let selected = descend guard [0UL]
         let sibling = descend guard [1UL]
         let initial = fieldGrant 5UL { DeclaringInterface = 2UL; Ordinal = 9UL } Access.Shared local Access.Exclusive send
-        let grant = { initial with Lender = selected; LenderMode = local; Guard = guard }
-        let other = { grant with Invocation = 6UL; Lender = sibling; LenderObject = 12n; Pair = pair 12n grant.Pair.TableWord }
-        let replacement = { other with Invocation = 7UL; Lender = selected }
+        let grant = { initial with BorrowSource = selected; BorrowSourceMode = local; Guard = guard }
+        let other = { grant with Invocation = 6UL; BorrowSource = sibling; BorrowSourceObject = 12n; Pair = pair 12n grant.Pair.TableWord }
+        let replacement = { other with Invocation = 7UL; BorrowSource = selected }
         let relay =
             { grant with Invocation = 8UL; Slot = { grant.Slot with Ordinal = 10UL }
                          Receiver = guard; ReceiverMode = local; ReceiverAccess = Access.Exclusive }
@@ -1918,14 +1918,14 @@ module BorrowExamples =
         let carriedThroughResult = advance start (result [] Delivery.Ordinary relay)
         advance carriedThroughResult (result [child] Delivery.Callback grant) |> ignore
 
-    // Rust in exclusive_com.rs (local_receiver_lends_an_independently_owned_facet_of_its_allocation).
-    // In ISameAllocationLenderAbi::with_lend's callback:
+    // Rust in exclusive_com.rs (local_receiver_returns_a_borrow_of_an_independently_owned_facet).
+    // In ISameAllocationBorrowAbi::with_shared_view's callback:
     //     let raw_borrow = borrow.as_raw();
     //     assert_eq!(raw_borrow, exact_shared);
     //     assert_eq!(raw_borrow.object, raw_local.object);
     //     assert_ne!(raw_borrow.vtable.cast::<c_void>(), raw_local.vtable.cast::<c_void>());
     // F# constraint (Lean Borrow.BorrowOrigin and Borrow.Step.enter_matches_grant).
-    // Receiver and Lender share an allocation address. Their RootId values
+    // Receiver and BorrowSource share an allocation address. Their RootId values
     // differ because the retained guard supplies the borrow. The callback
     // records the invocation and exact table, which must match at entry.
     let private callbackLedger () =
@@ -1933,11 +1933,11 @@ module BorrowExamples =
         let baseSlot = { DeclaringInterface = 6UL; Ordinal = 0UL }
         let initial = fieldGrant 10UL baseSlot Access.Shared local Access.Shared shared
         let grant =
-            { initial with Lender = guard; LenderObject = initial.ReceiverObject
+            { initial with BorrowSource = guard; BorrowSourceObject = initial.ReceiverObject
                            Pair = pair initial.ReceiverObject 41n; Guard = guard }
         let retry = { grant with Invocation = 11UL }
         let localFacet = { grant with Invocation = 12UL; Slot = { baseSlot with Ordinal = 1UL }
-                                      Identity = identity 6 1uy; Pair = pair grant.LenderObject 44n; Mode = local }
+                                      Identity = identity 6 1uy; Pair = pair grant.BorrowSourceObject 44n; Mode = local }
         let fixtures = fixtures
                             [(baseSlot, declaration grant Delivery.Callback)
                              (localFacet.Slot, declaration localFacet Delivery.Callback)]
@@ -1970,8 +1970,8 @@ module BorrowExamples =
                            Slots = fun slot -> if slot = unrelatedSlot then Some (declaration grant Delivery.Callback) else context.Slots slot }
         refused generous authority start (result [] Delivery.Callback forgedSlot)
         for table in [42n; 43n] do
-            refused generous authority start (result [] Delivery.Callback { grant with Pair = pair grant.LenderObject table })
-        refused generous authority start (result [] Delivery.Callback { grant with Identity = otherIdentity; Pair = pair grant.LenderObject 42n })
+            refused generous authority start (result [] Delivery.Callback { grant with Pair = pair grant.BorrowSourceObject table })
+        refused generous authority start (result [] Delivery.Callback { grant with Identity = otherIdentity; Pair = pair grant.BorrowSourceObject 42n })
         refused generous authority start (result [] Delivery.Callback { grant with Pair = pair 12n grant.Pair.TableWord })
 
         // Historical checked-protocol control for a reentrant duplicate.
@@ -2008,11 +2008,11 @@ module BorrowExamples =
         require "The selected view can end after its callback returns."
             ((advance localFinished (finish [] Scope.Ordinary)).Borrows = Tree.Idle)
 
-    // Rust in exclusive_com.rs (derived_mutable_borrow_uses_inherited_ordinary_and_scoped_lenders).
+    // Rust in exclusive_com.rs (derived_mutable_borrow_uses_inherited_ordinary_and_scoped_results).
     //     let read = derived.child_read().unwrap();
     //     std::thread::scope(|scope| scope.spawn(move || assert_eq!(read.value(), Ok(42))).join().unwrap());
     //     derived.reset().unwrap();
-    //     let written = IExclusiveLenderAbi::with_child_visit(derived.as_com_mut(), |mut child| {
+    //     let written = IExclusiveChildAbi::with_child_visit(derived.as_com_mut(), |mut child| {
     //         std::thread::scope(|scope| scope.spawn(move || child.set(73)).join().unwrap())
     //     });
     //     assert_eq!(written, Ok(Some(Ok(()))));
@@ -2036,7 +2036,7 @@ module BorrowExamples =
         let runningWriter = advance running (reborrow [child] Scope.Worker Access.Exclusive)
         refused context authority runningWriter (finishResult [] callbackGrant)
         require "An inherited call keeps the exclusive receiver reserved."
-            (lenderAccess authority.Access runningWriter.Borrows = None)
+            (borrowSourceAccess authority.Access runningWriter.Borrows = None)
         let joined = advance runningWriter (finish [child] Scope.Worker)
         let finished = advance joined (finishResult [] callbackGrant)
         require "Ordinary and callback results release the same receiver after their workers join."
@@ -2052,18 +2052,18 @@ module BorrowExamples =
     //     );
     //     assert_eq!(local_drops.load(Ordering::SeqCst), 1);
     // F# constraint (Lean BorrowExamples.implementation_local_borrow_ends_before_moved_input_drops).
-    // The call owns the moved box. Its local authority root lends to the
+    // The call owns the moved box. Its local authority root provides to the
     // callback. Destroy can succeed only after the callback borrow ends.
     let private movedInputBorrow () =
         let implementationBox = root 4UL
         let slot = { DeclaringInterface = 1UL; Ordinal = 7UL }
         let initial = fieldGrant 16UL slot Access.Shared local Access.Shared shared
         let grant =
-            { initial with Lender = implementationBox; Guard = implementationBox; LenderAccess = Access.Exclusive }
+            { initial with BorrowSource = implementationBox; Guard = implementationBox; BorrowSourceAccess = Access.Exclusive }
         let context = fixtures [(slot, declaration grant Delivery.Callback)] [(grant, Delivery.Callback)]
         let apply = Boxed.advance context shared implementationBox
         let entering = Boxed.Action.Borrow (result [] Delivery.Callback grant)
-        let active = apply (Boxed.start 2UL) entering |> expect "The implementation-owned input lends through its own tree."
+        let active = apply (Boxed.start 2UL) entering |> expect "The implementation-owned input is borrowed through its own tree."
         require "The implementation-local input must survive the callback." (apply active Boxed.Action.Destroy = None)
         let finished = apply active (Boxed.Action.Borrow (finishResult [] grant)) |> expect "The implementation callback returns."
         require "The implementation can drop after callback return." (apply finished Boxed.Action.Destroy = Some Boxed.State.Destroyed)
@@ -2076,18 +2076,18 @@ module BorrowExamples =
             { Edges = [owner 0UL Access.Exclusive; owner 1UL Access.Exclusive; owner 2UL Access.Shared]
                       |> List.map (fun edge -> edge.Key, edge) |> Map.ofList
               Next = 3UL; Issued = Set.empty; Delivered = Set.empty }
-        let make invocation receiver lender receiverAccess taken returned (target: BorrowCall.View) delivery (frame: BorrowCall.Frame) =
+        let make invocation receiver borrowSource receiverAccess taken returned (target: BorrowCall.View) delivery (frame: BorrowCall.Frame) =
             let slot = { DeclaringInterface = 4UL; Ordinal = invocation }
             let recv = frame.Edges[receiver].View
-            let source = frame.Edges[lender].View
+            let source = frame.Edges[borrowSource].View
             let grant =
                 { (fieldGrant invocation slot receiverAccess recv.Mode returned target.Mode) with
-                    Receiver = recv.Place; ReceiverObject = recv.Object; Lender = target.Place; LenderObject = target.Object
-                    LenderMode = source.Mode; LenderAccess = source.Access; Guard = source.Place
+                    Receiver = recv.Place; ReceiverObject = recv.Object; BorrowSource = target.Place; BorrowSourceObject = target.Object
+                    BorrowSourceMode = source.Mode; BorrowSourceAccess = source.Access; Guard = source.Place
                     Identity = identity 4 9uy; Pair = pair target.Object 42n
                     Optional = (delivery = Delivery.Callback) }
             let selected: BorrowCall.Selection =
-                { Receiver = receiver; Lender = lender; Taken = taken; Grant = grant; Delivery = delivery; Arguments = []; Projection = BorrowCall.Projection.Direct }
+                { Receiver = receiver; BorrowSource = borrowSource; Taken = taken; Grant = grant; Delivery = delivery; Arguments = []; Projection = BorrowCall.Projection.Direct }
             let context: BorrowCall.Context =
                 { Results = fixtures [(slot, declaration grant delivery)] [(grant, delivery)]
                   Parameters = fun _ -> []
@@ -2105,7 +2105,7 @@ module BorrowExamples =
         let staticSource = baseFrame.Edges[1UL].View
         let ordinary, active =
             openCall (make 0UL 0UL 1UL Access.Exclusive Access.Shared Access.Shared staticSource Delivery.Ordinary baseFrame) baseFrame
-        require "static lender and mutable receiver are reserved while the unrelated owner can move"
+        require "static borrow source and mutable receiver are reserved while the unrelated owner can move"
             (BorrowCall.finish 0UL BorrowCall.Owner active = None && BorrowCall.finish 1UL BorrowCall.Owner active = None
              && Option.isSome (BorrowCall.finish 2UL BorrowCall.Owner active))
         let independent, borrowed = make 9UL 0UL 1UL Access.Exclusive Access.Shared Access.Shared staticSource Delivery.Callback baseFrame
@@ -2114,7 +2114,7 @@ module BorrowExamples =
         let busy = borrowReceiver Scope.Worker Access.Exclusive reserved |> Option.get
         let withResult = BorrowCall.deliver independent call busy |> Option.get
         let joined = BorrowCall.finish 4UL (BorrowCall.ImplementationBorrow (borrowed.Grant.Invocation, Scope.Worker)) withResult |> Option.get
-        require "a result from an independent lender keeps the receiver reserved without changing its access"
+        require "a result from an independent borrow source keeps the receiver reserved without changing its access"
             (borrowReceiver Scope.Ordinary Access.Shared withResult = None
              && borrowReceiver Scope.Ordinary Access.Exclusive withResult = None
              && BorrowCall.returnFrom call joined = None
@@ -2130,9 +2130,9 @@ module BorrowExamples =
 
         let child = { baseFrame.Edges[0UL].View with Place = descend (root 0UL) [0UL]; Object = 51n }
         let _, carrying = openCall (make 1UL 0UL 0UL Access.Exclusive Access.Exclusive Access.Exclusive child Delivery.Ordinary baseFrame) baseFrame
-        let relay id lender (f: BorrowCall.Frame) =
-            let ctx, s = make id 2UL lender Access.Shared Access.Exclusive Access.Exclusive f.Edges[lender].View Delivery.Callback f
-            let s = { s with Arguments = [Some lender] }
+        let relay id borrowSource (f: BorrowCall.Frame) =
+            let ctx, s = make id 2UL borrowSource Access.Shared Access.Exclusive Access.Exclusive f.Edges[borrowSource].View Delivery.Callback f
+            let s = { s with Arguments = [Some borrowSource] }
             openCall ({ ctx with Parameters = fun _ -> [{ Access = Access.Exclusive; Optional = false }]
                                  Selected = fun invocation -> if invocation = id then Some s else None }, s) f
         let first, nested = relay 2UL 4UL carrying
@@ -2194,7 +2194,7 @@ module BorrowExamples =
                 Origin = BorrowCall.Reborrow Scope.Ordinary; Depends = [(0UL, Some Access.Shared)] }
         let siblings = { baseFrame with Edges = baseFrame.Edges |> Map.add 1UL (sibling 1UL 51n) |> Map.add 2UL (sibling 2UL 42n) }
         let ctx, s = make 6UL 1UL 2UL Access.Shared Access.Shared Access.Shared siblings.Edges[2UL].View Delivery.Callback siblings
-        // with_relay_read(receiver, lender, callback) passes the second field as an argument.
+        // with_relay_read(receiver, borrow source, callback) passes the second field as an argument.
         let s = { s with Arguments = [Some 2UL] }
         let ctx = { ctx with Selected = fun _ -> Some s
                              Parameters = fun _ -> [{ Access = Access.Shared; Optional = false }] }
@@ -2212,7 +2212,7 @@ module BorrowExamples =
         let _, outer = make 20UL 0UL 0UL Access.Shared Access.Shared Access.Shared container Delivery.Callback baseFrame
         let outer =
             { outer with Arguments = [Some 1UL]
-                         Grant = { outer.Grant with LenderAccess = Access.Shared; Slot = { DeclaringInterface = 2UL; Ordinal = 20UL } } }
+                         Grant = { outer.Grant with BorrowSourceAccess = Access.Shared; Slot = { DeclaringInterface = 2UL; Ordinal = 20UL } } }
         let mutableInput : BorrowCall.Parameter = { Access = Access.Exclusive; Optional = false }
         let sharedInput = { mutableInput with Access = Access.Shared }
         let withOuter selections =
@@ -2269,11 +2269,11 @@ module BorrowExamples =
              && observe projections [BorrowCall.CatchDirectError (24UL, -7)] = None
              && (observe projections [BorrowCall.OrdinaryEmpty (21UL, 0)] |> Option.isSome))
 
-        // A nested getter can obtain its own argument or an independent lender.
+        // A nested getter can obtain its own argument or an independent borrow source.
         // It cannot steal the outer call's private ComMut, even with an exact grant.
         let _, hidden = make 23UL 2UL 4UL Access.Shared Access.Shared Access.Shared during.Edges[4UL].View Delivery.Ordinary during
         let hiddenCtx = withOuter [outer; hidden]
-        require "a signed grant does not lend another invocation's private argument"
+        require "a signed grant does not borrow another invocation's private argument"
             (matchesGrant hiddenCtx.Results hidden.Grant hidden.Delivery
              && BorrowCall.runCall hiddenCtx 20UL 0 (present [BorrowCall.OrdinaryPresent 23UL; BorrowCall.EndOrdinary 7UL]) baseFrame = None)
 
@@ -2287,10 +2287,10 @@ module BorrowExamples =
         let containerField = baseFrame.Edges[2UL].View
         let fieldChild = { containerField with Place = descend containerField.Place [0UL]; Object = 42n }
         let _, getter = make 26UL 2UL 2UL Access.Shared Access.Shared Access.Shared fieldChild Delivery.Ordinary baseFrame
-        let getter = { getter with Receiver = 5UL; Lender = 5UL; Grant = { getter.Grant with Optional = true; Pair = pair fieldChild.Object 43n } }
+        let getter = { getter with Receiver = 5UL; BorrowSource = 5UL; Grant = { getter.Grant with Optional = true; Pair = pair fieldChild.Object 43n } }
         let _, usingGetter = make 25UL 0UL 2UL Access.Shared Access.Shared Access.Shared fieldChild Delivery.Callback baseFrame
         let usingGetter =
-            { usingGetter with Arguments = [Some 1UL]; Lender = 7UL; Grant = { usingGetter.Grant with Pair = getter.Grant.Pair } }
+            { usingGetter with Arguments = [Some 1UL]; BorrowSource = 7UL; Grant = { usingGetter.Grant with Pair = getter.Grant.Pair } }
         let getterContext getter =
             { withOuter [usingGetter; getter] with
                 Parameters = fun slot -> if slot = usingGetter.Grant.Slot then [sharedInput] else []
@@ -2302,7 +2302,7 @@ module BorrowExamples =
         let endContainer = BorrowCall.EndReborrow (5UL, Scope.Ordinary)
         let useGetter prepare body cleanup =
             BorrowCall.runCall (getterContext getter) 25UL 0 (BorrowCall.Present (prepare, body, cleanup)) baseFrame
-        require "the implementation's ordinary getter lends its exact pair until the outer callback returns"
+        require "the implementation's ordinary getter preserves its exact pair until the outer callback returns"
             (useGetter getChild (readView 8UL) [endChild; endContainer] |> Option.exists (fun (status, events, after) ->
                 status = 0 && events = [Some getter.Grant.Pair] && after.Edges = baseFrame.Edges
                 && after.Issued = Set.ofList [25UL; 26UL] && after.Delivered = after.Issued))
@@ -2312,7 +2312,7 @@ module BorrowExamples =
              && useGetter getChild (readView 7UL) [endChild; endContainer] = None
              && useGetter getChild [] [] = None
              && useGetter getChild [] [endChild] = None)
-        let independentGetter = { getter with Receiver = 2UL; Lender = 2UL }
+        let independentGetter = { getter with Receiver = 2UL; BorrowSource = 2UL }
         let refuseWithGetter steps =
             BorrowCall.runCall (getterContext independentGetter) 25UL -11 (BorrowCall.Refusal steps) baseFrame
         let callIndependent = BorrowCall.OrdinaryPresent 26UL
@@ -2326,9 +2326,9 @@ module BorrowExamples =
         // Given a named mutable ComMut called input, compare the generated Rust calls:
         // IMutableRelayAbi::with_relay_mut(relay, input.as_com_mut(), |view| view.value()); input.value(); // passes
         // IMutableRelayAbi::with_relay_mut(relay, input, |view| view.value()); input.value(); // E0382, input moved
-        // The first spelling creates edge 3 from lender 1. It lives through the call.
-        // After return, finishing edge 3 lets lender 1 be borrowed again. Passing input
-        // by value gives up that Rust local. The lender may still be borrowed afresh.
+        // The first spelling creates edge 3 from borrow source 1. It lives through the call.
+        // After return, finishing edge 3 lets borrow source 1 be borrowed again. Passing input
+        // by value gives up that Rust local. The borrow source may still be borrowed afresh.
         let preborrowed = BorrowCall.reborrow 1UL Scope.Ordinary Access.Exclusive baseFrame |> Option.get
         let pre = { outer with Arguments = [Some 3UL] }
         let runPre events = BorrowCall.runCall (withOuter [pre]) 20UL 0 (present events) preborrowed
@@ -2353,10 +2353,10 @@ module BorrowExamples =
         // relay, with its worker (5) reading that argument. Inside the inner
         // callback it forwards the same view (8), then joins after native return.
         let sharedSource = { baseFrame.Edges[1UL].View with Access = Access.Shared }
-        let relay id receiver lender argument =
+        let relay id receiver borrowSource argument =
             let _, s = make id receiver 1UL Access.Shared Access.Shared Access.Shared sharedSource Delivery.Callback baseFrame
-            { s with Lender = lender; Arguments = [Some argument]
-                     Grant = { s.Grant with Slot = { DeclaringInterface = 4UL; Ordinal = 30UL }; LenderAccess = Access.Shared } }
+            { s with BorrowSource = borrowSource; Arguments = [Some argument]
+                     Grant = { s.Grant with Slot = { DeclaringInterface = 4UL; Ordinal = 30UL }; BorrowSourceAccess = Access.Shared } }
         let supply = relay 30UL 0UL 8UL 1UL
         let receive = relay 31UL 2UL 4UL 4UL
         let again = relay 32UL 2UL 4UL 4UL
@@ -2575,22 +2575,22 @@ module SharedExamples =
     let private checkStrongSelection () =
         let before = world
         let retained = Map.add 7n (state 2I 0I 1I Live) world
-        let lender = sharedBorrowFromRaw identityAt rootIdentity (Wire.toRaw alternateRoot) |> ok
+        let borrowSource = sharedBorrowFromRaw identityAt rootIdentity (Wire.toRaw alternateRoot) |> ok
         let face = sharedBorrowFromRaw identityAt facetAIdentity (Wire.toRaw (pair 7n 11n)) |> ok
         require "a non-IUnknown source selects the implementation’s IUnknown vtable at index zero"
             (query 3I tables face rootIdentity before = Some (Ok root, retained))
-        let refused = query 3I tables lender stale before
+        let refused = query 3I tables borrowSource stale before
         require "failed selection has no retain" (refused = Some (Error Wire.StaleDigest, before))
-        let same = query 3I tables lender rootIdentity before
+        let same = query 3I tables borrowSource rootIdentity before
         require "same-exact query retains the incoming alternate view without lookup"
             (same = Some (Ok alternateRoot, retained) && same = clone 3I alternateRoot before)
         require "supports only reports selector status"
             (checkSupport before (Wire.selectSharedView lookup facetAIdentity root) = (Ok (), before))
-        let partialLender =
+        let partialBorrow =
             sharedBorrowFromRaw (fun _ -> failwith "inactive table") rootIdentity { ObjectWord = 7n; TableWord = 0n }
-        require "shared lender rejects half-null shape" (partialLender = Error Wire.MalformedPair)
+        require "shared borrow source rejects half-null shape" (partialBorrow = Error Wire.MalformedPair)
         require "strong decode retains the exact original pair"
-            (decode 3I lender 1I 1I before = Some (Ok alternateRoot, retained))
+            (decode 3I borrowSource 1I 1I before = Some (Ok alternateRoot, retained))
         // Rust in crates/host/src/persistence/save_object_tree.rs.
         //     let remaining_after_root = limits.objects.checked_sub(1).ok_or(NC_E_OUT_OF_RANGE)?;
         //     if limits.depth == 0 { return Err(NC_E_OUT_OF_RANGE); }
@@ -2604,23 +2604,23 @@ module SharedExamples =
         let inactive _ _ = failwith "budget refusal reached interface table lookup"
         for objects, depth in [ 0I, 1I; 1I, 0I ] do
             require "save refuses a depleted budget even at count capacity"
-                (saveRoot 3I inactive facetAIdentity lender objects depth full = Some (Error Wire.BudgetOutOfRange, full))
+                (saveRoot 3I inactive facetAIdentity borrowSource objects depth full = Some (Error Wire.BudgetOutOfRange, full))
             require "strong field budget precedes retain even at capacity"
-                (decode 3I lender objects depth full = Some (Error Wire.BudgetOutOfRange, full))
+                (decode 3I borrowSource objects depth full = Some (Error Wire.BudgetOutOfRange, full))
         let lastCredit = Map.add 7n (state 2I 0I 1I Live) before
         require "a successful field retain spends the last available credit"
-            (decode 3I lender 1I 1I lastCredit = Some (Ok alternateRoot, full))
+            (decode 3I borrowSource 1I 1I lastCredit = Some (Ok alternateRoot, full))
         let drop owner = stepAt 3I 7n (Ordinary ReleaseStrong) owner |> some "strong drop" |> fun e -> e.After
-        let _, refusedField = decode 3I lender 0I 1I before |> some "field refusal"
+        let _, refusedField = decode 3I borrowSource 0I 1I before |> some "field refusal"
         require "refused field permits final drop; accepted field keeps the weak observer live"
             ((drop refusedField).[7n].Strong = 0I && (drop retained).[7n].Strong = 1I && (retained |> drop |> drop).[7n].Strong = 0I)
-        let owner = ownerWithMembership tables lender |> ok
+        let owner = ownerWithMembership tables borrowSource |> ok
         let pendingOnly = Map.add 7n (state 0I 1I 1I Live) world
-        require "a pending promotion alone cannot supply a typed strong lender"
-            (decode 3I lender 0I 0I pendingOnly = None && (downgrade 3I owner expiredWorld |> Option.isNone))
+        require "a pending promotion alone cannot supply a typed strong borrow source"
+            (decode 3I borrowSource 0I 0I pendingOnly = None && (downgrade 3I owner expiredWorld |> Option.isNone))
         require "save budgets before retaining one active facet"
             (checkRootBudget 2I 1I = Ok 1I
-             && saveRoot 3I lookup facetAIdentity lender 2I 1I before = Some (Ok (pair 7n 11n), retained))
+             && saveRoot 3I lookup facetAIdentity borrowSource 2I 1I before = Some (Ok (pair 7n 11n), retained))
         let observer, afterDowngrade = downgrade 4I owner before |> some "weak retained"
         require "downgrade retains the original control and signed interface"
             (observer.Control = 7n && observer.Identity = rootIdentity && afterDowngrade = Map.add 7n (state 1I 0I 2I Live) world)
@@ -2635,7 +2635,7 @@ module SharedExamples =
         // Tables 11 and 12 share object 7. The count goes 1 -> 2 -> 3
         // on query, then back to 1 on drop. Object 8 never changes.
         let acquire requested (current: World) =
-            let result, next = query 4I tables lender requested current |> some "facet retain"
+            let result, next = query 4I tables borrowSource requested current |> some "facet retain"
             let selected = ok result
             selected, next
         let selectedA, one = acquire facetAIdentity world
@@ -2666,22 +2666,22 @@ module SharedExamples =
              && promoted.Pending = 0I && promoted.Owners = 2I && promoted.Strong = 2I)
 
         // Rust in lifetime/tests.rs (checked_weak_transport_balances_tokens_before_and_after_destruction).
-        //     let acquired = unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::default()) }.unwrap();
+        //     let acquired = unsafe { ComWeak::<IUnknown>::decode_value(&borrow source, &mut ValueBudget::default()) }.unwrap();
         // F# constraint (Lean SharedCustody.WeakAcquisition). With an
         // explicit token still held, a decoded weak can retain even after
         // strong reaches zero. Only the original control changes. A
         // budget error keeps both counts unchanged.
-        let lender = weakBorrowFromRaw tables rootIdentity { ControlWord = 7n } |> ok
+        let borrowSource = weakBorrowFromRaw tables rootIdentity { ControlWord = 7n } |> ok
         let facet = weakBorrowFromRaw tables facetAIdentity { ControlWord = 7n } |> ok
         let moved = intoIUnknown facet
         require "consuming weak erasure moves the existing one-word token"
             (moved.Control = facet.Control && moved.Identity = rootIdentity)
         let retained = Map.add 7n (state 0I 0I 2I Destroyed) expiredWorld
         let incorrectLocation = Map.add 8n (state 0I 0I 2I Destroyed) expiredWorld
-        let decoded = decodeWeak 4I lender (fun () -> Ok ()) expiredWorld
+        let decoded = decodeWeak 4I borrowSource (fun () -> Ok ()) expiredWorld
         require "expired weak decode retains only its original control"
             (decoded = Some (Ok 7n, retained) && decoded <> Some (Ok 7n, incorrectLocation))
-        let refused = decodeWeak 4I lender (fun () -> Error Wire.BudgetOutOfRange) expiredWorld
+        let refused = decodeWeak 4I borrowSource (fun () -> Error Wire.BudgetOutOfRange) expiredWorld
         require "weak decode budget refusal preserves both allocations"
             (refused = Some (Error Wire.BudgetOutOfRange, expiredWorld))
         let inactiveBudget () = failwith "raw rejection reached typed decoder"
@@ -2699,19 +2699,19 @@ module SharedExamples =
         // A query for another exact facet uses the original interface tables. It takes
         // one weak count on control 7 with strong still zero. Same-exact
         // queries reuse the identity without an interface table search.
-        let same = queryWeak 4I rootIdentity lender expiredWorld
+        let same = queryWeak 4I rootIdentity borrowSource expiredWorld
         require "same exact weak query skips interface tables" (same = Some (Ok 7n, retained))
         require "expired weak re-query retains the original allocation"
-            (queryWeak 4I facetAIdentity lender expiredWorld = Some (Ok 7n, retained))
+            (queryWeak 4I facetAIdentity borrowSource expiredWorld = Some (Ok 7n, retained))
         require "weak query refusal preserves counts"
-            (queryWeak 4I stale lender expiredWorld = Some (Error Wire.StaleDigest, expiredWorld))
+            (queryWeak 4I stale borrowSource expiredWorld = Some (Error Wire.StaleDigest, expiredWorld))
         require "live and expired weak queries from another interface to IUnknown retain just one weak credit"
             (queryWeak 4I rootIdentity facet expiredWorld = Some (Ok 7n, retained)
              && queryWeak 4I rootIdentity facet world = Some (Ok 7n, Map.add 7n (state 1I 0I 2I Live) world))
         let freed = Map.add 7n (state 0I 0I 0I Destroyed) expiredWorld
         require "typed weak operations require the explicit source token even on failure"
-            (queryWeak 4I stale lender freed = None
-             && decodeWeak 4I lender (fun () -> Error Wire.BudgetOutOfRange) freed = None)
+            (queryWeak 4I stale borrowSource freed = None
+             && decodeWeak 4I borrowSource (fun () -> Error Wire.BudgetOutOfRange) freed = None)
 
     // Rust in factory_result.rs (typed_and_factory_transfers_use_the_same_exact_identity_and_original_release).
     // The test runs the following branch with status NcStatus::from_code(1).
@@ -2862,7 +2862,7 @@ module SharedExamples =
         let neighbor = attemptFromBorrow otherWeak 0UL 1UL
         let lifetime = first.Lifetime
         let context =
-            { Lends = fun _ -> true
+            { HasBorrow = fun _ -> true
               ActiveEpoch = Map.ofList [7n, 0UL; 8n, 0UL]
               Lookup = weak.InterfaceTables.Lookup }
         let start = { Counts = afterDowngrade; Ledger = Map.empty }

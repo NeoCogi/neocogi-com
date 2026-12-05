@@ -119,7 +119,7 @@ static DESCRIPTOR: Descriptor = Descriptor {
     acquire: Some(trap),
 };
 
-/// The fixed getter lends the old descriptor.
+/// The fixed getter provides the old descriptor.
 #[cfg(not(test))]
 #[unsafe(export_name = "nc_get_plugin_descriptor")]
 unsafe extern "C" fn descriptor(out: *mut *const Descriptor) -> NcStatus {

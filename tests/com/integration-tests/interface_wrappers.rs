@@ -1,4 +1,4 @@
-//! Generated method lookup preserves the lender's pair, lifetime and token kind.
+//! Generated method lookup preserves the borrow source's pair, lifetime and token kind.
 
 #[allow(unused_imports, unused_macros)]
 mod test_contracts {
@@ -27,7 +27,7 @@ impl Drop for State {
     }
 }
 
-/// Shared ownership lends the same unsized wrapper as an ordinary call borrow.
+/// Shared ownership provides the same unsized wrapper as an ordinary call borrow.
 #[com_object(IDerived)]
 struct SharedValue {
     state: State,
@@ -97,7 +97,7 @@ unsafe impl neocogi_com_sdk::ComInterface for OtherDerivedRevision {
 
 /// Alternate call behavior for an otherwise exact signed adapter table.
 unsafe extern "C" fn alternate_value(_: *mut core::ffi::c_void, out: *mut u32) -> NcStatus {
-    // SAFETY: The checked wrapper lends one writable result slot.
+    // SAFETY: The checked wrapper provides one writable result slot.
     unsafe { out.write(97) };
     neocogi_com_sdk::NC_OK
 }

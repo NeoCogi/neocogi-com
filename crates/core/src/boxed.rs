@@ -134,13 +134,13 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
         self.raw.as_raw()
     }
 
-    /// Lends shared target access while this owner keeps the value live.
+    /// Provides shared target access while this owner keeps the value live.
     pub fn as_com_ref(&self) -> ComRef<'_, T> {
         // SAFETY: this owner keeps the initialized value alive throughout the borrow.
         unsafe { ComRef::from_present_borrowed(self.raw) }
     }
 
-    /// Lends exclusive target access while this owner keeps the value live.
+    /// Provides exclusive target access while this owner keeps the value live.
     pub fn as_com_mut(&mut self) -> ComMut<'_, T> {
         // SAFETY: The exclusive owner reborrow grants unique access to the live target.
         unsafe { ComMut::from_present_borrowed(self.raw) }
@@ -207,7 +207,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
         self.query().expect("boxed implementation must supply its exact base table")
     }
 
-    /// Lends shared target access through another exact interface.
+    /// Provides shared target access through another exact interface.
     ///
     /// The owner borrow bounds the view's lifetime. The selected interface cannot
     /// require additional worker permissions. Lookup checks its exact identity.
@@ -224,7 +224,7 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
         Ok(unsafe { ComRef::from_present_borrowed(NonNullComRaw { object, vtable: vtable.cast() }) })
     }
 
-    /// Lends exclusive target access through another exact interface whose
+    /// Provides exclusive target access through another exact interface whose
     /// worker permissions are supported by this owner.
     pub fn query_mut<U>(&mut self) -> Result<ComMut<'_, U>, NcStatus>
     where

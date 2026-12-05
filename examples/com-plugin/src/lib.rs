@@ -47,7 +47,7 @@ impl IMeasured for DynamicExampleObject {
 }
 
 impl ExampleObject for DynamicExampleObject {
-    /// Keeps the caption field borrowed while the caller uses its lender.
+    /// Keeps the caption field borrowed while the caller uses its borrow source.
     fn caption<R>(&self, callback: impl for<'borrow> FnOnce(Result<Option<ComRef<'borrow, INcStringAbi>>, NcStatus>) -> R) -> R {
         match self.caption.try_borrow() {
             Ok(field) => callback(Ok(field.as_ref().map(ComArc::as_com_ref))),
@@ -119,7 +119,7 @@ impl ICompositionFactory for DynamicExampleFactory {
 /// A uniquely owned mount stores one uniquely owned interface.
 #[com_object(crate::contracts::IMountedComposition, ownership = exclusive)]
 struct MountedComposition {
-    /// Lends the child for the lifetime of either receiver borrow.
+    /// Provides the child for the lifetime of either receiver borrow.
     child: ComBox<IEditableWidgetAbi>,
 }
 

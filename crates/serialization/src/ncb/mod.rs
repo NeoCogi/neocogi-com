@@ -113,7 +113,7 @@ fn encode<'a, T: ComSerialize + ?Sized>(value: &T, limits: Limits, output: Outpu
     encoder.write(MAGIC)?;
     let mut scoped = neocogi_com_sdk::serialization::scope::ScopedComObject::new(encoder);
     let result = {
-        let interface = neocogi_com_sdk::serialization::ScopedSerializer::<Encoder<'_>>::lend(&mut scoped);
+        let interface = neocogi_com_sdk::serialization::ScopedSerializer::<Encoder<'_>>::borrow_mut(&mut scoped);
         neocogi_com_sdk::serialization::Serializer::new(interface).serialize(value)
     };
     let encoder = scoped.into_inner();
@@ -129,7 +129,7 @@ pub fn from_slice_with_limits<T: ComDeserialize>(bytes: &[u8], limits: Limits) -
     let decoder = Decoder::borrowed(bytes, limits)?;
     let mut scoped = neocogi_com_sdk::serialization::scope::ScopedComObject::new(decoder);
     let result = {
-        let interface = neocogi_com_sdk::serialization::ScopedDeserializer::<Decoder<'_>>::lend(&mut scoped);
+        let interface = neocogi_com_sdk::serialization::ScopedDeserializer::<Decoder<'_>>::borrow_mut(&mut scoped);
         neocogi_com_sdk::serialization::Deserializer::with_limits(interface, limits).deserialize()
     };
     let decoder = scoped.into_inner();
@@ -201,7 +201,7 @@ enum Output<'a> {
 /// Private operations preserve fixed endian/width rules and charge the shared
 /// structural budget. Typed values use serialization::Serializer through COM;
 /// they never depend on this state's layout. Format failures are terminal.
-/// Binary helpers lend this state through a scoped object; the facade also
+/// Binary helpers provide this state through a scoped object; the facade also
 /// supplies an owning NcbSerializer object for independently retained sessions.
 pub struct Encoder<'a> {
     /// Storage policy; counting and materialization visit the same encoding path.

@@ -163,8 +163,8 @@ fn interface_table_entries_dispatch_to_their_concrete_implementation() {
         unsafe {
             assert_eq!((*(*table).interface_id).iid, descriptor.interface_id);
             assert_eq!((*(*table).interface_id).abi_signature, descriptor.abi_signature);
-            let lender = owner.as_raw_shared_borrow();
-            selected = testing::select_shared(lender, &IButtonAbi::INTERFACE_ID).unwrap().vtable;
+            let borrow = owner.as_raw_shared_borrow();
+            selected = testing::select_shared(borrow, &IButtonAbi::INTERFACE_ID).unwrap().vtable;
         }
         let button = owner.query::<IButtonAbi>().unwrap();
         assert_eq!(selected, button.as_raw().vtable.cast());
@@ -259,7 +259,7 @@ mod pair_inputs {
     #[com_object(IAcceptPair)]
     /// Observes which borrow reached the typed implementation.
     struct Receiver {
-        /// Pair supplied by the test's separate live lender.
+        /// Pair supplied by the test's separate live borrow source.
         expected: ComRaw<IUnknown>,
         /// Calls that reached the implementation.
         calls: Rc<Cell<usize>>,
@@ -273,14 +273,14 @@ mod pair_inputs {
 
     #[test]
     fn required_borrow_preserves_the_supplied_pair_through_dispatch() {
-        let lender = ComArc::<IUnknown>::new(Toggle::default());
+        let owner = ComArc::<IUnknown>::new(Toggle::default());
         let calls = Rc::new(Cell::new(0));
         let receiver = ComArc::<IAcceptPairAbi>::new(Receiver {
-            expected: lender.as_raw(),
+            expected: owner.as_raw(),
             calls: calls.clone(),
         });
 
-        assert_eq!(receiver.accept(lender.as_com_ref()), Ok(true));
+        assert_eq!(receiver.accept(owner.as_com_ref()), Ok(true));
         assert_eq!(calls.get(), 1);
     }
 }

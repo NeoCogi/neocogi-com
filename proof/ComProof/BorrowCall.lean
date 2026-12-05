@@ -1,7 +1,7 @@
 import ComProof.Borrow
 
 /-!
-# Receiver reservations and live lenders
+# Receiver reservations and live borrow sources
 
 A call can borrow the receiver and a separate source. Each live edge has a
 stable name until it ends. The local reader/writer tree supplies the remaining
@@ -56,7 +56,7 @@ def Edge.implementationCall (edge : Edge) : Option Nat :=
   | .result _ _ recipient => recipient
   | .owner | .reborrow _ => none
 
-/-- Owner roots denote available lenders supplied by the example. Borrow and
+/-- Owner roots denote available borrow sources supplied by the example. Borrow and
 result edges belong to the Rust scope that received them. -/
 def Edge.visibleTo (actor : Option Nat) (edge : Edge) : Bool :=
   match edge.origin with
@@ -76,7 +76,7 @@ def Frame.hasDependent (f : Frame) (key : Nat) : Bool :=
   f.edges.any fun e => e.depends.any fun dep => dep.1 == key
 
 /-- The local borrow tree under one live edge. Immediate reborrows determine which
-access the lender can still take. Their descendants keep them live. -/
+access the borrow source can still take. Their descendants keep them live. -/
 def reservations (v : View) : List Access → Tree
   | [] => .idle
   | .exclusive :: _ => .writing v.place .exclusive ⟨.ordinary, v.mode, .reborrow⟩ .idle
@@ -85,7 +85,7 @@ def reservations (v : View) : List Access → Tree
 def permitsAccess (held taken : Access) : Bool := taken == .shared || held == .exclusive
 
 def Frame.available (f : Frame) (edge : Edge) (taken : Access) : Bool :=
-  match lenderAccess edge.view.access (reservations edge.view (f.uses edge.key)) with
+  match borrowSourceAccess edge.view.access (reservations edge.view (f.uses edge.key)) with
   | none => false
   | some access => permitsAccess access taken
 
@@ -107,7 +107,7 @@ theorem finish_needs_no_dependents (done : Frame.finish f key origin = some afte
   · simp [dependent, guard] at done
     contradiction
 
-/-- Reborrow a lender visible to the acting Rust scope, checking access and
+/-- Reborrow a borrow source visible to the acting Rust scope, checking access and
 signed worker permissions. -/
 def Frame.reborrow (f : Frame) (key : Nat) (scope : Scope) (taken : Access) (actor : Option Nat := none) : Option Frame := do
   let source ← f.find key
@@ -125,7 +125,7 @@ separate owner. For a field, its value at the precise source is a native
 premise; replacing the object at that place invalidates the grant. -/
 structure Selection where
   receiver : Nat
-  lender : Nat
+  borrowSource : Nat
   taken : Access
   grant : ResultGrant
   delivery : ResultDelivery
@@ -162,7 +162,7 @@ structure Call where
 
 /-- Reserve access to each present argument's source for the duration of the call.
 Rust moves a named by-value `ComMut` or accepts an explicit `arg.as_com_mut()`
-reborrow. The frame describes the underlying lender in either case.
+reborrow. The frame describes the underlying borrow source in either case.
 The new edges exclude conflicting uses of their sources. Absent optional arguments
 create no edge. Mismatched arity, missing required arguments, and alias conflicts
 leave the caller's original immutable frame available. -/
@@ -200,7 +200,7 @@ private def beginCallFrom (actor : Option Nat) (context : Context) (f : Frame) (
 /-- Entry from the top-level Rust caller, which holds no implementation's private edges. -/
 def beginCall (context : Context) (f : Frame) (call : Nat) := beginCallFrom none context f call
 
-/-- The result borrows the actual implementation lender and keeps the caller reservation alive.
+/-- The result borrows the actual implementation borrow source and keeps the caller reservation alive.
 If they are the same original edge, project through the reservation exactly once. -/
 def installResult (context : Context) (call : Call) (f : Frame) : Option Frame := do
   let s := call.selection
@@ -208,26 +208,26 @@ def installResult (context : Context) (call : Call) (f : Frame) : Option Frame :
   guard (context.selected g.invocation == some s && !f.delivered.contains g.invocation)
   let reserved ← f.find call.reservation
   guard (reserved.origin == .reservation g.invocation)
-  let sharedEdge := s.receiver == s.lender
-  let source ← if sharedEdge then some reserved else f.find ((call.arguments.lookup s.lender).getD s.lender)
+  let sharedEdge := s.receiver == s.borrowSource
+  let source ← if sharedEdge then some reserved else f.find ((call.arguments.lookup s.borrowSource).getD s.borrowSource)
   -- A signed grant also needs the source in the supplying implementation's scope.
-  guard (source.visibleTo (some g.invocation) && source.view.access == g.lenderAccess && source.view.mode == g.lenderMode &&
+  guard (source.visibleTo (some g.invocation) && source.view.access == g.borrowSourceAccess && source.view.mode == g.borrowSourceMode &&
     f.available source s.taken && permitsAccess s.taken g.access)
-  let samePlace := source.view.place == g.lender
+  let samePlace := source.view.place == g.borrowSource
   if samePlace then
-    guard (source.view.object == g.lenderObject &&
+    guard (source.view.object == g.borrowSourceObject &&
       (!g.mode.send || source.view.mode.send) && (!g.mode.sync || source.view.mode.sync))
   else
-    guard (source.view.place.rootId == g.lender.rootId &&
-      source.view.place.fields.isPrefixOf g.lender.fields &&
-      context.fieldAt source g.lender == some g.lenderObject)
+    guard (source.view.place.rootId == g.borrowSource.rootId &&
+      source.view.place.fields.isPrefixOf g.borrowSource.fields &&
+      context.fieldAt source g.borrowSource == some g.borrowSourceObject)
   let deps := if sharedEdge then [(reserved.key, some s.taken)]
     else [(reserved.key, none), (source.key, some s.taken)]
-  let result := f.install ⟨g.lender, g.lenderObject, g.mode, g.access⟩ (.result g s.delivery call.invokedBy) deps
+  let result := f.install ⟨g.borrowSource, g.borrowSourceObject, g.mode, g.access⟩ (.result g s.delivery call.invokedBy) deps
   return { result with delivered := g.invocation :: f.delivered }
 
 /-- The supplier guarantees the invocation's exact signed pair and declared
-slot. A dependent native reader can only lend through that actual source. -/
+slot. A dependent native reader can only provide through that actual source. -/
 structure Deliver (context : Context) (call : Call) (before after : Frame) : Prop where
   signed : context.results.MatchesGrant call.selection.grant call.selection.delivery
   step : installResult context call before = some after
@@ -315,7 +315,7 @@ inner call. Each pending continuation receives the inner callback's exact pair
 through its live result edge. Only the final recipient runs the user body. -/
 inductive Resume (context : Context) : List Call → Call → Nat → Frame → Frame → Prop where
   | user (body : RustSteps context call.invokedBy f after) : Resume context [] call key f after
-  | give (source : outer.selection.lender = key) (samePair : outer.selection.grant.pair = inner.selection.grant.pair)
+  | give (source : outer.selection.borrowSource = key) (samePair : outer.selection.grant.pair = inner.selection.grant.pair)
       (entered : Deliver context outer f live) (callback : Resume context rest outer f.next live busy)
       (closed : busy.finish f.next (.result outer.selection.grant .callback outer.invokedBy) = some after) :
       Resume context (outer :: rest) inner key f after
@@ -381,17 +381,17 @@ private def root (key : Nat) (access : Access) : Edge :=
 private def start : Frame := ⟨[root 0 .exclusive, root 1 .exclusive, root 2 .shared], 3, [], []⟩
 
 private def signature : Wire.Identity := ⟨4, 9⟩
-private def make (call receiver lender : Nat) (recvAccess take returned : Access)
+private def make (call receiver borrowSource : Nat) (recvAccess take returned : Access)
     (target : View) (delivery : ResultDelivery) : Selection where
   receiver := receiver
-  lender := lender
+  borrowSource := borrowSource
   taken := take
   delivery := delivery
   grant :=
     { invocation := call, slot := ⟨4, call⟩, receiver := Place.root receiver, receiverAccess := recvAccess
-      receiverMode := both, receiverObject := receiver + 10, lender := target.place, lenderObject := target.object
-      lenderAccess := .exclusive, access := returned, mode := target.mode, identity := signature
-      pair := ⟨target.object, 42⟩, lenderMode := both, guard := target.place, optional := delivery == .callback }
+      receiverMode := both, receiverObject := receiver + 10, borrowSource := target.place, borrowSourceObject := target.object
+      borrowSourceAccess := .exclusive, access := returned, mode := target.mode, identity := signature
+      pair := ⟨target.object, 42⟩, borrowSourceMode := both, guard := target.place, optional := delivery == .callback }
 
 /-- The harness's declaration and actual selected field agree on each invocation. -/
 private def contextFor (s : Selection) (field : Nat) : Context where
@@ -403,15 +403,15 @@ private def contextFor (s : Selection) (field : Nat) : Context where
   fieldAt _ _ := some field
 
 private def opened (s : Selection) (f : Frame) : Option (Call × Frame) := do
-  let c := { contextFor s s.grant.lenderObject with
+  let c := { contextFor s s.grant.borrowSourceObject with
     parameters := fun _ => s.arguments.map fun _ => ⟨.exclusive, false⟩ }
   let (call, reserved) ← beginCall c f s.grant.invocation
   let delivered ← installResult c call reserved
   return (call, delivered)
 
 private def staticRead : Selection := make 0 0 1 .exclusive .shared .shared (root 1 .exclusive).view .ordinary
-private def relay (invocation lender : Nat) (v : View) : Selection :=
-  { make invocation 2 lender .shared .exclusive .exclusive v .callback with arguments := [some lender] }
+private def relay (invocation borrowSource : Nat) (v : View) : Selection :=
+  { make invocation 2 borrowSource .shared .exclusive .exclusive v .callback with arguments := [some borrowSource] }
 
 /-- An ordinary mutable receiver reserves its own root and the independent
 source. An unrelated owner can move, and the worker must join before the
@@ -426,12 +426,12 @@ example : (do
     let ended ← returnFrom released call
     return (moveOwner ended 0).isSome) = some true := rfl
 
-/-- A scoped implementation can lend an independent source while a worker holds its
+/-- A scoped implementation can provide an independent source while a worker holds its
 mutable receiver. The result keeps the receiver alive. Only the worker takes
 receiver access, so a second reader or writer cannot enter before it joins. -/
 example : (do
     let s := make 0 0 1 .exclusive .shared .shared (root 1 .exclusive).view .callback
-    let c := contextFor s s.grant.lenderObject
+    let c := contextFor s s.grant.borrowSourceObject
     let (call, reserved) ← beginCall c start 0
     let working ← reserved.reborrow call.reservation .worker .exclusive (some 0)
     let live ← installResult c call working
@@ -446,7 +446,7 @@ private def mutableChild : Selection := make 1 0 0 .exclusive .exclusive .exclus
   ⟨(Place.root 0).descend [0], 51, both, .exclusive⟩ .ordinary
 
 /-- An ordinary result, an enclosing callback result and its worker reborrow
-are all valid lenders for the next relay. The Rust cases write 55, 61 and 73. -/
+are all valid borrow sources for the next relay. The Rust cases write 55, 61 and 73. -/
 example : (do
     let (_, ordinary) ← opened mutableChild start
     let v := (← ordinary.find 4).view
@@ -513,7 +513,7 @@ example :
   exact ⟨_, ⟨scopedCall, reserved, rfl, .absent rfl rfl .done (by decide) .done rfl⟩⟩
 
 /-- The caller borrows two sibling fields, uses one as the receiver and passes
-the other as the argument. The implementation lends that argument. -/
+the other as the argument. The implementation provides that argument. -/
 example :
     let owner := root 0 .exclusive
     let sibling (key object : Nat) := { (root key .shared) with
@@ -523,9 +523,9 @@ example :
     let right := sibling 2 42
     let f := { start with edges := [owner, left, right] }
     let s := make 8 1 2 .shared .shared .shared right.view .callback
-    let g := { s.grant with receiver := left.view.place, receiverObject := 51, lenderAccess := .shared }
+    let g := { s.grant with receiver := left.view.place, receiverObject := 51, borrowSourceAccess := .shared }
     let s := { s with grant := g, arguments := [some 2] }
-    let context := { contextFor s g.lenderObject with parameters := fun _ => [⟨.shared, false⟩] }
+    let context := { contextFor s g.borrowSourceObject with parameters := fun _ => [⟨.shared, false⟩] }
     (do
       let (call, reserved) ← beginCall context f 8
       let live ← installResult context call reserved
@@ -535,18 +535,18 @@ example :
         (live.finish 2 (.reborrow .ordinary)).isNone)) = some true := rfl
 
 
-/-- Rust: the implementation receives a mutable argument and lends its own
+/-- Rust: the implementation receives a mutable argument and provides its own
 container. Inside the callback, an ordinary getter returns that container's
 separately allocated child. No return value extends the mutable input borrow. -/
 private def containerView : View := ⟨(Place.root 0).descend [0], 84, both, .shared⟩
 private def inspectContainer : Selection :=
   { make 20 0 0 .shared .shared .shared containerView .callback with
-    arguments := [some 1], grant.lenderAccess := .shared, grant.slot := ⟨2, 20⟩ }
+    arguments := [some 1], grant.borrowSourceAccess := .shared, grant.slot := ⟨2, 20⟩ }
 
 private def childView : View := ⟨containerView.place.descend [0], 42, both, .shared⟩
 private def childOfContainer : Selection :=
   { make 21 5 5 .shared .shared .shared childView .ordinary with
-    grant.receiver := containerView.place, grant.receiverObject := 84, grant.lenderAccess := .shared,
+    grant.receiver := containerView.place, grant.receiverObject := 84, grant.borrowSourceAccess := .shared,
     grant.optional := true, grant.identity := ⟨5, 10⟩, grant.pair := ⟨42, 43⟩ }
 
 private def nestedContext : Context where
@@ -577,7 +577,7 @@ private theorem childDelivered : Deliver nestedContext innerCall innerReserved c
 remains in its own scope. The nested implementation cannot read that result. -/
 example : (do
     let inner := make 27 2 2 .shared .shared .shared (root 2 .shared).view .callback
-    let (call, reserved) ← beginCall (contextFor inner inner.grant.lenderObject) containerLive 27
+    let (call, reserved) ← beginCall (contextFor inner inner.grant.borrowSourceObject) containerLive 27
     guard ((returnFrom reserved call).isSome)
     return ((reserved.reborrow 5 .ordinary .shared).isSome &&
       (reserved.reborrow 5 .worker .shared (some 27)).isNone)) = some true := rfl
@@ -585,7 +585,7 @@ example : (do
 set_option maxHeartbeats 1000000 in
 /-- A worker reads the ordinary child after the inner method returns. Its
 outstanding reborrow prevents ending the child; the live child prevents
-returning the outer callback. The caller can borrow the original lender again after final return. -/
+returning the outer callback. The caller can borrow the original borrow source again after final return. -/
 example : ∃ after, Completed nestedContext 20 start [some inspectContainer.grant.pair] .success after ∧
     (after.reborrow 1 .ordinary .exclusive).isSome := by
   let joined := ((childLive.reborrow 7 .worker .shared).get!.finish 8 (.reborrow .worker)).get!
@@ -660,9 +660,9 @@ example :
 /-- Both implementations implement the same scoped relay. The outer receives
 source 1 as argument 4. It starts reader 5 before delegating. The inner
 receives argument 7, then supplies result 8 to the outer continuation. -/
-private def relayInput (id receiver lender argument : Nat) : Selection :=
-  { make id receiver lender .shared .shared .shared (root 1 .shared).view .callback with
-    arguments := [some argument], grant.slot := ⟨4, 30⟩, grant.lenderAccess := .shared }
+private def relayInput (id receiver borrowSource argument : Nat) : Selection :=
+  { make id receiver borrowSource .shared .shared .shared (root 1 .shared).view .callback with
+    arguments := [some argument], grant.slot := ⟨4, 30⟩, grant.borrowSourceAccess := .shared }
 
 private def forwardOuter := relayInput 30 0 8 1
 private def forwardInner := relayInput 31 2 4 4
@@ -755,9 +755,9 @@ example : ∃ after, Completed relayContext 30 start [none] .success after ∧
     rfl⟩, rfl, rfl, rfl⟩
 
 /-- An ordinary getter invoked within a nested implementation cannot take
-the enclosing implementation's argument as an independent lender. -/
+the enclosing implementation's argument as an independent borrow source. -/
 example : (do
-    let stolen := { hiddenArgument with grant.lenderAccess := .shared }
+    let stolen := { hiddenArgument with grant.borrowSourceAccess := .shared }
     let context := contextFor stolen 11
     let (call, reserved) ← beginCallFrom (some 31) context receivingReserved 23
     return ((reserved.reborrow 4 .ordinary .shared (some 31)).isNone &&
@@ -766,11 +766,11 @@ example : (do
 private def getterChild : View := ⟨(Place.root 2).descend [0], 42, both, .shared⟩
 private def ordinaryGetter : Selection :=
   { make 26 2 2 .shared .shared .shared getterChild .ordinary with
-    grant.lenderAccess := .shared, grant.optional := true, grant.pair := ⟨42, 43⟩ }
+    grant.borrowSourceAccess := .shared, grant.optional := true, grant.pair := ⟨42, 43⟩ }
 
 private def getterSupplier : Selection :=
   { make 25 0 6 .shared .shared .shared getterChild .callback with
-    arguments := [some 1], grant.lenderAccess := .shared, grant.pair := ordinaryGetter.grant.pair }
+    arguments := [some 1], grant.borrowSourceAccess := .shared, grant.pair := ordinaryGetter.grant.pair }
 
 private def getterContext : Context where
   selected id := if id == 25 then some getterSupplier else if id == 26 then some ordinaryGetter else none
@@ -795,7 +795,7 @@ private theorem getterDelivered : Deliver getterContext getterCall getterReserve
 private theorem supplierDelivered : Deliver getterContext supplierCall getterLive supplierLive :=
   ⟨⟨rfl, Or.inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
 
-/-- `OrdinaryGetterRelay::relay_read` lends the exact pair obtained from the
+/-- `OrdinaryGetterRelay::relay_read` provides the exact pair obtained from the
 ordinary getter. The caller reads it before the implementation closes the
 getter result and releases its receiver. -/
 example : ∃ after, Completed getterContext 25 start [some ordinaryGetter.grant.pair] .success after ∧

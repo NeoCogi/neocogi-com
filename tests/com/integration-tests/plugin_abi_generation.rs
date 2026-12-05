@@ -102,7 +102,7 @@ fn retired_host_prefixes_are_rejected_before_authored_acquisition() {
         [previous_v4::PREVIOUS_MAGIC, previous_v4::PREVIOUS_VERSION],
         [registered_v4::MAGIC, registered_v4::VERSION],
         [preceding_v4::MAGIC, preceding_v4::VERSION],
-        [0x4e43_4155, 4], // NCAU took nullable persistence lenders by value.
+        [0x4e43_4155, 4], // NCAU took nullable persistence borrows by value.
         [0x4e43_4156, 4], // NCAV preceded typed generated owner results.
         [0x4e43_4157, 4], // NCAW preceded tagged optional interface slots.
         [0x4e43_4158, 4], // NCAX used a tagged optional persistence children slot.

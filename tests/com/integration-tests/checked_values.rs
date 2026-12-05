@@ -203,7 +203,7 @@ fn writable_identity_buffers_retain_the_original_allocation() {
     let mut prepared = NcOutput::from_slots(9, &mut slots, &mut count).unwrap().prepare().unwrap();
     assert_eq!(prepared.as_mut_ptr(), pointer.cast());
     let mut written = 0;
-    // SAFETY: the prepared output lends the same exclusive, properly sized wire slots.
+    // SAFETY: the prepared output provides the same exclusive, properly sized wire slots.
     {
         let mut writer = unsafe { NcOutputWriter::<u32>::from_raw(9, prepared.as_mut_ptr(), 3, &mut written) }.unwrap();
         writer.extend_from_slice(&[1, 8]).unwrap();

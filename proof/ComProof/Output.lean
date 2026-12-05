@@ -265,7 +265,7 @@ theorem complete_transferred_owner (token : Wire.OwnerToken) (prefixes : List Pr
     | .failure _ release => release = some token := by
   cases acquired : firstBufferError prefixes <;> simp [complete_accepted, acquired, ownerOf]
 
-/-- The outer writer starts with a private count of zero and lends exactly one
+/-- The outer writer starts with a private count of zero and provides exactly one
 destination. Inner completion publishes only that destination's checked count. -/
 def forwardedCount : Completion → Nat
   | .success _ [count] => count
@@ -378,8 +378,8 @@ example : complete weakReturn [invalidFlag] =
 /-!
 ## Forwarding one output
 
-[`NcOutputWriter::forward`](../../crates/core/src/output.rs) lends the
-same capacity and wire slots to the inner call. It lends a private count
+[`NcOutputWriter::forward`](../../crates/core/src/output.rs) provides the
+same capacity and wire slots to the inner call. It provides a private count
 starting at zero. The outer implementation can return its own error even after
 the inner call successfully updates that count.
 

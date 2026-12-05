@@ -350,7 +350,7 @@ without constructing objects. IDL tools retain build-time source inventories.
 | `Arc<T>` and `std::sync::Weak<T>` | `ComArc<I>` and `ComWeak<I>` | Counted strong ownership and weak observation |
 
 `I` names the interface used to call the implementation. The Arc analogy describes
-ownership. `ComArc<I>` lends shared access, with no equivalent of `Arc::get_mut`.
+ownership. `ComArc<I>` provides shared access, with no equivalent of `Arc::get_mut`.
 Interior mutability belongs to the implementation. It can use `RefCell` for local
 state or synchronization such as `Mutex` for shared state. Use `&self` for
 shared storage and take the needed field access inside the implementation. Use
@@ -360,11 +360,11 @@ shared storage and take the needed field access inside the implementation. Use
 
 - Interface calls are `extern "C"` vtable functions returning `NcStatus`.
 - Compatibility requires both generated interface ID and exact ABI signature.
-- Borrowed interface parameters lend access for the duration of the call.
+- Borrowed interface parameters provide access for the duration of the call.
 - Owners and borrows use the same generated Rust method wrapper. Derived
   wrappers provide inherited lookup without generating another calling trait.
   These views are unsized, with private core storage: mutable lookup permits
-  declared mutable calls but cannot replace the lender's object/table pair.
+  declared mutable calls but cannot replace the borrow source's object/table pair.
   Borrowing a view adds no lifecycle traffic. Wrapper references carry zero-length
   slice metadata. Method views and shared owners each take two words. The
   allocation header manages shared lifetime. Inherited views keep the original

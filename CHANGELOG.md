@@ -8,7 +8,8 @@ Historical draft numbers do not define additional supported COM baselines.
 
 - Name the retainable shared borrow records `NcRawSharedBorrow`,
   `NcSharedBorrow`, and `NcSharedWeakBorrow`. Use `as_raw_shared_borrow()`
-  when the receiver may retain the shared owner.
+  when the receiver may retain the shared owner. Scoped serialization adapters
+  use `borrow_mut()` for exclusive access.
 
 - Rename the scoped storage type to `ScopedComObject` and the vtable
   companion enum variant to `NcComInterfaceCompanion::VTableFor`.
@@ -19,21 +20,21 @@ Historical draft numbers do not define additional supported COM baselines.
   A registered plugin can bind its signed root once for repeated acquisitions.
   The implementation's `IUnknown` vtable is the first interface table. The numeric ABI stays at 4.
 
-- Lend a required child list to persistence factories, with zero entries for a
+- Pass a required borrowed child list to persistence factories, with zero entries for a
   leaf. Borrow the build frame's child owners directly and remove heap allocation
   of the list adapter. The ABI v4 draft marker is `NCAY`.
 
 - Move admitted shared, boxed and weak owners directly in generated result
-  slots. Use one tagged layout for optional owners and loans. Admit receiver
-  addresses once and carry admitted weak lenders through borrowed values.
+  slots. Use one tagged layout for optional owners and borrows. Admit receiver
+  addresses once and carry validated weak borrows through borrowed values.
   This ABI v4 draft uses marker `NCAX` and IDL encoding v21.
 
 - Borrow admitted shared owners for persistence registration and save. Save
   acquires only the active frame's persistence projection. Shared value fields
-  carry an admitted lender. The `NCAV` marker identifies the new ABI v4 draft.
+  carry a validated shared borrow. The `NCAV` marker identifies the new ABI v4 draft.
 
 - Give every shared allocation one common strong/weak header. Shared handles,
-  transfers and retainable lenders carry two words. Bytes, strings and
+  transfers and retainable borrows carry two words. Bytes, strings and
   persistence child lists support weak observers. The `NCAU` marker identifies
   the preceding ABI v4 draft, with IDL encoding v19 and inspector schema 14.
 
@@ -44,7 +45,7 @@ Historical draft numbers do not define additional supported COM baselines.
   returns an optional registration. Root acquisition checks the signed interface
   and returns a required owner or error by value. The `NCAF` marker and inspector
   schema 12 identify this ABI v4 draft.
-- Give `ComBox` one owner with Rust-style lending. Remove independent
+- Give `ComBox` one owner with Rust-style borrowing. Remove independent
   boxed observers and the boxed access counters they required.
 - Distinguish receiver-bound borrowed results from explicitly scoped visitors.
   Independent transfer and sharing modes follow Rust's Send and Sync rules.
@@ -66,7 +67,7 @@ Historical draft numbers do not define additional supported COM baselines.
 - Declare shared ownership for persistence factories and snapshot roots. The
   Rust snapshot API takes `&ComPtr<IUnknown>`. Existing NCB-v1 documents retain
   their encoding.
-- Separate live shared `ComRef` loans from move-only `ComMut` access.
+- Separate live shared `ComRef` borrows from move-only `ComMut` access.
 - Add optional shared transfers, optional shared inputs and scoped borrowed
   getters. NCIDL v15 fingerprints distinguish the native passing contracts,
   while actual Rust type checks distinguish direct and fallible projections.
@@ -260,7 +261,7 @@ merge and on the compiler and graph shape.
   interface identities/signatures retain their existing contracts.
 
 - Add the optional `neocogi-com-host-dylib` native shim, exporting
-  `nc_get_host_api_v2` to lend the host rlib's canonical C service graph.
+  `nc_get_host_api_v2` to expose the host rlib's canonical C service graph.
   Applications choose one static or dynamic host owner; providers and nested
   acquisitions receive the same supplied runtime and never initialize a catalog.
 - Add unsafe SDK `RuntimeHandle::load_host_library` with explicit filesystem paths,
@@ -663,7 +664,7 @@ wire formats, Cargo owner encoding or the shared runtime registry.
 
 ## Borrowed event inspection (pre-release)
 
-`ComBox::query_ref` lends an exact typed interface without weak bookkeeping.
+`ComBox::query_ref` borrows an exact typed interface without weak bookkeeping.
 `EventMessage::query` uses that view and maps only a missing interface to absence;
 borrowed views cannot escape their owner. Explicit `query_weak` continues to
 support independent observation and dropped-owner errors. The common exclusive

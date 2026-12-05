@@ -454,7 +454,7 @@ mod callable_slots {
         NC_OK, NcRawSharedOwner,
     };
 
-    /// Real generated implementation with a replaceable field and a stable lender.
+    /// Real generated implementation with a replaceable field and a stable borrow source.
     #[com_object(INativeCapability)]
     struct Capability {
         /// The field is borrowed until the callback returns.
@@ -476,14 +476,14 @@ mod callable_slots {
             }
         }
 
-        fn observed<R>(&self, mode: u32, lend: impl for<'borrow> FnOnce(Result<Option<ComRef<'borrow, INativeValueAbi>>, NcStatus>) -> R) -> R {
+        fn observed<R>(&self, mode: u32, callback: impl for<'borrow> FnOnce(Result<Option<ComRef<'borrow, INativeValueAbi>>, NcStatus>) -> R) -> R {
             match mode {
                 0 => match self.value.try_borrow() {
-                    Ok(field) => lend(Ok(field.as_ref().map(ComArc::as_com_ref))),
-                    Err(_) => lend(Err(NC_E_BUSY)),
+                    Ok(field) => callback(Ok(field.as_ref().map(ComArc::as_com_ref))),
+                    Err(_) => callback(Err(NC_E_BUSY)),
                 },
-                2 => lend(Err(NC_E_DROPPED)),
-                _ => lend(Ok(None)),
+                2 => callback(Err(NC_E_DROPPED)),
+                _ => callback(Ok(None)),
             }
         }
 
@@ -540,8 +540,8 @@ mod callable_slots {
             self.child.as_mut().map(ComBox::as_com_mut).ok_or(NC_E_DROPPED)
         }
 
-        fn visit_child<R>(&mut self, lend: impl for<'borrow> FnOnce(Option<ComMut<'borrow, INativeBoxedActionsAbi>>) -> R) -> R {
-            lend(self.child.as_mut().map(ComBox::as_com_mut))
+        fn visit_child<R>(&mut self, callback: impl for<'borrow> FnOnce(Option<ComMut<'borrow, INativeBoxedActionsAbi>>) -> R) -> R {
+            callback(self.child.as_mut().map(ComBox::as_com_mut))
         }
 
         fn replace_child(&mut self, child: ComBox<INativeBoxedActionsAbi>, position: u32) -> Result<(), NcStatus> {
@@ -596,7 +596,7 @@ mod callable_slots {
         NATIVE_THREAD.with(|thread| thread.as_ptr().cast())
     }
 
-    /// Uses the stable live lender for a successful present result.
+    /// Uses the stable live borrow source for a successful present result.
     unsafe extern "C" fn native_borrowed_result(object: *mut c_void, mode: u32, out: *mut ComRaw<INativeValueAbi>) -> NcStatus {
         if mode == 2 {
             return NC_E_DROPPED;
@@ -613,7 +613,7 @@ mod callable_slots {
         NcStatus::from_code(1)
     }
 
-    /// Lends the exact stable field used by C for its fixture responses.
+    /// Provides the exact stable field used by C for its fixture responses.
     ///
     /// # Safety
     ///
@@ -741,12 +741,12 @@ mod callable_slots {
         let mut root = boxed_actions(receiver.find(0).unwrap());
         let borrow = root.as_com_mut();
         // SAFETY: the C fixture borrows the live shared and exclusive receivers,
-        // calls the exact slots, and uses each child only within its lending borrow.
+        // calls the exact slots, and uses each child only within its providing borrow.
         assert_eq!(
             unsafe { nc_c_exercise_boxed_borrow_slots(receiver.as_raw(), borrow.as_raw(), native_thread) },
             0
         );
-        // SAFETY: The exact receiver and all its lenders outlive the C call.
+        // SAFETY: The exact receiver and all its borrow sources outlive the C call.
         assert_eq!(unsafe { nc_c_exercise_callable_slots(receiver.as_raw(), native_thread) }, 0);
         assert!(receiver.find(0).is_none());
 

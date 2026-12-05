@@ -90,10 +90,10 @@ drop(owner);
 ```
 
 Owners and borrows use one generated `IFooWrapper` method view. A live owner's
-`as_com_ref()` lends shared access. A unique box's `as_com_mut()` lends
+`as_com_ref()` provides shared access. A unique box's `as_com_mut()` provides
 exclusive access to the target.
 Both use `pointer.method()` without an interface-specific trait import.
-Derived wrappers lend their physical base wrapper for inherited lookup. Owned
+Derived wrappers provide their physical base wrapper for inherited lookup. Owned
 base projections use exact interface selection.
 
 IDL rejects method names occupied by handle operations, such as `clone`, `as_raw`
@@ -366,7 +366,7 @@ there are no cyclic constructors or unpublished-value promotion states. See
 [the construction contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_OBJECT_CONSTRUCTION.md).
 Factories always remain shared.
 
-An exclusive implementation constructs the selected `ComBox<I>` directly. It lends
+An exclusive implementation constructs the selected `ComBox<I>` directly. It provides
 shared or exclusive interface access while its owner remains borrowed.
 Dropping the owner destroys the value and releases its storage in the implementation.
 

@@ -44,11 +44,11 @@ pub unsafe fn try_weak_from_raw<T: ComInterface + ?Sized>(owner: NcSharedWeakRaw
 /// Validates a two-word shared borrow without acquiring a strong credit.
 ///
 /// # Safety
-/// A complete record lends genuine shared backing and a readable table and
+/// A complete record provides genuine shared backing and a readable table and
 /// identity. The producer supplies the exact signed view on success and keeps
 /// its backing and implementation live through all owners acquired from the borrow.
-pub unsafe fn shared_borrow_from_raw<T: ComInterface + ?Sized>(lender: NcRawSharedBorrow<T>) -> Result<NcSharedBorrow<T>, NcStatus> {
-    let raw = NonNullComRaw::new(lender.view).ok_or(NC_E_POINTER)?;
+pub unsafe fn shared_borrow_from_raw<T: ComInterface + ?Sized>(borrow: NcRawSharedBorrow<T>) -> Result<NcSharedBorrow<T>, NcStatus> {
+    let raw = NonNullComRaw::new(borrow.view).ok_or(NC_E_POINTER)?;
     unsafe { validate_present_table(raw.vtable.cast(), &T::INTERFACE_ID) }?;
     Ok(NcSharedBorrow { raw })
 }
@@ -56,11 +56,11 @@ pub unsafe fn shared_borrow_from_raw<T: ComInterface + ?Sized>(lender: NcRawShar
 /// Validates a weak borrow without retaining or promoting it.
 ///
 /// # Safety
-/// A present pointer lends genuine shared weak backing through acquisition.
+/// A present pointer provides genuine shared weak backing through acquisition.
 /// Its table array and implementation remain live through any acquired tokens or strong
 /// owners. The exact interface supplies the required signed permissions.
-pub unsafe fn weak_borrow_from_raw<T: ComInterface + ?Sized>(lender: NcSharedWeakRaw) -> Result<NcSharedWeakBorrow<T>, NcStatus> {
-    let control = NonNull::new(lender.control).ok_or(NC_E_POINTER)?;
+pub unsafe fn weak_borrow_from_raw<T: ComInterface + ?Sized>(borrow: NcSharedWeakRaw) -> Result<NcSharedWeakBorrow<T>, NcStatus> {
+    let control = NonNull::new(borrow.control).ok_or(NC_E_POINTER)?;
     unsafe { control.as_ref().try_cast(&T::INTERFACE_ID) }?;
     Ok(NcSharedWeakBorrow { control, marker: PhantomData })
 }
@@ -68,18 +68,18 @@ pub unsafe fn weak_borrow_from_raw<T: ComInterface + ?Sized>(lender: NcSharedWea
 /// Acquires one independent owner through an already established raw borrow.
 ///
 /// # Safety
-/// Both words are present and lend the exact signed T interface and live
+/// Both words are present and provide the exact signed T interface and live
 /// shared backing through the operation. The resulting owner may retain the
 /// selected table and implementation under that interface's signed permissions.
-pub unsafe fn clone_shared_from_raw<T: ComInterface + ?Sized>(lender: NcRawSharedBorrow<T>) -> ComArc<T> {
-    let raw = unsafe { NonNullComRaw::from_present(lender.view) };
+pub unsafe fn clone_shared_from_raw<T: ComInterface + ?Sized>(borrow: NcRawSharedBorrow<T>) -> ComArc<T> {
+    let raw = unsafe { NonNullComRaw::from_present(borrow.view) };
     unsafe { NcSharedBorrow { raw }.retain() }
 }
 
 /// Selects an exact table without acquiring a reference.
 ///
 /// # Safety
-/// A complete record lends live shared backing and its immutable table array.
+/// A complete record provides live shared backing and its immutable table array.
 /// The request remains readable through selection.
 pub unsafe fn select_shared(source: NcRawSharedBorrow<IUnknown>, expected: &NcInterfaceId) -> Result<ComRaw<IUnknown>, NcStatus> {
     let source = NonNullComRaw::new(source.view).ok_or(NC_E_POINTER)?;
@@ -94,7 +94,7 @@ pub unsafe fn select_shared(source: NcRawSharedBorrow<IUnknown>, expected: &NcIn
 /// Selects the canonical `IUnknown` and acquires one weak credit from a strong borrow.
 ///
 /// # Safety
-/// A complete record lends genuine shared backing and keeps its immutable
+/// A complete record provides genuine shared backing and keeps its immutable
 /// tables and implementation live through acquisition and use of the weak token.
 pub unsafe fn downgrade_shared(source: NcRawSharedBorrow<IUnknown>) -> Result<NcSharedWeakRaw, NcStatus> {
     let view = unsafe { select_shared(source, &IUnknown::INTERFACE_ID) }?;
@@ -111,13 +111,13 @@ pub unsafe fn downgrade_shared(source: NcRawSharedBorrow<IUnknown>) -> Result<Nc
 /// the common table prefix. Adopting an `IUnknown` owner requires its exact view.
 ///
 /// # Safety
-/// A nonnull token lends genuine shared weak backing. Its immutable tables
+/// A nonnull token provides genuine shared weak backing. Its immutable tables
 /// and implementation remain live through acquisition and use of the result.
 /// The caller may select the requested signed interface, whose identity and
 /// digest remain readable during selection.
 pub unsafe fn upgrade_weak(source: NcSharedWeakRaw, requested: &NcInterfaceId) -> Result<Option<NcRawSharedOwner<IUnknown>>, NcStatus> {
     let control = NonNull::new(source.control).ok_or(NC_E_POINTER)?;
-    // SAFETY: The lender keeps the control live. Selection uses immutable metadata.
+    // SAFETY: The borrow source keeps the control live. Selection uses immutable metadata.
     let promoted = unsafe { NcSharedLifetimeState::upgrade(control, |header| header.try_cast(requested)) }?;
     Ok(promoted.map(|view| NcRawSharedOwner { view: view.as_raw() }))
 }
@@ -143,9 +143,9 @@ pub unsafe fn validate_interface<T: ComInterface + ?Sized>(raw: ComRaw<T>) -> Re
 /// record contributes zero credits.
 ///
 /// # Safety
-/// A complete record lends live backing with a genuine shared header.
-pub unsafe fn retain_shared<T: ComInterface + ?Sized>(lender: NcRawSharedBorrow<T>) -> u32 {
-    let Some(pair) = NonNullComRaw::new(lender.view) else {
+/// A complete record provides live backing with a genuine shared header.
+pub unsafe fn retain_shared<T: ComInterface + ?Sized>(borrow: NcRawSharedBorrow<T>) -> u32 {
+    let Some(pair) = NonNullComRaw::new(borrow.view) else {
         return 0;
     };
     unsafe { pair.object.cast::<NcSharedLifetimeState>().as_ref().retain() }

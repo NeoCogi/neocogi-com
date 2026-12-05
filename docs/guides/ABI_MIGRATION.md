@@ -45,7 +45,7 @@ Pass a `ComArc<IPersistenceFactoryAbi>` to registry registration and a
 `&ComArc<IUnknown>` to `save_object_tree`. Use
 `FactoryRegistry::restore_object_tree` to rebuild the objects from the document.
 The portable record type is `SavedObject`. Handwritten native implementations
-must lend the corresponding live shared interface for the full raw call.
+must provide the corresponding live shared interface for the full raw call.
 Persisted NCB-v1 documents keep their encoding.
 
 Both serialization session `fail` slots take the originating `Status` before the
@@ -69,9 +69,9 @@ pub const fn interface_prefix(id: &'static NcInterfaceId) -> IUnknownVTable {
 }
 ```
 
-Pair the complete table with its matching allocation. For a Rust owner,
-`ComArc::as_raw()` borrows the two-word method view, `as_raw_shared_borrow()` lends
-retention authority and `into_raw()` transfers one two-word owner record.
+Pair the complete table with its matching allocation. `ComArc::as_raw()`
+borrows the two-word method view. `as_raw_shared_borrow()` supplies a borrow
+the callee can retain. `into_raw()` transfers one two-word owner record.
 Use `from_raw` when the caller already establishes the owner's invariants.
 Generated boxed inputs and successful bound factory results transfer typed owners
 with their original tables. An explicit checked raw import validates shape and
@@ -90,6 +90,9 @@ owner. The fixtures can also check explicitly authored `NcRawSharedBorrow`
 records. A complete shared record refers to a common
 `NcSharedLifetimeState` at the original allocation address, including when the
 incoming table will fail identity validation.
+
+Use `ScopedSerializer::borrow_mut` or `ScopedDeserializer::borrow_mut` to
+borrow a stack-backed serialization interface for exclusive access.
 
 Selection reads the original allocation's interface tables. It takes no reference.
 An owning query retains once after successful exact selection. Clone and drop

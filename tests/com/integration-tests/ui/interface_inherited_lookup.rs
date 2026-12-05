@@ -13,7 +13,7 @@ fn call_owned_and_borrowed(
     mut borrowed: ComMut<'_, IDerivedLookupAbi>,
     source: ComRef<'_, IBaseLookupAbi>,
 ) -> Result<ComArc<IBaseLookupAbi>, NcStatus> {
-    // `ComBox` lends the derived wrapper, whose Deref chain supplies the base
+    // `ComBox` provides the derived wrapper, whose Deref chain supplies the base
     // method before the local mutable method is selected.
     let owned_value = owned.value()?;
     owned.set_value(owned_value)?;

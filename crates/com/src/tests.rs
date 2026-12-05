@@ -271,7 +271,7 @@ fn foreign_string_to_bytes_uses_one_bulk_copy_without_inc_bytes() {
         copy_to_calls: AtomicUsize::new(0),
     };
     // SAFETY: Stack storage and its exact table stay live through the borrow.
-    // The header-free probe can lend the string methods for bulk copying.
+    // The header-free probe can provide the string methods for bulk copying.
     let string = unsafe {
         ComRef::<INcStringAbi>::from_raw(ComRaw {
             object: core::ptr::from_ref(&probe).cast_mut().cast(),
@@ -293,7 +293,7 @@ fn foreign_string_rejects_unrepresentable_reported_lengths_before_copying() {
         copy_to_calls: AtomicUsize::new(0),
     };
     // SAFETY: Stack storage and its exact table stay live through the borrow.
-    // The header-free probe can lend the string methods for bulk copying.
+    // The header-free probe can provide the string methods for bulk copying.
     let string = unsafe {
         ComRef::<INcStringAbi>::from_raw(ComRaw {
             object: core::ptr::from_ref(&probe).cast_mut().cast(),

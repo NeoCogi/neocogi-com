@@ -79,7 +79,7 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
     ///
     /// # Safety
     /// A nonnull object identifies this exact live storage. The caller retains
-    /// its lender and supplies shared target access for the returned lifetime.
+    /// its borrow source and supplies shared target access for the returned lifetime.
     pub unsafe fn borrow_ref<'a>(object: NonNull<c_void>) -> Result<&'a T, NcStatus> {
         let storage = object.cast::<Self>();
         // SAFETY: the caller's live shared borrow covers the initialized value.
@@ -157,7 +157,7 @@ impl<T: ComObject> __ComBoxedInner<T> {
     ///
     /// # Safety
     /// A nonnull object identifies this exact live boxed storage. The caller
-    /// supplies exclusive target access and retains the lender for the lifetime.
+    /// supplies exclusive target access and retains the borrow source for the lifetime.
     pub unsafe fn borrow_mut<'a>(object: NonNull<c_void>) -> Result<&'a mut T, NcStatus> {
         let storage = object.cast::<Self>();
         // SAFETY: the exclusive borrow authorizes a reference to this value slot.
@@ -250,7 +250,7 @@ mod tests {
         std::thread::scope(|scope| {
             let mut reborrow = projection.as_com_mut();
             scope.spawn(move || {
-                // SAFETY: the scoped reborrow uniquely lends this exact boxed value.
+                // SAFETY: the scoped reborrow uniquely provides this exact boxed value.
                 let value = unsafe { Value::borrow_abi_mut(NonNull::new(reborrow.as_com_mut().as_raw().object).unwrap()) }.unwrap();
                 *value.count.get_mut() += 1;
             });

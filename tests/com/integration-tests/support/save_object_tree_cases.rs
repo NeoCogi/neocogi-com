@@ -162,7 +162,7 @@ impl IPersistable for Node {
         #[cfg(not(miri))]
         if let Some(counter) = self.metrics.root_counter.get() {
             // SAFETY: The targeted capture installs this pointer only while
-            // lending its own live root and clears it after synchronous return.
+            // providing its own live root and clears it after synchronous return.
             let live = unsafe { counter.as_ref() }.load(std::sync::atomic::Ordering::Relaxed);
             self.metrics.root_count_on_entry.set(Some(live));
         }
@@ -272,7 +272,7 @@ unsafe extern "C" fn oversized_length(_: *mut core::ffi::c_void, out: *mut u64) 
         counts[0] += 1;
         value.set(counts);
     });
-    // SAFETY: The checked COM caller lends a live, writable length output.
+    // SAFETY: The checked COM caller provides a live, writable length output.
     unsafe { out.write(u64::from(u32::MAX) + 1) };
     neocogi_com_sdk::NC_OK
 }

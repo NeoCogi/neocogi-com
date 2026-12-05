@@ -50,7 +50,7 @@ struct Output {
 fn decode<T: ComDeserialize>(bytes: Vec<u8>, stage: Stage) -> (Result<T, NcStatus>, FaultSource) {
     let mut scoped = ScopedComObject::new(FaultSource::new(bytes, stage));
     let result = {
-        let interface = ScopedDeserializer::<FaultSource>::lend(&mut scoped);
+        let interface = ScopedDeserializer::<FaultSource>::borrow_mut(&mut scoped);
         Deserializer::new(interface).deserialize()
     };
     (result, scoped.into_inner())

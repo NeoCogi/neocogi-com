@@ -48,7 +48,7 @@ sequenceDiagram
     participant P as Implementation
     C->>C: Acquire output views; discard every previous result
     C->>C: Admit maximum output cost; reserve native and wire capacity
-    C->>T: Move boxed pairs by value and lend raw output storage
+    C->>T: Move boxed pairs by value and provide raw output storage
     T->>T: Own the moved boxes, check copied arguments, and borrow the receiver
     T->>P: Invoke with typed owners and output writers
     P-->>T: Return success
@@ -58,7 +58,7 @@ sequenceDiagram
     C->>C: Publish all results together
 ```
 
-A prepared output lends its wire storage to the call. After success,
+A prepared output provides its wire storage to the call. After success,
 `PreparedOutput::convert_output(self)` checks the reported count and validates
 the initialized prefix. It returns an `AcquiredOutput` that alone can
 `publish(self)`. Generated wrappers acquire all outputs before publishing any,

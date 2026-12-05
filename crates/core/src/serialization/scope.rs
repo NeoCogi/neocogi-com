@@ -1,6 +1,6 @@
 //! Call-scoped exclusive format objects for borrowed or fixed-capacity storage.
 //!
-//! These adapters lend the interface for ordinary COM calls for the lifetime of the borrow.
+//! These adapters provide the interface for ordinary COM calls for the lifetime of the borrow.
 //! Owned format objects use the facade's ordinary COM allocation/lifetime path.
 
 use core::{
@@ -11,7 +11,7 @@ use core::{
 };
 use crate::{ComInterface, ComMut, IUnknown, NcStatus, NC_E_BUSY, __NcSupportedBy, arc::NonNullComRaw};
 
-/// Owns one scoped implementation while lending nonretainable COM references.
+/// Owns one scoped implementation while providing nonretainable COM references.
 /// Implementation storage stays local; every borrowed capability is bounded by this
 /// owner's lifetime and every mutable ABI entry holds a ScopedComWriteGuard.
 /// UnsafeCell is required by foreign aliasing; the busy gate excludes reentrant
@@ -34,7 +34,7 @@ impl<T> ScopedComObject<T> {
     pub fn into_inner(self) -> T {
         self.value.into_inner()
     }
-    /// Lends mutable method access to this scope's signed local interface.
+    /// Provides mutable method access to this scope's signed local interface.
     ///
     /// # Safety
     /// The table's thunks must use this exact ScopedComObject<T> storage, reject retained
@@ -53,7 +53,7 @@ impl<T> ScopedComObject<T> {
     ///
     /// # Safety
     /// this must identify a live ScopedComObject<T>, retained for the complete guard. All
-    /// other accesses must use the same gate. Calls stay on the lending thread.
+    /// other accesses must use the same gate. Calls stay on the thread that created the scope.
     pub unsafe fn borrow_mut<'a>(this: NonNull<c_void>) -> Result<ScopedComWriteGuard<'a, T>, NcStatus>
     where
         T: 'a,

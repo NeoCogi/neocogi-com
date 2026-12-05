@@ -1,4 +1,4 @@
-//! Header-free dispatch lending and ownership custody on a separately returned allocation.
+//! Header-free dispatch borrows and ownership of a separately returned allocation.
 
 #[allow(unused_imports, unused_macros)]
 mod test_contracts {
@@ -58,13 +58,13 @@ static CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
 };
 
 unsafe extern "C" fn receiver_value(_: *mut c_void, out: *mut u32) -> NcStatus {
-    // SAFETY: The generated caller lends one writable result slot.
+    // SAFETY: The generated caller provides one writable result slot.
     unsafe { out.write(23) };
     NC_OK
 }
 
 unsafe extern "C" fn result_value(_: *mut c_void, out: *mut u32) -> NcStatus {
-    // SAFETY: The generated caller lends one writable result slot.
+    // SAFETY: The generated caller provides one writable result slot.
     unsafe { out.write(7) };
     NC_OK
 }
@@ -196,7 +196,7 @@ fn header_free_receiver_survives_rejected_result_and_late_output_failure() {
             events: events.clone(),
             returned: RefCell::new(None),
         };
-        // SAFETY: the stack adapter lends the exact pair for this scope.
+        // SAFETY: the stack adapter provides the exact pair for this scope.
         let borrowed = unsafe {
             ComRef::<IDerivedCounterAbi>::from_raw(ComRaw {
                 object: core::ptr::from_ref(&receiver).cast_mut().cast(),
@@ -242,7 +242,7 @@ fn absent_shared_owner_still_publishes_both_valid_prefixes() {
         events: events.clone(),
         returned: RefCell::new(None),
     };
-    // SAFETY: the stack adapter lends its exact pair throughout this test.
+    // SAFETY: the stack adapter provides its exact pair throughout this test.
     let borrowed = unsafe {
         ComRef::<IDerivedCounterAbi>::from_raw(ComRaw {
             object: core::ptr::from_ref(&receiver).cast_mut().cast(),

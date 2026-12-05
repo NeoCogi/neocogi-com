@@ -82,10 +82,10 @@ unsafe impl Sync for IUnknownVTable {}
 ///   matching readable table. Storage, immutable table and identity, and
 ///   implementation code stay valid throughout the access granted by the slot. A
 ///   [`crate::ComRef`] or [`crate::ComMut`] carries a live shared or exclusive
-///   target borrow from its lender and can refer to caller-owned storage.
+///   target borrow from its borrow source and can refer to caller-owned storage.
 /// - A checked constructor such as [`crate::ComRef::try_from_raw`] checks both
 ///   pointer words before reading the table and validating its exact identity.
-///   A slot that directly transfers a typed owner or lends a typed borrow
+///   A slot that directly transfers a typed owner or provides a typed borrow
 ///   requires the producer to supply that exact pair. By-value boxed inputs
 ///   go through [`crate::ComBox::try_from_raw`] at receiver entry.
 ///   An inherited Rust view may use a physically compatible base table prefix;

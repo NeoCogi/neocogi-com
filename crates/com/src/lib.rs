@@ -45,7 +45,7 @@
 //! Interface projections share the allocation's object address and use static tables.
 //!
 //! [`ComArc`] owns a shared reference; [`ComBox`] owns the sole exclusive token.
-//! [`ComRef`] lends shared target access. [`ComMut`] lends exclusive target access
+//! [`ComRef`] provides shared target access. [`ComMut`] provides exclusive target access
 //! for mutable receiver methods. A [`ComWeak`] promotes to shared ownership
 //! while the value remains alive. A boxed target is accessed through the sole
 //! owner or its live borrows.
@@ -84,7 +84,7 @@
 //! The `runtime` feature adds API wrappers for supplied runtime tables, not a host.
 //!
 //! The host explicitly links `neocogi-com-host` and initializes its one catalog
-//! through `#[com_main]`. A copyable [`RuntimeHandle`] lends access to that host's immutable
+//! through `#[com_main]`. A copyable [`RuntimeHandle`] provides access to that host's immutable
 //! C operation tables. Plugin acquisition and reusable libraries receive it from
 //! their caller; the facade selects no implementation or named-symbol discovery.
 //! Caller-owned persistence registries and UI event queues retain their separate

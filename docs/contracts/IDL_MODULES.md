@@ -318,7 +318,7 @@ A bound template parameter can supply the result or the payload of the
 bundled `Option` after substitution. The closed method checks the resulting
 interface target and access rules.
 Receiver-bound and scoped borrowed results can accompany boxed inputs. The
-receiver borrow bounds use of an ordinary result. The actual lender keeps the
+receiver borrow bounds use of an ordinary result. The actual borrow source keeps the
 target live and supplies the signed access and threading permissions for that
 lifetime. It can be a field of the receiver or other storage that lives long
 enough. A scoped callback can borrow from an implementation-local box during synchronous
@@ -803,7 +803,7 @@ UUID overrides remain errors.
 
 Generated nominal IDs and signatures change: rebuild contracts, implementations and
 hosts together. Compiler encoding v23 records the versionless contract with
-two-word shared transfer and lender records. COM discovery uses ABI v2 for SDK 0.3.0,
+two-word shared owner and borrow records. COM discovery uses ABI v2 for SDK 0.3.0,
 ABI v3 for SDK 0.4.0, and ABI v4 on
 this development branch.
 
@@ -903,7 +903,7 @@ Changing an ABI-significant member sequence still changes the fingerprint.
 - A bare record or enum parameter is copied only when its complete recursive
   shape has self-contained wires. Owning named values use `&Value`; implementations
   receive `NcValueRef` and explicitly acquire data to retain it.
-- `&Interface` and `&mut Interface` lend shared or mutable call access,
+- `&Interface` and `&mut Interface` provide shared or mutable call access,
   respectively. `Option<&Interface>` permits absence.
 - Owned object results require an explicit ownership wrapper such as
   `ComArc<Interface>` or `ComBox<Interface>`; a bare interface is not a value.
@@ -1220,7 +1220,7 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 
 | NCIDL declaration | Rust authority | Native wire and custody |
 | --- | --- | --- |
-| `&self` receiver | The thunk forms `&T` from the live target. The implementation can mutate a guarded field. | Original `object` address and selected method slot. The caller keeps the lender live. |
+| `&self` receiver | The thunk forms `&T` from the live target. The implementation can mutate a guarded field. | Original `object` address and selected method slot. The caller keeps the borrow source live. |
 | `&mut self` receiver | The thunk forms `&mut T` under a sole owner or live exclusive borrow. | Original `object` address and selected mutable method slot. Other projections cannot overlap this writer. |
 | `&I` or `Option<&I>` input | `ComRef` grants read access for the call. | Required uses the pair directly. Optional reserves two null words for absence. |
 | `&mut I` or `Option<&mut I>` input | `ComMut` grants a writer for the call. | Required uses the pair directly. Optional reserves two null words for absence. Receiver and arguments jointly obey the alias rules. |
@@ -1228,8 +1228,8 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | `ComArc<I>` or `Option<ComArc<I>>` result | One independent strong owner when present. | Required returns the typed owner. Optional reserves two null words for absence. |
 | Shared field in a checked borrowed aggregate | The field borrows a live shared owner and permits retention during decode. | `NcSharedBorrow` with both words present and exact identity before any typed wire read. Decode acquires one owner. |
 | `ComWeak<I>` result or weak field in a checked borrowed aggregate | A weak owner holds shared bookkeeping. Calling the target needs a successful promotion. | One non-null header word. A direct result transfers `ComWeak`; a borrowed aggregate carries `NcSharedWeakBorrow`. |
-| Receiver-bound `&I` or `&mut I` result | Actual lender stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Required uses the pair directly. Optional reserves two null words for absence. The result borrows its target. |
-| `#[scoped]` `Option<&I>` or `Option<&mut I>` result | A real lender, such as a field guard, stays live through the callback and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Synchronous callback receives the optional pair once on success, including absence. Failure makes no delivery. |
+| Receiver-bound `&I` or `&mut I` result | Actual borrow source stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Required uses the pair directly. Optional reserves two null words for absence. The result borrows its target. |
+| `#[scoped]` `Option<&I>` or `Option<&mut I>` result | A real borrow source, such as a field guard, stays live through the callback and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Synchronous callback receives the optional pair once on success, including absence. Failure makes no delivery. |
 
 A shared implementation grants shared whole-value access, including for inherited
 methods. It may use a `Cell` or `RefCell` for local field mutation, and an atomic,
@@ -1244,7 +1244,7 @@ borrow uses `#[scoped]` if the guard can live only through synchronous delivery.
 `ComArc` and `ComWeak` can cross a thread only with both signed `Send` and
 `Sync`. `ComBox` and `ComMut` require `Send` to transfer and `Sync` for shared
 access. `ComRef` requires `Sync` for either. Exact same-object selection cannot
-strengthen the source's signed permissions. An independent field lender can
+strengthen the source's signed permissions. An independent field borrow source can
 supply its own permissions for a result. [ABI threading and borrows](../abi.md#threading-capabilities)
 
 ## Implementation and plugin publication
@@ -1293,7 +1293,7 @@ Successful acquisition transfers one reference, without promising a singleton.
 The generated C adapter receives the host API pointer and returns a
 `NcFactoryResult` by value. A negative status transfers no owner. The safe
 Rust function receives access to that same host-owned registry.
-Descriptor discovery only lends static metadata and does not acquire a factory.
+Descriptor discovery only provides static metadata and does not acquire a factory.
 Ordinary interface methods own parameterized object construction; there are no
 IDL `class` or `factory` roles, constructor registries or erased argument bags.
 
@@ -1392,7 +1392,7 @@ Rust references and private implementation pointers do not cross COM.
 
 `ComBox<T>` is a compiler-defined exclusive owner for a closed object contract.
 Factory results transfer the sole owner. Container parameters consume it.
-A container can lend from a child field:
+A container can return a borrow of a child field:
 
 ```rust,ignore
 interface IContainer {

@@ -92,7 +92,7 @@ Output-bearing interfaces use exact contract signatures. The current
 from the same checkout; equal discovery versions alone do not establish
 pre-release compatibility.
 
-`NcOutputWriter::forward` lends untouched raw storage through a synchronous
+`NcOutputWriter::forward` provides untouched raw storage through a synchronous
 implementation-to-implementation call, with no intermediate vector. Partial writers cannot
 be forwarded. The nested caller validates every reported element before its
 count reaches the outer thunk.

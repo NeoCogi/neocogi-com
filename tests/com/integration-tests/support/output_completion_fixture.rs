@@ -107,10 +107,10 @@ impl IComplete for Receiver {
         &self,
         item: ComBox<IItemAbi>,
         flags: NcCopyFromBufferOffset<'_, bool>,
-        lend: impl for<'borrow> FnOnce(Option<ComRef<'borrow, IItemAbi>>) -> R,
+        callback: impl for<'borrow> FnOnce(Option<ComRef<'borrow, IItemAbi>>) -> R,
     ) -> R {
         self.calls.fetch_add(1, SeqCst);
-        lend(flags.as_slice().first().copied().unwrap_or(false).then(|| item.as_com_ref()))
+        callback(flags.as_slice().first().copied().unwrap_or(false).then(|| item.as_com_ref()))
     }
 }
 
@@ -139,7 +139,7 @@ fn failure_discards_prefix_but_leaves_result_slot_unwritten() {
     let mut word = 0;
     let mut written = 99;
     let mut result = 17;
-    // SAFETY: this lends a live exclusive receiver, transfers the boxed argument
+    // SAFETY: this provides a live exclusive receiver, transfers the boxed argument
     // once, and supplies separate writable wire, count and result storage.
     let status = unsafe { ((*raw.vtable).direct)(raw.object, first, 1, 1, &mut word, &mut written, &mut result) };
     assert_eq!((status, word, written, result), (NC_E_CLOSED, 33, 0, 17));

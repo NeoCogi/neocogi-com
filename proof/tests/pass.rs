@@ -47,7 +47,7 @@ fn receiver_bound_child() {
 }
 
 struct GuardedPanel {
-    // This implementation stays on its original thread when it lends its child.
+    // This implementation stays on its original thread when it provides its child.
     _thread_local: Rc<()>,
     child: RefCell<Box<u32>>,
 }

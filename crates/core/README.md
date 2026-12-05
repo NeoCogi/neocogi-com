@@ -89,7 +89,7 @@ borrow that permits retention. `into_raw()` transfers the strong owner.
 | `ComMut<'a, I>` | Exclusive borrow | Send | Sync |
 
 The signed interface supplies each handle's Rust bounds. A borrow also needs a
-live lender that grants the declared access for its lifetime. Selecting a
+live borrow source that grants the declared access for its lifetime. Selecting a
 different interface can preserve or weaken the source's thread permissions.
 
 `ComDeserialize` is typed local source decoding. It does not use `Any`, an erased
@@ -321,7 +321,7 @@ there are no cyclic constructors or unpublished-value promotion states. See
 [the construction contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/COM_OBJECT_CONSTRUCTION.md).
 Factories always remain shared.
 
-An exclusive implementation constructs the selected `ComBox<I>` directly. It lends
+An exclusive implementation constructs the selected `ComBox<I>` directly. It provides
 shared or exclusive interface access while its owner remains borrowed.
 Dropping the owner destroys the value and releases its storage in the implementation.
 

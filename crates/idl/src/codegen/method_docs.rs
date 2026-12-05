@@ -115,7 +115,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
             let access = borrow_access(*mutable);
             vec![literal_doc(
                 format!(
-                    "Two null pointers denote successful absence. A present pair has two non-null pointers to the exact interface and lends {access} for the complete callback without transferring ownership."
+                    "Two null pointers denote successful absence. A present pair has two non-null pointers to the exact interface and provides {access} for the complete callback without transferring ownership."
                 ),
                 ok.rust_ty.span(),
             )]
@@ -141,7 +141,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
             };
             vec![literal_doc(
                 format!(
-                    "A present pair supplies the exact interface and lends {access} without transferring ownership. Keep the receiver borrow active until the last use of the returned reference. {presence}"
+                    "A present pair supplies the exact interface and provides {access} without transferring ownership. Keep the receiver borrow active until the last use of the returned reference. {presence}"
                 ),
                 ok.rust_ty.span(),
             )]
@@ -293,7 +293,7 @@ fn safe_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
             let access = borrow_access(*mutable);
             let presence = if *optional { " Returns `None` for successful absence." } else { "" };
             vec![literal_doc(
-                format!("The returned view lends {access} for the lifetime of the receiver borrow.{presence}"),
+                format!("The returned view provides {access} for the lifetime of the receiver borrow.{presence}"),
                 ok.rust_ty.span(),
             )]
         }

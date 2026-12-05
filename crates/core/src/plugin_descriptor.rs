@@ -97,7 +97,7 @@ impl NcPluginDescriptor {
 /// Getter exported by one plugin shared library.
 ///
 /// The symbol and C signature are fixed across native ABI versions. A successful
-/// getter lends immutable metadata beginning with the native ABI header.
+/// getter provides immutable metadata beginning with the native ABI header.
 /// Null output returns [`NC_E_POINTER`]. Generated implementations write their
 /// compile-time-checked descriptor directly to a usable slot. A handwritten
 /// getter performing fallible work clears the slot first and leaves it null

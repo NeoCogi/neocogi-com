@@ -1,7 +1,7 @@
 # Raw COM pointer conversions and ownership
 
 ABI v4 keeps a three-word shared header for every shared allocation, a one-word
-boxed metadata prefix and four-word `NcObjectTypeInfo`. Shared owner and lender records carry the object and selected method table. Rebuild hosts and
+boxed metadata prefix and four-word `NcObjectTypeInfo`. Shared owner and raw borrow records carry the object and selected method table. Rebuild hosts and
 implementations from the same SDK revision. [Current ABI authorities](../abi.md#abi-identities-and-versions)
 
 ## Ownership is a precondition
@@ -12,13 +12,13 @@ implementation metadata. Neither carries a runtime ownership tag. An unsafe raw
 producer supplies the declared backing and keeps its code live even when the
 receiver rejects the proposed method table's identity.
 
-| Operation | Producer or lender proof | Checked behavior |
+| Operation | Caller or producer obligations | Checked behavior |
 | --- | --- | --- |
 | Shared owner transfer | A complete `NcRawSharedOwner` transfers one strong reference on the original common shared header. | Check pair shape and exact method identity. Adopt one transferred credit on success and release a complete rejected record through its original header. |
 | Retainable shared borrow | The owner behind `NcRawSharedBorrow` keeps the shared backing live throughout acquisition. | Check both pointer words and the exact interface before constructing an `NcSharedBorrow`. Rejection leaves the count unchanged. Acquiring from the typed borrow adds one independent owner. |
 | Shared raw weak | `NcSharedWeakRaw.control: *mut NcSharedLifetimeState` points to retained shared backing. | Check presence and exact interface. Failed owned adoption releases one shared weak. Wrap a checked borrowed token in `NcSharedWeakBorrow` before typed decode. |
 | Checked boxed raw import | A complete pair transfers a genuine boxed allocation with a readable table. | Check pair shape and both incoming and canonical identity. Release a complete rejected transfer through boxed allocation metadata. |
-| Checked raw borrow import | The live lender grants the requested access if identity matches. | Check shape and exact signed interface. The table selects dispatch within the lifetime of that borrow. Acceptance and rejection both leave ownership untouched. |
+| Checked raw borrow import | The live borrow source grants the requested access if identity matches. | Check shape and exact signed interface. The table selects dispatch within the lifetime of that borrow. Acceptance and rejection both leave ownership untouched. |
 | Typed handle or matched callback | Construction, an existing owner or the unsafe matched native contract. | Operate on the declared backing directly. |
 
 Wrong-policy tokens violate the producer contract. Do not classify them using

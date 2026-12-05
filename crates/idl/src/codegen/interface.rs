@@ -98,7 +98,7 @@ fn stack_adapter_rejects_signed_worker_permissions() {
 enum ReceiverStorage {
     /// Ordinary owner-backed implementations recover the caller's declared borrow.
     Owned,
-    /// A nonretainable format session lends stack-owned state for one operation.
+    /// A nonretainable format session borrows stack-owned state for one operation.
     Scoped,
 }
 
@@ -440,7 +440,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                 };
                 quote! {
                     ::core::result::Result::Ok(#value_local) => {
-                        // The actual lender grants the slot permissions for the
+                        // The source of the borrow grants the slot permissions for the
                         // receiver-bounded lifetime, including after return.
                         unsafe { #output_local.write(#pair); }
                         #nc::NC_OK
@@ -520,7 +520,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             #(#source_docs)*
             /// Validates arguments and dispatches through the caller's live target borrow.
             /// Ordinary borrowed results retain the caller's receiver lifetime.
-            /// Scoped delivery completes before its implementation-side lender ends.
+            /// The implementation keeps the borrow valid through scoped delivery.
             ///
             /// # Safety
             /// The interface belongs to the exact live implementation storage. The
@@ -557,7 +557,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     });
 
     // Generate one safe lowering for each source method. Both owning `ComArc`
-    // and borrowed `ComRef` handles lend this wrapper, and a derived view
+    // and borrowed `ComRef` handles provide this wrapper by reference, and a derived view
     // dereferences through its generated base views for inherited calls.
     let mut wrapper_methods = Vec::new();
     for method in methods.iter().filter(|method| !matches!(method.ok.kind, AbiReturnKind::ScopedBorrow { .. })) {
@@ -644,7 +644,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         }
 
         // Opaque core storage is itself unsized. Even code in this generated
-        // module cannot swap its inner field and replace the lender's pair.
+        // module cannot swap its inner field and replace the borrowed pair.
         #[repr(transparent)]
         #wrapper_doc
         #vis struct #wrapper_ident {
@@ -740,13 +740,13 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         },
         ReceiverStorage::Scoped => quote! {},
     };
-    let (raw_table_visibility, lend) = match dispatch {
+    let (raw_table_visibility, borrow_mut) = match dispatch {
         ReceiverStorage::Owned => (quote! { pub }, quote! {}),
         ReceiverStorage::Scoped => (
             quote! {},
             quote! {
-                /// Lends this table's local interface for the lifetime of the scope borrow.
-                pub fn lend(
+                /// Borrows the scope's local interface mutably for the lifetime of `scope`.
+                pub fn borrow_mut(
                     scope: &mut #nc::serialization::scope::ScopedComObject<#implementation>,
                 ) -> #nc::ComMut<'_, #abi_ident> {
                     // SAFETY: this generated table dispatches through the scope's
@@ -771,7 +771,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             #implementation: #trait_ident #object_bound,
         {
             #interface_table
-            #lend
+            #borrow_mut
 
             /// Table for a standalone projection of this interface.
             #raw_table_visibility const VTABLE: #vtable_ident = Self::with_identity(&<#abi_ident as #nc::ComInterface>::INTERFACE_ID);
@@ -859,7 +859,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                     unsafe { #output_local.assume_init() }
                 },
                 AbiReturnKind::BorrowedResult { interface_ty, mutable, optional } => {
-                    // Borrow.exclusive_source_suspends_lender in proof/ComProof/Borrow.lean
+                    // Borrow.exclusive_source_suspends_source_access in proof/ComProof/Borrow.lean
                     // describes the receiver borrow held by the returned handle.
                     let handle = if *mutable {
                         quote! { ComMut }
@@ -872,7 +872,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                         quote! { from_raw }
                     };
                     quote! {
-                        // SAFETY: native success lends the exact interface
+                        // SAFETY: native success supplies a borrow of the exact interface
                         // for the receiver-bounded lifetime under the signed slot.
                         unsafe { #nc::#handle::<#interface_ty>::#decode(#output_local.assume_init()) }
                     }

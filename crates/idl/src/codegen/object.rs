@@ -81,7 +81,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
     // this class later gains another interface or a typed local projection.
     let exclusive = matches!(args.ownership, ObjectOwnership::Exclusive).then(|| {
         quote! {
-            // SAFETY: this class supplies unique storage and native callers lend
+            // SAFETY: this class supplies unique storage and native callers provide
             // an exclusive target through each mutable slot.
             unsafe impl #impl_generics #nc::ComExclusiveObject for #object_type #where_clause {
                 unsafe fn borrow_abi_mut<'a>(

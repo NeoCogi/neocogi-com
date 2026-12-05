@@ -174,8 +174,8 @@ impl IContainer for Container {
         self.child = Some(child);
         self.child.as_ref().map(ComBox::as_com_ref)
     }
-    fn visit_input<R>(&self, child: ComBox<IValueAbi>, lend: impl for<'borrow> FnOnce(Option<ComRef<'borrow, IValueAbi>>) -> R) -> R {
-        lend(Some(child.as_com_ref()))
+    fn visit_input<R>(&self, child: ComBox<IValueAbi>, callback: impl for<'borrow> FnOnce(Option<ComRef<'borrow, IValueAbi>>) -> R) -> R {
+        callback(Some(child.as_com_ref()))
     }
     /// The returned child keeps this receiver borrowed after native return.
     fn child(&self) -> Option<ComRef<'_, IValueAbi>> {
@@ -246,24 +246,24 @@ fn copied_child_borrow_retains_identity() {
     assert_eq!(moved.remove(), Ok(()));
 }
 
-#[com_object(IDerivedExclusiveLender, ownership = exclusive)]
+#[com_object(IDerivedExclusiveChild, ownership = exclusive)]
 /// Stores one child reachable from either view of the same receiver.
-struct DerivedLender {
-    /// The lender's sole owned child.
+struct DerivedExclusiveChild {
+    /// The borrow source's sole owned child.
     child: ComBox<IValueAbi>,
 }
 
-impl IExclusiveLender for DerivedLender {
+impl IExclusiveChild for DerivedExclusiveChild {
     fn child_read(&mut self) -> Option<ComRef<'_, IValueAbi>> {
         Some(self.child.as_com_ref())
     }
 
-    fn child_visit<R>(&mut self, lend: impl for<'borrow> FnOnce(Result<Option<ComMut<'borrow, IValueAbi>>, NcStatus>) -> R) -> R {
-        lend(Ok(Some(self.child.as_com_mut())))
+    fn child_visit<R>(&mut self, callback: impl for<'borrow> FnOnce(Result<Option<ComMut<'borrow, IValueAbi>>, NcStatus>) -> R) -> R {
+        callback(Ok(Some(self.child.as_com_mut())))
     }
 }
 
-impl IDerivedExclusiveLender for DerivedLender {
+impl IDerivedExclusiveChild for DerivedExclusiveChild {
     fn reset(&mut self) -> Result<(), NcStatus> {
         self.child.set(0)
     }
@@ -271,16 +271,16 @@ impl IDerivedExclusiveLender for DerivedLender {
 
 /// The declaring marker consumes a reborrow of the derived borrow through its base prefix.
 #[test]
-fn derived_mutable_borrow_uses_inherited_ordinary_and_scoped_lenders() {
+fn derived_mutable_borrow_uses_inherited_ordinary_and_scoped_results() {
     let child = ComBox::<IValueAbi>::new(value());
-    let mut owner = ComBox::<IDerivedExclusiveLenderAbi>::new(DerivedLender { child });
+    let mut owner = ComBox::<IDerivedExclusiveChildAbi>::new(DerivedExclusiveChild { child });
     let mut derived = owner.as_com_mut();
     let read = derived.child_read().unwrap();
     std::thread::scope(|scope| scope.spawn(move || assert_eq!(read.value(), Ok(42))).join().unwrap());
     derived.reset().unwrap();
     assert_eq!(derived.child_read().unwrap().value(), Ok(0));
 
-    let written = IExclusiveLenderAbi::with_child_visit(derived.as_com_mut(), |mut child| {
+    let written = IExclusiveChildAbi::with_child_visit(derived.as_com_mut(), |mut child| {
         std::thread::scope(|scope| scope.spawn(move || child.set(73)).join().unwrap())
     });
     assert_eq!(written, Ok(Some(Ok(()))));
@@ -288,8 +288,8 @@ fn derived_mutable_borrow_uses_inherited_ordinary_and_scoped_lenders() {
     derived.reset().unwrap();
     assert_eq!(derived.child_read().unwrap().value(), Ok(0));
 
-    let expected = owner.query_ref::<IExclusiveLenderAbi>().unwrap().as_raw();
-    let mut base: ComBox<IExclusiveLenderAbi> = owner.upcast();
+    let expected = owner.query_ref::<IExclusiveChildAbi>().unwrap().as_raw();
+    let mut base: ComBox<IExclusiveChildAbi> = owner.upcast();
     assert_eq!(base.as_raw(), expected);
     assert_eq!(base.child_read().unwrap().value(), Ok(0));
 }
@@ -385,7 +385,7 @@ unsafe impl ComObject for Pair {
     }
 }
 
-// SAFETY: only the fixture's sole owner lends access to its initialized value.
+// SAFETY: only the fixture's sole owner provides access to its initialized value.
 unsafe impl ComExclusiveObject for Pair {
     unsafe fn borrow_abi_mut<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a mut Self, NcStatus> {
         // SAFETY: the receiver grants exclusive access to this boxed layout.
@@ -626,7 +626,7 @@ impl ITransferCell for TransferCell {
 }
 
 #[com_object(ISharedParent, ownership = exclusive)]
-/// The parent keeps the signed Shared owner while lending a Send-only view.
+/// The parent keeps the signed Shared owner while providing a Send-only view.
 struct SharedParent {
     child: ComBox<IValueAbi>,
 }
@@ -727,13 +727,13 @@ impl IGuardedCell for GuardedCell {
         Ok(())
     }
 
-    fn child_mut<R>(&self, lend: impl for<'borrow> FnOnce(Result<Option<ComMut<'borrow, ITransferCellAbi>>, NcStatus>) -> R) -> R {
+    fn child_mut<R>(&self, callback: impl for<'borrow> FnOnce(Result<Option<ComMut<'borrow, ITransferCellAbi>>, NcStatus>) -> R) -> R {
         match self.state.try_borrow_mut() {
             Ok(mut field) => {
                 let mut child = field.child.as_mut().map(ComBox::as_com_mut);
-                lend(Ok(child.as_mut().map(ComMut::as_com_mut)))
+                callback(Ok(child.as_mut().map(ComMut::as_com_mut)))
             }
-            Err(_) => lend(Err(NC_E_BUSY)),
+            Err(_) => callback(Err(NC_E_BUSY)),
         }
     }
 }
@@ -791,7 +791,7 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
     assert_eq!(replacement_drops.load(Ordering::SeqCst), 1);
 }
 
-#[com_object(interfaces(ISameAllocationLender, ISharedRead))]
+#[com_object(interfaces(ISameAllocationBorrow, ISharedRead))]
 struct SameAllocation {
     owner: Arc<Mutex<Option<ComArc<ISharedReadAbi>>>>,
     value: u32,
@@ -801,26 +801,26 @@ impl ISharedRead for SameAllocation {
         Ok(self.value)
     }
 }
-impl ISameAllocationLender for SameAllocation {
-    fn lend<R>(&self, visit: impl for<'borrow> FnOnce(Option<ComRef<'borrow, ISharedReadAbi>>) -> R) -> R {
+impl ISameAllocationBorrow for SameAllocation {
+    fn shared_view<R>(&self, visit: impl for<'borrow> FnOnce(Option<ComRef<'borrow, ISharedReadAbi>>) -> R) -> R {
         let owner = self.owner.lock().unwrap();
         visit(owner.as_ref().map(ComArc::as_com_ref))
     }
 }
 
 #[test]
-fn local_receiver_lends_an_independently_owned_facet_of_its_allocation() {
-    let lender = Arc::new(Mutex::new(None));
-    let shared = ComArc::<ISharedReadAbi>::new(SameAllocation { owner: lender.clone(), value: 42 });
-    let local = shared.query::<ISameAllocationLenderAbi>().unwrap();
+fn local_receiver_returns_a_borrow_of_an_independently_owned_facet() {
+    let owner_slot = Arc::new(Mutex::new(None));
+    let shared = ComArc::<ISharedReadAbi>::new(SameAllocation { owner: owner_slot.clone(), value: 42 });
+    let local = shared.query::<ISameAllocationBorrowAbi>().unwrap();
     let weak = shared.downgrade();
     let exact_shared = shared.as_raw();
-    *lender.lock().unwrap() = Some(shared);
+    *owner_slot.lock().unwrap() = Some(shared);
 
     let invoking_thread = std::thread::current().id();
     let raw_local = local.as_raw();
     assert_eq!(
-        ISameAllocationLenderAbi::with_lend(local.as_com_ref(), |borrow| {
+        ISameAllocationBorrowAbi::with_shared_view(local.as_com_ref(), |borrow| {
             assert_eq!(std::thread::current().id(), invoking_thread);
             let raw_borrow = borrow.as_raw();
             assert_eq!(raw_borrow, exact_shared);
@@ -839,7 +839,7 @@ fn local_receiver_lends_an_independently_owned_facet_of_its_allocation() {
         Some(42),
     );
 
-    let retained_owner = lender.lock().unwrap().take().unwrap();
+    let retained_owner = owner_slot.lock().unwrap().take().unwrap();
     drop(retained_owner);
     assert!(weak.upgrade().unwrap().is_some());
     drop(local);
@@ -859,7 +859,7 @@ impl IChildFacets for ChildFacets {
 }
 
 #[test]
-fn local_shared_owner_lends_two_interfaces_from_one_boxed_child() {
+fn local_shared_owner_borrows_two_interfaces_from_one_boxed_child() {
     let child = ComBox::<IValueAbi>::new(value());
     let original = child.as_raw();
     let receiver = ComArc::<IChildFacetsAbi>::new(ChildFacets(child));
@@ -897,7 +897,7 @@ impl ISharedRelay for Relay {
     }
 }
 
-/// An implementation can lend its incoming argument to another generated scoped call.
+/// An implementation can provide its incoming argument to another generated scoped call.
 #[com_object(ISharedRelay)]
 struct ForwardingRelay(ComArc<ISharedRelayAbi>);
 
@@ -1029,9 +1029,9 @@ fn relay_preserves_live_ordinary_scoped_and_worker_ancestry() {
     );
     assert_eq!(child.value(), Ok(55));
 
-    let mut parent = ComBox::<IDerivedExclusiveLenderAbi>::new(DerivedLender { child: ComBox::new(value()) });
+    let mut parent = ComBox::<IDerivedExclusiveChildAbi>::new(DerivedExclusiveChild { child: ComBox::new(value()) });
     let origin = std::thread::current().id();
-    let result = IExclusiveLenderAbi::with_child_visit(parent.as_com_mut(), |mut outer| {
+    let result = IExclusiveChildAbi::with_child_visit(parent.as_com_mut(), |mut outer| {
         assert_eq!(
             IMutableRelayAbi::with_relay_mut(relay.as_com_ref(), outer.as_com_mut(), |mut inner| {
                 inner.set(61).unwrap();
@@ -1086,11 +1086,11 @@ fn scoped_borrow_from_receiver_sibling() {
         value: ComBox::new(value()),
     });
     let receiver = parent.relay_child();
-    let lender = parent.value_child();
-    assert_ne!(receiver.as_raw().object, lender.as_raw().object);
+    let child = parent.value_child();
+    assert_ne!(receiver.as_raw().object, child.as_raw().object);
     assert_eq!(
-        ISharedRelayAbi::with_relay_read(receiver, lender, |inner| {
-            assert_eq!(inner.as_raw(), lender.as_raw());
+        ISharedRelayAbi::with_relay_read(receiver, child, |inner| {
+            assert_eq!(inner.as_raw(), child.as_raw());
             inner.value().unwrap()
         }),
         Ok(Some(42))
@@ -1140,14 +1140,14 @@ fn read_whole_guard(state: &GuardState) -> u32 {
     state.child.value().unwrap()
 }
 
-#[com_object(ISameAllocationLender)]
+#[com_object(ISameAllocationBorrow)]
 struct SharedProjection {
     state: RefCell<GuardState>,
     signal: Arc<std::sync::Barrier>,
 }
 
-impl ISameAllocationLender for SharedProjection {
-    fn lend<R>(&self, callback: impl for<'b> FnOnce(Option<ComRef<'b, ISharedReadAbi>>) -> R) -> R {
+impl ISameAllocationBorrow for SharedProjection {
+    fn shared_view<R>(&self, callback: impl for<'b> FnOnce(Option<ComRef<'b, ISharedReadAbi>>) -> R) -> R {
         let mut owner_guard = self.state.borrow_mut();
         let guard: &mut GuardState = &mut owner_guard;
         std::thread::scope(|scope| {
@@ -1169,11 +1169,11 @@ impl ISameAllocationLender for SharedProjection {
 #[test]
 fn shared_guard_projection_overlaps_whole_guard_reader() {
     let signal = Arc::new(std::sync::Barrier::new(2));
-    let receiver = ComArc::<ISameAllocationLenderAbi>::new(SharedProjection {
+    let receiver = ComArc::<ISameAllocationBorrowAbi>::new(SharedProjection {
         state: RefCell::new(GuardState { child: ComArc::new(ExternalRead(42)) }),
         signal: signal.clone(),
     });
-    let result = ISameAllocationLenderAbi::with_lend(receiver.as_com_ref(), |child| {
+    let result = ISameAllocationBorrowAbi::with_shared_view(receiver.as_com_ref(), |child| {
         signal.wait();
         let actual = child.value().unwrap();
         signal.wait();
@@ -1183,10 +1183,10 @@ fn shared_guard_projection_overlaps_whole_guard_reader() {
 }
 
 /// Keeps the container independent of the mutable argument supplied by its caller.
-#[com_object(IContainerLender)]
-struct ContainerLender(ComBox<IContainerAbi>);
+#[com_object(IContainerInspector)]
+struct ContainerInspector(ComBox<IContainerAbi>);
 
-impl IContainerLender for ContainerLender {
+impl IContainerInspector for ContainerInspector {
     fn inspect_container<R>(&self, input: ComMut<'_, IValueAbi>, deliver: impl for<'a> FnOnce(Option<ComRef<'a, IContainerAbi>>) -> R) -> R {
         assert_eq!(input.value(), Ok(42));
         deliver(Some(self.0.as_com_ref()))
@@ -1211,8 +1211,8 @@ fn scoped_argument_and_nested_ordinary_getter_use_their_actual_borrows() {
     let child_address = child.as_raw().object;
     let container = ComBox::<IContainerAbi>::new(Container { child: Some(child) });
     let container_address = container.as_raw().object;
-    let lender = ComArc::<IContainerLenderAbi>::new(ContainerLender(container));
-    let answer = IContainerLenderAbi::with_inspect_container(lender.as_com_ref(), input.as_com_mut(), |view| {
+    let inspector = ComArc::<IContainerInspectorAbi>::new(ContainerInspector(container));
+    let answer = IContainerInspectorAbi::with_inspect_container(inspector.as_com_ref(), input.as_com_mut(), |view| {
         assert_eq!(view.as_raw().object, container_address);
         let child = view.child().unwrap();
         assert_ne!(child.as_raw().object, container_address);
@@ -1221,14 +1221,17 @@ fn scoped_argument_and_nested_ordinary_getter_use_their_actual_borrows() {
     });
     assert_eq!(answer, Some(Ok(42)));
     assert_eq!(
-        IContainerLenderAbi::with_inspect_input(lender.as_com_ref(), Some(input.as_com_mut()), |view| view.value()),
+        IContainerInspectorAbi::with_inspect_input(inspector.as_com_ref(), Some(input.as_com_mut()), |view| view.value()),
         Some(Ok(42))
     );
 
-    assert_eq!(IContainerLenderAbi::with_inspect_input(lender.as_com_ref(), None, |view| view.value()), None);
-    let empty = ComArc::<IContainerLenderAbi>::new(ContainerLender(ComBox::new(Container { child: None })));
     assert_eq!(
-        IContainerLenderAbi::with_inspect_container(empty.as_com_ref(), input.as_com_mut(), |view| view.child().is_none()),
+        IContainerInspectorAbi::with_inspect_input(inspector.as_com_ref(), None, |view| view.value()),
+        None
+    );
+    let empty = ComArc::<IContainerInspectorAbi>::new(ContainerInspector(ComBox::new(Container { child: None })));
+    assert_eq!(
+        IContainerInspectorAbi::with_inspect_container(empty.as_com_ref(), input.as_com_mut(), |view| view.child().is_none()),
         Some(true)
     );
     assert_eq!(input.set(73), Ok(()));

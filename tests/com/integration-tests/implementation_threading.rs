@@ -396,7 +396,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         use neocogi_com::serialization::{IDeserializer, IDeserializerAbi, ScopedDeserializer};
         use neocogi_com::serialization::scope::ScopedComObject;
         fn local_codec<T: IDeserializer>(owner: &mut ScopedComObject<T>) -> neocogi_com::ComMut<'_, IDeserializerAbi> {
-            ScopedDeserializer::<T>::lend(owner)
+            ScopedDeserializer::<T>::borrow_mut(owner)
         }
         fn main() {}
     "#,
@@ -408,14 +408,14 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         use neocogi_com::serialization::{IDeserializer, ScopedDeserializer};
         use neocogi_com::serialization::scope::ScopedComObject;
         fn wrong_storage<A: IDeserializer, B: IDeserializer>(owner: &mut ScopedComObject<A>) {
-            let _ = ScopedDeserializer::<B>::lend(owner);
+            let _ = ScopedDeserializer::<B>::borrow_mut(owner);
         }
         fn main() {}
     "#,
     );
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        !output.status.success() && error.contains("E0308") && error.contains("ScopedDeserializer::<B>::lend(owner)"),
+        !output.status.success() && error.contains("E0308") && error.contains("ScopedDeserializer::<B>::borrow_mut(owner)"),
         "{error}"
     );
     let output = invoke(
@@ -424,7 +424,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         use neocogi_com::serialization::{IDeserializer, ScopedDeserializer};
         use neocogi_com::serialization::scope::ScopedComObject;
         fn wrong_thread<T: IDeserializer>(owner: &mut ScopedComObject<T>) {
-            let borrow = ScopedDeserializer::lend(owner);
+            let borrow = ScopedDeserializer::borrow_mut(owner);
             std::thread::scope(|scope| scope.spawn(move || borrow.as_raw().is_present()).join().unwrap());
         }
         fn main() {}

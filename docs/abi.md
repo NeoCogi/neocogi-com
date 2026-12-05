@@ -106,7 +106,7 @@ typedef struct NcRawSharedBorrow {
 Rust names the generic method view `ComRaw<T>`. Its `object` is the receiver
 address and `vtable` selects one method implementation. An owned view uses the
 original allocation address. A method borrow can also refer to a header-free
-stack adapter under its lender's access grant. Ordinary receivers take
+stack adapter while the caller keeps it live and grants access. Ordinary receivers take
 `void *object`. Method tables share the identity-only
 `IUnknownVTable` prefix. Tables contain no owner offsets and objects contain
 no embedded interface headers.
@@ -138,9 +138,9 @@ initialized words before reading either pointee.
 | Checked raw import with two non-null words | Present pair | Check the exact identity and apply the import's borrow or custody rule. |
 | Negative method or factory status | Return the status | Leave the inactive result unread. Any moved input already transferred at dispatch follows its own slot contract. |
 
-Presence establishes the shape of the two words. The declared slot and its
-producer or lender supply live storage, a readable table, signed permissions
-and any ownership credit. Copying the pair copies the addresses only. The
+Presence establishes the shape of the two words. The slot producer supplies
+live storage, a readable table, signed permissions, and any ownership credit
+required by the declaration. Copying the pair copies the addresses only. The
 exact identity check reads the common table prefix after checking both pointer words. A
 null identity pointer returns `NC_E_POINTER`, a wrong IID returns
 `NC_E_NOINTERFACE`, and a different digest returns `NC_E_ABI_VERSION`.
@@ -151,7 +151,7 @@ A required typed slot can only carry both non-null words of its exact
 interface. An existing typed owner already supplies this pair. A raw import
 must establish the exact interface before invoking such a slot. Either missing word
 returns `NC_E_POINTER` at that import. The typed call uses the existing
-owner or lender directly. Persistence inputs and shared value fields use
+owner or borrow directly. Persistence inputs and shared value fields use
 this contract.
 
 Unsafe Rust adoption of an already verified pair follows the caller's proof.
@@ -198,23 +198,23 @@ record is used. A checked raw adapter verifies the pair before using it as a
 typed shared field. Decoding the field acquires one independent strong reference
 to the original pair. A plain method borrow supplies access for dispatch.
 
-A shared or mutable input lends a live object/table pair for the call. A
+A shared or mutable input provides a live object/table pair for the call. A
 mutable pair grants exclusive access to the target across all its projections.
 The receiver and all arguments must jointly obey their declared borrowing
-rules. The generated caller lends the pair from its typed `ComRef` or `ComMut`.
+rules. The generated caller provides the pair from its typed `ComRef` or `ComMut`.
 A nullable object word selects the optional case. Present borrows are formed
 under the established contract, without checking shape or identity again.
 
 An ordinary borrowed result writes a pair on success. The receiver borrow
-bounds the caller's use. The actual lender supplies the signed slot permissions
-and keeps the target live for that entire lifetime. A read result from a
+bounds the caller's use. The owner or guard behind the result supplies the
+signed slot permissions and keeps the target live for that lifetime. A read result from a
 mutable receiver still retains that mutable receiver borrow. The successful
-implementation lends the exact required pair or the optional pair. Borrowed results
+implementation provides the exact required pair or the optional pair. Borrowed results
 transfer no ownership.
 
 An explicitly scoped result gives a Rust `FnOnce` callback a `ComRef` or
-`ComMut` for the duration of that callback. The implementation keeps the actual
-lender, such as a field guard, live until the ABI callback returns. The
+`ComMut` for the duration of that callback. The implementation keeps the owner
+or field guard that the result borrows live until the ABI callback returns. The
 native method takes an opaque context pointer and
 `void (*callback)(void *context, NcOptionalInterface borrowed)`.
 It passes the optional pair by value. On the invoking thread, the implementation
@@ -303,9 +303,10 @@ describes their scope.
 
 `ComArc::query` checks both GUID and ABI signature and acquires one owner
 of the same allocation. `supports_interface_id` checks the exact table without
-retaining. Clone and drop change the common header's strong count once. A live lender supplies `ComRef` for shared methods or
-`ComMut` from a mutable lender borrow. Both borrows leave the count unchanged.
-A mutable borrow can be moved and may lend a shared reborrow.
+retaining. Clone and drop change the common header's strong count once.
+`ComRef` supplies shared method access and `ComMut` supplies exclusive access.
+Both borrows leave the count unchanged. A `ComMut` can be moved or reborrowed
+for shared access.
 
 A unit method uses a status-only slot. A scoped getter uses a synchronous
 callback. Other successful results use an ordinary result slot. A negative
@@ -467,14 +468,15 @@ destroys the concrete value. Final weak release frees the original storage.
 The SDK's opt-in `testing` module supplies fixture probes for raw transfers,
 selection and reference counts. Its count probes report the count at the
 atomic step, capped at `UINT32_MAX`, and return zero for an incomplete record.
-With the allocation kept alive, selection returns the implementation's vtable for the exact interface without retaining. Plain borrowed and scoped method views carry access from their actual
-lenders.
+With the allocation kept alive, selection returns the implementation's vtable
+for the exact interface without retaining. Plain and scoped method borrows
+carry the access granted by the live owner or guard.
 
 Suppose a concrete `Face` implements `IReadFace` and `IEditFace` with shared
 receivers. Querying from one to the other creates an independent owner of the
 same `Face` and may select a different method table. Either owner can perform
 the final drop. The destructor and deallocator always receive the original
-allocation address. A boxed `Face` may lend a facet or move its sole owner
+allocation address. A boxed `Face` may expose a borrowed facet or move its sole owner
 and is destroyed through the boxed metadata when that owner drops.
 
 ## Allocation and borrowing
@@ -491,7 +493,7 @@ whose authored or inherited methods need whole-value exclusive access.
 
 Boxed storage contains a fully initialized implementation value and starts with the
 typed metadata prefix. All access derives from its sole owner or a live target
-borrow. Exclusive lending suspends the owner's conflicting use for the borrow's
+borrow. An exclusive borrow suspends the owner's conflicting use for the borrow's
 whole lifetime. Once the last borrow ends, the owner can move or be destroyed.
 The ordinary boxed path requires no runtime borrow counter. Native callers
 must uphold the same liveness, aliasing and provenance contract. Stack format
@@ -602,12 +604,12 @@ interface there, and be destroyed on that worker.
 A consuming `ComBox::query` or `upcast` can select an interface whose
 requirements the source already satisfies. A shared or weak query acquires
 an independent reference under the same rule. Boxed `query_ref` and `query_mut`
-use that rule and borrow the owner. A Shared owner can lend a Local facet
+use that rule and borrow the owner. A Shared owner can provide a borrowed Local facet
 without giving up its own permissions. A Local owner cannot select a Shared
 facet. Direct reborrows keep their interface, and inherited method lookup
 uses the base interface. Generated input, result and callback slots use their
-declared interface. A Local receiver can lend a Shared result from an actual
-lender that supplies the required access for the borrow's full lifetime.
+declared interface. A Local receiver can return a Shared borrow when its owner
+or guard supplies the required access for the full lifetime of the result.
 
 Native factories, persistence implementations and handwritten vtable adapters obey
 the same signed interface contract. They keep their tables, immutable weak
@@ -741,7 +743,7 @@ Implementation declarations use `NcOutputWriter<'_, T>` for self-contained
 `ComInlineValue` elements. `push` encodes one native value into its raw slot;
 `extend_from_slice` preserves bulk copy for the recursive identity-wire proof.
 Writers cannot read old values, allocate conversion vectors, or retain storage.
-`forward` lends an untouched writer to another synchronous generated wrapper
+`forward` provides an untouched writer to another synchronous generated wrapper
 using the same slots; the nested result is validated before its count propagates.
 
 Callers use `NcOutput<'_, T>` from `NcOutputBuffer<T>::output(offset, capacity)`.
@@ -909,7 +911,7 @@ The accessor and native export return metadata without registration or acquisiti
 | Native getter | `NcGetPluginDescriptor`, exported as `nc_get_plugin_descriptor` by `#[plugin]` under `dynamic-plugin`. |
 | Validation | `validate_plugin_descriptor` checks metadata without acquiring a factory or checking whether plugins are registered. |
 | Static registration | `RuntimeHandle::register_plugin_descriptor` validates and publishes the descriptor after requiring registered plugin dependencies. It returns a `RegisteredPlugin`. |
-| Unregistered library inspection | `RuntimeHandle::with_plugin_library_descriptor` lends the validated descriptor to a synchronous callback. |
+| Unregistered library inspection | `RuntimeHandle::with_plugin_library_descriptor` provides the validated descriptor to a synchronous callback. |
 | Registered inspection output | `NcPluginInfo` / owned `PluginInfo`, including first registration origin. |
 | Factory binding and acquisition | `bind_root::<T>()` checks the exact contract. Each `BoundRoot<T>::acquire()` transfers an independent owner on success. |
 
@@ -988,7 +990,7 @@ The implementation exposes `neocogi_com_host::initialize_runtime()` as its safe
 Rust entry, returning a validated `RuntimeHandle` from its existing singleton without
 plugin calls. It owns unsafe adoption of the complete static graph; safe
 startup never promotes a raw record returned by an arbitrary module. The separate
-`initialize_process()` lends the immutable C description for ABI bootstrap:
+`initialize_process()` provides the immutable C description for ABI bootstrap:
 `NcHostApi` starts with the byte size (`size_t`), followed by the fixed
 `abi_magic` and native `abi_version` (`uint32_t` each). The following three
 pointers select the runtime, debug and persistence tables. The complete graph and callback code
@@ -1018,7 +1020,7 @@ persistence contexts keep their thread-local and exclusive-borrow restrictions.
 | `plugin_info` | Write one complete borrowed record, or return `NC_E_NOT_FOUND`. |
 | `plugin_count` | Snapshot number of all registered plugins, including static ones. |
 | `plugin_infos` | Fill complete records in successful registration order under one read guard. |
-| `inspect_plugin_library_utf8` | Open and validate an unregistered library, lending its descriptor to a synchronous callback. |
+| `inspect_plugin_library_utf8` | Open and validate an unregistered library, providing its descriptor to a synchronous callback. |
 
 An unknown GUID is distinguishable from a registered plugin with no dependencies:
 lookup returns `NC_E_NOT_FOUND` for the former and a complete zero-dependency
@@ -1228,8 +1230,10 @@ A shared `ISerializationFormat` factory returns exclusive serializer and source
 objects. Typed local values use borrowed `Serializer`/`Deserializer` facades;
 primitive values, names and counted container operations cross their C vtables.
 Input is copied before an owning source returns, and committed output is copied
-into fresh caller storage. Fixed-buffer NCB conveniences lend scoped,
-nonretainable objects. Format/schema failures make a session terminal, and finish
+into fresh caller storage. Fixed-buffer NCB conveniences use scoped,
+nonretainable objects. `ScopedSerializer::borrow_mut` and
+`ScopedDeserializer::borrow_mut` borrow those objects for exclusive method access.
+Format/schema failures make a session terminal, and finish
 requires exactly one complete document. ABI rejections do not enter the implementation.
 
 NCB remains format version 1 and preserves existing bytes. Names are available
@@ -1308,7 +1312,7 @@ including failures originating in the codec's own allocation.
 Recipe validation begins after accepting the complete document and finishes
 before constructing any object. The same live context can retry after a failure.
 Each `IPersistenceFactory::restore` call receives a required two-word
-`IObjectChildren` borrow. The host lends an immutable adapter over the build
+`IObjectChildren` borrow. The host provides an immutable adapter over the build
 frame's ordered child owners for the duration of the call. A leaf receives a
 live list with count zero, and its `get` returns `NC_E_OUT_OF_RANGE`. A successful
 `get` gives the factory an independent child owner.

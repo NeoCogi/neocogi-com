@@ -93,7 +93,7 @@ impl<'a, T: ComInlineValue> NcOutputWriter<'a, T> {
         self.capacity() == 0
     }
 
-    /// Lends this untouched destination to another synchronous COM implementation.
+    /// Provides this untouched destination to another synchronous COM implementation.
     /// Forwarding uses the same raw slots without scratch allocation. The inner
     /// caller validates its reported prefix before updating this thunk's count.
     /// A partially filled writer cannot be forwarded as a fresh whole output.
@@ -239,7 +239,7 @@ impl<T: ComInlineValue> Default for NcOutputBuffer<T> {
 impl<T: ComInlineValue> core::ops::Deref for NcOutputBuffer<T> {
     /// Read-only access never exposes raw slots or an incomplete native acquisition.
     type Target = [T];
-    /// Lends the published slice using ordinary collection operations.
+    /// Provides the published slice using ordinary collection operations.
     fn deref(&self) -> &[T] {
         self.as_slice()
     }
@@ -274,7 +274,7 @@ enum OutputTarget<'a, T: ComInlineValue> {
         /// Published result length, kept at zero until complete call success.
         count: &'a mut usize,
     },
-    /// Implementation-to-implementation lending uses already admitted wire slots and a local count.
+    /// Forwarding to another implementation reborrows the admitted wire slots and uses a local count.
     Forward {
         /// No old contents are read; the nested call produces a fresh prefix.
         slots: &'a mut [MaybeUninit<T::AbiRepr>],

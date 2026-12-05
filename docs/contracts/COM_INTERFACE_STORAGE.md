@@ -1,11 +1,11 @@
 # COM object and interface storage
 
 The current ABI uses **`{object, interface_vtable}`** for method views, shared
-owners and retainable lenders. The declared slot supplies the pair's authority.
+owners and retainable shared borrows. The declared slot supplies the pair's authority.
 Each owning allocation contains one concrete value and its policy-specific
 lifetime header.
 Shared objects count strong and weak owners. A boxed allocation has
-one owner and lends access for that owner's borrow lifetime.
+one owner and provides access for that owner's borrow lifetime.
 The [current ABI specification](../abi.md) defines both ownership policies. This guide explains interface storage; its size
 tables record the named historical revisions, not current allocation costs.
 Interfaces add no fields to each allocation. A handle selects a static method
@@ -66,8 +66,8 @@ let status = ((*handle.vtable).set_text)(handle.object, text_wire);
 
 `ComArc<T>` owns one reference to the original allocation. Clone and drop
 operate on its common header.
-`ComRef<'a, T>` and `ComMut<'a, T>` use the method pair to lend shared or
-exclusive access within the lender's lifetime. A `ComBox<T>` uses the pair for
+`ComRef<'a, T>` and `ComMut<'a, T>` use the method pair to provide shared or
+exclusive access within the borrow source's lifetime. A `ComBox<T>` uses the pair for
 its sole owner. Each signed projection supplies its own thread permissions.
 
 Optional interface slots use two null words for absence and two non-null words
@@ -143,7 +143,7 @@ retain their separate inherited method entries.
 
 Core storage uses exact interface casts without changing ownership.
 `try_box_cast` requires genuine retained boxed storage and returns its exact table,
-while the boxed lender remains live. Shared typed lookup uses the corresponding
+while the boxed owner remains borrowed. Shared typed lookup uses the corresponding
 shared state's metadata. Both use slot zero for `IUnknown` and
 share one private IID/full-digest search for general discovery. Callers
 decide whether to retain, move or borrow a handle. These trusted operations do not
@@ -163,7 +163,7 @@ describes the local Rust value graph and its consumers.
 Generated shared owners expose shared references. A shared implementation may
 protect mutable fields through Rust interior mutability. Boxed implementations may
 also accept exclusive target borrows. Borrowed views derive their permissions
-from a live owner or lender.
+from a live owner or borrow source.
 
 ## Lifetime state machine
 

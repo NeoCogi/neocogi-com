@@ -11,38 +11,38 @@ interface IValue {
 }
 
 #[id("3bd939d7-5ee1-5ae7-acf7-2e0f3ce5fe9c")]
-/// A real ABI container transfers the only owner and lends its child.
+/// A real ABI container transfers the only owner and provides its child.
 interface IContainer {
     /// Moves the child into the call, including on rejection.
     fn insert(&mut self, child: ComBox<IValue>, reject: bool) -> Result<()>;
     /// Moves an owner on the status-only path.
     fn store(&mut self, child: ComBox<IValue>);
-    /// Stores the child before lending it under the receiver borrow.
+    /// Stores the child before providing it under the receiver borrow.
     fn store_and_read(&mut self, child: ComBox<IValue>) -> Option<&IValue>;
     /// Visits a child borrowed from the implementation's local owner.
     #[scoped]
     fn visit_input(&self, child: ComBox<IValue>) -> Option<&IValue>;
     /// A stable child is reachable under the receiver's ordinary borrow.
     fn child(&self) -> Option<&IValue>;
-    /// Lends the child exclusively while its owning parent is borrowed.
+    /// Provides the child exclusively while its owning parent is borrowed.
     fn child_mut(&mut self) -> Option<&mut IValue>;
-    /// Lends read access while the exclusive borrow of the parent remains active.
+    /// Provides read access while the exclusive borrow of the parent remains active.
     fn child_read(&mut self) -> Option<&IValue>;
     /// Removes the child permanently; there is no detach or close operation.
     fn remove(&mut self) -> Result<()>;
 }
 
-/// A first base that lends a child under an exclusive receiver.
-interface IExclusiveLender {
-    /// Keeps the lender exclusively borrowed through the result's last use.
+/// A first base that provides a child under an exclusive receiver.
+interface IExclusiveChild {
+    /// Keeps the borrow source exclusively borrowed through the result's last use.
     fn child_read(&mut self) -> Option<&IValue>;
-    /// Lends exclusive child access only inside the callback.
+    /// Provides exclusive child access only inside the callback.
     #[scoped]
     fn child_visit(&mut self) -> Result<Option<&mut IValue>>;
 }
 
 /// A derived receiver can call the first base through its physical prefix.
-interface IDerivedExclusiveLender: IExclusiveLender {
+interface IDerivedExclusiveChild: IExclusiveChild {
     /// Mutates the owner after any child borrow ends.
     fn reset(&mut self) -> Result<()>;
 }
@@ -67,7 +67,7 @@ interface ILocalLock {
     fn value(&self) -> Result<u32>;
 }
 
-/// A shared implementation lends a replaceable boxed child under a field guard.
+/// A shared implementation provides a replaceable boxed child under a field guard.
 interface IGuardedCell {
     /// Replaces the sole child owner once exclusive field access is available.
     fn replace(&self, child: ComBox<ITransferCell>) -> Result<()>;
@@ -77,16 +77,16 @@ interface IGuardedCell {
 }
 
 #[threading(shared)]
-/// A shared parent lends a child and transfers ownership through ordinary slots.
+/// A shared parent provides a child and transfers ownership through ordinary slots.
 interface ISharedParent {
     fn exchange(&mut self, child: ComBox<IValue>) -> Result<ComBox<IValue>>;
     fn child(&self) -> &ITransferCell;
 }
 
-/// A Local receiver lends an independently held view of its own allocation.
-interface ISameAllocationLender {
+/// A Local receiver provides an independently held view of its own allocation.
+interface ISameAllocationBorrow {
     #[scoped]
-    fn lend(&self) -> Option<&ISharedRead>;
+    fn shared_view(&self) -> Option<&ISharedRead>;
 }
 
 #[threading(shared)]
@@ -122,8 +122,8 @@ interface IIndependentOrdinary {
     fn outside_read(&mut self) -> &ISharedRead;
 }
 
-/// A scoped method can lend its argument or a separately owned container.
-interface IContainerLender {
+/// A scoped method can provide its argument or a separately owned container.
+interface IContainerInspector {
     #[scoped]
     fn inspect_container(&self, input: &mut IValue) -> Option<&IContainer>;
     #[scoped]

@@ -5,10 +5,10 @@ import ComProof.Wire
 
 One root represents a unique owner or an existing lawful reference. A place identifies an authority root and a path within it. An owned child reached through its parent can occupy a
 descendant path even when its storage is a separate allocation. The model
-conservatively reserves the source place for lending. It does not infer Rust
+conservatively reserves the borrowed source place. It does not infer Rust
 lifetimes or implement rustc's treatment of disjoint places and two-phase borrows.
 
-The tree records live borrows. Its root identifies the handle lending the value.
+The tree records live borrows. Its root identifies the handle providing the value.
 An implementation grant can identify the allocation separately from that handle. All independently callable routes
 to a boxed value must belong to the same tree for the exclusion theorem to apply.
 
@@ -19,28 +19,28 @@ protocol’s sticky duplicate error as a reference for invalid traces.
 ## Rust correspondence
 
 `ComBox::as_com_ref` and `ComBox::as_com_mut` in `crates/core/src/boxed.rs`
-lend from `&self` and `&mut self` respectively. `ComMut::as_com_ref` and
+provide from `&self` and `&mut self` respectively. `ComMut::as_com_ref` and
 `ComMut::as_com_mut` in `crates/core/src/arc.rs` reborrow a live reference.
 The `ComRef<'a, T>` and `ComMut<'a, T>` types carry a lifetime and a signed
 interface. Rust reads the marker's Send and Sync traits. Native implementations owe
 the same guarantees for their signed interfaces. A reborrow keeps the same
 signature. Selecting another facet uses its signature, checked against the
-source. An ABI result identifies its checked invocation, exact slot and actual lender.
+source. An ABI result identifies its checked invocation, exact slot and actual borrow source.
 Receiver-bound results reserve the receiver. An independent callback borrows
-from the selected lender in the actual guard tree.
+from the selected borrow source in the actual guard tree.
 
 `Valid`, `Step.preserves`, and `Trace.preserves` check that every modeled step
 maintains the permission tree. `Within`, `within_self`, `within_trans`, and
-`claim_within` connect a projected borrow to its lending root. An interface
+`claim_within` connect a projected borrow to its source root. An interface
 projection such as `ComBox::query_ref` changes the table used for dispatch while
-leaving the allocation and lender intact. A child field can have a separate
+leaving the allocation and borrow source intact. A child field can have a separate
 allocation, so these proofs concern authority paths. They assume the Rust or
 native adapter selected a real child and supplied readable live storage.
 -/
 
 namespace ComProof.Borrow
 
-/-- A path through one authority tree. Its root identifies the lending handle;
+/-- A path through one authority tree. Its root identifies the source handle;
 separate handles can name the same allocation. -/
 structure Place where
   /-- Identity of the owner or guard rooting this tree. -/
@@ -49,18 +49,18 @@ structure Place where
   fields : List Nat
   deriving DecidableEq, Repr
 
-/-- A place at the root of a particular lending handle. -/
+/-- A place at the root of a particular source handle. -/
 def Place.root (rootId : Nat) : Place := ⟨rootId, []⟩
 
 /-- Append a field path while retaining the original authority root. -/
 def Place.descend (place : Place) (fields : List Nat) : Place :=
   { place with fields := place.fields ++ fields }
 
-/-- A borrow can stay on the same target or project a descendant of its lender. -/
+/-- A borrow can stay on the same target or project a descendant of its borrow source. -/
 def Within (outer inner : Place) : Prop :=
   ∃ fields : List Nat, inner = outer.descend fields
 
-/-- Every lender may reborrow its own place. -/
+/-- Every borrow source may reborrow its own place. -/
 theorem within_self (place : Place) : Within place place :=
   ⟨[], by cases place; simp [Place.descend]⟩
 
@@ -141,8 +141,8 @@ structure ResultSlot where
   optional : Bool
   deriving DecidableEq, Repr
 
-/-- One checked result and the implementation's actual, already selected lender.
-Receiver identity, lender identity and object identity are separate facts. -/
+/-- One checked result and the implementation's actual, already selected borrow source.
+Receiver identity, borrow source identity and object identity are separate facts. -/
 structure ResultGrant where
   /-- This call's key, even when a later call reuses the slot and both handles. -/
   invocation : Nat
@@ -156,13 +156,13 @@ structure ResultGrant where
   receiverMode : Threading
   /-- Receiver allocation identity supplied by the invocation. -/
   receiverObject : Nat
-  /-- Place of the implementation's selected field or independent lender. -/
-  lender : Place
-  /-- Allocation identity of the selected lender's target. -/
-  lenderObject : Nat
-  /-- Available access at an independent lender's tree root. -/
-  lenderAccess : Access
-  /-- Access the lender actually grants to the result. -/
+  /-- Place of the implementation's selected field or independent borrow source. -/
+  borrowSource : Place
+  /-- Allocation identity of the selected borrow source's target. -/
+  borrowSourceObject : Nat
+  /-- Available access at an independent borrow source's tree root. -/
+  borrowSourceAccess : Access
+  /-- Access the borrow source actually grants to the result. -/
   access : Access
   /-- Signed mode of the selected result facet. -/
   mode : Threading
@@ -171,7 +171,7 @@ structure ResultGrant where
   /-- Both words received for this grant. -/
   pair : Wire.PresentPair
   /-- Signed mode at the independent guard, before any facet selection. -/
-  lenderMode : Threading
+  borrowSourceMode : Threading
   /-- Actual root place for an independent guarded result. -/
   guard : Place
   optional : Bool
@@ -181,14 +181,14 @@ structure ResultGrant where
 def ResultGrant.declaration (grant : ResultGrant) (delivery : ResultDelivery) : ResultSlot :=
   ⟨grant.receiverAccess, grant.access, grant.mode, delivery, grant.identity, grant.optional⟩
 
-/-- Slot declarations and implementation evidence that a typed call has a live lender
+/-- Slot declarations and implementation evidence that a typed call has a live borrow source
 for the required lifetime.
 Ordinary and scoped delivery carry the same exact present pair.
 Scoped authority starts at the first present callback. -/
 structure CheckedResults where
   /-- Exact declaration lookup by the invoked slot. -/
   slots : SlotId → Option ResultSlot
-  /-- Checked invocation and lawful live-lender premise for a concrete result. -/
+  /-- Checked invocation and lawful live-borrow source premise for a concrete result. -/
   granted : ResultGrant → ResultDelivery → Prop
   /-- Identity supplied by each table, used to state the exact-view premise. -/
   identityAt : Nat → Option Wire.Identity
@@ -199,12 +199,12 @@ structure CheckedResults where
 def CheckedResults.empty : CheckedResults :=
   ⟨fun _ => none, fun _ _ => False, fun _ => none, fun _ => none⟩
 
-/-- The grant must match the declared slot, the implementation's live lender, and the returned pair. -/
+/-- The grant must match the declared slot, the implementation's live borrow source, and the returned pair. -/
 def CheckedResults.MatchesGrant (context : CheckedResults) (grant : ResultGrant)
     (delivery : ResultDelivery) : Prop :=
   context.slots grant.slot = some (grant.declaration delivery) ∧
     context.granted grant delivery ∧
-    grant.pair.objectWord = grant.lenderObject ∧
+    grant.pair.objectWord = grant.borrowSourceObject ∧
     context.identityAt grant.pair.tableWord = some grant.identity ∧
     context.invokedSlot grant.invocation = some grant.slot
 
@@ -229,61 +229,61 @@ structure Borrow where
 
 /-- An edge links the actual reserved source to its target and lifetime.
 Receiver-bound results depend on the receiver tree, including an exclusive
-receiver with a shared result. A separate scoped lender uses its own tree. -/
+receiver with a shared result. A separate scoped borrow source uses its own tree. -/
 inductive BorrowOrigin (context : CheckedResults) : Place → Threading → Access → Place → Access → Borrow → Prop where
   | reborrow : BorrowOrigin context place mode access place access ⟨scope, mode, .reborrow⟩
   | select : mode.WeakensTo borrowMode →
       BorrowOrigin context place mode access place access ⟨.ordinary, borrowMode, .facetSelection⟩
   | receiverResult {grant : ResultGrant} (matched : context.MatchesGrant grant delivery)
-      (nested : Within grant.receiver grant.lender)
-      (samePlace : grant.lender = grant.receiver → grant.receiverMode.WeakensTo grant.mode) :
-      BorrowOrigin context grant.receiver grant.receiverMode grant.receiverAccess grant.lender grant.access
+      (nested : Within grant.receiver grant.borrowSource)
+      (samePlace : grant.borrowSource = grant.receiver → grant.receiverMode.WeakensTo grant.mode) :
+      BorrowOrigin context grant.receiver grant.receiverMode grant.receiverAccess grant.borrowSource grant.access
         ⟨delivery.scope, grant.mode, .result grant⟩
   | guardProjection {grant : ResultGrant} (matched : context.MatchesGrant grant .callback)
-      (independent : grant.receiver.rootId ≠ grant.lender.rootId)
-      (nested : Within grant.guard grant.lender) (descendant : grant.lender ≠ grant.guard) :
-      BorrowOrigin context grant.guard grant.lenderMode grant.lenderAccess grant.lender grant.access
+      (independent : grant.receiver.rootId ≠ grant.borrowSource.rootId)
+      (nested : Within grant.guard grant.borrowSource) (descendant : grant.borrowSource ≠ grant.guard) :
+      BorrowOrigin context grant.guard grant.borrowSourceMode grant.borrowSourceAccess grant.borrowSource grant.access
         ⟨.ordinary, grant.mode, .guardProjection grant⟩
-  | lenderCallback {grant : ResultGrant} (matched : context.MatchesGrant grant .callback)
-      (independent : grant.receiver.rootId ≠ grant.lender.rootId) :
-      BorrowOrigin context grant.lender grant.mode grant.access grant.lender grant.access
+  | scopedBorrow {grant : ResultGrant} (matched : context.MatchesGrant grant .callback)
+      (independent : grant.receiver.rootId ≠ grant.borrowSource.rootId) :
+      BorrowOrigin context grant.borrowSource grant.mode grant.access grant.borrowSource grant.access
         ⟨.callback, grant.mode, .result grant⟩
 
 /-- Every edge stays within its actual authority tree. -/
 theorem BorrowOrigin.within (origin : BorrowOrigin context place mode taken target access borrow) : Within place target := by
   cases origin with
-  | reborrow | select | lenderCallback => exact within_self _
+  | reborrow | select | scopedBorrow => exact within_self _
   | receiverResult _ nested _ | guardProjection _ _ nested _ => exact nested
 
-/-- Same-place borrows cannot strengthen the actual tree lender's mode. -/
+/-- Same-place borrows cannot strengthen the actual tree borrow source's mode. -/
 theorem BorrowOrigin.same_place (origin : BorrowOrigin context place mode taken target access borrow)
     (same : target = place) : mode.WeakensTo borrow.mode := by
   cases origin with
-  | reborrow | lenderCallback => exact Threading.weakens_refl _
+  | reborrow | scopedBorrow => exact Threading.weakens_refl _
   | select bounded => exact bounded
   | guardProjection _ _ _ descendant => exact False.elim (descendant same)
   | receiverResult _ _ bounded => exact bounded same
 
 /-- An installed result edge recovers its exact declaration and that call's
-grant. A different call with the same slot and lender is a different key. -/
+grant. A different call with the same slot and borrow source is a different key. -/
 theorem BorrowOrigin.result_matches_grant
     (origin : BorrowOrigin context place mode taken target access ⟨scope, borrowMode, .result grant⟩) :
-    target = grant.lender ∧ access = grant.access ∧ borrowMode = grant.mode ∧
+    target = grant.borrowSource ∧ access = grant.access ∧ borrowMode = grant.mode ∧
       ∃ delivery, scope = delivery.scope ∧ context.MatchesGrant grant delivery := by
   cases origin with
   | receiverResult matched _ _ => exact ⟨rfl, rfl, rfl, _, rfl, matched⟩
-  | lenderCallback matched _ => exact ⟨rfl, rfl, rfl, .callback, rfl, matched⟩
+  | scopedBorrow matched _ => exact ⟨rfl, rfl, rfl, .callback, rfl, matched⟩
 
-/-- Independent delivery starts at the selected lender, not at a sibling
+/-- Independent delivery starts at the selected borrow source, not at a sibling
 place or at the unrelated call receiver. -/
 theorem BorrowOrigin.independent_source
     (origin : BorrowOrigin context place mode taken target access ⟨scope, borrowMode, .result grant⟩)
-    (independent : grant.receiver.rootId ≠ grant.lender.rootId) : place = grant.lender := by
+    (independent : grant.receiver.rootId ≠ grant.borrowSource.rootId) : place = grant.borrowSource := by
   cases origin with
   | receiverResult _ nested _ =>
       obtain ⟨fields, atChild⟩ := nested
       exact False.elim (independent (congrArg Place.rootId atChild).symm)
-  | lenderCallback => rfl
+  | scopedBorrow => rfl
 
 /-- Sending a borrow to a worker uses the same mode that nested reborrows inherit. -/
 def Borrow.permits (borrow : Borrow) (access : Access) : Prop :=
@@ -291,11 +291,11 @@ def Borrow.permits (borrow : Borrow) (access : Access) : Prop :=
   | .ordinary | .callback => True
   | .worker => canSend borrow.mode access = true
 
-/-- Outstanding descendants of one lender.
+/-- Outstanding descendants of one borrow source.
 
 `reading` keeps one child and a sibling list represented by another tree at the
 same place. The sibling tree has only shared authority, including the residual
-read authority of the lender. `writing` suspends the lender completely. Its child
+read authority of the borrow source. `writing` suspends the borrow source completely. Its child
 may have a read-only result because the *source* borrow and output permission
 are independent. The scope distinguishes ordinary end, callback end and join. -/
 inductive Tree where
@@ -316,10 +316,10 @@ def claims (access : Access) (place : Place) : Tree → List Claim
       claims .shared target child ++ claims .shared place older
   | .writing target returned _ child => claims returned target child
 
-/-- Direct access left with the original lender. The returned child's access is
+/-- Direct access left with the original borrow source. The returned child's access is
 recorded separately, so a read result from an exclusive receiver still suspends
 all direct use of that receiver. -/
-def lenderAccess (access : Access) : Tree → Option Access
+def borrowSourceAccess (access : Access) : Tree → Option Access
   | .idle => some access
   | .reading .. => some .shared
   | .writing .. => none
@@ -328,19 +328,19 @@ def lenderAccess (access : Access) : Tree → Option Access
 `Container::child_read` in `tests/com/integration-tests/exclusive_com.rs`
 has this shape. `proof/tests/fail/read_mutably_borrowed_source.rs` uses ordinary
 Rust references to check that parent access conflicts with this source borrow. -/
-theorem exclusive_source_suspends_lender (place : Place) (returned : Access)
+theorem exclusive_source_suspends_source_access (place : Place) (returned : Access)
     (borrow : Borrow) (child : Tree) :
-    lenderAccess .exclusive (.writing place returned borrow child) = none := rfl
+    borrowSourceAccess .exclusive (.writing place returned borrow child) = none := rfl
 
 /-- A shared reborrow pauses the original holder's exclusive access and leaves
 shared use available. See `ComBox::as_com_ref` and the two-reader trace in
 `BorrowExamples.lean`. -/
-theorem shared_source_allows_lender_read (access : Access) (place : Place)
+theorem shared_source_allows_source_read (access : Access) (place : Place)
     (borrow : Borrow) (child older : Tree) :
-    lenderAccess access (.reading place borrow child older) = some .shared := rfl
+    borrowSourceAccess access (.reading place borrow child older) = some .shared := rfl
 
 /-- Well-formed authority and live borrows. Descendants inherit their
-lender's recorded mode. An older shared sibling still borrows the source
+borrow source's recorded mode. An older shared sibling still borrows the source
 with its original mode. Only exclusive source authority creates a writer. -/
 inductive Valid (context : CheckedResults) : Access → Place → Threading → Tree → Prop where
   | idle : Valid context access place mode .idle
@@ -352,7 +352,7 @@ inductive Valid (context : CheckedResults) : Access → Place → Threading → 
       Valid context .exclusive place mode (.writing target returned borrow child)
 
 /-- Issue a lawful borrow or end its ordinary, callback, or worker scope.
-For COM results, acquisition supplies the actual declaration, lender, access
+For COM results, acquisition supplies the actual declaration, borrow source, access
 and delivery form. The tree tracks borrow dependencies. Callback stack order
 and lexical worker scope are premises supplied by the implementation. -/
 inductive Event where
@@ -371,12 +371,12 @@ def Borrow.finishEvent (borrow : Borrow) : Event :=
 
 /-- A live result or guard projection at the selected place keeps its original
 object. Its scope does not limit which nested call can borrow it. The full
-receiver and lender dependencies of generated calls are in BorrowCall. -/
+receiver and borrow source dependencies of generated calls are in BorrowCall. -/
 def Event.canNest (parent : Borrow) : Event → Prop
   | .issue .callback (.result grant) =>
       match parent.source with
       | .guardProjection selected | .result selected =>
-        selected.lender = grant.lender → selected.lenderObject = grant.lenderObject
+        selected.borrowSource = grant.borrowSource → selected.borrowSourceObject = grant.borrowSourceObject
       | .reborrow | .facetSelection => True
   | _ => True
 
@@ -392,7 +392,7 @@ private theorem BorrowOrigin.event_matches_result_grant
   cases origin with
   | reborrow | select | guardProjection => exact trivial
   | receiverResult matched _ _ => exact ⟨_, rfl, matched⟩
-  | lenderCallback matched _ => exact ⟨.callback, rfl, matched⟩
+  | scopedBorrow matched _ => exact ⟨.callback, rfl, matched⟩
 
 private theorem Borrow.finish_matches_result_grant (borrow : Borrow) :
     borrow.finishEvent.MatchesResultGrant context := by
@@ -541,12 +541,12 @@ structure State where
 /-- Begin with an idle tree and no observed native callback entries. -/
 def State.start : State := ⟨.idle, fun _ => .notCalled⟩
 
-/-- The root check is applied before descending to the selected lender. -/
+/-- The root check is applied before descending to the selected borrow source. -/
 def ResultGrant.fitsRoot (grant : ResultGrant) (access : Access) (place : Place)
     (mode : Threading) : Prop :=
-  grant.receiver.rootId ≠ grant.lender.rootId →
-    grant.lenderAccess = access ∧ grant.guard = place ∧ grant.lenderMode = mode ∧
-      Within grant.guard grant.lender
+  grant.receiver.rootId ≠ grant.borrowSource.rootId →
+    grant.borrowSourceAccess = access ∧ grant.guard = place ∧ grant.borrowSourceMode = mode ∧
+      Within grant.guard grant.borrowSource
 
 /-- A plain borrow step leaves callback progress alone. An ordinary result issue
 stands for one successful acquisition from the checked native call. The
@@ -603,7 +603,7 @@ theorem Step.enter_records
   | enter => simp [InvocationProgress.record]
 
 /-- A callback uses the returned pair of its declared slot.
-The implementation's grant continues to supply the live lender and its permissions. -/
+The implementation's grant continues to supply the live borrow source and its permissions. -/
 theorem Step.enter_matches_grant
     (step : Step context access place mode before (.issue .callback (.result grant)) after) :
     context.MatchesGrant grant .callback := by
@@ -654,7 +654,7 @@ inductive Trace (context : CheckedResults) (access : Access) (place : Place) (mo
       Step context access place mode before event after →
       Trace context access place mode first (events ++ [event]) after
 
-/-- Reachable trees retain authority, lender provenance, and worker permission. -/
+/-- Reachable trees retain authority, borrow source provenance, and worker permission. -/
 theorem Trace.preserves (trace : Trace context access place mode first events last)
     (valid : Valid context access place mode first.borrows) : Valid context access place mode last.borrows := by
   induction trace with
@@ -706,7 +706,7 @@ theorem finishing_with_live_read_child
   | endRead => exact False.elim (live rfl)
   | inReader _ | inOlder _ => exact ⟨_, _, rfl⟩
 
-/-- A same-place shared worker requires Sync from its lender. The valid head
+/-- A same-place shared worker requires Sync from its borrow source. The valid head
 can have descendants and older siblings from any number of prior steps. -/
 theorem read_worker_requires_sync
     (valid : Valid context access place mode
@@ -714,8 +714,8 @@ theorem read_worker_requires_sync
   cases valid with
   | reading origin permits _ _ => exact (origin.same_place rfl).canSend (access := .shared) permits
 
-/-- A worker borrow derived at the same place needs its lender's Send or Sync,
-according to the permission actually returned. A mutable source can lend a
+/-- A worker borrow derived at the same place needs its borrow source's Send or Sync,
+according to the permission actually returned. A mutable source can provide a
 read-only result. -/
 theorem writing_worker_checks_returned_permission
     (valid : Valid context .exclusive place mode

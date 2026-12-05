@@ -138,7 +138,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -172,7 +172,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:63:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -206,7 +206,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:65:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -240,7 +240,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:67:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -286,7 +286,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:69:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -332,7 +332,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:71:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -378,7 +378,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:73:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -424,7 +424,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:75:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -470,7 +470,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:77:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -516,7 +516,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:79:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -562,7 +562,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:81:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -608,7 +608,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:83:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -654,7 +654,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:85:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -700,7 +700,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:87:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -746,7 +746,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:89:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -792,7 +792,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:91:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -865,7 +865,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:93:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -911,7 +911,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:95:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -967,7 +967,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:97:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1031,7 +1031,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:99:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1065,7 +1065,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:101:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1111,7 +1111,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:103:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1145,7 +1145,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:105:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1191,7 +1191,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:107:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1225,7 +1225,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:109:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1300,7 +1300,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:112:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1362,7 +1362,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:114:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1459,7 +1459,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:160:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1503,7 +1503,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:162:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1574,7 +1574,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:164:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1727,7 +1727,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:128:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1805,7 +1805,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:130:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -1959,7 +1959,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:120:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2003,7 +2003,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:122:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2132,7 +2132,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2170,7 +2170,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:138:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2400,7 +2400,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:4:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2434,7 +2434,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:6:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2478,7 +2478,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:8:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2522,7 +2522,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:10:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2566,7 +2566,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:12:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2610,7 +2610,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:14:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2654,7 +2654,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:16:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2698,7 +2698,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:18:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2742,7 +2742,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:20:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2786,7 +2786,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:22:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2830,7 +2830,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:24:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2874,7 +2874,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:26:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2918,7 +2918,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:28:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -2970,7 +2970,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:30:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -3014,7 +3014,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:32:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -3048,7 +3048,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:34:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -3092,7 +3092,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:36:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -3144,7 +3144,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:38:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -3178,7 +3178,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:40:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -3222,7 +3222,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:42:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -3256,7 +3256,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:44:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -3300,7 +3300,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:46:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -3334,7 +3334,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:48:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -3396,7 +3396,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:50:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -3431,7 +3431,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:53:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -3493,7 +3493,7 @@ const _: () = {
         /// IDL source: `neocogi/com/serialization/formats.ncidl:55:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The

@@ -1,6 +1,6 @@
 //! Compile-time admission policy for the Rust surface of COM interfaces.
 //!
-//! Handles lend generated wrappers through Deref. A handle's own receiver methods
+//! Handles provide generated wrappers through Deref. A handle's own receiver methods
 //! take precedence, so public contract names must exclude those operations. IDL
 //! and handwritten macro declarations consume this one inventory; private field
 //! and parameter names impose no such restriction.

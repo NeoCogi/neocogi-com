@@ -542,7 +542,7 @@ fn native_compatible_projection_changes_reach_transitive_rust_imports() {
 /// Independent bindings exercise scoped dispatch through live first-base borrows.
 /// Unrelated or secondary projections, unborrowed sources and escaping borrows fail.
 #[test]
-fn scoped_marker_requires_a_live_first_base_lender_and_a_scoped_callback() {
+fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
     let contract = "
         interface Loan { fn value(&self) -> Result<u32>; fn get(&self) -> Result<&Loan>; }
         interface Base {

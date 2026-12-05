@@ -134,12 +134,12 @@ theorem successful_query_retains_original {tables : Wire.InterfaceTables identit
       exact root ▸ tables.iunknownIdentity _
     · exact (Wire.selected_view_keeps_origin _ chosen).2
 
-abbrev DecodeStrong (limit : Nat) (lender : Shared.SharedBorrow identityAt expected) (values depth : Nat) :=
-  StrongAcquisition limit lender.pair ((Shared.checkRootBudget values depth).map fun _ => lender.pair)
+abbrev DecodeStrong (limit : Nat) (borrow : Shared.SharedBorrow identityAt expected) (values depth : Nat) :=
+  StrongAcquisition limit borrow.pair ((Shared.checkRootBudget values depth).map fun _ => borrow.pair)
 
-theorem shared_borrow_retains_original (lender : Shared.SharedBorrow identityAt expected)
-    (decode : DecodeStrong limit lender values depth before (.ok pair) after) :
-    pair = lender.pair ∧ StepAt limit lender.pair.objectWord .retainStrong before after := by
+theorem shared_borrow_retains_original (borrow : Shared.SharedBorrow identityAt expected)
+    (decode : DecodeStrong limit borrow values depth before (.ok pair) after) :
+    pair = borrow.pair ∧ StepAt limit borrow.pair.objectWord .retainStrong before after := by
   obtain ⟨_, checked, retained⟩ := decode.retained
   cases h : Shared.checkRootBudget values depth <;> simp [h, Except.map] at checked
   exact ⟨checked.symm, retained⟩
@@ -204,19 +204,19 @@ theorem WeakAcquisition.source_retained {control : Nat}
   cases acquisition <;> assumption
 
 /-- A copied-value decode checks its depth and value budget before retaining
-the control block named by its typed weak lender. -/
-abbrev DecodeWeak {tables : Wire.InterfaceTables identityAt} (limit : Nat) (lender : Shared.WeakBorrow tables expected)
+the control block named by its typed weak borrow source. -/
+abbrev DecodeWeak {tables : Wire.InterfaceTables identityAt} (limit : Nat) (borrow : Shared.WeakBorrow tables expected)
     (budget : Except Wire.Error Unit) (before : World) :=
-  WeakAcquisition limit lender.control budget before
+  WeakAcquisition limit borrow.control budget before
 
-/-- The fixture can check a raw lender before exercising the typed decoder.
+/-- The fixture can check a raw weak borrow before exercising the typed decoder.
 A rejected borrowed proposal transfers no credit and never reaches the decoder. -/
 def decodeFixtureWeak (limit : Nat) (tables : Wire.InterfaceTables identityAt)
     (expected : Wire.Identity) (raw : Option Nat) (budget : Except Wire.Error Unit)
     (before : World) (result : Except Wire.Error Nat) (after : World) : Prop :=
   match Shared.weakBorrowFromRaw tables expected raw with
   | .error error => result = .error error ∧ after = before
-  | .ok lender => DecodeWeak limit lender budget before result after
+  | .ok borrow => DecodeWeak limit borrow budget before result after
 
 /-- Both known identities avoid a search because the weak result carries only a control word. -/
 def checkWeakQuery (source : Shared.WeakBorrow tables sourceIdentity) (requested : Wire.Identity) :
@@ -247,12 +247,12 @@ theorem QueryWeak.exact_identity {tables : Wire.InterfaceTables identityAt}
 
 /-- Consuming weak erasure moves its existing credit and one-word control.
 No counter or interface table lookup runs on this path. -/
-def intoIUnknown (lender : Shared.WeakBorrow tables signed) : Shared.WeakBorrow tables Wire.iunknown :=
-  ⟨lender.control, tables.iunknownVtable lender.control, tables.lookup_iunknown lender.control⟩
+def intoIUnknown (borrow : Shared.WeakBorrow tables signed) : Shared.WeakBorrow tables Wire.iunknown :=
+  ⟨borrow.control, tables.iunknownVtable borrow.control, tables.lookup_iunknown borrow.control⟩
 
-theorem weak_erasure_moves_credit (lender : Shared.WeakBorrow tables signed) (before : World)
-    (live : 0 < (before lender.control).weakOwners) :
-    (intoIUnknown lender).control = lender.control ∧ 0 < (before (intoIUnknown lender).control).weakOwners :=
+theorem weak_erasure_moves_credit (borrow : Shared.WeakBorrow tables signed) (before : World)
+    (live : 0 < (before borrow.control).weakOwners) :
+    (intoIUnknown borrow).control = borrow.control ∧ 0 < (before (intoIUnknown borrow).control).weakOwners :=
   ⟨rfl, live⟩
 
 /-- An expired weak source can acquire another token at the same address
@@ -539,8 +539,8 @@ structure WeakAttempt where
 
 /-- A call to `ComWeak<T>::upgrade` borrows this control and requests its fixed T.
 The lower-level selector also accepts independent identities in its rollback tests. -/
-def WeakAttempt.fromBorrow (lender : Shared.WeakBorrow tables signed) (epoch invocation : Nat) : WeakAttempt :=
-  ⟨invocation, ⟨lender.control, epoch⟩, signed⟩
+def WeakAttempt.fromBorrow (borrow : Shared.WeakBorrow tables signed) (epoch invocation : Nat) : WeakAttempt :=
+  ⟨invocation, ⟨borrow.control, epoch⟩, signed⟩
 
 abbrev PromotionKey := AllocationLifetime × Nat
 
@@ -577,20 +577,20 @@ theorem recordSlot_other (ledger : PromotionLedger) (slot : PromotionSlot) (diff
     recordSlot ledger key slot other = ledger other := by
   simp [recordSlot, different]
 
-/-- Each attempted promotion has a real weak lender for the named lifetime.
+/-- Each attempted promotion has a real weak borrow source for the named lifetime.
 Two simultaneous invocations can borrow the same explicit weak token. The
 implementation supplies its immutable interface tables and genuine shared header. -/
 structure WeakContext where
-  lendsToken : WeakAttempt → Prop
+  borrowsToken : WeakAttempt → Prop
   activeEpoch : Nat → Option Nat
   identityAt : Nat → Option Wire.Identity
   tables : Wire.InterfaceTables identityAt
 
-/-- The lender pins the one active generation at its control for this trace. -/
-def WeakContext.lends (context : WeakContext) (attempt : WeakAttempt) : Prop :=
-  context.lendsToken attempt ∧ context.activeEpoch attempt.control = some attempt.lifetime.epoch
+/-- The borrow source pins the one active generation at its control for this trace. -/
+def WeakContext.hasBorrow (context : WeakContext) (attempt : WeakAttempt) : Prop :=
+  context.borrowsToken attempt ∧ context.activeEpoch attempt.control = some attempt.lifetime.epoch
 
-theorem WeakContext.pinned_epoch {context : WeakContext} {first second : WeakAttempt} (a : context.lends first) (b : context.lends second)
+theorem WeakContext.pinned_epoch {context : WeakContext} {first second : WeakAttempt} (a : context.hasBorrow first) (b : context.hasBorrow second)
     (same : first.control = second.control) : first.lifetime.epoch = second.lifetime.epoch := by
   have aEpoch := a.2
   rw [same, b.2] at aEpoch
@@ -600,7 +600,7 @@ theorem WeakContext.pinned_epoch {context : WeakContext} {first second : WeakAtt
 The arithmetic step and entry creation occur together in the model. -/
 structure PromotionAcquired (context : WeakContext) (limit : Nat)
     (attempt : WeakAttempt) (before after : PromotionState) : Prop where
-  held : context.lends attempt
+  held : context.hasBorrow attempt
   fresh : before.ledger attempt.key = .unused
   step : StepAt limit attempt.control .acquireForUpgrade before.counts after.counts
   recorded : after.ledger = recordSlot before.ledger attempt.key (.pending attempt.expected)
@@ -615,14 +615,14 @@ Handoff and rollback both consume that entry and mark the invocation settled. -/
 inductive FinishPromotion (context : WeakContext) (limit : Nat)
     (attempt : WeakAttempt) (before : PromotionState) : PromotionResult → PromotionState → Prop where
   | handoff
-      (held : context.lends attempt)
+      (held : context.hasBorrow attempt)
       (pending : before.ledger attempt.key = .pending attempt.expected)
       (found : context.tables.lookup attempt.control attempt.expected = .ok table)
       (step : StepAt limit attempt.control .lookupSucceeded before.counts after.counts)
       (recorded : after.ledger = recordSlot before.ledger attempt.key .settled) :
       FinishPromotion context limit attempt before (.published ⟨attempt.control, table⟩) after
   | rollback
-      (held : context.lends attempt)
+      (held : context.hasBorrow attempt)
       (pending : before.ledger attempt.key = .pending attempt.expected)
       (failed : context.tables.lookup attempt.control attempt.expected = .error error)
       (step : StepAt limit attempt.control .lookupFailed before.counts after.counts)
@@ -631,13 +631,13 @@ inductive FinishPromotion (context : WeakContext) (limit : Nat)
 
 /-- The immutable interface tables already contain T for a lawful typed weak
 handle. After acquiring a strong count its own lookup cannot take the rollback path. -/
-theorem typed_promotion_cannot_reject (context : WeakContext) (lender : Shared.WeakBorrow context.tables signed) :
-    ¬ FinishPromotion context limit (.fromBorrow lender epoch invocation) before (.rejected error) after := by
+theorem typed_promotion_cannot_reject (context : WeakContext) (borrow : Shared.WeakBorrow context.tables signed) :
+    ¬ FinishPromotion context limit (.fromBorrow borrow epoch invocation) before (.rejected error) after := by
   intro step
-  obtain ⟨table, found⟩ := lender.exact
+  obtain ⟨table, found⟩ := borrow.exact
   cases step with
   | rollback _ _ missing _ _ =>
-    change context.tables.lookup lender.control signed = .error error at missing
+    change context.tables.lookup borrow.control signed = .error error at missing
     rw [found] at missing
     cases missing
 
@@ -727,7 +727,7 @@ theorem expired_cannot_negotiate (zero : (before.counts attempt.control).strong 
   cases pending
 
 structure ExpiredPromotion (context : WeakContext) (attempt : WeakAttempt) (before : PromotionState) : Prop where
-  held : context.lends attempt
+  held : context.hasBorrow attempt
   anchored : 0 < (before.counts attempt.control).weakOwners
   zero : (before.counts attempt.control).strong = 0
   fresh : before.ledger attempt.key = .unused
@@ -1020,7 +1020,7 @@ example :
 ## Weak decode and query at the original control
 
 Both retained allocations start expired with the same count. The borrowed
-lender denotes 7. A retain at 8 cannot justify a successful decode at 7.
+borrow source denotes 7. A retain at 8 cannot justify a successful decode at 7.
 -/
 
 private def expiredPair : World := fun _ => ⟨0, 0, 1, .destroyed⟩
@@ -1202,12 +1202,12 @@ private def attempt : WeakAttempt := .fromBorrow observer lifetime.epoch 1
 private def secondAttempt : WeakAttempt := .fromBorrow observer lifetime.epoch 2
 
 private def weakContext : WeakContext where
-  lendsToken _ := True
+  borrowsToken _ := True
   activeEpoch control := if control = 7 ∨ control = 8 then some 0 else none
   identityAt := implementationIdentityAt
   tables := tables
 
-example : ¬ weakContext.lends { attempt with lifetime := ⟨7, 1⟩ } := fun held => by cases held.2
+example : ¬ weakContext.hasBorrow { attempt with lifetime := ⟨7, 1⟩ } := fun held => by cases held.2
 private def otherWeak : Shared.WeakBorrow tables Wire.iunknown := ⟨8, 9, rfl⟩
 private def neighbor : WeakAttempt := .fromBorrow otherWeak 0 1
 
@@ -1340,7 +1340,7 @@ private def droppedClone : PromotionState :=
   { finishedAfterClones with counts := update finishedAfterClones.counts 7 ⟨2, 0, 1, .live⟩ }
 
 /-- A strong clone, a weak clone and the release of that extra weak can
-interleave with a successful promotion. The original lender remains held.
+interleave with a successful promotion. The original borrow source remains held.
 Another ordinary release after handoff leaves the settled entry terminal. -/
 example :
     PromotionTrace weakContext 4 start droppedClone ∧

@@ -113,7 +113,7 @@ fn repeated_diamond_adds_no_per_object_interface_storage() {
 
 /// Calls the native selector independently of the Rust typed query path.
 unsafe fn select(source: neocogi_com_sdk::NcRawSharedBorrow<IUnknown>, identity: &NcInterfaceId) -> Result<neocogi_com_sdk::ComRaw<IUnknown>, NcStatus> {
-    // SAFETY: The source lends the original shared allocation throughout lookup.
+    // SAFETY: The source provides the original shared allocation throughout lookup.
     unsafe { neocogi_com_sdk::testing::select_shared(source, identity) }
 }
 
@@ -140,8 +140,8 @@ fn all_projection_pairs_share_addresses_state_and_lifetime() {
             canonical.push(projection);
         }
         for source in &identities {
-            let lender = object.as_raw_shared_borrow();
-            let source = neocogi_com_sdk::NcRawSharedBorrow { view: select(lender, source).unwrap() };
+            let borrow = object.as_raw_shared_borrow();
+            let source = neocogi_com_sdk::NcRawSharedBorrow { view: select(borrow, source).unwrap() };
             for (index, target) in identities.iter().enumerate() {
                 let target = select(source, target).unwrap();
                 assert_eq!(target, canonical[index]);

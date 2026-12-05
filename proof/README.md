@@ -38,7 +38,7 @@ dotnet fsi --warnaserror+ --exec proof/ABI_V4_CONSTRAINTS.fsx
 | Lean model | What the F# examples check |
 | --- | --- |
 | [Wire](ComProof/Wire.lean) and [Output](ComProof/Output.lean) | Status gating, two-word transport for borrowed references and owners, checked conversion from raw pairs, the scoped delivery protocol, preservation of a transferred view or its cleanup obligation, and grouped output publication after the first-result and prefix checks |
-| [Borrow](ComProof/Borrow.lean), [call dependencies](ComProof/BorrowCall.lean), [Borrow examples](ComProof/BorrowExamples.lean), and [Boxed](ComProof/Boxed.lean) | Evidence for each declared result and its actual lender, the order in which borrowers and workers can enter and finish, retained progress after a scoped edge ends, and transfer or destruction of an idle boxed owner |
+| [Borrow](ComProof/Borrow.lean), [call dependencies](ComProof/BorrowCall.lean), [Borrow examples](ComProof/BorrowExamples.lean), and [Boxed](ComProof/Boxed.lean) | Evidence for each declared result and its actual borrow source, the order in which borrowers and workers can enter and finish, retained progress after a scoped edge ends, and transfer or destruction of an idle boxed owner |
 | [Shared](ComProof/Shared.lean) and [Shared custody](ComProof/SharedCustody.lean) | Bounded local counts and terminal expiration, allocation-indexed weak acquisition, signed selection and budget gates, typed and erased result settlement, and one-time promotion completion across interleavings |
 
 The script evaluates wire and output decisions and checks each transition or
@@ -47,7 +47,7 @@ properties for every input or trace satisfying its premises. The
 correspondence between the models is maintained by hand.
 
 Both models use symbolic addresses and assume live storage, readable active
-fields, the implementation's actual lender or transferred ownership credit, exact
+fields, the implementation's actual borrow source or transferred ownership credit, exact
 implementation interface tables, and signed thread permissions. A generated borrowed
 reference carries the signed pair declared by its slot. An optional borrowed
 reference or shared owner encodes absence in both words. A half-null or inexact typed pair
@@ -59,7 +59,7 @@ tests exercise the Rust implementation.
 
 The allocation-indexed [custody model](ComProof/SharedCustody.lean) uses the
 original pair or weak control for each count operation. The [call model](ComProof/BorrowCall.lean)
-reserves the receiver and the actual implementation lender. The executable controls
+reserves the receiver and the actual implementation borrow source. The executable controls
 include independent and sibling sources, relays through ordinary and callback
 results, and workers joined while a result remains live.
 
@@ -73,9 +73,9 @@ point back to the named Lean definitions and theorems.
 | Behavior | Lean statement | Rust implementation |
 | --- | --- | --- |
 | A usable whole-value writer excludes every other live claim in the same valid tree | [Borrow](ComProof/Borrow.lean) `Step.preserves`, `writer_is_only_claim`, `Trace.shared_never_writes` | `ComBox::{as_com_ref, as_com_mut, query_ref, query_mut}` in [boxed.rs](../crates/core/src/boxed.rs), `ComRef` and `ComMut` in [arc.rs](../crates/core/src/arc.rs) |
-| An acquired ordinary result keeps the receiver borrowed, even for a read-only child of an exclusive receiver | [Borrow](ComProof/Borrow.lean) `exclusive_source_suspends_lender` and the [example traces](ComProof/BorrowExamples.lean) | `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs), `Container::child_read` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
+| An acquired ordinary result keeps the receiver borrowed, even for a read-only child of an exclusive receiver | [Borrow](ComProof/Borrow.lean) `exclusive_source_suspends_source_access` and the [example traces](ComProof/BorrowExamples.lean) | `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs), `Container::child_read` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
 | An owner cannot move or drop until dependent borrows end | [Boxed](ComProof/Boxed.lean) `owner_action_requires_idle`, `destroyed_is_terminal` | Consuming `ComBox::{into_raw, query}`, its `Drop` in [boxed.rs](../crates/core/src/boxed.rs), and `NcBoxedLifetimeState::release` in [lifetime.rs](../crates/core/src/lifetime.rs) |
-| A direct reborrow keeps its interface mode. Same-place selection may weaken it. A result edge recovers its exact declaring slot, invocation, lender, access and delivery. | [Borrow](ComProof/Borrow.lean) `BorrowOrigin.same_place`, `BorrowOrigin.result_matches_grant`, `read_worker_requires_sync`, `writing_worker_checks_returned_permission` and the [example traces](ComProof/BorrowExamples.lean) | `Send` in [arc.rs](../crates/core/src/arc.rs) and `ComBox::query_ref` in [boxed.rs](../crates/core/src/boxed.rs), [`local_shared_owner_lends_two_interfaces_from_one_boxed_child`](../tests/com/integration-tests/exclusive_com.rs) and [`scoped_mutable_result_holds_field_guard_through_joined_worker`](../tests/com/integration-tests/exclusive_com.rs) and the [generated compiler checks](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
+| A direct reborrow keeps its interface mode. Same-place selection may weaken it. A result edge recovers its exact declaring slot, invocation, borrow source, access and delivery. | [Borrow](ComProof/Borrow.lean) `BorrowOrigin.same_place`, `BorrowOrigin.result_matches_grant`, `read_worker_requires_sync`, `writing_worker_checks_returned_permission` and the [example traces](ComProof/BorrowExamples.lean) | `Send` in [arc.rs](../crates/core/src/arc.rs) and `ComBox::query_ref` in [boxed.rs](../crates/core/src/boxed.rs), [`local_shared_owner_borrows_two_interfaces_from_one_boxed_child`](../tests/com/integration-tests/exclusive_com.rs) and [`scoped_mutable_result_holds_field_guard_through_joined_worker`](../tests/com/integration-tests/exclusive_com.rs) and the [generated compiler checks](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
 | Reachable borrows retain their issuance evidence. A callback returns only after workers using its reference finish. Shared siblings can end independently. | [Borrow](ComProof/Borrow.lean) `Valid`, `Trace.preserves`, `finishing_with_live_read_child`, [Boxed](ComProof/Boxed.lean) `reachable_borrows_valid`, and [shared callback examples](ComProof/BorrowExamples.lean) | [Compiler probes for workers using a reference from the callback](../tests/com/integration-tests/interface_wrapper_type_checks.rs) and the [standard Rust example for an independent sibling](ComProof/BorrowExamples.lean) |
 | Shared counts stay bounded. Strong zero stays terminal. The implicit weak retains storage through destruction. | [Shared](ComProof/Shared.lean) `published_bounds`, `terminal_zero`, `destructor_retains_storage`, `finish_destruction_releases_implicit_weak` | `retain` and `NcSharedLifetimeState::{release, weak_release}` in [lifetime.rs](../crates/core/src/lifetime.rs) |
 | Strong clone, same-exact query and child clone retain the source pair. Dynamic query selects a signed facet on that allocation. Refusal preserves all counts. | [Shared custody](ComProof/SharedCustody.lean) `CloneStrong`, `StrongAcquisition.rejected`, `successful_query_retains_original`, `StepAt.retain_counts`, `face_views_share_one_owner_domain` | [Shared handle](../crates/core/src/arc.rs) and [common header](../crates/core/src/lifetime.rs) |
@@ -83,11 +83,11 @@ point back to the named Lean definitions and theorems.
 | Weak promotion competes with last release and acquires before lookup. The internal selector can reject an independent raw request. Its final rollback retains a weak anchor through the implicit weak decrement. | [Shared](ComProof/Shared.lean) `acquisition_adds_pending_owner`, `successful_lookup_transfers_acquired_owner`, `failed_lookup_releases_acquired_owner`, `rollback_destruction_retains_weak_anchor`, `last_release_races_with_promotion` | `NcSharedLifetimeState::upgrade` in [lifetime.rs](../crates/core/src/lifetime.rs), `ComWeak::upgrade` in [weak.rs](../crates/core/src/weak.rs) |
 | An optional typed slot writes two null words for absence or preserves both words of a present pair. Checked raw conversions reject missing words before reading identity. | [Wire](ComProof/Wire.lean) `optional_wire_shape`, `optional_absence_iff_null_object`, `try_into_present_preserves_words`, and `raw_selection_half_null_skips_table_lookup` | `ComRaw` in [raw_handle.rs](../crates/core/src/raw_handle.rs), and `from_optional_raw` and checked `try_from_raw` in [arc.rs](../crates/core/src/arc.rs) |
 | A persistence factory receives its declared required reference, preserving the exact pair. A live empty child list still supplies both words. Reading a child with `get` clones the chosen child's original view once. | [Wire](ComProof/Wire.lean) `BorrowedSlot.select`, `BorrowedSlot.selected_preserves_words`, and [Shared custody](ComProof/SharedCustody.lean) `CloneStrong` | [Built-in factory thunk](../crates/com/src/persistence/implementations.rs), [restore frame](../crates/host/src/persistence/factory_registry.rs), and [child-list adapter](../crates/host/src/persistence/children.rs) |
-| An ordinary borrowed result is read only on successful status. A present result carries the original pair, its declared access, and no ownership effect. Exact identity and lender authority are producer premises. | [Wire](ComProof/Wire.lean) `failed_status_skips_result_reader`, `borrowed_absence_iff_successful_null_pair`, `borrowed_result_preserves_words_and_identity`, and `borrowed_result_has_no_owned_effect` | `from_raw` and `from_optional_raw` in [arc.rs](../crates/core/src/arc.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs) |
+| An ordinary borrowed result is read only on successful status. A present result carries the original pair, its declared access, and no ownership effect. Exact identity and borrow source authority are producer premises. | [Wire](ComProof/Wire.lean) `failed_status_skips_result_reader`, `borrowed_absence_iff_successful_null_pair`, `borrowed_result_preserves_words_and_identity`, and `borrowed_result_has_no_owned_effect` | `from_raw` and `from_optional_raw` in [arc.rs](../crates/core/src/arc.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs) |
 | Generated owning results and host restore transfer an existing typed owner. Negative status skips the result. On success an optional shared owner moves its existing credit, or two null words select absence. Both outcomes complete companion buffers. | [Wire](ComProof/Wire.lean) `completeNativeOwner`, `typed_owner_error_ignores_output`, `optional_owner_absence_iff`, `required_owner_never_absent`, `typed_owner_success_preserves_transfer`, and [Output](ComProof/Output.lean) `complete_native_owner_absent` | Owning result publication and completion in [interface.rs](../crates/idl/src/codegen/interface.rs), [host restore](../crates/host/src/api/persistence.rs), [native C test](../tests/com/integration-tests/fixtures/native-c-abi/native/caller.c), and [companion-output regression](../tests/com/integration-tests/borrowed_calls.rs) |
 | A thunk passes a present receiver address to storage recovery. An implementation can still reject a conflicting borrow. | [Wire](ComProof/Wire.lean) `present_receiver_passes_original_address` | [Generated thunk](../crates/idl/src/codegen/interface.rs), [boxed storage](../crates/com/src/object/storage.rs), and [scoped gate](../crates/core/src/serialization/scope.rs) |
-| A fixture raw weak lender check establishes the exact control or returns an error. Successful typed decode and expired query return one weak credit on the original control, with no strong count change. Budget or lookup rejection leaves every count unchanged. | [Shared](ComProof/Shared.lean) `weakBorrowFromRaw`, and [Shared custody](ComProof/SharedCustody.lean) `DecodeWeak`, `QueryWeak`, `QueryWeak.exact_identity`, `WeakAcquisition.acquired_effect`, `WeakAcquisition.rejected_effect`, and `expired_weak_query_preserves_control` | [`testing::weak_borrow_from_raw`](../crates/core/src/testing.rs), `ComWeak::query` in [weak.rs](../crates/core/src/weak.rs), weak decoding in [value.rs](../crates/core/src/value.rs), and [expired weak query regression](../crates/core/src/lifetime/tests.rs#L417) |
-| The explicit `try_into_raw_owner` and `check_raw` factory helpers check status, both words and exact identity. The shared-owner fixture checks its raw pair directly. Complete rejection releases the transferred credit at its original allocation. Converting a raw lender returns the original exact pair or an error. A shared field decoder and the unsafe clone entry acquire one credit from the established pair. | [Wire](ComProof/Wire.lean) `trySharedFromRaw`, `malformed_shared_has_no_custody`, `rejected_shared_releases_original` and [Shared](ComProof/Shared.lean) `shared_borrow_from_raw_preserves_words`, `incomplete_input_cannot_supply_borrow`, and [Shared custody](ComProof/SharedCustody.lean) `shared_borrow_retains_original` | `NcFactoryResult` in [factory_result.rs](../crates/core/src/factory_result.rs), `testing::{try_shared_from_raw, shared_borrow_from_raw, clone_shared_from_raw}` in [testing.rs](../crates/core/src/testing.rs) and shared `ComValue::decode_value` in [value.rs](../crates/core/src/value.rs) |
+| A fixture raw weak borrow source check establishes the exact control or returns an error. Successful typed decode and expired query return one weak credit on the original control, with no strong count change. Budget or lookup rejection leaves every count unchanged. | [Shared](ComProof/Shared.lean) `weakBorrowFromRaw`, and [Shared custody](ComProof/SharedCustody.lean) `DecodeWeak`, `QueryWeak`, `QueryWeak.exact_identity`, `WeakAcquisition.acquired_effect`, `WeakAcquisition.rejected_effect`, and `expired_weak_query_preserves_control` | [`testing::weak_borrow_from_raw`](../crates/core/src/testing.rs), `ComWeak::query` in [weak.rs](../crates/core/src/weak.rs), weak decoding in [value.rs](../crates/core/src/value.rs), and [expired weak query regression](../crates/core/src/lifetime/tests.rs#L417) |
+| The explicit `try_into_raw_owner` and `check_raw` factory helpers check status, both words and exact identity. The shared-owner fixture checks its raw pair directly. Complete rejection releases the transferred credit at its original allocation. Converting a raw borrow source returns the original exact pair or an error. A shared field decoder and the unsafe clone entry acquire one credit from the established pair. | [Wire](ComProof/Wire.lean) `trySharedFromRaw`, `malformed_shared_has_no_custody`, `rejected_shared_releases_original` and [Shared](ComProof/Shared.lean) `shared_borrow_from_raw_preserves_words`, `incomplete_input_cannot_supply_borrow`, and [Shared custody](ComProof/SharedCustody.lean) `shared_borrow_retains_original` | `NcFactoryResult` in [factory_result.rs](../crates/core/src/factory_result.rs), `testing::{try_shared_from_raw, shared_borrow_from_raw, clone_shared_from_raw}` in [testing.rs](../crates/core/src/testing.rs) and shared `ComValue::decode_value` in [value.rs](../crates/core/src/value.rs) |
 | Save borrows the caller's root. Budget refusal leaves counts unchanged even at capacity. Selection of the active frame's persistence projection adds one credit. | [Shared](ComProof/Shared.lean) `selectSaveRoot`, [Shared custody](ComProof/SharedCustody.lean) `SaveRoot` and `StrongAcquisition` | [Persistence call contract](../crates/core/src/runtime_abi/persistence.rs) and [root save](../crates/host/src/persistence/save_object_tree.rs) |
 | A bound registration compares its signed root once. The host forwards the signed status, including +1, and the exact success credit. Typed acquisition preserves the supplied table. Erased acquisition selects the implementation’s `IUnknown` vtable at index zero on the original allocation. A separate raw importer can reject a complete proposal and release its credit once. | [Shared custody](ComProof/SharedCustody.lean) `bindRoot`, `BoundRoot.acquire`, `bound_factory_returns_implementation_iunknown`, `PublishFactory`, `settle_rejected_factory_transfer`, `SettleAt.no_replay` | [Factory result](../crates/core/src/factory_result.rs), [host acquisition](../crates/host/src/factory_acquisition.rs), [SDK acquisition](../crates/com/src/runtime/plugin.rs) |
 | The weak-owner fixture checks its raw control word and reports its own error. Identity rejection consumes a present transfer at the original control. Generated weak results move the typed owner supplied by the implementation. | [Wire](ComProof/Wire.lean) `tryWeakFromRaw`, `weak_null_has_no_owner`, and `weak_identity_rejection_releases_weak` | [Checked weak conversion](../crates/core/src/testing.rs#L29) and [generated weak fixture](../crates/idl/tests/fixtures/weak_shared.rs) |
@@ -99,7 +99,7 @@ point back to the named Lean definitions and theorems.
 | Moving an owner requires an idle borrow tree, and a caller checks result status before reading output; cross-call forwarding, storage across errors, and exact drop counts are established by the generated Rust fixtures. | [Boxed](ComProof/Boxed.lean) `owner_action_requires_idle`, `Step.transfer`, [Wire](ComProof/Wire.lean) `failed_result_ignores_output` | [`forwarded_owners_drop_or_remain_stored_after_error`](../tests/com/integration-tests/exclusive_com.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs) |
 | A moved input can supply a receiver-bound borrow after being stored or a scoped borrow while still local. | [Borrow examples](ComProof/BorrowExamples.lean) | `moved_inputs_support_receiver_and_scoped_borrows` in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) |
 | The generated continuation completes its own call with one ABI delivery, including absence, on success. A refusal ends the call before delivery. A present callback and its workers finish against the same grant. | [Call dependencies](ComProof/BorrowCall.lean) `Deliver`, `Resume.forwarded_pair`, `NormalReturn`, `normal_return_delivery`, `finish_needs_no_dependents` | [Scoped result helper](../crates/core/src/scoped_result.rs) and [generated callback controls](../tests/com/integration-tests/exclusive_com.rs) |
-| A derived mutable borrow reaches an ordinary or scoped lender through its first base. | [Borrow examples](ComProof/BorrowExamples.lean) | Runtime test in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) and compiler probes in [interface_wrapper_type_checks.rs](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
+| A derived mutable borrow reaches an ordinary or scoped borrow source through its first base. | [Borrow examples](ComProof/BorrowExamples.lean) | Runtime test in [exclusive_com.rs](../tests/com/integration-tests/exclusive_com.rs) and compiler probes in [interface_wrapper_type_checks.rs](../tests/com/integration-tests/interface_wrapper_type_checks.rs) |
 
 ## Proof boundary
 
@@ -109,7 +109,7 @@ machine-checked link would require proving that the Rust implementation's
 operations match the Lean transitions.
 
 `Borrow.lean` checks the authority and dependency order of lawful borrows. The
-model reserves the whole source when lending. It leaves lifetime inference,
+model reserves the whole source when it is borrowed. It leaves lifetime inference,
 disjoint-place borrowing and two-phase borrowing to rustc.
 [Aeneas](https://github.com/AeneasVerif/aeneas#targeted-subset-and-current-limitations)
 uses Rust's borrow discipline for its safe sequential translation. RustBelt
@@ -119,7 +119,7 @@ contract.
 
 `BorrowOrigin.result_matches_grant` recovers the declaration and live grant from a
 result edge. The declaration supplies the expected IID and digest. The grant
-binds the incoming object and table, the actual selected lender, and the
+binds the incoming object and table, the actual selected borrow source, and the
 calling receiver to the invocation. Two slots can return different signed
 facets at one child path. A second invocation of the same slot needs its own
 grant. Receiver-bound results reserve the borrow taken on the receiver,
@@ -133,11 +133,11 @@ borrow of each argument’s source, even when the callback receives an unrelated
 field. Generated Rust methods take `ComMut<'_, I>` by value. Passing a named
 `arg` moves that wrapper. Passing `arg.as_com_mut()` creates a shorter reborrow
 and lets the caller use `arg` after the call. The proof tracks access to the
-lender. Rust tracks whether the named local has moved.
+borrow source. Rust tracks whether the named local has moved.
 The implementation can share a mutable input between a local worker and the
 callback. That worker must join before the method returns. The same Rust steps
 describe the implementation and its callback. They use the borrows visible to
-the code running each step. An ordinary getter can lend its receiver’s child
+the code running each step. An ordinary getter can provide its receiver’s child
 from either place. Its argument reservations end when the getter returns. Its
 receiver reservation stays live through the child’s last use. For example, the
 implementation can call `self.0.child()` and pass that borrow to the scoped
@@ -167,9 +167,9 @@ The direct binding panics after native return. In an unwind-enabled build a
 local `catch_unwind` can catch that panic inside the Rust callback. All modeled
 native returns preserve the no-unwind boundary.
 
-The result depends on the receiver reservation and its actual lender. A receiver-derived field
+The result depends on the receiver reservation and its actual borrow source. A receiver-derived field
 uses its reservation once. A sibling or independent object has its own
-lender edge. Edges retain their actual place, object, available mode and
+borrow source edge. Edges retain their actual place, object, available mode and
 signed permissions. An exclusive guard may take shared field access while a
 whole-guard reader remains live. It must wait for that reader to finish
 before issuing an exclusive field borrow. A move, return or join consults the
@@ -238,12 +238,12 @@ fixed. Rust tests cover the combined worker transfer, projection and destruction
 A generated required borrow carries both words of the exact view declared by its
 slot. For an optional ordinary result or scoped delivery, a null object word
 selects absence. The producer supplies two null words for absence or both words
-of the selected view. The declared slot and its producer or lender establish
+of the selected view. The declared slot and its producer or borrow source establish
 authority, as in
 `same_pair_respects_declared_custody`. The checked raw identity predicate groups IID and signature errors. Dynamic
 interface table lookup distinguishes a missing nominal IID from a stale digest.
 
-The restore frame lends its ordered children through a call-local `IObjectChildren`
+The restore frame provides its ordered children through a call-local `IObjectChildren`
 adapter. The bare pair is the required input even for a leaf, where the
 list has zero entries. The frame keeps the stored owners live through the
 factory call. `BorrowedSlot.selected_preserves_words` covers the borrowed pair
@@ -254,7 +254,7 @@ Typed queries and erased factory projection start from the existing typed pair.
 Dynamic selection consults the original allocation. Erasure substitutes the
 implementation’s `IUnknown` vtable at index zero on that allocation. Each allocation publishes an implementation vtable per nominal IID
 with its exact signature, including `IUnknown`. A successful query or
-retainable-lender acquisition adds one strong credit. Persistence borrows
+retention from a shared borrow adds one strong credit. Persistence borrows
 the caller's existing owner to check and charge the root budget. The active
 frame acquires the exact persistence projection after the writer opens.
 Erased factory projection moves its existing credit. Rust and C

@@ -288,7 +288,7 @@ example : Reachable CheckedResults.empty localThread root 0 .destroyed := by
 
 In [the generated implementation fixture](../../tests/com/integration-tests/implementation_threading.rs),
 `ComBox::new` selects the exact advertised table from the expected interface
-type. The fixture constructs a Shared box, lends a Local view, and consumes the
+type. The fixture constructs a Shared box, provides a Local view, and consumes the
 owner into the Local base. An upcast selects the exact base table. A dynamic
 query that fails returns the original owner and table, as checked by
 `rejected_owner_query_returns_the_same_live_owner` in the
@@ -330,7 +330,7 @@ the compiler's thread bounds. A Local owner cannot select a Shared facet:
 
 ```rust,compile_fail
 fn transfer(owner: &mut ComBox<IContainerAbi>) {
-    let _ = owner.query_mut::<IValueAbi>(); // E0277: this Local owner cannot lend the Shared facet.
+    let _ = owner.query_mut::<IValueAbi>(); // E0277: this Local owner cannot provide the Shared facet.
 }
 ```
 

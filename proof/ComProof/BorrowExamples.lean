@@ -4,7 +4,7 @@ import ComProof.Wire
 /-!
 # Borrow witness traces
 
-These examples instantiate the generic transitions with actual lender and child
+These examples instantiate the generic transitions with actual borrow source and child
 paths. Callback progress in this file exercises the checked replay protocol.
 [BorrowCall](BorrowCall.lean) checks the generated trusted call and its two
 dependencies. These examples fail to elaborate if a positive step is accidentally removed or a
@@ -41,7 +41,7 @@ private def fixtures (slots : List (SlotId × ResultSlot))
     fun table => (grants.find? fun entry => entry.1.pair.tableWord == table).map (fun entry => entry.1.identity),
     fun call => (grants.find? fun entry => entry.1.invocation == call).map (fun entry => entry.1.slot)⟩
 
-/-- The implementation lends a selected field facet under the receiver borrow. -/
+/-- The implementation provides a selected field facet under the receiver borrow. -/
 private def fieldGrant (call : Nat) (slot : SlotId) (receiverAccess : Access)
     (receiverMode : Threading) (access : Access) (mode : Threading) : ResultGrant :=
   ⟨call, slot, root, receiverAccess, receiverMode, 10, field, 11, access, access, mode,
@@ -124,7 +124,7 @@ private def readResult : Tree := .writing field .shared readBorrow .idle
 example : Boxed.Reachable readContext localMode root 0 (.owned 0 { State.start with borrows := readResult }) :=
   .next .publish (.borrow (.plain (.writeIdle (fieldOrigin (delivery := .ordinary) ⟨rfl, rfl, rfl, rfl, rfl⟩) trivial) trivial))
 
-example : lenderAccess .exclusive readResult = none ∧
+example : borrowSourceAccess .exclusive readResult = none ∧
     claims .exclusive root readResult = [(.shared, field)] := ⟨rfl, rfl⟩
 
 example : ¬ Boxed.Step readContext localMode root (.owned 0 { State.start with borrows := readResult }) .destroy .destroyed := by
@@ -142,7 +142,7 @@ test moves an `ITransferCellAbi` box into a joined worker. -/
 example : Boxed.Step readContext sendMode root (.ownedStart 0) (.transfer 1) (.ownedStart 1) :=
   .transfer (Or.inr rfl)
 
-/-- A Sync-only owner may lend shared access across threads. The Rust
+/-- A Sync-only owner may provide shared access across threads. The Rust
 type-check test rejects moving such an owner into a spawned worker. -/
 example : ¬ Boxed.Step readContext ⟨false, true⟩ root (.ownedStart 0) (.transfer 1) (.ownedStart 1) := by
   intro step
@@ -164,7 +164,7 @@ example : Boxed.Reachable readContext localMode root 0 .destroyed := by
 exercises both implementations below. The ordinary result borrows stored state and
 uses its own `store_and_read` slot with the same receiver reservation as
 `child_read`. The scoped
-implementation lends while its local owner lives. The higher-ranked continuation
+implementation provides while its local owner lives. The higher-ranked continuation
 ends the borrow before the local can drop. The corresponding
 [compiler checks in `interface_wrappers_cannot_replace_pointer_pair`](../../tests/com/integration-tests/interface_wrapper_type_checks.rs#L284)
 reject giving the caller a direct borrow from a local box or returning the
@@ -176,8 +176,8 @@ impl IContainer for Container {
         self.child = Some(child);
         self.child.as_ref().map(ComBox::as_com_ref)
     }
-    fn visit_input<R>(&self, child: ComBox<IValueAbi>, lend: impl for<'borrow> FnOnce(Option<ComRef<'borrow, IValueAbi>>) -> R) -> R {
-        lend(Some(child.as_com_ref()))
+    fn visit_input<R>(&self, child: ComBox<IValueAbi>, provide: impl for<'borrow> FnOnce(Option<ComRef<'borrow, IValueAbi>>) -> R) -> R {
+        provide(Some(child.as_com_ref()))
     }
 }
 ```
@@ -212,7 +212,7 @@ example : Trace storeContext .exclusive root localMode State.start
     .writeIdle (fieldOrigin (delivery := .ordinary) ⟨rfl, rfl, rfl, rfl, rfl⟩) trivial
   exact .next (.next .refl (.plain enter trivial)) (.plain .endWrite trivial)
 
-example : lenderAccess .exclusive storedRead = none := rfl
+example : borrowSourceAccess .exclusive storedRead = none := rfl
 
 private def movedSlot : SlotId := ⟨1, 3⟩
 private def movedRoot : Place := Place.root 1
@@ -233,7 +233,7 @@ theorem implementation_local_borrow_ends_before_moved_input_drops :
     Boxed.Step movedContext safeMode movedRoot (.owned 0 movedRunning)
         (.borrow (.finishResult movedGrant)) (.owned 0 movedFinished) ∧
     Boxed.Step movedContext safeMode movedRoot (.owned 0 movedFinished) .destroy .destroyed := by
-  refine ⟨.borrow (.enter (.readIdle (.lenderCallback (grant := movedGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩
+  refine ⟨.borrow (.enter (.readIdle (.scopedBorrow (grant := movedGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩
     (by decide)) trivial) (fun _ => ⟨rfl, rfl, rfl, within_self _⟩) rfl), ?_, .borrow (.finish .endRead rfl), .destroy⟩
   intro earlyDrop
   have idle := Boxed.owner_action_requires_idle earlyDrop rfl
@@ -246,13 +246,13 @@ The implementation callback keeps the field guard alive through delivery. The
 target is an exclusive borrow of a Send-only child while the receiver stays shared.
 
 ```rust
-fn child_mut<R>(&self, lend: impl for<'borrow> FnOnce(Result<Option<ComMut<'borrow, ITransferCellAbi>>, NcStatus>) -> R) -> R {
+fn child_mut<R>(&self, provide: impl for<'borrow> FnOnce(Result<Option<ComMut<'borrow, ITransferCellAbi>>, NcStatus>) -> R) -> R {
     match self.state.try_borrow_mut() {
         Ok(mut field) => {
             let mut child = field.child.as_mut().map(ComBox::as_com_mut);
-            lend(Ok(child.as_mut().map(ComMut::as_com_mut)))
+            provide(Ok(child.as_mut().map(ComMut::as_com_mut)))
         }
-        Err(_) => lend(Err(NC_E_BUSY)),
+        Err(_) => provide(Err(NC_E_BUSY)),
     }
 }
 ```
@@ -288,15 +288,15 @@ private def guardGrant : ResultGrant :=
   ⟨3, guardedSlot, root, .shared, localMode, 10, guardChild, 11, .exclusive, .exclusive, sendMode,
     ⟨9, 4⟩, ⟨11, 202⟩, localMode, guardRoot, true⟩
 private def siblingGrant : ResultGrant :=
-  { guardGrant with invocation := 30, lender := guardSibling, lenderObject := 12, pair := ⟨12, 202⟩ }
-private def replacedGrant : ResultGrant := { siblingGrant with invocation := 31, lender := guardChild }
+  { guardGrant with invocation := 30, borrowSource := guardSibling, borrowSourceObject := 12, pair := ⟨12, 202⟩ }
+private def replacedGrant : ResultGrant := { siblingGrant with invocation := 31, borrowSource := guardChild }
 private def guardContext : CheckedResults := fixtures
   [(guardedSlot, guardGrant.declaration .callback)]
   [(guardGrant, .callback), (siblingGrant, .callback), (replacedGrant, .callback)]
 
 /-- The outer projection and ordinary reborrow remain active during delivery. -/
 private def projectGuard (grant : ResultGrant) (child : Tree) : Tree :=
-  .writing grant.lender .exclusive ⟨.ordinary, sendMode, .guardProjection grant⟩ child
+  .writing grant.borrowSource .exclusive ⟨.ordinary, sendMode, .guardProjection grant⟩ child
 
 private def guardReborrow (child : Tree) : Tree :=
   .writing guardChild .exclusive ⟨.ordinary, sendMode, .reborrow⟩ child
@@ -308,11 +308,11 @@ private def guardWorker : Tree :=
   .writing guardChild .exclusive ⟨.worker, sendMode, .reborrow⟩ .idle
 
 private theorem projectChild {grant : ResultGrant} (matched : guardContext.MatchesGrant grant .callback)
-    (independent : grant.receiver.rootId ≠ grant.lender.rootId)
-    (guard : grant.guard = guardRoot) (mode : grant.lenderMode = localMode)
-    (access : grant.lenderAccess = .exclusive) (borrowAccess : grant.access = .exclusive)
-    (borrowMode : grant.mode = sendMode) (nested : Within grant.guard grant.lender)
-    (descendant : grant.lender ≠ grant.guard) :
+    (independent : grant.receiver.rootId ≠ grant.borrowSource.rootId)
+    (guard : grant.guard = guardRoot) (mode : grant.borrowSourceMode = localMode)
+    (access : grant.borrowSourceAccess = .exclusive) (borrowAccess : grant.access = .exclusive)
+    (borrowMode : grant.mode = sendMode) (nested : Within grant.guard grant.borrowSource)
+    (descendant : grant.borrowSource ≠ grant.guard) :
     BorrowStep guardContext .exclusive guardRoot localMode .idle
       (.issue .ordinary (.guardProjection grant)) (projectGuard grant .idle) := by
   have origin := BorrowOrigin.guardProjection matched independent nested descendant
@@ -322,7 +322,7 @@ private theorem projectChild {grant : ResultGrant} (matched : guardContext.Match
 private theorem installGuardCallback :
     BorrowStep guardContext .exclusive guardRoot localMode (projectGuard guardGrant (guardReborrow .idle))
       (.issue .callback (.result guardGrant)) (projectGuard guardGrant (guardReborrow (guardCallback .idle))) :=
-  .inWriter (.inWriter (.writeIdle (.lenderCallback (grant := guardGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩
+  .inWriter (.inWriter (.writeIdle (.scopedBorrow (grant := guardGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩
     (by decide)) trivial) trivial) (fun _ => rfl)
 
 example : ∃ last, Trace guardContext .exclusive guardRoot localMode State.start
@@ -379,7 +379,7 @@ example : Valid guardContext .exclusive guardRoot localMode (projectGuard siblin
    (projectChild (grant := replacedGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩ (by decide)
     rfl rfl rfl rfl rfl ⟨[0], rfl⟩ (by decide)).preserves .idle⟩
 
-/-- Another place in the same tree cannot stand in for the guard that lends this value. -/
+/-- Another place in the same tree cannot stand in for the guard that provides this value. -/
 example (before after : State) :
     ¬ Step guardContext .exclusive guardSibling localMode before
       (.issue .callback (.result guardGrant)) after := by
@@ -427,7 +427,7 @@ IContainerAbi::with_visit_input(implementation.as_com_ref(), input, |borrow| {
 });
 ```
 
-A worker borrowing the original shared handle has an independent lender.
+A worker borrowing the original shared handle has an independent borrow source.
 This Rust analogue joins that sibling worker after the callback returns.
 
 ```rust
@@ -476,14 +476,14 @@ example : Trace CheckedResults.empty .shared root safeMode State.start
     (.plain (.inReader .endRead trivial) trivial)) (.plain .endRead trivial)
 
 /-!
-## A Local receiver lends from a separate Shared lender of the same allocation
+## A Local receiver returns a borrow from a separate Shared owner of the same allocation
 
-`ISameAllocationLender::lend` dispatches through the Local receiver while a
+`ISameAllocationBorrow::provide` dispatches through the Local receiver while a
 mutex guard retains the Shared owner. The returned callback pair identifies
 the Shared view. Both handles name object 10 and have separate authority
 roots. The grant attests the guard and invocation, and the tree follows the
 Shared owner. A later protocol error can reject the call after the callback ran.
-[`local_receiver_lends_an_independently_owned_facet_of_its_allocation`](../../tests/com/integration-tests/exclusive_com.rs)
+[`local_receiver_returns_a_borrow_of_an_independently_owned_facet`](../../tests/com/integration-tests/exclusive_com.rs)
 -/
 
 private def sameAllocationSlot : SlotId := ⟨6, 0⟩
@@ -518,11 +518,11 @@ private def guardedSharedRunning : Tree :=
 
 private theorem issueGuardedSharedCallback : BorrowStep sameAllocationContext .shared guardedSharedRoot safeMode .idle
     (.issue .callback (.result sameAllocationGrant)) guardedSharedCallback :=
-  .readIdle (.lenderCallback (grant := sameAllocationGrant) ⟨rfl, ⟨Or.inl rfl, rfl⟩, rfl, rfl, rfl⟩
+  .readIdle (.scopedBorrow (grant := sameAllocationGrant) ⟨rfl, ⟨Or.inl rfl, rfl⟩, rfl, rfl, rfl⟩
     (by decide)) trivial
 
-example : sameAllocationGrant.receiverObject = sameAllocationGrant.lenderObject ∧
-    sameAllocationGrant.receiver.rootId ≠ sameAllocationGrant.lender.rootId := by decide
+example : sameAllocationGrant.receiverObject = sameAllocationGrant.borrowSourceObject ∧
+    sameAllocationGrant.receiver.rootId ≠ sameAllocationGrant.borrowSource.rootId := by decide
 
 example : Trace sameAllocationContext .shared guardedSharedRoot safeMode State.start
     [.issue .callback (.result sameAllocationGrant), .issue .worker .reborrow,
@@ -541,7 +541,7 @@ example : ¬ BorrowStep sameAllocationContext .shared guardedSharedRoot safeMode
   obtain ⟨_, _, retained⟩ := finishing_with_live_read_child finish (by intro _ _ h; cases h) (by decide)
   cases retained
 
-/-- The Local receiver cannot act as the Shared lender's authority root. -/
+/-- The Local receiver cannot act as the Shared borrow source's authority root. -/
 example : ¬ BorrowOrigin sameAllocationContext root localMode .shared guardedSharedRoot .shared guardedSharedBorrow := by
   intro origin
   obtain ⟨_, within⟩ := origin.within
@@ -549,13 +549,13 @@ example : ¬ BorrowOrigin sameAllocationContext root localMode .shared guardedSh
   cases sameRoot
 
 /-- Substituting the Local receiver on the same object and call lacks the actual grant. -/
-example : let substituted := { sameAllocationGrant with lender := root }
+example : let substituted := { sameAllocationGrant with borrowSource := root }
     ¬ BorrowOrigin sameAllocationContext root localMode .shared root .shared
       ⟨.callback, safeMode, .result substituted⟩ := by
   intro substituted origin
   obtain ⟨_, _, _, _, _, matched⟩ := origin.result_matches_grant
   rcases matched.2.1.1 with other | other <;>
-    cases congrArg (fun grant => grant.lender.rootId) other
+    cases congrArg (fun grant => grant.borrowSource.rootId) other
 
 /-- The Shared guard cannot install its callback on an exclusive root, even
 under a shared edge that temporarily reduces the available access. -/
@@ -632,12 +632,12 @@ example : ∃ last, Trace sameAllocationContext .shared guardedSharedRoot safeMo
   have placement : BorrowStep sameAllocationContext .shared guardedSharedRoot safeMode .idle
       (.issue .callback (.result secondAllocationGrant))
       (.reading guardedSharedRoot ⟨.callback, safeMode, .result secondAllocationGrant⟩ .idle .idle) :=
-    .readIdle (.lenderCallback (grant := secondAllocationGrant)
+    .readIdle (.scopedBorrow (grant := secondAllocationGrant)
       ⟨rfl, ⟨Or.inr rfl, rfl⟩, rfl, rfl, rfl⟩ (by decide)) trivial
   exact ⟨_, .next (.next (.next (.next .refl enterFirst) finishFirst)
     (.enter placement (fun _ => ⟨rfl, rfl, rfl, within_self _⟩) rfl)) (.finish .endRead rfl), rfl, rfl, rfl⟩
 
-/-- An absent first callback consumes the invocation without lending. -/
+/-- An absent first callback consumes the invocation without supplying a borrow. -/
 example :
     ∃ next, Step sameAllocationContext .shared guardedSharedRoot safeMode State.start
       (.noBorrow sameAllocationGrant.invocation sameAllocationSlot none) next ∧
@@ -650,7 +650,7 @@ example :
 /-- A table for an unrelated IID or a stale signature cannot install the
 declared callback even when the proposed permissions are unchanged. -/
 example (before after : State) (table : Nat) (wrong : table = 42 ∨ table = 43) :
-    let wrongGrant := { sameAllocationGrant with pair := ⟨sameAllocationGrant.lenderObject, table⟩ }
+    let wrongGrant := { sameAllocationGrant with pair := ⟨sameAllocationGrant.borrowSourceObject, table⟩ }
     ¬ Step sameAllocationContext .shared guardedSharedRoot safeMode before
       (.issue .callback (.result wrongGrant)) after := by
   rcases wrong with rfl | rfl <;>
@@ -691,7 +691,7 @@ private theorem chooseLocalFacet : Step localGuardContext .shared guardedSharedR
 private theorem enterLocalFacet :
     Step localGuardContext .shared guardedSharedRoot safeMode { State.start with borrows := selectedGuard }
       (.issue .callback (.result localGrant)) (observed selectedGuardInCallback localGrant .running) :=
-  .enter (.inReader (.readIdle (.lenderCallback (grant := localGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩ (by decide))
+  .enter (.inReader (.readIdle (.scopedBorrow (grant := localGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩ (by decide))
     trivial) trivial) (fun _ => ⟨rfl, rfl, rfl, within_self _⟩) rfl
 
 example : ∃ last, Trace localGuardContext .shared guardedSharedRoot safeMode State.start
@@ -732,7 +732,7 @@ example (workerMode : Threading) :
 /-!
 ## Two readers of one child
 
-The local container lends the same Shared child twice. Copying a borrow
+The local container provides the same Shared child twice. Copying a borrow
 preserves its signed interface, identity and lifetime.
 
 ```rust
@@ -816,7 +816,7 @@ example : Trace childContext .exclusive root localMode { State.start with borrow
 ## A Local facet selected from a Shared owner
 
 `query_ref` keeps the receiver alive and selects a different signed interface
-on the same object. The Shared owner can still lend Shared views. The Local
+on the same object. The Shared owner can still provide Shared views. The Local
 view may only be used on the calling thread.
 
 ```rust
@@ -848,7 +848,7 @@ example (workerMode : Threading) :
 
 The `SharedParent` in the [generated fixture](../../tests/com/integration-tests/exclusive_com.rs)
 keeps a boxed child whose `IValueAbi` has Shared permissions. The Lean step's
-`.shared` is receiver access. The boxed lender selects the Send-only facet for
+`.shared` is receiver access. The boxed borrow source selects the Send-only facet for
 the result slot. An exact reborrow keeps its original marker. The selected interface determines the
 Rust bounds of the `&ITransferCell` result:
 
@@ -887,12 +887,12 @@ example (workerMode : Threading) :
       have sync := read_worker_requires_sync (childStep.preserves .idle)
       simp [sendMode] at sync
 
-/-- A Local receiver simultaneously lends its two declared child result slots
+/-- A Local receiver simultaneously provides its two declared child result slots
 (`shared_child` at Shared and `transfer_child` at Send-only) in one tree.
 The Shared facet spawns and joins a worker while the Send-only facet remains
 live; the Send-only facet itself cannot spawn a worker, and an undeclared
 Sync-only result mode cannot be projected.
-Matches [`local_shared_owner_lends_two_interfaces_from_one_boxed_child`](../../tests/com/integration-tests/exclusive_com.rs).
+Matches [`local_shared_owner_borrows_two_interfaces_from_one_boxed_child`](../../tests/com/integration-tests/exclusive_com.rs).
 
 ```rust
 let shared = receiver.shared_child();
@@ -927,10 +927,10 @@ example : Trace twoFacetContext .shared root localMode State.start
   let sharedOnly := Tree.reading field sharedChild .idle .idle
   let worker := Tree.reading field ⟨.worker, safeMode, .reborrow⟩ .idle .idle
   let sharedWithWorker := Tree.reading field sharedChild worker .idle
-  have lendShared : BorrowStep twoFacetContext .shared root localMode .idle
+  have borrowShared : BorrowStep twoFacetContext .shared root localMode .idle
       (.issue .ordinary (.result sharedGrant)) sharedOnly :=
     .readIdle (fieldOrigin (delivery := .ordinary) ⟨rfl, rfl, rfl, rfl, rfl⟩) trivial
-  have lendTransfer : BorrowStep twoFacetContext .shared root localMode sharedOnly
+  have borrowTransfer : BorrowStep twoFacetContext .shared root localMode sharedOnly
       (.issue .ordinary (.result transferGrant)) twoFacets :=
     .readMore (fieldOrigin (delivery := .ordinary) ⟨rfl, rfl, rfl, rfl, rfl⟩) trivial
   have runWorker : BorrowStep twoFacetContext .shared root localMode twoFacets (.issue .worker .reborrow)
@@ -939,7 +939,7 @@ example : Trace twoFacetContext .shared root localMode State.start
   have joinWorker : BorrowStep twoFacetContext .shared root localMode
       (.reading field transferChild .idle sharedWithWorker) (.finish .worker) twoFacets :=
     .inOlder (.inReader .endRead trivial)
-  exact .next (.next (.next (.next (.next (.next .refl (.plain lendShared trivial)) (.plain lendTransfer trivial))
+  exact .next (.next (.next (.next (.next (.next .refl (.plain borrowShared trivial)) (.plain borrowTransfer trivial))
     (.plain runWorker trivial)) (.plain joinWorker trivial)) (.plain .endRead trivial)) (.plain .endRead trivial)
 
 /-- The Send-only edge cannot start a read worker while the Shared facet lives. -/
@@ -973,7 +973,7 @@ example : ¬ BorrowOrigin twoFacetContext root localMode .shared field .shared
 /-!
 ## Inherited borrows from a derived mutable receiver
 
-`DerivedLender` implements the first base's ordinary and scoped methods.
+`DerivedExclusiveChild` implements the first base's ordinary and scoped methods.
 The generated ordinary method is available through the derived wrapper.
 The declaring base's scoped helper accepts a reborrow of the derived
 `ComMut` through the generated first-base witness. This is the implementation
@@ -984,7 +984,7 @@ let mut derived = owner.as_com_mut();
 let read = derived.child_read().unwrap();
 std::thread::scope(|scope| scope.spawn(move || assert_eq!(read.value(), Ok(42))).join().unwrap());
 
-let written = IExclusiveLenderAbi::with_child_visit(derived.as_com_mut(), |mut child| {
+let written = IExclusiveChildAbi::with_child_visit(derived.as_com_mut(), |mut child| {
     std::thread::scope(|scope| scope.spawn(move || child.set(73)).join().unwrap())
 });
 assert_eq!(written, Ok(Some(Ok(()))));
@@ -1012,7 +1012,7 @@ private def inheritedCallbackTree : Tree := .writing field .exclusive inheritedC
 private def inheritedRunning : Tree := .writing field .exclusive inheritedCallback
   (.writing field .exclusive ⟨.worker, safeMode, .reborrow⟩ .idle)
 
-example : lenderAccess .exclusive inheritedRunning = none := rfl
+example : borrowSourceAccess .exclusive inheritedRunning = none := rfl
 
 example : ¬ BorrowStep inheritedContext .exclusive root localMode inheritedRunning (.finishResult inheritedCallbackGrant) .idle := by
   intro finish

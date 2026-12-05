@@ -215,7 +215,7 @@ impl IOneWay for OneWay {
     }
 }
 #[com_object(IOneWay)]
-/// Real COM delegation lends the same raw wire slots and requires no scratch storage.
+/// Real COM delegation provides the same raw wire slots and requires no scratch storage.
 struct Forwarded {
     /// Owning shared handle keeps only the implementation alive, not caller storage.
     source: ComArc<IOneWayAbi>,
@@ -406,7 +406,7 @@ fn generated_forwarding_validates_before_outer_recovery() {
     }
 }
 
-/// A writer that has already produced values cannot relend its destination as fresh output.
+/// A writer that has already produced values cannot reborrow its destination as fresh output.
 #[test]
 fn forwarding_rejects_an_already_written_prefix() {
     let mut slots = [core::mem::MaybeUninit::<u32>::uninit(); 2];

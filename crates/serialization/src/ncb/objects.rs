@@ -1,4 +1,4 @@
-//! Owned NCB COM sessions whose boxes lend exclusive access to codec state.
+//! Owned NCB COM sessions whose boxes provide exclusive access to codec state.
 use neocogi_com_sdk::serialization::*;
 use crate::ncb as binary;
 use neocogi_com_sdk::{ComBox, NcStatus, NC_E_INVALID_ARG, NcOutputWriter};

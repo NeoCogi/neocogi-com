@@ -73,10 +73,10 @@ unsafe extern "C" fn nc_test_shared_init(storage: *mut NcSharedLifetimeState, pe
 /// Adds one strong credit and returns the resulting count capped to u32.
 ///
 /// # Safety
-/// A complete pair lends genuine shared backing for this operation.
+/// A complete pair provides genuine shared backing for this operation.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn nc_test_shared_retain(lender: NcRawSharedBorrow<IUnknown>) -> u32 {
-    unsafe { testing::retain_shared(lender) }
+unsafe extern "C" fn nc_test_shared_retain(borrow: NcRawSharedBorrow<IUnknown>) -> u32 {
+    unsafe { testing::retain_shared(borrow) }
 }
 
 /// Consumes one strong credit and returns the remaining count capped to u32.
@@ -91,11 +91,11 @@ unsafe extern "C" fn nc_test_shared_release(owner: NcRawSharedOwner<IUnknown>) -
 /// Selects the exact canonical table on the same object without taking a credit.
 ///
 /// # Safety
-/// A complete pair lends genuine shared backing. A nonnull request and its
+/// A complete pair provides genuine shared backing. A nonnull request and its
 /// digest are readable through the call. A nonnull output is writable, aligned
 /// and disjoint from storage read by this operation.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn nc_test_shared_select(lender: NcRawSharedBorrow<IUnknown>, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
+unsafe extern "C" fn nc_test_shared_select(borrow: NcRawSharedBorrow<IUnknown>, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
     if out.is_null() {
         return NC_E_POINTER;
     }
@@ -103,7 +103,7 @@ unsafe extern "C" fn nc_test_shared_select(lender: NcRawSharedBorrow<IUnknown>, 
     let Some(requested) = (unsafe { requested.as_ref() }) else {
         return NC_E_POINTER;
     };
-    match unsafe { testing::select_shared(lender, requested) } {
+    match unsafe { testing::select_shared(borrow, requested) } {
         Ok(view) => {
             unsafe { out.write(view.vtable) };
             NC_OK
@@ -115,15 +115,15 @@ unsafe extern "C" fn nc_test_shared_select(lender: NcRawSharedBorrow<IUnknown>, 
 /// Creates one weak token at the allocation address while a strong owner lives.
 ///
 /// # Safety
-/// A complete pair lends genuine shared backing. A nonnull output is writable,
+/// A complete pair provides genuine shared backing. A nonnull output is writable,
 /// aligned and disjoint from storage read by this operation.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn nc_test_shared_downgrade(lender: NcRawSharedBorrow<IUnknown>, out: *mut NcSharedWeakRaw) -> NcStatus {
+unsafe extern "C" fn nc_test_shared_downgrade(borrow: NcRawSharedBorrow<IUnknown>, out: *mut NcSharedWeakRaw) -> NcStatus {
     if out.is_null() {
         return NC_E_POINTER;
     }
     unsafe { out.write(NcSharedWeakRaw::null()) };
-    let weak = match unsafe { testing::downgrade_shared(lender) } {
+    let weak = match unsafe { testing::downgrade_shared(borrow) } {
         Ok(weak) => weak,
         Err(status) => return status,
     };
@@ -134,7 +134,7 @@ unsafe extern "C" fn nc_test_shared_downgrade(lender: NcRawSharedBorrow<IUnknown
 /// Acquires one weak credit, including after the payload has been destroyed.
 ///
 /// # Safety
-/// A nonnull source lends genuine shared weak backing. A nonnull output is
+/// A nonnull source provides genuine shared weak backing. A nonnull output is
 /// writable, aligned and disjoint from storage read by this operation.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn nc_test_weak_clone(source: NcSharedWeakRaw, out: *mut NcSharedWeakRaw) -> NcStatus {
@@ -142,9 +142,9 @@ unsafe extern "C" fn nc_test_weak_clone(source: NcSharedWeakRaw, out: *mut NcSha
         return NC_E_POINTER;
     }
     unsafe { out.write(NcSharedWeakRaw::null()) };
-    // The C source lends the backing for both the identity check and weak retain.
+    // The C source provides the backing for both the identity check and weak retain.
     let cloned =
-        unsafe { testing::weak_borrow_from_raw(source) }.and_then(|lender| unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::default()) });
+        unsafe { testing::weak_borrow_from_raw(source) }.and_then(|borrow| unsafe { ComWeak::<IUnknown>::decode_value(&borrow, &mut ValueBudget::default()) });
     match cloned {
         Ok(weak) => {
             unsafe { out.write(weak.into_raw()) };
@@ -169,7 +169,7 @@ unsafe extern "C" fn nc_test_weak_release(owner: NcSharedWeakRaw) {
 /// Acquires one strong owner and selects the exact canonical table.
 ///
 /// # Safety
-/// A nonnull source lends genuine shared weak backing. A nonnull request and
+/// A nonnull source provides genuine shared weak backing. A nonnull request and
 /// its digest are readable through the call. A nonnull output is writable,
 /// aligned and disjoint from storage read by this operation.
 #[unsafe(no_mangle)]

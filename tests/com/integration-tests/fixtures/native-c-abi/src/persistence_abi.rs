@@ -119,14 +119,14 @@ unsafe extern "C" {
     ) -> NcStatus;
 }
 
-/// C lends a complete child-list view even for a leaf. The generated restore
+/// C provides a complete child-list view even for a leaf. The generated restore
 /// method uses that required borrow directly and returns an independently owned root.
 #[test]
 fn plain_c_calls_required_restore_children_slot() {
     let observations = Rc::new(Observations::default());
     let factory = ComArc::<IPersistenceFactoryAbi>::new(Factory(Rc::clone(&observations)));
     let mut output = MaybeUninit::uninit();
-    // SAFETY: The factory lends its live table. The child identity is static and
+    // SAFETY: The factory provides its live table. The child identity is static and
     // C keeps its list live synchronously and initializes output on success.
     let passed = unsafe { nc_c_call_persistence_restore(factory.as_raw(), &IObjectChildrenAbi::INTERFACE_ID, output.as_mut_ptr()) };
     assert_eq!(passed, 1);
@@ -138,11 +138,11 @@ fn plain_c_calls_required_restore_children_slot() {
     assert_eq!(node.save_state().unwrap().to_vec().unwrap(), [42]);
 }
 
-/// C lends live pairs to the host, then consumes and forwards the restored ownership.
+/// C provides live pairs to the host, then consumes and forwards the restored ownership.
 #[test]
 fn plain_c_saves_and_restores_through_the_linked_host() {
     let runtime = neocogi_com_host::initialize_runtime();
-    // SAFETY: The linked implementation lends permanent immutable metadata and code.
+    // SAFETY: The linked implementation provides permanent immutable metadata and code.
     unsafe { runtime.register_plugin_descriptor(neocogi_com_serialization::plugin_descriptor()) }.unwrap();
     let observations = Rc::new(Observations::default());
     let leaf = ComArc::new(Node {

@@ -1,6 +1,6 @@
 //! Borrowed Rust method views for statically declared COM interface inheritance.
 //!
-//! An inherited view lends methods through a table that still advertises the
+//! An inherited view provides methods through a table that still advertises the
 //! derived identity. An owned base projection selects the exact base table
 //! through shared QueryInterface or consuming boxed selection.
 
@@ -19,7 +19,7 @@ use crate::{ComInterface, __NcSupportedBy};
 /// interface/control/table storage and may not manufacture an owning reference
 /// or extend the live target borrow. Inherited wrappers preserve the exact
 /// base vtable prefix and target access while selecting the base's signed worker
-/// permissions. Both hooks lend exactly their input storage and preserve its
+/// permissions. Both hooks provide exactly their input storage and preserve its
 /// lifetime and zero-length metadata. The wrapper may only implement Send and
 /// Sync when the interface marker supplies the corresponding guarantee.
 /// The opaque unsized field prevents safe replacement of the underlying pair,
@@ -27,7 +27,7 @@ use crate::{ComInterface, __NcSupportedBy};
 /// The ancestry starts with this interface and then lists its exact declared
 /// bases, including all transitive bases. Every object's interface table array also includes `IUnknown`.
 pub unsafe trait ComRustInterface: ComInterface + Sized {
-    /// Generated method wrapper whose lifetime is tied to its lending handle.
+    /// Generated method wrapper whose lifetime is tied to the borrowed handle.
     type Wrapper: ?Sized;
 
     /// This interface and its deduplicated, exact declared ancestry.
@@ -63,7 +63,7 @@ pub unsafe trait __NcScopedPrefix<const IID: u128>: ComInterface {
 /// Opaque borrowed object/table pointer for generated Rust interface methods.
 ///
 /// This type has no public constructor, Clone, Copy, or ownership conversion.
-/// A view is tied to the live target borrow supplied by its owner or lender.
+/// A view is tied to the live target borrow supplied by its owner or borrow source.
 /// Its raw pair may address an inherited prefix whose table still identifies
 /// the derived interface. A separately owned base interface requires selecting
 /// the base's exact table.
@@ -71,14 +71,14 @@ pub unsafe trait __NcScopedPrefix<const IID: u128>: ComInterface {
 /// pair's two words. References are fat, while all stored handles remain two words.
 #[repr(C)]
 pub struct ComInterfacePointer<T: ComInterface> {
-    /// Object/table pair kept valid by the lending owner or borrow.
+    /// Object/table pair kept valid by the owner or active borrow.
     pointer: crate::ComRaw<T>,
     /// Makes the entire opaque storage immovable through a safe mutable reference.
     tail: [()],
 }
 
 impl<T: ComInterface> ComInterfacePointer<T> {
-    /// Lends a zero-tail method wrapper over a handle's non-null object/table pair.
+    /// Provides a zero-tail method wrapper over a handle's non-null object/table pair.
     ///
     /// # Safety
     /// The pair's value, storage and table must remain valid for the borrow, and
@@ -88,14 +88,14 @@ impl<T: ComInterface> ComInterfacePointer<T> {
         // SAFETY: NonNullComRaw and ComRaw are repr(C) pairs of matching thin
         // pointer fields. NonNull has the pointer's layout/validity; both source
         // fields are present. The trailing [()] has alignment one and zero
-        // extent, so zero metadata lends exactly the source's aligned extent.
+        // extent, so zero metadata provides exactly the source's aligned extent.
         unsafe { &*(pointer as *const Self) }
     }
 
-    /// Lends mutable method lookup without granting mutable access to the pair.
+    /// Provides mutable method lookup without granting mutable access to the pair.
     ///
     /// # Safety
-    /// The same obligations as borrow_pair apply. The lender must also supply
+    /// The same obligations as borrow_pair apply. The borrow source must also supply
     /// exclusive target access for the entire facade borrow.
     pub(crate) unsafe fn borrow_pair_mut(pair: &mut crate::arc::NonNullComRaw<T>) -> &mut Self {
         let pointer = core::ptr::slice_from_raw_parts_mut(core::ptr::from_mut(pair).cast::<()>(), 0);
@@ -104,7 +104,7 @@ impl<T: ComInterface> ComInterfacePointer<T> {
         unsafe { &mut *(pointer as *mut Self) }
     }
 
-    /// Lends a physical base prefix while retaining the actual selected pair.
+    /// Provides a physical base prefix while retaining the actual selected pair.
     ///
     /// # Safety
     /// U's complete vtable must be a physical prefix of this table. This does
@@ -116,7 +116,7 @@ impl<T: ComInterface> ComInterfacePointer<T> {
         unsafe { &*(core::ptr::from_ref(self) as *const ComInterfacePointer<U>) }
     }
 
-    /// Lends mutable base lookup within this facade's exclusive source borrow.
+    /// Provides mutable base lookup within this facade's exclusive source borrow.
     ///
     /// # Safety
     /// U must satisfy prefix's physical table proof. The source borrow

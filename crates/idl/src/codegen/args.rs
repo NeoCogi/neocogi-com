@@ -27,7 +27,7 @@ pub struct ObjectArgs {
 pub enum ObjectOwnership {
     /// Strong references keep the implementation alive throughout each call.
     Shared,
-    /// One owner lends access and destroys the value after its borrows end.
+    /// One owner provides access and destroys the value after its borrows end.
     Exclusive,
 }
 

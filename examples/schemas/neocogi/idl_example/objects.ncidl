@@ -10,7 +10,7 @@ interface IMeasured {
 interface ExampleObject: IMeasured {
     /// Replaces the dimensions and notifies the observer after committing them.
     fn resize(&self, extent: Extent) -> Result<()>;
-    /// Lends the optional transient caption while its field is borrowed.
+    /// Provides the optional transient caption while its field is borrowed.
     #[scoped]
     fn caption(&self) -> Result<Option<&INcString>>;
     /// Copies a new transient caption, or clears it when no value was supplied.
@@ -34,11 +34,11 @@ interface ICompositionFactory {
     fn destroyed_widgets(&self) -> u32;
 }
 
-/// The mount owns the widget and lends views for the receiver's borrow.
+/// The mount owns the widget and provides views for the receiver's borrow.
 interface IMountedComposition {
-    /// Lends shared access to the mounted widget.
+    /// Provides shared access to the mounted widget.
     fn widget(&self) -> &IEditableWidget;
-    /// Lends exclusive access to the same widget.
+    /// Provides exclusive access to the same widget.
     fn widget_mut(&mut self) -> &mut IEditableWidget;
 }
 

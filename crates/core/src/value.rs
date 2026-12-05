@@ -177,9 +177,9 @@ pub unsafe trait ComValue: Sized + 'static {
     /// # Safety
     /// Active raw storage and pointees must be initialized, aligned, readable,
     /// and live for this call. Shared raw regions cannot be mutated during the
-    /// conversion. An active `ComArc<I>` field lends a live object/table pair for
+    /// conversion. An active `ComArc<I>` field provides a live object/table pair for
     /// exactly `I`. The selected vtable and the implementation's interface tables and code stay live for each acquired owner.
-    /// An active `ComWeak<I>` field lends one retained control pointer for `I`.
+    /// An active `ComWeak<I>` field provides one retained control pointer for `I`.
     /// Its target may already have expired. The control and its cleanup code stay
     /// live through final weak release. Each field obeys its signed access mode.
     /// These memory obligations do not require raw boolean/tag values to be valid.
@@ -386,7 +386,7 @@ impl<W> ValueOption<W> {
     /// Moves the initialized arm out after checking the discriminant.
     ///
     /// # Safety
-    /// Tag one supplies an initialized, valid W. Its ownership or lending
+    /// Tag one supplies an initialized, valid W. Its ownership or borrowing
     /// authority follows the declaring slot. Other tags transfer no payload.
     pub unsafe fn into_option(self) -> Result<Option<W>, NcStatus> {
         if self.is_present()? {
@@ -396,7 +396,7 @@ impl<W> ValueOption<W> {
         }
     }
 
-    /// Lends the active value after checking the discriminant.
+    /// Provides the active value after checking the discriminant.
     ///
     /// # Safety
     /// Tag one supplies an initialized W valid to borrow for this call.
@@ -715,7 +715,7 @@ unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComArc<T> {
     }
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
         budget.value(|_| {
-            // SAFETY: the lender keeps the original shared header live through retain.
+            // SAFETY: the borrow source keeps the original shared header live through retain.
             Ok(unsafe { wire.retain() })
         })
     }

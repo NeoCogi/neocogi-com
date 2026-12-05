@@ -1,6 +1,6 @@
 //! Assembly of host runtime operations and shared C callback utilities.
 //!
-//! The host lends one immutable service graph to application and implementation code.
+//! The host provides one immutable service graph to application and implementation code.
 //! Operation callbacks remain private function pointers and reach this host's
 //! singleton. Helpers validate borrowed paths, implement count/fill copies and
 //! route failures through the same host's debug registry.

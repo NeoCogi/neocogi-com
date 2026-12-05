@@ -76,11 +76,11 @@ fn assert_load_aborts(case: &str, library: Option<&Path>, refuse_stderr: bool) {
 /// Writes the event through an independent stream and reenters catalog inspection.
 ///
 /// # Safety
-/// The host lends a readable message and its UTF-8 bytes for this callback.
+/// The host provides a readable message and its UTF-8 bytes for this callback.
 unsafe extern "C" fn observe_failure(severity: u32, category: u32, message: *const NcDebugMessage, _: *mut core::ffi::c_void) {
     // SAFETY: The installed debug callback receives one live borrowed message.
     let message = unsafe { &*message };
-    // SAFETY: Runtime diagnostics lend readable UTF-8 text for the full call.
+    // SAFETY: Runtime diagnostics provide readable UTF-8 text for the full call.
     let bytes = unsafe { std::slice::from_raw_parts(message.message.data, message.message.len) };
     let text = std::str::from_utf8(bytes).unwrap();
     let empty = host_runtime().plugins().is_ok_and(|plugins| plugins.is_empty());

@@ -1,4 +1,4 @@
-//! The final application lends its linked runtime to separately built plugins.
+//! The final application provides its linked runtime to separately built plugins.
 extern crate self as linked_host_app;
 /// Bindings compiled independently from both native plugins.
 pub mod contracts {

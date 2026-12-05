@@ -24,7 +24,7 @@
 //! service records. The SDK's normal dependencies do not select this host.
 //!
 //! The Cargo package is `neocogi-com-host`; the Rust target is `neocogi_com_host`.
-//! Native and browser applications link this rlib. The linked host lends immutable
+//! Native and browser applications link this rlib. The linked host provides immutable
 //! C tables to every implementation, including during nested acquisition.
 //! Pure ABI records remain in core; importing them creates no runtime state.
 //! Persistence acquires named NCB from the application's explicitly registered
@@ -65,7 +65,7 @@ pub fn initialize_runtime() -> neocogi_com_sdk::RuntimeHandle {
     unsafe { neocogi_com_sdk::RuntimeHandle::__from_validated_host_api(host) }
 }
 
-/// Initializes the selected host implementation and lends its canonical C API.
+/// Initializes the selected host implementation and provides its canonical C API.
 ///
 /// Initialization is empty, infallible and idempotent. It invokes no implementation,
 /// loads no library and seeds no contract registry. State, immutable tables and

@@ -329,7 +329,7 @@ fn writer_faults_do_not_deliver_partial_documents() {
         }
     }
     let mut receipt = SaveReceipt::default();
-    // SAFETY: The final normal writer lends a complete document to this live receipt.
+    // SAFETY: The final normal writer provides a complete document to this live receipt.
     let rejected = unsafe {
         (api.save_object_tree)(
             &owner,

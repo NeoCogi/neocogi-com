@@ -6,9 +6,9 @@ import ComProof.Access
 This model starts with abstract raw words, an abstract lookup of a readable
 table's interface identity, and native status. It models which borrow or owner a
 slot returns and which transferred owner must be released on failure. Dispatch
-borrows, boxed owners, shared owners, and retainable lenders all use two words.
+borrows, boxed owners, shared owners, and retainable borrow sources all use two words.
 The slot declares the backing and whether the pair transfers
-ownership or grants a borrow. A matching implementation, lawful lender,
+ownership or grants a borrow. A matching implementation, lawful borrow source,
 readable backing and pinned code are premises. Layout, pointer provenance,
 method bodies and actual deallocation are outside the model.
 
@@ -19,7 +19,7 @@ construction or conversion from a raw pair. A generated borrow already carries t
 pair of its declared interface. The model represents optional typed pairs by
 `Option PresentPair`, the two valid forms of the two-word wire. Null object
 selects absence under the premise that the table is null as well. A present
-typed pair carries the implementation's exact view and actual lender. Checked raw
+typed pair carries the implementation's exact view and actual borrow source. Checked raw
 conversions require both words before checking identity.
 
 On a full pair, the model's optional lookup represents Rust's separate check
@@ -169,12 +169,12 @@ def checkRequiredPair (identityAt : Nat → Option Identity) (expected : Identit
     (raw : RawPair) : Except Error PresentPair :=
   match raw.tryIntoPresent with
   | .error error => .error error
-  | .ok lender => (checkPresent identityAt expected lender).map (fun () => lender)
+  | .ok pair => (checkPresent identityAt expected pair).map (fun () => pair)
 
 /-- Raw exact validation preserves both words and proves the supplied identity. -/
 theorem exact_pair_preserves_words_and_identity
-    (checked : checkRequiredPair identityAt expected raw = .ok lender) :
-    raw = lender.toRaw ∧ identityAt lender.tableWord = some expected := by
+    (checked : checkRequiredPair identityAt expected raw = .ok pair) :
+    raw = pair.toRaw ∧ identityAt pair.tableWord = some expected := by
   cases converted : raw.tryIntoPresent with
   | error => simp [checkRequiredPair, converted] at checked
   | ok original =>
@@ -442,7 +442,7 @@ def tryBoxFromRaw (tables : InterfaceTables identityAt) (expected : Identity) (r
   | .ok pair => tryBoxFromPair tables expected pair
 
 /-- Recover the declared typed result after native status initializes the
-slot. Its exact interface and lender are producer premises. -/
+slot. Its exact interface and borrow source are producer premises. -/
 def completeResult (access : Access) (status : NativeStatus) (read : Unit → BorrowedSlot) :
     ResultCompletion :=
   readResult status read fun slot =>
@@ -543,12 +543,12 @@ theorem rejected_shared_releases_original (owner : PresentPair)
   simp [trySharedFromPair, rejected]
 
 /-- Internal shared selection starts with the present pair of a live owner
-or lender and substitutes only the vtable selected from that allocation’s interface tables. -/
+or borrow source and substitutes only the vtable selected from that allocation’s interface tables. -/
 def selectSharedView (identityAt : Nat → Option Identity) (tables : InterfaceTables identityAt)
     (expected : Identity) (source : PresentPair) : Except Error PresentPair :=
   (tables.lookup source.objectWord expected).map fun tableWord => { source with tableWord }
 
-/-- Raw selection requires both lender words before consulting the interface tables. -/
+/-- Raw selection requires both borrow source words before consulting the interface tables. -/
 def selectRawSharedView (identityAt : Nat → Option Identity) (tables : InterfaceTables identityAt)
     (expected : Identity) (raw : RawPair) : Except Error PresentPair :=
   raw.tryIntoPresent.bind (selectSharedView identityAt tables expected)
@@ -797,7 +797,7 @@ private theorem replay_running_called_iff (events : List CallbackEvent) :
       cases event <;> simp [replayCallback, advanceCallback, replay_duplicate, replay_finished_called_iff]
 
 /-- Successful callback completion requires a present first delivery, one finish
-and successful native status. Exact identity and the live lender are premises. -/
+and successful native status. Exact identity and the live borrow source are premises. -/
 theorem callback_success_iff_one_delivery (status : NativeStatus) (events : List CallbackEvent) :
     (replayCallback .notCalled events).map (completeCallback status) = some (.ok .called) ↔
       status = .success ∧ ∃ pair, events = [.attempt (some pair), .finish] := by
@@ -868,7 +868,7 @@ private def secondOwner : PresentPair := ⟨12, 21⟩
 
 The caller checks native status before reading the initialized pair. A typed
 optional output writes two null words for absence. A present result carries
-the implementation's exact view and borrows the actual lender.
+the implementation's exact view and borrows the actual borrow source.
 
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs).
 -/
@@ -913,7 +913,7 @@ example : tryBoxFromRaw tables ⟨7, 20⟩ ⟨some 11, some 30⟩ =
 
 /-!
 A null table identity on a complete pair rejects the requested interface.
-A declared borrow remains with its lender. A declared shared transfer
+A declared borrow remains with its borrow source. A declared shared transfer
 consumes its credit through the common allocation header.
 
 [`typed_and_factory_transfers_use_the_same_exact_identity_and_original_release`](../../crates/core/src/factory_result.rs).

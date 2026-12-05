@@ -12,7 +12,7 @@ spells owned method results, while `&I` remains a call-scoped borrowed input.
 `ComWeak<I>` retains shared lifetime bookkeeping without keeping the value
 alive. A generated direct result transfers the typed weak owner.
 Borrowed aggregates carry `NcSharedWeakBorrow`. Raw token import checks
-presence and the exact interface before establishing that lender. Decoding
+presence and the exact interface before constructing the typed borrow. Decoding
 takes one independent weak credit without promotion. Expired typed
 tokens remain valid transport values.
 See the [raw pointer conversions and ownership](COM_RAW_CONVERSIONS.md) for the backing rule.

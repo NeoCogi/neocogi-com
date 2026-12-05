@@ -76,7 +76,7 @@ pub fn __nc_scoped_implementation(run: impl for<'id> FnOnce(__NcScopedCall<'id>)
 /// Native calls and their callbacks must not unwind across the C boundary.
 /// An absent pair has two null words. A present pair has two non-null words and
 /// identifies a live exact interface with the declared slot mode of `I`,
-/// supported by its lender for the callback's entire execution.
+/// supported by its borrow source for the callback's entire execution.
 /// An inherited operation uses the base interface's signed permissions. The
 /// ABI callback, context and borrows must not be used after their respective scopes.
 #[doc(hidden)]
@@ -152,7 +152,7 @@ impl<F, R> CallbackState<F, R> {
         Self::receive_mut::<I>
     }
 
-    /// Lends a present pair for the duration of the shared callback.
+    /// Provides a present pair for the duration of the shared callback.
     ///
     /// # Safety
     ///
@@ -165,7 +165,7 @@ impl<F, R> CallbackState<F, R> {
     {
         // SAFETY: The invocation supplies this exact state for one synchronous call.
         let state = unsafe { &mut *context.cast::<Self>() };
-        // SAFETY: The native call supplies the live declared lender.
+        // SAFETY: The native call supplies the live declared borrow source.
         unsafe { state.deliver(ComRef::<'_, I>::from_optional_raw(raw)) };
     }
 

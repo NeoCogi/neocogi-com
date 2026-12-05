@@ -44,10 +44,10 @@ typedef struct NcPluginInfo {
 } NcPluginInfo;
 
 _Static_assert(sizeof(NcRawSharedOwner) == 2 * sizeof(void *), "strong owner size");
-_Static_assert(sizeof(NcRawSharedBorrow) == sizeof(NcRawSharedOwner), "lender size");
+_Static_assert(sizeof(NcRawSharedBorrow) == sizeof(NcRawSharedOwner), "borrow size");
 _Static_assert(_Alignof(NcRawSharedOwner) == _Alignof(IUnknown), "owner alignment");
 _Static_assert(offsetof(NcRawSharedOwner, view) == 0, "owner view offset");
-_Static_assert(offsetof(NcRawSharedBorrow, view) == 0, "lender view offset");
+_Static_assert(offsetof(NcRawSharedBorrow, view) == 0, "borrow view offset");
 
 /* Status selects the live union member. Success transfers one owner. */
 typedef struct NcFactoryResult {
@@ -485,17 +485,17 @@ release_calculator:
 /* Consumes one strong owner and checks the weak protocol from plain C. */
 int nc_c_exercise_weak(NcRawSharedOwner owned, const NcInterfaceId *requested) {
     NcSharedWeakRaw weak = { owned.view.object }, copy = {0};
-    NcRawSharedBorrow lender = { owned.view };
+    NcRawSharedBorrow borrow = { owned.view };
     NcRawSharedBorrow half = { { owned.view.object, NULL } };
     if (nc_test_shared_downgrade(half, &weak) != NC_E_POINTER || weak.control) return 0;
-    if (nc_test_shared_downgrade(lender, NULL) != NC_E_POINTER ||
+    if (nc_test_shared_downgrade(borrow, NULL) != NC_E_POINTER ||
         nc_test_weak_clone(weak, &copy) != NC_E_POINTER || copy.control) return 0;
     if (nc_test_shared_retain(half) || nc_test_shared_release((NcRawSharedOwner){ half.view }))
         return 0;
     const IUnknownVTable *table = owned.view.vtable;
     if (nc_test_shared_select(half, requested, &table) != NC_E_POINTER || table) return 0;
     nc_test_weak_release(weak);
-    if (nc_test_shared_downgrade(lender, &weak) != NC_OK) return 0;
+    if (nc_test_shared_downgrade(borrow, &weak) != NC_OK) return 0;
     if ((void *)weak.control != owned.view.object) return 0;
     if (nc_test_weak_clone(weak, &copy) != NC_OK || copy.control != weak.control) return 0;
     NcInterfaceId stale = *requested;
@@ -702,7 +702,7 @@ typedef struct NcSavedDocument {
     NcStatus status;
 } NcSavedDocument;
 
-/* The host lends the document only for this synchronous callback. */
+/* The document is borrowed only for this synchronous callback. */
 static NcStatus receive_saved_document(void *context, const uint8_t *bytes, size_t len) {
     NcSavedDocument *document = context;
     if (++document->calls != 1 || !bytes || len > sizeof(document->bytes))

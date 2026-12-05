@@ -142,7 +142,7 @@ The format COM ABI represents container and value-depth ceilings as `u32`.
 Persistence saturates larger `usize` ceilings to `u32::MAX` at that boundary,
 so permissive caller policy still accepts small NCB-v1 documents.
 
-The Rust registration method takes a `ComArc` by value and lends its pair to
+The Rust registration method takes a `ComArc` by value and provides its pair to
 the runtime. The runtime retains its own reference on success. Duplicate IDs
 return `NC_E_INVALID_ARG` and preserve the existing implementation. Restoration reports
 `NC_E_NOT_FOUND` for an unregistered recipe. Implementations decide which schema

@@ -63,7 +63,7 @@ Each strong facet holds the original allocation address and its selected method
 table. The allocation header supplies the implementation metadata and cleanup
 callbacks. Final strong release destroys the complete value, and the implicit
 weak reference retains storage through the destructor. A box has one owner
-and can lend from its value. The boxed prefix supplies its implementation metadata.
+and can return borrows of its value. The boxed prefix supplies its implementation metadata.
 After its borrows end, implementation-local callbacks destroy the value once and
 deallocate the original storage.
 

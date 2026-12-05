@@ -87,7 +87,7 @@ receivers, including inherited methods. Its methods can return boxed products.
 A negative status transfers no owner. Success transfers exactly one reference.
 The implementation can retain an existing service or construct a factory for the call.
 
-`plugin_descriptor()` lends static metadata without acquiring an object. The
+`plugin_descriptor()` provides static metadata without acquiring an object. The
 implementation declares a `dynamic-plugin = []` feature to enable the generated
 `nc_get_plugin_descriptor` export in a DLL. Static compositions leave that
 feature disabled and register the accessor directly. Define one root per plugin

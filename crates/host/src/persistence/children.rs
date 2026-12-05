@@ -19,7 +19,7 @@ pub(super) struct Children<'a> {
 }
 
 impl Children<'_> {
-    /// Lends the same required interface for both empty and nonempty lists.
+    /// Provides the same required interface for both empty and nonempty lists.
     pub(super) fn as_com_ref(&self) -> ComRef<'_, IObjectChildrenAbi> {
         let raw = ComRaw {
             object: ptr::from_ref(self).cast_mut().cast(),

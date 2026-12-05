@@ -436,7 +436,7 @@ theorem reclaimed_has_no_successful_step {limit : Nat} {s t : State} {action : A
 ## Selection before retaining
 
 `ComArc::query` passes its present view to the exact interface table lookup before
-retaining on the same allocation. The raw selector first checks that both lender
+retaining on the same allocation. The raw selector first checks that both borrow source
 words are present. Selection itself has no counter transition.
 Identical-interface query retains directly using its existing pair.
 `ComArc::supports_interface_id` stops after selection. Consuming factory
@@ -448,31 +448,31 @@ interface tables. The effect model records successful strong operations and
 leaves fail-stop exhaustion outside continuing traces.
 -/
 
-/-- A live shared lender whose present pair carries the declared interface. -/
+/-- A live shared borrow source whose present pair carries the declared interface. -/
 structure SharedBorrow (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity) where
   pair : Wire.PresentPair
   exactIdentity : identityAt pair.tableWord = some expected
 
 /-- The `testing::shared_borrow_from_raw` fixture supplies the complete, exact pair or returns
-the conversion error. The lender borrows the original credit. -/
+the conversion error. The borrow keeps the original owner available for retention. -/
 def sharedBorrowFromRaw (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity)
     (raw : Wire.RawPair) : Except Wire.Error (SharedBorrow identityAt expected) :=
   match checked : Wire.checkRequiredPair identityAt expected raw with
   | .error error => .error error
   | .ok pair => .ok ⟨pair, (Wire.exact_pair_preserves_words_and_identity checked).2⟩
 
-/-- A successful raw lender conversion preserves both words and proves exact identity. -/
+/-- A successful raw borrow conversion preserves both words and proves exact identity. -/
 theorem shared_borrow_from_raw_preserves_words
-    (converted : sharedBorrowFromRaw identityAt expected raw = .ok lender) :
-    raw = lender.pair.toRaw ∧ identityAt lender.pair.tableWord = some expected := by
+    (converted : sharedBorrowFromRaw identityAt expected raw = .ok borrow) :
+    raw = borrow.pair.toRaw ∧ identityAt borrow.pair.tableWord = some expected := by
   unfold sharedBorrowFromRaw at converted
   split at converted
   · contradiction
   · injection converted with equal
-    subst lender
+    subst borrow
     exact Wire.exact_pair_preserves_words_and_identity ‹_›
 
-/-- An absent or half-null required pair cannot supply a typed lender. -/
+/-- An absent or half-null required pair cannot supply a typed borrow source. -/
 theorem incomplete_input_cannot_supply_borrow (identityAt : Nat → Option Wire.Identity)
     (expected : Wire.Identity) (word : Nat) :
     sharedBorrowFromRaw identityAt expected Wire.RawPair.null = .error .requiredPairAbsent ∧
@@ -503,7 +503,7 @@ def checkSupport (state : State) (selection : Except Wire.Error Wire.PresentPair
 theorem support_keeps_state (state : State) (selection : Except Wire.Error Wire.PresentPair) :
     (checkSupport state selection).2 = state := rfl
 
-/-- A typed weak lender names a present control block with the declared interface.
+/-- A typed weak borrow source names a present control block with the declared interface.
 It uses the same interface tables even when the value has expired. -/
 structure WeakBorrow (tables : Wire.InterfaceTables identityAt) (expected : Wire.Identity) where
   control : Nat
@@ -523,8 +523,8 @@ theorem null_weak_borrow_is_rejected (tables : Wire.InterfaceTables identityAt) 
     weakBorrowFromRaw tables expected none = .error .requiredPairAbsent := rfl
 
 theorem weak_borrow_from_raw_preserves_control
-    (converted : weakBorrowFromRaw tables expected raw = .ok lender) :
-    raw = some lender.control := by
+    (converted : weakBorrowFromRaw tables expected raw = .ok borrow) :
+    raw = some borrow.control := by
   cases raw with
   | none => simp [weakBorrowFromRaw] at converted
   | some address =>
@@ -585,7 +585,7 @@ example {s : State} : ¬ Step 2 ⟨0, 0, 1, .destroyed⟩ .acquireForUpgrade s :
   upgrade_expires_before_lookup (by decide)
 
 
-/-- The same weak lender sees either a live promotion or terminal expiration,
+/-- The same weak borrow source sees either a live promotion or terminal expiration,
 depending on whether strong acquisition or the last ordinary release takes
 effect first. If it acquires first, the pending credit survives that release. -/
 theorem last_release_races_with_promotion :

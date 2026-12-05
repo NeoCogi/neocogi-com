@@ -11,7 +11,7 @@ use neocogi_com::{
 };
 use crate::persistence::{FactoryRegistry, save_object_tree_with_limits};
 
-/// Immutable operation table; a getter lends it for the runtime's entire lifetime.
+/// Immutable operation table; a getter provides it for the runtime's entire lifetime.
 pub(super) static PERSISTENCE_API: NcPersistenceApi = NcPersistenceApi {
     size: mem::size_of::<NcPersistenceApi>(),
     create_context,
@@ -52,7 +52,7 @@ unsafe extern "C" fn destroy_context(context: *mut NcPersistenceContext) {
 /// Registers a borrowed factory. The registry retains it when the recipe is vacant.
 ///
 /// # Safety
-/// Context is exclusively borrowed on its creating thread. The caller lends
+/// Context is exclusively borrowed on its creating thread. The caller provides
 /// the typed factory owner for the call. Reentry preserves both borrows.
 unsafe extern "C" fn register_factory(context: *mut NcPersistenceContext, id: NcGuid, factory: &ComArc<IPersistenceFactoryAbi>) -> NcStatus {
     if context.is_null() {
@@ -119,7 +119,7 @@ unsafe extern "C" fn restore_object_tree(
         // SAFETY: The input contract and bounds check establish a valid slice.
         _ => unsafe { slice::from_raw_parts(bytes, len) },
     };
-    // SAFETY: The ABI caller lends this exact runtime allocation immutably.
+    // SAFETY: The ABI caller provides this exact runtime allocation immutably.
     let registry = unsafe { &*context.cast::<FactoryRegistry>() };
     match registry.restore_object_tree_with_limits(bytes, limits.into()) {
         Ok(root) => {

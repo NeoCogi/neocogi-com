@@ -63,7 +63,7 @@ initialized Rust values. `#[plugin]` wraps one typed Rust acquisition function i
 root ABI; it needs no bootstrap role or implementation trait. Subsequent object
 construction uses ordinary typed methods and explicit returned owners.
 
-An exclusive owner can lend `&mut self` to a generated interface method. Rust
+An exclusive owner can provide `&mut self` to a generated interface method. Rust
 checks this borrow, and a native caller must supply the same exclusive access
 for the call and any receiver-bound result. Shared owners expose `&self`
 methods. A shared implementation synchronizes whichever fields it needs to mutate and

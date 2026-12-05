@@ -62,7 +62,7 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:4:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -106,7 +106,7 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:6:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -219,7 +219,7 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:12:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -263,7 +263,7 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:14:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -307,7 +307,7 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -345,7 +345,7 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -389,7 +389,7 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:20:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -510,7 +510,7 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:26:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The
@@ -581,7 +581,7 @@ const _: () = {
         /// IDL source: `neocogi/com/persistence/objects.ncidl:29:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// Scoped delivery completes before its implementation-side lender ends.
+        /// The implementation keeps the borrow valid through scoped delivery.
         ///
         /// # Safety
         /// The interface belongs to the exact live implementation storage. The

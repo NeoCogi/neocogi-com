@@ -105,7 +105,7 @@ fn bootstrap_values_are_automatic_scalar_records() {
     assert!(error.to_string().contains("open templates"));
 }
 
-/// Ordinary IDL users can lend mutable access to the built-in format interface.
+/// Ordinary IDL users can provide mutable access to the built-in format interface.
 #[test]
 fn idl_methods_accept_builtin_serializers_from_the_shared_source_contract() {
     let consumer = super::test_consumer::Consumer::new("serialization-interface-consumer").with_serialization();

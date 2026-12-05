@@ -233,7 +233,7 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
         #[allow(unexpected_cfgs)]
         const _: () = {
         #binding_imports
-        /// Lends immutable metadata while this dynamic plugin remains mapped.
+        /// Provides immutable metadata while this dynamic plugin remains mapped.
         ///
         /// # Safety
         /// `out` must be null or writable for one descriptor pointer. The caller

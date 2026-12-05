@@ -32,13 +32,13 @@ fn shared_value_decodes_a_typed_shared_borrow() {
             vtable: core::ptr::dangling(),
         },
     ] {
-        // SAFETY: These incomplete records carry no lender and need no readable pointees.
+        // SAFETY: These incomplete records carry no borrow source and need no readable pointees.
         assert!(matches!(
             unsafe { crate::testing::shared_borrow_from_raw::<IUnknown>(NcRawSharedBorrow { view }) },
             Err(NC_E_POINTER)
         ));
     }
-    // SAFETY: The original owner lends genuine shared backing. The expected IID differs.
+    // SAFETY: The original owner provides genuine shared backing. The expected IID differs.
     assert!(matches!(
         unsafe { crate::testing::shared_borrow_from_raw::<AlternateInterface>(raw_borrow.cast()) },
         Err(NC_E_NOINTERFACE)
@@ -89,7 +89,7 @@ fn strong_field_preflight_precedes_retain_and_leaves_the_original_credit() {
         if refused {
             header.strong_count.store(isize::MAX as usize, Ordering::Relaxed);
         }
-        // SAFETY: owner still lends the original live pair throughout decoding.
+        // SAFETY: owner still provides the original live pair throughout decoding.
         let result = unsafe { ComArc::<IUnknown>::decode_value(&wire, &mut ValueBudget::new(0, values, depth)) };
         if refused {
             let count = header.strong_count.swap(1, Ordering::Relaxed);
@@ -581,16 +581,16 @@ fn checked_weak_transport_balances_tokens_before_and_after_destruction() {
             crate::NC_E_NOINTERFACE
         );
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before);
-        // SAFETY: the source lends a live header; acquisition adds only one weak owner.
-        let lender = unsafe { crate::testing::weak_borrow_from_raw::<IUnknown>(NcSharedWeakRaw { control }) }.unwrap();
-        let acquired = unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::default()) }.unwrap();
+        // SAFETY: the source provides a live header; acquisition adds only one weak owner.
+        let weak_borrow = unsafe { crate::testing::weak_borrow_from_raw::<IUnknown>(NcSharedWeakRaw { control }) }.unwrap();
+        let acquired = unsafe { ComWeak::<IUnknown>::decode_value(&weak_borrow, &mut ValueBudget::default()) }.unwrap();
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before + 1);
         assert_eq!(unsafe { (*control).strong_count.load(Ordering::Relaxed) }, if expired { 0 } else { 1 });
         drop(acquired);
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before);
         // A rejected conversion neither acquires nor releases the caller's token.
         assert_eq!(
-            unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::new(0, 0, 0)) }.unwrap_err(),
+            unsafe { ComWeak::<IUnknown>::decode_value(&weak_borrow, &mut ValueBudget::new(0, 0, 0)) }.unwrap_err(),
             crate::NC_E_OUT_OF_RANGE
         );
         assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, before);
@@ -775,8 +775,12 @@ fn shared_diagnostics_cap_without_losing_owners() {
     let (first, second, full, remaining) = unsafe {
         let header = &*control;
         header.strong_count.store(cap, Ordering::Relaxed);
-        let first = crate::testing::clone_shared_from_raw::<IUnknown>(shared_owner(raw).as_raw_shared_borrow()).into_raw().view;
-        let second = crate::testing::clone_shared_from_raw::<IUnknown>(shared_owner(raw).as_raw_shared_borrow()).into_raw().view;
+        let first = crate::testing::clone_shared_from_raw::<IUnknown>(shared_owner(raw).as_raw_shared_borrow())
+            .into_raw()
+            .view;
+        let second = crate::testing::clone_shared_from_raw::<IUnknown>(shared_owner(raw).as_raw_shared_borrow())
+            .into_raw()
+            .view;
         let full = header.strong_count.load(Ordering::Relaxed);
         let remaining = NcSharedLifetimeState::release(present(control));
         // All synthetic references are raw. Restore the sole real owner's

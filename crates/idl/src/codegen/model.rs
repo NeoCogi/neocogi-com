@@ -88,7 +88,7 @@ pub enum InterfaceBorrow {
     Shared,
     /// Shared access or canonical absence.
     OptionalShared,
-    /// Required exclusive access, supplied by a live mutable lender.
+    /// Required exclusive access, supplied by a live mutable borrow source.
     Mutable,
     /// Exclusive access or canonical absence.
     OptionalMutable,
@@ -114,12 +114,12 @@ pub enum AbiReturnKind {
     BorrowedResult {
         /// Exact interface marker of the borrowed result.
         interface_ty: Box<Type>,
-        /// Whether the lender supplies an exclusive reborrow.
+        /// Whether the borrow source supplies an exclusive reborrow.
         mutable: bool,
         /// Whether a two-null pair denotes absence.
         optional: bool,
     },
-    /// Optional interface borrow delivered while its lender is active.
+    /// Optional interface borrow delivered while its borrow source is active.
     ScopedBorrow {
         /// Exact generated interface marker passed to the scoped callback.
         interface_ty: Box<Type>,

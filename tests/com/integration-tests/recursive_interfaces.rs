@@ -174,7 +174,7 @@ static FOREIGN_EXCHANGE: consumer::IExchangeVTable = consumer::IExchangeVTable {
 
 /// Converts a consumer argument to the producer's exact revision before forwarding.
 unsafe extern "C" fn foreign_accept(object: *mut core::ffi::c_void, value: neocogi_com_sdk::ComRaw<consumer::IValueAbi>) -> NcStatus {
-    // SAFETY: the caller lends a live pair with a readable table. The adapter
+    // SAFETY: the caller provides a live pair with a readable table. The adapter
     // must establish the producer's signed revision before entering its thunk.
     let value = match unsafe { ComRef::<producer::IValueAbi>::try_from_raw(value.cast()) } {
         Ok(value) => value,

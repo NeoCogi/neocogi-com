@@ -305,7 +305,7 @@ struct SaveReceipt {
     bytes: Vec<u8>,
 }
 
-/// Copies one complete document while the raw ABI lends its storage.
+/// Copies one complete document while the raw ABI provides its storage.
 ///
 /// # Safety
 /// `data` exclusively borrows a live SaveReceipt until this callback returns.
@@ -314,7 +314,7 @@ unsafe extern "C" fn receive_saved_document(data: *mut core::ffi::c_void, bytes:
     if data.is_null() || (len != 0 && bytes.is_null()) {
         return neocogi_com_sdk::NC_E_POINTER;
     }
-    // SAFETY: The test lends this exact receipt exclusively for the synchronous call.
+    // SAFETY: The test provides this exact receipt exclusively for the synchronous call.
     let receipt = unsafe { &mut *data.cast::<SaveReceipt>() };
     if receipt.calls != 0 {
         return neocogi_com_sdk::NC_E_INVALID_ARG;
@@ -337,7 +337,7 @@ fn plugin_registration_recovers_existing_context_through_raw_api() {
         return;
     }
     let host = crate::initialize_process();
-    // SAFETY: This host lends its complete immutable process-lived service graph.
+    // SAFETY: This host provides its complete immutable process-lived service graph.
     assert_eq!(unsafe { neocogi_com_sdk::validate_host_api(host) }, neocogi_com_sdk::NC_OK);
     // SAFETY: The admitted persistence table remains mapped for the entire test.
     let api = unsafe { &*host.persistence };

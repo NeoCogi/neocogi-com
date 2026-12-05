@@ -27,7 +27,7 @@ loader and metadata utilities without initializing the plugin catalog.
 See [the role and dependency guide](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/COM.md#hosts-callers-and-implementations)
 for the complete graph and startup/call sequence.
 
-An implementation dynamic library exports `nc_get_plugin_descriptor`, lending an
+An implementation dynamic library exports `nc_get_plugin_descriptor`, providing an
 immutable descriptor with plugin metadata, hard dependencies, the signed root
 factory IID and signature, and bootstrap. The selected image must export the
 getter, which can be an explicit Apple reexport or Windows export forwarder.
@@ -101,7 +101,7 @@ For linked startup, `initialize_runtime()` admits the host service graph and
 returns a safe `neocogi_com_sdk::RuntimeHandle`. It invokes no plugin, and repeated
 calls use the same host. `com_main` calls this typed constructor, including with
 an explicit dependency/module path.
-`initialize_process()` lends the raw C description for service ABI callers. Its
+`initialize_process()` provides the raw C description for service ABI callers. Its
 immutable `NcHostApi`, child tables, state and code remain process/instance-lived
 even after application main returns. The three existing C tables remain separate
 services. Callbacks execute here and reach this host's one private registry;

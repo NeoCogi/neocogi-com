@@ -2,7 +2,7 @@
 //! NCB remains the default format; this shim owns no codec implementation.
 use neocogi_com_sdk::{NcPluginDescriptor, NcStatus};
 
-/// Lends the reusable library's immutable plugin descriptor to the native loader.
+/// Provides the reusable library's immutable plugin descriptor to the native loader.
 ///
 /// # Safety
 /// `output` must be null or writable for one descriptor pointer. The caller must
@@ -15,7 +15,7 @@ pub unsafe extern "C" fn nc_get_plugin_descriptor(output: *mut *const NcPluginDe
 
 #[cfg(test)]
 mod tests {
-    /// The shim lends the rlib's exact descriptor and validates nullable output.
+    /// The shim provides the rlib's exact descriptor and validates nullable output.
     #[test]
     fn discovery_preserves_descriptor_identity() {
         // SAFETY: a null slot is explicitly rejected by the native discovery ABI.

@@ -97,7 +97,7 @@ macro_rules! exercise {
         assert_eq!(factory.validate(8, NcCopyFromBufferOffset::new(0, STATE), 0), Err(NC_E_INVALID_ARG));
         let input = NcCopyFromBufferOffset::new(0, STATE);
         assert_eq!(factory.restore(8, input, children.as_com_ref()).unwrap_err(), NC_E_INVALID_ARG);
-        assert_eq!(children.count(), Ok(0), "a failed restore leaves the lender live");
+        assert_eq!(children.count(), Ok(0), "a failed restore leaves the child list borrow live");
         let one = ComArc::<IUnknown>::new($implementation(1)).query::<$api::IObjectChildrenAbi>().unwrap();
         for list in [children.as_com_ref(), one.as_com_ref()] {
             let restored = factory.restore(7, input, list).unwrap();

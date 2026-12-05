@@ -65,7 +65,7 @@ fn borrowed_downgrade_at_strong_limit() {
     let counts = unsafe { header_counts(control) };
     let mut token = NcSharedWeakRaw::null();
     let original_strong = counts.strong.swap(COUNT_LIMIT, Relaxed);
-    // SAFETY: The C owner still lends genuine backing and the output is writable.
+    // SAFETY: The C owner still provides genuine backing and the output is writable.
     let status = unsafe { nc_test_shared_downgrade(owner.as_raw_shared_borrow(), &mut token) };
     let seeded_strong = counts.strong.swap(original_strong, Relaxed);
 
@@ -75,7 +75,7 @@ fn borrowed_downgrade_at_strong_limit() {
     assert_eq!(seeded_strong, COUNT_LIMIT);
     assert_eq!(counts.weak.load(Relaxed), 2);
     let mut cloned = NcSharedWeakRaw::null();
-    // SAFETY: The token lends its backing for weak clone and the output is writable.
+    // SAFETY: The token provides its backing for weak clone and the output is writable.
     assert_eq!(unsafe { nc_test_weak_clone(token, &mut cloned) }, NC_OK);
     assert_eq!(cloned.control, control);
     assert_eq!(counts.strong.load(Relaxed), 1);
@@ -99,7 +99,7 @@ fn borrowed_live_upgrade_at_weak_limit() {
     // SAFETY: The original C owner anchors unaliased fixture counts until teardown.
     let counts = unsafe { header_counts(owner.view.object.cast()) };
     let mut token = NcSharedWeakRaw::null();
-    // SAFETY: The C owner lends its backing for downgrade and the output is writable.
+    // SAFETY: The C owner provides its backing for downgrade and the output is writable.
     assert_eq!(unsafe { nc_test_shared_downgrade(owner.as_raw_shared_borrow(), &mut token) }, NC_OK);
     assert_eq!(token.control, owner.view.object.cast());
     assert_eq!(counts.weak.load(Relaxed), 2);
@@ -110,7 +110,7 @@ fn borrowed_live_upgrade_at_weak_limit() {
         // Preload the output's bytes with a nonempty view to observe clearing.
         let mut output = NcRawSharedOwner { view: owner.view };
         counts.weak.store(COUNT_LIMIT, Relaxed);
-        // SAFETY: The token lends its backing and the request and output are valid.
+        // SAFETY: The token provides its backing and the request and output are valid.
         let status = unsafe { nc_test_weak_upgrade(token, &requested, &mut output) };
         let seeded_weak = counts.weak.swap(2, Relaxed);
         assert_eq!(status, expected);
@@ -121,7 +121,7 @@ fn borrowed_live_upgrade_at_weak_limit() {
 
     let mut output = NcRawSharedOwner::null();
     counts.weak.store(COUNT_LIMIT, Relaxed);
-    // SAFETY: The token lends its backing and the request and output are valid.
+    // SAFETY: The token provides its backing and the request and output are valid.
     let status = unsafe { nc_test_weak_upgrade(token, &IUnknown::INTERFACE_ID, &mut output) };
     let seeded_weak = counts.weak.swap(2, Relaxed);
     assert_eq!(status, NC_OK);
@@ -147,7 +147,7 @@ fn borrowed_expired_upgrade_at_weak_limit() {
     // SAFETY: The C owner and then the weak token anchor the counts before teardown.
     let counts = unsafe { header_counts(owner.view.object.cast()) };
     let mut token = NcSharedWeakRaw::null();
-    // SAFETY: The C owner lends its backing for downgrade and the output is writable.
+    // SAFETY: The C owner provides its backing for downgrade and the output is writable.
     assert_eq!(unsafe { nc_test_shared_downgrade(owner.as_raw_shared_borrow(), &mut token) }, NC_OK);
     assert_eq!(token.control, owner.view.object.cast());
     assert_eq!(counts.weak.load(Relaxed), 2);
@@ -159,7 +159,7 @@ fn borrowed_expired_upgrade_at_weak_limit() {
 
     let stale = NcInterfaceId::new(IUnknown::IID, NcAbiDigest::EMPTY);
     counts.weak.store(COUNT_LIMIT, Relaxed);
-    // SAFETY: The expired token still lends genuine backing and the request and output are valid.
+    // SAFETY: The expired token still provides genuine backing and the request and output are valid.
     let status = unsafe { nc_test_weak_upgrade(token, &stale, &mut output) };
     let seeded_weak = counts.weak.swap(1, Relaxed);
     assert_eq!(status, NC_E_DROPPED);

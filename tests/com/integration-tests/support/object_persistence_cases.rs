@@ -15,7 +15,7 @@ use neocogi_com_sdk::persistence::*;
 /// context can then retain the intended shared factory until its own release.
 #[test]
 fn factory_registration_retains_the_borrowed_factory() {
-    // SAFETY: The linked runtime lends an immutable table for the process lifetime.
+    // SAFETY: The linked runtime provides an immutable table for the process lifetime.
     let api = unsafe { neocogi_com_host::initialize_process().persistence.as_ref() }.unwrap();
     let mut context = core::ptr::null_mut();
     // SAFETY: Fresh local output. All context operations stay on this thread.
