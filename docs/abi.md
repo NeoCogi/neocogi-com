@@ -1184,6 +1184,11 @@ count derives from authoritative records. Inspection-only pins therefore remain
 outside that bound; build tooling inspects in a short-lived process. There is no
 unloading, path discovery, recursive dependency loading or an independently initialized runtime.
 
+The Rust dependency planner uses the same constant to bound all input artifacts
+in one plan. `neocogi-inspect plan` checks the number of paths before opening
+any libraries. A dependency order covers only the selected artifacts. Live
+registration still checks the host's current catalog and remaining capacity.
+
 ## Unregistered inspection and errors
 
 `RuntimeHandle::with_plugin_library_descriptor(path, callback)` remains unsafe: the

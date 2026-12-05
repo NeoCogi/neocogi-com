@@ -6,11 +6,10 @@
 //! cannot change the dependency-first output or impose filesystem discovery policy.
 
 use core::fmt;
-use std::collections::{BTreeSet, HashMap};
 use std::string::String;
 use std::vec::Vec;
 
-use neocogi_com::NcGuid;
+use neocogi_com::{NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS, NcGuid};
 
 use super::PluginInspection;
 
@@ -18,6 +17,11 @@ use super::PluginInspection;
 /// load order.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PluginDependencyPlanError {
+    /// The plan exceeds the stock host's maximum number of dynamic plugins.
+    TooManyPlugins {
+        /// Number of artifacts supplied to the planner.
+        count: usize,
+    },
     /// Two inspected identities disagree about the GUID/name mapping.
     IdentityMappingConflict {
         /// GUID of the first conflicting identity.
@@ -49,9 +53,12 @@ pub enum PluginDependencyPlanError {
 }
 
 impl fmt::Display for PluginDependencyPlanError {
-    /// Formats identity, missing-edge, duplicate, or cycle detail for tooling.
+    /// Formats capacity, identity, or dependency errors for tooling.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::TooManyPlugins { count } => {
+                write!(f, "cannot plan {count} plugins (maximum {NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS})")
+            }
             Self::IdentityMappingConflict {
                 first_id,
                 first_name,
@@ -77,61 +84,62 @@ impl std::error::Error for PluginDependencyPlanError {}
 
 /// Returns input indices in deterministic dependency-first load order.
 ///
-/// This function never loads plugins. All hard dependencies must be present in
-/// `plugins`; duplicate identities, missing dependencies, and cycles are
-/// rejected. It also rejects a GUID associated with multiple
-/// qualified names or one qualified name associated with multiple GUIDs among
-/// the selected plugins. Independent nodes are ordered
-/// by GUID field value so filesystem enumeration order cannot affect the result.
+/// At most [`NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS`] input artifacts may be supplied.
+/// The limit is checked before inspecting the supplied identities. This function
+/// only uses existing metadata. All hard dependencies must be in `plugins`.
+/// Conflicting GUID/name mappings, duplicate identities, missing dependencies,
+/// and cycles are rejected. Ready plugins are ordered by GUID field value.
 pub fn plan_plugin_load_order(plugins: &[&PluginInspection]) -> Result<Vec<usize>, PluginDependencyPlanError> {
-    validate_identity_mappings(plugins)?;
-    let mut by_id = HashMap::with_capacity(plugins.len());
-    for (index, plugin) in plugins.iter().enumerate() {
-        if by_id.insert(plugin.plugin_id, index).is_some() {
-            return Err(PluginDependencyPlanError::DuplicatePluginId { plugin_id: plugin.plugin_id });
-        }
+    if plugins.len() > NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS {
+        return Err(PluginDependencyPlanError::TooManyPlugins { count: plugins.len() });
     }
 
-    let mut indegree = vec![0usize; plugins.len()];
+    let mut indices = [0; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS];
+    let indices = &mut indices[..plugins.len()];
+    for (index, slot) in indices.iter_mut().enumerate() {
+        *slot = index;
+    }
+    sort_and_validate_identities(plugins, indices)?;
+
+    // Dependency counts, dependents, and ready bits use GUID order. The sorted
+    // indices map each GUID rank back to its original position in the input.
+    let mut indegree = [0; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS];
     let mut dependents = vec![Vec::new(); plugins.len()];
-    let mut indices: Vec<_> = (0..plugins.len()).collect();
-    indices.sort_by_key(|&index| guid_key(plugins[index].plugin_id));
-    for &index in &indices {
+    let mut ready = ReadyPlugins::new();
+    for (rank, &index) in indices.iter().enumerate() {
         let plugin = plugins[index];
         for dependency_id in &plugin.dependencies {
-            let Some(&dependency_index) = by_id.get(dependency_id) else {
+            let Ok(dependency_rank) = indices.binary_search_by_key(&guid_key(*dependency_id), |&index| guid_key(plugins[index].plugin_id)) else {
                 return Err(PluginDependencyPlanError::MissingDependency {
                     plugin_id: plugin.plugin_id,
                     dependency_id: *dependency_id,
                 });
             };
-            indegree[index] += 1;
-            dependents[dependency_index].push(index);
+            dependents[dependency_rank].push(rank);
+        }
+        indegree[rank] = plugin.dependencies.len();
+        if indegree[rank] == 0 {
+            ready.insert(rank);
         }
     }
 
-    let mut ready: BTreeSet<_> = indegree
-        .iter()
-        .enumerate()
-        .filter(|&(_, &degree)| degree == 0)
-        .map(|(index, _)| (guid_key(plugins[index].plugin_id), index))
-        .collect();
     let mut ordered = Vec::with_capacity(plugins.len());
-    while let Some((_, index)) = ready.pop_first() {
-        ordered.push(index);
-        for &dependent in &dependents[index] {
+    while let Some(rank) = ready.pop_first() {
+        ordered.push(indices[rank]);
+        for &dependent in &dependents[rank] {
             indegree[dependent] -= 1;
             if indegree[dependent] == 0 {
-                ready.insert((guid_key(plugins[dependent].plugin_id), dependent));
+                ready.insert(dependent);
             }
         }
     }
 
     if ordered.len() != plugins.len() {
         let plugin_ids = indices
-            .into_iter()
-            .filter(|&index| indegree[index] != 0)
-            .map(|index| plugins[index].plugin_id)
+            .iter()
+            .enumerate()
+            .filter(|&(rank, _)| indegree[rank] != 0)
+            .map(|(_, &index)| plugins[index].plugin_id)
             .collect();
         return Err(PluginDependencyPlanError::DependencyCycle { plugin_ids });
     }
@@ -139,21 +147,83 @@ pub fn plan_plugin_load_order(plugins: &[&PluginInspection]) -> Result<Vec<usize
     Ok(ordered)
 }
 
-/// Enforces a one-to-one mapping and reports the first conflicting input pair.
-fn validate_identity_mappings(plugins: &[&PluginInspection]) -> Result<(), PluginDependencyPlanError> {
-    for (index, first) in plugins.iter().enumerate() {
-        for second in &plugins[index + 1..] {
-            if (first.plugin_id == second.plugin_id) != (first.qualified_name == second.qualified_name) {
-                return Err(PluginDependencyPlanError::IdentityMappingConflict {
-                    first_id: first.plugin_id,
-                    first_name: first.qualified_name.clone(),
-                    second_id: second.plugin_id,
-                    second_name: second.qualified_name.clone(),
-                });
+/// Sorts the input permutation first by name, then by GUID for graph lookup.
+/// Conflicts precede duplicate IDs, and both diagnostics follow input order.
+fn sort_and_validate_identities(plugins: &[&PluginInspection], indices: &mut [usize]) -> Result<(), PluginDependencyPlanError> {
+    // Within each group, the first input and its first disagreement are the
+    // earliest conflicting pair. Compare those pairs across both kinds of group.
+    indices.sort_unstable_by_key(|&index| (plugins[index].qualified_name.as_str(), index));
+    let mut conflict = indices
+        .chunk_by(|&left, &right| plugins[left].qualified_name == plugins[right].qualified_name)
+        .filter_map(|group| {
+            let first = group[0];
+            group[1..]
+                .iter()
+                .copied()
+                .find(|&second| plugins[first].plugin_id != plugins[second].plugin_id)
+                .map(|second| (first, second))
+        })
+        .min();
+
+    indices.sort_unstable_by_key(|&index| (guid_key(plugins[index].plugin_id), index));
+    let mut duplicate = None::<usize>;
+    for group in indices.chunk_by(|&left, &right| plugins[left].plugin_id == plugins[right].plugin_id) {
+        if let [first, second, ..] = *group {
+            duplicate = Some(duplicate.map_or(second, |previous| previous.min(second)));
+            if let Some(other) = group[1..]
+                .iter()
+                .copied()
+                .find(|&other| plugins[first].qualified_name != plugins[other].qualified_name)
+            {
+                let pair = (first, other);
+                conflict = Some(conflict.map_or(pair, |previous| previous.min(pair)));
             }
         }
     }
+
+    if let Some((first, second)) = conflict {
+        return Err(PluginDependencyPlanError::IdentityMappingConflict {
+            first_id: plugins[first].plugin_id,
+            first_name: plugins[first].qualified_name.clone(),
+            second_id: plugins[second].plugin_id,
+            second_name: plugins[second].qualified_name.clone(),
+        });
+    }
+    if let Some(second) = duplicate {
+        return Err(PluginDependencyPlanError::DuplicatePluginId { plugin_id: plugins[second].plugin_id });
+    }
     Ok(())
+}
+
+/// Number of consecutive GUID ranks stored per ready-set word.
+const RANKS_PER_WORD: usize = u64::BITS as usize;
+
+/// Fixed bit set of GUID ranks whose dependencies have all been scheduled.
+struct ReadyPlugins {
+    /// One bit per possible rank, from least to greatest GUID.
+    words: [u64; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS.div_ceil(RANKS_PER_WORD)],
+}
+
+impl ReadyPlugins {
+    /// Creates an empty set.
+    fn new() -> Self {
+        Self {
+            words: [0; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS.div_ceil(RANKS_PER_WORD)],
+        }
+    }
+
+    /// Marks a plugin with no remaining dependencies ready to schedule.
+    fn insert(&mut self, rank: usize) {
+        self.words[rank / RANKS_PER_WORD] |= 1 << (rank % RANKS_PER_WORD);
+    }
+
+    /// Removes the ready plugin with the smallest GUID.
+    fn pop_first(&mut self) -> Option<usize> {
+        let (index, word) = self.words.iter_mut().enumerate().find(|(_, word)| **word != 0)?;
+        let rank = index * RANKS_PER_WORD + word.trailing_zeros() as usize;
+        *word &= *word - 1;
+        Some(rank)
+    }
 }
 
 /// Converts a GUID into an orderable field tuple for deterministic tie-breaking.
@@ -242,6 +312,48 @@ mod tests {
                 second_id: guid(1),
                 second_name: "nc.tests.different".to_string(),
             })
+        );
+    }
+
+    #[test]
+    fn name_conflicts_precede_duplicates_and_missing_dependencies() {
+        let first = plugin(1, &[99]);
+        let duplicate = plugin(1, &[]);
+        let mut same_name = plugin(2, &[]);
+        same_name.qualified_name.clone_from(&first.qualified_name);
+        let mut same_guid = plugin(1, &[]);
+        same_guid.qualified_name = "nc.tests.other".to_string();
+
+        assert_eq!(
+            plan_plugin_load_order(&[&first, &duplicate, &same_name, &same_guid]),
+            Err(PluginDependencyPlanError::IdentityMappingConflict {
+                first_id: guid(1),
+                first_name: first.qualified_name.clone(),
+                second_id: guid(2),
+                second_name: first.qualified_name.clone(),
+            })
+        );
+    }
+
+    #[test]
+    fn plans_at_capacity_and_rejects_the_next_input() {
+        let max = NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS;
+        let mut plugins: Vec<_> = (0..max as u32).rev().map(|id| plugin(id, &[])).collect();
+        // The greatest GUID unlocks the lowest GUID, which makes every other
+        // plugin ready. Those plugins must then be ordered across all words.
+        plugins.last_mut().unwrap().dependencies.push(guid((max - 1) as u32));
+        for plugin in &mut plugins[1..max - 1] {
+            plugin.dependencies.push(guid(0));
+        }
+        let mut input: Vec<_> = plugins.iter().collect();
+        let expected: Vec<_> = [0, max - 1].into_iter().chain((1..max - 1).rev()).collect();
+        assert_eq!(plan_plugin_load_order(&input).unwrap(), expected);
+
+        // Capacity is checked first, even if the extra artifact is a duplicate.
+        input.push(&plugins[0]);
+        assert_eq!(
+            plan_plugin_load_order(&input),
+            Err(PluginDependencyPlanError::TooManyPlugins { count: max + 1 })
         );
     }
 

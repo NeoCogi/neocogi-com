@@ -3,6 +3,8 @@
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
+use neocogi_com::NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS;
+
 /// Documents split value arguments; output paths remain literal native values.
 pub(crate) const USAGE: &str = "\
 Usage:
@@ -71,7 +73,7 @@ pub(crate) fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Com
     }
 }
 
-/// Parses multiple libraries while split output values retain native path identity.
+/// Parses a bounded list of libraries while split output values retain native path identity.
 fn parse_plan(mut args: impl Iterator<Item = OsString>) -> Result<Command, String> {
     let mut libraries = Vec::new();
     let mut format = OutputFormat::Json;
@@ -89,6 +91,9 @@ fn parse_plan(mut args: impl Iterator<Item = OsString>) -> Result<Command, Strin
         } else if arg.to_string_lossy().starts_with('-') {
             return Err(format!("unknown plan option `{}`", arg.to_string_lossy()));
         } else {
+            if libraries.len() == NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS {
+                return Err(format!("plan accepts at most {NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS} library paths"));
+            }
             libraries.push(PathBuf::from(arg));
         }
     }
@@ -372,5 +377,21 @@ mod tests {
             }
             _ => panic!("expected plan command"),
         }
+    }
+
+    #[test]
+    fn plan_limits_library_paths_before_inspection() {
+        let max = NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS;
+        let args = |count| {
+            ["neocogi-inspect", "plan", "--format", "text"]
+                .into_iter()
+                .chain(core::iter::repeat_n("plugin.so", count))
+                .map(OsString::from)
+        };
+        let Command::Plan { libraries, .. } = parse_args(args(max)).unwrap() else {
+            panic!("expected plan command");
+        };
+        assert_eq!(libraries.len(), max);
+        assert_eq!(parse_args(args(max + 1)).err().unwrap(), format!("plan accepts at most {max} library paths"));
     }
 }

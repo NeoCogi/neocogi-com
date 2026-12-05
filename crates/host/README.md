@@ -129,8 +129,9 @@ returns owned metadata without registering or acquiring a plugin root, but it pi
 every successfully opened library for the inspector process lifetime. A
 short-lived process bounds that retention. Inspection does not add plugin
 catalog records, so its pinned handles are outside the 1,024-record live-load
-ceiling. The planner sorts already-inspected
-descriptions; it does not find paths or load dependencies.
+ceiling. The planner sorts up to `NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS`
+already-inspected descriptions. The resulting order covers the supplied artifacts
+and omits current catalog state. The caller selects paths and loads dependencies.
 
 Native loading, owned inspection and synchronous descriptor callbacks share one
 open-and-admit boundary returning the existing validated descriptor wrapper.

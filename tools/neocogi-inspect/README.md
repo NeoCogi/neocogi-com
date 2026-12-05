@@ -52,8 +52,11 @@ Unknown fields and unsupported schema versions are rejected. The artifact record
 the plugin and its root factory. Source-level method and value definitions belong
 to [local IDL metadata](https://docs.rs/neocogi-com-sdk/0.4.0/neocogi_com_sdk/idl_metadata/index.html).
 
-`plan` rejects duplicate plugin identities, missing hard dependencies, and
-cycles. Successful plans list plugins before dependents in deterministic order.
+`plan` accepts up to 1,024 library paths and checks that limit before opening any
+libraries. It rejects identity conflicts, duplicate plugins, missing hard
+dependencies, and cycles. Successful plans list plugins before dependents in
+deterministic order. A running host checks its remaining dynamic registration
+capacity when loading the selected libraries.
 A cycle error lists all plugin identities blocked by cycles, including plugins
 that depend on them. JSON plans preserve source pathnames as Unicode strings.
 After inspection and dependency validation, a source pathname outside Unicode
