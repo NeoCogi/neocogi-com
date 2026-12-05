@@ -188,20 +188,22 @@ impl DebugState {
 
     /// Snapshots matching registrations and invokes them outside the registry lock.
     pub(crate) fn emit(&self, severity: u32, value_type: u32, message: &NcDebugMessage) {
-        // Snapshotting reference-counted records keeps them alive after releasing
-        // the registry lock. The active/in-flight transition below decides
-        // whether each snapshotted callback may still begin.
-        let callbacks = {
+        // Registration uses the same bound. Owning an Arc per match keeps each
+        // record alive after unlocking without allocating snapshot storage.
+        let mut callbacks = [const { None }; NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS];
+        {
             let registry = self.lock_registry();
-            registry
+            for (index, messenger) in registry
                 .messengers
                 .iter()
                 .filter(|messenger| messenger.matches(severity, value_type))
-                .cloned()
-                .collect::<Vec<_>>()
-        };
+                .enumerate()
+            {
+                callbacks[index] = Some(Arc::clone(messenger));
+            }
+        }
 
-        for messenger in callbacks {
+        for messenger in callbacks.into_iter().flatten() {
             let Some(_guard) = messenger.begin_callback() else {
                 continue;
             };
@@ -234,7 +236,7 @@ pub(crate) unsafe extern "C" fn destroy_messenger(handle: u64) {
 mod tests {
     use super::*;
     use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use neocogi_com::{NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_TYPE_RUNTIME, NcDebugMessengerCreateInfo, NcUtf8View};
+    use neocogi_com::{NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_SEVERITY_INFO, NC_DEBUG_TYPE_RUNTIME, NcDebugMessengerCreateInfo, NcUtf8View};
     use std::sync::{Arc, Barrier};
 
     unsafe extern "C" fn count_callback(_severity: u32, _value_type: u32, _message: *const NcDebugMessage, user_data: *mut c_void) {
@@ -266,6 +268,85 @@ mod tests {
         debug.destroy_messenger(handle);
         debug.emit(NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_TYPE_RUNTIME, &message);
         assert_eq!(count.load(Ordering::Relaxed), 1);
+    }
+
+    /// Positions appended by one callback let the test check creation order.
+    struct OrderedCallback<'a> {
+        /// Delivery log shared across the test's registrations.
+        order: &'a Mutex<Vec<usize>>,
+        /// Zero-based position assigned during registration.
+        position: usize,
+    }
+
+    /// Appends the registration's position to the delivery log.
+    unsafe extern "C" fn record_callback(_severity: u32, _value_type: u32, _message: *const NcDebugMessage, user_data: *mut c_void) {
+        // SAFETY: The test retains each callback record through destruction.
+        let record = unsafe { &*user_data.cast::<OrderedCallback<'_>>() };
+        record.order.lock().unwrap().push(record.position);
+    }
+
+    #[test]
+    fn full_snapshot_delivers_callbacks_in_registration_order() {
+        const CAPACITY: usize = NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS;
+        let debug = DebugState::new();
+        let order = Mutex::new(Vec::with_capacity(CAPACITY));
+        let records: [_; CAPACITY] = core::array::from_fn(|position| OrderedCallback { order: &order, position });
+        let mut handles = [0; CAPACITY];
+        for (record, handle) in records.iter().zip(&mut handles) {
+            let info = NcDebugMessengerCreateInfo {
+                size: core::mem::size_of::<NcDebugMessengerCreateInfo>(),
+                severity_mask: NC_DEBUG_SEVERITY_ERROR,
+                value_type_mask: NC_DEBUG_TYPE_RUNTIME,
+                callback: Some(record_callback),
+                user_data: core::ptr::from_ref(record).cast_mut().cast(),
+            };
+            // SAFETY: Each record and its shared delivery log remain valid until removal below.
+            assert_eq!(unsafe { debug.create_messenger(&info, handle) }, NC_OK);
+        }
+
+        let message = NcDebugMessage::info(NcUtf8View::EMPTY);
+        debug.emit(NC_DEBUG_SEVERITY_INFO, NC_DEBUG_TYPE_RUNTIME, &message);
+        assert!(order.lock().unwrap().is_empty());
+        debug.emit(NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_TYPE_RUNTIME, &message);
+        assert!(order.lock().unwrap().iter().copied().eq(0..CAPACITY));
+
+        for handle in handles {
+            debug.destroy_messenger(handle);
+        }
+    }
+
+    /// Re-emits the message at a severity that selects the nested registration.
+    unsafe extern "C" fn emit_info_from_callback(_severity: u32, value_type: u32, message: *const NcDebugMessage, user_data: *mut c_void) {
+        // SAFETY: The test supplies the live state. The message remains live for this nested synchronous call.
+        unsafe { &*user_data.cast::<DebugState>() }.emit(NC_DEBUG_SEVERITY_INFO, value_type, unsafe { &*message });
+    }
+
+    #[test]
+    fn callback_can_emit_a_nested_diagnostic() {
+        let debug = DebugState::new();
+        let count = AtomicUsize::new(0);
+        let outer = NcDebugMessengerCreateInfo {
+            size: core::mem::size_of::<NcDebugMessengerCreateInfo>(),
+            severity_mask: NC_DEBUG_SEVERITY_ERROR,
+            value_type_mask: NC_DEBUG_TYPE_RUNTIME,
+            callback: Some(emit_info_from_callback),
+            user_data: core::ptr::from_ref(&debug).cast_mut().cast(),
+        };
+        let nested = NcDebugMessengerCreateInfo {
+            severity_mask: NC_DEBUG_SEVERITY_INFO,
+            callback: Some(count_callback),
+            user_data: core::ptr::from_ref(&count).cast_mut().cast(),
+            ..outer
+        };
+        let mut outer_handle = 0;
+        let mut nested_handle = 0;
+        // SAFETY: The pointed-to state and counter live until both registrations are removed.
+        assert_eq!(unsafe { debug.create_messenger(&outer, &mut outer_handle) }, NC_OK);
+        assert_eq!(unsafe { debug.create_messenger(&nested, &mut nested_handle) }, NC_OK);
+        debug.emit(NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_TYPE_RUNTIME, &NcDebugMessage::info(NcUtf8View::EMPTY));
+        assert_eq!(count.load(Ordering::Relaxed), 1);
+        debug.destroy_messenger(nested_handle);
+        debug.destroy_messenger(outer_handle);
     }
 
     #[test]

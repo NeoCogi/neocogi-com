@@ -4,6 +4,9 @@ use core::{mem::MaybeUninit, ptr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use neocogi_com_sdk::*;
 
+#[path = "support/allocation_probe.rs"]
+mod allocation_probe;
+
 /// Counts bootstrap calls so metadata operations cannot silently acquire objects.
 static ACQUIRES: AtomicUsize = AtomicUsize::new(0);
 /// Distinguishes the consumer's implementation-level miss from every other entry.
@@ -29,6 +32,39 @@ fn description(name: &'static str, dependencies: &'static [NcPluginDependencyDes
         root_factory: IUnknown::INTERFACE_ID,
         acquire: Some(acquire),
     }))
+}
+
+/// Counts synchronous validation diagnostics without allocating in the callback.
+unsafe extern "C" fn count_diagnostic(_severity: u32, _kind: u32, _message: *const NcDebugMessage, user_data: *mut core::ffi::c_void) {
+    // SAFETY: The caller retains the counter until each messenger is destroyed.
+    unsafe { &*user_data.cast::<AtomicUsize>() }.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Exercises the full debug snapshot through the public plugin registration path.
+fn assert_missing_dependency_diagnostic(runtime: RuntimeHandle, consumer: &'static NcPluginDescriptor) {
+    let count = AtomicUsize::new(0);
+    let create_info = NcDebugMessengerCreateInfo {
+        size: core::mem::size_of::<NcDebugMessengerCreateInfo>(),
+        severity_mask: NC_DEBUG_SEVERITY_ERROR,
+        value_type_mask: NC_DEBUG_TYPE_VALIDATION,
+        callback: Some(count_diagnostic),
+        user_data: ptr::from_ref(&count).cast_mut().cast(),
+    };
+    let messengers: [_; NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS] = core::array::from_fn(|_| {
+        // SAFETY: The thread-safe counter outlives every registration.
+        unsafe { runtime.debug().create_messenger(&create_info) }.unwrap()
+    });
+
+    let probe = allocation_probe::Probe::start(None);
+    // SAFETY: `description` supplies immutable process-lived metadata and code.
+    let status = unsafe { runtime.register_plugin_descriptor(consumer) }.map(|_| ());
+    let report = probe.finish();
+    drop(messengers);
+
+    assert_eq!(status, Err(NC_E_NOT_FOUND));
+    assert_eq!(count.load(Ordering::Relaxed), NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS);
+    assert_eq!(report.attempts, 0);
+    assert_eq!(report.denied, 0);
 }
 
 /// A separate integration executable starts with an empty process registry.
@@ -61,7 +97,7 @@ fn complete_records_are_coherent_owned_and_stable_across_growth() {
     assert_eq!(unsafe { (api.register_plugin_descriptor)(consumer, &mut saved) }, NC_E_NOT_FOUND);
     assert_eq!(saved, first);
     assert!(runtime.find_plugin(consumer.plugin_id).is_none());
-    assert_eq!(unsafe { runtime.register_plugin_descriptor(consumer) }.map(|_| ()), Err(NC_E_NOT_FOUND));
+    assert_missing_dependency_diagnostic(runtime, consumer);
     unsafe { runtime.register_plugin_descriptor(second) }.unwrap();
     let plugin = unsafe { runtime.register_plugin_descriptor(consumer) }.unwrap();
     assert_eq!(plugin.plugin_id(), consumer.plugin_id);

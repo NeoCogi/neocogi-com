@@ -1336,8 +1336,10 @@ the encoded tree. See [persistence](../crates/host/PERSISTENCE.md) for format
 limits, asset offsets, and cross-document validation boundaries.
 
 `NcDebugApi` separately owns callback messenger creation/destruction. At most
-64 messengers are live; callbacks execute outside runtime catalog locks. Final
-destruction prevents new entry and waits for active callbacks to finish.
+64 messengers are live. The host retains matching records in a fixed-size local
+array in registration order, releases the registry lock, and then invokes the
+callbacks. Snapshot storage requires no heap allocation. Final destruction
+prevents new entry and waits for active callbacks to finish.
 Callbacks may run concurrently on any thread and must not destroy a messenger.
 Callback data is call-scoped. Its lifecycle does not belong in the
 plugin operation table or a persistence context; see [debug ABI](../crates/core/src/runtime_abi/debug.rs).
