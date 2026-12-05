@@ -1,11 +1,9 @@
 # NeoCogi COM
 
 Development SDK `0.5.0-wip-alpha.1` uses **ABI v4 (WIP)**. See the
-[current ABI versions](docs/abi.md#abi-identities-and-versions). Its layouts,
-callbacks and ownership contracts are provisional and may change before release;
-ABI v4 remains provisional.
-Published 0.3.0 packages retain ABI v2/core generation 19; use their release-tag
-documentation for that contract.
+[current ABI specification](docs/abi.md). Layouts, callbacks, and ownership
+contracts may change before release. During WIP, build both sides from the same
+source revision. Published 0.3.0 packages use ABI v2.
 
 [![Crates.io](https://img.shields.io/crates/v/neocogi-com.svg)](https://crates.io/crates/neocogi-com)
 
@@ -17,8 +15,8 @@ protocol.
 This is experimental software. Build the host, plugins and generated interfaces
 with the same SDK release. Loaded plugins stay mapped until the process exits.
 
-The **0.4.0** SDK includes eight packages and uses provisional ABI v3/core
-generation 21. Follow the [0.4.0 walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/getting-started/README.md) to build with the published packages.
+The **0.4.0** SDK includes eight packages and uses ABI v3.
+Follow the [0.4.0 walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/getting-started/README.md) to build with the published packages.
 Persistence applications explicitly supply their selected serialization plugin;
 see [host persistence](crates/host/PERSISTENCE.md).
 

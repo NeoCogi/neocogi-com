@@ -25,7 +25,9 @@ impl CompatibilityReport {
     }
 }
 
-/// Compares validated snapshots, stopping early when native identity differs.
+/// Compares contracts recorded in validated snapshots.
+/// The native ABI version is the sole version of the native contract. WIP
+/// snapshots can share that version even when live builds must be rebuilt together.
 pub(crate) fn check_compatibility(old: &InspectionArtifact, new: &InspectionArtifact) -> CompatibilityReport {
     let mut report = CompatibilityReport::default();
 
@@ -143,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn different_plugin_core_or_target_is_breaking() {
+    fn different_plugin_identity_native_abi_version_or_target_is_breaking() {
         let old = sample_artifact();
 
         let mut new = old.clone();
@@ -153,7 +155,10 @@ mod tests {
 
         let mut new = old.clone();
         new.abi_version += 1;
-        assert!(!check_compatibility(&old, &new).is_compatible());
+        assert_eq!(
+            check_compatibility(&old, &new).breaking,
+            vec![format!("native ABI version changed: {} -> {}", old.abi_version, new.abi_version)]
+        );
 
         let mut new = old.clone();
         new.target.pointer_width = 32;

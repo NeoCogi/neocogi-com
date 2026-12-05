@@ -2,12 +2,13 @@
 
 **SDK 0.5.0-wip-alpha.1 uses ABI v4 while the ABI is WORK IN PROGRESS (WIP).**
 
-One native ABI version covers the shared layouts, callback signatures and
-ownership contracts. The native version stays at 4 during WIP, including through
-incompatible development changes. A version change or release freeze requires
-explicit maintainer direction. Rebuild hosts, plugins and generated consumers
-from the same source revision. Hosts and plugins require a matching header and
-version.
+`NC_COM_ABI_VERSION` is the sole native compatibility version. It covers shared
+layouts, callback signatures, and ownership contracts. It stays at 4 during WIP,
+including through incompatible development changes. Matching headers alone
+cannot distinguish such drafts. Rebuild hosts, plugins, and generated consumers
+from the same source revision. A version change or release freeze requires
+explicit maintainer direction. After freeze, incompatible ABI changes advance
+the version.
 
 This is an ABI between Rust binaries. The host can be built with Rust compiler
 version X and the plugin with version Y. X and Y may match or differ. The C
@@ -16,12 +17,10 @@ target. The parties use the same SDK revision and generated contracts and
 uphold the types, lifetimes, and ownership declared by those contracts.
 Each compiler keeps its private Rust layouts inside its binary.
 
-Published SDK 0.4.0 uses [ABI v3/core 21](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md).
-Published SDK 0.3.0 uses [ABI v2/core 19](https://github.com/NeoCogi/neocogi-com/blob/v0.3.0/docs/abi-v2.md).
+Published SDK 0.4.0 uses [ABI v3](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md).
+Published SDK 0.3.0 uses [ABI v2](https://github.com/NeoCogi/neocogi-com/blob/v0.3.0/docs/abi-v2.md).
 The [ABI v1 specification](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md)
-is available at its release tag. The `NCBA` marker identifies this ABI v4
-cutover and rejects earlier layouts, including `NCAZ`, `NCAY`, `NCAX`, `NCAW`, `NCAV`, `NCAU`,
-`NCAO`, `NCAF` and `NCAB`, before reading descriptor or host table tails.
+is available at its release tag.
 
 The persistence service borrows shared-owned roots and factories. Construction
 and declared ownership establish the matching lifetime header. Serialization
@@ -36,10 +35,12 @@ Opening an image may still execute its initializers and descriptor getter.
 
 | Identity or version | Current authority and purpose |
 | --- | --- |
-| Native ABI | NC_COM_ABI_VERSION == 4; checked in the plugin descriptor and host bundle |
-| Native getter | `nc_get_plugin_descriptor`; fixed C signature and descriptor header |
+| Native ABI | NC_COM_ABI_VERSION == 4, checked in the plugin descriptor and host bundle |
+| Native header marker | `NCBA` (`0x4e434241`), fixed from ABI v4 onward |
+| Native getter | `nc_get_plugin_descriptor`, fixed C signature and descriptor header |
 | Interface contract | IID plus exact 32-byte ABI signature; checked for a particular interface |
 | IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v23 with typed boxed inputs, required callbacks and bound factory acquisition |
+| Inspection JSON | Schema 14, the saved document format. Records the advertised native ABI version. |
 | NCB format | Version 1; independent of live object ownership and lifetime layout |
 
 Live method/vtable dispatch, checked recursive
@@ -921,9 +922,10 @@ and `uint32_t abi_version` at byte offsets 0 and 4. The consumer reads the
 version only after the first word matches `NC_COM_ABI_MAGIC` (`0x4e434241`).
 The version must equal `NC_COM_ABI_VERSION` before the consumer reads the
 complete immutable descriptor. Static registration checks the same header.
-The `NCBA` marker identifies this ABI v4 draft. Earlier `NCAZ`, `NCAY`, `NCAX`, `NCAW`, `NCAV`, `NCAU`, `NCAO`, `NCAF`, `NCAB`, `NCOM` and
-unmarked layouts are rejected before reading the complete descriptor or host
-table. The getter name and both descriptor field offsets remain fixed.
+The getter name, signature, marker value, and header field offsets stay fixed
+from ABI v4 onward. An unrecognized marker is rejected before the reader uses
+the version field. An unsupported ABI version is rejected before the reader
+uses the descriptor body.
 
 The plugin owns the descriptor's storage and code. Static registration requires
 the entire graph to remain immutable for the process lifetime, including referenced
@@ -1199,6 +1201,10 @@ The descriptor graph is borrowed only during the callback; copy needed metadata.
 Do not retain descriptor pointers or panic across the C callback boundary. Once
 opened, the mapping is pinned even if validation or the callback later fails.
 
+`neocogi-inspect diff --compat` compares the saved contract metadata, including
+the numeric ABI version. During WIP, live interoperability requires builds from
+the same revision even when saved snapshots agree.
+
 | Operation | Failure policy |
 | --- | --- |
 | Static registration | Ordinary validation/dependency/identity status; no partial publication. |
@@ -1368,10 +1374,11 @@ See the [native guide](guides/COM_NATIVE.md).
 ## Independent-build compatibility
 
 The Rust compiler versions on the two sides can be selected independently.
-The interoperability contract is a matching target C ABI, the current native
-ABI marker and version, and exact generated signatures from the same SDK
-revision. Only the documented C calling conventions and layouts cross the
-boundary. Allocation and cleanup stay with the allocating module.
+The interoperability contract requires a matching target C ABI, native ABI
+version, and exact generated signatures from the same SDK revision. The fixed
+header identifies the record before version validation. Only the documented C
+calling conventions and layouts cross the boundary. Allocation and cleanup stay
+with the allocating module.
 Optimization, LTO and panic settings can differ under those same rules.
 
 The unpublished Rust [`xtask`](../tools/xtask/README.md) owns the independent

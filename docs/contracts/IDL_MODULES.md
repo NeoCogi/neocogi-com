@@ -1149,9 +1149,9 @@ Cargo-specific routes are selected by `Module::build`. The packaged builder
 parses its own source once to select its `links` owner and dependency records,
 then uses that parsed module in resolution. The raw source record is still
 checked during incoming graph merges. Source graph schema 7
-requires implementations with this namespace and rejects older sidecars. Runtime and
-plugin discovery and the core baseline follow the [ABI version table](../abi.md#abi-identities-and-versions); source routes do not change
-the [canonical signature encoding](#canonical-signatures).
+requires implementations with this namespace and rejects older sidecars. Runtime
+and plugin discovery follow the [native ABI version](../abi.md#abi-identities-and-versions).
+Source routes do not change the [canonical signature encoding](#canonical-signatures).
 
 ### Diagnostics
 
@@ -1200,9 +1200,9 @@ launched by the contract build helper.
 
 The [canonical module encoding](#canonical-signatures) includes threading,
 required projections and the exact identities of referenced core interfaces.
-The numeric core discovery version is a separate admission check, not a
-fingerprint input. The resolver includes exact transitive module fingerprints in each declaration
-signature. The plugin descriptor publishes its root factory's full IID and
+Native admission checks the COM ABI version separately. The resolver includes
+exact transitive module fingerprints in each declaration signature. The plugin
+descriptor publishes its root factory's full IID and
 signature. Binding the factory compares both before its first bootstrap.
 General interface discovery and checked raw imports validate exact identity.
 Matched generated slots carry their declared ownership and access directly.

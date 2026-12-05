@@ -1,8 +1,8 @@
 # Changelog
 
 Development uses provisional **[ABI v4](docs/abi.md#abi-identities-and-versions)**.
-Entries below record development; later entries can supersede older implementation details.
-Historical draft numbers do not define additional supported COM baselines.
+Entries below record development, including changes superseded by later revisions.
+Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
@@ -14,44 +14,42 @@ Historical draft numbers do not define additional supported COM baselines.
 - Rename the scoped storage type to `ScopedComObject` and the vtable
   companion enum variant to `NcComInterfaceCompanion::VTableFor`.
 
-- Use WIP marker `NCBA` and IDL signature encoding v23. Rebuild hosts and
-  plugins together. Generated calls move the sender's exact boxed owner
-  and require live receiver, result storage and scoped callback arguments.
+- Keep `NCBA` as the permanent header marker from ABI v4 onward. Use
+  `NC_COM_ABI_VERSION` as the sole native compatibility version. Rebuild WIP
+  hosts, plugins, and generated consumers from the same revision. Saved
+  inspections compare the recorded contract.
+- Use IDL signature encoding v23. Generated calls move the sender's exact boxed
+  owner and require live receiver, result storage and scoped callback arguments.
   A registered plugin can bind its signed root once for repeated acquisitions.
-  The implementation's `IUnknown` vtable is the first interface table. The numeric ABI stays at 4.
+  The implementation's `IUnknown` vtable is the first interface table.
 
 - Pass a required borrowed child list to persistence factories, with zero entries for a
   leaf. Borrow the build frame's child owners directly and remove heap allocation
-  of the list adapter. The ABI v4 draft marker is `NCAY`.
+  of the list adapter.
 
 - Move admitted shared, boxed and weak owners directly in generated result
   slots. Use one tagged layout for optional owners and borrows. Admit receiver
   addresses once and carry validated weak borrows through borrowed values.
-  This ABI v4 draft uses marker `NCAX` and IDL encoding v21.
+  This change used IDL encoding v21.
 
 - Borrow admitted shared owners for persistence registration and save. Save
   acquires only the active frame's persistence projection. Shared value fields
-  carry a validated shared borrow. The `NCAV` marker identifies the new ABI v4 draft.
+  carry a validated shared borrow.
 
 - Give every shared allocation one common strong/weak header. Shared handles,
   transfers and retainable borrows carry two words. Bytes, strings and
-  persistence child lists support weak observers. The `NCAU` marker identifies
-  the preceding ABI v4 draft, with IDL encoding v19 and inspector schema 14.
+  persistence child lists support weak observers.
 
 - Name the shared owner `ComArc` and its weak observer `ComWeak` in Rust
   and NCIDL. Preserve the selected interface, ownership modes and wire identities.
 
 - Return `RegisteredPlugin` from load and static registration. Discovery by GUID
   returns an optional registration. Root acquisition checks the signed interface
-  and returns a required owner or error by value. The `NCAF` marker and inspector
-  schema 12 identify this ABI v4 draft.
+  and returns a required owner or error by value.
 - Give `ComBox` one owner with Rust-style borrowing. Remove independent
   boxed observers and the boxed access counters they required.
 - Distinguish receiver-bound borrowed results from explicitly scoped visitors.
   Independent transfer and sharing modes follow Rust's Send and Sync rules.
-- Use a fresh header marker for ABI v4 WIP so earlier drafts reusing version 4
-  are rejected before their descriptor tails are read. Inspector schema 11
-  separated artifacts produced by the preceding `NCAB` marker.
 
 - Save live trees through the ordinary serializer with an active-path stack and
   bounded state copies. Use four positional values for each object and keep
@@ -76,8 +74,8 @@ Historical draft numbers do not define additional supported COM baselines.
 
 ## 0.4.0
 
-The eight SDK packages move together to provisional ABI v3/core generation 21.
-Native plugins use discovery family 3 and export `nc_get_plugin_descriptor_v3`.
+The eight SDK packages move together to ABI v3.
+Native plugins export `nc_get_plugin_descriptor_v3`.
 Rebuild the host, providers and generated bindings with matching SDK versions.
 IDL encoding v14 and NCB persistence format v1 retain their version identities.
 
@@ -88,17 +86,15 @@ IDL encoding v14 and NCB persistence format v1 retain their version identities.
   providers, including nested providers, and loads native plugin libraries.
   Persistence still requires the application to select a serialization provider.
 - ABI v3 separates shared and boxed lifetime state. Declared ownership selects
-  the required backing state, and core generation 21 identifies the four-word
-  provider metadata layout.
+  the required backing state. Provider metadata uses four words.
 
 See the [provider migration guide](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/guides/ABI_V3_MIGRATION.md) and the
 [standalone walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/getting-started/README.md).
 
 ## 0.4.0-alpha.2
 
-This candidate versions eight SDK packages together. It uses provisional
-ABI v3/core generation 21, plugin discovery family 3, IDL encoding v14
-and NCB v1. Rebuild the host, providers and generated bindings together.
+This candidate versions eight SDK packages together. It uses provisional ABI v3,
+IDL encoding v14, and NCB v1. Rebuild the host, providers and generated bindings together.
 The [migration guide](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0-alpha.2/docs/guides/ABI_V3_MIGRATION.md#update-the-sdk-packages-together)
 describes the package-name changes.
 
@@ -118,15 +114,15 @@ describes the package-name changes.
   borrowed byte and string interfaces.
 - Use `ComValue::AbiRepr` for the live ABI representation and `KeepAlive` for
   temporary data it addresses. Regenerate Rust bindings for the new associated
-  names and `BORROW_ABI_REPR`. ABI v3/core 21 and the NCB format stay the same.
+  names and `BORROW_ABI_REPR`. ABI v3 and the NCB format stay the same.
 - Name the shared weak token `NcSharedWeakRaw` and the host's plugin operation
   table `NcPluginApiV3` in Rust and C. Their field layouts and discovery symbols
-  retain ABI v3/core 21.
+  retain ABI v3.
 
 ## 0.4.0-alpha.1
 
 This alpha versioned nine SDK packages together, including the optional native
-host shim. It used provisional ABI v3/core 21. Rebuild the host, every
+host shim. It used provisional ABI v3. Rebuild the host, every
 provider and all generated bindings with the same SDK version. See the
 [ABI migration guide](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0-alpha.1/docs/guides/ABI_V3_MIGRATION.md) and
 [standalone alpha walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0-alpha.1/examples/getting-started/README.md).
@@ -150,14 +146,14 @@ merge and on the compiler and graph shape.
 - Name the private present interface pair `NonNullComRaw` and its borrowed
   method-pointer constructors `borrow_pair`/`borrow_pair_mut`. Presence checks
   remain separate from value liveness, interface identity, ownership and
-  threading; representation and ABI v3/core21 remain unchanged.
+  threading. The ABI v3 representation stays the same.
 
 - Name generated Rust method access with `ComRustInterface`,
   `ComInterfacePointer`, and `IFooWrapper`/`Wrapper<M>`. Regenerate checked-in
   bindings and migrate imported families, collision admission and Rust consumers;
   release the old generated `Client` suffix without compatibility aliases.
   Preserve C layouts, exact identities/signatures, canonical IDL encoding and
-  WIP ABI v3/core21; this is a Rust API/generated-name change.
+  WIP ABI v3. This changes Rust API and generated names.
 
 - Resolve persistence diagnostics and discover interface/value metadata without
   recursive nominal graph traversal. Preserve first-leaf reasons, source labels,
@@ -188,10 +184,9 @@ merge and on the compiler and graph shape.
   weak pointers name NcSharedLifetimeState; every ABI ownership position requires
   matching backing. Remove NcObjectTypeInfo.ownership, NC_OWNERSHIP_*, raw expected-
   kind admission and erased rejection dispatch. Interface failures release their
-  declared state. Provider metadata shrinks to four words: select WIP ABI v3/core
-  21 and reject provisional core 20 before use. Supersedes earlier mixed-policy
-  rejection/cleanup promises; exact interface, lifetime/borrow and allocator rules
-  remain. This is unreleased development, not a new release family or publication.
+  declared state. Provider metadata shrinks to four words in WIP ABI v3.
+  This supersedes the earlier mixed-policy rejection and cleanup contracts.
+  Exact interface, lifetime, borrow, and allocator rules still apply.
 
 - Trust established shared/boxed lifetime policy in typed handles and matching
   callbacks. Admit policy at mixed raw boundaries, validate before typed weak
@@ -199,7 +194,7 @@ merge and on the compiler and graph shape.
   Keep borrowed rejection unchanged and preserve both incoming-table identity and
   canonical allocation lookup. Narrow the WIP boxed support safety contracts;
   remove erased normal weak helpers and local promotion's obsolete C-shaped
-  handshake/revalidation. Preserve layouts, core 20, exact interface signatures,
+  handshake/revalidation. Preserve layouts, exact interface signatures,
   reader/writer admission and synchronous destruction.
 
 - Select separate shared/exclusive canonical lifetime prefixes through
@@ -208,7 +203,7 @@ merge and on the compiler and graph shape.
   Weak bookkeeping/promotion are crate-private Rust helpers; foreign test callers
   use their own typed-handle adapters. Preserve non-unwinding counter exhaustion,
   exact errors, synchronous boxed destruction and provider-local cleanup. This
-  narrows WIP v3 Rust support APIs without changing core 20 C layouts or signatures.
+  narrows WIP v3 Rust support APIs without changing C layouts or signatures.
 
 - Mark ABI v3 explicitly as WIP in agent guidance, the specification, READMEs
   and source documentation. Its current layouts and callbacks remain provisional
@@ -220,7 +215,7 @@ merge and on the compiler and graph shape.
   their own weak_count and an immutable type-info pointer. Ownership kind moves
   to NcObjectTypeInfo, and raw admission checks it before interpreting either
   complete header. Weak arithmetic/cleanup is shared without a fused state type.
-- Select incompatible ABI v3/core generation 20 and family-3 host/plugin
+- Select incompatible ABI v3 and update host/plugin
   bootstrap exports. Remove old record names and discovery fallbacks; rebuild
   all participants together. Preserve method-interface identities, IDL encoding
   v14, NCB-v1 documents, synchronous boxed destruction and the explicit codec
@@ -236,14 +231,14 @@ merge and on the compiler and graph shape.
   mirrors. The name covers strong ownership and exclusive call admission as well
   as weak storage retention. Remove the old Rust/C type names without aliases;
   field order, atomic state transitions, callback ABI, interface digests and
-  ABI v2/core generation 19 are unchanged.
+  ABI v2 are unchanged.
 
 - Rename checked interface-cast helpers: `box_projection` becomes `try_box_cast`,
   `shared_weak_projection` becomes `check_shared_weak_cast`, and the private
   metadata lookup becomes `try_cast`. Update owner, weak-token and value-wire
   callers without aliases. Casts retain exact interface checks and existing
   ownership/error semantics; C layouts, callback signatures, interface digests
-  and ABI v2/core generation 19 are unchanged.
+  and ABI v2 are unchanged.
 
 - Clarify Rust ownership and representation names: `Runtime` becomes
   `RuntimeHandle`, `NcClassLifetime` becomes `NcObjectTypeInfo`, and
@@ -253,7 +248,7 @@ merge and on the compiler and graph shape.
   `SequenceReader`. Host internals use `PluginRegistry` and `RegisteredPlugin`.
   Update generated bindings, macros, native C mirrors, examples and consumers
   together; no old-name aliases remain. Interface schemas, GUIDs, digest bytes,
-  C layouts, NCB wire v1 and ABI v2/core generation 19 are unchanged.
+  C layouts, NCB wire v1 and ABI v2 are unchanged.
 
 - Rename the source-level IDL model enum from `AbiType` to `IdlType` across
   parsing, resolution, specialization and generation. The separate core
@@ -267,8 +262,7 @@ merge and on the compiler and graph shape.
 - Add unsafe SDK `RuntimeHandle::load_host_library` with explicit filesystem paths,
   process-pinned images, existing host-table admission and typed startup errors.
   Share the existing Unix/Windows loader without selecting a host implementation
-  in the SDK. No fallback registry or unload path is introduced. ABI v2/core
-  generation 19, existing C layouts and plugin bootstrap are unchanged.
+  in the SDK. No fallback registry or unload path is introduced. ABI v2, existing C layouts and plugin bootstrap are unchanged.
 - Native regressions build an independent application without a host dependency,
   two separately generated provider libraries and malformed bootstrap images.
   Exercise repeated bootstrap, nested A-to-B acquisition, registry visibility,
@@ -281,8 +275,8 @@ merge and on the compiler and graph shape.
   runtime vtable pointers with `__nc_interface_vtables`. Update core/SDK exports,
   IDL/object generation and checked-in persistence/serialization providers
   together; remove the old names without aliases. Rust consumers naming these
-  helpers must update and regenerate bindings. ABI v2, core generation 19,
-  interface identities/signatures, C layouts and ownership behavior are unchanged.
+  helpers must update and regenerate bindings. ABI v2, interface identities and
+  signatures, C layouts, and ownership behavior are unchanged.
 
 ## 0.3.0 — 2026-11-15
 
@@ -296,11 +290,11 @@ merge and on the compiler and graph shape.
   Update generated object implementations, storage recovery and local access
   together. Remove the old `__ComSharedLease`, `__ComExclusiveLease` and
   `__ComCallGate` names rather than keeping aliases. The borrow policy,
-  allocation layouts, interface signatures and ABI v2/core generation 19 remain
+  allocation layouts, interface signatures and ABI v2 remain
   unchanged; Rust consumers naming the helpers must update and regenerate together.
 
 - Promote the coordinated eight-package SDK from `0.3.0-alpha.1` to `0.3.0`.
-  Keep ABI family 2, core generation 19, IDL encoding v14 and NCB wire v1.
+  Keep ABI v2, IDL encoding v14 and NCB wire v1.
   The application must explicitly register or load `nc.serialization` before
   persistence; existing `0.2.0` applications must migrate this deployment setup.
 - Align exact internal dependencies, maintained fixture locks, the first-use
@@ -310,7 +304,7 @@ merge and on the compiler and graph shape.
 
 - Make the explicit serialization-provider requirement normative in the ABI-v2
   specification, raw persistence table docs and Rust caller entry points. Keep
-  ABI family 2/core generation 19 and NCB v1; codec availability is an application
+  ABI v2 and NCB v1; codec availability is an application
   deployment requirement, not a table-admission guarantee. Remove stale guidance
   suggesting frozen ABI-v2 tables can change in place. Provider absence/selection
   failure leaves contexts and registered recipes usable for retry.
@@ -337,7 +331,7 @@ merge and on the compiler and graph shape.
   Rust dependency compatibility with the `0.2.0` cohort is not promised; update
   downstream UI/platform compositions together. Published platform
   `0.3.0-alpha.1` still pins COM `0.2.0` and needs a corresponding update before
-  sharing the new SDK's Rust types. ABI family 2, core generation 19, IDL encoding
+  sharing the new SDK's Rust types. ABI v2, IDL encoding
   v14 and NCB wire v1 retain their existing authorities.
 - Linux regressions cover static and real-DLL persistence, isolated missing
   providers, JSON defaults, selection failures, reentrant callbacks, exact bytes,
@@ -353,7 +347,7 @@ merge and on the compiler and graph shape.
 - Promote the qualified alpha.6 implementation to the coordinated eight-package
   0.2.0 SDK release. Update exact internal dependencies, maintained lockfiles,
   tutorial manifests, installation commands and release documentation together.
-- Use ABI v2, core generation 19, IDL encoding v14 and NCB wire v1. Rebuild hosts,
+- Use ABI v2, IDL encoding v14 and NCB wire v1. Rebuild hosts,
   providers and generated bindings from this SDK; ABI v1 plugins are rejected
   before bootstrap.
 - Include the COM serialization interfaces, default NCB and lightweight JSON
@@ -383,7 +377,7 @@ merge and on the compiler and graph shape.
   subprocesses. Honor Cargo defaults and caller job settings; keep compiler-spawning
   test cases serial.
 - Prepare the coordinated eight-package SDK as `0.2.0-alpha.6`, retaining ABI
-  family 2, core generation 19, IDL encoding v14 and NCB wire v1. Rebuild hosts,
+  v2, IDL encoding v14 and NCB wire v1. Rebuild hosts,
   providers and generated bindings together. Native/Cargo text APIs retain their
   documented process context; arbitrary nominal graph depth and total allocation
   are separate from inline syntax admission.
@@ -411,7 +405,7 @@ merge and on the compiler and graph shape.
 - Prepare the coordinated eight-package SDK as `0.2.0-alpha.5`,
   updating exact internal requirements, maintained lockfiles, tutorial manifests,
   installation examples and current documentation links together.
-- Retain ABI family 2, core generation 19, IDL encoding v14 and NCB wire v1.
+- Retain ABI v2, IDL encoding v14 and NCB wire v1.
   Rebuild hosts, providers and generated bindings from this SDK release; ABI v1
   plugins remain unsupported. Deprecated declaration version attributes are
   accepted with warnings and do not participate in contract identity.
@@ -428,8 +422,7 @@ merge and on the compiler and graph shape.
   retain the macOS alias fix. Add a Windows driver regression that links a DLL
   beneath a temporary parent containing spaces and Unicode.
 - Coordinate all eight SDK packages, exact internal requirements, maintained
-  lockfiles, tutorials and current release links as `0.2.0-alpha.4`. ABI family 2,
-  core generation 19, IDL v14 and NCB v1 retain their existing contracts. NCB and
+  lockfiles, tutorials and current release links as `0.2.0-alpha.4`. ABI v2, IDL v14 and NCB v1 retain their existing contracts. NCB and
   JSON remain built into the native serialization plugin, with NCB the default.
   This Git prerelease does not claim crates.io publication.
 
@@ -444,8 +437,7 @@ merge and on the compiler and graph shape.
   covered across Rust diagnostic layout changes while continuing to follow the
   rolling `nightly` channel.
 - Coordinate all eight SDK packages, exact internal requirements, maintained
-  lockfiles, tutorials and active release links as `0.2.0-alpha.3`. ABI family 2,
-  core generation 19, IDL v14 and NCB v1 retain their existing contracts; the native
+  lockfiles, tutorials and active release links as `0.2.0-alpha.3`. ABI v2, IDL v14 and NCB v1 retain their existing contracts; the native
   serialization plugin still includes NCB and JSON with NCB selected by default.
   This Git prerelease does not claim crates.io publication or completed remote
   platform qualification.
@@ -463,7 +455,7 @@ merge and on the compiler and graph shape.
   commit. The released baseline remains available at `v0.1.0`; ABI v2 continues
   rejecting old native plugins before bootstrap.
 - Coordinate all eight SDK packages and exact internal requirements as
-  `0.2.0-alpha.2`. ABI family 2, core generation 19, IDL v14 and NCB v1 stay
+  `0.2.0-alpha.2`. ABI v2, IDL v14 and NCB v1 stay
   unchanged. This Git prerelease does not claim crates.io publication or
   completed remote platform qualification.
 
@@ -511,8 +503,7 @@ merge and on the compiler and graph shape.
   Rebuild generated contracts, providers and hosts together: nominal IDs and exact
   signatures change from 0.1.0. Exact transitive signatures still reject incompatible
   contracts, including changes that retain the same native layout.
-- Select ABI v2 for this alpha: runtime and descriptor discovery family 2,
-  core generation 19, and the native `nc_get_plugin_descriptor_v2` export.
+- Select ABI v2 for this alpha with the native `nc_get_plugin_descriptor_v2` export.
   Rename supplied service records and callbacks from `V1` to `V2`; rebuild hosts,
   providers and generated bindings together. ABI v1 discovery is not a fallback.
   Keep [ABI v1](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md) as the released historical baseline.
@@ -526,7 +517,7 @@ merge and on the compiler and graph shape.
 
 - Publish the six-crate SDK as its first non-prerelease `0.1.0` cohort, with exact
   internal SDK requirements and Rust 1.85 as the supported compiler floor.
-- Retain core generation 18, runtime/descriptor family 1, IDL encoding v13 and
+- Retain ABI v1, IDL encoding v13 and
   NCB format v1. Hosts, providers and generated bindings use the same SDK release.
 - Qualify the cohort through native Linux, Windows and macOS CI, extracted crate
   tests, independent generated consumers and the complete host/plugin tutorial.
@@ -544,11 +535,9 @@ Initial public prerelease, prepared on 2026-10-28.
 - Public crates package without omitted-test warnings. Checkout-only compiler
   and inspector suites have an unpublished owner, with their existing fixtures,
   exact compiler-floor cases and real CLI coverage preserved.
-- Core compatibility generation 18 separates this baseline from retired
-  experimental layouts. Incompatible metadata is rejected before factory
-  bootstrap; runtime and descriptor discovery remain family 1. Hosts, providers
-  and generated bindings should use the same SDK release. IDL encoding v13 and
-  NCB format v1 retain their separate identities.
+- ABI v1 rejects incompatible metadata from retired experimental layouts before
+  factory bootstrap. Hosts, providers, and generated bindings should use the
+  same SDK release. The release uses IDL encoding v13 and NCB format v1.
 - Ordinary package verification and the final publish dry-run use the public
   registry index online. The independent archive gate still runs shipped tests,
   docs, consumers and the standalone tutorial on Rust 1.85.
@@ -563,8 +552,7 @@ returned statuses. This custom component protocol provides no Windows system
 COM activation or marshalling. See the [ABI contract](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md) and
 [maintainer release procedure](docs/guides/RELEASING.md) for the complete rules.
 
-Older entries below describe development history and may be superseded by this
-baseline. They are not additional supported compatibility generations.
+Older entries below describe the development history leading to this baseline.
 
 ## Shared SDK and explicit host package
 
@@ -573,8 +561,8 @@ The implementation is `neocogi-com-host` in `crates/host`, with Rust library
 `neocogi_com_host`. Host persistence code uses the shared SDK; raw host tables
 continue to use core. Update default/aliased `com_main` linkage, manifests,
 fixtures, archive admission, CI and documentation together. The `runtime` SDK
-feature remains a supplied-runtime API feature. Core/service ABI names and
-versions are unchanged. Older entries below record historical package/artifact
+feature remains a supplied-runtime API feature. The native ABI is unchanged.
+Older entries below record historical package/artifact
 names and deployment models; they are not current linkage instructions.
 
 Remove the SDK's obsolete host dev-dependency and unused test-only crate retention.
@@ -590,15 +578,15 @@ lifetimes. Remove global/default discovery, named getters, the COM native-link
 bridge and the runtime cdylib; the runtime crate remains the host's ordinary rlib.
 Static and dynamic providers use the same supplied C service graph. Split the
 portable host/provider sample and update persistence API wrappers, real applications,
-C layout/bootstrap coverage and native/SDK qualification. Core/runtime/plugin
-stay unreleased ABI-v1; IDL v13, NCB v1 and fixed identities are unchanged.
+C layout/bootstrap coverage and native/SDK qualification. This prerelease used
+ABI v1, IDL encoding v13, and NCB v1.
 
 ## One pre-release ABI-v1 specification
 
-Consolidate the core object, runtime discovery and compatibility specifications
-into one guide. Core, runtime and plugin discovery identify the v1 baseline;
-the IDL canonical encoding, catalog schemas and exact interface signatures retain
-their separate identities. Rebuild contracts, providers and hosts together.
+Consolidate the object ABI, runtime discovery, and compatibility specifications
+into one ABI v1 guide. IDL canonical encoding, catalog schemas, and exact
+interface signatures retain their separate identities. Rebuild contracts,
+providers, and hosts together.
 The native global registry remains owned by the shared COM runtime.
 
 ## UI-owned event contracts (pre-release)
@@ -615,8 +603,7 @@ The standalone SDK example uses its own typed extent observer without UI depende
 Canonical module encoding is now v12. Recursive type alternatives have explicit,
 disjoint discriminants; a template parameter cannot share an output-buffer tag.
 Regenerate all contract bindings and rebuild providers, plugins and hosts together.
-Nominal IDs, core ABI v1 and runtime/plugin descriptor discovery ABI v1 retain
-their existing definitions. Checked-in persistence bindings use the new signatures.
+Nominal IDs and ABI v1 retain their existing definitions. Checked-in persistence bindings use the new signatures.
 
 ## Generated binding and public-name ownership (pre-release)
 
@@ -649,8 +636,7 @@ Use one lexical bound/free classifier for type expressions, direct bases and
 emitted events. Positional binders no longer fail as unresolved declarations;
 qualified free names retain their identities. Reference slots carry explicit
 bound/free tags under canonical module encoding v11. Regenerate bindings and
-rebuild hosts, plugins and contracts together. Nominal IDs, core ABI v1, discovery
-ABI v1 and the one registry in the shared COM runtime remain unchanged.
+rebuild hosts, plugins and contracts together. Nominal IDs, ABI v1, and the single runtime registry remain unchanged.
 Nested base/event argument spans now retain their authored source for diagnostics.
 
 ## Explicit generated support lookup (pre-release)
@@ -693,12 +679,13 @@ declaration fully connected.
 Generated storage retains `MaybeUninit<T>` because weak references can keep
 storage allocated after value destruction; there is no uninitialized-value
 construction phase. Shared/exclusive borrowing, interface tables,
-threading promises, descriptor ABI v1, core ABI v1 and fingerprint domain 10
+threading promises, ABI v1, and fingerprint domain 10
 remain unchanged. This supersedes the cyclic construction described in the
-historical ABI 11/12 entries below. See
+earlier [shared allocation lifetimes](#shared-allocation-lifetimes-experimental)
+entry. See
 [the construction contract](docs/contracts/COM_OBJECT_CONSTRUCTION.md).
 
-## Shared allocation lifetimes (experimental ABI 12)
+## Shared allocation lifetimes (experimental)
 
 Replace generated Arc storage and per-class weak operation tables with one common
 COM control header and non-generic lifetime functions. Weak handles and nullable
@@ -706,20 +693,20 @@ weak handles now occupy one pointer; strong handles remain two. Only value
 destruction, allocator release and interface projections remain class-specific.
 Publish cyclic construction after initialization, preserve rollback for escaped
 weak origins, and transfer promoted ownership without an extra query retain.
-IDL fingerprints and core generation reject the former weak-token contract.
+The updated ABI rejects the former weak-token contract.
 See [ABI v1](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md).
 
 All notable changes to the experimental component ABI are documented here.
 Semantic-version compatibility begins only after an explicitly ratified ABI.
 
-## Weak lifetime handles (core ABI v1)
+## Weak lifetime handles (ABI v1)
 
 Add the optional C-shaped weak downgrade operation to the common object prefix,
 `WeakComPtr<T>` with checked promotion, and generated cyclic initialization for
 weak self origins. Generated objects keep one Arc-backed allocation; final strong
 release destroys the value, while weak references can retain its empty shell.
 The two-word strong handle and exact interface negotiation remain unchanged.
-Old core generations are rejected before dispatch. See [ABI v1](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md).
+Older layouts are rejected before dispatch. See [ABI v1](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md).
 
 ## Shared binding-path validation
 
@@ -733,26 +720,26 @@ Regression coverage compiles IDL published under `r#type`, copies its descriptor
 through real catalog COM calls, compiles exported forms in a downstream crate,
 and dispatches the typed event. See the [descriptor text contract](crates/core/README.md#descriptor-text-validation).
 
-## Object/table handles (core ABI v1)
+## Object/table handles (ABI v1)
 
 COM references now carry the allocation address and selected interface table.
 Generated objects have no per-interface headers, and dispatch no longer recovers
 owners using offsets. Query preserves object identity; all views share one
 reference count and borrow guard. Raw nullable pairs distinguish absence from
 half-null errors. Plugin factories, persistence, native C fixtures and consumers
-use the new representation; older core generations are rejected. The deliberate
+use the new representation. The runtime rejects older layouts. The deliberate
 16-byte handle and its memory tradeoff are documented on `ComPtr` and in the
 [storage decision](docs/contracts/COM_INTERFACE_STORAGE.md). Static inherited method
 prefixes and full explicit inspection remain supported.
 
 
-## Single-pointer interface headers (experimental ABI 9)
+## Single-pointer interface headers (experimental)
 
 - Store one vtable pointer per interface and recover its owner through the
   common vtable's compiler-derived offset. Inherited prefixes retain the actual
   outer projection's offset, and all interfaces keep one borrow guard/refcount.
 - Update generated, built-in, persistence, foreign-fixture, and native C bindings
-  together. Discovery rejects the previous two-pointer-header ABI generation.
+  together. Discovery rejects the previous two-pointer header layout.
 - Retain one-word COM handles and full explicit inspection metadata. Object
   allocation savings and linked deployment changes are measured separately.
 
@@ -764,7 +751,7 @@ prefixes and full explicit inspection remain supported.
   Keep borrowed rejection unchanged and preserve both incoming-table identity and
   canonical allocation lookup. Narrow the WIP boxed support safety contracts;
   remove erased normal weak helpers and local promotion's obsolete C-shaped
-  handshake/revalidation. Preserve layouts, core 20, exact interface signatures,
+  handshake/revalidation. Preserve layouts, exact interface signatures,
   reader/writer admission and synchronous destruction.
 
 - Make IDL collection ownership explicit with `Vec<T>`, `Slice<T>` / `[T]`, and
@@ -781,8 +768,9 @@ prefixes and full explicit inspection remain supported.
   check bool bytes and selected enum payloads in copied slots, borrowed values,
   and buffers. Reject inline recursion, allow explicit recursive sequences, and
   share byte/work/depth budgets through nested conversion. Preserve zero-copy
-  numeric buffers only through an explicit layout/content proof. Advance core
-  ABI to 8 and canonical IDL encoding to 3; rebuild all components together.
+  numeric buffers only through an explicit layout/content proof. Update the
+  experimental ABI and advance the canonical IDL encoding to 3. Rebuild all
+  components together.
 - Transport complete structured value definitions, named recursion, and enum tags
   through COM designer catalog schema 4. Keep one stream/one lifetime consumer
   and explicit application handlers; values no longer manufacture receivers.
@@ -828,7 +816,7 @@ prefixes and full explicit inspection remain supported.
 - Declare published outputs as concrete `#[message]` data with named
   `name: Message;` bindings. Producers own one optional typed receiver, installed
   by an ordinary mutable setter. Remove output projections, subscriptions, leases,
-  generations and support-version negotiation. Both deployment ABIs remain v1.
+  generations and support-version negotiation. This prerelease used ABI v1.
 
 - Simplify contracts to compile-time Rust bindings and transitive signatures;
   remove native contract libraries/archives, module getters/registries, and
@@ -837,17 +825,16 @@ prefixes and full explicit inspection remain supported.
   factory construction, required sibling projections, exact signatures, and
   mutable call gating; remove duplicate object descriptions and ordinary unit
   objects' generated zero-argument constructors.
-- Keep plugin descriptor and runtime table ABIs at v1 during pre-alpha, with
-  matching exported symbols and Rust types; use inspection schema 9.
+- Keep ABI v1 during pre-alpha, with matching exports and Rust types. Use
+  inspection schema 9.
   Reject incompatible factory signatures before bootstrap. Add an ordinary-Cargo
   sample exercising both dynamic deployment and a self-contained monolith.
 
 ## Earlier pre-alpha iterations
 
-These entries record superseded designs, not the current API. Native contract
-artifacts, `trait`/`class` IDL declarations, global contract registration, and
-runtime ABI v2 were subsequently removed or replaced. Current binary contracts
-are core v1, plugin descriptor v1, and runtime v1; see the [ABI guide](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md).
+These entries record experimental designs superseded by the [ABI v1 release](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md).
+The experiments included native contract artifacts, `trait` and `class` IDL
+declarations, global contract registration, and a different runtime layout.
 
 - Added Rust-like `.ncidl` modules with `struct`, `enum`, `trait`, `class`, and
   `factory` declarations. Every module is an ordinary Cargo crate whose
@@ -860,7 +847,7 @@ are core v1, plugin descriptor v1, and runtime v1; see the [ABI guide](https://g
 - Fixed optimized contract-graph traversal so completing a module always removes
   it from the active path. Release inspectors now accept valid diamond graphs
   instead of reporting the shared dependency as a cycle.
-- Added factory-only plugin descriptions and runtime ABI v2. Plugins expose one
+- Added factory-only plugin descriptions and revised the runtime layout. Plugins expose one
   typed root factory; all later construction occurs through IDL factory methods.
 - Removed runtime class tables, class-ID construction, constructor function
   pointers, erased constructor frames, and their legacy plugin export.

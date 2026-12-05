@@ -17,7 +17,10 @@ Commands:
   dump    Extract plugin descriptor metadata and print it
   check   Validate that descriptor metadata can be extracted
   plan    Inspect artifacts and compute a dependency-first load order
-  diff    Compare artifacts exactly or check old-to-new compatibility
+  diff    Compare saved contracts exactly or check old-to-new compatibility
+
+During ABI WIP, rebuild plugins and hosts from the same SDK revision.
+Saved contract comparisons cannot verify that the builds share a revision.
 
 Option values use separate arguments: --output PATH, --format FORMAT.
 

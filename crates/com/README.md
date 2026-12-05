@@ -6,7 +6,7 @@ support, typed plugin roots, and optional API wrappers for
 host-supplied runtime services.
 
 The `0.5.0-wip-alpha.1` SDK uses **provisional ABI v4**.
-Published 0.3.0 uses ABI v2/core generation 19.
+Published 0.3.0 uses ABI v2.
 
 The [standalone walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/getting-started/README.md)
 includes both dependency manifests, the shared IDL source, build script, implementation
@@ -336,7 +336,7 @@ See [persistence semantics and ownership](https://github.com/NeoCogi/neocogi-com
 
 | Selection | Available behavior |
 | --- | --- |
-| `default-features = false` | `no_std` core ABI, pointer/method-wrapper support, persistence contracts, and serialization traits; no runtime linkage |
+| `default-features = false` | `no_std` COM ABI types, pointer/method-wrapper support, persistence contracts, and serialization traits; no runtime linkage |
 | `alloc` | Heap-backed object helpers, owned string/byte objects, and `SavedObject` |
 | `macros` | Implementation macro/derive re-exports |
 | `std` | `alloc` plus standard-library integrations; no runtime linkage by itself |

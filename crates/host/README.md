@@ -7,7 +7,7 @@ no contract-module registry, native contract descriptions, or event seeding.
 Applications use `neocogi_com_sdk::RuntimeHandle`.
 
 Version `0.5.0-wip-alpha.1` uses **provisional ABI v4**.
-Version `0.3.0` uses ABI v2/core generation 19. Deploy matching hosts and plugins.
+Version `0.3.0` uses ABI v2. Deploy matching hosts and plugins.
 
 ## Host implementation and shared SDK
 

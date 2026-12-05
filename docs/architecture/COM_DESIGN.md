@@ -98,10 +98,11 @@ loaded libraries stay mapped for process lifetime, including retained weak stora
 Dynamic and static assemblies use the same typed acquisition. Dynamic builds export
 `nc_get_plugin_descriptor`; monoliths register the same implementation's Rust
 descriptor and link the runtime statically. Independent compiler versions and
-build flags are supported when the target C ABI, native ABI version and exact contract
-signatures agree. The [compatibility matrix](../abi.md#independent-build-compatibility)
-records actual cross-build verification. The [current contract index](../abi.md)
-lists the native ABI version and the independent IDL hash encoding.
+build flags are supported when the target C ABI, native ABI version, and exact
+contract signatures agree. During WIP, build hosts, plugins, and generated
+consumers from the same SDK source revision. The [compatibility matrix](../abi.md#independent-build-compatibility)
+records actual cross-build verification. The [ABI specification](../abi.md)
+defines the native ABI version and the independent IDL hash encoding.
 
 Inspection exposes plugin identity, dependencies and the exact signed root
 factory contract. `neocogi-inspect` reads implementation metadata without acquiring a

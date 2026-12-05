@@ -161,7 +161,7 @@ impl NcSharedLifetimeState {
     /// implicit weak reference still retains storage.
     ///
     /// # Safety
-    /// A nonnull address transfers one valid owner in the current-core lifetime ABI.
+    /// A nonnull address transfers one valid owner in the current COM ABI.
     /// The caller must not use that owner after this call. The raw typed pointer
     /// avoids a protected &self argument across final deallocation.
     #[inline(never)]

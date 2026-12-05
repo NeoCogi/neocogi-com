@@ -443,7 +443,7 @@ copied element type.
 
 An application declares ordinary interfaces for message delivery and commands.
 The owning [IDL reference](IDL_MODULES.md#contract-changes)
-tracks the current canonical encoding independently of the core ABI.
+tracks the current canonical encoding independently of the native COM ABI.
 
 ## COM inspection graph
 

@@ -23,7 +23,7 @@ use crate::{NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_POINTER
 pub struct NcHostApi {
     /// Available record bytes, including the ABI header.
     pub size: usize,
-    /// Fixed header marker checked before reading the native ABI version.
+    /// Permanent `NCBA` header marker checked before reading the native ABI version.
     pub abi_magic: u32,
     /// Native ABI version of the complete service graph.
     pub abi_version: u32,
@@ -62,8 +62,12 @@ pub unsafe fn validate_host_api(host: *const NcHostApi) -> NcStatus {
     if status.is_err() {
         return status;
     }
-    // SAFETY: The exact size grants the marker word. The marker grants the version.
-    if unsafe { ptr::addr_of!((*host).abi_magic).read() } != NC_COM_ABI_MAGIC || unsafe { ptr::addr_of!((*host).abi_version).read() } != NC_COM_ABI_VERSION {
+    // SAFETY: The exact size grants the marker word.
+    if unsafe { ptr::addr_of!((*host).abi_magic).read() } != NC_COM_ABI_MAGIC {
+        return NC_E_ABI_VERSION;
+    }
+    // SAFETY: The permanent marker grants the version field at its fixed offset.
+    if unsafe { ptr::addr_of!((*host).abi_version).read() } != NC_COM_ABI_VERSION {
         return NC_E_ABI_VERSION;
     }
     // SAFETY: The exact size and supported header grant the complete host record.

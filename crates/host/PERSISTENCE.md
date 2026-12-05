@@ -78,9 +78,9 @@ calling/ownership contract; these remain provisional until release freeze.
 The explicit codec requirement adds no table field, callback, interface signature or NCB-v1
 wire change. COM `0.2.0` embedded the codec; applications upgrading must now
 supply the implementation explicitly. Package versions and application deployment
-requirements are separate from the ABI family. Incompatible changes to frozen
-contracts require advancing the applicable compatibility authority, not editing
-them in place. Implementations only implementing the contracts need neither runtime
+requirements are separate from the native ABI version. Incompatible changes to
+a frozen native layout or call contract require advancing the ABI version.
+Implementations only implementing the contracts need neither runtime
 nor host linkage. The built-in contracts remain available without allocation; portable
 `SavedObject` authoring requires `alloc` but no linked runtime.
 

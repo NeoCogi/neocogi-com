@@ -6,10 +6,9 @@ truth; generated COM interfaces carry calls, and plugins expose one typed root
 factory.
 
 SDK 0.5.0-wip-alpha.1 uses **WIP [ABI v4](abi.md)** with the
-[current ABI versions](abi.md#abi-identities-and-versions). Its layouts and
-callbacks are provisional and not frozen. Published 0.3.0 uses ABI v2/core
-generation 19. Rebuild hosts, plugins and generated bindings together when
-adopting ABI v4.
+[current ABI specification](abi.md#abi-identities-and-versions). Its layouts and
+callbacks are provisional. Published 0.3.0 uses ABI v2. Rebuild hosts, plugins,
+and generated bindings from the same revision during WIP.
 Follow the [plugin migration guide](guides/ABI_MIGRATION.md) for discovery and persistence changes.
 
 ## Rust names in 0.4.0
@@ -35,7 +34,7 @@ The core `AbiType` trait and Rust's `std::fmt::Debug` trait retain their names.
 The interface schemas, GUIDs, canonical digest bytes and encoding domains are
 unchanged by these renames; the renames alone are Rust source API changes.
 The separate lifetime-policy split changes C headers and type information,
-introduced in ABI v3/core generation 21. Its ownership records are
+introduced in ABI v3. Its ownership records are
 `NcSharedLifetimeState` and `NcBoxedLifetimeState`; there is no fused
 `NcLifetimeState` compatibility alias.
 

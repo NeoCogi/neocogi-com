@@ -50,7 +50,7 @@ impl<'runtime> RuntimeDiagnostics<'runtime> {
 /// Owned registration for one runtime debug callback.
 pub struct DebugMessenger {
     /// Exact table used for creation, retained so destruction stays paired with
-    /// the same runtime generation and needs no later facade lookup.
+    /// the same host instance and needs no later facade lookup.
     api: &'static NcDebugApi,
     /// Nonzero process-local registration handle owned by this value.
     handle: u64,

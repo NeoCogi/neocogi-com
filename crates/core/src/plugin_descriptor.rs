@@ -55,7 +55,7 @@ pub type NcAcquirePluginFactory = unsafe extern "C" fn(host: *const NcHostApi) -
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct NcPluginDescriptor {
-    /// Fixed header marker, checked before reading the native ABI version.
+    /// Permanent `NCBA` header marker, checked before reading the native ABI version.
     pub abi_magic: u32,
     /// Native ABI version, checked before reading plugin metadata.
     pub abi_version: u32,
@@ -126,11 +126,15 @@ pub unsafe fn validate_plugin_descriptor(plugin: *const NcPluginDescriptor) -> N
     if plugin.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: The caller grants the first word and, if marked, the version word.
-    if unsafe { plugin.cast::<u32>().read() } != NC_COM_ABI_MAGIC || unsafe { (&raw const (*plugin).abi_version).read() } != NC_COM_ABI_VERSION {
+    // SAFETY: The caller grants the first word before the header is recognized.
+    if unsafe { plugin.cast::<u32>().read() } != NC_COM_ABI_MAGIC {
         return NC_E_ABI_VERSION;
     }
-    // SAFETY: A matching header grants the complete record and valid backing.
+    // SAFETY: The permanent marker grants the version field at its fixed offset.
+    if unsafe { (&raw const (*plugin).abi_version).read() } != NC_COM_ABI_VERSION {
+        return NC_E_ABI_VERSION;
+    }
+    // SAFETY: The supported version grants the complete record and valid backing.
     let plugin = unsafe { &*plugin };
     // SAFETY: The caller guarantees both static text views remain readable.
     let Ok(name) = (unsafe { plugin.qualified_name.as_str() }) else {

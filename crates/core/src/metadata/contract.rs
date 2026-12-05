@@ -22,15 +22,17 @@ use crate::abi_digest::NcAbiDigest;
 
 /// Native ABI version shared by plugin descriptors, host services, and COM objects.
 ///
-/// Both sides check this before accessing complete records. ABI v4 is in
-/// development. Hosts and implementations must be rebuilt together until release freeze.
+/// Both sides check this before accessing complete records. It is the sole
+/// version for native ABI compatibility. During WIP, hosts and implementations
+/// must be rebuilt from the same revision because incompatible drafts can
+/// share the same version. After freeze, incompatible changes advance this value.
 pub const NC_COM_ABI_VERSION: u32 = 4;
 
-/// Fixed marker before the version in native plugin descriptors and host APIs.
+/// Permanent `NCBA` marker before the version in plugin descriptors and host APIs.
 ///
-/// This identifies the header family before the reader consults the version.
-/// NCBA identifies typed method arguments, mandatory callbacks and bound factory acquisition.
-/// It rejects previous layouts before reading their descriptor or host tails.
+/// A match identifies readable version storage in the fixed header. The marker
+/// is shared by ABI v4 and later versions. Only [`NC_COM_ABI_VERSION`] versions
+/// the native layouts, calls, and ownership contracts.
 pub const NC_COM_ABI_MAGIC: u32 = 0x4e43_4241;
 
 /// Stable identity for one COM interface ABI contract.

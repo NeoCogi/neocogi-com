@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 /// Stable document-family identifier, separate from the native descriptor ABI.
 pub(crate) const SCHEMA: &str = "neocogi-com.inspection";
-/// Current strict JSON shape with one exact signed factory contract.
+/// Strict JSON format version, independent of the recorded native ABI version.
 pub(crate) const SCHEMA_VERSION: u32 = 14;
 /// Tool identity recorded in every serialized inspection.
 const PRODUCER: &str = "neocogi-inspect";
@@ -38,7 +38,7 @@ pub(crate) struct InspectionArtifact {
     pub(crate) producer: ArtifactProducer,
     /// Native platform assumptions under which inspection succeeded.
     pub(crate) target: ArtifactTarget,
-    /// Native ABI version that the inspected plugin advertised.
+    /// The sole native compatibility version advertised by the inspected plugin.
     pub(crate) abi_version: u32,
     /// Deployable plugin identity and its hard dependencies.
     pub(crate) plugin: ArtifactPlugin,
@@ -412,5 +412,17 @@ mod tests {
         let mut artifact = sample_artifact();
         artifact.abi_version += 1;
         artifact.validate().unwrap();
+    }
+
+    /// The format preserves the version and excludes the native framing marker.
+    #[test]
+    fn snapshots_serialize_only_the_numeric_native_abi_version() {
+        let mut json = serde_json::to_value(sample_artifact()).unwrap();
+        assert_eq!(json["abi_version"], neocogi_com::NC_COM_ABI_VERSION);
+        assert!(json.get("abi_magic").is_none());
+
+        json["abi_magic"] = neocogi_com::NC_COM_ABI_MAGIC.into();
+        let error = serde_json::from_value::<InspectionArtifact>(json).unwrap_err();
+        assert!(error.to_string().contains("unknown field `abi_magic`"));
     }
 }

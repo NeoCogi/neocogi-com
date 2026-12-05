@@ -9,7 +9,7 @@ This checkout inspects WIP ABI v4. Build it from the same SDK revision
 as the plugin with `cargo build -p neocogi-inspect`.
 
 Version `0.4.0` inspects plugins using
-[provisional ABI v3/core generation 21](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md#abi-identities-and-versions).
+[ABI v3](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/abi-v3.md#abi-identities-and-versions).
 Install the matching inspector to follow the
 [standalone walkthrough](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/examples/getting-started/README.md).
 
@@ -44,13 +44,17 @@ exit with status 1. Exact differences and incompatible comparisons write their
 report and exit with status 1. Other successful operations exit with status 0.
 Errors go to stderr when the stream is writable.
 
-Inspection JSON uses strict schema 14. This format requires inspection through
-the current native header family. Live inspection checks the
-[current native ABI](../../docs/abi.md#abi-identities-and-versions).
-Saved artifacts record one `abi_version` field that `diff` compares.
-Unknown fields and unsupported schema versions are rejected. The artifact records
-the plugin and its root factory. Source-level method and value definitions belong
-to [local IDL metadata](https://docs.rs/neocogi-com-sdk/0.4.0/neocogi_com_sdk/idl_metadata/index.html).
+Inspection JSON uses strict schema 14. Its `schema_version` identifies the file
+format. `abi_version` is the saved native ABI version that `diff` compares.
+Unknown fields and unsupported schema versions are rejected. The artifact
+records the plugin and its root factory. Source-level method and value definitions
+belong to [local IDL metadata](https://docs.rs/neocogi-com-sdk/0.4.0/neocogi_com_sdk/idl_metadata/index.html).
+
+Live inspection validates the fixed native header and
+[current ABI version](../../docs/abi.md#abi-identities-and-versions).
+`diff --compat` compares saved contract metadata. During ABI WIP, rebuild hosts,
+plugins, and generated consumers from the same source revision even when the
+saved snapshots compare as compatible.
 
 `plan` accepts up to 1,024 library paths and checks that limit before opening any
 libraries. It rejects identity conflicts, duplicate plugins, missing hard

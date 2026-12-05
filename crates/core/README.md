@@ -6,7 +6,7 @@ own decoded values and binary documents. Most authors use the `neocogi-com-sdk`
 facade. The [current object ABI](../../docs/abi.md) remains experimental.
 
 The `0.5.0-wip-alpha.1` SDK uses **provisional ABI v4**.
-Published 0.3.0 uses ABI v2/core generation 19.
+Published 0.3.0 uses ABI v2.
 
 Core defines statuses, GUIDs, exact signatures, typed metadata, raw object/table pairs
 and vtables, `IUnknown`, `ComArc`, `ComRef` and `ComMut`. `ComInterface` owns identity and
