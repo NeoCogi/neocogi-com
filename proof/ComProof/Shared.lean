@@ -449,23 +449,23 @@ leaves fail-stop exhaustion outside continuing traces.
 -/
 
 /-- A live shared lender whose present pair carries the declared interface. -/
-structure SharedLender (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity) where
+structure SharedBorrow (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity) where
   pair : Wire.PresentPair
   exactIdentity : identityAt pair.tableWord = some expected
 
-/-- The `testing::shared_lender_from_raw` fixture supplies the complete, exact pair or returns
+/-- The `testing::shared_borrow_from_raw` fixture supplies the complete, exact pair or returns
 the conversion error. The lender borrows the original credit. -/
-def lenderFromRaw (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity)
-    (raw : Wire.RawPair) : Except Wire.Error (SharedLender identityAt expected) :=
+def sharedBorrowFromRaw (identityAt : Nat → Option Wire.Identity) (expected : Wire.Identity)
+    (raw : Wire.RawPair) : Except Wire.Error (SharedBorrow identityAt expected) :=
   match checked : Wire.checkRequiredPair identityAt expected raw with
   | .error error => .error error
   | .ok pair => .ok ⟨pair, (Wire.exact_pair_preserves_words_and_identity checked).2⟩
 
 /-- A successful raw lender conversion preserves both words and proves exact identity. -/
-theorem shared_lender_from_raw_preserves_words
-    (converted : lenderFromRaw identityAt expected raw = .ok lender) :
+theorem shared_borrow_from_raw_preserves_words
+    (converted : sharedBorrowFromRaw identityAt expected raw = .ok lender) :
     raw = lender.pair.toRaw ∧ identityAt lender.pair.tableWord = some expected := by
-  unfold lenderFromRaw at converted
+  unfold sharedBorrowFromRaw at converted
   split at converted
   · contradiction
   · injection converted with equal
@@ -473,11 +473,11 @@ theorem shared_lender_from_raw_preserves_words
     exact Wire.exact_pair_preserves_words_and_identity ‹_›
 
 /-- An absent or half-null required pair cannot supply a typed lender. -/
-theorem incomplete_input_cannot_supply_lender (identityAt : Nat → Option Wire.Identity)
+theorem incomplete_input_cannot_supply_borrow (identityAt : Nat → Option Wire.Identity)
     (expected : Wire.Identity) (word : Nat) :
-    lenderFromRaw identityAt expected Wire.RawPair.null = .error .requiredPairAbsent ∧
-    lenderFromRaw identityAt expected ⟨none, some word⟩ = .error .malformedPair ∧
-    lenderFromRaw identityAt expected ⟨some word, none⟩ = .error .malformedPair :=
+    sharedBorrowFromRaw identityAt expected Wire.RawPair.null = .error .requiredPairAbsent ∧
+    sharedBorrowFromRaw identityAt expected ⟨none, some word⟩ = .error .malformedPair ∧
+    sharedBorrowFromRaw identityAt expected ⟨some word, none⟩ = .error .malformedPair :=
   ⟨rfl, rfl, rfl⟩
 
 /-- Persistence charges the root object and checks its initial depth while
@@ -491,7 +491,7 @@ def checkRootBudget (objects depth : Nat) : Except Wire.Error Nat :=
 selects the persistence facet for the active frame after the budget passes.
 The native writer opens before this lookup, as checked by the Rust fixtures. -/
 def selectSaveRoot (identityAt : Nat → Option Wire.Identity) (tables : Wire.InterfaceTables identityAt)
-    (root : SharedLender identityAt rootIdentity) (persistence : Wire.Identity)
+    (root : SharedBorrow identityAt rootIdentity) (persistence : Wire.Identity)
     (objects depth : Nat) : Except Wire.Error Wire.PresentPair :=
   (checkRootBudget objects depth).bind fun _ =>
     Wire.selectSharedView identityAt tables persistence root.pair
@@ -505,13 +505,13 @@ theorem support_keeps_state (state : State) (selection : Except Wire.Error Wire.
 
 /-- A typed weak lender names a present control block with the declared interface.
 It uses the same interface tables even when the value has expired. -/
-structure WeakLender (tables : Wire.InterfaceTables identityAt) (expected : Wire.Identity) where
+structure WeakBorrow (tables : Wire.InterfaceTables identityAt) (expected : Wire.Identity) where
   control : Nat
   exact : ∃ table, tables.lookup control expected = .ok table
 
 /-- A raw proposal must belong to the same allocation interface tables used later for query. -/
-def weakLenderFromRaw (tables : Wire.InterfaceTables identityAt)
-    (expected : Wire.Identity) (raw : Option Nat) : Except Wire.Error (WeakLender tables expected) :=
+def weakBorrowFromRaw (tables : Wire.InterfaceTables identityAt)
+    (expected : Wire.Identity) (raw : Option Nat) : Except Wire.Error (WeakBorrow tables expected) :=
   match raw with
   | none => .error .requiredPairAbsent
   | some control =>
@@ -519,16 +519,16 @@ def weakLenderFromRaw (tables : Wire.InterfaceTables identityAt)
       | .error error => .error error
       | .ok table => .ok ⟨control, table, checked⟩
 
-theorem null_weak_lender_is_rejected (tables : Wire.InterfaceTables identityAt) (expected : Wire.Identity) :
-    weakLenderFromRaw tables expected none = .error .requiredPairAbsent := rfl
+theorem null_weak_borrow_is_rejected (tables : Wire.InterfaceTables identityAt) (expected : Wire.Identity) :
+    weakBorrowFromRaw tables expected none = .error .requiredPairAbsent := rfl
 
-theorem weak_lender_from_raw_preserves_control
-    (converted : weakLenderFromRaw tables expected raw = .ok lender) :
+theorem weak_borrow_from_raw_preserves_control
+    (converted : weakBorrowFromRaw tables expected raw = .ok lender) :
     raw = some lender.control := by
   cases raw with
-  | none => simp [weakLenderFromRaw] at converted
+  | none => simp [weakBorrowFromRaw] at converted
   | some address =>
-      simp only [weakLenderFromRaw] at converted
+      simp only [weakBorrowFromRaw] at converted
       split at converted
       · contradiction
       · cases converted

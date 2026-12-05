@@ -290,7 +290,7 @@ fn typed_promotion_balances_owners_and_expiration() {
     // and releases one additional reference on the same allocation.
     unsafe {
         assert_eq!(testing::validate_interface(first.as_raw()), Ok(()));
-        assert_eq!(testing::retain_shared(owner.as_raw_lender()), 4);
+        assert_eq!(testing::retain_shared(owner.as_raw_shared_borrow()), 4);
         assert_eq!(testing::release_shared(neocogi_com_sdk::NcRawSharedOwner { view: owner.as_raw() }), 3);
     }
     drop(owner);
@@ -450,7 +450,7 @@ fn checked_weak_wire_preserves_expiration_and_rejects_wrong_contracts() {
             NC_E_POINTER
         );
         assert_eq!(
-            unsafe { testing::weak_lender_from_raw::<IValueAbi>(NcSharedWeakRaw::null()) }.err().unwrap(),
+            unsafe { testing::weak_borrow_from_raw::<IValueAbi>(NcSharedWeakRaw::null()) }.err().unwrap(),
             NC_E_POINTER
         );
         drop((checked, acquired));

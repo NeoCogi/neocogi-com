@@ -222,9 +222,9 @@ mod tests {
         owner_size: usize,
         owner_align: usize,
         owner_view_offset: usize,
-        lender_size: usize,
-        lender_align: usize,
-        lender_view_offset: usize,
+        shared_borrow_size: usize,
+        shared_borrow_align: usize,
+        shared_borrow_view_offset: usize,
         weak_size: usize,
         weak_align: usize,
         weak_control_offset: usize,
@@ -236,10 +236,10 @@ mod tests {
 
     unsafe extern "C" {
         /// Borrows one owner and checks C-local digest copies, every byte and absence.
-        fn nc_c_exercise_signature(object: neocogi_com_sdk::NcRawSharedLender<IUnknown>, expected: *const NcInterfaceId, mismatch: NcStatus) -> i32;
+        fn nc_c_exercise_signature(object: neocogi_com_sdk::NcRawSharedBorrow<IUnknown>, expected: *const NcInterfaceId, mismatch: NcStatus) -> i32;
 
         fn nc_c_exercise_calculator(
-            unknown: neocogi_com_sdk::NcRawSharedLender<IUnknown>,
+            unknown: neocogi_com_sdk::NcRawSharedBorrow<IUnknown>,
             calculator_interface_id: *const NcInterfaceId,
             results: *mut NativeCResults,
             pointer_status: NcStatus,
@@ -277,7 +277,7 @@ mod tests {
         // SAFETY: The sole owner and static identity remain live; C balances
         // its successful query and never retains the borrowed stack digest.
         assert_eq!(
-            unsafe { nc_c_exercise_signature(owner.as_raw_lender(), &INativeCalculatorAbi::INTERFACE_ID, neocogi_com_sdk::NC_E_ABI_VERSION) },
+            unsafe { nc_c_exercise_signature(owner.as_raw_shared_borrow(), &INativeCalculatorAbi::INTERFACE_ID, neocogi_com_sdk::NC_E_ABI_VERSION) },
             1
         );
     }
@@ -327,7 +327,7 @@ mod tests {
     fn native_abi_layouts() -> NativeAbiLayouts {
         use core::mem::{align_of, offset_of, size_of};
         use neocogi_com_sdk::{
-            NcRawSharedLender, NcRawSharedOwner, NcSharedWeakRaw,
+            NcRawSharedBorrow, NcRawSharedOwner, NcSharedWeakRaw,
             lifetime::{NcBoxedLifetimeState, NcObjectTypeInfo},
         };
 
@@ -364,9 +364,9 @@ mod tests {
             owner_size: size_of::<NcRawSharedOwner<IUnknown>>(),
             owner_align: align_of::<NcRawSharedOwner<IUnknown>>(),
             owner_view_offset: offset_of!(NcRawSharedOwner<IUnknown>, view),
-            lender_size: size_of::<NcRawSharedLender<IUnknown>>(),
-            lender_align: align_of::<NcRawSharedLender<IUnknown>>(),
-            lender_view_offset: offset_of!(NcRawSharedLender<IUnknown>, view),
+            shared_borrow_size: size_of::<NcRawSharedBorrow<IUnknown>>(),
+            shared_borrow_align: align_of::<NcRawSharedBorrow<IUnknown>>(),
+            shared_borrow_view_offset: offset_of!(NcRawSharedBorrow<IUnknown>, view),
             weak_size: size_of::<NcSharedWeakRaw>(),
             weak_align: align_of::<NcSharedWeakRaw>(),
             weak_control_offset: offset_of!(NcSharedWeakRaw, control),
@@ -382,7 +382,7 @@ mod tests {
         let unknown: ComArc<IUnknown> = ComArc::<IUnknown>::new(NativeCalculator);
         let mut results = NativeCResults::default();
 
-        let status = unsafe { nc_c_exercise_calculator(unknown.as_raw_lender(), &INativeCalculatorAbi::INTERFACE_ID, &mut results, NC_E_POINTER) };
+        let status = unsafe { nc_c_exercise_calculator(unknown.as_raw_shared_borrow(), &INativeCalculatorAbi::INTERFACE_ID, &mut results, NC_E_POINTER) };
 
         assert_eq!(status, NC_OK);
         assert_eq!(results.sum, 5);
@@ -603,7 +603,7 @@ mod callable_slots {
         }
         let borrow = if mode == 6 {
             // SAFETY: This table is paired with a live Capability receiver.
-            unsafe { nc_rust_optional_lender(object) }
+            unsafe { nc_rust_optional_borrow(object) }
         } else {
             ComRaw::null()
         };
@@ -620,7 +620,7 @@ mod callable_slots {
     /// C calls this only with the live Capability receiver, without keeping the
     /// raw pair beyond that receiver's borrow. The pair transfers no ownership.
     #[unsafe(no_mangle)]
-    unsafe extern "C" fn nc_rust_optional_lender(object: *mut c_void) -> ComRaw<INativeValueAbi> {
+    unsafe extern "C" fn nc_rust_optional_borrow(object: *mut c_void) -> ComRaw<INativeValueAbi> {
         // SAFETY: The fixture's independently authored table uses Capability storage.
         let receiver = unsafe { <Capability as neocogi_com_sdk::ComObject>::borrow_abi_ref(core::ptr::NonNull::new(object).unwrap()) }.unwrap();
         receiver.stable.as_raw()

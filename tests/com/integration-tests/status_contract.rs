@@ -48,7 +48,7 @@ fn generated_thunks_normalize_only_non_negative_errors_for_every_return_shape() 
         assert_eq!(plain_out, 0xfeed_beef);
         assert_eq!(invalid.plain(invalid_error), Err(expected));
 
-        let sentinel = neocogi_com_sdk::NcRawSharedLender::<IUnknown> {
+        let sentinel = neocogi_com_sdk::NcRawSharedBorrow::<IUnknown> {
             view: neocogi_com_sdk::ComRaw {
                 object: core::ptr::dangling_mut(),
                 vtable: core::ptr::null(),
@@ -124,7 +124,7 @@ fn generated_thunks_normalize_receiver_borrow_errors() {
         assert_eq!(plain_out, 0xfeed_beef);
         assert_eq!(view.plain(NC_OK), Err(expected));
 
-        let sentinel = neocogi_com_sdk::NcRawSharedLender::<IUnknown> {
+        let sentinel = neocogi_com_sdk::NcRawSharedBorrow::<IUnknown> {
             view: neocogi_com_sdk::ComRaw {
                 object: core::ptr::dangling_mut(),
                 vtable: core::ptr::null(),

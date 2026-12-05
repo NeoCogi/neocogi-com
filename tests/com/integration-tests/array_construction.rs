@@ -45,7 +45,7 @@ impl Drop for Probe {
 }
 /// Samples the generated lifecycle count without retaining another owner.
 fn strong_count(owner: &ComArc<IProbeAbi>) -> u32 {
-    let lender = owner.as_raw_lender();
+    let lender = owner.as_raw_shared_borrow();
     // SAFETY: the owner keeps its allocation and operations live throughout.
     unsafe {
         let count = neocogi_com_sdk::testing::retain_shared(lender);

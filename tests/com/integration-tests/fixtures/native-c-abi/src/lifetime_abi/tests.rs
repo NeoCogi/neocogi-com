@@ -66,7 +66,7 @@ fn borrowed_downgrade_at_strong_limit() {
     let mut token = NcSharedWeakRaw::null();
     let original_strong = counts.strong.swap(COUNT_LIMIT, Relaxed);
     // SAFETY: The C owner still lends genuine backing and the output is writable.
-    let status = unsafe { nc_test_shared_downgrade(owner.as_lender(), &mut token) };
+    let status = unsafe { nc_test_shared_downgrade(owner.as_raw_shared_borrow(), &mut token) };
     let seeded_strong = counts.strong.swap(original_strong, Relaxed);
 
     assert_eq!(status, NC_OK);
@@ -100,7 +100,7 @@ fn borrowed_live_upgrade_at_weak_limit() {
     let counts = unsafe { header_counts(owner.view.object.cast()) };
     let mut token = NcSharedWeakRaw::null();
     // SAFETY: The C owner lends its backing for downgrade and the output is writable.
-    assert_eq!(unsafe { nc_test_shared_downgrade(owner.as_lender(), &mut token) }, NC_OK);
+    assert_eq!(unsafe { nc_test_shared_downgrade(owner.as_raw_shared_borrow(), &mut token) }, NC_OK);
     assert_eq!(token.control, owner.view.object.cast());
     assert_eq!(counts.weak.load(Relaxed), 2);
 
@@ -148,7 +148,7 @@ fn borrowed_expired_upgrade_at_weak_limit() {
     let counts = unsafe { header_counts(owner.view.object.cast()) };
     let mut token = NcSharedWeakRaw::null();
     // SAFETY: The C owner lends its backing for downgrade and the output is writable.
-    assert_eq!(unsafe { nc_test_shared_downgrade(owner.as_lender(), &mut token) }, NC_OK);
+    assert_eq!(unsafe { nc_test_shared_downgrade(owner.as_raw_shared_borrow(), &mut token) }, NC_OK);
     assert_eq!(token.control, owner.view.object.cast());
     assert_eq!(counts.weak.load(Relaxed), 2);
     // Preload the output's bytes to check that expiration clears both words.

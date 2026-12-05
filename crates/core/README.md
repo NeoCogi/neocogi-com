@@ -72,14 +72,14 @@ shortcut: it discarded ABI errors and prevented interfaces from naming a method
 `is`. `ComRaw::cast::<T>()` is the single raw reinterpretation operation; it
 preserves both addresses and their existing authority. Casting to `IUnknown`
 exposes the identity-only prefix. An exact `IUnknown` projection requires
-selection. A raw shared result uses `NcRawSharedOwner`. A raw retainable lender
-uses `NcRawSharedLender`. Both carry the method pair at the original common
+selection. A raw shared result uses `NcRawSharedOwner`. A retainable raw borrow
+uses `NcRawSharedBorrow`. Both carry the method pair at the original common
 header. A `ComArc<I>` field borrows its owner's exact object/table pair as an
-`NcSharedLender`. A `ComWeak<I>` field borrows a single retained control pointer
-as an `NcSharedWeakLender`, even after the target expires. Decoding each field
+`NcSharedBorrow`. A `ComWeak<I>` field borrows a single retained control pointer
+as an `NcSharedWeakBorrow`, even after the target expires. Decoding each field
 retains one independent reference of the corresponding kind.
-`ComArc::as_raw()` lends the method view, `as_raw_lender()` lends retention
-authority and `into_raw()` transfers the strong owner.
+`ComArc::as_raw()` exposes the method view. `as_raw_shared_borrow()` exposes a
+borrow that permits retention. `into_raw()` transfers the strong owner.
 
 | Handle | Ownership | Send requires | Sync requires |
 | --- | --- | --- | --- |

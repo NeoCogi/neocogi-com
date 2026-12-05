@@ -27,7 +27,7 @@ pub const NC_COM_HANDLE_METHOD_NAMES: &[&str] = &[
     "to_owned",   // alloc::borrow::ToOwned
     "clone_into", // alloc::borrow::ToOwned
     "as_raw",
-    "as_raw_lender",
+    "as_raw_shared_borrow",
     "into_raw",
     "as_com_ref",
     "as_com_mut",

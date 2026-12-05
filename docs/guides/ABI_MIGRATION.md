@@ -70,7 +70,7 @@ pub const fn interface_prefix(id: &'static NcInterfaceId) -> IUnknownVTable {
 ```
 
 Pair the complete table with its matching allocation. For a Rust owner,
-`ComArc::as_raw()` borrows the two-word method view, `as_raw_lender()` lends
+`ComArc::as_raw()` borrows the two-word method view, `as_raw_shared_borrow()` lends
 retention authority and `into_raw()` transfers one two-word owner record.
 Use `from_raw` when the caller already establishes the owner's invariants.
 Generated boxed inputs and successful bound factory results transfer typed owners
@@ -85,8 +85,8 @@ shared result writes either the owner's two words or two null words.
 Optional borrowed inputs, ordinary outputs, and scoped callback arguments use
 the same encodings for a borrow. Bind the factory once with `bind_root::<T>()`
 and call `acquire()` on that handle for each independent factory reference.
-Shared fields in borrowed aggregate wires use `NcSharedLender` from an exact
-owner. The fixtures can also check explicitly authored `NcRawSharedLender`
+Shared fields in borrowed aggregate wires use `NcSharedBorrow` from an exact
+owner. The fixtures can also check explicitly authored `NcRawSharedBorrow`
 records. A complete shared record refers to a common
 `NcSharedLifetimeState` at the original allocation address, including when the
 incoming table will fail identity validation.

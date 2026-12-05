@@ -11,7 +11,7 @@ spells owned method results, while `&I` remains a call-scoped borrowed input.
 `String` means text data; use `ComArc<INcString>` for an owned COM string object.
 `ComWeak<I>` retains shared lifetime bookkeeping without keeping the value
 alive. A generated direct result transfers the typed weak owner.
-Borrowed aggregates carry `NcSharedWeakLender`. Raw token import checks
+Borrowed aggregates carry `NcSharedWeakBorrow`. Raw token import checks
 presence and the exact interface before establishing that lender. Decoding
 takes one independent weak credit without promotion. Expired typed
 tokens remain valid transport values.
@@ -290,7 +290,7 @@ is involved in these static Rust trait implementations.
 | Payload enum | Recursively supported | Ordinal tag plus the active typed payload |
 | Fieldless enum, bit set | Validates declared tags/bits | Declared raw integer, preserving unknown values for later validation |
 | `Guid`, `Status` | Supported | Canonical 16-byte UUID sequence / raw signed 32-bit status |
-| `ComArc<I>` | Retain one credit from the typed `NcSharedLender` | Neither trait: no automatic object reconstruction contract |
+| `ComArc<I>` | Retain one credit from the typed `NcSharedBorrow` | Neither trait: no automatic object reconstruction contract |
 
 These capabilities are separate from copied-position eligibility. `Node<String>`
 is valid through `&Node<String>` and has both persistence traits, but cannot be

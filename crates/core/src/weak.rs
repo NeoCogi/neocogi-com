@@ -31,19 +31,19 @@ impl NcSharedWeakRaw {
 
 /// Call-scoped native borrow of a weak reference to interface `T`.
 #[repr(transparent)]
-pub struct NcSharedWeakLender<T: ComInterface + ?Sized> {
+pub struct NcSharedWeakBorrow<T: ComInterface + ?Sized> {
     /// Present shared bookkeeping retained by the caller's weak borrow.
     pub(crate) control: NonNull<NcSharedLifetimeState>,
     /// The source weak reference supplies this exact interface and its threading permissions.
     pub(crate) marker: PhantomData<fn(*const T) -> *const T>,
 }
-impl<T: ComInterface + ?Sized> Copy for NcSharedWeakLender<T> {}
-impl<T: ComInterface + ?Sized> Clone for NcSharedWeakLender<T> {
+impl<T: ComInterface + ?Sized> Copy for NcSharedWeakBorrow<T> {}
+impl<T: ComInterface + ?Sized> Clone for NcSharedWeakBorrow<T> {
     fn clone(&self) -> Self {
         *self
     }
 }
-impl<T: ComInterface + ?Sized> NcSharedWeakLender<T> {
+impl<T: ComInterface + ?Sized> NcSharedWeakBorrow<T> {
     /// Increments the weak count and returns an owner of that weak reference.
     ///
     /// # Safety
@@ -114,8 +114,8 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
         NcSharedWeakRaw { control: self.control.as_ptr() }
     }
     /// Encodes a borrowed ABI view of this token without acquiring a credit.
-    pub(crate) fn as_lender(&self) -> NcSharedWeakLender<T> {
-        NcSharedWeakLender {
+    pub(crate) fn as_weak_borrow(&self) -> NcSharedWeakBorrow<T> {
+        NcSharedWeakBorrow {
             control: self.control,
             marker: PhantomData,
         }

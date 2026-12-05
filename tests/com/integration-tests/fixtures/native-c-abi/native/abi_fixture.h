@@ -72,10 +72,10 @@ typedef struct NcRawSharedOwner {
     NcRawInterface view;
 } NcRawSharedOwner;
 
-typedef struct NcRawSharedLender {
+typedef struct NcRawSharedBorrow {
     /* The source keeps its strong credit live during the borrow. */
     NcRawInterface view;
-} NcRawSharedLender;
+} NcRawSharedBorrow;
 
 typedef struct NcObjectTypeInfo {
     /* Both callbacks receive the original allocation address and must return. */
@@ -115,15 +115,15 @@ NcStatus nc_test_shared_init(NcSharedLifetimeState *storage, const NcObjectTypeI
 /* Nonzero retain adds exactly one strong credit for the same pair. Release
  * consumes one. The resulting diagnostic counts are capped to UINT32_MAX.
  * Incomplete records return zero. Count exhaustion terminates the process. */
-uint32_t nc_test_shared_retain(NcRawSharedLender lender);
+uint32_t nc_test_shared_retain(NcRawSharedBorrow lender);
 uint32_t nc_test_shared_release(NcRawSharedOwner owner);
 
 /* Selects a canonical table at the same address without taking a reference. */
-NcStatus nc_test_shared_select(NcRawSharedLender lender, const NcInterfaceId *requested, const IUnknownVTable **out);
+NcStatus nc_test_shared_select(NcRawSharedBorrow lender, const NcInterfaceId *requested, const IUnknownVTable **out);
 
 /* Takes one weak credit. A copied token adds no credit. Weak clone borrows the
  * source. Weak release consumes one credit, with an empty token as a no-op. */
-NcStatus nc_test_shared_downgrade(NcRawSharedLender lender, NcSharedWeakRaw *out);
+NcStatus nc_test_shared_downgrade(NcRawSharedBorrow lender, NcSharedWeakRaw *out);
 NcStatus nc_test_weak_clone(NcSharedWeakRaw source, NcSharedWeakRaw *out);
 void nc_test_weak_release(NcSharedWeakRaw owner);
 

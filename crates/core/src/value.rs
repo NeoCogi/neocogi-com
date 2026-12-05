@@ -270,8 +270,8 @@ impl<'a, T: ComValue> NcValueRef<'a, T> {
     /// Active pointees must satisfy [`ComValue::decode_value`] for all of `'a`,
     /// including every nested allocation retained by the producer's wire storage.
     /// The returned guard does not own that storage; `'a` must not outlive it.
-    /// Each active `NcSharedLender` supplies its live object/table pair.
-    /// Each active `NcSharedWeakLender` supplies its retained control pointer,
+    /// Each active `NcSharedBorrow` supplies its live object/table pair.
+    /// Each active `NcSharedWeakBorrow` supplies its retained control pointer,
     /// including when the target has expired.
     /// `to_owned` checks proposed raw scalar and tag values.
     pub unsafe fn from_raw(pointer: *const T::AbiRepr) -> Result<Self, NcStatus> {
@@ -708,10 +708,10 @@ unsafe impl ComValue for String {
 // SAFETY: the wire borrows the source owner's exact pair through decoding.
 // An independent owner acquires one reference on the original header.
 unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComArc<T> {
-    type AbiRepr = crate::NcSharedLender<T>;
+    type AbiRepr = crate::NcSharedBorrow<T>;
     type KeepAlive = ();
     fn encode_value(&self, budget: &mut ValueBudget) -> Result<(Self::AbiRepr, ()), NcStatus> {
-        budget.value(|_| Ok((self.as_lender(), ())))
+        budget.value(|_| Ok((self.as_shared_borrow(), ())))
     }
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus> {
         budget.value(|_| {
@@ -724,11 +724,11 @@ unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComArc<T> {
 // SAFETY: the wire borrows the original live weak header and exact
 // interface. The decoder acquires bookkeeping without promotion.
 unsafe impl<T: crate::ComInterface + 'static> ComValue for crate::ComWeak<T> {
-    type AbiRepr = crate::NcSharedWeakLender<T>;
+    type AbiRepr = crate::NcSharedWeakBorrow<T>;
     type KeepAlive = ();
 
     fn encode_value(&self, budget: &mut ValueBudget) -> Result<(Self::AbiRepr, ()), NcStatus> {
-        budget.value(|_| Ok((self.as_lender(), ())))
+        budget.value(|_| Ok((self.as_weak_borrow(), ())))
     }
 
     unsafe fn decode_value(wire: &Self::AbiRepr, budget: &mut ValueBudget) -> Result<Self, NcStatus> {

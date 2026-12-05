@@ -5,7 +5,7 @@ use core::{alloc::Layout, ptr};
 
 use neocogi_com_sdk::testing;
 use neocogi_com_sdk::{
-    ComValue, ComWeak, IUnknown, IUnknownVTable, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NcInterfaceId, NcRawSharedLender,
+    ComValue, ComWeak, IUnknown, IUnknownVTable, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NcInterfaceId, NcRawSharedBorrow,
     NcRawSharedOwner, NcSharedWeakRaw, NcStatus, ValueBudget,
     lifetime::{NcObjectTypeInfo, NcSharedLifetimeState},
 };
@@ -75,7 +75,7 @@ unsafe extern "C" fn nc_test_shared_init(storage: *mut NcSharedLifetimeState, pe
 /// # Safety
 /// A complete pair lends genuine shared backing for this operation.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn nc_test_shared_retain(lender: NcRawSharedLender<IUnknown>) -> u32 {
+unsafe extern "C" fn nc_test_shared_retain(lender: NcRawSharedBorrow<IUnknown>) -> u32 {
     unsafe { testing::retain_shared(lender) }
 }
 
@@ -95,7 +95,7 @@ unsafe extern "C" fn nc_test_shared_release(owner: NcRawSharedOwner<IUnknown>) -
 /// digest are readable through the call. A nonnull output is writable, aligned
 /// and disjoint from storage read by this operation.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn nc_test_shared_select(lender: NcRawSharedLender<IUnknown>, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
+unsafe extern "C" fn nc_test_shared_select(lender: NcRawSharedBorrow<IUnknown>, requested: *const NcInterfaceId, out: *mut *const IUnknownVTable) -> NcStatus {
     if out.is_null() {
         return NC_E_POINTER;
     }
@@ -118,7 +118,7 @@ unsafe extern "C" fn nc_test_shared_select(lender: NcRawSharedLender<IUnknown>, 
 /// A complete pair lends genuine shared backing. A nonnull output is writable,
 /// aligned and disjoint from storage read by this operation.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn nc_test_shared_downgrade(lender: NcRawSharedLender<IUnknown>, out: *mut NcSharedWeakRaw) -> NcStatus {
+unsafe extern "C" fn nc_test_shared_downgrade(lender: NcRawSharedBorrow<IUnknown>, out: *mut NcSharedWeakRaw) -> NcStatus {
     if out.is_null() {
         return NC_E_POINTER;
     }
@@ -144,7 +144,7 @@ unsafe extern "C" fn nc_test_weak_clone(source: NcSharedWeakRaw, out: *mut NcSha
     unsafe { out.write(NcSharedWeakRaw::null()) };
     // The C source lends the backing for both the identity check and weak retain.
     let cloned =
-        unsafe { testing::weak_lender_from_raw(source) }.and_then(|lender| unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::default()) });
+        unsafe { testing::weak_borrow_from_raw(source) }.and_then(|lender| unsafe { ComWeak::<IUnknown>::decode_value(&lender, &mut ValueBudget::default()) });
     match cloned {
         Ok(weak) => {
             unsafe { out.write(weak.into_raw()) };

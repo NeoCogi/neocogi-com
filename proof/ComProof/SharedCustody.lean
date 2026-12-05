@@ -106,18 +106,18 @@ theorem StepAt.retain_counts (step : StepAt limit key .retainStrong before after
 
 /-- The statically known source and target signatures choose same-view clone,
 fixed root lookup or dynamic selection. Only the latter can reject a facet. -/
-def selectStrong (tables : Wire.InterfaceTables identityAt) (source : Shared.SharedLender identityAt signed)
+def selectStrong (tables : Wire.InterfaceTables identityAt) (source : Shared.SharedBorrow identityAt signed)
     (requested : Wire.Identity) : Except Wire.Error Wire.PresentPair :=
   if requested = signed then .ok source.pair
   else if requested = Wire.iunknown then .ok (tables.erase source.pair)
   else Wire.selectSharedView identityAt tables requested source.pair
 
 abbrev QueryStrong (limit : Nat) (tables : Wire.InterfaceTables identityAt)
-    (source : Shared.SharedLender identityAt signed) (requested : Wire.Identity) :=
+    (source : Shared.SharedBorrow identityAt signed) (requested : Wire.Identity) :=
   StrongAcquisition limit source.pair (selectStrong tables source requested)
 
 theorem successful_query_retains_original {tables : Wire.InterfaceTables identityAt}
-    {source : Shared.SharedLender identityAt signed}
+    {source : Shared.SharedBorrow identityAt signed}
     (query : QueryStrong limit tables source requested before (.ok pair) after) :
     identityAt pair.tableWord = some requested ∧ pair.objectWord = source.pair.objectWord ∧
     StepAt limit source.pair.objectWord .retainStrong before after := by
@@ -134,10 +134,10 @@ theorem successful_query_retains_original {tables : Wire.InterfaceTables identit
       exact root ▸ tables.iunknownIdentity _
     · exact (Wire.selected_view_keeps_origin _ chosen).2
 
-abbrev DecodeStrong (limit : Nat) (lender : Shared.SharedLender identityAt expected) (values depth : Nat) :=
+abbrev DecodeStrong (limit : Nat) (lender : Shared.SharedBorrow identityAt expected) (values depth : Nat) :=
   StrongAcquisition limit lender.pair ((Shared.checkRootBudget values depth).map fun _ => lender.pair)
 
-theorem shared_lender_retains_original (lender : Shared.SharedLender identityAt expected)
+theorem shared_borrow_retains_original (lender : Shared.SharedBorrow identityAt expected)
     (decode : DecodeStrong limit lender values depth before (.ok pair) after) :
     pair = lender.pair ∧ StepAt limit lender.pair.objectWord .retainStrong before after := by
   obtain ⟨_, checked, retained⟩ := decode.retained
@@ -145,7 +145,7 @@ theorem shared_lender_retains_original (lender : Shared.SharedLender identityAt 
   exact ⟨checked.symm, retained⟩
 
 abbrev SaveRoot (limit : Nat) (tables : Wire.InterfaceTables identityAt)
-    (root : Shared.SharedLender identityAt expected) (facet : Wire.Identity) (values depth : Nat) :=
+    (root : Shared.SharedBorrow identityAt expected) (facet : Wire.Identity) (values depth : Nat) :=
   StrongAcquisition limit root.pair (Shared.selectSaveRoot identityAt tables root facet values depth)
 
 /-- A downgrade borrows the strong source; its weaker low-level operation alone
@@ -159,10 +159,10 @@ structure Downgrade (limit : Nat) (source : Wire.PresentPair) (before : World)
 /-- Downgrade carries the strong producer's signed membership to the retained
 control. An alternate incoming table may implement the same signed interface. -/
 def Downgrade.observer {control : Nat} {tables : Wire.InterfaceTables identityAt}
-    (source : Shared.SharedLender identityAt signed)
+    (source : Shared.SharedBorrow identityAt signed)
     (retained : Downgrade limit source.pair before control after)
     (member : ∃ table, tables.lookup source.pair.objectWord signed = .ok table) :
-    Shared.WeakLender tables signed :=
+    Shared.WeakBorrow tables signed :=
   ⟨control, retained.original.symm ▸ member⟩
 
 /-- Acquire a weak token after the preceding fallible check. A successful
@@ -205,7 +205,7 @@ theorem WeakAcquisition.source_retained {control : Nat}
 
 /-- A copied-value decode checks its depth and value budget before retaining
 the control block named by its typed weak lender. -/
-abbrev DecodeWeak {tables : Wire.InterfaceTables identityAt} (limit : Nat) (lender : Shared.WeakLender tables expected)
+abbrev DecodeWeak {tables : Wire.InterfaceTables identityAt} (limit : Nat) (lender : Shared.WeakBorrow tables expected)
     (budget : Except Wire.Error Unit) (before : World) :=
   WeakAcquisition limit lender.control budget before
 
@@ -214,22 +214,22 @@ A rejected borrowed proposal transfers no credit and never reaches the decoder. 
 def decodeFixtureWeak (limit : Nat) (tables : Wire.InterfaceTables identityAt)
     (expected : Wire.Identity) (raw : Option Nat) (budget : Except Wire.Error Unit)
     (before : World) (result : Except Wire.Error Nat) (after : World) : Prop :=
-  match Shared.weakLenderFromRaw tables expected raw with
+  match Shared.weakBorrowFromRaw tables expected raw with
   | .error error => result = .error error ∧ after = before
   | .ok lender => DecodeWeak limit lender budget before result after
 
 /-- Both known identities avoid a search because the weak result carries only a control word. -/
-def checkWeakQuery (source : Shared.WeakLender tables sourceIdentity) (requested : Wire.Identity) :
+def checkWeakQuery (source : Shared.WeakBorrow tables sourceIdentity) (requested : Wire.Identity) :
     Except Wire.Error Unit :=
   if requested = sourceIdentity ∨ requested = Wire.iunknown then .ok ()
   else (tables.lookup source.control requested).map (fun _ => ())
 
-abbrev QueryWeak {tables : Wire.InterfaceTables identityAt} (limit : Nat) (source : Shared.WeakLender tables sourceIdentity)
+abbrev QueryWeak {tables : Wire.InterfaceTables identityAt} (limit : Nat) (source : Shared.WeakBorrow tables sourceIdentity)
     (requested : Wire.Identity) (before : World) :=
   WeakAcquisition limit source.control (checkWeakQuery source requested) before
 
 theorem QueryWeak.exact_identity {tables : Wire.InterfaceTables identityAt}
-    {source : Shared.WeakLender tables sourceIdentity}
+    {source : Shared.WeakBorrow tables sourceIdentity}
     (query : QueryWeak limit source requested before (.ok owner) after) :
     ∃ table, tables.lookup source.control requested = .ok table ∧ identityAt table = some requested := by
   have membership : ∃ table, tables.lookup source.control requested = .ok table := by
@@ -247,10 +247,10 @@ theorem QueryWeak.exact_identity {tables : Wire.InterfaceTables identityAt}
 
 /-- Consuming weak erasure moves its existing credit and one-word control.
 No counter or interface table lookup runs on this path. -/
-def intoIUnknown (lender : Shared.WeakLender tables signed) : Shared.WeakLender tables Wire.iunknown :=
+def intoIUnknown (lender : Shared.WeakBorrow tables signed) : Shared.WeakBorrow tables Wire.iunknown :=
   ⟨lender.control, tables.iunknownVtable lender.control, tables.lookup_iunknown lender.control⟩
 
-theorem weak_erasure_moves_credit (lender : Shared.WeakLender tables signed) (before : World)
+theorem weak_erasure_moves_credit (lender : Shared.WeakBorrow tables signed) (before : World)
     (live : 0 < (before lender.control).weakOwners) :
     (intoIUnknown lender).control = lender.control ∧ 0 < (before (intoIUnknown lender).control).weakOwners :=
   ⟨rfl, live⟩
@@ -258,7 +258,7 @@ theorem weak_erasure_moves_credit (lender : Shared.WeakLender tables signed) (be
 /-- An expired weak source can acquire another token at the same address
 while the strong count remains zero. -/
 theorem expired_weak_query_preserves_control {tables : Wire.InterfaceTables identityAt}
-    {source : Shared.WeakLender tables sourceIdentity}
+    {source : Shared.WeakBorrow tables sourceIdentity}
     (query : QueryWeak limit source requested before (.ok owner) after)
     (expired : (before source.control).strong = 0) :
     owner = source.control ∧ (after source.control).strong = 0 ∧
@@ -539,7 +539,7 @@ structure WeakAttempt where
 
 /-- A call to `ComWeak<T>::upgrade` borrows this control and requests its fixed T.
 The lower-level selector also accepts independent identities in its rollback tests. -/
-def WeakAttempt.fromLender (lender : Shared.WeakLender tables signed) (epoch invocation : Nat) : WeakAttempt :=
+def WeakAttempt.fromBorrow (lender : Shared.WeakBorrow tables signed) (epoch invocation : Nat) : WeakAttempt :=
   ⟨invocation, ⟨lender.control, epoch⟩, signed⟩
 
 abbrev PromotionKey := AllocationLifetime × Nat
@@ -631,8 +631,8 @@ inductive FinishPromotion (context : WeakContext) (limit : Nat)
 
 /-- The immutable interface tables already contain T for a lawful typed weak
 handle. After acquiring a strong count its own lookup cannot take the rollback path. -/
-theorem typed_promotion_cannot_reject (context : WeakContext) (lender : Shared.WeakLender context.tables signed) :
-    ¬ FinishPromotion context limit (.fromLender lender epoch invocation) before (.rejected error) after := by
+theorem typed_promotion_cannot_reject (context : WeakContext) (lender : Shared.WeakBorrow context.tables signed) :
+    ¬ FinishPromotion context limit (.fromBorrow lender epoch invocation) before (.rejected error) after := by
   intro step
   obtain ⟨table, found⟩ := lender.exact
   cases step with
@@ -1043,9 +1043,9 @@ private def tables : Wire.InterfaceTables implementationIdentityAt where
       | _ => none
     else none
 
-private def weakLender : Shared.WeakLender tables identity := ⟨7, 10, rfl⟩
+private def weakBorrow : Shared.WeakBorrow tables identity := ⟨7, 10, rfl⟩
 
-private def field : Shared.SharedLender implementationIdentityAt identity := ⟨original, rfl⟩
+private def field : Shared.SharedBorrow implementationIdentityAt identity := ⟨original, rfl⟩
 
 /-- All allocations are within the common strong and weak limit. Allocation 7
 has two ordinary owners and an explicit weak in addition to its implicit weak. -/
@@ -1119,7 +1119,7 @@ example :
   cases repeated with | settle start => cases start
 
 example :
-    let alternate : Shared.SharedLender implementationIdentityAt Wire.iunknown := ⟨⟨7, 19⟩, rfl⟩
+    let alternate : Shared.SharedBorrow implementationIdentityAt Wire.iunknown := ⟨⟨7, 19⟩, rfl⟩
     selectStrong tables alternate Wire.iunknown = .ok ⟨7, 19⟩ ∧
     selectStrong tables field Wire.iunknown = .ok ⟨7, 9⟩ := ⟨rfl, rfl⟩
 
@@ -1129,16 +1129,16 @@ private def weakRetainedAt (control : Nat) : World :=
 private theorem weak_retains_at_source : StepAt 4 7 .retainWeak expiredPair (weakRetainedAt 7) :=
   StepAt.ofLocal (.retainWeak (.inr (by decide)) (by decide))
 
-example : DecodeWeak 4 weakLender (.ok ()) expiredPair (.ok 7) (weakRetainedAt 7) :=
+example : DecodeWeak 4 weakBorrow (.ok ()) expiredPair (.ok 7) (weakRetainedAt 7) :=
   .acquired rfl (by decide) weak_retains_at_source
 
-example (result : Nat) : ¬ DecodeWeak 4 weakLender (.ok ()) expiredPair (.ok result) (weakRetainedAt 8) := by
+example (result : Nat) : ¬ DecodeWeak 4 weakBorrow (.ok ()) expiredPair (.ok result) (weakRetainedAt 8) := by
   intro decoded
   have count := decoded.acquired_effect.2.2.1
   change 1 = 2 at count
   cases count
 
-example : DecodeWeak 4 weakLender (.error .budgetOutOfRange) expiredPair (.error .budgetOutOfRange) expiredPair :=
+example : DecodeWeak 4 weakBorrow (.error .budgetOutOfRange) expiredPair (.error .budgetOutOfRange) expiredPair :=
   .rejected rfl (by decide)
 
 example : decodeFixtureWeak 4 tables identity none (.ok ()) expiredPair (.error .requiredPairAbsent) expiredPair ∧
@@ -1148,23 +1148,23 @@ example : decodeFixtureWeak 4 tables identity none (.ok ()) expiredPair (.error 
 example (result : Nat) :
     ¬ decodeFixtureWeak 4 tables identity (some 7) (.ok ()) expiredPair (.ok result) (weakRetainedAt 8) := by
   intro decoded
-  have typed : DecodeWeak 4 weakLender (.ok ()) expiredPair (.ok result) (weakRetainedAt 8) := decoded
+  have typed : DecodeWeak 4 weakBorrow (.ok ()) expiredPair (.ok result) (weakRetainedAt 8) := decoded
   have count := typed.acquired_effect.2.2.1
   change 1 = 2 at count
   cases count
 
-example : QueryWeak 4 weakLender identity expiredPair (.ok 7) (weakRetainedAt 7) ∧
-    QueryWeak 4 weakLender ⟨2, 3⟩ expiredPair (.ok 7) (weakRetainedAt 7) ∧
-    QueryWeak 4 weakLender Wire.iunknown expiredPair (.ok 7) (weakRetainedAt 7) :=
+example : QueryWeak 4 weakBorrow identity expiredPair (.ok 7) (weakRetainedAt 7) ∧
+    QueryWeak 4 weakBorrow ⟨2, 3⟩ expiredPair (.ok 7) (weakRetainedAt 7) ∧
+    QueryWeak 4 weakBorrow Wire.iunknown expiredPair (.ok 7) (weakRetainedAt 7) :=
   ⟨.acquired rfl (by decide) weak_retains_at_source, .acquired rfl (by decide) weak_retains_at_source,
     .acquired rfl (by decide) weak_retains_at_source⟩
 
-example : QueryWeak 4 weakLender ⟨9, 9⟩ expiredPair (.error .wrongIdentity) expiredPair ∧
-    QueryWeak 4 weakLender ⟨1, 3⟩ expiredPair (.error .staleDigest) expiredPair :=
+example : QueryWeak 4 weakBorrow ⟨9, 9⟩ expiredPair (.error .wrongIdentity) expiredPair ∧
+    QueryWeak 4 weakBorrow ⟨1, 3⟩ expiredPair (.error .staleDigest) expiredPair :=
   ⟨.rejected rfl (by decide), .rejected rfl (by decide)⟩
 
 /-- A signed source label cannot authorize a lookup after the last token departs. -/
-example : ¬ QueryWeak 4 weakLender ⟨9, 9⟩
+example : ¬ QueryWeak 4 weakBorrow ⟨9, 9⟩
     (fun _ => ⟨0, 0, 0, .destroyed⟩) (.error .wrongIdentity) after :=
   fun query => (by decide : ¬ 0 < 0) query.source_retained
 
@@ -1184,7 +1184,7 @@ private def lifetime : AllocationLifetime := ⟨7, 0⟩
 
 /-- The producer supplies an alternate callable table and membership of the same
 IID and digest in this allocation's immutable tables. -/
-private def alternate : Shared.SharedLender implementationIdentityAt identity := ⟨⟨7, 20⟩, rfl⟩
+private def alternate : Shared.SharedBorrow implementationIdentityAt identity := ⟨⟨7, 20⟩, rfl⟩
 private theorem alternate_member : ∃ table, tables.lookup alternate.pair.objectWord identity = .ok table :=
   ⟨10, rfl⟩
 
@@ -1197,9 +1197,9 @@ private theorem downgraded : Downgrade 4 alternate.pair beforeDowngrade 7 start.
       change other ≠ 7 at different
       simp [start, beforeDowngrade, update, different]⟩
 
-private def observer : Shared.WeakLender tables identity := downgraded.observer alternate alternate_member
-private def attempt : WeakAttempt := .fromLender observer lifetime.epoch 1
-private def secondAttempt : WeakAttempt := .fromLender observer lifetime.epoch 2
+private def observer : Shared.WeakBorrow tables identity := downgraded.observer alternate alternate_member
+private def attempt : WeakAttempt := .fromBorrow observer lifetime.epoch 1
+private def secondAttempt : WeakAttempt := .fromBorrow observer lifetime.epoch 2
 
 private def weakContext : WeakContext where
   lendsToken _ := True
@@ -1208,8 +1208,8 @@ private def weakContext : WeakContext where
   tables := tables
 
 example : ¬ weakContext.lends { attempt with lifetime := ⟨7, 1⟩ } := fun held => by cases held.2
-private def otherWeak : Shared.WeakLender tables Wire.iunknown := ⟨8, 9, rfl⟩
-private def neighbor : WeakAttempt := .fromLender otherWeak 0 1
+private def otherWeak : Shared.WeakBorrow tables Wire.iunknown := ⟨8, 9, rfl⟩
+private def neighbor : WeakAttempt := .fromBorrow otherWeak 0 1
 
 /-- Apply an already justified local step and write only the named ledger entry. -/
 private def recordAt (state : PromotionState) (issued : WeakAttempt) (next : Shared.State)
@@ -1297,7 +1297,7 @@ private def noOwnersLeft : PromotionState :=
 strong view used table 20. After dropping both owners the same issued observer
 makes a fresh attempt, observes expiration and cannot negotiate a table. -/
 theorem downgraded_observer_live_and_expired :
-    let retry := WeakAttempt.fromLender observer lifetime.epoch 3
+    let retry := WeakAttempt.fromBorrow observer lifetime.epoch 3
     selectStrong tables alternate identity = .ok ⟨7, 20⟩ ∧
     FinishPromotion weakContext 4 attempt released (.published ⟨7, 10⟩) firstFinished ∧
     FinishPromotion weakContext 4 secondAttempt firstFinished (.published ⟨7, 10⟩) bothFinished ∧
@@ -1307,7 +1307,7 @@ theorem downgraded_observer_live_and_expired :
     ⟨trivial, StepAt.ofLocal (.releaseStrong (by decide)), rfl⟩
   have dropLast : CountDuringPromotion 4 7 .releaseStrong oneOwnerLeft noOwnersLeft :=
     ⟨trivial, StepAt.ofLocal (.releaseStrong (by decide)), rfl⟩
-  have expired : ExpiredPromotion weakContext (.fromLender observer lifetime.epoch 3) noOwnersLeft :=
+  have expired : ExpiredPromotion weakContext (.fromBorrow observer lifetime.epoch 3) noOwnersLeft :=
     ⟨⟨trivial, rfl⟩, by decide, rfl, rfl⟩
   exact ⟨rfl, first_published, second_published,
     (interleaved_promotions_cannot_replay.1.append (.count dropFirst)).append (.count dropLast),
@@ -1431,7 +1431,7 @@ private def faceTables : Wire.InterfaceTables faceIdentityAt where
     | _ => none
 
 private def faceRoot : Wire.PresentPair := ⟨7, 10⟩
-private def faceSource : Shared.SharedLender faceIdentityAt faceRootIdentity := ⟨faceRoot, rfl⟩
+private def faceSource : Shared.SharedBorrow faceIdentityAt faceRootIdentity := ⟨faceRoot, rfl⟩
 private def facetA : Wire.PresentPair := ⟨7, 11⟩
 private def facetB : Wire.PresentPair := ⟨7, 12⟩
 

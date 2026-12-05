@@ -1072,20 +1072,20 @@ module Shared =
     let checkSupport before selection =
         Result.map ignore selection, before
 
-    type SharedLender =
+    type SharedBorrow =
         private { Pair: Wire.PresentPair; Identity: Wire.Identity }
         member this.View = this.Pair
         member this.Signed = this.Identity
 
     /// Check both words and the interface when converting a raw shared lender. The producer supplies its live backing.
-    let lenderFromRaw identityAt expected raw =
+    let sharedBorrowFromRaw identityAt expected raw =
         Wire.checkRequiredPair identityAt expected raw
         |> Result.map (fun pair -> { Pair = pair; Identity = expected })
 
     let checkRootBudget objects depth =
         if objects = 0I || depth = 0I then Error Wire.BudgetOutOfRange else Ok (objects - 1I)
 
-    type WeakLender =
+    type WeakBorrow =
         private { ControlWord: nativeint; ExactIdentity: Wire.Identity; Header: Wire.InterfaceTables }
         member this.Control = this.ControlWord
         member this.Identity = this.ExactIdentity
@@ -1094,11 +1094,11 @@ module Shared =
     /// The producer establishes that this strong view's signed interface
     /// belongs to the allocation. The incoming and installed tables may differ.
     type SharedOwner =
-        private { Source: SharedLender; Header: Wire.InterfaceTables }
+        private { Source: SharedBorrow; Header: Wire.InterfaceTables }
         member this.View = this.Source.View
 
     /// The fixture checks the producer premise at strong construction, before downgrade.
-    let ownerWithMembership (tables: Wire.InterfaceTables) (lender: SharedLender) =
+    let ownerWithMembership (tables: Wire.InterfaceTables) (lender: SharedBorrow) =
         tables.Lookup lender.View.ObjectWord lender.Signed
         |> Result.map (fun _ -> { Source = lender; Header = tables })
 
@@ -1114,13 +1114,13 @@ module Shared =
                 Map.add control next before)
         | _ -> None
 
-    let weakLenderFromRaw (tables: Wire.InterfaceTables) expected (raw: Wire.RawWeak) =
+    let weakBorrowFromRaw (tables: Wire.InterfaceTables) expected (raw: Wire.RawWeak) =
         if raw.ControlWord = 0n then Error Wire.RequiredPairAbsent
         else
             tables.Lookup raw.ControlWord expected
             |> Result.map (fun _ -> { ControlWord = raw.ControlWord; ExactIdentity = expected; Header = tables })
 
-    let intoIUnknown (source: WeakLender) =
+    let intoIUnknown (source: WeakBorrow) =
         { source with ExactIdentity = source.InterfaceTables.IUnknownIdentity }
 
     /// Shared owning handles require both thread rights.
@@ -1158,17 +1158,17 @@ module SharedCustody =
             | Ok (selected: Wire.PresentPair) when selected.ObjectWord = source.ObjectWord -> clone limit selected before
             | Ok _ -> None)
 
-    let query limit (tables: Wire.InterfaceTables) (lender: Shared.SharedLender) requested before =
+    let query limit (tables: Wire.InterfaceTables) (lender: Shared.SharedBorrow) requested before =
         let source = lender.View
         if requested = lender.Signed then clone limit source before
         elif requested = tables.IUnknownIdentity then
             acquireStrong limit source (fun () -> Ok (Wire.withTable source (tables.IUnknownVtable source.ObjectWord))) before
         else acquireStrong limit source (fun () -> Wire.selectSharedView tables.Lookup requested source) before
 
-    let decode limit (lender: Shared.SharedLender) values depth before =
+    let decode limit (lender: Shared.SharedBorrow) values depth before =
         acquireStrong limit lender.View (fun () -> Shared.checkRootBudget values depth |> Result.map (fun _ -> lender.View)) before
 
-    let saveRoot limit lookup persistence (root: Shared.SharedLender) objects depth before =
+    let saveRoot limit lookup persistence (root: Shared.SharedBorrow) objects depth before =
         acquireStrong limit root.View (fun () ->
             Shared.checkRootBudget objects depth |> Result.bind (fun _ -> Wire.selectSharedView lookup persistence root.View)) before
 
@@ -1184,18 +1184,18 @@ module SharedCustody =
                 |> Option.map (fun retained -> Ok control, retained.After)
         | _ -> None
 
-    let decodeWeak limit (lender: Shared.WeakLender) checkBudget before =
+    let decodeWeak limit (lender: Shared.WeakBorrow) checkBudget before =
         acquireWeak limit lender.Control checkBudget before
 
     /// A rejected raw borrow reaches neither the typed decoder nor its retain.
     let decodeFixtureWeak limit checkWeak expected control checkBudget before =
-        match Shared.weakLenderFromRaw checkWeak expected control with
+        match Shared.weakBorrowFromRaw checkWeak expected control with
         | Error error -> Some (Error error, before)
         | Ok lender -> decodeWeak limit lender checkBudget before
 
     /// Exact weak queries reuse the typed lender's identity. Other queries consult the
     /// allocation's immutable interface tables. Both retain the original control.
-    let queryWeak limit requested (lender: Shared.WeakLender) before =
+    let queryWeak limit requested (lender: Shared.WeakBorrow) before =
         acquireWeak limit lender.Control (fun () ->
             if requested = lender.Identity || requested = lender.InterfaceTables.IUnknownIdentity then Ok ()
             else lender.InterfaceTables.Lookup lender.Control requested |> Result.map ignore) before
@@ -1343,8 +1343,8 @@ module SharedCustody =
           Expected: Wire.Identity }
 
     /// Rust `weak.upgrade()` fixes both the control and the requested interface.
-    /// Lean WeakAttempt.fromLender constructs the matching engine request.
-    let attemptFromLender (lender: Shared.WeakLender) epoch invocation =
+    /// Lean WeakAttempt.fromBorrow constructs the matching engine request.
+    let attemptFromBorrow (lender: Shared.WeakBorrow) epoch invocation =
         { Lifetime = { Control = lender.Control; Epoch = epoch }; Invocation = invocation; Expected = lender.Identity }
 
     type PromotionSlot =
@@ -2575,8 +2575,8 @@ module SharedExamples =
     let private checkStrongSelection () =
         let before = world
         let retained = Map.add 7n (state 2I 0I 1I Live) world
-        let lender = lenderFromRaw identityAt rootIdentity (Wire.toRaw alternateRoot) |> ok
-        let face = lenderFromRaw identityAt facetAIdentity (Wire.toRaw (pair 7n 11n)) |> ok
+        let lender = sharedBorrowFromRaw identityAt rootIdentity (Wire.toRaw alternateRoot) |> ok
+        let face = sharedBorrowFromRaw identityAt facetAIdentity (Wire.toRaw (pair 7n 11n)) |> ok
         require "a non-IUnknown source selects the implementation’s IUnknown vtable at index zero"
             (query 3I tables face rootIdentity before = Some (Ok root, retained))
         let refused = query 3I tables lender stale before
@@ -2587,7 +2587,7 @@ module SharedExamples =
         require "supports only reports selector status"
             (checkSupport before (Wire.selectSharedView lookup facetAIdentity root) = (Ok (), before))
         let partialLender =
-            lenderFromRaw (fun _ -> failwith "inactive table") rootIdentity { ObjectWord = 7n; TableWord = 0n }
+            sharedBorrowFromRaw (fun _ -> failwith "inactive table") rootIdentity { ObjectWord = 7n; TableWord = 0n }
         require "shared lender rejects half-null shape" (partialLender = Error Wire.MalformedPair)
         require "strong decode retains the exact original pair"
             (decode 3I lender 1I 1I before = Some (Ok alternateRoot, retained))
@@ -2671,8 +2671,8 @@ module SharedExamples =
         // explicit token still held, a decoded weak can retain even after
         // strong reaches zero. Only the original control changes. A
         // budget error keeps both counts unchanged.
-        let lender = weakLenderFromRaw tables rootIdentity { ControlWord = 7n } |> ok
-        let facet = weakLenderFromRaw tables facetAIdentity { ControlWord = 7n } |> ok
+        let lender = weakBorrowFromRaw tables rootIdentity { ControlWord = 7n } |> ok
+        let facet = weakBorrowFromRaw tables facetAIdentity { ControlWord = 7n } |> ok
         let moved = intoIUnknown facet
         require "consuming weak erasure moves the existing one-word token"
             (moved.Control = facet.Control && moved.Identity = rootIdentity)
@@ -2844,7 +2844,7 @@ module SharedExamples =
         // The native producer supplies an alternate callable view for facet A.
         // Its own immutable table for this IID and digest is 11.
         let alternate = pair 7n 14n
-        let source = lenderFromRaw identityAt facetAIdentity (Wire.toRaw alternate) |> ok
+        let source = sharedBorrowFromRaw identityAt facetAIdentity (Wire.toRaw alternate) |> ok
         let rootOnly = Wire.interfaceTables identityAt rootIdentity [(7n, [10n])]
         require "an exact alternate table alone does not establish allocation membership"
             (match ownerWithMembership rootOnly source with Error Wire.WrongIdentity -> true | _ -> false)
@@ -2856,10 +2856,10 @@ module SharedExamples =
         require "the typed observer borrows the newly issued weak credit"
             (source.View = alternate && weak.Control = source.View.ObjectWord && weak.Identity = source.Signed
              && afterDowngrade[7n] = state 1I 0I 1I Live)
-        let otherWeak = weakLenderFromRaw tables rootIdentity { ControlWord = 8n } |> ok
-        let first = attemptFromLender weak 0UL 1UL
-        let second = attemptFromLender weak 0UL 2UL
-        let neighbor = attemptFromLender otherWeak 0UL 1UL
+        let otherWeak = weakBorrowFromRaw tables rootIdentity { ControlWord = 8n } |> ok
+        let first = attemptFromBorrow weak 0UL 1UL
+        let second = attemptFromBorrow weak 0UL 2UL
+        let neighbor = attemptFromBorrow otherWeak 0UL 1UL
         let lifetime = first.Lifetime
         let context =
             { Lends = fun _ -> true
@@ -2919,7 +2919,7 @@ module SharedExamples =
         let destroying = ordinary 7n ReleaseStrong oneLeft
         require "each promoted owner can drop once while the original weak remains"
             (oneLeft.Counts[7n] = state 1I 0I 1I Live && destroying.Counts[7n] = state 0I 0I 1I (Destroying false))
-        let retry = attemptFromLender weak 0UL 3UL
+        let retry = attemptFromBorrow weak 0UL 3UL
         let noLookup = { context with Lookup = fun _ _ -> failwith "expired typed upgrade performed a lookup" }
         require "the same downgraded observer returns absence after the last strong release"
             (startPromotion 4I noLookup retry destroying = Some (Expired destroying)

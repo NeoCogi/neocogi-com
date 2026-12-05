@@ -61,7 +61,7 @@ pub mod lifetime;
 mod raw_handle;
 mod scoped_result;
 mod weak;
-pub use weak::{ComWeak, NcSharedWeakLender, NcSharedWeakRaw};
+pub use weak::{ComWeak, NcSharedWeakBorrow, NcSharedWeakRaw};
 mod output;
 mod value_buffer;
 pub use output::{AcquiredOutput, NcOutput, NcOutputWriter, PreparedOutput};
@@ -108,10 +108,10 @@ pub use metadata::{
     NcPluginDependencyDescriptor, NcQualifiedNameError, NcStaticUtf8, NcVersionTextError, validate_qualified_name, validate_version_text,
 };
 pub use object::{__nc_find_interface, __NcSupportedBy, ComInterface, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown, IUnknownVTable};
-pub use raw_handle::{ComRaw, NcRawSharedLender, NcRawSharedOwner};
+pub use raw_handle::{ComRaw, NcRawSharedBorrow, NcRawSharedOwner};
 #[doc(hidden)]
 pub use arc::__NcSharedConstructor;
-pub use arc::{ComMut, ComArc, ComRef, NcSharedLender};
+pub use arc::{ComMut, ComArc, ComRef, NcSharedBorrow};
 pub(crate) use arc::raw;
 
 #[cfg(any(test, feature = "test-support"))]

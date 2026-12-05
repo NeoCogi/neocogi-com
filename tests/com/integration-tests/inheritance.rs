@@ -163,7 +163,7 @@ fn interface_table_entries_dispatch_to_their_concrete_implementation() {
         unsafe {
             assert_eq!((*(*table).interface_id).iid, descriptor.interface_id);
             assert_eq!((*(*table).interface_id).abi_signature, descriptor.abi_signature);
-            let lender = owner.as_raw_lender();
+            let lender = owner.as_raw_shared_borrow();
             selected = testing::select_shared(lender, &IButtonAbi::INTERFACE_ID).unwrap().vtable;
         }
         let button = owner.query::<IButtonAbi>().unwrap();
@@ -200,7 +200,7 @@ fn interface_pairs_share_one_object_without_embedded_headers() {
     assert_eq!(core::mem::size_of::<Option<ComRef<'_, IToggleAbi>>>(), 2 * word);
     assert_eq!(core::mem::size_of::<ComRaw<IToggleAbi>>(), 2 * word);
     assert_eq!(core::mem::size_of::<neocogi_com_sdk::NcRawSharedOwner<IToggleAbi>>(), 2 * word);
-    assert_eq!(core::mem::size_of::<neocogi_com_sdk::NcRawSharedLender<IToggleAbi>>(), 2 * word);
+    assert_eq!(core::mem::size_of::<neocogi_com_sdk::NcRawSharedBorrow<IToggleAbi>>(), 2 * word);
     let owner = ComArc::<IUnknown>::new(Toggle {
         value: Cell::new(41),
         drops: Rc::new(Cell::new(0)),

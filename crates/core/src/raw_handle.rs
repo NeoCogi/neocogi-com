@@ -124,9 +124,10 @@ impl<T: ComInterface + ?Sized> NcRawSharedOwner<T> {
         NcRawSharedOwner { view: self.view.cast() }
     }
 
-    /// Lends this record's existing ownership authority as raw wire data.
-    pub const fn as_lender(&self) -> NcRawSharedLender<T> {
-        NcRawSharedLender { view: self.view }
+    /// Borrows this record for the ABI without transferring or retaining its strong reference.
+    /// The source owner must stay live while the returned record is used.
+    pub const fn as_raw_shared_borrow(&self) -> NcRawSharedBorrow<T> {
+        NcRawSharedBorrow { view: self.view }
     }
 }
 
@@ -142,41 +143,41 @@ impl<T: ComInterface + ?Sized> core::fmt::Debug for NcRawSharedOwner<T> {
     }
 }
 
-/// Borrowed C wire of a shared owner that permits independent retention.
+/// Raw ABI borrow of a shared owner that permits the recipient to retain it.
 ///
 /// Copying the record acquires nothing. The producer retains the original
 /// owner throughout the enclosing borrow and supplies its common shared backing.
 ///
 /// Dispatch borrows do not grant retention:
 /// ```compile_fail
-/// use neocogi_com::{ComRef, IUnknown, NcRawSharedLender};
-/// fn lender(borrow: ComRef<'_, IUnknown>) -> NcRawSharedLender<IUnknown> { borrow.as_raw() }
+/// use neocogi_com::{ComRef, IUnknown, NcRawSharedBorrow};
+/// fn retainable_borrow(borrow: ComRef<'_, IUnknown>) -> NcRawSharedBorrow<IUnknown> { borrow.as_raw() }
 /// ```
 /// ```compile_fail
-/// use neocogi_com::{ComMut, IUnknown, NcRawSharedLender};
-/// fn lender(borrow: ComMut<'_, IUnknown>) -> NcRawSharedLender<IUnknown> { borrow.as_raw() }
+/// use neocogi_com::{ComMut, IUnknown, NcRawSharedBorrow};
+/// fn retainable_borrow(borrow: ComMut<'_, IUnknown>) -> NcRawSharedBorrow<IUnknown> { borrow.as_raw() }
 /// ```
 #[repr(C)]
-pub struct NcRawSharedLender<T: ComInterface + ?Sized> {
-    /// Selected method view of the live lender.
+pub struct NcRawSharedBorrow<T: ComInterface + ?Sized> {
+    /// Exact method view kept live by the borrowed shared owner.
     pub view: ComRaw<T>,
 }
 
-impl<T: ComInterface + ?Sized> Copy for NcRawSharedLender<T> {}
-impl<T: ComInterface + ?Sized> Clone for NcRawSharedLender<T> {
+impl<T: ComInterface + ?Sized> Copy for NcRawSharedBorrow<T> {}
+impl<T: ComInterface + ?Sized> Clone for NcRawSharedBorrow<T> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<T: ComInterface + ?Sized> NcRawSharedLender<T> {
+impl<T: ComInterface + ?Sized> NcRawSharedBorrow<T> {
     /// Returns a wire that grants no access or ownership authority.
     pub const fn null() -> Self {
         Self { view: ComRaw::null() }
     }
 
-    /// Reinterprets the lender's table type without changing its authority.
-    pub const fn cast<U: ComInterface + ?Sized>(self) -> NcRawSharedLender<U> {
-        NcRawSharedLender { view: self.view.cast() }
+    /// Reinterprets the borrowed table pointer without validating its interface.
+    pub const fn cast<U: ComInterface + ?Sized>(self) -> NcRawSharedBorrow<U> {
+        NcRawSharedBorrow { view: self.view.cast() }
     }
 }

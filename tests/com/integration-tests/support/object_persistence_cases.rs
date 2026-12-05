@@ -25,7 +25,7 @@ fn factory_registration_retains_the_borrowed_factory() {
     let factory = identity.query::<IPersistenceFactoryAbi>().unwrap();
     // SAFETY: the IUnknown owner keeps the object and its method table live.
     assert!(matches!(
-        unsafe { neocogi_com_sdk::testing::shared_lender_from_raw::<IPersistenceFactoryAbi>(identity.as_raw_lender().cast()) },
+        unsafe { neocogi_com_sdk::testing::shared_borrow_from_raw::<IPersistenceFactoryAbi>(identity.as_raw_shared_borrow().cast()) },
         Err(neocogi_com_sdk::NC_E_NOINTERFACE)
     ));
     // SAFETY: The exact owner and the exclusive context outlive the call.

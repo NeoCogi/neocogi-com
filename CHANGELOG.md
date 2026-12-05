@@ -6,6 +6,10 @@ Historical draft numbers do not define additional supported COM baselines.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Name the retainable shared borrow records `NcRawSharedBorrow`,
+  `NcSharedBorrow`, and `NcSharedWeakBorrow`. Use `as_raw_shared_borrow()`
+  when the receiver may retain the shared owner.
+
 - Rename the scoped storage type to `ScopedComObject` and the vtable
   companion enum variant to `NcComInterfaceCompanion::VTableFor`.
 

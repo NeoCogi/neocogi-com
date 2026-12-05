@@ -160,13 +160,13 @@ mod tests {
         let (_local, weak, _) = counter();
         let mut store = store(&weak);
         assert_eq!(
-            unsafe { testing::weak_lender_from_raw::<CounterAbi>(NcSharedWeakRaw::null()) }.err().unwrap(),
+            unsafe { testing::weak_borrow_from_raw::<CounterAbi>(NcSharedWeakRaw::null()) }.err().unwrap(),
             NC_E_POINTER,
         );
         let unrelated = ::neocogi_com_sdk::ComArc::<SharedAbi>::new(SharedObject);
         let wrong = unrelated.downgrade();
         assert_eq!(
-            unsafe { testing::weak_lender_from_raw::<CounterAbi>(wrong.as_raw()) }.err().unwrap(),
+            unsafe { testing::weak_borrow_from_raw::<CounterAbi>(wrong.as_raw()) }.err().unwrap(),
             NC_E_NOINTERFACE,
         );
         assert!(store.get().unwrap().same_object(&weak));

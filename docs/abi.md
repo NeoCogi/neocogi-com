@@ -76,7 +76,8 @@ a known IID with a different digest, or `NC_E_NOINTERFACE` for a missing IID.
 
 Every generated interface has a Rust marker, a `#[repr(C)]` method table,
 an exact GUID/signature identity, and separate inspection descriptions. The
-marker has no instances in object storage. Method views, shared owners and retainable lenders use separately declared records with the same two-word layout.
+marker has no instances in object storage. Method views, shared owner transfers,
+and retainable shared borrows use separately declared records with the same two-word layout.
 
 ```c
 typedef struct NcSharedWeakRaw NcSharedWeakRaw;
@@ -97,9 +98,9 @@ typedef struct NcRawSharedOwner {
     NcRawInterface view;
 } NcRawSharedOwner;
 
-typedef struct NcRawSharedLender {
+typedef struct NcRawSharedBorrow {
     NcRawInterface view;
-} NcRawSharedLender;
+} NcRawSharedBorrow;
 ```
 
 Rust names the generic method view `ComRaw<T>`. Its `object` is the receiver
@@ -188,11 +189,14 @@ On checked rejection, a complete genuine transfer releases its original
 credit. A typed transfer preserves the accepted table, including an alternate
 table with the same exact identity.
 
-A typed shared owner lends `NcSharedLender` directly as a two-word C record
-with both fields present. The fixture adapters can check an explicitly authored
-`NcRawSharedLender` before using it as a shared field.
-The producer keeps its shared backing live through the call. Decoding a
-typed shared field acquires one independent owner of the original pair.
+A borrow of a typed shared owner carries `NcSharedBorrow` as a two-word C
+record with both fields present. `ComArc::as_raw_shared_borrow` and
+`NcRawSharedOwner::as_raw_shared_borrow` expose the same pair as an
+`NcRawSharedBorrow`. Creating or copying this raw record leaves the strong
+count unchanged. The producer keeps the original shared owner live while the
+record is used. A checked raw adapter verifies the pair before using it as a
+typed shared field. Decoding the field acquires one independent strong reference
+to the original pair. A plain method borrow supplies access for dispatch.
 
 A shared or mutable input lends a live object/table pair for the call. A
 mutable pair grants exclusive access to the target across all its projections.
@@ -786,10 +790,10 @@ its transferred weak reference through the original header. An expired token
 can still hold a weak reference. Promotion returns absence once strong reaches
 zero.
 
-Borrowed aggregate fields carry typed `NcSharedLender` and
-`NcSharedWeakLender` for strong and weak values. The producer establishes
+Borrowed aggregate fields carry typed `NcSharedBorrow` and
+`NcSharedWeakBorrow` for strong and weak values. The producer establishes
 each complete exact field before any typed read of the aggregate. The
-original lender keeps the backing live through acquisition. Decoding
+borrowed strong or weak owner keeps the backing live through acquisition. Decoding
 retains one independent credit per field. A partial aggregate failure
 drops every acquired field. Weak fields acquire only weak bookkeeping.
 

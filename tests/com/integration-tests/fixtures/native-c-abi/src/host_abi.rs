@@ -230,7 +230,7 @@ unsafe extern "C" {
     fn nc_c_prepare_native_factory(expected: *const NcInterfaceId, query_status: NcStatus);
     fn nc_c_factory_releases() -> u32;
     fn nc_c_factory_frees() -> u32;
-    fn nc_c_factory_lender() -> NcRawSharedLender<IUnknown>;
+    fn nc_c_factory_borrow() -> NcRawSharedBorrow<IUnknown>;
     fn nc_c_factory_iunknown_vtable() -> *const IUnknownVTable;
     fn nc_c_native_bootstrap(host: *const NcHostApi) -> NcFactoryResult;
     fn nc_c_native_acquire(registration: NcPluginRegistration, expected: NcInterfaceId) -> NcFactoryResult;
@@ -290,11 +290,11 @@ fn rust_completes_native_c_factory_results() {
         assert_eq!(bootstrap(&HOST).try_into_raw_owner(*expected).unwrap_err(), NC_E_CLOSED);
         nc_c_prepare_native_factory(expected, NC_OK);
         let bootstrap_owner = bootstrap(&HOST).try_into_raw_owner(*expected).unwrap();
-        let lender = nc_c_factory_lender();
+        let lender = nc_c_factory_borrow();
         assert_eq!(bootstrap_owner.view, lender.view);
         drop(ComArc::<IUnknown>::from_raw(bootstrap_owner));
         let acquired = nc_c_native_acquire(NcPluginRegistration::new(0), *expected).try_into_raw_owner(*expected).unwrap();
-        assert_eq!(acquired.view, nc_c_factory_lender().view);
+        assert_eq!(acquired.view, nc_c_factory_borrow().view);
         let owner = ComArc::<IUnknown>::from_raw(acquired);
         let weak = owner.downgrade();
         let promoted = weak.upgrade().unwrap().unwrap();
@@ -349,7 +349,7 @@ fn rust_completes_native_c_factory_results() {
         // Factory completion must consume the owner arm and preserve that table.
         nc_c_prepare_native_factory(expected, NC_OK);
         let typed = registration.acquire_root::<IUnknown>().unwrap();
-        let original = nc_c_factory_lender();
+        let original = nc_c_factory_borrow();
         assert_eq!(typed.as_raw().object, original.view.object);
         assert_eq!(typed.as_raw().vtable, original.view.vtable);
         assert_eq!(nc_c_factory_releases(), 0);
@@ -369,7 +369,7 @@ fn rust_completes_native_c_factory_results() {
 
         nc_c_prepare_native_factory(expected, NC_OK);
         let erased = registration.acquire_root_erased().unwrap();
-        let original = nc_c_factory_lender();
+        let original = nc_c_factory_borrow();
         assert_eq!(erased.as_raw().object, original.view.object);
         assert_eq!(erased.as_raw().vtable, nc_c_factory_iunknown_vtable());
         assert_eq!(nc_c_factory_releases(), 0);
@@ -407,7 +407,7 @@ fn rust_completes_native_c_factory_results() {
         let result = (binding.acquire)(binding.context);
         assert_eq!(result.status().code(), 1);
         let owner = result.__nc_complete_typed::<IUnknown>().unwrap();
-        assert_eq!(owner.as_raw(), nc_c_factory_lender().view);
+        assert_eq!(owner.as_raw(), nc_c_factory_borrow().view);
         drop(owner);
         assert_eq!(nc_c_factory_releases(), 1);
         assert_eq!(nc_c_factory_frees(), 1);

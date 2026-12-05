@@ -44,10 +44,10 @@ typedef struct NcPluginInfo {
 } NcPluginInfo;
 
 _Static_assert(sizeof(NcRawSharedOwner) == 2 * sizeof(void *), "strong owner size");
-_Static_assert(sizeof(NcRawSharedLender) == sizeof(NcRawSharedOwner), "lender size");
+_Static_assert(sizeof(NcRawSharedBorrow) == sizeof(NcRawSharedOwner), "lender size");
 _Static_assert(_Alignof(NcRawSharedOwner) == _Alignof(IUnknown), "owner alignment");
 _Static_assert(offsetof(NcRawSharedOwner, view) == 0, "owner view offset");
-_Static_assert(offsetof(NcRawSharedLender, view) == 0, "lender view offset");
+_Static_assert(offsetof(NcRawSharedBorrow, view) == 0, "lender view offset");
 
 /* Status selects the live union member. Success transfers one owner. */
 typedef struct NcFactoryResult {
@@ -191,7 +191,7 @@ struct INativeCalculatorVTable {
 
 /* Selection compares all digest bytes and leaves strong ownership unchanged. */
 int32_t nc_c_exercise_signature(
-    NcRawSharedLender object,
+    NcRawSharedBorrow object,
     const NcInterfaceId *expected,
     NcStatus mismatch
 ) {
@@ -255,7 +255,7 @@ typedef struct NativeAbiLayouts {
     size_t aggregate_count_offset;
     size_t aggregate_value_offset;
     size_t owner_size, owner_align, owner_view_offset;
-    size_t lender_size, lender_align, lender_view_offset;
+    size_t shared_borrow_size, shared_borrow_align, shared_borrow_view_offset;
     size_t weak_size, weak_align, weak_control_offset;
     size_t type_info_size, type_info_align, boxed_header_size, boxed_header_align;
 } NativeAbiLayouts;
@@ -337,9 +337,9 @@ int32_t nc_c_validate_abi_layouts(const NativeAbiLayouts *layouts) {
         layouts->owner_size == sizeof(NcRawSharedOwner) &&
         layouts->owner_align == _Alignof(NcRawSharedOwner) &&
         layouts->owner_view_offset == offsetof(NcRawSharedOwner, view) &&
-        layouts->lender_size == sizeof(NcRawSharedLender) &&
-        layouts->lender_align == _Alignof(NcRawSharedLender) &&
-        layouts->lender_view_offset == offsetof(NcRawSharedLender, view) &&
+        layouts->shared_borrow_size == sizeof(NcRawSharedBorrow) &&
+        layouts->shared_borrow_align == _Alignof(NcRawSharedBorrow) &&
+        layouts->shared_borrow_view_offset == offsetof(NcRawSharedBorrow, view) &&
         layouts->weak_size == sizeof(NcSharedWeakRaw) &&
         layouts->weak_align == _Alignof(NcSharedWeakRaw) &&
         layouts->weak_control_offset == offsetof(NcSharedWeakRaw, control) &&
@@ -354,7 +354,7 @@ static int failed(NcStatus status) {
 }
 
 NcStatus nc_c_exercise_calculator(
-    NcRawSharedLender unknown,
+    NcRawSharedBorrow unknown,
     const NcInterfaceId *calculator_interface_id,
     NativeCResults *results,
     NcStatus pointer_status
@@ -379,7 +379,7 @@ NcStatus nc_c_exercise_calculator(
     }
 
     results->add_ref_count =
-        nc_test_shared_retain((NcRawSharedLender){ calculator_unknown });
+        nc_test_shared_retain((NcRawSharedBorrow){ calculator_unknown });
     results->release_extra_count =
         nc_test_shared_release((NcRawSharedOwner){ calculator_unknown });
 
@@ -485,8 +485,8 @@ release_calculator:
 /* Consumes one strong owner and checks the weak protocol from plain C. */
 int nc_c_exercise_weak(NcRawSharedOwner owned, const NcInterfaceId *requested) {
     NcSharedWeakRaw weak = { owned.view.object }, copy = {0};
-    NcRawSharedLender lender = { owned.view };
-    NcRawSharedLender half = { { owned.view.object, NULL } };
+    NcRawSharedBorrow lender = { owned.view };
+    NcRawSharedBorrow half = { { owned.view.object, NULL } };
     if (nc_test_shared_downgrade(half, &weak) != NC_E_POINTER || weak.control) return 0;
     if (nc_test_shared_downgrade(lender, NULL) != NC_E_POINTER ||
         nc_test_weak_clone(weak, &copy) != NC_E_POINTER || copy.control) return 0;
@@ -799,7 +799,7 @@ void nc_c_prepare_native_factory(const NcInterfaceId *identity, NcStatus status)
 unsigned nc_c_factory_releases(void) { return factory_released; }
 unsigned nc_c_factory_frees(void) { return factory_freed; }
 
-NcRawSharedLender nc_c_factory_lender(void) { return (NcRawSharedLender){ { factory_current, &FACTORY_TABLE } }; }
+NcRawSharedBorrow nc_c_factory_borrow(void) { return (NcRawSharedBorrow){ { factory_current, &FACTORY_TABLE } }; }
 const IUnknownVTable *nc_c_factory_iunknown_vtable(void) { return &ROOT_TABLE; }
 
 /* A negative result must never inspect either word of the inactive owner. */
@@ -1057,7 +1057,7 @@ NcStatus nc_c_move_boxed_child(NativeBoxedActions root, NativeBoxedActions child
 }
 
 /* Rust supplies the live objects and checks incoming raw owners. */
-extern INativeValueAbi nc_rust_optional_lender(void *object);
+extern INativeValueAbi nc_rust_optional_borrow(void *object);
 extern NativeValueOwner nc_rust_owned_optional_value(void *object);
 extern NativeValueOwner nc_rust_stale_optional_value(void);
 extern NcStatus nc_rust_write_value_from_raw(NativeValueOwner, NativeOptionalValueOwner *);
@@ -1087,7 +1087,7 @@ NcStatus nc_c_scoped_result(void *object, uint32_t mode, void *context, NativeVa
     NativeOptionalValueBorrow absent = {0};
     switch (mode) {
         case 2: return NC_E_DROPPED;
-        case 7: callback(context, nc_rust_optional_lender(object)); return INT32_C(1);
+        case 7: callback(context, nc_rust_optional_borrow(object)); return INT32_C(1);
         default: callback(context, absent); return INT32_C(1);
     }
 }

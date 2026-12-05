@@ -123,7 +123,7 @@ pub use neocogi_com::lifetime;
 #[doc(hidden)]
 pub use neocogi_com::testing;
 pub use neocogi_com::ComBox;
-pub use neocogi_com::{NcCopyFromBufferOffset, ComWeak, NcSharedWeakLender, NcSharedWeakRaw};
+pub use neocogi_com::{NcCopyFromBufferOffset, ComWeak, NcSharedWeakBorrow, NcSharedWeakRaw};
 pub use neocogi_com::{NcHostApi, validate_host_api};
 #[cfg(feature = "alloc")]
 pub use data::{ComBytesExt, ComStringExt, NC_COM_DEFAULT_OWNED_COPY_MAX_BYTES, NcBytes, NcString};
@@ -200,4 +200,4 @@ pub use neocogi_com::{
 #[doc(hidden)]
 pub use neocogi_com::__NcScopedPrefix;
 
-pub use neocogi_com::{NcRawSharedLender, NcRawSharedOwner, NcSharedLender};
+pub use neocogi_com::{NcRawSharedBorrow, NcRawSharedOwner, NcSharedBorrow};

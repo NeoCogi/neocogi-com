@@ -23,7 +23,7 @@
 
 use core::{ffi::c_void, marker::PhantomData, ptr::NonNull};
 
-use crate::{ComInterface, ComRaw, NC_E_POINTER, NcRawSharedLender, NcRawSharedOwner, NcStatus, __NcSupportedBy, lifetime::NcSharedLifetimeState};
+use crate::{ComInterface, ComRaw, NC_E_POINTER, NcRawSharedBorrow, NcRawSharedOwner, NcStatus, __NcSupportedBy, lifetime::NcSharedLifetimeState};
 
 /// Private non-null object/table pair shared by Rust owners and borrowed wrappers.
 /// Non-null fields preserve the niche of the enclosing optional Rust handle.
@@ -85,23 +85,23 @@ impl<T: ComInterface + ?Sized> NonNullComRaw<T> {
 /// Call-scoped borrow of a shared owner and its exact interface table.
 /// A copy borrows the original owner and acquires no ownership credit.
 #[repr(transparent)]
-pub struct NcSharedLender<T: ComInterface + ?Sized> {
+pub struct NcSharedBorrow<T: ComInterface + ?Sized> {
     /// Both addresses are non-null and stay live under the caller's borrow.
     pub(crate) raw: NonNullComRaw<T>,
 }
 
-impl<T: ComInterface + ?Sized> Copy for NcSharedLender<T> {}
-impl<T: ComInterface + ?Sized> Clone for NcSharedLender<T> {
+impl<T: ComInterface + ?Sized> Copy for NcSharedBorrow<T> {}
+impl<T: ComInterface + ?Sized> Clone for NcSharedBorrow<T> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<T: ComInterface + ?Sized> NcSharedLender<T> {
+impl<T: ComInterface + ?Sized> NcSharedBorrow<T> {
     /// Increments the strong count and returns an owner with the same pair.
     ///
     /// # Safety
-    /// The source still lends its common shared header and exact table.
+    /// The borrowed owner keeps the common shared header and exact table live through retention.
     pub(crate) unsafe fn retain(self) -> ComArc<T> {
         unsafe { self.raw.object.cast::<NcSharedLifetimeState>().as_ref().retain() };
         ComArc { raw: self.raw }
@@ -269,14 +269,15 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
         self.raw.as_raw()
     }
 
-    /// Lends a retainable wire valid while this shared owner is borrowed.
-    pub fn as_raw_lender(&self) -> NcRawSharedLender<T> {
-        NcRawSharedLender { view: self.as_raw() }
+    /// Returns a retainable ABI borrow of this owner without incrementing the strong count.
+    /// The caller keeps this owner live while using the raw record.
+    pub fn as_raw_shared_borrow(&self) -> NcRawSharedBorrow<T> {
+        NcRawSharedBorrow { view: self.as_raw() }
     }
 
     /// Encodes a borrowed ABI view of this owner without acquiring a credit.
-    pub(crate) fn as_lender(&self) -> NcSharedLender<T> {
-        NcSharedLender { raw: self.raw }
+    pub(crate) fn as_shared_borrow(&self) -> NcSharedBorrow<T> {
+        NcSharedBorrow { raw: self.raw }
     }
 
     /// Creates one weak observer of the same allocation.
@@ -573,7 +574,7 @@ mod tests {
                     crate::testing::try_shared_from_raw::<IUnknown>(NcRawSharedOwner { view }).unwrap_err(),
                     NC_E_POINTER
                 );
-                assert_eq!(crate::testing::retain_shared(NcRawSharedLender { view }), 0);
+                assert_eq!(crate::testing::retain_shared(NcRawSharedBorrow { view }), 0);
                 assert_eq!(crate::testing::release_shared(NcRawSharedOwner { view }), 0);
             }
         }
