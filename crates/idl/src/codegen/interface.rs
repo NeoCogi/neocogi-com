@@ -601,7 +601,16 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             }
         }
     };
-    let binding_imports = names.binding_imports();
+    let wrapper_items = quote! {
+        impl #wrapper_ident {
+            #(#wrapper_methods)*
+        }
+
+        #wrapper_base
+        #marker_methods
+        #(#scoped_witnesses)*
+    };
+    let wrapper_imports = names.binding_imports_for(&wrapper_items);
     let marker_doc = literal_doc(
         format!("Interface marker for [`{trait_ident}`]; handles carry its object/table pair."),
         trait_ident.span(),
@@ -675,14 +684,8 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         }
 
         const _: () = {
-        #binding_imports
-        impl #wrapper_ident {
-            #(#wrapper_methods)*
-        }
-
-        #wrapper_base
-        #marker_methods
-        #(#scoped_witnesses)*
+            #wrapper_imports
+            #wrapper_items
         };
 
         impl #abi_ident {
@@ -756,16 +759,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             },
         ),
     };
-    let implementation = quote! {
-        #[doc(hidden)]
-        /// Statically typed vtable and lifecycle adapters for one implementation type.
-        #vis struct #vtable_for_ident<#implementation>(
-            /// Associates dispatch with T without allocating or owning a value.
-            ::core::marker::PhantomData<#implementation>
-        );
-
-        const _: () = {
-        #binding_imports
+    let implementation_items = quote! {
         impl<#implementation> #vtable_for_ident<#implementation>
         where
             #implementation: #trait_ident #object_bound,
@@ -786,6 +780,19 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
 
             #(#thunks)*
         }
+    };
+    let implementation_imports = names.binding_imports_for(&implementation_items);
+    let implementation = quote! {
+        #[doc(hidden)]
+        /// Statically typed vtable and lifecycle adapters for one implementation type.
+        #vis struct #vtable_for_ident<#implementation>(
+            /// Associates dispatch with T without allocating or owning a value.
+            ::core::marker::PhantomData<#implementation>
+        );
+
+        const _: () = {
+            #implementation_imports
+            #implementation_items
         };
     };
     Ok(InterfaceExpansion { abi, implementation })

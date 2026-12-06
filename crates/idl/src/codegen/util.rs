@@ -83,21 +83,22 @@ pub(crate) struct PrivateNames {
 impl PrivateNames {
     /// Seeds one scope from its complete authored input and configured paths.
     pub(crate) fn new(authored: impl ToTokens) -> Self {
-        /// Recurses through syntax groups without interpreting literal contents.
-        fn collect(tokens: proc_macro2::TokenStream, occupied: &mut HashSet<String>) {
-            for token in tokens {
-                match token {
-                    proc_macro2::TokenTree::Ident(ident) => {
-                        occupied.insert(ident.to_string().trim_start_matches("r#").to_owned());
-                    }
-                    proc_macro2::TokenTree::Group(group) => collect(group.stream(), occupied),
-                    _ => {}
+        let mut occupied = HashSet::new();
+        Self::collect_identifiers(authored.into_token_stream(), &mut occupied);
+        Self { occupied, bindings: Vec::new() }
+    }
+
+    /// Recurses through syntax groups without interpreting literal contents.
+    fn collect_identifiers(tokens: proc_macro2::TokenStream, names: &mut HashSet<String>) {
+        for token in tokens {
+            match token {
+                proc_macro2::TokenTree::Ident(ident) => {
+                    names.insert(ident.to_string().trim_start_matches("r#").to_owned());
                 }
+                proc_macro2::TokenTree::Group(group) => Self::collect_identifiers(group.stream(), names),
+                _ => {}
             }
         }
-        let mut occupied = HashSet::new();
-        collect(authored.into_token_stream(), &mut occupied);
-        Self { occupied, bindings: Vec::new() }
     }
 
     /// Allocates a deterministic spelling absent from this scope's authored syntax.
@@ -142,7 +143,24 @@ impl PrivateNames {
     /// authored reference; lexical scope keeps them out of the application module.
     /// No imported function is called or instantiated and no runtime state exists.
     pub(crate) fn binding_imports(&self) -> proc_macro2::TokenStream {
-        let bindings = &self.bindings;
+        Self::emit_binding_imports(self.bindings.iter())
+    }
+
+    /// Protects registered names that occur in one finished anonymous scope.
+    /// Scan the items before inserting imports so a reservation alone cannot
+    /// count as a use. Preserve allocation order and the original identifier spans.
+    pub(crate) fn binding_imports_for(&self, items: &proc_macro2::TokenStream) -> proc_macro2::TokenStream {
+        let mut used = HashSet::new();
+        Self::collect_identifiers(items.clone(), &mut used);
+        let mut bindings = self.bindings.iter().filter(|name| used.contains(&name.to_string())).peekable();
+        if bindings.peek().is_none() {
+            return proc_macro2::TokenStream::new();
+        }
+        Self::emit_binding_imports(bindings)
+    }
+
+    /// Spells the private aliases that keep generated patterns local.
+    fn emit_binding_imports<'a>(bindings: impl Iterator<Item = &'a Ident>) -> proc_macro2::TokenStream {
         quote! {
             #[allow(unused_imports)]
             use ::core::convert::{ #(identity as #bindings),* };

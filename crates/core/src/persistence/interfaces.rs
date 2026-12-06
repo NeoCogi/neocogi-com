@@ -128,17 +128,9 @@ unsafe impl crate::ComRustInterface for IObjectChildrenAbi {
 const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
-        identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
-        identity as __nc_arg_0_written, identity as __nc_this, identity as __nc_status,
-        identity as __nc_value, identity as __nc_raw, identity as __nc_result,
-        identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
-        identity as __nc_scoped_call, identity as __nc_identity, identity as __nc_this_0,
-        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
-        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
-        identity as __nc_out_1,
+        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_status_0,
+        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
+        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
     };
     impl IObjectChildrenWrapper {
         /// Returns the number of fully initialized child objects.
@@ -466,21 +458,13 @@ unsafe impl crate::ComRustInterface for IPersistableAbi {
 const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
-        identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
-        identity as __nc_arg_0_written, identity as __nc_this, identity as __nc_status,
-        identity as __nc_value, identity as __nc_raw, identity as __nc_result,
-        identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
-        identity as __nc_scoped_call, identity as __nc_identity, identity as __nc_this_0,
-        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
-        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
-        identity as __nc_out_1, identity as __nc_this_2, identity as __nc_status_2,
-        identity as __nc_result_2, identity as __nc_out_2, identity as __nc_this_3,
-        identity as __nc_status_3, identity as __nc_result_3, identity as __nc_out_3,
-        identity as __nc_this_4, identity as __nc_status_4, identity as __nc_result_4,
-        identity as __nc_out_4,
+        identity as __nc_arg_0, identity as __nc_this_0, identity as __nc_status_0,
+        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
+        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_out_1,
+        identity as __nc_this_2, identity as __nc_status_2, identity as __nc_result_2,
+        identity as __nc_out_2, identity as __nc_this_3, identity as __nc_status_3,
+        identity as __nc_result_3, identity as __nc_out_3, identity as __nc_this_4,
+        identity as __nc_status_4, identity as __nc_result_4, identity as __nc_out_4,
     };
     impl IPersistableWrapper {
         /// Identifies the registered construction recipe, not this object instance.
@@ -877,30 +861,9 @@ unsafe impl crate::ComRustInterface for IPersistenceFactoryAbi {
 const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0,
-        identity as __nc_arg_0_offset, identity as __nc_arg_0_len,
-        identity as __nc_arg_0_ptr, identity as __nc_arg_0_values,
-        identity as __nc_arg_0_written, identity as __nc_arg_1,
-        identity as __nc_arg_1_offset, identity as __nc_arg_1_len,
-        identity as __nc_arg_1_ptr, identity as __nc_arg_1_values,
-        identity as __nc_arg_1_written, identity as __nc_arg_2,
-        identity as __nc_arg_2_offset, identity as __nc_arg_2_len,
-        identity as __nc_arg_2_ptr, identity as __nc_arg_2_values,
-        identity as __nc_arg_2_written, identity as __nc_arg_0_0,
-        identity as __nc_arg_0_0_offset, identity as __nc_arg_0_0_len,
-        identity as __nc_arg_0_0_ptr, identity as __nc_arg_0_0_values,
-        identity as __nc_arg_0_0_written, identity as __nc_arg_1_0,
-        identity as __nc_arg_1_0_offset, identity as __nc_arg_1_0_len,
-        identity as __nc_arg_1_0_ptr, identity as __nc_arg_1_0_values,
-        identity as __nc_arg_1_0_written, identity as __nc_arg_2_0,
-        identity as __nc_arg_2_0_offset, identity as __nc_arg_2_0_len,
-        identity as __nc_arg_2_0_ptr, identity as __nc_arg_2_0_values,
-        identity as __nc_arg_2_0_written, identity as __nc_this, identity as __nc_status,
-        identity as __nc_value, identity as __nc_raw, identity as __nc_result,
-        identity as __nc_values, identity as __nc_writer, identity as __nc_out,
-        identity as __nc_scoped_context, identity as __nc_scoped_abi_callback,
-        identity as __nc_scoped_call, identity as __nc_identity, identity as __nc_this_0,
-        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
+        identity as __nc_arg_0, identity as __nc_arg_1, identity as __nc_arg_2,
+        identity as __nc_arg_0_0, identity as __nc_arg_1_0, identity as __nc_arg_2_0,
+        identity as __nc_this_0, identity as __nc_status_0, identity as __nc_result_0,
         identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
         identity as __nc_out_1,
     };
