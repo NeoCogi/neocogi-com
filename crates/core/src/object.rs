@@ -78,7 +78,7 @@ unsafe impl Sync for IUnknownVTable {}
 ///
 /// - Self is a marker for an exact interface contract. Its VTable has the
 ///   [`IUnknownVTable`] prefix and methods accepting the allocation address.
-/// - The producer of a complete `ComRaw<Self>` supplies a live object and its
+/// - The producer supplying a typed use of `ComRaw<Self>` provides a live object and its
 ///   matching readable table. Storage, immutable table and identity, and
 ///   implementation code stay valid throughout the access granted by the slot. A
 ///   [`crate::ComRef`] or [`crate::ComMut`] carries a live shared or exclusive
@@ -86,8 +86,10 @@ unsafe impl Sync for IUnknownVTable {}
 /// - A checked constructor such as [`crate::ComRef::try_from_raw`] checks both
 ///   pointer words before reading the table and validating its exact identity.
 ///   A slot that directly transfers a typed owner or provides a typed borrow
-///   requires the producer to supply that exact pair. By-value boxed inputs
-///   go through [`crate::ComBox::try_from_raw`] at receiver entry.
+///   requires the producer to supply that exact pair. A by-value boxed input
+///   moves an already-typed owner with its supplied table. A producer entering
+///   the typed API with a raw proposal can use [`crate::ComBox::try_from_raw`]
+///   to check the proposed identity and select the implementation's table.
 ///   An inherited Rust view may use a physically compatible base table prefix;
 ///   conversion to an exact raw ABI slot requires that slot's identity.
 /// - The marker's Rust `Send` and `Sync` traits and `Self::THREADING` agree

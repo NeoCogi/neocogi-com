@@ -471,6 +471,36 @@ fn boxed_inputs_drop_on_early_rejection() {
     }
 }
 
+/// The checked import reads the incoming table during the call and dispatches
+/// through the implementation's table after the local copy is gone.
+#[test]
+fn checked_box_import_dispatches_after_the_incoming_table_expires() {
+    let state = value();
+    let drops = state.drops.clone();
+    let owner = ComBox::<IValueAbi>::new(state);
+    let original = owner.as_raw();
+    let calls = COPIED_VALUE_CALLS.get();
+    let owner = {
+        let table = IValueVTable {
+            unknown: IUnknownVTable { interface_id: &IValueAbi::INTERFACE_ID },
+            ..COPIED_VALUE_TABLE
+        };
+        let mut proposal = owner.into_raw();
+        proposal.vtable = &table;
+        // SAFETY: This moves the sole initialized owner of Value. The stack
+        // table has the exact identity and stays readable during import. The
+        // allocation supplies the permanent table and its signed permissions.
+        unsafe { ComBox::<IValueAbi>::try_from_raw(proposal) }.unwrap()
+    };
+
+    assert_eq!(owner.as_raw(), original);
+    assert_eq!(owner.value(), Ok(42));
+    assert_eq!(COPIED_VALUE_CALLS.get(), calls);
+    assert_eq!(drops.load(Ordering::SeqCst), 0);
+    drop(owner);
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+}
+
 /// A raw producer checks its proposed input before entering a typed method.
 #[test]
 fn checked_box_import_rejects_incomplete_and_stale_pairs() {

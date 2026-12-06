@@ -78,6 +78,36 @@ fn boxed_try_from_raw_uses_the_canonical_table_and_destroys_once() {
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
 
+/// A raw weak borrow and a later transfer use the same pointer and one count.
+#[test]
+fn expired_weak_raw_borrow_and_transfer_preserve_one_reference() {
+    let (control, observed) = allocation();
+    // SAFETY: The fixture supplies one strong owner. Move a freshly retained
+    // weak reference into an exact IUnknown owner before releasing the strong one.
+    let source = unsafe {
+        (*control).weak_retain();
+        let source = crate::ComWeak::<IUnknown>::from_raw(NcSharedWeakRaw { control });
+        NcSharedLifetimeState::release(present(control));
+        source
+    };
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+
+    let raw_borrow = source.as_raw();
+    // SAFETY: `source` keeps the expired bookkeeping and its identity readable.
+    let borrowed = unsafe { crate::testing::weak_borrow_from_raw::<IUnknown>(raw_borrow) }.unwrap();
+    assert_eq!(borrowed.control.as_ptr(), control);
+    // SAFETY: `source` still owns the only weak reference.
+    assert_eq!(unsafe { (*control).weak_count.load(Ordering::Relaxed) }, 1);
+
+    let transfer = source.into_raw();
+    assert_eq!(transfer.control, raw_borrow.control);
+    // SAFETY: `into_raw` moved one retained weak reference for this exact interface.
+    let owner = unsafe { crate::ComWeak::<IUnknown>::from_raw(transfer) };
+    assert!(owner.upgrade().unwrap().is_none());
+    drop(owner);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
+}
+
 /// A rejected expired shared result releases the final shared weak exactly once.
 #[test]
 fn shared_identity_rejection_frees_the_final_expired_weak() {

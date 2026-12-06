@@ -784,7 +784,10 @@ writable output. Its ABI shape is one non-null common-header pointer.
 The return descriptor identifies the exact interface and signed threading.
 ABI v4 reserves the retired boxed observer code `0x0b`.
 
-`ComWeak::from_raw` takes ownership of one valid `NcSharedWeakRaw` token.
+`NcSharedWeakRaw` also represents a borrowed header. `ComWeak::as_raw` borrows
+the pointer while the weak owner keeps its reference. `ComWeak::into_raw`
+transfers one weak reference. Copying either pointer leaves the count unchanged.
+`ComWeak::from_raw` takes ownership of one valid transferred weak reference.
 Its unsafe contract requires a non-null shared header and the declared signed
 interface. For fixtures, the `test-support` feature exposes
 `neocogi_com_sdk::testing::try_weak_from_raw`. This helper rejects null, a

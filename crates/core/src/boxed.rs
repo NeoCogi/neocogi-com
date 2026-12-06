@@ -99,12 +99,17 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// in `proof/ComProof/Wire.lean` describe the success and cleanup decisions.
     ///
     /// # Safety
-    /// A complete pair transfers the sole genuine boxed owner and supplies a
-    /// readable table prefix and any present identity and digest. The original
-    /// boxed header supplies the table array and cleanup even if the incoming
-    /// interface is rejected. All dependent borrows have ended. The producer
-    /// meets the interface-table lifetime and signed permission obligations
-    /// of [`Self::from_raw`].
+    /// An incomplete pair transfers no ownership. A complete pair transfers
+    /// the sole owner of an initialized boxed allocation. All dependent borrows
+    /// must have ended. The original boxed header, implementation metadata and
+    /// cleanup code must remain valid through rejection or final release.
+    ///
+    /// The supplied vtable prefix and any present identity and digest must be
+    /// aligned and readable through this call. The returned owner uses the table
+    /// selected from the allocation. That table and its method code stay live
+    /// for the owner's lifetime and all its borrows. The implementation supplies
+    /// `IUnknown` and all declared bases and honors each advertised interface's
+    /// signed threading requirements, including any permitted cross-thread drop.
     pub unsafe fn try_from_raw(raw: ComRaw<T>) -> Result<Self, NcStatus> {
         let raw = NonNullComRaw::new(raw).ok_or(NC_E_POINTER)?;
         // The producer supplies boxed backing. Check the supplied table before

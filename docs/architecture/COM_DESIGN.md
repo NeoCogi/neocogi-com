@@ -48,13 +48,14 @@ Requirements are transitive and acyclic. IDL rejects weakening an inherited shar
 threading promise.
 
 A method view carries the object address and selected static method table.
-A shared owner carries a third pointer to its allocation operations. Interfaces
-add no fields to each object allocation. The compiler deduplicates
-inherited projections, so a diamond does not duplicate object headers. Querying
-validates the table selected for the same allocation, then retains through its
-original operations if the caller needs an owned result. The
-[storage guide](../contracts/COM_INTERFACE_STORAGE.md) explains why the two-word method view replaced
-recursive headers and records the measured tradeoffs of earlier attempts.
+A shared owner carries the same two addresses and owns one strong reference.
+Retain and release use the common shared lifetime header at the object address.
+The header's `NcObjectTypeInfo` supplies the interface list and cleanup callbacks.
+An owning query selects the exact interface for the same allocation and retains
+one reference through that header. The compiler deduplicates inherited
+projections. The [ABI layout](../abi.md#interface-identity-and-calls) shows the C
+declarations, and the [storage guide](../contracts/COM_INTERFACE_STORAGE.md)
+explains the interface table layout.
 
 `#[com_object(Interface)]` associates private Rust state with any closed contract.
 A shared implementation uses `ComArc::new`. An exclusive implementation uses

@@ -375,8 +375,10 @@ described above.
 
 Interfaces have no implementation-role discriminator in their canonical encoding.
 Canonical encoding v23 covers ordinary value and callable-interface contracts,
-including the allocation operations carried by `ComArc<I>` wires. A
-`ComBox<I>` input remains a two-word pair passed by value. Rebuild contracts,
+including argument and result types, passing modes, and threading requirements.
+A `ComArc<I>` owner carries the two addresses in the
+[native shared-owner layout](../abi.md#interface-identity-and-calls). A
+`ComBox<I>` input passes its two-word owner by value. Rebuild contracts,
 implementations and hosts together, including built-in persistence bindings. Nominal IDs, the native ABI version, source-graph
 schema and the host-owned runtime registry have their own contracts. A closed
 generic interface can serve as an object contract or plugin root.

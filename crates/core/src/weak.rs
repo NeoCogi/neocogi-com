@@ -7,10 +7,13 @@ use core::{marker::PhantomData, ptr::NonNull};
 use crate::lifetime::NcSharedLifetimeState;
 use crate::{__NcSupportedBy, ComInterface, ComArc, IUnknown, NcStatus};
 
-/// An ABI token for one nullable shared lifetime header.
+/// A nullable pointer to a shared lifetime header.
 ///
-/// A present token transfers one shared weak reference to the matching header.
-/// A null pointer represents absence and owns nothing.
+/// The ABI slot or producer determines ownership. [`ComWeak::as_raw`] borrows
+/// an existing weak reference while its owner keeps the header live.
+/// [`ComWeak::into_raw`] transfers one weak reference which the receiver must
+/// release. Copying this record leaves the weak count unchanged. A null pointer
+/// represents absence.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct NcSharedWeakRaw {
@@ -109,7 +112,8 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
         Self { control, marker: PhantomData }
     }
 
-    /// Borrows the control identity without extending or transferring its lifetime.
+    /// Borrows the shared header while this weak owner keeps it live.
+    /// The resulting pointer grants no independent weak reference.
     pub fn as_raw(&self) -> NcSharedWeakRaw {
         NcSharedWeakRaw { control: self.control.as_ptr() }
     }
