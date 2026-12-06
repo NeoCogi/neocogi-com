@@ -39,11 +39,11 @@ uses the ABI v2 SDK.
 The final application links the host rlib and supplies its runtime access to
 every implementation. Native implementations, including the serialization plugin, can be
 loaded from shared libraries.
-The [Rust API renames](docs/COM.md#rust-names-in-040) are
-recorded with migration names. The lifetime-policy split introduces distinct
+The lifetime-policy split introduces distinct
 shared and boxed headers in ABI v3. ABI v4 gives a box one owner and
 owner-derived borrows. Shared persistence inputs retain counted ownership.
-See the [plugin migration guide](docs/guides/ABI_MIGRATION.md) when adopting it.
+See the [ABI v4 migration guide](docs/guides/ABI_MIGRATION.md) for current Rust
+names and plugin changes.
 
 A **host** is the final application that owns one runtime implementation. An
 **interface caller** calls a COM interface; a **implementation** implements one. These

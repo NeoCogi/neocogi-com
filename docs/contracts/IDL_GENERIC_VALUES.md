@@ -9,8 +9,8 @@ all consumers.
 
 | Spelling | Meaning | Storage and use |
 | --- | --- | --- |
-| `ComArc<I>` | Owned reference to a closed interface/class/factory | Stores a retained capability; does not store the implementation inline |
-| `ComWeak<I>` | Shared weak reference to a closed interface/class/factory | Record/enum fields and method results; retains bookkeeping without retaining the value |
+| `ComArc<I>` | Owned reference to a closed interface | Retains the implementation through a shared owner |
+| `ComWeak<I>` | Shared weak reference to a closed interface | Used in record and enum fields and method results. Keeps the allocation header live after value destruction. |
 | `ComBox<I>` | Exclusive object owner | By-value method input or explicit owned result |
 | `Vec<T>` | Owned collection of values | Record/enum fields; explicitly indirect, including recursive trees |
 | `Slice<T>` or `[T]` | Unsized sequence referent | Cannot be stored in a record; must be borrowed for a call |
@@ -101,13 +101,28 @@ A stored option holds an owned value such as `Option<ComArc<I>>`. In
 call. `None` is the enum's absence tag. A malformed tag is rejected before
 reading a payload, and `Some` requires a valid present capability.
 
-At a method root, the bundled `Option<&I>` describes an optional shared
-interface input or a scoped result. For example, declare a method parameter as
-`Option<T>` or a result as `Result<Option<T>>`, then specialize `T` with `&I`.
-Passing the whole `Option<&I>` as a generic value argument takes the ordinary
-enum path, which requires an owned payload even in phantom arguments. The
-[interface borrow contract](IDL_MODULES.md#interface-borrows-and-return-projections)
-defines how the implementation provides the value.
+At a method root, `Option<&I>` and `Option<&mut I>` support optional inputs,
+ordinary results, and scoped results. An ordinary result borrows the receiver
+after the call. An ordinary mutable result requires `&mut self`. A `#[scoped]`
+result is delivered to a synchronous callback, so the implementation can keep a
+local owner or guard alive while the callback uses the borrow. In all three
+positions, absence uses two null pointer words.
+
+<!-- checked-example: optional-interface-results -->
+```ncidl
+interface IItem {}
+interface ICatalog {
+    fn item(&self) -> Result<Option<&IItem>>;
+    fn item_mut(&mut self) -> Result<Option<&mut IItem>>;
+    #[scoped]
+    fn visit_item(&self) -> Result<Option<&IItem>>;
+}
+```
+
+The same slot rules apply after substituting `&I` for `T` in a parameter
+`Option<T>` or a result `Result<Option<T>>`. Passing the whole `Option<&I>` as a
+generic value argument uses the ordinary enum rules, which require an owned
+payload even in phantom arguments. See the [interface borrow contract](IDL_MODULES.md#interface-borrows-and-return-projections).
 
 Generated concrete names retain the deterministic specialization suffix.
 Copied and owned payload enums both use their native generated Rust type.
@@ -230,9 +245,12 @@ Recreating an implementation object requires an application reconstruction
 contract. Rust rejects an attempted persistence call on such a specialization;
 no field is skipped, fabricated or encoded as a process address.
 
-Records may explicitly select `#[persistence(default)]` to retain a host-authored
-Rust `Default` for an omitted trailing suffix. Every NCB record already reads and
-writes fields positionally; `#[persistence(sequence)]` is rejected. The default
+Records may explicitly select `#[persistence(default)]` to retain Rust `Default`
+values for fields the selected format reports absent. JSON can omit an earlier
+named field and supply a later one. NCB reads fields in declaration order and
+can omit only a trailing suffix. A present field with invalid data is an error.
+The [format contract](SERIALIZATION_FORMATS.md) describes both encodings.
+`#[persistence(sequence)]` is rejected. The default
 policy requires supported fields or IDL reports `EIDL064` at the field/closed use.
 It applies only to records and enters the common contract fingerprint. Changing
 an authored persistence policy changes the exact signature automatically.

@@ -60,12 +60,14 @@ fn readme_factory_contract_and_bootstrap_execute_as_documented() {
     let source = neocogi_idl::parse_module(Path::new("example/contracts.ncidl"), example(document, "idl")).unwrap();
     let graph = neocogi_idl::resolve_modules(vec![source]).unwrap();
     let generated = neocogi_idl::generate_rust(&graph, "example.contracts").unwrap();
+    let macros = include_str!("../../macros/README.md");
+    let json_feature = example(macros, "format-json-feature");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
     let project = tempfile::tempdir().unwrap();
     fs::create_dir(project.path().join("src")).unwrap();
     fs::write(project.path().join("Cargo.toml"), format!(
-        "[package]\nname='documented-com-bootstrap'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[features]\ndynamic-plugin=[]\n[dependencies]\nneocogi-com-sdk={{path={:?},features=['runtime']}}\nneocogi-com-host={{path={:?}}}\n",
-        root.join("crates/com"), root.join("crates/host"),
+        "[package]\nname='documented-com-bootstrap'\nversion='0.0.0'\nedition='2024'\n[workspace]\n[features]\ndynamic-plugin=[]\n{json_feature}\n[dependencies]\nneocogi-com-sdk={{path={:?},features=['runtime']}}\nneocogi-com-host={{path={:?}}}\nneocogi-com-serialization={{path={:?}}}\n",
+        root.join("crates/com"), root.join("crates/host"), root.join("crates/serialization"),
     )).unwrap();
     // The consumer's locally generated bindings are included as a module here;
     // every authored line below comes directly from its marked public block.
@@ -77,6 +79,28 @@ fn readme_factory_contract_and_bootstrap_execute_as_documented() {
         let generated = neocogi_idl::generate_rust(&graph, &format!("example.{module}")).unwrap();
         implementation.push_str(&format!("mod {module} {{\n{generated}\n}}\n"));
     }
+    let generic_values = include_str!("../../../docs/contracts/IDL_GENERIC_VALUES.md");
+    let source = neocogi_idl::parse_module(Path::new("example/optional.ncidl"), example(generic_values, "optional-interface-results")).unwrap();
+    let graph = neocogi_idl::resolve_modules(vec![source]).unwrap();
+    let catalog = graph.module("example.optional").unwrap().source.declaration("ICatalog").unwrap();
+    let neocogi_idl::DeclarationKind::Interface(catalog) = &catalog.kind else {
+        panic!("expected catalog interface")
+    };
+    use neocogi_idl::ReturnPassing::{BorrowedResult, ScopedBorrow};
+    assert_eq!(
+        catalog
+            .methods
+            .iter()
+            .map(|method| (method.name.as_str(), method.return_passing().unwrap()))
+            .collect::<Vec<_>>(),
+        [
+            ("item", BorrowedResult { mutable: false, optional: true }),
+            ("item_mut", BorrowedResult { mutable: true, optional: true }),
+            ("visit_item", ScopedBorrow { mutable: false }),
+        ]
+    );
+    let generated = neocogi_idl::generate_rust(&graph, "example.optional").unwrap();
+    implementation.push_str(&format!("mod optional {{\n{generated}\n}}\n"));
     // The cross-module language example uses explicit Rust locations, just as
     // a Cargo build does. No generated paths or declarations are rewritten.
     let sources = [("language-render", "render"), ("language-widgets", "widgets")]
@@ -99,28 +123,72 @@ fn readme_factory_contract_and_bootstrap_execute_as_documented() {
     implementation.push_str(example(language, "enum-wire-check"));
     implementation.push('\n');
     implementation.push_str("#[test] fn documented_bootstrap() { static_example(neocogi_com_host::initialize_runtime()).unwrap(); }\n");
-    fs::write(project.path().join("src/lib.rs"), implementation).unwrap();
-    let output = Command::new("cargo")
-        .args(["test", "--offline", "--features", "dynamic-plugin", "--manifest-path"])
-        .arg(project.path().join("Cargo.toml"))
-        .env(
-            "CARGO_TARGET_DIR",
-            std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| root.join("target").into_os_string()),
-        )
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+    let serialization = include_str!("../../serialization/README.md");
+    let migration = include_str!("../../../docs/guides/ABI_MIGRATION.md");
+    implementation.push_str(&format!(
+        "mod persistence_defaults {{\n{}\n#[test] fn documented_format_defaults() {{ verify_defaults(); }}\n}}\n",
+        example(macros, "format-defaults"),
+    ));
+    implementation.push_str(&format!(
+        "#[test] fn documented_scoped_storage() {{\n{}\n}}\n",
+        example(migration, "scoped-storage")
+    ));
+    implementation.push_str("mod format_registration {\n");
+    implementation.push_str(example(serialization, "serialization-registration"));
+    implementation.push_str(
+        r#"
+        #[test]
+        fn documented_format_registration() {
+            use neocogi_com_sdk::serialization::{Format, Limits};
+            let runtime = neocogi_com_host::initialize_runtime();
+            let descriptor = neocogi_com_serialization::plugin_descriptor();
+            assert!(runtime.find_plugin(descriptor.plugin_id).is_none());
+            let formats = register_formats(runtime).unwrap();
+            assert!(runtime.find_plugin(descriptor.plugin_id).is_some());
+            let default = Format::new(formats.default_format().unwrap(), Limits::default());
+            assert_eq!(default.serialize(&42u32).unwrap(), b"NCB\x01\x2a\0\0\0");
+            let json = select_json(&formats);
+            if cfg!(feature = "json") {
+                let json = Format::new(json.unwrap(), Limits::default());
+                assert_eq!(json.serialize(&42u32).unwrap(), b"42");
+            } else {
+                assert_eq!(json.unwrap_err(), neocogi_com_sdk::NC_E_NOINTERFACE);
+            }
+        }
+    }
+    "#,
     );
-    let execution = String::from_utf8(output.stdout).unwrap();
-    for expected in ["test documented_bootstrap ... ok", "test documented_enum_wire_contract ... ok"] {
+    fs::write(project.path().join("src/lib.rs"), implementation).unwrap();
+    for features in ["dynamic-plugin", "dynamic-plugin,json"] {
+        let output = Command::new("cargo")
+            .args(["test", "--offline", "--features", features, "--manifest-path"])
+            .arg(project.path().join("Cargo.toml"))
+            .env(
+                "CARGO_TARGET_DIR",
+                std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| root.join("target").into_os_string()),
+            )
+            .output()
+            .unwrap();
         assert!(
-            execution.lines().any(|line| line == expected),
-            "documented example must execute: {expected}\n{execution}"
+            output.status.success(),
+            "{features}\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
         );
+        let execution = String::from_utf8(output.stdout).unwrap();
+        for name in [
+            "documented_bootstrap",
+            "documented_enum_wire_contract",
+            "documented_scoped_storage",
+            "persistence_defaults::documented_format_defaults",
+            "format_registration::documented_format_registration",
+        ] {
+            let expected = format!("test {name} ... ok");
+            assert!(
+                execution.lines().any(|line| line == expected),
+                "documented example must execute: {expected}\n{execution}"
+            );
+        }
     }
 }
 

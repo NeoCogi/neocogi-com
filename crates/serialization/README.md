@@ -12,11 +12,31 @@ let bytes = format.serialize(&42u32).unwrap();
 assert_eq!(format.deserialize::<u32>(&bytes).unwrap(), 42);
 ```
 
-`factory()` acquires the static selection service directly. `plugin_descriptor()`
-registers it with an explicitly owned host runtime. Both paths use the same COM
-interfaces as native loading. `default_format()` always returns NCB;
-`format("json")` returns absence when its feature is disabled.
-Names cross COM using `NcCopyFromBufferOffset::new(0, name.as_bytes())`.
+The `plugin` feature exposes `factory()` for direct access to the selection
+service and `plugin_descriptor()` for explicit static registration. The descriptor
+accessor returns immutable metadata. To publish it in the host's catalog, pass
+it to `RuntimeHandle::register_plugin_descriptor`. The host application enables
+`neocogi-com-sdk`'s `runtime` feature and links `neocogi-com-host`.
+
+<!-- checked-example: serialization-registration -->
+```rust
+use neocogi_com_sdk::{ComArc, NcCopyFromBufferOffset, NcStatus, RuntimeHandle};
+use neocogi_com_sdk::serialization::{ISerializationFormatAbi, ISerializationPluginAbi};
+
+fn register_formats(runtime: RuntimeHandle) -> Result<ComArc<ISerializationPluginAbi>, NcStatus> {
+    let descriptor = neocogi_com_serialization::plugin_descriptor();
+    // SAFETY: Linked plugin code and its immutable descriptor live for the process.
+    let plugin = unsafe { runtime.register_plugin_descriptor(descriptor) }?;
+    plugin.acquire_root::<ISerializationPluginAbi>()
+}
+
+fn select_json(formats: &ComArc<ISerializationPluginAbi>) -> Result<ComArc<ISerializationFormatAbi>, NcStatus> {
+    formats.format(NcCopyFromBufferOffset::new(0, b"json"))
+}
+```
+
+`default_format()` always returns NCB. Explicit selection returns
+`NC_E_NOINTERFACE` for an unknown name or for `json` when its feature is disabled.
 
 Default features provide the static plugin and owned sessions using `alloc`.
 The implementation needs no `std` or runtime API feature. Without default

@@ -11,7 +11,7 @@ impl ISerializationPlugin for Formats {
     fn default_format(&self) -> Result<ComArc<ISerializationFormatAbi>, NcStatus> {
         Ok(crate::ncb::factory())
     }
-    /// Disabled and unknown formats report absence without falling back silently.
+    /// Returns `NC_E_NOINTERFACE` for disabled or unknown format names.
     fn format(&self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<ComArc<ISerializationFormatAbi>, NcStatus> {
         if name.offset() != 0 {
             return Err(NC_E_INVALID_ARG);

@@ -40,6 +40,8 @@ known limits and actual platform results. Keep superseded development entries
 historical. For future releases, a prepared version remains a candidate until
 its publication and registry-user checks are complete.
 
+## SDK 0.3.0 release history
+
 COM `0.3.0` was published on 2026-11-15 from `35db184` after its
 [required CI jobs passed](https://github.com/NeoCogi/neocogi-com/actions/runs/43675768485).
 The `v0.3.0` tag now points to `57e913f`, which updates release wording and
@@ -49,25 +51,10 @@ Git provenance. Registry-only tutorial builds and real plugin calls passed on
 stable Rust and Rust 1.85; the registry-installed inspector checked both plugins,
 and docs.rs documentation is available for all seven library crates.
 
-## Persistence migration for 0.3.0
-
-All eight COM packages were released together. The unpublished host-only `0.2.1`
-candidate is superseded; no host-specific version policy or archive handling
-remains. Applications explicitly register the static serialization descriptor or
-load the serialization dylib before persistence. Missing implementations return
-`NC_E_NOT_FOUND`; persistence always requests named NCB.
-
-This release does not promise Rust dependency compatibility with the published
-`0.2.0` SDK. Move downstream UI and platform compositions to the new COM cohort
-together. Compose the application from one SDK revision. That release uses ABI
-v2, IDL encoding v14, and NCB v1. The development ABI persistence input contract
-uses the [current native ABI](../abi.md#abi-identities-and-versions)
-alongside IDL v23 callable slot signatures and the existing NCB-v1 format.
-
-Merge the candidate to master and push for native CI before publication. Publish
-only after every required job for that exact commit passes. Historical prototype
-results do not qualify its performance: Vulkan passed its 2% gate, but one UI CPU
-case regressed 3.51% and must be rechecked against the final published build.
+All eight packages were released together, superseding the unpublished host-only
+`0.2.1` candidate. Persistence began using named NCB from a serialization plugin
+explicitly supplied by the application. The prior UI and Vulkan prototype results
+are recorded in the November 14, 2026 entry of the [measurement history](../SERIALIZATION_COSTS.md).
 
 ## Apply the public version last
 

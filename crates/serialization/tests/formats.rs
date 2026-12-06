@@ -72,7 +72,7 @@ fn ncb_is_unconditional_and_default() {
     let root = neocogi_com_serialization::factory();
     let format = Format::new(root.default_format().unwrap(), Limits::default());
     assert_eq!(format.serialize(&42u32).unwrap(), b"NCB\x01\x2a\0\0\0");
-    assert!(root.format(NcCopyFromBufferOffset::new(0, b"unknown")).is_err());
+    assert_eq!(root.format(NcCopyFromBufferOffset::new(0, b"unknown")).unwrap_err(), NC_E_NOINTERFACE);
     assert_eq!(
         neocogi_com_serialization::ncb::format(Limits::default()).serialize(&42u32).unwrap(),
         b"NCB\x01\x2a\0\0\0"

@@ -91,9 +91,6 @@ records. A complete shared record refers to a common
 `NcSharedLifetimeState` at the original allocation address, including when the
 incoming table will fail identity validation.
 
-Use `ScopedSerializer::borrow_mut` or `ScopedDeserializer::borrow_mut` to
-borrow a stack-backed serialization interface for exclusive access.
-
 Selection reads the original allocation's interface tables. It takes no reference.
 An owning query retains once after successful exact selection. Clone and drop
 operate directly on the shared header. Boxed drop uses the boxed metadata after
@@ -104,3 +101,21 @@ Several facets of one concrete object carry the same original allocation
 address. Each shared owner carries one credit. Final strong release destroys the
 value independently of its last selected table, and the final weak release frees
 the common allocation. Use `owner.downgrade()` to obtain a weak observer.
+
+## Borrow stack-backed serialization adapters
+
+SDK `0.4.0` exposes the low-level storage type
+`neocogi_com::serialization::scope::ScopedComProvider<T>`. In ABI v4 WIP, use
+`ScopedComObject<T>`, also available through the SDK facade.
+
+<!-- checked-example: scoped-storage -->
+```rust
+use neocogi_com_sdk::serialization::scope::ScopedComObject;
+
+let storage = ScopedComObject::new(42u32);
+assert_eq!(storage.into_inner(), 42);
+```
+
+Earlier ABI v4 drafts used `lend` on `ScopedSerializer` and `ScopedDeserializer`.
+Call `ScopedSerializer::borrow_mut` or `ScopedDeserializer::borrow_mut` for
+exclusive access to a stack-backed serialization interface.

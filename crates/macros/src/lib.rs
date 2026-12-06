@@ -2,17 +2,18 @@
 //!
 //! IDL compiles callable and value contracts to complete Rust through the typed
 //! backend. This crate adds concrete object allocation, typed plugin acquisition
-//! and standalone positional NCB codecs to ordinary Rust application types.
+//! and format-independent persistence derives to ordinary Rust application types.
 
 use proc_macro::TokenStream;
 use syn::{DeriveInput, ItemStruct, parse_macro_input};
 
-/// Derives statically typed NCB decoding for a local Rust value.
+/// Derives statically typed decoding through the selected format.
 ///
-/// Struct fields decode in declaration order; enums use declaration ordinals
-/// and recursively typed payloads. Use `#[com_deserialize(default)]` on a named
-/// struct to retain `Default` values for an omitted suffix. Truncated field bytes
-/// remain errors. Names follow declarations; selected formats decide their encoded representation.
+/// The decoder requests struct fields by their authored names in declaration
+/// order and probes enums by case name and ordinal. On a named struct,
+/// `#[com_deserialize(default)]` retains `Default` values for fields the format
+/// reports absent. JSON looks up named fields, while NCB can omit only a
+/// trailing suffix. Malformed present data is an error.
 /// IDL records receive their codecs directly from the resolved declaration.
 /// These derives apply to ordinary Rust persistence values.
 #[proc_macro_derive(ComDeserialize, attributes(com_deserialize))]
@@ -25,7 +26,7 @@ pub fn derive_com_deserialize(item: TokenStream) -> TokenStream {
 }
 
 /// Derives field-by-field serialization for owned initialization records and enums.
-/// Uses the same counted fields and declaration ordinals as the NCB decoder.
+/// Supplies counted fields and named, ordinal cases to the selected format.
 #[proc_macro_derive(ComSerialize, attributes(com_deserialize))]
 pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
     let input = parse_macro_input!(item as DeriveInput);

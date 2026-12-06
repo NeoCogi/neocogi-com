@@ -11,32 +11,8 @@ callbacks are provisional. Published 0.3.0 uses ABI v2. Rebuild hosts, plugins,
 and generated bindings from the same revision during WIP.
 Follow the [plugin migration guide](guides/ABI_MIGRATION.md) for discovery and persistence changes.
 
-## Rust names in 0.4.0
-
-The `0.4.0` source uses these names. Update direct Rust imports
-and regenerate bindings together; the previous names have no compatibility aliases.
-
-| Previous Rust name | Current Rust name |
-| --- | --- |
-| `Runtime` | `RuntimeHandle` |
-| `lifetime::NcClassLifetime` | `lifetime::NcObjectTypeInfo` |
-| `NcAbiSignature` | `NcAbiDigest` |
-| `serialization::scope::Lease<T>` | `serialization::scope::ScopedComWriteGuard<T>` |
-| `serialization::scope::Scoped<T>` | `serialization::scope::ScopedComObject<T>` |
-| `serialization::Fields` | `serialization::RecordFieldReader` |
-| `serialization::Sequence` | `serialization::SequenceReader` |
-| SDK `Debug` | `RuntimeDiagnostics` |
-| Host-internal `FactoryPluginRegistry` | `PluginRegistry` |
-| Host-internal `RegisteredFactoryPlugin` | `RegisteredPlugin` |
-| `neocogi_idl::AbiType` | `neocogi_idl::IdlType` |
-
-The core `AbiType` trait and Rust's `std::fmt::Debug` trait retain their names.
-The interface schemas, GUIDs, canonical digest bytes and encoding domains are
-unchanged by these renames; the renames alone are Rust source API changes.
-The separate lifetime-policy split changes C headers and type information,
-introduced in ABI v3. Its ownership records are
-`NcSharedLifetimeState` and `NcBoxedLifetimeState`; there is no fused
-`NcLifetimeState` compatibility alias.
+For applications pinned to `0.4.0`, see the
+[Rust names in the 0.4.0 release guide](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/COM.md#rust-names-in-040).
 
 ## Component model
 

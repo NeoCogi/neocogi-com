@@ -105,13 +105,59 @@ The recursive identity-borrow proof checks size, alignment, field offsets and
 content validity. There are no COM packing/alignment/external-field modes.
 External native adapters explicitly convert to a generated contract's wire.
 
-`ComSerialize` and `ComDeserialize` derive standalone positional NCB codecs.
-Fields follow declaration order; variants follow ordinals. No field labels or
-type names are serialized. `#[com_deserialize(default)]` retains trait defaults
-only for absent trailing fields; malformed present data remains an error.
+`ComSerialize` and `ComDeserialize` generate typed calls into the selected
+serialization format. Fields are visited in declaration order using their
+authored names. Enum cases supply names and ordinals. JSON uses names to look
+up fields. NCB uses declaration order and numeric case ordinals.
+`#[com_deserialize(default)]` keeps a Rust `Default` value for each field the
+format reports absent. JSON can omit an earlier field and supply a later one.
+NCB can omit only a trailing suffix. Malformed present data is an error.
 Packed native records cannot derive field-borrowing serialization: implement an
 explicit codec that copies chosen fields into aligned local values instead.
 IDL emits the same codec machinery directly for eligible declaration graphs.
+
+This example reads a shorter NCB record. To run its JSON checks, add this line
+under `[features]` in the example package's `Cargo.toml` and run with
+`--features json`. The checks read a named field after an omission and reject
+an invalid present field.
+
+<!-- checked-example: format-json-feature -->
+```toml
+json = ["neocogi-com-serialization/json"]
+```
+
+<!-- checked-example: format-defaults -->
+```rust
+use neocogi_com_sdk::{ComDeserialize, ComSerialize, serialization::Limits};
+
+#[derive(Default, ComDeserialize)]
+#[com_deserialize(default)]
+struct Settings {
+    first: bool,
+    count: u32,
+}
+
+#[derive(ComSerialize)]
+struct EarlierSettings {
+    first: bool,
+}
+
+fn verify_defaults() {
+    let ncb = neocogi_com_serialization::ncb::format(Limits::default());
+    let bytes = ncb.serialize(&EarlierSettings { first: true }).unwrap();
+    let decoded: Settings = ncb.deserialize(&bytes).unwrap();
+    assert_eq!((decoded.first, decoded.count), (true, 0));
+
+    #[cfg(feature = "json")]
+    {
+        use neocogi_com_sdk::serialization::Format;
+        let json = Format::new(neocogi_com_serialization::json::factory(), Limits::default());
+        let decoded: Settings = json.deserialize(br#"{"count":7}"#).unwrap();
+        assert_eq!((decoded.first, decoded.count), (false, 7));
+        assert!(json.deserialize::<Settings>(br#"{"first":7,"count":7}"#).is_err());
+    }
+}
+```
 
 Canonical typed ABI signatures are SHA-256 digests computed by IDL. Callable
 identity is the generated IID plus that signature; names serve inspection.

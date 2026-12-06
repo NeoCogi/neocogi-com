@@ -14,7 +14,7 @@ use crate::codegen::util::{PrivateNames, push_error, validate_no_generics};
 /// The sole decoding policy beyond the declared value shape.
 #[derive(Default)]
 pub(crate) struct DeriveOptions {
-    /// Retains Default values only for an absent suffix of a named record.
+    /// Retains Default values for fields the selected format reports absent.
     pub(crate) default: bool,
 }
 
@@ -169,7 +169,7 @@ pub fn expand_enum(ident: &Ident, data: &syn::DataEnum, nc: &Path) -> Result<Tok
     ))
 }
 
-/// Parses explicit trailing-default policy and rejects retired format-adapter options.
+/// Parses the explicit missing-field default policy for named records.
 /// Field and variant names follow declarations; unsupported renaming policies
 /// cannot silently claim a different persistent schema.
 pub(crate) fn parse_options(attrs: &[Attribute]) -> Result<DeriveOptions> {
