@@ -288,7 +288,32 @@ pub(crate) fn path_with_last_ident(path: &Path, ident: Ident) -> Path {
 
 #[cfg(test)]
 mod tests {
-    use super::checked_u32_len;
+    use super::{PrivateNames, checked_u32_len};
+    use quote::quote;
+
+    /// Reserved families remain intact while each block imports only its tokens.
+    #[test]
+    fn binding_imports_use_each_scopes_identifiers() {
+        let mut names = PrivateNames::new(quote! {});
+        let argument = names.binding_family("__nc_arg_0", &["", "_offset", "_written"]);
+        let status = names.binding("__nc_status");
+        let caller = quote! {
+            let #status = (|| { let r#__nc_arg_0_offset = #argument; r#__nc_arg_0_offset })();
+            "__nc_arg_0_written";
+        };
+        let implementation = quote! { { let __nc_arg_0_written = 0; __nc_arg_0_written } };
+        let caller_imports = quote! {
+            #[allow(unused_imports)]
+            use ::core::convert::{identity as __nc_arg_0, identity as __nc_arg_0_offset, identity as __nc_status};
+        };
+        let implementation_imports = quote! {
+            #[allow(unused_imports)]
+            use ::core::convert::{identity as __nc_arg_0_written};
+        };
+        assert_eq!(names.binding_imports_for(&caller).to_string(), caller_imports.to_string());
+        assert_eq!(names.binding_imports_for(&implementation).to_string(), implementation_imports.to_string());
+        assert!(names.binding_imports_for(&quote! { "__nc_arg_0"; __nc_arg_0_written_extra; }).is_empty());
+    }
 
     #[test]
     fn u32_lengths_are_checked_before_codegen() {

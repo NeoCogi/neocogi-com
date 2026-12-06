@@ -197,6 +197,70 @@ pub(crate) fn contract(source: &str) -> String {
     neocogi_idl::generate_rust(&graph, "test.naming").unwrap()
 }
 
+/// Both generated interface scopes must shadow ambient constants when executing
+/// a checked buffer call, including when the bindings have been printed again.
+#[test]
+fn interface_aliases_protect_buffer_patterns_in_each_scope() {
+    // An empty interface needs the implementation's table identity binding only.
+    let empty = contract("interface IEmpty {}");
+    assert_eq!(empty.matches("identity as ").count(), 1);
+
+    let source = "interface IBuffered { fn transfer(&self, input: &[bool], output: &mut [bool]) -> Result<u32>; }";
+    let bindings = contract(source);
+    assert_eq!(bindings.matches("identity as __nc_identity").count(), 1);
+    assert!(!bindings.contains("identity as __nc_arg_0_written"));
+    let parsed = syn::parse_file(&bindings).unwrap();
+    let printed = prettyplease::unparse(&parsed);
+    let mut scopes = parsed;
+    scopes.items.retain(|item| matches!(item, syn::Item::Const(item) if item.ident == "_"));
+    // Use the actual Rust patterns as hostile names independently of the imports.
+    let ambient = ambient_binding_constants(source, &scopes);
+    for name in ["__nc_arg_0", "__nc_arg_0_offset", "__nc_arg_1_written", "__nc_identity"] {
+        assert!(ambient.contains(&format!("const {name}:")), "missing ambient constant for {name}");
+    }
+
+    let implementation = r#"
+        #[neocogi_com_sdk::com_object(IBuffered)]
+        struct Buffered;
+        impl IBuffered for Buffered {
+            fn transfer(&self, input: NcCopyFromBufferOffset<'_, bool>, mut output: NcOutputWriter<'_, bool>) -> Result<u32, NcStatus> {
+                assert_eq!((input.offset(), output.offset()), (7, 23));
+                assert_eq!(input.as_slice(), &[true, false]);
+                output.extend_from_slice(&[false, true])?;
+                Ok(51)
+            }
+        }
+    "#;
+    let cases = [("macro-backed", &bindings, false), ("printed", &printed, true)].map(|(label, bindings, expand)| {
+        let implementation = source_items(implementation, expand);
+        (
+            label.into(),
+            format!(
+                r#"
+                mod contract {{ {bindings} {ambient} }}
+                use contract::*;
+                use neocogi_com_sdk::{{ComArc, NcCopyFromBufferOffset, NcOutputBuffer, NcOutputWriter, NcStatus}};
+                {implementation}
+                #[test]
+                fn buffered_call_survives_ambient_constants() {{
+                    let object = ComArc::<IBufferedAbi>::new(Buffered);
+                    let input = [true, false];
+                    let mut output = NcOutputBuffer::new();
+                    assert_eq!(object.transfer(NcCopyFromBufferOffset::new(7, &input), output.output(23, 2)), Ok(51));
+                    assert_eq!(&output[..], &[false, true]);
+                }}
+            "#
+            ),
+        )
+    });
+    run_consumers_with_files(
+        super::test_consumer::Consumer::new("interface-alias-scope-proof"),
+        cases,
+        &[],
+        &["buffered_call_survives_ambient_constants"],
+    );
+}
+
 /// Concrete generic object binders remain private in both implementation modes.
 #[test]
 fn object_bindings_preserve_owned_generic_state_after_printing() {

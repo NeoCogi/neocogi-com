@@ -328,11 +328,12 @@ all reachable fields support it. Live COM references remain transportable but
 cannot recreate their implementation objects from saved values, so containing
 types have neither persistence trait. Payload enums use the ordinary variant
 protocol; fieldless enums and bit sets preserve their raw scalar values.
-Record-only `#[persistence(default)]` retains an omitted trailing suffix from a
-host-authored Rust Default. Every NCB record is positional; `persistence(sequence)`
+Record-only `#[persistence(default)]` retains Rust `Default` values for fields
+the selected format reports absent. JSON can skip earlier named fields. NCB
+records are positional and can omit only a trailing suffix. `persistence(sequence)`
 and the old decoder opt-ins are rejected. Both generic and concrete
 contracts share canonical module encoding v23, including authored assignments,
-trailing-default policy and positional generic binders. Exact SHA-256 signatures
+the default policy and positional generic binders. Exact SHA-256 signatures
 detect contract changes without declaration version numbers; use distinct named
 types for semantic distinctions that the IDL cannot express.
 

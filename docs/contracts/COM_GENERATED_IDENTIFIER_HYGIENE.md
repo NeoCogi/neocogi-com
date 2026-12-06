@@ -41,10 +41,13 @@ values, including copied/owning records, enums, nested arrays and buffers.
 `PrivateNames` owns each emitting scope. It allocates item/type names with
 `fresh`, executable names with `binding`, and buffer/owner suffix families
 atomically. Seed it with all supplied syntax before introducing private names.
-Anonymous implementation scopes import `::core::convert::identity` under the
+Anonymous implementation scopes import `::core::convert::identity` under
 registered pattern names. These never-called imports prevent ambient constants
-from changing a pattern into a constant match after printing. They are required
-lexical protection, not runtime state.
+from changing a binding into a constant pattern after printing. The interface
+generator scans the emitted wrapper and implementation blocks separately. Each
+block imports the registered names found in its identifier tokens, including
+nested groups. Reserving a buffer's name family still protects all its possible
+locals from authored names. Unused reservations produce no alias in the block.
 
 ABI representations, payloads and keep-alive declarations live in anonymous scopes. The
 public raw integration boundary is `<Value as ComValue>::AbiRepr` and `::KeepAlive`;
@@ -123,10 +126,12 @@ GUID and dependency expressions before introducing implementation scope. A fixed
 name inside a function could otherwise capture the function's own inputs.
 Metadata stays process-lived; the descriptor introduces no second global registry.
 
-The trailing-field default policy invokes
+The missing-field default policy invokes
 `<Self as ::core::default::Default>::default()`. An inherent `Self::default`, even
 with the same return type and a plausible different result, cannot substitute.
-Only absent trailing fields default; malformed or truncated present data fails.
+Defaults apply to fields the selected format reports absent. NCB permits a
+missing trailing suffix. JSON also permits earlier named fields to be absent.
+Malformed or truncated present data fails.
 
 ## Regression responsibilities
 
