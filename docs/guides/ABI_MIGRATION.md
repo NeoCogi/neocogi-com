@@ -41,9 +41,10 @@ to the [current boxed argument contract](../abi.md#by-value-boxed-arguments).
 
 The persistence service borrows factory and root owners by pointer. Restoration
 writes a typed root owner on success using the two-word C owner layout.
-Pass a `ComArc<IPersistenceFactoryAbi>` to registry registration and a
+Implement the `ObjectFactory` interface to construct persistent objects. Pass a
+`ComArc<ObjectFactoryAbi>` to `ObjectFactoryRegistry::register` and a
 `&ComArc<IUnknown>` to `save_object_tree`. Use
-`FactoryRegistry::restore_object_tree` to rebuild the objects from the document.
+`ObjectFactoryRegistry::restore_object_tree` to rebuild the objects from the document.
 The portable record type is `SavedObject`. Handwritten native implementations
 must provide the corresponding live shared interface for the full raw call.
 Persisted NCB-v1 documents keep their encoding.

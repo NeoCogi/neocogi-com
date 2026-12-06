@@ -417,7 +417,7 @@ const _: () = {
 };
 #[doc(hidden)]
 /// Statically typed vtable and lifecycle adapters for one implementation type.
-pub struct IPersistenceFactoryVtblFor<__NcImplementation>(
+pub struct ObjectFactoryVtblFor<__NcImplementation>(
     /// Associates dispatch with T without allocating or owning a value.
     ::core::marker::PhantomData<__NcImplementation>,
 );
@@ -434,9 +434,9 @@ const _: () = {
         identity as __nc_value, identity as __nc_result, identity as __nc_values,
         identity as __nc_out, identity as __nc_identity,
     };
-    impl<__NcImplementation> IPersistenceFactoryVtblFor<__NcImplementation>
+    impl<__NcImplementation> ObjectFactoryVtblFor<__NcImplementation>
     where
-        __NcImplementation: IPersistenceFactory + crate::ComObject,
+        __NcImplementation: ObjectFactory + crate::ComObject,
     {
         /// Distinct interface entries in the canonical metadata order.
         /// T fixes each vtable's implementation; entries own no object state.
@@ -446,22 +446,22 @@ const _: () = {
             [
                 unsafe {
                     crate::ComInterfaceTableEntry::new(
-                        <IPersistenceFactoryAbi as crate::ComInterface>::INTERFACE_ID,
-                        &Self::VTABLE as *const IPersistenceFactoryVTable
+                        <ObjectFactoryAbi as crate::ComInterface>::INTERFACE_ID,
+                        &Self::VTABLE as *const ObjectFactoryVTable
                             as *const crate::IUnknownVTable,
                     )
                 },
             ]
         };
         /// Table for a standalone projection of this interface.
-        pub const VTABLE: IPersistenceFactoryVTable = Self::with_identity(
-            &<IPersistenceFactoryAbi as crate::ComInterface>::INTERFACE_ID,
+        pub const VTABLE: ObjectFactoryVTable = Self::with_identity(
+            &<ObjectFactoryAbi as crate::ComInterface>::INTERFACE_ID,
         );
         /// Builds an inherited prefix advertising the actual outer projection.
         pub const fn with_identity(
             __nc_identity: &'static crate::NcInterfaceId,
-        ) -> IPersistenceFactoryVTable {
-            IPersistenceFactoryVTable {
+        ) -> ObjectFactoryVTable {
+            ObjectFactoryVTable {
                 unknown: crate::IUnknownVTable {
                     interface_id: __nc_identity,
                 },
@@ -528,7 +528,7 @@ const _: () = {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcImplementation as IPersistenceFactory>::validate(
+            let __nc_result = <__NcImplementation as ObjectFactory>::validate(
                 __nc_dispatch_value,
                 __nc_arg_0,
                 __nc_arg_1,
@@ -595,7 +595,7 @@ const _: () = {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcImplementation as IPersistenceFactory>::restore(
+            let __nc_result = <__NcImplementation as ObjectFactory>::restore(
                 __nc_dispatch_value,
                 __nc_arg_0_0,
                 __nc_arg_1_0,

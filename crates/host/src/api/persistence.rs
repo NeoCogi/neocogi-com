@@ -7,16 +7,16 @@
 use core::{ffi::c_void, mem, ptr, slice};
 use neocogi_com::{
     ComArc, IUnknown, NcGuid, NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NcStatus, NC_E_INVALID_ARG, NC_E_POINTER,
-    NC_OK, persistence::IPersistenceFactoryAbi,
+    NC_OK, persistence::ObjectFactoryAbi,
 };
-use crate::persistence::{FactoryRegistry, save_object_tree_with_limits};
+use crate::persistence::{ObjectFactoryRegistry, save_object_tree_with_limits};
 
 /// Immutable operation table; a getter provides it for the runtime's entire lifetime.
 pub(super) static PERSISTENCE_API: NcPersistenceApi = NcPersistenceApi {
     size: mem::size_of::<NcPersistenceApi>(),
     create_context,
     destroy_context,
-    register_factory,
+    register_object_factory,
     save_object_tree,
     restore_object_tree,
 };
@@ -32,7 +32,7 @@ unsafe extern "C" fn create_context(out: *mut *mut NcPersistenceContext) -> NcSt
     // SAFETY: The output is writable; no factory callbacks run during allocation.
     unsafe {
         out.write(ptr::null_mut());
-        out.write(Box::into_raw(Box::new(FactoryRegistry::new())).cast());
+        out.write(Box::into_raw(Box::new(ObjectFactoryRegistry::new())).cast());
     }
     NC_OK
 }
@@ -45,7 +45,7 @@ unsafe extern "C" fn create_context(out: *mut *mut NcPersistenceContext) -> NcSt
 unsafe extern "C" fn destroy_context(context: *mut NcPersistenceContext) {
     if !context.is_null() {
         // SAFETY: Context ownership returns the original Box to its allocator.
-        unsafe { drop(Box::from_raw(context.cast::<FactoryRegistry>())) };
+        unsafe { drop(Box::from_raw(context.cast::<ObjectFactoryRegistry>())) };
     }
 }
 
@@ -54,12 +54,12 @@ unsafe extern "C" fn destroy_context(context: *mut NcPersistenceContext) {
 /// # Safety
 /// Context is exclusively borrowed on its creating thread. The caller provides
 /// the typed factory owner for the call. Reentry preserves both borrows.
-unsafe extern "C" fn register_factory(context: *mut NcPersistenceContext, id: NcGuid, factory: &ComArc<IPersistenceFactoryAbi>) -> NcStatus {
+unsafe extern "C" fn register_object_factory(context: *mut NcPersistenceContext, id: NcGuid, factory: &ComArc<ObjectFactoryAbi>) -> NcStatus {
     if context.is_null() {
         return NC_E_POINTER;
     }
     // SAFETY: The ABI requires exclusive context access for this operation.
-    let registry = unsafe { &mut *context.cast::<FactoryRegistry>() };
+    let registry = unsafe { &mut *context.cast::<ObjectFactoryRegistry>() };
     match registry.register(id, factory) {
         Ok(()) => NC_OK,
         Err(status) => status.normalize_error(),
@@ -120,7 +120,7 @@ unsafe extern "C" fn restore_object_tree(
         _ => unsafe { slice::from_raw_parts(bytes, len) },
     };
     // SAFETY: The ABI caller provides this exact runtime allocation immutably.
-    let registry = unsafe { &*context.cast::<FactoryRegistry>() };
+    let registry = unsafe { &*context.cast::<ObjectFactoryRegistry>() };
     match registry.restore_object_tree_with_limits(bytes, limits.into()) {
         Ok(root) => {
             // SAFETY: The writable slot receives ownership of this root owner.

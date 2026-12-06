@@ -20,8 +20,8 @@ interface IPersistable {
     fn child(&self, index: u32) -> Result<ComArc<IUnknown>>;
 }
 
-/// A factory bound to the runtime services required by its construction recipe.
-interface IPersistenceFactory {
+/// Constructs persistent objects using the runtime services required by its registered recipe.
+interface ObjectFactory {
     /// Rejects unsupported revisions before any child object is constructed.
     fn validate(&self, version: u32, state: &[u8], child_count: u32) -> Result<()>;
     /// Returns a fully initialized object. The child list is live for this call and empty for a leaf.

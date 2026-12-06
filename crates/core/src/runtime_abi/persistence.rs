@@ -6,7 +6,7 @@
 //! No Rust container layout or allocator ownership crosses this boundary.
 
 use core::ffi::c_void;
-use crate::{IUnknown, NcGuid, NcStatus, persistence::IPersistenceFactoryAbi};
+use crate::{IUnknown, NcGuid, NcStatus, persistence::ObjectFactoryAbi};
 
 /// Opaque, runtime-owned recipe registry; callers may only pass its pointer back.
 #[repr(C)]
@@ -79,7 +79,7 @@ pub struct NcPersistenceApi {
     /// lifetime of the registry's retained owner.
     /// A duplicate ID returns `NC_E_INVALID_ARG` before retaining the candidate or changing the entry.
     /// Does not require or register a serialization plugin.
-    pub register_factory: unsafe extern "C" fn(context: *mut NcPersistenceContext, id: NcGuid, factory: &crate::ComArc<IPersistenceFactoryAbi>) -> NcStatus,
+    pub register_object_factory: unsafe extern "C" fn(context: *mut NcPersistenceContext, id: NcGuid, factory: &crate::ComArc<ObjectFactoryAbi>) -> NcStatus,
     /// Borrows the caller's `ComArc<IUnknown>` and emits one complete document.
     /// The native argument points to a readable, aligned two-word owner record
     /// with both pointers present and the exact `IUnknown` identity. The record

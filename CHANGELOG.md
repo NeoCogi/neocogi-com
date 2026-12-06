@@ -6,6 +6,11 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Name the persistence constructor interface `ObjectFactory`, its caller-owned
+  registry `ObjectFactoryRegistry`, and its native registration slot
+  `register_object_factory`. Rebuild hosts and factory implementations together
+  for the new interface identity. NCB-v1 files keep their encoding.
+
 - Name the retainable shared borrow records `NcRawSharedBorrow`,
   `NcSharedBorrow`, and `NcSharedWeakBorrow`. Use `as_raw_shared_borrow()`
   when the receiver may retain the shared owner. Scoped serialization adapters

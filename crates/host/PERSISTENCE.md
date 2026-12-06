@@ -11,8 +11,8 @@ GPU handles, receivers, pointers, caches, and parent links are excluded. Parent
 state owns edge properties such as grid placement. Repeated noncyclic references
 are copied as separate tree instances; graph aliasing is not preserved.
 
-Through `neocogi_com_sdk::persistence`, the application registers context-bound `IPersistenceFactory` objects in a
-`FactoryRegistry`. Create it with `FactoryRegistry::new(&runtime)?`.
+Through `neocogi_com_sdk::persistence`, the application registers context-bound `ObjectFactory` objects in a
+`ObjectFactoryRegistry`. Create it with `ObjectFactoryRegistry::new(&runtime)?`.
 `restore_object_tree` decodes a bounded `SavedObject` tree, validates
 all recipe IDs, revisions and implementation state, then constructs descendants
 before their parents. Implementation `validate` must be observational; `restore`
@@ -84,7 +84,7 @@ Implementations only implementing the contracts need neither runtime
 nor host linkage. The built-in contracts remain available without allocation; portable
 `SavedObject` authoring requires `alloc` but no linked runtime.
 
-`FactoryRegistry` is an owning, non-Clone, thread-local handle. Its runtime
+`ObjectFactoryRegistry` is an owning, non-Clone, thread-local handle. Its runtime
 allocation contains an ordinary `BTreeMap`; `register(&mut self, ...)` is the
 only mutating operation, and `restore_object_tree(&self, ...)` borrows it. Dropping the
 handle destroys its context and releases retained factories in the allocating
@@ -107,7 +107,7 @@ Neither direction exposes Rust container layout or transfers allocator ownership
 
 ## Limits and failure behavior
 
-`save_object_tree_with_limits` and `FactoryRegistry::restore_object_tree_with_limits` accept the
+`save_object_tree_with_limits` and `ObjectFactoryRegistry::restore_object_tree_with_limits` accept the
 same `Limits`. Defaults allow 4,096 objects and at most 48 objects along a
 root-to-leaf path. The nested binary policy defaults to a 16 MiB document,
 65,536 elements/fields per container, 64 levels of value nesting, and 1,000,000
@@ -191,7 +191,7 @@ as nested values and supplies a recipe GUID for construction.
 ## Rust access
 
 Callers enable `neocogi-com-sdk/runtime` to save and restore trees. Construct an owned
-context with `FactoryRegistry::new(&runtime)?`; capture a shared `ComArc<IUnknown>` with
+context with `ObjectFactoryRegistry::new(&runtime)?`; capture a shared `ComArc<IUnknown>` with
 `save_object_tree(&runtime, &object)` or `save_object_tree_with_limits(&runtime, &object, limits)`.
 The supplied handle already admits the native ABI version. Contexts
 retain their exact creation table for operations and Drop. Implementation interface

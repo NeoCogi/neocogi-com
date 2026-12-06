@@ -9,23 +9,23 @@ use core::{
 use std::vec::Vec;
 use neocogi_com::{NcPersistenceApi, NcPersistenceContext};
 use crate::{ComArc, IUnknown, NcGuid, NcStatus, RuntimeHandle, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK};
-use super::{IPersistenceFactoryAbi, Limits};
+use super::{Limits, ObjectFactoryAbi};
 
-/// An explicitly owned, thread-local set of reconstruction factories.
+/// A caller-owned, thread-local registry of object factories keyed by recipe ID.
 ///
 /// Storage lives in the supplied host and is released by that same runtime.
 /// Registration requires `&mut self`; restore only borrows the registry. The
 /// opaque non-null pointer deliberately makes this owner neither Send nor Sync,
 /// matching the thread-local persistence implementation contracts. Creating one does
 /// not modify the process-global plugin registry or load any plugin libraries.
-pub struct FactoryRegistry {
+pub struct ObjectFactoryRegistry {
     /// Unique context owner, never exposed as a dereferenceable Rust value.
     context: NonNull<NcPersistenceContext>,
     /// Checked immutable table retained for the context's complete lifetime.
     api: &'static NcPersistenceApi,
 }
 
-impl FactoryRegistry {
+impl ObjectFactoryRegistry {
     /// Creates an empty context in the admitted host, retaining its table for Drop.
     /// No serialization plugin is required or registered by this operation.
     pub fn new(runtime: &RuntimeHandle) -> Result<Self, NcStatus> {
@@ -42,10 +42,10 @@ impl FactoryRegistry {
 
     /// Registers a factory under a new recipe ID. A duplicate keeps the first entry
     /// and returns `NC_E_INVALID_ARG`. This method consumes the supplied owner in both cases.
-    pub fn register(&mut self, id: NcGuid, factory: ComArc<IPersistenceFactoryAbi>) -> Result<(), NcStatus> {
+    pub fn register(&mut self, id: NcGuid, factory: ComArc<ObjectFactoryAbi>) -> Result<(), NcStatus> {
         // SAFETY: &mut self excludes competing operations, and factory provides a
         // live interface throughout the call. Only a new entry takes a reference.
-        let status = unsafe { (self.api.register_factory)(self.context.as_ptr(), id, &factory) };
+        let status = unsafe { (self.api.register_object_factory)(self.context.as_ptr(), id, &factory) };
         if status.is_ok() { Ok(()) } else { Err(status) }
     }
 
@@ -73,7 +73,7 @@ impl FactoryRegistry {
     }
 }
 
-impl Drop for FactoryRegistry {
+impl Drop for ObjectFactoryRegistry {
     /// Returns the context and retained factories to their allocating runtime.
     fn drop(&mut self) {
         // SAFETY: This non-Clone owner is exclusive at destruction, and its

@@ -196,9 +196,9 @@ impl IPersistable for Value {
 }
 
 /// Validates copied initialization while observing retained selection capabilities.
-#[neocogi_com_sdk::com_object(IPersistenceFactory)]
+#[neocogi_com_sdk::com_object(ObjectFactory)]
 struct Factory;
-impl IPersistenceFactory for Factory {
+impl ObjectFactory for Factory {
     fn validate(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, count: u32) -> Result<(), NcStatus> {
         VALIDATIONS.fetch_add(1, Ordering::Relaxed);
         retained();
@@ -226,8 +226,8 @@ fn bytes() -> Vec<u8> {
 }
 
 /// Creates the caller-owned recipe context without selecting a serialization plugin.
-fn registry(runtime: &neocogi_com_sdk::RuntimeHandle) -> FactoryRegistry {
-    let mut registry = FactoryRegistry::new(runtime).unwrap();
+fn registry(runtime: &neocogi_com_sdk::RuntimeHandle) -> ObjectFactoryRegistry {
+    let mut registry = ObjectFactoryRegistry::new(runtime).unwrap();
     registry.register(KIND, ComArc::new(Factory)).unwrap();
     registry
 }
@@ -343,7 +343,7 @@ fn plugin_registration_recovers_existing_context_through_raw_api() {
     let api = unsafe { &*host.persistence };
     let runtime = crate::initialize_runtime();
     let value: ComArc<IUnknown> = ComArc::new(Value::new(1));
-    let factory: ComArc<IPersistenceFactoryAbi> = ComArc::new(Factory);
+    let factory: ComArc<ObjectFactoryAbi> = ComArc::new(Factory);
     let expected = bytes();
     let limits = Limits::default().into();
     let mut context = core::ptr::null_mut();
@@ -352,7 +352,7 @@ fn plugin_registration_recovers_existing_context_through_raw_api() {
     unsafe {
         assert_eq!((api.create_context)(&mut context), neocogi_com_sdk::NC_OK);
         assert!(!context.is_null());
-        assert_eq!((api.register_factory)(context, KIND, &factory), neocogi_com_sdk::NC_OK);
+        assert_eq!((api.register_object_factory)(context, KIND, &factory), neocogi_com_sdk::NC_OK);
     }
     drop(factory); // Only the context's retained factory can service the later retry.
     let mut receipt = SaveReceipt::default();

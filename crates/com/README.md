@@ -300,7 +300,7 @@ linkage modes with ordinary Cargo.
 ## Object persistence
 
 `neocogi_com_sdk::persistence` exposes the built-in `IPersistable`,
-`IPersistenceFactory`, and `IObjectChildren` contracts. Applications can implement these interfaces
+`ObjectFactory`, and `IObjectChildren` contracts. Applications can implement these interfaces
 without enabling a runtime. `SavedObject` and `Limits` require only `alloc`.
 With `runtime`, hosts can capture and reconstruct explicit initialization trees.
 
@@ -315,9 +315,9 @@ empty registry creation and recipe registration remain available without one.
 Once the application has supplied the implementation:
 
 ```rust,ignore
-use neocogi_com_sdk::persistence::{FactoryRegistry, save_object_tree};
+use neocogi_com_sdk::persistence::{ObjectFactoryRegistry, save_object_tree};
 
-let mut recipes = FactoryRegistry::new(&runtime)?;
+let mut recipes = ObjectFactoryRegistry::new(&runtime)?;
 recipes.register(recipe_id, factory)?;
 let bytes = save_object_tree(&runtime, &object)?;
 let restored = recipes.restore_object_tree(&bytes)?;

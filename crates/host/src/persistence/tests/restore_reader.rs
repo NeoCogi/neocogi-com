@@ -171,9 +171,9 @@ impl Drop for Owner {
     }
 }
 
-#[neocogi_com_sdk::com_object(IPersistenceFactory)]
+#[neocogi_com_sdk::com_object(ObjectFactory)]
 struct Recipe;
-impl IPersistenceFactory for Recipe {
+impl ObjectFactory for Recipe {
     fn validate(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, _: u32) -> Result<(), NcStatus> {
         assert_eq!((state.offset(), state.as_slice()), (0, [42].as_slice()));
         assert_ne!(SOURCE_DROPS.with(Cell::get), 0);
@@ -213,15 +213,15 @@ pub(super) fn exercise() {
     let runtime = crate::initialize_runtime();
     // SAFETY: The descriptor is linked into the host test binary.
     unsafe { runtime.register_plugin_descriptor(plugin_descriptor()) }.unwrap();
-    let mut registry = FactoryRegistry::new(&runtime).unwrap();
+    let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
     registry.register(KIND, ComArc::new(Recipe)).unwrap();
     let api = unsafe { &*crate::initialize_process().persistence };
     let mut context = core::ptr::null_mut();
-    let factory = ComArc::<IPersistenceFactoryAbi>::new(Recipe);
+    let factory = ComArc::<ObjectFactoryAbi>::new(Recipe);
     // SAFETY: This thread creates the context and registers a live shared factory.
     unsafe {
         assert_eq!((api.create_context)(&mut context), NC_OK);
-        assert_eq!((api.register_factory)(context, KIND, &factory), NC_OK);
+        assert_eq!((api.register_object_factory)(context, KIND, &factory), NC_OK);
     }
 
     let mut chain = b"NCB\x01".to_vec();

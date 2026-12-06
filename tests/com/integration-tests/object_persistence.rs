@@ -176,14 +176,14 @@ fn restore_allocations_fail_cleanly_and_allow_same_context_retry() {
     ] {
         let bytes = binary::to_vec(record).unwrap();
         let counts = Arc::new(Counts::default());
-        let factory = ::neocogi_com_sdk::ComArc::<IPersistenceFactoryAbi>::new(Factory { counts: counts.clone() });
+        let factory = ::neocogi_com_sdk::ComArc::<ObjectFactoryAbi>::new(Factory { counts: counts.clone() });
         // SAFETY: The linked host owns a process-lived table.
         let api = unsafe { &*neocogi_com_host::initialize_process().persistence };
         let mut context = core::ptr::null_mut();
         // SAFETY: The local context slot accepts the new exclusive context owner.
         assert_eq!(unsafe { (api.create_context)(&mut context) }, NC_OK);
         // SAFETY: This exact factory is shared-borrowed for registration.
-        assert_eq!(unsafe { (api.register_factory)(context, KIND, &factory) }, NC_OK);
+        assert_eq!(unsafe { (api.register_object_factory)(context, KIND, &factory) }, NC_OK);
         let sentinel = ComRaw::<IUnknown> {
             object: core::ptr::dangling_mut(),
             vtable: core::ptr::dangling(),

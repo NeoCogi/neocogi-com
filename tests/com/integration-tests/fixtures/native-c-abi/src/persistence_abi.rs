@@ -5,7 +5,7 @@ use std::rc::Rc;
 use neocogi_com_sdk::{
     ComArc, ComBytesExt, ComInterface, ComRaw, ComRef, INcBytesAbi, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_OK, NcBytes, NcCopyFromBufferOffset,
     NcGuid, NcHostApi, NcRawSharedOwner, NcStatus, com_object, guid_from_qualified_name,
-    persistence::{IObjectChildrenAbi, IPersistable, IPersistableAbi, IPersistenceFactory, IPersistenceFactoryAbi, SavedObject},
+    persistence::{IObjectChildrenAbi, IPersistable, IPersistableAbi, ObjectFactory, ObjectFactoryAbi, SavedObject},
 };
 
 /// Nominal recipe ID shared by all nodes in the fixture.
@@ -60,7 +60,7 @@ impl IPersistable for Node {
 }
 
 /// Context-retained recipe that creates new owned nodes from the saved tree.
-#[com_object(interfaces(neocogi_com_sdk::persistence::IPersistenceFactory))]
+#[com_object(interfaces(neocogi_com_sdk::persistence::ObjectFactory))]
 struct Factory(Rc<Observations>);
 
 impl Drop for Factory {
@@ -69,7 +69,7 @@ impl Drop for Factory {
     }
 }
 
-impl IPersistenceFactory for Factory {
+impl ObjectFactory for Factory {
     fn validate(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, child_count: u32) -> Result<(), NcStatus> {
         if version == 1 && state.offset() == 0 && state.as_slice().len() == 1 && child_count <= 1 {
             Ok(())
@@ -102,7 +102,7 @@ impl IPersistenceFactory for Factory {
 unsafe extern "C" {
     /// Calls the generated restore slot with an independent C stack borrow.
     fn nc_c_call_persistence_restore(
-        factory: ComRaw<IPersistenceFactoryAbi>,
+        factory: ComRaw<ObjectFactoryAbi>,
         children_id: *const neocogi_com_sdk::NcInterfaceId,
         output: *mut ComArc<IUnknown>,
     ) -> i32;
@@ -111,7 +111,7 @@ unsafe extern "C" {
     fn nc_c_exercise_persistence(
         host: *const NcHostApi,
         kind: NcGuid,
-        factory: NcRawSharedOwner<IPersistenceFactoryAbi>,
+        factory: NcRawSharedOwner<ObjectFactoryAbi>,
         root: NcRawSharedOwner<IUnknown>,
         expected: *const u8,
         expected_len: usize,
@@ -124,7 +124,7 @@ unsafe extern "C" {
 #[test]
 fn plain_c_calls_required_restore_children_slot() {
     let observations = Rc::new(Observations::default());
-    let factory = ComArc::<IPersistenceFactoryAbi>::new(Factory(Rc::clone(&observations)));
+    let factory = ComArc::<ObjectFactoryAbi>::new(Factory(Rc::clone(&observations)));
     let mut output = MaybeUninit::uninit();
     // SAFETY: The factory provides its live table. The child identity is static and
     // C keeps its list live synchronously and initializes output on success.
@@ -155,7 +155,7 @@ fn plain_c_saves_and_restores_through_the_linked_host() {
         child: Some(leaf),
         observations: Rc::clone(&observations),
     });
-    let factory = ComArc::<IPersistenceFactoryAbi>::new(Factory(Rc::clone(&observations)));
+    let factory = ComArc::<ObjectFactoryAbi>::new(Factory(Rc::clone(&observations)));
     let expected = neocogi_com_serialization::ncb::to_vec(&SavedObject {
         type_id: KIND.to_uuid_bytes(),
         schema_version: 1,

@@ -12,7 +12,7 @@ const KIND: NcGuid = neocogi_com_sdk::guid_from_qualified_name("test.persistence
 /// Supplies the same behavior through each module's independently defined vtables.
 macro_rules! implementation {
     ($name:ident, $api:ident) => {
-        #[com_object(interfaces($api::IObjectChildren, $api::IPersistable, $api::IPersistenceFactory))]
+        #[com_object(interfaces($api::IObjectChildren, $api::IPersistable, $api::ObjectFactory))]
         /// The copied count selects a test child list independently of the leaf recipe.
         struct $name(u32);
         impl $api::IObjectChildren for $name {
@@ -50,7 +50,7 @@ macro_rules! implementation {
                 Err(NC_E_OUT_OF_RANGE)
             }
         }
-        impl $api::IPersistenceFactory for $name {
+        impl $api::ObjectFactory for $name {
             /// Validate actual transported byte contents and copied arguments.
             fn validate(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: u32) -> Result<(), NcStatus> {
                 if version != 7 || state.offset() != 0 || state.as_slice() != STATE || children > 1 {
@@ -92,7 +92,7 @@ macro_rules! exercise {
         assert_eq!(persistent.child(0).err(), Some(NC_E_OUT_OF_RANGE));
         use neocogi_com_sdk::ComBytesExt;
         assert_eq!(persistent.save_state().unwrap().to_vec().unwrap(), STATE);
-        let factory = root.query::<$api::IPersistenceFactoryAbi>().unwrap();
+        let factory = root.query::<$api::ObjectFactoryAbi>().unwrap();
         assert_eq!(factory.validate(7, NcCopyFromBufferOffset::new(0, STATE), 0), Ok(()));
         assert_eq!(factory.validate(8, NcCopyFromBufferOffset::new(0, STATE), 0), Err(NC_E_INVALID_ARG));
         let input = NcCopyFromBufferOffset::new(0, STATE);

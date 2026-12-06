@@ -7,7 +7,7 @@ use neocogi_com_sdk::{
     RuntimeHandle, RegisteredPlugin, ComArc, ComRef, ComStringExt, NcString, IUnknown, NcCopyFromBufferOffset, NcStatus, NC_E_ABI_VERSION, NC_E_BUSY,
     NC_E_INVALID_ARG, guid_from_qualified_name,
 };
-use neocogi_com_sdk::persistence::{FactoryRegistry, save_object_tree};
+use neocogi_com_sdk::persistence::{ObjectFactoryRegistry, save_object_tree};
 use neocogi_com_sdk::NcValueRef;
 
 #[path = "../support/extent_state.rs"]
@@ -99,7 +99,7 @@ fn main(runtime: RuntimeHandle) {
     assert_eq!(promoted.extent().unwrap(), extent);
     drop(promoted);
     let saved = save_object_tree(&runtime, &object.query::<IUnknown>().unwrap()).unwrap();
-    let mut registry = FactoryRegistry::new(&runtime).unwrap();
+    let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
     registry.register(PERSISTENT_KIND, ComArc::new(PersistenceAdapter { factory, queue })).unwrap();
     let restored = registry.restore_object_tree(&saved).unwrap();
     assert_eq!(save_object_tree(&runtime, &restored).unwrap(), saved);
@@ -181,7 +181,7 @@ mod conflict {
 }
 
 /// Adapts an existing typed factory without changing its construction ABI.
-#[neocogi_com_sdk::com_object(interfaces(neocogi_com_sdk::persistence::IPersistenceFactory))]
+#[neocogi_com_sdk::com_object(interfaces(neocogi_com_sdk::persistence::ObjectFactory))]
 struct PersistenceAdapter {
     /// In shared mode this is a checked factory in the separately loaded plugin.
     factory: ComArc<ExampleFactoryAbi>,
@@ -199,7 +199,7 @@ fn decode(version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: u32) ->
     }
     binary::from_slice(state.as_slice()).map_err(|_| NC_E_INVALID_ARG)
 }
-impl neocogi_com_sdk::persistence::IPersistenceFactory for PersistenceAdapter {
+impl neocogi_com_sdk::persistence::ObjectFactory for PersistenceAdapter {
     /// Preflight has no construction side effects.
     fn validate(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: u32) -> Result<(), NcStatus> {
         decode(version, state, children).map(|_| ())

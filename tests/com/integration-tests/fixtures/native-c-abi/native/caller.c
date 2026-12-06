@@ -93,7 +93,7 @@ struct NcPersistenceApi {
     size_t size;
     NcStatus (*create_context)(NcPersistenceContext **);
     void (*destroy_context)(NcPersistenceContext *);
-    NcStatus (*register_factory)(NcPersistenceContext *, NcGuid, const NcRawSharedOwner *);
+    NcStatus (*register_object_factory)(NcPersistenceContext *, NcGuid, const NcRawSharedOwner *);
     NcStatus (*save_object_tree)(const NcRawSharedOwner *, NcPersistenceLimits, NcPersistenceWriteBytes, void *);
     NcStatus (*restore_object_tree)(const NcPersistenceContext *, const uint8_t *, size_t, NcPersistenceLimits, NcRawSharedOwner *);
 };
@@ -636,11 +636,11 @@ int32_t nc_c_exercise_registration(const NcPluginApi *api, const NcPluginDescrip
 }
 
 /* The required restore input is a bare pair passed by value. */
-typedef struct IPersistenceFactoryVTable {
+typedef struct ObjectFactoryVTable {
     IUnknownVTable unknown;
     NcStatus (*validate)(void *, uint32_t, uint64_t, uint64_t, const uint8_t *, uint32_t);
     NcStatus (*restore)(void *, uint32_t, uint64_t, uint64_t, const uint8_t *, NcRawInterface, NcRawSharedOwner *);
-} IPersistenceFactoryVTable;
+} ObjectFactoryVTable;
 
 typedef struct IObjectChildrenVTable {
     IUnknownVTable unknown;
@@ -667,7 +667,7 @@ static NcStatus empty_children_get(void *object, uint32_t index, NcRawSharedOwne
 }
 
 int32_t nc_c_call_persistence_restore(NcRawInterface factory, const NcInterfaceId *children_id, NcRawSharedOwner *output) {
-    const IPersistenceFactoryVTable *table = (const IPersistenceFactoryVTable *)factory.vtable;
+    const ObjectFactoryVTable *table = (const ObjectFactoryVTable *)factory.vtable;
     const uint8_t state[] = {42};
     EmptyChildren children = {0};
     const IObjectChildrenVTable empty = { { children_id }, empty_children_count, empty_children_get };
@@ -712,7 +712,7 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, NcGuid kind,
     if (api->size != sizeof(*api) || api->create_context(&context) != NC_OK || !context)
         goto done;
 
-    if (api->register_factory(context, kind, &factory) != NC_OK) goto done;
+    if (api->register_object_factory(context, kind, &factory) != NC_OK) goto done;
     uint32_t count = nc_test_shared_release(factory);
     factory = (NcRawSharedOwner){0};
     if (count != 1) goto done;

@@ -22,14 +22,14 @@ fn factory_registration_retains_the_borrowed_factory() {
     assert_eq!(unsafe { (api.create_context)(&mut context) }, neocogi_com_sdk::NC_OK);
     let counts = Arc::new(Counts::default());
     let identity = ComArc::<IUnknown>::new(Factory { counts: counts.clone() });
-    let factory = identity.query::<IPersistenceFactoryAbi>().unwrap();
+    let factory = identity.query::<ObjectFactoryAbi>().unwrap();
     // SAFETY: the IUnknown owner keeps the object and its method table live.
     assert!(matches!(
-        unsafe { neocogi_com_sdk::testing::shared_borrow_from_raw::<IPersistenceFactoryAbi>(identity.as_raw_shared_borrow().cast()) },
+        unsafe { neocogi_com_sdk::testing::shared_borrow_from_raw::<ObjectFactoryAbi>(identity.as_raw_shared_borrow().cast()) },
         Err(neocogi_com_sdk::NC_E_NOINTERFACE)
     ));
     // SAFETY: The exact owner and the exclusive context outlive the call.
-    assert_eq!(unsafe { (api.register_factory)(context, KIND, &factory) }, neocogi_com_sdk::NC_OK);
+    assert_eq!(unsafe { (api.register_object_factory)(context, KIND, &factory) }, neocogi_com_sdk::NC_OK);
     drop(identity);
     drop(factory);
     assert_eq!(counts.factories_dropped.load(Ordering::Relaxed), 0);
@@ -54,14 +54,14 @@ fn duplicate_recipe_does_not_retain_a_saturated_factory() {
     let registered = ComArc::new(Factory { counts: counts.clone() });
     let candidate = ComArc::new(Factory { counts: counts.clone() });
     // SAFETY: The registry is exclusively borrowed and both owners stay live.
-    assert_eq!(unsafe { (api.register_factory)(context, KIND, &registered) }, NC_OK);
+    assert_eq!(unsafe { (api.register_object_factory)(context, KIND, &registered) }, NC_OK);
     assert_eq!(strong_count(&registered).load(Ordering::Relaxed), 2);
 
     // The candidate is private to this test. Restore its real count before dropping any owner.
     let counter = strong_count(&candidate);
     let initial = counter.swap(isize::MAX as usize, Ordering::Relaxed);
     // SAFETY: The duplicate call borrows the candidate and the same live registry.
-    let status = unsafe { (api.register_factory)(context, KIND, &candidate) };
+    let status = unsafe { (api.register_object_factory)(context, KIND, &candidate) };
     let after = counter.swap(initial, Ordering::Relaxed);
     assert_eq!((status, after), (NC_E_INVALID_ARG, isize::MAX as usize));
     drop(candidate);
@@ -142,7 +142,7 @@ impl IPersistable for Object {
 }
 
 /// A context-bound implementation may carry runtime services without persisting them.
-#[com_object(interfaces(IPersistenceFactory))]
+#[com_object(interfaces(ObjectFactory))]
 struct Factory {
     /// Observations shared with constructed objects.
     counts: Arc<Counts>,
@@ -159,7 +159,7 @@ impl Drop for Factory {
 #[test]
 fn registry_ownership_is_local_and_releases_retained_factories() {
     let (first, counts) = registry();
-    let second = FactoryRegistry::new(&crate::host_runtime()).unwrap();
+    let second = ObjectFactoryRegistry::new(&crate::host_runtime()).unwrap();
     let bytes = binary::to_vec(&record("root", vec![])).unwrap();
     // A recipe in one context must never become visible in another context.
     assert_eq!(second.restore_object_tree(&bytes).err(), Some(neocogi_com_sdk::NC_E_NOT_FOUND));
@@ -182,7 +182,7 @@ fn decode(version: u32, state: NcCopyFromBufferOffset<'_, u8>) -> Result<State, 
     }
     binary::from_slice(state.as_slice()).map_err(|_| NC_E_INVALID_ARG)
 }
-impl IPersistenceFactory for Factory {
+impl ObjectFactory for Factory {
     /// Invalid states and revisions fail during whole-tree preflight.
     fn validate(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, child_count: u32) -> Result<(), NcStatus> {
         self.counts.validated.fetch_add(1, Ordering::Relaxed);
@@ -221,10 +221,10 @@ fn record(label: &str, children: Vec<SavedObject>) -> SavedObject {
     }
 }
 /// Registers the one explicitly selected implementation and returns per-test counters.
-fn registry() -> (FactoryRegistry, Arc<Counts>) {
+fn registry() -> (ObjectFactoryRegistry, Arc<Counts>) {
     let counts = Arc::new(Counts::default());
     let factory = ComArc::new(Factory { counts: counts.clone() });
-    let mut registry = FactoryRegistry::new(&crate::host_runtime()).unwrap();
+    let mut registry = ObjectFactoryRegistry::new(&crate::host_runtime()).unwrap();
     registry.register(KIND, factory).unwrap();
     (registry, counts)
 }
@@ -255,7 +255,7 @@ fn persistence_projections_share_weak_ownership_with_the_root() {
 
     // Factories use separately generated bindings and must obey the same protocol.
     let factory_root = ComArc::<IUnknown>::new(Factory { counts: counts.clone() });
-    let factory = factory_root.query::<IPersistenceFactoryAbi>().unwrap();
+    let factory = factory_root.query::<ObjectFactoryAbi>().unwrap();
     let weak_factory = factory.downgrade();
     assert!(weak_factory.same_object(&factory_root.downgrade()));
     let promoted_factory = weak_factory.upgrade().unwrap().unwrap();

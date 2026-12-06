@@ -1263,12 +1263,12 @@ into a caller-owned error before releasing the session.
 
 ## Persistence and diagnostics
 
-`NcPersistenceApi` creates/destroys caller-owned, thread-local contexts, registers
-borrowed shared-owned `IPersistenceFactory` objects with one retained owner,
+`NcPersistenceApi` creates/destroys caller-owned, thread-local contexts, retains
+one owner of each borrowed `ObjectFactory` registered by `register_object_factory`,
 saves shared-owned `IPersistable` trees with `save_object_tree`, and returns an
 owned exact `IUnknown` from `restore_object_tree`. Registration and save
 receive a pointer to a complete, exact `NcRawSharedOwner` record, expressed as
-`&ComArc<IPersistenceFactoryAbi>` and `&ComArc<IUnknown>` in Rust. The record
+`&ComArc<ObjectFactoryAbi>` and `&ComArc<IUnknown>` in Rust. The record
 must be readable, aligned, unchanged and backed by the caller's live credit
 through the synchronous call and its callbacks. The caller establishes
 both pointer words and the exact declared identity before calling either
@@ -1325,7 +1325,7 @@ Restore maps codec failures to `NC_E_INVALID_ARG`,
 including failures originating in the codec's own allocation.
 Recipe validation begins after accepting the complete document and finishes
 before constructing any object. The same live context can retry after a failure.
-Each `IPersistenceFactory::restore` call receives a required two-word
+Each `ObjectFactory::restore` call receives a required two-word
 `IObjectChildren` borrow. The host provides an immutable adapter over the build
 frame's ordered child owners for the duration of the call. A leaf receives a
 live list with count zero, and its `get` returns `NC_E_OUT_OF_RANGE`. A successful

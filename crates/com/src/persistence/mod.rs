@@ -1,10 +1,10 @@
 //! Saving and restoring COM object trees through caller-owned factory registries.
 //!
-//! Implementations opt in by implementing `IPersistable` and `IPersistenceFactory`.
+//! Implementations opt in by implementing `IPersistable` and `ObjectFactory`.
 //! The core owns their ABI identities; this module supplies the object thunks
 //! used by `com_object` without introducing a dependency back into the facade.
 //!
-//! With `runtime`, `FactoryRegistry` and `save_object_tree` use caller-supplied `RuntimeHandle`
+//! With `runtime`, `ObjectFactoryRegistry` and `save_object_tree` use caller-supplied `RuntimeHandle`
 //! access to the host owner. Every registry retains its creation table through
 //! Drop; contracts need no runtime feature or implementation dependency.
 //!
@@ -23,4 +23,4 @@ pub use implementations::*;
 #[cfg(feature = "runtime")]
 mod runtime_api;
 #[cfg(feature = "runtime")]
-pub use runtime_api::{FactoryRegistry, save_object_tree, save_object_tree_with_limits};
+pub use runtime_api::{ObjectFactoryRegistry, save_object_tree, save_object_tree_with_limits};

@@ -10,9 +10,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    219u8, 242u8, 103u8, 45u8, 23u8, 133u8, 109u8, 58u8, 139u8, 229u8, 47u8, 228u8,
-    110u8, 119u8, 230u8, 241u8, 152u8, 203u8, 136u8, 170u8, 236u8, 134u8, 109u8, 82u8,
-    120u8, 55u8, 30u8, 112u8, 238u8, 250u8, 123u8, 178u8,
+    48u8, 227u8, 191u8, 104u8, 127u8, 249u8, 93u8, 123u8, 144u8, 90u8, 250u8, 220u8,
+    69u8, 42u8, 181u8, 163u8, 186u8, 73u8, 80u8, 132u8, 8u8, 158u8, 30u8, 16u8, 208u8,
+    102u8, 147u8, 245u8, 186u8, 202u8, 13u8, 102u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.persistence";
@@ -197,7 +197,7 @@ const _: () = {
 impl IObjectChildrenAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"^q\xAA\x0C 2\xC2O\xBC'\x92\xDA\xBE\x81\xD86\xEC\xA1\x853\xCC'\xFD\xA5\xB8\xFDKa\xE5\xA6\xE3m",
+        b"b\x02\xD3h\xD3\xC1\xEC\xB7;\xDC\x8D\x86/\xB2\x0E\xA7\x17\xC6\x93\xEE\t\x9Fg%\x10x\x9DUj\x82\x9C\xFB",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -261,9 +261,9 @@ impl IObjectChildrenAbi {
 impl IObjectChildrenAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        76u8, 20u8, 13u8, 7u8, 156u8, 126u8, 69u8, 36u8, 104u8, 231u8, 253u8, 120u8,
-        83u8, 91u8, 21u8, 232u8, 235u8, 85u8, 71u8, 231u8, 192u8, 94u8, 84u8, 128u8,
-        114u8, 58u8, 255u8, 73u8, 60u8, 14u8, 90u8, 40u8,
+        96u8, 183u8, 162u8, 128u8, 152u8, 113u8, 34u8, 110u8, 34u8, 112u8, 49u8, 219u8,
+        15u8, 137u8, 66u8, 188u8, 161u8, 231u8, 124u8, 73u8, 61u8, 92u8, 28u8, 78u8,
+        253u8, 43u8, 44u8, 93u8, 87u8, 9u8, 156u8, 110u8,
     ];
 }
 /// Supplies data for an owned object tree. The application keeps the complete saved view stable throughout a synchronous save, including during reentry.
@@ -613,7 +613,7 @@ const _: () = {
 impl IPersistableAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xAF\n?X}\xDD\xE9\xF1\x17TuD\xD7Ud]\xFD\x8A\n\xC1fgC!\xDF\x8A\x86{\xB9\x04\r!",
+        b"\x9A\x8DH\"y\xBAXDIN`\xE1P\xB3K\x06G+@r\x7F}\xDD3\xB1\xC40\x82\xEF \xD6\xA4",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 5usize] = [
@@ -719,14 +719,14 @@ impl IPersistableAbi {
 impl IPersistableAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        114u8, 41u8, 86u8, 188u8, 166u8, 133u8, 204u8, 11u8, 165u8, 43u8, 88u8, 59u8,
-        250u8, 113u8, 250u8, 122u8, 176u8, 162u8, 126u8, 165u8, 74u8, 206u8, 126u8,
-        162u8, 30u8, 215u8, 199u8, 243u8, 99u8, 39u8, 171u8, 21u8,
+        116u8, 134u8, 64u8, 94u8, 200u8, 247u8, 41u8, 21u8, 192u8, 17u8, 245u8, 119u8,
+        105u8, 119u8, 13u8, 78u8, 255u8, 171u8, 109u8, 104u8, 68u8, 32u8, 33u8, 9u8,
+        67u8, 79u8, 240u8, 247u8, 76u8, 44u8, 223u8, 209u8,
     ];
 }
-/// A factory bound to the runtime services required by its construction recipe.
+/// Constructs persistent objects using the runtime services required by its registered recipe.
 /// IDL source: `neocogi/com/persistence/objects.ncidl:24:11` (module `neocogi.com.persistence`).
-pub trait IPersistenceFactory {
+pub trait ObjectFactory {
     /// Rejects unsupported revisions before any child object is constructed.
     /// IDL source: `neocogi/com/persistence/objects.ncidl:26:8` (module `neocogi.com.persistence`).
     fn validate(
@@ -745,21 +745,20 @@ pub trait IPersistenceFactory {
         children: crate::ComRef<'_, self::IObjectChildrenAbi>,
     ) -> ::core::result::Result<crate::ComArc<crate::IUnknown>, crate::NcStatus>;
 }
-///Interface marker for [`IPersistenceFactory`]; handles carry its object/table pair.
-pub struct IPersistenceFactoryAbi {
+///Interface marker for [`ObjectFactory`]; handles carry its object/table pair.
+pub struct ObjectFactoryAbi {
     _never: ::core::convert::Infallible,
     _worker_traits: ::core::marker::PhantomData<*mut ()>,
 }
-unsafe impl<__NcSource: ?Sized> crate::__NcSupportedBy<__NcSource>
-for IPersistenceFactoryAbi {}
+unsafe impl<__NcSource: ?Sized> crate::__NcSupportedBy<__NcSource> for ObjectFactoryAbi {}
 #[repr(C)]
-///C-compatible vtable for [`IPersistenceFactory`].
-pub struct IPersistenceFactoryVTable {
+///C-compatible vtable for [`ObjectFactory`].
+pub struct ObjectFactoryVTable {
     /// Common exact interface identity.
     pub unknown: crate::IUnknownVTable,
     /// Rejects unsupported revisions before any child object is constructed.
     /// IDL source: `neocogi/com/persistence/objects.ncidl:26:8` (module `neocogi.com.persistence`).
-    ///Raw COM ABI vtable slot for [`IPersistenceFactory::validate`].
+    ///Raw COM ABI vtable slot for [`ObjectFactory::validate`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
     ///
@@ -788,7 +787,7 @@ pub struct IPersistenceFactoryVTable {
     /// Returns a fully initialized object. The child list is live for this call and empty for a leaf.
     /// Failure must release resources acquired by this call and publish no root.
     /// IDL source: `neocogi/com/persistence/objects.ncidl:29:8` (module `neocogi.com.persistence`).
-    ///Raw COM ABI vtable slot for [`IPersistenceFactory::restore`].
+    ///Raw COM ABI vtable slot for [`ObjectFactory::restore`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
     ///
@@ -817,45 +816,41 @@ pub struct IPersistenceFactoryVTable {
         __nc_out: *mut crate::ComArc<crate::IUnknown>,
     ) -> crate::NcStatus,
 }
-unsafe impl crate::ComInterface for IPersistenceFactoryAbi {
+unsafe impl crate::ComInterface for ObjectFactoryAbi {
     const IID: crate::NcGuid = crate::NcGuid {
-        data1: 3732855007u32,
-        data2: 16637u16,
-        data3: 23717u16,
-        data4: [187u8, 2u8, 64u8, 199u8, 96u8, 184u8, 142u8, 53u8],
+        data1: 2014220509u32,
+        data2: 50453u16,
+        data3: 21941u16,
+        data4: [186u8, 66u8, 247u8, 120u8, 246u8, 127u8, 59u8, 215u8],
     };
     const INTERFACE_ID: crate::NcInterfaceId = crate::NcInterfaceId::new(
         crate::NcGuid {
-            data1: 3732855007u32,
-            data2: 16637u16,
-            data3: 23717u16,
-            data4: [187u8, 2u8, 64u8, 199u8, 96u8, 184u8, 142u8, 53u8],
+            data1: 2014220509u32,
+            data2: 50453u16,
+            data3: 21941u16,
+            data4: [186u8, 66u8, 247u8, 120u8, 246u8, 127u8, 59u8, 215u8],
         },
-        IPersistenceFactoryAbi::ABI_SIGNATURE,
+        ObjectFactoryAbi::ABI_SIGNATURE,
     );
-    type VTable = IPersistenceFactoryVTable;
+    type VTable = ObjectFactoryVTable;
     const THREADING: crate::NcAbiThreadingMode = crate::NcAbiThreadingMode::LocalOnly;
 }
 #[repr(transparent)]
-///Borrowed Rust method wrapper for [`IPersistenceFactory`].
-pub struct IPersistenceFactoryWrapper {
+///Borrowed Rust method wrapper for [`ObjectFactory`].
+pub struct ObjectFactoryWrapper {
     /// Object and method-table pointers borrowed from the caller's live handle.
-    __nc_pointer: crate::ComInterfacePointer<IPersistenceFactoryAbi>,
+    __nc_pointer: crate::ComInterfacePointer<ObjectFactoryAbi>,
 }
-unsafe impl crate::ComRustInterface for IPersistenceFactoryAbi {
-    type Wrapper = IPersistenceFactoryWrapper;
+unsafe impl crate::ComRustInterface for ObjectFactoryAbi {
+    type Wrapper = ObjectFactoryWrapper;
     const __NC_INTERFACE_CHAIN: &'static [&'static crate::NcInterfaceDescriptor] = &Self::INTERFACE_CHAIN;
     fn __nc_wrapper_ref(pointer: &crate::ComInterfacePointer<Self>) -> &Self::Wrapper {
-        unsafe {
-            &*(::core::ptr::from_ref(pointer) as *const IPersistenceFactoryWrapper)
-        }
+        unsafe { &*(::core::ptr::from_ref(pointer) as *const ObjectFactoryWrapper) }
     }
     fn __nc_wrapper_mut(
         pointer: &mut crate::ComInterfacePointer<Self>,
     ) -> &mut Self::Wrapper {
-        unsafe {
-            &mut *(::core::ptr::from_mut(pointer) as *mut IPersistenceFactoryWrapper)
-        }
+        unsafe { &mut *(::core::ptr::from_mut(pointer) as *mut ObjectFactoryWrapper) }
     }
 }
 const _: () = {
@@ -867,11 +862,11 @@ const _: () = {
         identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
         identity as __nc_out_1,
     };
-    impl IPersistenceFactoryWrapper {
+    impl ObjectFactoryWrapper {
         /// Rejects unsupported revisions before any child object is constructed.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:26:8` (module `neocogi.com.persistence`).
         ///
-        ///Calls [`IPersistenceFactory::validate`] through the generated COM ABI vtable.
+        ///Calls [`ObjectFactory::validate`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
@@ -911,7 +906,7 @@ const _: () = {
         /// Failure must release resources acquired by this call and publish no root.
         /// IDL source: `neocogi/com/persistence/objects.ncidl:29:8` (module `neocogi.com.persistence`).
         ///
-        ///Calls [`IPersistenceFactory::restore`] through the generated COM ABI vtable.
+        ///Calls [`ObjectFactory::restore`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
@@ -952,10 +947,10 @@ const _: () = {
         }
     }
 };
-impl IPersistenceFactoryAbi {
+impl ObjectFactoryAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"V\xBB\xBC}z\xC3r0\x10\x90a\x18\xED\xD6R\x81O\xD4\x0F\x1D\x84`\xBC\x1C\x8E(}\xE51\x87\xFE\xC2",
+        b"\x0C\x05\xB9g\xE5^\xE6V\x8B&IUC%i\x1D\xFD\x08\x15\xE5\x1B\x87\xE1\x12$\xBD\xA5dxb{\xEE",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -1048,7 +1043,7 @@ impl IPersistenceFactoryAbi {
     pub const INTERFACE_DESCRIPTOR: crate::NcInterfaceDescriptor = crate::NcInterfaceDescriptor {
         interface_id: <Self as crate::ComInterface>::IID,
         qualified_name: crate::NcStaticUtf8::from_static(
-            "neocogi.com.persistence.IPersistenceFactory",
+            "neocogi.com.persistence.ObjectFactory",
         ),
         abi_signature: Self::ABI_SIGNATURE,
         base: crate::NcInterfaceId::NONE,
@@ -1061,11 +1056,11 @@ impl IPersistenceFactoryAbi {
         &Self::INTERFACE_DESCRIPTOR,
     ];
 }
-impl IPersistenceFactoryAbi {
+impl ObjectFactoryAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        232u8, 212u8, 26u8, 68u8, 250u8, 30u8, 177u8, 108u8, 51u8, 148u8, 150u8, 118u8,
-        48u8, 130u8, 210u8, 186u8, 239u8, 42u8, 70u8, 157u8, 249u8, 104u8, 195u8, 5u8,
-        154u8, 33u8, 211u8, 245u8, 194u8, 46u8, 131u8, 222u8,
+        183u8, 145u8, 91u8, 133u8, 205u8, 7u8, 86u8, 234u8, 238u8, 4u8, 247u8, 119u8,
+        181u8, 157u8, 169u8, 35u8, 104u8, 73u8, 99u8, 76u8, 158u8, 92u8, 51u8, 24u8,
+        131u8, 133u8, 192u8, 58u8, 219u8, 171u8, 24u8, 81u8,
     ];
 }

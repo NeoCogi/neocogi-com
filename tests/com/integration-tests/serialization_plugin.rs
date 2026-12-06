@@ -92,7 +92,7 @@ fn exercise_staged_plugin(artifact: &Path) {
 /// Exercises host persistence with the actual independently built deployment DLL.
 /// This process never registers a static serialization descriptor.
 fn persistence_round_trip(runtime: &neocogi_com_sdk::RuntimeHandle) {
-    use neocogi_com_sdk::persistence::{FactoryRegistry, IPersistableAbi, SavedObject, save_object_tree};
+    use neocogi_com_sdk::persistence::{ObjectFactoryRegistry, IPersistableAbi, SavedObject, save_object_tree};
     let value = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Persistent);
     let bytes = save_object_tree(runtime, &value).unwrap();
     let expected = neocogi_com_serialization::ncb::to_vec(&SavedObject {
@@ -103,7 +103,7 @@ fn persistence_round_trip(runtime: &neocogi_com_sdk::RuntimeHandle) {
     })
     .unwrap();
     assert_eq!(bytes, expected, "the loaded implementation preserves NCB-v1 bytes");
-    let mut registry = FactoryRegistry::new(runtime).unwrap();
+    let mut registry = ObjectFactoryRegistry::new(runtime).unwrap();
     registry.register(PERSISTENT_KIND, ::neocogi_com_sdk::ComArc::new(PersistenceFactory)).unwrap();
     let restored = registry.restore_object_tree(&bytes).unwrap();
     assert_eq!(restored.query::<IPersistableAbi>().unwrap().schema_version().unwrap(), 1);
@@ -141,9 +141,9 @@ impl neocogi_com_sdk::persistence::IPersistable for Persistent {
 }
 
 /// Reconstruction validates the initialization received through real COM calls.
-#[neocogi_com_sdk::com_object(neocogi_com_sdk::persistence::IPersistenceFactory)]
+#[neocogi_com_sdk::com_object(neocogi_com_sdk::persistence::ObjectFactory)]
 struct PersistenceFactory;
-impl neocogi_com_sdk::persistence::IPersistenceFactory for PersistenceFactory {
+impl neocogi_com_sdk::persistence::ObjectFactory for PersistenceFactory {
     fn validate(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, count: u32) -> Result<(), neocogi_com_sdk::NcStatus> {
         if version == 1 && state.offset() == 0 && state.as_slice() == [1, 2, 3] && count == 0 {
             Ok(())

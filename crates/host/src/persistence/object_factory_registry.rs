@@ -2,21 +2,21 @@
 
 use std::collections::BTreeMap;
 use neocogi_com_sdk::{ComArc, IUnknown, NcCopyFromBufferOffset, NcGuid, NcStatus, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY};
-use neocogi_com_sdk::persistence::{IPersistenceFactoryAbi, Limits, RestoreDocument, RestoreNode};
+use neocogi_com_sdk::persistence::{Limits, ObjectFactoryAbi, RestoreDocument, RestoreNode};
 
-/// An explicit set of context-bound factories selected by the application.
+/// Context-bound `ObjectFactory` owners indexed by application recipe ID.
 #[derive(Default)]
-pub(crate) struct FactoryRegistry {
+pub(crate) struct ObjectFactoryRegistry {
     /// Recipe identity maps to one factory; replacement is never implicit.
-    factories: BTreeMap<[u8; 16], ComArc<IPersistenceFactoryAbi>>,
+    factories: BTreeMap<[u8; 16], ComArc<ObjectFactoryAbi>>,
 }
-impl FactoryRegistry {
-    /// Creates an empty loader with no dynamically discovered factories.
+impl ObjectFactoryRegistry {
+    /// Creates an empty registry. The application supplies each recipe explicitly.
     pub(crate) fn new() -> Self {
         Self::default()
     }
     /// Retains one reference for a new recipe. A duplicate leaves both factories untouched.
-    pub(crate) fn register(&mut self, id: NcGuid, factory: &ComArc<IPersistenceFactoryAbi>) -> Result<(), NcStatus> {
+    pub(crate) fn register(&mut self, id: NcGuid, factory: &ComArc<ObjectFactoryAbi>) -> Result<(), NcStatus> {
         match self.factories.entry(id.to_uuid_bytes()) {
             std::collections::btree_map::Entry::Vacant(entry) => {
                 entry.insert(factory.clone());
@@ -89,7 +89,7 @@ impl<'a> BuildFrame<'a> {
         }
     }
 
-    fn complete(self, registry: &FactoryRegistry) -> Result<ComArc<IUnknown>, NcStatus> {
+    fn complete(self, registry: &ObjectFactoryRegistry) -> Result<ComArc<IUnknown>, NcStatus> {
         let children = super::children::Children { values: &self.children };
         registry.factories.get(&self.node.type_id).ok_or(NC_E_NOT_FOUND)?.restore(
             self.node.schema_version,

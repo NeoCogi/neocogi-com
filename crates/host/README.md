@@ -108,7 +108,7 @@ services. Callbacks execute here and reach this host's one private registry;
 nested implementation acquisition forwards this canonical bundle.
 
 Persistence operations are available through `neocogi_com_sdk::persistence` when the
-facade's `runtime` feature is enabled. `FactoryRegistry::new(&runtime)` returns a
+facade's `runtime` feature is enabled. `ObjectFactoryRegistry::new(&runtime)` returns a
 fallible owner of one runtime-allocated context. Registration requires mutable
 access; restore only borrows the context. Contexts never populate the global
 plugin catalog, and dropping a context releases its retained factories through
