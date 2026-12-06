@@ -134,8 +134,9 @@ The backend's executable consumers exercise ordinary and printed object/plugin/
 persistence expansions, generated IDL codecs, same-typed wrong-value traps,
 wrong-return-type traps, ambient constants and actual C acquisition calls.
 Identifier fixtures execute owner rejection/retry, output publication and inherited
-interface calls. Both the core persistence ABI and facade plugin bootstrap are
-freshness-checked against this same typed backend; a change must regenerate both.
+interface calls. The backend tests check the checked-in persistence bindings in
+`neocogi-com` and `neocogi-com-sdk`. Executable consumers compile and call the
+plugin bootstrap generated in each implementation crate.
 
 Rust declaration-attribute fixtures were retired with their frontend. They are
 not a supported route around IDL admission. Their supported runtime assertions

@@ -59,9 +59,8 @@ pub const fn __nc_abi_plain_type<T: AbiPlainValue>() -> NcAbiType {
 macro_rules! impl_abi_plain_value {
     ($($ty:ty => $abi_type:expr),* $(,)?) => {
         $(
-            // SAFETY: These primitive and core ABI value types are `Copy`, have
-            // stable C-shaped representations in this library's ABI contract,
-            // and carry no Rust-owned resources or borrowed lifetimes.
+            // SAFETY: These types are `Copy` with stable C-compatible representations
+            // in the COM ABI and carry no Rust-owned resources or borrowed lifetimes.
             unsafe impl AbiType for $ty {
                 const ABI_TYPE: NcAbiType = $abi_type;
             }

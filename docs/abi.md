@@ -28,9 +28,9 @@ session failures carry the originating status.
 
 ## ABI identities and versions
 
-The public C-shaped definitions in [core](../crates/core/src/lib.rs) own the
-layouts. The loader reads only supported prefixes before borrowing complete
-records or invoking callbacks; it does not authenticate trusted native code.
+The public C-shaped definitions in [neocogi-com](../crates/core/src/lib.rs)
+specify the layouts. The loader reads only supported prefixes before borrowing
+complete records or invoking callbacks. It does not authenticate trusted native code.
 Opening an image may still execute its initializers and descriptor getter.
 
 | Identity or version | Current authority and purpose |

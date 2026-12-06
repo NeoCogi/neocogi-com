@@ -162,7 +162,7 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
         }
     });
     let acquire = &signature.ident;
-    // The loader and generated implementation use the same core discovery symbol.
+    // The loader and generated implementation use the same fixed descriptor getter symbol.
     let export = Ident::new(neocogi_com::NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, acquire.span());
     let name = &args.name;
     let version = args

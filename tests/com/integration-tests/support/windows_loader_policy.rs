@@ -182,7 +182,7 @@ pub(super) fn exercise() {
 }
 
 impl Fixtures {
-    /// Compiles two minimal C helpers and one independent ABI-core-only implementation.
+    /// Compiles two C helpers and a plugin that depends on `neocogi-com`.
     fn build() -> Self {
         let owner = tempfile::tempdir().unwrap();
         let root = owner.path();

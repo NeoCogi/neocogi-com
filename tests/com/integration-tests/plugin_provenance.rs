@@ -112,8 +112,8 @@ fn conflicting_plugin_child() {
     panic!("a second implementation claiming the same GUID must abort");
 }
 
-/// Builds only ABI-core and this DSO, keeping all artifacts under the workspace
-/// target directory so the repository's cargo-clean policy removes them.
+/// Builds this shared library and its `neocogi-com` dependency under the
+/// workspace target directory so `cargo clean` can remove them.
 fn build_library() -> PathBuf {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let target = manifest.join("../../target/plugin-provenance-fixture");
