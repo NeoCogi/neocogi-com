@@ -8,6 +8,9 @@ use percent_encoding::percent_decode_str;
 use regex::Regex;
 use crate::process::Result;
 
+/// Checked repository subtrees. The root README and changelog are added separately.
+const MARKDOWN_ROOTS: &[&str] = &["crates", "tools", "examples", "docs", "schemas", "tests", "proof"];
+
 /// Shared expressions for the maintained Markdown subset, excluding fenced code.
 struct Syntax {
     /// Inline links and images, optionally followed by a title.
@@ -108,11 +111,14 @@ impl Syntax {
     }
 }
 
-/// Visit product Markdown only; private plans/reviews are not repository checks.
+/// Visit maintained Markdown while skipping generated builds and private reports.
 fn inventory(root: &Path, files: &mut Vec<std::path::PathBuf>) -> Result<()> {
     for entry in fs::read_dir(root)? {
         let entry = entry?;
-        if matches!(entry.file_name().to_str(), Some("target" | ".git" | "__pycache__" | "plans" | "reviews")) {
+        if matches!(
+            entry.file_name().to_str(),
+            Some("target" | ".lake" | ".git" | "__pycache__" | "plans" | "reviews")
+        ) {
             continue;
         }
         if entry.file_type()?.is_dir() {
@@ -134,7 +140,7 @@ pub(crate) fn check(root: &Path) -> Result<()> {
             files.push(path);
         }
     }
-    for name in ["crates", "tools", "examples", "docs", "schemas", "tests"] {
+    for name in MARKDOWN_ROOTS {
         inventory(&root.join(name), &mut files)?;
     }
     files.sort();
@@ -187,5 +193,36 @@ mod tests {
         }
         assert!(!syntax.validate(&source, "https://example.com/no-lookup")?);
         Ok(())
+    }
+
+    /// The public checker reports broken proof links and ignores Lake build output.
+    #[test]
+    fn proof_markdown_is_checked_without_lake_artifacts() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        for directory in MARKDOWN_ROOTS {
+            fs::create_dir(root.path().join(directory))?;
+        }
+        let proof = root.path().join("proof");
+        let build = proof.join(".lake/build");
+        fs::create_dir_all(&build)?;
+        fs::write(build.join("README.md"), "[generated output](missing-generated.md)\n")?;
+        fs::write(proof.join("README.md"), "[proof source](logic.lean)\n")?;
+
+        let result = check(root.path()).unwrap_err().to_string();
+        assert!(result.contains("missing target \"logic.lean\""), "{result}");
+        assert!(!result.contains("missing-generated.md"), "{result}");
+
+        fs::write(proof.join("logic.lean"), "")?;
+        check(root.path())
+    }
+
+    /// The named expired-query regression remains discoverable after code moves.
+    #[test]
+    fn proof_map_names_the_expired_weak_query_regression() {
+        let name = "expired_query_retains_a_second_weak_owner";
+        let map = include_str!("../../../proof/README.md");
+        let source = include_str!("../../../crates/core/src/lifetime/tests.rs");
+        assert!(map.contains(&format!("[`{name}`](../crates/core/src/lifetime/tests.rs)")));
+        assert!(source.lines().any(|line| line.starts_with(&format!("fn {name}("))));
     }
 }
