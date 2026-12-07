@@ -1,5 +1,6 @@
 //! Public detached expressions and diagnostic selection keep distinct contracts.
 use super::*;
+use crate::ScalarType;
 
 /// Each constructor has an observable capability rule, independent of ownership.
 #[test]
@@ -23,10 +24,9 @@ fn capability_leaves_and_wrapper_boundaries() {
     for (leaf, persisted, copied) in [
         (ValueType::Unit, true, true),
         (ValueType::Text, true, false),
-        (ValueType::Scalar("bool".into()), true, true),
-        (ValueType::Scalar("Guid".into()), true, true),
-        (ValueType::Scalar("Status".into()), true, true),
-        (ValueType::Scalar("unknown".into()), false, true),
+        (ValueType::Scalar(ScalarType::Bool), true, true),
+        (ValueType::Scalar(ScalarType::Guid), true, true),
+        (ValueType::Scalar(ScalarType::Status), true, true),
         (ValueType::Named("copied".into()), true, true),
         (ValueType::Named("owned".into()), true, false),
         (ValueType::Named("live".into()), false, false),
@@ -65,10 +65,6 @@ fn unsupported_leaf_reasons_remain_distinct() {
     for (ty, prefix) in [
         (ValueType::Object("I".into()), "ComArc<I> transports an existing object"),
         (ValueType::WeakObject("I".into()), "ComWeak<I> transports lifetime bookkeeping"),
-        (
-            ValueType::Scalar("unknown".into()),
-            "unknown has no format-neutral ComDeserialize implementation",
-        ),
         (ValueType::Named("missing".into()), "missing has no resolved value definition"),
     ] {
         assert!(graph.persistence_failure(&ValueType::Array(Box::new(ty), 1)).unwrap().starts_with(prefix));
@@ -113,7 +109,7 @@ fn detached_capability_queries_use_constant_native_stack() {
                 },
             );
             for (leaf, expected) in [
-                (ValueType::Scalar("bool".into()), (true, true)),
+                (ValueType::Scalar(ScalarType::Bool), (true, true)),
                 (ValueType::Named("cached".into()), (true, true)),
                 (ValueType::Named("missing".into()), (false, false)),
                 (ValueType::Object("I".into()), (false, false)),
@@ -169,7 +165,7 @@ fn capability_work_follows_affected_edges() {
     let count = 1_000;
     for (capability, tail, sequence, supported) in [
         (Capability::Persistent, ValueType::Object("I".into()), true, false),
-        (Capability::Persistent, ValueType::Scalar("u32".into()), true, true),
+        (Capability::Persistent, ValueType::Scalar(ScalarType::U32), true, true),
         (Capability::Copied, ValueType::Text, false, false),
     ] {
         let mut graph = chain(count, tail, sequence);

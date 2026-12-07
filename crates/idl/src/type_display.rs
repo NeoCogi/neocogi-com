@@ -94,7 +94,7 @@ fn named(text: &mut impl Write, name: &NamedType, arguments: &[IdlType], graph: 
 fn ty(text: &mut impl Write, value: &IdlType, graph: Option<&ResolvedModules>) -> fmt::Result {
     let (prefix, child, suffix) = match value {
         IdlType::Unit => return text.write_str("()"),
-        IdlType::Scalar(name) => return text.write_str(name),
+        IdlType::Scalar(scalar) => return text.write_str(scalar.as_str()),
         IdlType::String => return text.write_str("String"),
         IdlType::Named(name) => return named(text, name, &name.arguments, graph),
         IdlType::ComArc(child) => ("ComArc<", child, ">"),

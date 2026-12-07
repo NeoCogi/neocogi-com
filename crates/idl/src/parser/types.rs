@@ -119,14 +119,12 @@ fn value(input: ParseStream<'_>, descent: usize) -> syn::Result<Value> {
     let path = head(input)?;
     let name = path.segments[0].as_str();
     if path.segments.len() == 1 {
-        if matches!(
-            name,
-            "bool" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "f32" | "f64" | "Guid" | "Status" | "String"
-        ) {
+        let builtin = if name == "String" { Some(IdlType::String) } else { crate::ScalarType::from_name(name).map(IdlType::Scalar) };
+        if let Some(builtin) = builtin {
             if input.peek(Token![<]) {
                 return Err(input.error("scalar IDL types do not accept generic arguments"));
             }
-            return Value::new(if name == "String" { IdlType::String } else { IdlType::Scalar(name.into()) }, 1, path.span);
+            return Value::new(builtin, 1, path.span);
         }
         if name == "Result" {
             return Err(syn::Error::new(path.span, "IDL `Result` is valid only as a method return"));

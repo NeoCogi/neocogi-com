@@ -17,6 +17,7 @@
 //! local facts and physical ABI descriptions come from the same resolved IDL.
 
 use crate::{NcAbiReceiver, NcGuid};
+pub use neocogi_com::ScalarType;
 
 /// Structural field expression; named edges refer to the finite definition table.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,7 +25,7 @@ pub enum ValueType {
     /// Empty value.
     Unit,
     /// Built-in scalar, including its exact integer or float width.
-    Scalar(&'static str),
+    Scalar(ScalarType),
     /// Owned UTF-8 text.
     Text,
     /// Canonical identity of another value definition.

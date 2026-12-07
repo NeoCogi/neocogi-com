@@ -70,6 +70,7 @@ pub use output::NcOutputBuffer;
 #[doc(hidden)]
 mod abi_digest;
 pub mod runtime_abi;
+mod scalar_type;
 mod status;
 
 #[cfg(feature = "alloc")]
@@ -91,6 +92,7 @@ pub use serialize::ComSerialize;
 pub use deserialize::ComDeserialize;
 pub use guid::{NC_COM_GUID_NAMESPACE, NC_GUID_NIL, NcGuid, ParseGuidError, guid_from_name, guid_from_qualified_name};
 pub use abi_digest::NcAbiDigest;
+pub use scalar_type::ScalarType;
 #[cfg(feature = "alloc")]
 pub use metadata::{format_abi_signature, format_method_signature};
 pub use metadata::{

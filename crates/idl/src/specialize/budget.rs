@@ -222,11 +222,6 @@ impl Budget {
         self.enter(at, span)?;
         self.allocate(if copy { size_of::<IdlType>() } else { 64 }, span)?;
         match value {
-            IdlType::Scalar(name) => {
-                if copy {
-                    self.allocate(name.len(), span)?;
-                }
-            }
             IdlType::Named(_) => unreachable!("named policy handled above"),
             IdlType::ComArc(child)
             | IdlType::ComWeak(child)
@@ -238,7 +233,7 @@ impl Budget {
             | IdlType::Slice(child)
             | IdlType::OutputSlice(child)
             | IdlType::Array { element: child, len: _ } => self.ty(child, at.child(), span, copy)?,
-            IdlType::Unit | IdlType::String => {}
+            IdlType::Unit | IdlType::Scalar(_) | IdlType::String => {}
         }
         Ok(())
     }

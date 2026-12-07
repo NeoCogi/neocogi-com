@@ -437,11 +437,8 @@ impl NamedType {
 pub enum IdlType {
     /// The zero-sized successful result written as `()`.
     Unit,
-    /// A built-in scalar such as `u32`, `i64`, `f32`, or `bool`.
-    Scalar(
-        /// Exact built-in scalar spelling.
-        String,
-    ),
+    /// A built-in scalar such as `u32`, `Guid`, or `Status`.
+    Scalar(crate::ScalarType),
     /// Owned UTF-8 text data; an owned COM string is explicitly `ComArc<INcStringAbi>`.
     String,
     /// A declaration referenced by a local, imported, or qualified path.

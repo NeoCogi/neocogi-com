@@ -246,7 +246,7 @@ fn attributes(tokens: TokenStream) -> Result<Vec<syn::Attribute>, GenerateError>
 pub(super) fn owned_type(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType) -> Result<TokenStream, GenerateError> {
     Ok(match ty {
         IdlType::Unit => quote! { () },
-        IdlType::Scalar(name) => scalar(&graph.support, name)?,
+        IdlType::Scalar(value) => scalar(&graph.support, *value)?,
         IdlType::String => quote! { self::alloc::string::String },
         IdlType::ComArc(_) | IdlType::ComWeak(_) => owned_object_type(graph, module, ty)?,
         IdlType::Named(name) => named_rust_type(graph, module, resolve(graph, module, name)?, false)?,

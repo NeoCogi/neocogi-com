@@ -12,6 +12,8 @@
 
 #![deny(missing_docs)]
 
+pub use neocogi_com::ScalarType;
+
 mod binding;
 #[cfg(all(test, not(miri)))]
 mod bounded_child;

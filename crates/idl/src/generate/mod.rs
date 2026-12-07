@@ -461,9 +461,24 @@ fn value_type_metadata(graph: &Generation<'_>, module: &ResolvedModule, ty: &Idl
     match ty {
         IdlType::Unit => Ok(quote! { #nc::idl_metadata::ValueType::Unit }),
         IdlType::String => Ok(quote! { #nc::idl_metadata::ValueType::Text }),
-        IdlType::Scalar(name) => {
-            let name = Literal::string(name);
-            Ok(quote! { #nc::idl_metadata::ValueType::Scalar(#name) })
+        IdlType::Scalar(scalar) => {
+            use crate::ScalarType;
+            let variant = match scalar {
+                ScalarType::Bool => quote! { Bool },
+                ScalarType::I8 => quote! { I8 },
+                ScalarType::I16 => quote! { I16 },
+                ScalarType::I32 => quote! { I32 },
+                ScalarType::I64 => quote! { I64 },
+                ScalarType::U8 => quote! { U8 },
+                ScalarType::U16 => quote! { U16 },
+                ScalarType::U32 => quote! { U32 },
+                ScalarType::U64 => quote! { U64 },
+                ScalarType::F32 => quote! { F32 },
+                ScalarType::F64 => quote! { F64 },
+                ScalarType::Guid => quote! { Guid },
+                ScalarType::Status => quote! { Status },
+            };
+            Ok(quote! { #nc::idl_metadata::ValueType::Scalar(#nc::idl_metadata::ScalarType::#variant) })
         }
         IdlType::Named(name) if builtin_object_type(nc, name).is_some() => {
             let name = Literal::string(&name.segments.join("."));
@@ -688,7 +703,7 @@ fn snake_case(value: &str) -> String {
 fn value_type(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType) -> Result<TokenStream, GenerateError> {
     match ty {
         IdlType::Unit => Ok(quote! { () }),
-        IdlType::Scalar(name) => scalar(&graph.support, name),
+        IdlType::Scalar(value) => scalar(&graph.support, *value),
         IdlType::Named(name) => {
             let resolved = resolve(graph, module, name)?;
             match resolved.declaration.kind {
@@ -752,15 +767,25 @@ fn enum_repr(value: EnumRepr) -> TokenStream {
 
 /// Binds an IDL built-in to its actual owner, never an ambient Rust alias.
 /// Caller-authored native Rust field types do not pass through this selection.
-fn scalar(nc: &syn::Path, value: &str) -> Result<TokenStream, GenerateError> {
+fn scalar(nc: &syn::Path, value: crate::ScalarType) -> Result<TokenStream, GenerateError> {
+    use crate::ScalarType;
     match value {
-        "Guid" => Ok(quote! { #nc::NcGuid }),
-        "Status" => Ok(quote! { #nc::NcStatus }),
-        "bool" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "f32" | "f64" => {
-            let ident = rust_ident(value)?;
+        ScalarType::Guid => Ok(quote! { #nc::NcGuid }),
+        ScalarType::Status => Ok(quote! { #nc::NcStatus }),
+        ScalarType::Bool
+        | ScalarType::I8
+        | ScalarType::I16
+        | ScalarType::I32
+        | ScalarType::I64
+        | ScalarType::U8
+        | ScalarType::U16
+        | ScalarType::U32
+        | ScalarType::U64
+        | ScalarType::F32
+        | ScalarType::F64 => {
+            let ident = rust_ident(value.as_str())?;
             Ok(quote! { ::core::primitive::#ident })
         }
-        _ => Err(GenerateError::new(format!("unsupported scalar type {value:?}"))),
     }
 }
 

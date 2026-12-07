@@ -1360,7 +1360,9 @@ removed runtime contract mechanism.
 static descriptions of interfaces and values for tools that need to read a
 contract without linking the IDL compiler. `InterfaceAbi::IDL_INTERFACE` is an
 `InterfaceMetadata`: it describes methods, receiver access, argument/result
-ownership, and reachable value definitions. `Value::IDL_TYPE` is a `TypeMetadata`
+ownership, and reachable value definitions. Built-in scalar leaves carry a
+`ScalarType` enum, including the SDK's `Guid` and `Status` value types.
+`Value::IDL_TYPE` is a `TypeMetadata`
 describing record fields, enum cases or bit flags. These records describe the
 source contract; physical interface descriptors still define ABI compatibility.
 

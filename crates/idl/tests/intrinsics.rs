@@ -35,7 +35,7 @@ fn generic_slice_referents_normalize_after_substitution() {
         panic!("interface instance expected")
     };
     let method = &interface.methods[0];
-    assert_eq!(method.parameters[0].ty, IdlType::Slice(Box::new(IdlType::Scalar("u32".into()))));
+    assert_eq!(method.parameters[0].ty, IdlType::Slice(Box::new(IdlType::Scalar(neocogi_idl::ScalarType::U32))));
     neocogi_idl::generate_rust(&resolved, "proof.intrinsics").unwrap();
 }
 

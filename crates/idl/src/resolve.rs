@@ -1536,7 +1536,7 @@ fn resolve_value_graph(entries: &[ModuleEntry], admitted: &HashMap<String, Canon
                 other => other,
             },
             IdlType::Unit => V::Unit,
-            IdlType::Scalar(name) => V::Scalar(name.clone()),
+            IdlType::Scalar(scalar) => V::Scalar(*scalar),
             IdlType::String => V::Text,
             IdlType::Named(name) if builtin_object(name).is_some() => V::Object(name.segments.join(".")),
             IdlType::Named(name) => {
@@ -2210,9 +2210,9 @@ enum TypeTag {
 fn encode_type(scope: EncodingScope<'_>, ty: &IdlType, entries: &[ModuleEntry], encoder: &mut CanonicalEncoder) -> Result<(), ResolutionError> {
     match ty {
         IdlType::Unit => encoder.type_tag(TypeTag::Unit),
-        IdlType::Scalar(name) => {
+        IdlType::Scalar(scalar) => {
             encoder.type_tag(TypeTag::Scalar);
-            encoder.text(name, &entries[scope.module].name)?;
+            encoder.text(scalar.as_str(), &entries[scope.module].name)?;
         }
         IdlType::String => encoder.type_tag(TypeTag::String),
         IdlType::Named(name) => match classify_name(name)? {
@@ -2448,34 +2448,8 @@ fn symbol_kind(kind: &DeclarationKind) -> SymbolKind {
 
 /// Returns whether an identifier collides with an IDL built-in.
 pub(crate) fn is_reserved_name(name: &str) -> bool {
-    matches!(
-        name,
-        "bool"
-            | "i8"
-            | "i16"
-            | "i32"
-            | "i64"
-            | "u8"
-            | "u16"
-            | "u32"
-            | "u64"
-            | "f32"
-            | "f64"
-            | "Guid"
-            | "Status"
-            | "IUnknown"
-            | "INcBytes"
-            | "INcString"
-            | "ComArc"
-            | "ComWeak"
-            | "ComBox"
-            | "Vec"
-            | "Slice"
-            | "Array"
-            | "str"
-            | "String"
-            | "Result"
-    )
+    crate::ScalarType::from_name(name).is_some()
+        || matches!(name, "IUnknown" | "INcBytes" | "INcString" | "ComArc" | "ComWeak" | "ComBox" | "Vec" | "Slice" | "Array" | "str" | "String" | "Result")
 }
 
 /// Converts a host length to the fixed ABI count type.
@@ -2607,7 +2581,7 @@ mod reference_encoding_tests {
         expected.extend_from_slice(&0u32.to_be_bytes());
         assert_eq!(free.bytes, expected);
         let mut invalid = name(&["B"]);
-        invalid.arguments.push(IdlType::Scalar("u32".to_owned()));
+        invalid.arguments.push(IdlType::Scalar(crate::ScalarType::U32));
         let error = encode_named(scope, &invalid, &entries, &mut CanonicalEncoder::new()).unwrap_err();
         assert_eq!(error.diagnostics[0].code, "EIDL060");
         assert!(error.to_string().contains("proof/codec.ncidl"));
@@ -2632,7 +2606,7 @@ mod reference_encoding_tests {
         };
         let alternatives = [
             (IdlType::Unit, 0),
-            (IdlType::Scalar("u8".into()), 1),
+            (IdlType::Scalar(crate::ScalarType::U8), 1),
             (IdlType::String, 2),
             (named(Binding::Declaration(DeclarationKey { module: 0, name: "Item".into() })), 3),
             (IdlType::Borrowed(unit()), 4),

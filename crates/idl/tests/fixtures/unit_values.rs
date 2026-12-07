@@ -107,10 +107,10 @@ mod unit_tests {
         let _:unsafe extern "C" fn(*mut core::ffi::c_void,<Completion as ComValue>::AbiRepr,*mut <Completion as ComValue>::AbiRepr)->NcStatus=table.completion;
         assert!(matches!(Completion::ABI_TYPE,NcAbiType::Aggregate(_)));
         assert_eq!(Mixed::IDL_TYPE.shape, neocogi_com_sdk::idl_metadata::TypeShape::Struct(&[
-            neocogi_com_sdk::idl_metadata::FieldMetadata { name:"before",ty:neocogi_com_sdk::idl_metadata::ValueType::Scalar("u32") },
+            neocogi_com_sdk::idl_metadata::FieldMetadata { name:"before",ty:neocogi_com_sdk::idl_metadata::ValueType::Scalar(neocogi_com_sdk::idl_metadata::ScalarType::U32) },
             neocogi_com_sdk::idl_metadata::FieldMetadata { name:"unit",ty:neocogi_com_sdk::idl_metadata::ValueType::Unit },
-            neocogi_com_sdk::idl_metadata::FieldMetadata { name:"enabled",ty:neocogi_com_sdk::idl_metadata::ValueType::Scalar("bool") },
-            neocogi_com_sdk::idl_metadata::FieldMetadata { name:"after",ty:neocogi_com_sdk::idl_metadata::ValueType::Scalar("u32") },
+            neocogi_com_sdk::idl_metadata::FieldMetadata { name:"enabled",ty:neocogi_com_sdk::idl_metadata::ValueType::Scalar(neocogi_com_sdk::idl_metadata::ScalarType::Bool) },
+            neocogi_com_sdk::idl_metadata::FieldMetadata { name:"after",ty:neocogi_com_sdk::idl_metadata::ValueType::Scalar(neocogi_com_sdk::idl_metadata::ScalarType::U32) },
         ]));
         let mut transfer=owner.into_raw();
         transfer.view.vtable=&MALFORMED;
@@ -135,5 +135,32 @@ mod unit_tests {
         let document = &bytes[..len];
         assert_eq!(document, b"NCB\x01\x01\0\0\0\0\0\0\0");
         assert_eq!(ncb::from_slice::<StoredEmpty>(document).unwrap(), value);
+    }
+
+    /// Exercises every scalar through generated metadata and the value codec.
+    #[test]
+    fn built_in_scalars_have_typed_metadata_and_round_trip() {
+        use neocogi_com_sdk::idl_metadata::{ScalarType, TypeShape, ValueType};
+        use neocogi_com_serialization::ncb;
+
+        let TypeShape::Struct(fields) = Scalars::IDL_TYPE.shape else { panic!("struct metadata") };
+        let scalars = [
+            ScalarType::Bool,
+            ScalarType::I8, ScalarType::I16, ScalarType::I32, ScalarType::I64,
+            ScalarType::U8, ScalarType::U16, ScalarType::U32, ScalarType::U64,
+            ScalarType::F32, ScalarType::F64, ScalarType::Guid, ScalarType::Status,
+        ];
+        assert!(fields.iter().map(|field| field.ty).eq(scalars.map(ValueType::Scalar)));
+        let value = Scalars {
+            boolean: true,
+            i8_value: -2, i16_value: -4, i32_value: -8, i64_value: -16,
+            u8_value: 2, u16_value: 4, u32_value: 8, u64_value: 16,
+            f32_value: 0.5, f64_value: 0.25,
+            guid: NcGuid::from_fields(1, 2, 3, [4; 8]),
+            status: NC_E_INVALID_ARG,
+        };
+        let mut bytes = [0; 128];
+        let len = ncb::to_slice(&value, &mut bytes).unwrap();
+        assert_eq!(ncb::from_slice::<Scalars>(&bytes[..len]).unwrap(), value);
     }
 }

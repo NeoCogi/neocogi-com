@@ -11,6 +11,13 @@ fn unit_values_use_checked_storage_in_copied_calls() {
         struct Mixed { before: u32, unit: (), enabled: bool, after: u32 }
         struct Arrays { nested: [[(); 2]; 2] }
         struct StoredEmpty { empty: [(); 0] }
+        struct Scalars {
+            boolean: bool,
+            i8_value: i8, i16_value: i16, i32_value: i32, i64_value: i64,
+            u8_value: u8, u16_value: u16, u32_value: u32, u64_value: u64,
+            f32_value: f32, f64_value: f64,
+            guid: Guid, status: Status
+        }
         interface IUnits {
             fn status(&self) -> Result<()>;
             fn completion(&self, value: Completion) -> Result<Completion>;
@@ -63,6 +70,7 @@ fn unit_values_use_checked_storage_in_copied_calls() {
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("unit_calls_and_malformed_storage ... ok"));
     assert!(String::from_utf8_lossy(&output.stdout).contains("stored_empty_array_round_trips_ncb_v1 ... ok"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("built_in_scalars_have_typed_metadata_and_round_trip ... ok"));
 
     // Bare unit input remains deliberately excluded from the method language.
     let module = neocogi_idl::parse_module(Path::new("proof/bare.ncidl"), "interface Bare { fn accept(&self, value: ()) -> Result<()>; }").unwrap();

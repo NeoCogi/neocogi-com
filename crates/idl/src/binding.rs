@@ -77,8 +77,8 @@ impl Binding {
 pub(crate) enum SemanticOrigin {
     /// The intrinsic checked unit value.
     Unit,
-    /// An intrinsic scalar; its spelling is the language's canonical scalar name.
-    Scalar(String),
+    /// One of the built-in NCIDL scalar types.
+    Scalar(crate::ScalarType),
     /// Owned UTF-8 data, distinct from the string COM capability.
     Text,
     /// A bound built-in capability or borrowed text view.
@@ -124,7 +124,7 @@ pub(crate) fn semantic_origin(ty: &crate::IdlType) -> Result<SemanticOrigin, cra
     let constructor = |kind, len, child| Ok(O::Constructed(kind, len, Box::new(semantic_origin(child)?)));
     match ty {
         T::Unit => Ok(O::Unit),
-        T::Scalar(name) => Ok(O::Scalar(name.clone())),
+        T::Scalar(scalar) => Ok(O::Scalar(*scalar)),
         T::String => Ok(O::Text),
         T::Named(name) => semantic_origin_named(name, &name.arguments),
         T::ComArc(child) => constructor(Constructor::ComArc, None, child),

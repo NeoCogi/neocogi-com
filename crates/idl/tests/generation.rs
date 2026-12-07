@@ -337,7 +337,7 @@ fn direct_design_shape_resolution_preserves_variant_grouping_and_tags() {
     assert!(generated.contains(r#"name: "point""#));
     assert!(generated.contains(r#""example.shapes.Point""#));
     assert!(generated.contains(r#"name: "speed""#));
-    assert!(generated.contains(r#"Scalar("f32")"#));
+    assert!(generated.contains("idl_metadata::ScalarType::F32"));
 
     assert!(generated.contains(r#"name: "Say""#));
     assert!(generated.contains(r#"tag: 1i64"#));

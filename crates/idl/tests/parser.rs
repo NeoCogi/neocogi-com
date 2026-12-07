@@ -605,11 +605,11 @@ fn parses_a_complete_contract_module() {
     assert_eq!(
         options.fields[1].ty,
         IdlType::Array {
-            element: Box::new(IdlType::Scalar("i32".into())),
+            element: Box::new(IdlType::Scalar(neocogi_idl::ScalarType::I32)),
             len: 2,
         }
     );
-    assert_eq!(options.fields[2].ty, IdlType::Scalar("Status".into()));
+    assert_eq!(options.fields[2].ty, IdlType::Scalar(neocogi_idl::ScalarType::Status));
 
     let DeclarationKind::Enum(direction) = &module.declaration("Direction").unwrap().kind else {
         panic!("Direction should be an enum");

@@ -343,7 +343,7 @@ mod metadata_calls {
         let method: &neocogi_com_sdk::idl_metadata::MethodMetadata = &interface.methods[0];
         assert_eq!(method.name, "read");
         assert!(method.parameters.is_empty());
-        assert_eq!(method.returns, neocogi_com_sdk::idl_metadata::MethodType::Value(neocogi_com_sdk::idl_metadata::ValueType::Scalar("u32")));
+        assert_eq!(method.returns, neocogi_com_sdk::idl_metadata::MethodType::Value(neocogi_com_sdk::idl_metadata::ValueType::Scalar(neocogi_com_sdk::idl_metadata::ScalarType::U32)));
         let owner = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Implementation);
         let projection = owner.query::<PlainAbi>().unwrap();
         assert_eq!(projection.read(), Ok(37));

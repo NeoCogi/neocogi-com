@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum ValueType {
     /// Empty application value.
     Unit,
-    /// One built-in scalar name.
-    Scalar(String),
+    /// One built-in scalar supported by the copy and persistence codecs.
+    Scalar(crate::ScalarType),
     /// UTF-8 owned text.
     Text,
     /// Reference to a named record, enum, or bit-set definition.
@@ -77,12 +77,7 @@ impl Capability {
             match ty {
                 ValueType::Unit => return Requirement::Local(true),
                 ValueType::Text => return Requirement::Local(matches!(self, Self::Persistent)),
-                ValueType::Scalar(name) => {
-                    return Requirement::Local(match self {
-                        Self::Copied => true,
-                        Self::Persistent => persistent_scalar(name),
-                    });
-                }
+                ValueType::Scalar(_) => return Requirement::Local(true),
                 ValueType::Named(name) => return Requirement::Named(name),
                 ValueType::Array(element, _) => ty = element,
                 ValueType::Sequence(element) => match self {
@@ -109,14 +104,6 @@ impl Capability {
             Self::Persistent => definition.persistence = Persistence::Unsupported,
         }
     }
-}
-
-/// Scalars supported by both directions of the format-neutral codec.
-fn persistent_scalar(name: &str) -> bool {
-    matches!(
-        name,
-        "bool" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64" | "f32" | "f64" | "Guid" | "Status"
-    )
 }
 
 #[cfg(test)]
@@ -287,7 +274,6 @@ impl ValueGraph {
                             "ComWeak<{name}> transports lifetime bookkeeping; persistence requires an explicit object reconstruction contract"
                         ));
                     }
-                    ValueType::Scalar(name) => return Some(format!("{name} has no format-neutral ComDeserialize implementation")),
                     ValueType::Named(name) => {
                         let Some(value) = self.definitions.get(name) else {
                             return Some(format!("{name} has no resolved value definition"));
@@ -300,7 +286,7 @@ impl ValueGraph {
                         break;
                     }
                     ValueType::Sequence(value) | ValueType::Array(value, _) => ty = value,
-                    ValueType::Unit | ValueType::Text => break,
+                    ValueType::Unit | ValueType::Text | ValueType::Scalar(_) => break,
                 }
             }
         }
