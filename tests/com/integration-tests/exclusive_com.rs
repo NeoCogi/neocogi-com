@@ -674,6 +674,7 @@ impl ISharedParent for SharedParent {
 /// Input, result and borrowed-child slots preserve their declared permissions.
 #[test]
 fn shared_boxed_slots_keep_exact_owners_and_signed_threading() {
+    use neocogi_com_sdk::idl_metadata::MethodType;
     use neocogi_com_sdk::{NC_ABI_PASSING_COM_BOX_IN, NC_ABI_PASSING_COM_BOX_OUT, NC_ABI_THREADING_THREAD_SAFE};
 
     let method = ISharedParentAbi::METHOD_DESCRIPTORS[0];
@@ -686,6 +687,10 @@ fn shared_boxed_slots_keep_exact_owners_and_signed_threading() {
     assert_eq!(method.returns.passing.threading, NC_ABI_THREADING_THREAD_SAFE);
     assert_eq!(input.ty.interface, IValueAbi::INTERFACE_ID);
     assert_eq!(method.returns.ty.interface, IValueAbi::INTERFACE_ID);
+    let metadata = ISharedParentAbi::IDL_INTERFACE;
+    assert_eq!(metadata.methods[0].parameters[0].ty, MethodType::ExclusiveObject(IValueAbi::IID));
+    assert_eq!(metadata.methods[0].returns, MethodType::ExclusiveObject(IValueAbi::IID));
+    assert_eq!(metadata.names.interface(IValueAbi::IID).unwrap().0, IValueAbi::IDL_INTERFACE.identity);
 
     let old_state = value();
     let old_drops = old_state.drops.clone();

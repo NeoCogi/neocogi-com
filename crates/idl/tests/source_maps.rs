@@ -79,6 +79,7 @@ fn formatted_rust_and_derived_helpers_retain_exact_idl_origins() {
     assert!(text_fields >= 1);
     // Module-only metadata has no declaration source; half-open ranges exclude EOF.
     assert!(map.lookup(position(&generated.source, "pub const MODULE_ID")).is_none());
+    assert!(map.lookup(position(&generated.source, "pub static IDL_NAMES")).is_none());
     assert!(
         map.lookup(SourceMapPosition {
             line: generated.source.lines().count() + 1,
@@ -325,9 +326,14 @@ mod metadata_calls {
         let neocogi_com_sdk::idl_metadata::TypeShape::Struct(fields) = value.shape else { panic!("record shape") };
         assert_eq!(fields.len(), 1);
         assert_eq!(fields[0].name, "value");
-        let neocogi_com_sdk::idl_metadata::ValueType::Named(name) = fields[0].ty else { panic!("Option metadata must retain its named enum") };
-        assert!(name.starts_with("neocogi.lang.OptionInstance"));
+        let neocogi_com_sdk::idl_metadata::ValueType::Named(id) = fields[0].ty else { panic!("Option metadata must retain its named enum") };
+        assert!(IDL_NAMES.value_name(id).unwrap().starts_with("neocogi.lang.OptionInstance"));
+        assert_eq!(IDL_NAMES.value_name(value.id), Some(value.qualified_name));
+        assert_eq!(neocogi_com_sdk::NcAbiDigest::from_static(value.abi_signature), <Item as neocogi_com_sdk::ComValueType>::VALUE_SIGNATURE);
         let interface: neocogi_com_sdk::idl_metadata::InterfaceMetadata = PlainAbi::IDL_INTERFACE;
+        assert!(std::ptr::eq(interface.names, &IDL_NAMES));
+        assert_eq!(IDL_NAMES.interface(interface.identity.iid), Some((interface.identity, "proof.maps.Plain")));
+        assert_eq!(IDL_NAMES.interface(neocogi_com_sdk::NcGuid::nil()), None);
         assert!(interface.rust_abi.ends_with("::PlainAbi"));
         assert_eq!(interface.qualified_name, "proof.maps.Plain");
         assert_eq!(interface.identity.iid, PlainAbi::INTERFACE_DESCRIPTOR.interface_id);

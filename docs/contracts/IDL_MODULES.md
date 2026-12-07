@@ -1353,7 +1353,11 @@ handwritten `ComInterface` implementations must match the signed `THREADING`
 value with the marker's Rust auto traits and its supported source bounds.
 Remove contract registration and `MODULE` imports, and rebuild against runtime
 ABI v4 and the stable `nc_get_plugin_descriptor` getter. No legacy adapter retains the
-removed runtime contract mechanism.
+removed runtime contract mechanism. For tools that construct or match
+`idl_metadata` records, migrate scalar strings to `ScalarType` and type
+reference names to declaration GUIDs or IIDs. Use `IDL_NAMES` to display type
+names and use the specific borrowed method variants for values, text and
+interfaces.
 
 ### Generated IDL metadata
 
@@ -1363,9 +1367,13 @@ contract without linking the IDL compiler. `InterfaceAbi::IDL_INTERFACE` is an
 `InterfaceMetadata`: it describes methods, receiver access, argument/result
 ownership, and reachable value definitions. Built-in scalar leaves carry a
 `ScalarType` enum, including the SDK's `Guid` and `Status` value types.
-`Value::IDL_TYPE` is a `TypeMetadata`
-describing record fields, enum cases or bit flags. These records describe the
-source contract; physical interface descriptors still define ABI compatibility.
+`Value::IDL_TYPE` is a `TypeMetadata` with the declaration GUID, exact signature,
+record fields, enum cases or bit flags. A closed generic publishes the GUID and
+signature of its specialization. A named value reference carries its GUID.
+Shared and weak object references both carry the target IID in distinct variants.
+The method types also distinguish borrowed values, borrowed text, borrowed
+interfaces and exclusive owners. Physical interface descriptors define native
+ABI compatibility.
 
 Local interface records hold `qualified_name: &'static str`, an
 `InterfaceIdentity` containing the IID and required `&'static [u8; 32]` signature,
@@ -1383,10 +1391,24 @@ base-first and retain their bound supplying scopes. Generation rejects repeated
 IIDs with different signatures before deduplicating them. Full generated-chain
 comparisons protect agreement with physical projection order.
 
-For example, a tool reading an interface with `fn set_value(&mut self, value: u32)`
-finds a mutable method named `set_value`, one `u32` parameter named `value`, and
-a unit result. It can inspect that data without calling the method or owning an
-implementation. The metadata constants create no runtime registration.
+Every ordinary generated module publishes a static `IDL_NAMES`. Use
+`value_name(guid)` for a named value's canonical name and `interface(iid)` for a
+callable interface's exact identity and canonical name. The two lookups use
+separate sorted slices, so a value GUID can have the same bytes as an IID. A
+lookup returns `None` when the ID is absent. The tables cover the module's
+generated declarations and referenced types, including inherited signatures.
+An interface reference adds the target's identity without loading its methods.
+
+`InterfaceAbi::IDL_INTERFACE.names` points to the module's table. Use
+`InterfaceAbi::IDL_INTERFACE.value(guid)` to inspect a value definition reached
+from that interface. Each root retains the selected Rust path, so two roots
+can share a GUID and canonical name while referring to different generated
+Rust projections. A standalone `Value::IDL_TYPE` can use its module's
+`IDL_NAMES` for nested references.
+
+For example, a tool reading `fn set_value(&mut self, value: u32)` finds a mutable
+method with a `Value(Scalar(ScalarType::U32))` parameter and a unit result. It can
+inspect the contract without acquiring an object or calling the method.
 
 Generated IDL records are Rust-side static data inside their defining binary.
 Applications can define explicit COM interfaces to copy the metadata they need

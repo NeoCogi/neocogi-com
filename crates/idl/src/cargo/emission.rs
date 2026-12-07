@@ -59,9 +59,8 @@ pub(super) fn generate_module_emission(
     // Its relative path also keeps the pair relocatable within OUT_DIR.
     // Explicit imports retain their original precedence over consumer glob
     // re-exports. In particular, another contract's module metadata must not
-    // make this contract's MODULE_ID, ABI_FINGERPRINT or dependency routes
-    // ambiguous.
-    let mut explicit_exports = vec!["MODULE_ID, ABI_FINGERPRINT, MODULE_NAME".to_owned()];
+    // make this contract's identity, name table or dependency routes ambiguous.
+    let mut explicit_exports = vec!["MODULE_ID, ABI_FINGERPRINT, MODULE_NAME".to_owned(), crate::metadata_names::MODULE_NAMES_MEMBER.to_owned()];
     for import in &resolved_module.source.imports {
         let imported = resolved
             .resolve_import(import)

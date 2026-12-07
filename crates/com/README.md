@@ -64,9 +64,13 @@ depending on the compiler. `InterfaceAbi::IDL_INTERFACE` contains an
 definitions. Its name, complete signature and ancestry use lifetime-bearing static
 Rust references; safe readers need no raw descriptor borrowing. Physical ABI
 descriptors remain separate and use the same resolved identities.
-`Value::IDL_TYPE` contains a `TypeMetadata` with record fields,
-enum cases or bit flags. These static Rust records stay inside their defining
-binary; a domain owns any transported catalog and its application policy.
+`Value::IDL_TYPE` contains a `TypeMetadata` with the value GUID, exact signature,
+and record fields, enum cases or bit flags. Scalar leaves use `ScalarType`.
+Named values and interface references carry a GUID or IID. Use the generated
+module's `IDL_NAMES` to find their names and exact callable identities, and
+`InterfaceAbi::IDL_INTERFACE.value(guid)` to inspect a reachable value definition.
+These static Rust records stay inside their defining binary. Applications that
+copy a description across COM define their own data contracts.
 
 Concrete Rust state implements generated traits and uses `com_object`. This
 runnable example uses the ordinary object-children contract:

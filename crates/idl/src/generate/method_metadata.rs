@@ -65,21 +65,34 @@ pub(super) fn descriptions(graph: &Generation<'_>, module: &ResolvedModule, decl
 
 /// Describes each input using its resolved direction and payload.
 fn parameter_type(graph: &Generation<'_>, module: &ResolvedModule, parameter: &crate::Parameter) -> Result<TokenStream, GenerateError> {
+    let nc = &graph.support;
     let ty = parameter.payload();
     let passing = parameter
         .passing()
         .ok_or_else(|| GenerateError::new("input slot lacks its resolved passing rule"))?;
     let kind = match passing {
-        ParameterPassing::Copied => "Value",
-        ParameterPassing::BorrowedValue | ParameterPassing::BorrowedText | ParameterPassing::SharedBorrow { optional: false } => "Borrowed",
-        ParameterPassing::SharedBorrow { optional: true } => "OptionalBorrowedInterface",
-        ParameterPassing::MutableBorrow { optional: false } => "MutableBorrowedInterface",
-        ParameterPassing::MutableBorrow { optional: true } => "OptionalMutableBorrowedInterface",
-        ParameterPassing::InputBuffer => "InputBuffer",
-        ParameterPassing::OutputBuffer => "OutputBuffer",
-        ParameterPassing::ConsumingBox => return exclusive_type(graph, module, ty),
+        ParameterPassing::Copied => return value_slot(graph, module, quote! { Value }, ty),
+        ParameterPassing::InputBuffer => return value_slot(graph, module, quote! { InputBuffer }, ty),
+        ParameterPassing::OutputBuffer => return value_slot(graph, module, quote! { OutputBuffer }, ty),
+        ParameterPassing::BorrowedText => return Ok(quote! { #nc::idl_metadata::MethodType::BorrowedText }),
+        ParameterPassing::BorrowedValue => {
+            let IdlType::Named(name) = ty else {
+                return Err(GenerateError::new("borrowed method value is not a named type"));
+            };
+            let value = resolve(graph, module, name)?;
+            if matches!(value.declaration.kind, DeclarationKind::Interface(_)) {
+                return Err(GenerateError::new("borrowed method value resolves to an interface"));
+            }
+            let id = guid_literal(nc, value.identity.id);
+            return Ok(quote! { #nc::idl_metadata::MethodType::BorrowedValue(#id) });
+        }
+        ParameterPassing::SharedBorrow { optional: false } => quote! { BorrowedInterface },
+        ParameterPassing::SharedBorrow { optional: true } => quote! { OptionalBorrowedInterface },
+        ParameterPassing::MutableBorrow { optional: false } => quote! { MutableBorrowedInterface },
+        ParameterPassing::MutableBorrow { optional: true } => quote! { OptionalMutableBorrowedInterface },
+        ParameterPassing::ConsumingBox => quote! { ExclusiveObject },
     };
-    method_type(graph, module, kind, ty)
+    interface_slot(graph, module, kind, ty)
 }
 
 /// Describes output ownership from the same slot that selects the wire.
@@ -87,42 +100,34 @@ fn return_type(graph: &Generation<'_>, module: &ResolvedModule, method: &Method)
     let passing = method
         .return_passing()
         .ok_or_else(|| GenerateError::new("result slot lacks its resolved passing rule"))?;
+    let ty = method.return_payload();
     let kind = match passing {
-        ReturnPassing::Unit | ReturnPassing::Copied | ReturnPassing::SharedOwner { optional: false } | ReturnPassing::SharedObserver => "Value",
-        ReturnPassing::SharedOwner { optional: true } => "OptionalOwnedInterface",
-        ReturnPassing::BorrowedResult { mutable: false, optional: false } => "BorrowedInterfaceResult",
-        ReturnPassing::BorrowedResult { mutable: false, optional: true } => "OptionalBorrowedInterfaceResult",
-        ReturnPassing::BorrowedResult { mutable: true, optional: false } => "MutableBorrowedInterfaceResult",
-        ReturnPassing::BorrowedResult { mutable: true, optional: true } => "OptionalMutableBorrowedInterfaceResult",
-        ReturnPassing::ScopedBorrow { mutable: false } => "ScopedBorrowedInterface",
-        ReturnPassing::ScopedBorrow { mutable: true } => "ScopedMutableBorrowedInterface",
-        ReturnPassing::BoxOwner => return exclusive_type(graph, module, method.return_payload()),
+        ReturnPassing::Unit | ReturnPassing::Copied => return value_slot(graph, module, quote! { Value }, ty),
+        ReturnPassing::SharedOwner { optional: false } | ReturnPassing::SharedObserver => {
+            return value_slot(graph, module, quote! { Value }, &method.output);
+        }
+        ReturnPassing::SharedOwner { optional: true } => quote! { OptionalOwnedInterface },
+        ReturnPassing::BorrowedResult { mutable: false, optional: false } => quote! { BorrowedInterfaceResult },
+        ReturnPassing::BorrowedResult { mutable: false, optional: true } => quote! { OptionalBorrowedInterfaceResult },
+        ReturnPassing::BorrowedResult { mutable: true, optional: false } => quote! { MutableBorrowedInterfaceResult },
+        ReturnPassing::BorrowedResult { mutable: true, optional: true } => quote! { OptionalMutableBorrowedInterfaceResult },
+        ReturnPassing::ScopedBorrow { mutable: false } => quote! { ScopedBorrowedInterface },
+        ReturnPassing::ScopedBorrow { mutable: true } => quote! { ScopedMutableBorrowedInterface },
+        ReturnPassing::BoxOwner => quote! { ExclusiveObject },
     };
-    let ty = match passing {
-        ReturnPassing::SharedObserver => &method.output,
-        _ => method.return_payload(),
-    };
-    method_type(graph, module, kind, ty)
+    interface_slot(graph, module, kind, ty)
 }
 
-/// Packages structural payload metadata with the selected call-only passing rule.
-fn method_type(graph: &Generation<'_>, module: &ResolvedModule, kind: &str, ty: &IdlType) -> Result<TokenStream, GenerateError> {
+/// Emits a value or buffer element using the same structural metadata as fields.
+fn value_slot(graph: &Generation<'_>, module: &ResolvedModule, kind: TokenStream, ty: &IdlType) -> Result<TokenStream, GenerateError> {
     let nc = &graph.support;
-    let kind = rust_ident(kind)?;
     let value = value_type_metadata(graph, module, ty)?;
     Ok(quote! { #nc::idl_metadata::MethodType::#kind(#value) })
 }
 
-/// Records the declared interface of a consumed or produced exclusive owner.
-fn exclusive_type(graph: &Generation<'_>, module: &ResolvedModule, target: &IdlType) -> Result<TokenStream, GenerateError> {
+/// Emits the IID required by a callable-interface slot.
+fn interface_slot(graph: &Generation<'_>, module: &ResolvedModule, kind: TokenStream, ty: &IdlType) -> Result<TokenStream, GenerateError> {
     let nc = &graph.support;
-    let IdlType::Named(name) = target else {
-        return Err(GenerateError::new("exclusive method target is not an interface"));
-    };
-    let name = match builtin_object_type(nc, name) {
-        Some(_) => name.segments.join("."),
-        None => resolve(graph, module, name)?.identity.qualified_name.clone(),
-    };
-    let name = Literal::string(&name);
-    Ok(quote! { #nc::idl_metadata::MethodType::ExclusiveObject(#name) })
+    let iid = guid_literal(nc, interface_metadata::target(graph, module, ty)?.iid);
+    Ok(quote! { #nc::idl_metadata::MethodType::#kind(#iid) })
 }

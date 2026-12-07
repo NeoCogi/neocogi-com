@@ -3,6 +3,20 @@ use crate as neocogi_idl;
 use std::{fs, path::Path, process::Command};
 use quote::quote;
 
+/// A detached model must preserve the generated module's name lookup export.
+#[test]
+fn detached_declaration_cannot_capture_idl_names() {
+    let mut module = neocogi_idl::parse_module(Path::new("proof/names.ncidl"), "struct Anchor { value: u32 }").unwrap();
+    let span = module.declarations[0].span.clone();
+    module.declarations[0].name = "IDL_NAMES".to_owned();
+    let neocogi_idl::ModuleGraphError::Resolution(error) = neocogi_idl::resolve_modules(vec![module]).unwrap_err() else {
+        panic!("expected the generated name to fail resolution");
+    };
+    let diagnostic = error.diagnostics.iter().find(|diagnostic| diagnostic.code == "EIDL021").unwrap();
+    assert!(diagnostic.message.contains("IDL_NAMES"));
+    assert_eq!(diagnostic.labels[0].span, span);
+}
+
 /// Expands the same value/interface macros used by an IDL consumer, then prints
 /// them as standalone Rust. The resulting crate cannot benefit from mixed-site
 /// contexts, so its runtime checks prove structural name separation as well.

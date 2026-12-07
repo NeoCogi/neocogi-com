@@ -157,7 +157,8 @@ interfaces reject a local `unknown` slot; derived interfaces reject a local
 authored declarations before specialization and closed declarations afterward;
 removing a frontend requires moving both its admission rule and behavioral tests.
 
-IDL owns `IDL_TYPE` and `IDL_INTERFACE` spellings. A bit flag cannot occupy its
+IDL owns the module-level `IDL_NAMES` spelling and the associated `IDL_TYPE`
+and `IDL_INTERFACE` spellings. A bit flag cannot occupy its
 value's inherent `IDL_TYPE` metadata namespace. Standalone value reflection and
 interface-owned reachable metadata remain separate supported access scopes.
 The plugin procedure owns `plugin_descriptor`; ordinary and raw acquisition

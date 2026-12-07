@@ -140,11 +140,25 @@ fn projection_graph(bystander: bool, local: bool) -> ResolvedModules {
         "#,
         ),
         module(
+            "demo/mirror.ncidl",
+            "extern demo.ext;
+             interface IMirrorBase { fn get(&self) -> Result<demo::ext::Boxed<u32>>; }
+             struct OnlyPeer { value: u32 }
+             interface IPeer { fn outside(&self) -> Result<OnlyPeer>; }",
+        ),
+        module(
             "demo/leaf.ncidl",
             if local {
-                "extern demo.mid; extern demo.ext; interface IChild: demo::mid::IBase + demo::mid::Fact {} interface Materializer { fn keep(&self) -> Result<demo::ext::Boxed<u32>>; }"
+                "extern demo.mid; extern demo.mirror; extern demo.ext;
+                 interface IChild: demo::mid::IBase + demo::mid::Fact {}
+                 interface IMirror: demo::mirror::IMirrorBase {}
+                 struct Holder { target: ComArc<demo::mirror::IPeer> }
+                 interface Materializer { fn keep(&self) -> Result<demo::ext::Boxed<u32>>; }"
             } else {
-                "extern demo.mid; interface IChild: demo::mid::IBase + demo::mid::Fact {}"
+                "extern demo.mid; extern demo.mirror;
+                 interface IChild: demo::mid::IBase + demo::mid::Fact {}
+                 interface IMirror: demo::mirror::IMirrorBase {}
+                 struct Holder { target: ComArc<demo::mirror::IPeer> }"
             },
         ),
     ];
@@ -169,7 +183,7 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
             without.module("demo.leaf").unwrap().abi_fingerprint
         );
         let mut paths = neocogi_idl::generate::RustModulePaths::default();
-        for name in ["demo.ext", "demo.mid", "demo.leaf"] {
+        for name in ["demo.ext", "demo.mid", "demo.mirror", "demo.leaf"] {
             paths.insert(name, &format!("binding_peers::{}", name.split('.').next_back().unwrap())).unwrap();
         }
         let project = tempfile::tempdir().unwrap();
@@ -182,7 +196,7 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
             ),
         )
         .unwrap();
-        for module in ["ext", "mid", "leaf"] {
+        for module in ["ext", "mid", "mirror", "leaf"] {
             let generated = neocogi_idl::generate::generate_rust_with_paths(&graph, &format!("demo.{module}"), &paths).unwrap();
             assert!(!generated.contains("aaa_other_contracts"));
             fs::write(project.path().join(format!("src/{module}.rs")), generated).unwrap();
@@ -207,12 +221,13 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
         let boxed = name("Boxed");
         let inner = name("Inner");
         let metadata_owner = if local { "leaf" } else { "mid" };
+        let mirror_owner = if local { "leaf" } else { "mirror" };
         fs::write(
             project.path().join("src/lib.rs"),
             format!(
                 r#"
         extern crate self as binding_peers;
-        pub mod ext; pub mod mid; pub mod leaf;
+        pub mod ext; pub mod mid; pub mod mirror; pub mod leaf;
         #[neocogi_com_sdk::com_object(leaf::IChild)] struct Implementation;
         impl leaf::IChild for Implementation {{}}
         impl mid::Fact for Implementation {{
@@ -226,9 +241,23 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
             fn value(&self) -> Result<mid::{boxed},neocogi_com_sdk::NcStatus> {{ Ok(mid::{boxed} {{ nested:mid::{inner} {{ value:91 }} }}) }}
         }}
         #[test] fn supplying_metadata_and_real_calls() {{
-            let values = leaf::IChildAbi::IDL_INTERFACE.values;
-            assert_eq!(values.len(),2);
-            for value in values {{ assert!(value.rust_type.starts_with("binding_peers::{metadata_owner}::"),"{{}}",value.rust_type); }}
+            let child = leaf::IChildAbi::IDL_INTERFACE;
+            let mirror = leaf::IMirrorAbi::IDL_INTERFACE;
+            assert!(std::ptr::eq(child.names, mirror.names));
+            let peer = mirror::IPeerAbi::IDL_INTERFACE.identity;
+            assert_eq!(child.names.interface(peer.iid), Some((peer, "demo.mirror.IPeer")));
+            assert_eq!(child.names.value_name(mirror::OnlyPeer::IDL_TYPE.id), None);
+            let neocogi_com_sdk::idl_metadata::TypeShape::Struct(fields) = leaf::Holder::IDL_TYPE.shape else {{ panic!("record fields") }};
+            assert_eq!(fields[0].ty, neocogi_com_sdk::idl_metadata::ValueType::Object(peer.iid));
+            assert_eq!(child.values.len(), 2);
+            assert_eq!(mirror.values.len(), 2);
+            for value in child.values {{
+                assert!(value.rust_type.starts_with("binding_peers::{metadata_owner}::"), "{{}}", value.rust_type);
+                let other = mirror.value(value.id).unwrap();
+                assert!(other.rust_type.starts_with("binding_peers::{mirror_owner}::"), "{{}}", other.rust_type);
+                assert_eq!(value.abi_signature, other.abi_signature);
+                assert_eq!(child.names.value_name(value.id), Some(value.qualified_name));
+            }}
             assert_eq!(::neocogi_com_sdk::ComArc::<leaf::IChildAbi>::new(Implementation).get().unwrap().nested.value,73);
             assert_eq!(::neocogi_com_sdk::ComBox::<mid::FactAbi>::new(Snapshot).value().unwrap().nested.value,91);
             assert_eq!(leaf::IChildAbi::IDL_INTERFACE.methods.len(),2);

@@ -343,6 +343,11 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
         #[test]
         fn changed_parameter_positions_fail_interface_negotiation() {{
             let object = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Exchange);
+            let actual = producer::{exchange}Abi::IDL_INTERFACE;
+            let expected = rebound::{exchange}Abi::IDL_INTERFACE;
+            assert_eq!(actual.identity.iid, expected.identity.iid);
+            assert_ne!(actual.identity.abi_signature, expected.identity.abi_signature);
+            assert_eq!(expected.names.interface(expected.identity.iid).unwrap().0, expected.identity);
             assert_eq!(object.query::<rebound::{exchange}Abi>().err(), Some(neocogi_com_sdk::NC_E_ABI_VERSION));
         }}
         /// A renamed peer receives an owned recursive enum through a real COM queue.
@@ -369,8 +374,14 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
             let mut producer_view = neocogi_com_sdk::ComBox::<producer::{receiver}Abi>::new(Queue);
             producer_view.as_com_mut().accept(neocogi_com_sdk::NcValueRef::new(&value).unwrap()).unwrap();
             let descriptor = producer::ReceiverAbi::IDL_INTERFACE;
-            assert!(descriptor.values.iter().any(|value| value.qualified_name == producer::{node}::IDL_TYPE.qualified_name));
-            assert_eq!(producer::{node}::IDL_TYPE.qualified_name, consumer::{node}::IDL_TYPE.qualified_name);
+            let node = producer::{node}::IDL_TYPE;
+            let peer = consumer::{node}::IDL_TYPE;
+            assert_eq!((node.id, node.abi_signature, node.qualified_name), (peer.id, peer.abi_signature, peer.qualified_name));
+            assert_eq!(descriptor.value(node.id), Some(&node));
+            assert_eq!(descriptor.names.value_name(node.id), Some(node.qualified_name));
+            let neocogi_com_sdk::idl_metadata::TypeShape::Struct(fields) = node.shape else {{ panic!("record shape") }};
+            let neocogi_com_sdk::idl_metadata::ValueType::Sequence(child) = fields[1].ty else {{ panic!("recursive sequence") }};
+            assert_eq!(*child, neocogi_com_sdk::idl_metadata::ValueType::Named(node.id));
         }}
     "#
         ),

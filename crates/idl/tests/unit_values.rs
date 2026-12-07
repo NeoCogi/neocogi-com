@@ -11,6 +11,9 @@ fn unit_values_use_checked_storage_in_copied_calls() {
         struct Mixed { before: u32, unit: (), enabled: bool, after: u32 }
         struct Arrays { nested: [[(); 2]; 2] }
         struct StoredEmpty { empty: [(); 0] }
+        #[id("00000000-0000-0000-c000-000000000046")]
+        struct NamedObserver { value: ComWeak<IUnknown> }
+        struct IntrinsicOwners { bytes: ComArc<INcBytes>, text: ComArc<INcString> }
         struct Scalars {
             boolean: bool,
             i8_value: i8, i16_value: i16, i32_value: i32, i64_value: i64,

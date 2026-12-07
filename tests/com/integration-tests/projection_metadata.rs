@@ -26,6 +26,7 @@ fn linked_fixture(manifest: &Path, target: &Path, inspect: bool) -> Vec<u8> {
         assert_eq!(stdout.matches("test.projection.MetadataRetentionSentinel").count(), 4);
         assert_eq!(stdout.matches("metadata_retention_sentinel_method").count(), 1);
         assert!(stdout.lines().any(|line| line == "test.projection.ILoanMethods"));
+        assert!(stdout.lines().any(|line| line == "test.projection.NameTableRetentionValue"));
     } else {
         assert_eq!(stdout, "value=42\n");
     }
@@ -46,6 +47,7 @@ fn ordinary_objects_discard_schemas_but_explicit_inspection_retains_them() {
         b"MetadataRetentionSentinel".as_slice(),
         b"metadata_retention_sentinel_method".as_slice(),
         b"test.projection.ILoanMethods".as_slice(),
+        b"test.projection.NameTableRetentionValue".as_slice(),
         b"loan_optional_mut".as_slice(),
     ] {
         assert!(

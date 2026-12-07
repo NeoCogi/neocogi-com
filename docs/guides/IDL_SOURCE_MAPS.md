@@ -119,8 +119,9 @@ methods, functions, fields, variants and helpers.
 A generated helper without a distinct authored counterpart inherits its nearest
 known declaration or member. Positional fields inherit their variant origin.
 Origins identify the authored cause; they are not a line-for-line translation
-of generated algorithm bodies. Module constants such as `MODULE_ID` have no
-individual authored declaration and remain unmapped.
+of generated algorithm bodies. Module constants such as `MODULE_ID` and the
+module's `IDL_NAMES` static have no individual authored declaration and remain
+unmapped.
 
 Every method-specific representation consumes the origin already retained in its
 shared method plan. Inherited calls use the supplying base's method; imported

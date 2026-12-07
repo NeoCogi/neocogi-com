@@ -264,6 +264,7 @@ pub fn generate_scoped_serialization_adapters(graph: &ResolvedModules, module_na
 /// Some and None must remain application names, never capture Rust scaffolding.
 fn generate_module(graph: &mut Generation<'_>, module: &ResolvedModule, mut source_map: Option<&mut crate::RustSourceMap>) -> Result<String, GenerateError> {
     let mut source = module_header(graph, module)?;
+    source.push_str(&format_rust(reachable_metadata::module_names(graph, module)?)?);
     let mut line_offset = 0;
     if let Some(map) = source_map.as_deref_mut() {
         mapping::map_header(&source, module, map)?;
@@ -345,6 +346,7 @@ fn generate_declaration_metadata(
     let nc = &graph.support;
     let description = if let DeclarationKind::Interface(_) = &declaration.kind {
         let interface_member = rust_ident(crate::metadata_names::INTERFACE_METADATA_MEMBER)?;
+        let names_member = rust_ident(crate::metadata_names::MODULE_NAMES_MEMBER)?;
         let abi_name = format!("{}{}", declaration.name, NcComInterfaceCompanion::Abi.suffix());
         let abi = rust_ident(&abi_name)?;
         let declaration_identity = module.declaration(&declaration.name).expect("resolved interface identity");
@@ -374,6 +376,7 @@ fn generate_declaration_metadata(
                     rust_abi: #rust_abi,
                     methods: &[#(#methods),*],
                     values: &[#(#values),*],
+                    names: &self::#names_member,
                 };
             }
         }
@@ -396,6 +399,8 @@ fn generate_declaration_metadata(
 fn value_metadata(graph: &Generation<'_>, module: &ResolvedModule, declaration: &Declaration) -> Result<TokenStream, GenerateError> {
     let nc = &graph.support;
     let identity = module.declaration(&declaration.name).expect("resolved declaration");
+    let id = guid_literal(nc, identity.id);
+    let abi_signature = signature_literal(identity.abi_signature);
     let qualified_name = Literal::string(&identity.qualified_name);
     let rust_type = Literal::string(&public_rust_path(graph, module, &declaration.name)?);
     let shape = match &declaration.kind {
@@ -441,7 +446,7 @@ fn value_metadata(graph: &Generation<'_>, module: &ResolvedModule, declaration: 
         }
         DeclarationKind::Interface(_) => unreachable!("interfaces are handled separately"),
     };
-    Ok(quote! { #nc::idl_metadata::TypeMetadata { qualified_name: #qualified_name, rust_type: #rust_type, shape: #shape } })
+    Ok(quote! { #nc::idl_metadata::TypeMetadata { id: #id, abi_signature: #abi_signature, qualified_name: #qualified_name, rust_type: #rust_type, shape: #shape } })
 }
 
 /// Keeps authoring metadata on the same public Rust import path as generated contracts.
@@ -480,30 +485,27 @@ fn value_type_metadata(graph: &Generation<'_>, module: &ResolvedModule, ty: &Idl
             };
             Ok(quote! { #nc::idl_metadata::ValueType::Scalar(#nc::idl_metadata::ScalarType::#variant) })
         }
-        IdlType::Named(name) if builtin_object_type(nc, name).is_some() => {
-            let name = Literal::string(&name.segments.join("."));
-            Ok(quote! { #nc::idl_metadata::ValueType::Object(#name) })
-        }
         IdlType::Named(name) if name.is_str() => Ok(quote! { #nc::idl_metadata::ValueType::Text }),
         IdlType::Named(name) => {
+            if let Some(target) = interface_metadata::intrinsic(name) {
+                let iid = guid_literal(nc, target.iid);
+                return Ok(quote! { #nc::idl_metadata::ValueType::Object(#iid) });
+            }
             let resolved = resolve(graph, module, name)?;
-            let qualified = Literal::string(&resolved.identity.qualified_name);
+            let id = guid_literal(nc, resolved.identity.id);
             Ok(match resolved.declaration.kind {
-                DeclarationKind::Interface(_) => quote! { #nc::idl_metadata::ValueType::Object(#qualified) },
-                _ => quote! { #nc::idl_metadata::ValueType::Named(#qualified) },
+                DeclarationKind::Interface(_) => quote! { #nc::idl_metadata::ValueType::Object(#id) },
+                _ => quote! { #nc::idl_metadata::ValueType::Named(#id) },
             })
         }
-        IdlType::ComWeak(value) => {
-            let IdlType::Named(name) = value.as_ref() else {
-                return Err(GenerateError::new("weak target is not a contract"));
-            };
-            let qualified = match builtin_object_type(nc, name) {
-                Some(_) => name.segments.join("."),
-                None => resolve(graph, module, name)?.identity.qualified_name.clone(),
-            };
-            Ok(quote! { #nc::idl_metadata::ValueType::WeakObject(#qualified) })
+        IdlType::ComArc(value) => {
+            let iid = guid_literal(nc, interface_metadata::target(graph, module, value)?.iid);
+            Ok(quote! { #nc::idl_metadata::ValueType::Object(#iid) })
         }
-        IdlType::ComArc(value) | IdlType::ComBox(value) => value_type_metadata(graph, module, value),
+        IdlType::ComWeak(value) => {
+            let iid = guid_literal(nc, interface_metadata::target(graph, module, value)?.iid);
+            Ok(quote! { #nc::idl_metadata::ValueType::WeakObject(#iid) })
+        }
         IdlType::Vector(value) => {
             let value = value_type_metadata(graph, module, value)?;
             Ok(quote! { #nc::idl_metadata::ValueType::Sequence(&#value) })
@@ -513,7 +515,7 @@ fn value_type_metadata(graph: &Generation<'_>, module: &ResolvedModule, ty: &Idl
             let len = Literal::u32_unsuffixed(*len);
             Ok(quote! { #nc::idl_metadata::ValueType::Array(&#element, #len) })
         }
-        IdlType::Borrowed(_) | IdlType::BorrowedMut(_) | IdlType::UnsizedSlice(_) | IdlType::Slice(_) | IdlType::OutputSlice(_) => {
+        IdlType::ComBox(_) | IdlType::Borrowed(_) | IdlType::BorrowedMut(_) | IdlType::UnsizedSlice(_) | IdlType::Slice(_) | IdlType::OutputSlice(_) => {
             Err(GenerateError::new("call-only type requires explicit method ownership metadata"))
         }
     }

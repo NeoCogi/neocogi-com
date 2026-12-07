@@ -4,3 +4,6 @@
 pub(crate) const VALUE_METADATA_MEMBER: &str = "IDL_TYPE";
 /// Interface authoring metadata occupies its generated ABI marker's namespace.
 pub(crate) const INTERFACE_METADATA_MEMBER: &str = "IDL_INTERFACE";
+
+/// Shared name table in the namespace of an ordinary generated module.
+pub(crate) const MODULE_NAMES_MEMBER: &str = "IDL_NAMES";

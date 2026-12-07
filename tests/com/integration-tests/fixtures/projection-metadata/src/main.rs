@@ -60,7 +60,7 @@ fn print_inspection() {
 /// Both compiled descriptor formats must describe each authored borrow.
 #[cfg(feature = "inspect")]
 fn check_borrow_metadata() {
-    use neocogi_com_sdk::idl_metadata::{MethodType, ReturnProjection, ValueType};
+    use neocogi_com_sdk::idl_metadata::{MethodType, ReturnProjection};
     use neocogi_com_sdk::{
         NcAbiPassingDescriptor, NcAbiReceiver, NcAbiTypeDescriptor, NcInterfaceDescriptor, NC_ABI_PASSING_COM_MUT, NC_ABI_PASSING_COM_MUT_OUT,
         NC_ABI_PASSING_COM_REF, NC_ABI_PASSING_COM_REF_OUT, NC_ABI_PASSING_OPTIONAL_COM_MUT, NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT,
@@ -73,8 +73,8 @@ fn check_borrow_metadata() {
         NC_ABI_THREADING_THREAD_SEND,
         NcAbiTypeDescriptor::from_interface(ITransferLoanAbi::INTERFACE_ID),
     );
-    let borrow = ValueType::Object("test.projection.ILoan");
-    let transfer = ValueType::Object("test.projection.ITransferLoan");
+    let borrow = ILoanAbi::IID;
+    let transfer = ITransferLoanAbi::IID;
     assert_eq!(ILoanMethodsAbi::THREADING.as_raw(), NC_ABI_THREADING_THREAD_SAFE);
     // Native descriptors keep own slots. Rust inspection lists the inherited
     // specialization first, then the methods declared on the derived interface.
@@ -101,7 +101,7 @@ fn check_borrow_metadata() {
             "loan_find",
             NcAbiReceiver::Shared,
             ReturnProjection::Direct,
-            Some((NC_ABI_PASSING_COM_REF, MethodType::Borrowed(borrow))),
+            Some((NC_ABI_PASSING_COM_REF, MethodType::BorrowedInterface(borrow))),
             NC_ABI_PASSING_OPTIONAL_COM_REF_OUT,
             MethodType::OptionalBorrowedInterfaceResult(borrow),
             sync_slot,
@@ -163,7 +163,12 @@ fn check_borrow_metadata() {
     let own = own_methods(derived, expected.len() - inherited.len());
     let rust = black_box(&ILoanMethodsAbi::IDL_INTERFACE);
     println!("{}", rust.qualified_name);
+    let value_id = black_box(NameTableRetentionValue::IDL_TYPE.id);
+    assert!(rust.value(value_id).is_none());
+    println!("{}", rust.names.value_name(value_id).unwrap());
     assert_eq!(rust.methods.len(), expected.len());
+    assert_eq!(rust.names.interface(borrow), Some((ILoanAbi::IDL_INTERFACE.identity, "test.projection.ILoan")));
+    assert_eq!(rust.names.interface(transfer), Some((ITransferLoanAbi::IDL_INTERFACE.identity, "test.projection.ITransferLoan")));
 
     for ((native, rust), (name, receiver, projection, input, native_result, rust_result, (threading, identity))) in
         inherited.iter().chain(own).zip(rust.methods).zip(expected)

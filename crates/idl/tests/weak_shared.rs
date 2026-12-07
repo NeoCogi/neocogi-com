@@ -85,6 +85,7 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
             fn capture(&mut self, values: &References) -> Result<()>;
             fn shared(&self) -> Result<ComWeak<Shared>>;
             fn optional_shared(&self) -> Option<ComArc<Shared>>;
+            fn text_len(&self, value: &str) -> Result<u32>;
             fn check_shared(&self, values: &SharedReferences) -> Result<u32>;
             fn event(&mut self, value: &WeakEvent) -> Result<()>;
         }

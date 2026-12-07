@@ -832,6 +832,14 @@ may coexist while disconnected; factories and COM pointer transfers reject an
 incompatible connection. Registration no longer enforces one module revision
 per process.
 
+Ordinary generated Rust bindings also expose local `IDL_TYPE`,
+`IDL_INTERFACE` and `IDL_NAMES` records. A type reference in these records
+carries its resolved value GUID or interface IID. The module's name table
+provides canonical names and exact callable identities. The records use
+Rust static references within the defining binary. The C-shaped descriptors
+define the native inspection and validation contracts.
+[Generated IDL metadata](contracts/IDL_MODULES.md#generated-idl-metadata)
+
 ## Runtime and global registry
 
 Native Rust loading and owned inspection reject an interior NUL before entering

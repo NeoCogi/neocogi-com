@@ -23,6 +23,9 @@ interface MetadataRetentionSentinelTop: MetadataRetentionSentinelLeft + Metadata
 
 }
 
+/// A standalone value that can be found by GUID on the module's name table.
+struct NameTableRetentionValue { value: u32 }
+
 #[threading(sync)]
 interface ILoan {}
 

@@ -227,7 +227,7 @@ fn imported_interface_export_inventory_matches_both_actual_surfaces() {
         })
         .collect();
     let mut expected = family;
-    expected.extend(["MODULE_ID", "ABI_FINGERPRINT", "MODULE_NAME"].map(str::to_owned));
+    expected.extend(["MODULE_ID", "ABI_FINGERPRINT", "MODULE_NAME", "IDL_NAMES"].map(str::to_owned));
     expected.insert(paths.dependency_namespace().unwrap().to_string());
     assert_eq!(explicit, [expected]);
 }

@@ -6,6 +6,11 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Use `ScalarType` in NCIDL and generated Rust metadata. Resolve named values
+  by declaration GUID and callable types by IID. Generated modules expose
+  `IDL_NAMES` for canonical names and exact callable identities. The compiler
+  reserves the three intrinsic IIDs for callable interfaces.
+
 - Name the persistence constructor interface `ObjectFactory`, its caller-owned
   registry `ObjectFactoryRegistry`, and its native registration slot
   `register_object_factory`. Rebuild hosts and factory implementations together

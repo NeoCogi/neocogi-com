@@ -51,6 +51,10 @@ mod tests {
         }
         fn shared(&self) -> Result<ComWeak<SharedAbi>, NcStatus> { Ok(self.shared.clone()) }
         fn optional_shared(&self) -> Option<ComArc<SharedAbi>> { self.shared.upgrade().unwrap() }
+        fn text_len(&self, value: NcCopyFromBufferOffset<'_, u8>) -> Result<u32, NcStatus> {
+            let text = std::str::from_utf8(value.as_slice()).map_err(|_| NC_E_INVALID_ARG)?;
+            Ok(text.len() as u32)
+        }
         fn check_shared(&self, values: NcValueRef<'_, SharedReferences>) -> Result<u32, NcStatus> {
             let values = values.to_owned()?;
             assert!(values.observer.upgrade()?.is_none());
@@ -120,7 +124,18 @@ mod tests {
         assert!(copied.many[0].upgrade().unwrap().is_none());
         assert!(copied.fixed[1].same_object(&weak));
         let neocogi_com_sdk::idl_metadata::TypeShape::Struct(fields) = References::IDL_TYPE.shape else { panic!("record metadata") };
-        assert_eq!(fields[0].ty, neocogi_com_sdk::idl_metadata::ValueType::WeakObject("proof.weak.Counter"));
+        use neocogi_com_sdk::idl_metadata::{MethodType, ScalarType, ValueType};
+        assert_eq!(fields[0].ty, ValueType::WeakObject(CounterAbi::IID));
+        assert_eq!(IDL_NAMES.interface(CounterAbi::IID), Some((CounterAbi::IDL_INTERFACE.identity, "proof.weak.Counter")));
+        let metadata = StoreAbi::IDL_INTERFACE;
+        assert_eq!(metadata.value(References::IDL_TYPE.id), Some(&References::IDL_TYPE));
+        let method = |name| metadata.methods.iter().find(|method| method.name == name).unwrap();
+        assert_eq!(method("get").returns, MethodType::Value(ValueType::WeakObject(CounterAbi::IID)));
+        assert_eq!(method("take_with_flags").parameters[0].ty, MethodType::OutputBuffer(ValueType::Scalar(ScalarType::Bool)));
+        assert_eq!(method("capture").parameters[0].ty, MethodType::BorrowedValue(References::IDL_TYPE.id));
+        assert_eq!(method("optional_shared").returns, MethodType::OptionalOwnedInterface(SharedAbi::IID));
+        assert_eq!(method("text_len").parameters[0].ty, MethodType::BorrowedText);
+        assert_eq!(store.text_len(NcCopyFromBufferOffset::new(0, "café".as_bytes())), Ok(5));
         // SAFETY: these are immutable generated descriptor graphs.
         let signature = unsafe { format_method_signature(&StoreAbi::METHOD_DESCRIPTORS[0]) }.unwrap();
         assert!(signature.contains("com_weak_out<"), "{signature}");

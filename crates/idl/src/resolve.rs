@@ -819,6 +819,12 @@ fn validate_generated_names(graph: &ResolvedModules, module: &ResolvedModule) ->
     }
 
     let mut diagnostics = Vec::new();
+    if let Some((origin, _)) = occupied.get(crate::metadata_names::MODULE_NAMES_MEMBER) {
+        diagnostics.push(
+            Diagnostic::new("EIDL021", "IDL_NAMES is reserved for generated module metadata")
+                .primary(origin, "this declaration or import exposes the conflicting name"),
+        );
+    }
     let local = source.declarations.iter().map(|declaration| Ok((declaration, &declaration.span)));
     let imported = source.imports.iter().map(|import| {
         graph
@@ -2534,11 +2540,16 @@ fn error(module: Option<&str>, message: impl Into<String>) -> ResolutionError {
 
 /// Recognizes core object capabilities without manufacturing IDL declarations.
 pub(crate) fn builtin_object(name: &NamedType) -> Option<neocogi_com::NcInterfaceId> {
-    use neocogi_com::ComInterface;
+    builtin_object_metadata(name).map(|(_, identity)| identity)
+}
+
+/// Canonical display name and exact identity for one intrinsic interface.
+pub(crate) fn builtin_object_metadata(name: &NamedType) -> Option<(&'static str, neocogi_com::NcInterfaceId)> {
+    use neocogi_com::{ComInterface, INcBytesAbi, INcStringAbi, IUnknown};
     match name.binding {
-        Binding::Intrinsic(Intrinsic::Unknown) => Some(neocogi_com::IUnknown::INTERFACE_ID),
-        Binding::Intrinsic(Intrinsic::Bytes) => Some(neocogi_com::INcBytesAbi::INTERFACE_ID),
-        Binding::Intrinsic(Intrinsic::String) => Some(neocogi_com::INcStringAbi::INTERFACE_ID),
+        Binding::Intrinsic(Intrinsic::Unknown) => Some((neocogi_com::IUNKNOWN_QUALIFIED_NAME, IUnknown::INTERFACE_ID)),
+        Binding::Intrinsic(Intrinsic::Bytes) => Some((neocogi_com::QUALIFIED_NAME_INC_BYTES, INcBytesAbi::INTERFACE_ID)),
+        Binding::Intrinsic(Intrinsic::String) => Some((neocogi_com::QUALIFIED_NAME_INC_STRING, INcStringAbi::INTERFACE_ID)),
         _ => None,
     }
 }

@@ -9,7 +9,8 @@
 //! domain may copy their contents into its own transport format; these Rust
 //! structs are not a cross-library ABI. Physical descriptors and signatures
 //! remain responsible for COM call compatibility. This module stores no global
-//! registry and assigns no application meaning to methods or value types.
+//! runtime registry. Each generated module supplies its own names and callable
+//! identities, and application policy belongs to the consumer.
 //!
 //! Local names and complete signatures use Rust static borrows, rather than raw
 //! physical descriptor pointers. Safe record construction therefore establishes
@@ -29,11 +30,11 @@ pub enum ValueType {
     /// Owned UTF-8 text.
     Text,
     /// Canonical identity of another value definition.
-    Named(&'static str),
+    Named(NcGuid),
     /// Canonical identity of an explicitly retained COM capability.
-    Object(&'static str),
+    Object(NcGuid),
     /// Canonical interface identity of shared weak bookkeeping, without a value owner.
-    WeakObject(&'static str),
+    WeakObject(NcGuid),
     /// Explicitly indirect owned sequence.
     Sequence(&'static ValueType),
     /// Inline fixed-size array.
@@ -45,7 +46,7 @@ pub enum ValueType {
 pub struct FieldMetadata {
     /// Field identifier, or the zero-based tuple position as decimal text.
     pub name: &'static str,
-    /// Structural type expression; named edges use canonical qualified identities.
+    /// Structural type expression; named edges use resolved declaration GUIDs.
     pub ty: ValueType,
 }
 
@@ -83,6 +84,10 @@ pub enum TypeShape {
 /// A generated IDL aggregate and its public Rust payload location.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TypeMetadata {
+    /// Resolved nominal identity of the declaration or closed specialization.
+    pub id: NcGuid,
+    /// Exact declaration signature used by the generated value.
+    pub abi_signature: &'static [u8; 32],
     /// Exact logical module and declaration name.
     pub qualified_name: &'static str,
     /// Public Rust path for tools that generate typed consumers.
@@ -100,29 +105,33 @@ pub enum MethodType {
     /// Repeatable by-value data or a retained shared/weak capability.
     Value(ValueType),
     /// One exclusive interface owner transferred through the call.
-    ExclusiveObject(&'static str),
-    /// Call-scoped view of data or an interface, without escaping ownership.
-    Borrowed(ValueType),
+    ExclusiveObject(NcGuid),
+    /// Call-scoped view of a named value, identified by its declaration GUID.
+    BorrowedValue(NcGuid),
+    /// Call-scoped UTF-8 text.
+    BorrowedText,
+    /// Required read-only interface borrow in an input slot.
+    BorrowedInterface(NcGuid),
     /// Optional read-only interface borrow in an input slot.
-    OptionalBorrowedInterface(ValueType),
+    OptionalBorrowedInterface(NcGuid),
     /// Live interface borrow permitting mutable dispatch in an input slot.
-    MutableBorrowedInterface(ValueType),
+    MutableBorrowedInterface(NcGuid),
     /// Optional mutable interface borrow in an input slot.
-    OptionalMutableBorrowedInterface(ValueType),
+    OptionalMutableBorrowedInterface(NcGuid),
     /// Shared target borrow tied to the receiver borrow.
-    BorrowedInterfaceResult(ValueType),
+    BorrowedInterfaceResult(NcGuid),
     /// Optional shared target borrow tied to the receiver borrow.
-    OptionalBorrowedInterfaceResult(ValueType),
+    OptionalBorrowedInterfaceResult(NcGuid),
     /// Exclusive target borrow tied to the receiver borrow.
-    MutableBorrowedInterfaceResult(ValueType),
+    MutableBorrowedInterfaceResult(NcGuid),
     /// Optional exclusive target borrow tied to the receiver borrow.
-    OptionalMutableBorrowedInterfaceResult(ValueType),
+    OptionalMutableBorrowedInterfaceResult(NcGuid),
     /// Optional transfer of one shared owner with two-null absence.
-    OptionalOwnedInterface(ValueType),
+    OptionalOwnedInterface(NcGuid),
     /// Optional read-only interface borrow delivered through a synchronous callback.
-    ScopedBorrowedInterface(ValueType),
+    ScopedBorrowedInterface(NcGuid),
     /// Optional exclusive target borrow delivered through a synchronous callback.
-    ScopedMutableBorrowedInterface(ValueType),
+    ScopedMutableBorrowedInterface(NcGuid),
     /// Read-only caller-provided element sequence.
     InputBuffer(ValueType),
     /// Caller-provided storage initialized through checked output completion.
@@ -177,6 +186,35 @@ pub struct InterfaceIdentity {
     pub abi_signature: &'static [u8; 32],
 }
 
+/// Names and exact interface identities reachable in one generated module.
+///
+/// Value GUIDs and IIDs have separate namespaces. Each slice contains one
+/// entry per GUID and is sorted by its canonical UUID bytes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MetadataNames {
+    /// Named value declarations and their canonical display names.
+    pub values: &'static [(NcGuid, &'static str)],
+    /// Referenced callable contracts and their canonical display names.
+    pub interfaces: &'static [(InterfaceIdentity, &'static str)],
+}
+
+impl MetadataNames {
+    /// Finds the name for a value declaration GUID in this module's metadata.
+    pub fn value_name(&self, id: NcGuid) -> Option<&'static str> {
+        let index = self.values.binary_search_by_key(&id.to_uuid_bytes(), |(id, _)| id.to_uuid_bytes()).ok()?;
+        Some(self.values[index].1)
+    }
+
+    /// Finds the exact interface identity and name for an IID in this module's metadata.
+    pub fn interface(&self, iid: NcGuid) -> Option<(InterfaceIdentity, &'static str)> {
+        let index = self
+            .interfaces
+            .binary_search_by_key(&iid.to_uuid_bytes(), |(identity, _)| identity.iid.to_uuid_bytes())
+            .ok()?;
+        Some(self.interfaces[index])
+    }
+}
+
 /// One callable interface, inherited methods and reachable value definitions.
 ///
 /// Static Rust references retain their backing lifetime through safe construction.
@@ -199,4 +237,13 @@ pub struct InterfaceMetadata {
     pub methods: &'static [MethodMetadata],
     /// Finite definitions reachable from this interface chain and method types.
     pub values: &'static [TypeMetadata],
+    /// Names of declarations referenced by metadata in this output module.
+    pub names: &'static MetadataNames,
+}
+
+impl InterfaceMetadata {
+    /// Finds the bound value definition selected for this interface's methods.
+    pub fn value(&self, id: NcGuid) -> Option<&'static TypeMetadata> {
+        self.values.iter().find(|value| value.id == id)
+    }
 }

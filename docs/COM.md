@@ -174,10 +174,12 @@ regenerates bindings after an IDL edit; no separate native artifact is built.
 
 `neocogi_com_sdk::idl_metadata` supplies static descriptions that tools can read
 without depending on the compiler. `InterfaceAbi::IDL_INTERFACE` describes
-methods and their argument/result types; `Value::IDL_TYPE` describes fields,
-enum cases or bit flags. These records stay local to their defining binary.
-Domains own any transported catalog format and its application rules; see
-[generated IDL metadata](contracts/IDL_MODULES.md#generated-idl-metadata).
+methods and their argument and result types. `Value::IDL_TYPE` provides the
+declaration GUID, signature and shape. Each generated module exposes
+`IDL_NAMES` for looking up canonical names and exact callable identities.
+These records stay local to their defining binary. Applications define the
+format and policy for any metadata they transport.
+[Generated IDL metadata](contracts/IDL_MODULES.md#generated-idl-metadata)
 
 ## Implementing interfaces
 

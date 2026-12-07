@@ -4,16 +4,58 @@ use super::*;
 use crate::{DeclarationIdentity, codegen::model::ParentProjection};
 use std::collections::HashMap;
 
-/// Emits a required digest borrow directly, without reading a physical descriptor.
-pub(super) fn identity(nc: &syn::Path, value: &DeclarationIdentity) -> TokenStream {
-    let iid = guid_literal(nc, value.id);
-    let signature = signature_literal(value.abi_signature);
-    quote! {
-        #nc::idl_metadata::InterfaceIdentity {
-            iid: #iid,
-            abi_signature: #signature,
-        }
+/// One bound callable target and its canonical display name.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) struct InterfaceName<'a> {
+    /// Nominal interface identity.
+    pub(super) iid: neocogi_com::NcGuid,
+    /// Complete signature of the bound interface.
+    pub(super) signature: &'a [u8; 32],
+    /// Canonical name, independent of a reference's spelling.
+    pub(super) qualified_name: &'a str,
+}
+
+impl<'a> From<&'a DeclarationIdentity> for InterfaceName<'a> {
+    fn from(value: &'a DeclarationIdentity) -> Self {
+        Self { iid: value.id, signature: &value.abi_signature, qualified_name: &value.qualified_name }
     }
+}
+
+impl InterfaceName<'_> {
+    /// Emits the exact identity using static Rust borrows.
+    pub(super) fn identity_tokens(self, nc: &syn::Path) -> TokenStream {
+        let iid = guid_literal(nc, self.iid);
+        let signature = signature_literal(*self.signature);
+        quote! { #nc::idl_metadata::InterfaceIdentity { iid: #iid, abi_signature: #signature } }
+    }
+}
+
+/// Resolves one intrinsic through its core-owned name and signature.
+pub(super) fn intrinsic(name: &NamedType) -> Option<InterfaceName<'static>> {
+    let (qualified_name, identity) = crate::resolve::builtin_object_metadata(name)?;
+    // SAFETY: The three intrinsic signatures are complete static core constants.
+    let signature = unsafe { identity.abi_signature.as_digest() }.expect("complete intrinsic interface signature");
+    Some(InterfaceName { iid: identity.iid, signature, qualified_name })
+}
+
+/// Selects the callable identity of an already bound interface payload.
+pub(super) fn target<'a>(graph: &Generation<'a>, module: &ResolvedModule, ty: &IdlType) -> Result<InterfaceName<'a>, GenerateError> {
+    let IdlType::Named(name) = ty else {
+        return Err(GenerateError::new("interface metadata payload must name an interface"));
+    };
+    if let Some(target) = intrinsic(name) {
+        return Ok(target);
+    }
+    let resolved = resolve(graph, module, name)?;
+    if !matches!(resolved.declaration.kind, DeclarationKind::Interface(_)) {
+        return Err(GenerateError::new("interface metadata payload resolves to a value"));
+    }
+    Ok(InterfaceName::from(resolved.identity))
+}
+
+/// Emits an exact declared identity, without reading a physical descriptor.
+pub(super) fn identity(nc: &syn::Path, value: &DeclarationIdentity) -> TokenStream {
+    InterfaceName::from(value).identity_tokens(nc)
 }
 
 /// One row in the resolved derived-first projection order.

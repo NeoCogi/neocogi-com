@@ -1287,7 +1287,7 @@ fn imported_interface_paths_construct_implementations() {
 /// associated-type method calls never mention a named Wrapper or VTable.
 fn imported_rival_source() -> String {
     let mut source = String::from(
-        "#[allow(dead_code)] pub mod rival { pub const MODULE_NAME: &str = \"wrong\"; pub const MODULE_ID: () = (); pub const ABI_FINGERPRINT: () = ();\n",
+        "#[allow(dead_code)] pub mod rival { pub const MODULE_NAME: &str = \"wrong\"; pub const MODULE_ID: () = (); pub const ABI_FINGERPRINT: () = (); pub const IDL_NAMES: () = ();\n",
     );
     for companion in neocogi_com::NcComInterfaceCompanion::ALL {
         let name = format!("IBase{}", companion.suffix());
@@ -1315,7 +1315,7 @@ fn cargo_imported_interface_families_preserve_precedence() {
     let resolved = graph(IMPORTED_BASE, Some(IMPORTING_MODULE));
     let owner = resolved.module("proof.service").unwrap();
     fixture.write("src/lib.rs", &format!(
-        "{}\n#[test] fn consumer_metadata_keeps_its_owner() {{ assert_eq!(binding_implementation::service::MODULE_NAME, \"proof.service\"); assert_eq!(binding_implementation::service::MODULE_ID.to_uuid_bytes(), {:?}); assert_eq!(binding_implementation::service::ABI_FINGERPRINT, {:?}); }}",
+        "{}\n#[test] fn consumer_metadata_keeps_its_owner() {{ assert_eq!(binding_implementation::service::MODULE_NAME, \"proof.service\"); assert_eq!(binding_implementation::service::MODULE_ID.to_uuid_bytes(), {:?}); assert_eq!(binding_implementation::service::ABI_FINGERPRINT, {:?}); assert_eq!(binding_implementation::service::IDL_NAMES.value_name(binding_implementation::service::Anchor::IDL_TYPE.id), Some(\"proof.service.Anchor\")); }}",
         imported_host_source(), owner.module_id.to_uuid_bytes(), owner.abi_fingerprint,
     ));
     for (label, selection) in [

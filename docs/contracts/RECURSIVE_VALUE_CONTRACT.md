@@ -447,12 +447,16 @@ tracks the current canonical encoding independently of the native COM ABI.
 
 ## COM inspection graph
 
-`neocogi_com_sdk::idl_metadata::ValueType` describes scalar, text, named, object,
-weak capability, sequence and array fields as structured data. Optional fields
-reference an ordinary named enum definition. Each enum alternative records its
-exact tag. An interface's `IDL_INTERFACE.values` contains the definitions reached
-through its ordinary methods and required projections. Object references remain
-capabilities; their additional methods have separate interface metadata.
+`neocogi_com_sdk::idl_metadata::ValueType` describes scalar, text, named, shared
+object, weak object, sequence and array fields. Named references carry a
+declaration GUID. An optional field points to its closed enum definition, and
+each alternative records its exact tag. A recursive field can refer back to its
+own definition by GUID. `IDL_INTERFACE.value(guid)` finds a definition reached
+through the interface's ordinary methods and required projections.
+
+Shared and weak object fields carry the target IID. The generated module's
+`IDL_NAMES` resolves these IIDs to exact callable identities and names. It also
+provides names for value GUIDs. Each callable target has its own method metadata.
 
 The runtime's [plugin inspection](../abi.md#runtime-and-global-registry)
 reads plugin and root-factory descriptors. Source-level value definitions remain

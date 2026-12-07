@@ -151,6 +151,27 @@ mod unit_tests {
             ScalarType::F32, ScalarType::F64, ScalarType::Guid, ScalarType::Status,
         ];
         assert!(fields.iter().map(|field| field.ty).eq(scalars.map(ValueType::Scalar)));
+        let TypeShape::Struct(observer) = NamedObserver::IDL_TYPE.shape else { panic!("struct metadata") };
+        assert_eq!(observer[0].ty, ValueType::WeakObject(IUnknown::IID));
+        assert_eq!(IDL_NAMES.value_name(IUnknown::IID), Some("proof.units.NamedObserver"));
+        let (identity, name) = IDL_NAMES.interface(IUnknown::IID).unwrap();
+        assert_eq!(name, "IUnknown");
+        assert_eq!(NcAbiDigest::from_static(identity.abi_signature), <IUnknown as ComInterface>::ABI_SIGNATURE);
+        let TypeShape::Struct(owners) = IntrinsicOwners::IDL_TYPE.shape else { panic!("struct metadata") };
+        for (field, id, name) in [
+            (&owners[0], INcBytesAbi::INTERFACE_ID, QUALIFIED_NAME_INC_BYTES),
+            (&owners[1], INcStringAbi::INTERFACE_ID, QUALIFIED_NAME_INC_STRING),
+        ] {
+            assert_eq!(field.ty, ValueType::Object(id.iid));
+            let (identity, actual_name) = IDL_NAMES.interface(id.iid).unwrap();
+            assert_eq!(actual_name, name);
+            assert_eq!(NcAbiDigest::from_static(identity.abi_signature), id.abi_signature);
+        }
+        let metadata = IUnitsAbi::IDL_INTERFACE;
+        let method = |name| metadata.methods.iter().find(|method| method.name == name).unwrap();
+        use neocogi_com_sdk::idl_metadata::MethodType;
+        assert_eq!(method("buffers").parameters[0].ty, MethodType::InputBuffer(ValueType::Unit));
+        assert_eq!(method("finish").returns, MethodType::Value(ValueType::Object(IUnknown::IID)));
         let value = Scalars {
             boolean: true,
             i8_value: -2, i16_value: -4, i32_value: -8, i64_value: -16,
