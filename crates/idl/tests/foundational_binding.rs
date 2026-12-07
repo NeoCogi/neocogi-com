@@ -95,30 +95,34 @@ fn nil_callable_ids_are_rejected_before_specialization_or_generation() {
     .unwrap();
 }
 
-/// The canonical object root has one callable identity, even outside a class declaration.
+/// Intrinsics outside the declaration map own their callable IIDs.
 #[test]
-fn explicit_iunknown_iid_is_reserved_for_the_intrinsic() {
-    for parameters in ["", "<T>"] {
-        let source = format!("#[id(\"00000000-0000-0000-c000-000000000046\")] interface Alias{parameters} {{}}");
-        let error = resolve_modules(vec![module("proof/reserved.ncidl", &source)]).unwrap_err();
-        let neocogi_idl::ModuleGraphError::Resolution(error) = error else {
-            panic!("expected semantic diagnostics")
-        };
-        assert_eq!(error.diagnostics[0].code, "EIDL075");
-        assert_eq!(error.diagnostics[0].labels[0].span.path(), "proof/reserved.ncidl");
-        assert!(error.to_string().contains("reserved for IUnknown"));
+fn intrinsic_iids_are_reserved_in_the_callable_namespace() {
+    for (name, id) in [
+        ("IUnknown", neocogi_com::IID_IUNKNOWN),
+        ("INcBytes", neocogi_com::IID_INC_BYTES),
+        ("INcString", neocogi_com::IID_INC_STRING),
+    ] {
+        for parameters in ["", "<T>"] {
+            let source = format!(r#"#[id("{id}")] interface Alias{parameters} {{}}"#);
+            let error = resolve_modules(vec![module("proof/reserved.ncidl", &source)]).unwrap_err();
+            let neocogi_idl::ModuleGraphError::Resolution(error) = error else {
+                panic!("expected semantic diagnostics")
+            };
+            assert_eq!(error.diagnostics[0].code, "EIDL075");
+            assert_eq!(error.diagnostics[0].labels[0].span.path(), "proof/reserved.ncidl");
+            assert!(error.to_string().contains(&format!("reserved for {name}")));
+        }
+        let source = format!(
+            r#"
+            #[id("{id}")]
+            struct Value {{ number: u32 }}
+            interface Ordinary {{ fn borrow(&self, value: &{name}) -> Result<Value>; }}
+            "#
+        );
+        let graph = resolve_modules(vec![module("proof/reserved.ncidl", &source)]).unwrap();
+        neocogi_idl::generate_rust(&graph, "proof.reserved").unwrap();
     }
-    let graph = resolve_modules(vec![module(
-        "proof/reserved.ncidl",
-        r#"
-        #[id("00000000-0000-0000-c000-000000000046")]
-        struct Value { number: u32 }
-        #[id("00000000-0000-0000-c000-000000000047")]
-        interface Ordinary { fn borrow(&self, value: &IUnknown) -> Result<Value>; }
-        "#,
-    )])
-    .unwrap();
-    neocogi_idl::generate_rust(&graph, "proof.reserved").unwrap();
 }
 
 /// Builds genuine peers with an unrelated bystander and optional requesting-local

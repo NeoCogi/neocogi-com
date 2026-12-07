@@ -578,12 +578,17 @@ fn build_entries(modules: Vec<Module>) -> Result<Vec<ModuleEntry>, ResolutionErr
                         "choose a nonnil explicit ID or an identity derived from the qualified name",
                     ));
                 }
-                // Every owned object implements IUnknown even when its IDL omits it.
-                if id == neocogi_com::IID_IUNKNOWN {
+                // Intrinsic interfaces are resolved outside the declaration map.
+                let intrinsics = [
+                    (neocogi_com::IID_IUNKNOWN, "IUnknown"),
+                    (neocogi_com::IID_INC_BYTES, "INcBytes"),
+                    (neocogi_com::IID_INC_STRING, "INcString"),
+                ];
+                if let Some((_, name)) = intrinsics.into_iter().find(|(intrinsic, _)| *intrinsic == id) {
                     return Err(source_error(
                         "EIDL075",
                         &declaration.span,
-                        "the callable interface ID is reserved for IUnknown",
+                        format!("the callable interface ID is reserved for {name}"),
                         "choose a different explicit ID or omit the ID to derive it from the qualified name",
                     ));
                 }
