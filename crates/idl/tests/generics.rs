@@ -381,7 +381,20 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
             assert_eq!(descriptor.names.value_name(node.id), Some(node.qualified_name));
             let neocogi_com_sdk::idl_metadata::TypeShape::Struct(fields) = node.shape else {{ panic!("record shape") }};
             let neocogi_com_sdk::idl_metadata::ValueType::Sequence(child) = fields[1].ty else {{ panic!("recursive sequence") }};
-            assert_eq!(*child, neocogi_com_sdk::idl_metadata::ValueType::Named(node.id));
+            let neocogi_com_sdk::idl_metadata::ValueType::Named(reference) = *child else {{ panic!("named recursive field") }};
+            assert_eq!(reference.id, node.id);
+            assert_eq!(reference.definition().unwrap().id, node.id);
+            use neocogi_com_sdk::idl_metadata::{{FieldMetadata, NamedValue, ValueType}};
+            use neocogi_com_sdk::persistence::schema::{{ClassSchema, encode_schema, saved_type_id, schema_len}};
+            const ROOT: ClassSchema = ClassSchema::record("proof.Root", &[FieldMetadata {{
+                name: "node",
+                ty: ValueType::Named(NamedValue::of::<producer::{node}>()),
+            }}]);
+            static SCHEMA: [u8; schema_len(ROOT)] = encode_schema(ROOT);
+            const SAVED: neocogi_com_sdk::TypeId = saved_type_id(ROOT.nominal, &SCHEMA);
+            let count_at = b"neocogi.persisted-stream.v1\0".len();
+            assert_eq!(&SCHEMA[count_at..count_at + 4], &2u32.to_be_bytes());
+            assert_ne!(SAVED.guid, ROOT.nominal);
         }}
     "#
         ),

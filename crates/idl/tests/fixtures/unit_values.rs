@@ -152,7 +152,7 @@ mod unit_tests {
         ];
         assert!(fields.iter().map(|field| field.ty).eq(scalars.map(ValueType::Scalar)));
         let TypeShape::Struct(observer) = NamedObserver::IDL_TYPE.shape else { panic!("struct metadata") };
-        assert_eq!(observer[0].ty, ValueType::WeakObject(IUnknown::IID));
+        assert!(matches!(observer[0].ty, ValueType::WeakObject(identity) if identity.iid == IUnknown::IID));
         assert_eq!(IDL_NAMES.value_name(IUnknown::IID), Some("proof.units.NamedObserver"));
         let (identity, name) = IDL_NAMES.interface(IUnknown::IID).unwrap();
         assert_eq!(name, "IUnknown");
@@ -162,8 +162,8 @@ mod unit_tests {
             (&owners[0], INcBytesAbi::INTERFACE_ID, QUALIFIED_NAME_INC_BYTES),
             (&owners[1], INcStringAbi::INTERFACE_ID, QUALIFIED_NAME_INC_STRING),
         ] {
-            assert_eq!(field.ty, ValueType::Object(id.iid));
             let (identity, actual_name) = IDL_NAMES.interface(id.iid).unwrap();
+            assert_eq!(field.ty, ValueType::Object(identity));
             assert_eq!(actual_name, name);
             assert_eq!(NcAbiDigest::from_static(identity.abi_signature), id.abi_signature);
         }
@@ -171,7 +171,7 @@ mod unit_tests {
         let method = |name| metadata.methods.iter().find(|method| method.name == name).unwrap();
         use neocogi_com_sdk::idl_metadata::MethodType;
         assert_eq!(method("buffers").parameters[0].ty, MethodType::InputBuffer(ValueType::Unit));
-        assert_eq!(method("finish").returns, MethodType::Value(ValueType::Object(IUnknown::IID)));
+        assert!(matches!(method("finish").returns, MethodType::Value(ValueType::Object(identity)) if identity.iid == IUnknown::IID));
         let value = Scalars {
             boolean: true,
             i8_value: -2, i16_value: -4, i32_value: -8, i64_value: -16,

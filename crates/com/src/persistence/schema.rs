@@ -1,0 +1,633 @@
+//! Canonical saved class identity compiled from its field and value definitions.
+
+use neocogi_com::{__nc_abi_digest, guid_from_name};
+use crate::{NC_COM_GUID_NAMESPACE, NcGuid, TypeId};
+use crate::idl_metadata::{FieldMetadata, ScalarType, TypeMetadata, TypeShape, ValueType, VariantPayload};
+
+/// Maximum number of named declarations visited for one persisted class.
+pub const MAX_SCHEMA_DEFINITIONS: usize = 256;
+/// Maximum number of bytes in one registered class description.
+pub const MAX_SCHEMA_BYTES: usize = 1024 * 1024;
+/// Maximum inline type nesting in compiled and registered descriptions.
+pub const MAX_SCHEMA_TYPE_DEPTH: usize = 64;
+
+// Each origin is signed separately even when canonical definitions merge.
+const MAX_SCHEMA_SUPPLIERS: usize = 4096;
+
+const DOMAIN: &[u8] = b"neocogi.persisted-stream.v1\0";
+const CLASS_DOMAIN: &[u8] = b"neocogi.persisted-class.v1\0";
+
+/// Field declaration of a concrete persisted Rust or native class.
+#[derive(Clone, Copy)]
+pub struct ClassSchema {
+    /// Stable class identity before fields are fingerprinted.
+    pub nominal: NcGuid,
+    /// Actual saved fields in source declaration order.
+    pub fields: &'static [FieldMetadata],
+}
+
+impl ClassSchema {
+    /// Builds the root description from the application's stable qualified name.
+    pub const fn record(name: &str, fields: &'static [FieldMetadata]) -> Self {
+        Self { nominal: nominal_guid(name), fields }
+    }
+}
+
+/// Resolves a stable application-qualified class name to its nominal GUID.
+pub const fn nominal_guid(name: &str) -> NcGuid {
+    let bytes = name.as_bytes();
+    let mut input = [0u8; CLASS_DOMAIN.len() + crate::NC_DESCRIPTOR_QUALIFIED_NAME_MAX_LEN];
+    assert!(bytes.len() <= crate::NC_DESCRIPTOR_QUALIFIED_NAME_MAX_LEN, "persistent class name too long");
+
+    let mut offset = 0;
+    while offset < CLASS_DOMAIN.len() {
+        input[offset] = CLASS_DOMAIN[offset];
+        offset += 1;
+    }
+    let mut index = 0;
+    let mut start = true;
+    let mut qualified = false;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'.' {
+            assert!(!start, "empty persistent class name component");
+            start = true;
+            qualified = true;
+        } else {
+            let initial = byte.is_ascii_alphabetic() || byte == b'_';
+            assert!(initial || (!start && byte.is_ascii_digit()), "invalid persistent class name");
+            start = false;
+        }
+        input[offset] = byte;
+        index += 1;
+        offset += 1;
+    }
+    assert!(!start && qualified, "persistent class name must be qualified");
+    guid_from_name(NC_COM_GUID_NAMESPACE, input.split_at(offset).0)
+}
+
+/// Computes the exact canonical schema length at compile time.
+#[doc(hidden)]
+pub const fn schema_len(schema: ClassSchema) -> usize {
+    encode::<0>(schema).len
+}
+
+/// Emits the exact canonical schema bytes once for a concrete class.
+#[doc(hidden)]
+pub const fn encode_schema<const N: usize>(schema: ClassSchema) -> [u8; N] {
+    let output = encode::<N>(schema);
+    assert!(N == output.len && N != 0, "incorrect persisted schema storage size");
+    output.bytes
+}
+
+/// Derives the class+schema GUID from canonical bytes using the shared hash helpers.
+#[doc(hidden)]
+pub const fn saved_type_id(nominal: NcGuid, bytes: &[u8]) -> TypeId {
+    TypeId {
+        guid: guid_from_name(nominal, &__nc_abi_digest(bytes)),
+    }
+}
+
+/// One sink serves measurement and emission. With zero capacity it only counts.
+struct Bytes<const N: usize> {
+    bytes: [u8; N],
+    len: usize,
+}
+
+impl<const N: usize> Bytes<N> {
+    const fn append(&mut self, bytes: &[u8]) {
+        assert!(bytes.len() <= MAX_SCHEMA_BYTES - self.len, "saved schema exceeds byte limit");
+        let mut index = 0;
+        while index < bytes.len() {
+            if N != 0 {
+                self.bytes[self.len] = bytes[index];
+            }
+            self.len += 1;
+            index += 1;
+        }
+    }
+
+    const fn tag(&mut self, value: u8) {
+        self.append(&[value]);
+    }
+
+    const fn count(&mut self, value: usize) {
+        assert!(value <= u32::MAX as usize, "saved schema count exceeds u32");
+        self.append(&(value as u32).to_be_bytes());
+    }
+
+    const fn name(&mut self, value: &str) {
+        self.count(value.len());
+        self.append(value.as_bytes());
+    }
+
+    const fn representation(&mut self, repr: ScalarType) {
+        let (width, signed) = match repr {
+            ScalarType::I8 => (8, 1),
+            ScalarType::I16 => (16, 1),
+            ScalarType::I32 => (32, 1),
+            ScalarType::I64 => (64, 1),
+            ScalarType::U8 => (8, 0),
+            ScalarType::U16 => (16, 0),
+            ScalarType::U32 => (32, 0),
+            ScalarType::U64 => (64, 0),
+            _ => panic!("numeric enum requires a fixed integer representation"),
+        };
+        self.append(&[width, signed]);
+    }
+}
+
+/// One finite queue of supplying definitions, even for recursive value types.
+struct Definitions {
+    sources: [Option<&'static TypeMetadata>; MAX_SCHEMA_SUPPLIERS],
+    output: [Option<&'static TypeMetadata>; MAX_SCHEMA_DEFINITIONS],
+    sources_len: usize,
+    output_len: usize,
+}
+
+impl Definitions {
+    const fn new() -> Self {
+        Self {
+            sources: [None; MAX_SCHEMA_SUPPLIERS],
+            output: [None; MAX_SCHEMA_DEFINITIONS],
+            sources_len: 0,
+            output_len: 0,
+        }
+    }
+
+    const fn include(&mut self, value: &'static TypeMetadata) {
+        // The compiler signs the complete supplying module and its dependency
+        // closure. A differing supplier signature can hide a conflict below
+        // an otherwise identical local definition.
+        let mut next = 0;
+        while next < self.sources_len {
+            let previous = self.sources[next].unwrap();
+            if guid_cmp(previous.id, value.id) == 0 && bytes_eq(previous.abi_signature, value.abi_signature) {
+                assert!(
+                    same_shape(previous.shape, value.shape),
+                    "conflicting saved value definitions for one nominal GUID"
+                );
+                return;
+            }
+            next += 1;
+        }
+        assert!(self.sources_len < MAX_SCHEMA_SUPPLIERS, "too many supplying saved type definitions");
+        self.sources[self.sources_len] = Some(value);
+        self.sources_len += 1;
+        let mut output = 0;
+        while output < self.output_len {
+            let previous = self.output[output].unwrap();
+            match guid_cmp(previous.id, value.id) {
+                -1 => output += 1,
+                0 => {
+                    assert!(
+                        same_shape(previous.shape, value.shape),
+                        "conflicting saved value definitions for one nominal GUID"
+                    );
+                    return;
+                }
+                _ => break,
+            }
+        }
+        assert!(self.output_len < MAX_SCHEMA_DEFINITIONS, "too many saved type definitions");
+        let mut shift = self.output_len;
+        while shift > output {
+            self.output[shift] = self.output[shift - 1];
+            shift -= 1;
+        }
+        self.output[output] = Some(value);
+        self.output_len += 1;
+    }
+
+    const fn visit_fields(&mut self, fields: &[FieldMetadata]) {
+        let mut index = 0;
+        while index < fields.len() {
+            let mut ty = fields[index].ty;
+            let mut depth = 1;
+            loop {
+                assert!(depth <= MAX_SCHEMA_TYPE_DEPTH, "saved field type exceeds inline nesting limit");
+                match normalize(ty) {
+                    ValueType::Sequence(element) | ValueType::Array(element, _) | ValueType::Option(element) => ty = *element,
+                    ValueType::Named(named) => {
+                        let definition = named.definition().expect("saved named field requires its resolved declaration");
+                        self.include(definition);
+                        break;
+                    }
+                    _ => break,
+                }
+                depth += 1;
+            }
+            index += 1;
+        }
+    }
+}
+
+/// Emits the class first and visits every supplying declaration before sorting.
+const fn encode<const N: usize>(root: ClassSchema) -> Bytes<N> {
+    let mut definitions = Definitions::new();
+    definitions.visit_fields(root.fields);
+    let mut next = 0;
+    while next < definitions.sources_len {
+        let definition = definitions.sources[next].unwrap();
+        assert!(
+            guid_cmp(root.nominal, definition.id) != 0,
+            "persisted class and value share the same nominal GUID"
+        );
+        next += 1;
+        match definition.shape {
+            TypeShape::Struct(fields) => definitions.visit_fields(fields),
+            TypeShape::Enum(variants) => {
+                let mut index = 0;
+                while index < variants.len() {
+                    definitions.visit_fields(variants[index].fields);
+                    index += 1;
+                }
+            }
+            TypeShape::NumericEnum { .. } | TypeShape::BitEnum { .. } => {}
+        }
+    }
+    let mut output = Bytes { bytes: [0; N], len: 0 };
+    output.append(DOMAIN);
+    output.count(definitions.output_len + 1);
+    output.append(&root.nominal.to_uuid_bytes());
+    write_shape(&mut output, TypeShape::Struct(root.fields));
+    let mut index = 0;
+    while index < definitions.output_len {
+        let definition = definitions.output[index].unwrap();
+        output.append(&definition.id.to_uuid_bytes());
+        write_shape(&mut output, definition.shape);
+        index += 1;
+    }
+    output
+}
+
+const fn write_shape<const N: usize>(out: &mut Bytes<N>, shape: TypeShape) {
+    match shape {
+        TypeShape::Struct(fields) => {
+            out.tag(0x01);
+            write_fields(out, fields, true);
+        }
+        TypeShape::NumericEnum { repr, variants } => {
+            out.tag(0x02);
+            out.representation(repr);
+            out.count(variants.len());
+            let mut index = 0;
+            while index < variants.len() {
+                out.name(variants[index].name);
+                out.append(&variants[index].tag.to_be_bytes());
+                index += 1;
+            }
+        }
+        TypeShape::Enum(variants) => {
+            out.tag(0x03);
+            out.count(variants.len());
+            let mut index = 0;
+            while index < variants.len() {
+                let variant = variants[index];
+                assert!(variant.tag == index as i64, "saved tagged variant must use its declared ordinal");
+                out.count(index);
+                out.name(variant.name);
+                match variant.payload {
+                    VariantPayload::Unit => out.tag(0),
+                    VariantPayload::Tuple => {
+                        out.tag(1);
+                        write_fields(out, variant.fields, false);
+                    }
+                    VariantPayload::Named => {
+                        out.tag(2);
+                        write_fields(out, variant.fields, true);
+                    }
+                }
+                index += 1;
+            }
+        }
+        TypeShape::BitEnum { repr, flags } => {
+            out.tag(0x04);
+            out.representation(repr);
+            out.count(flags.len());
+            let mut index = 0;
+            while index < flags.len() {
+                out.name(flags[index].name);
+                out.append(&flags[index].value.to_be_bytes());
+                index += 1;
+            }
+        }
+    }
+}
+
+const fn write_fields<const N: usize>(out: &mut Bytes<N>, fields: &[FieldMetadata], named: bool) {
+    out.count(fields.len());
+    let mut index = 0;
+    while index < fields.len() {
+        let field = fields[index];
+        if named {
+            out.name(field.name);
+        }
+        write_type(out, field.ty);
+        index += 1;
+    }
+}
+
+/// Closed standard options share the inline payload encoding of Rust Option.
+const fn normalize(ty: ValueType) -> ValueType {
+    if let ValueType::Named(reference) = ty {
+        if let Some(definition) = reference.definition() {
+            assert!(
+                guid_cmp(reference.id, definition.id) == 0,
+                "saved value definition identity differs from its reference"
+            );
+            assert!(
+                bytes_eq(reference.abi_signature, definition.abi_signature),
+                "saved value definition signature differs from its reference"
+            );
+            if definition.standard_option {
+                let TypeShape::Enum(variants) = definition.shape else {
+                    panic!("standard option must be a tagged sum");
+                };
+                return ValueType::Option(&variants[1].fields[0].ty);
+            }
+        }
+    }
+    ty
+}
+
+const fn write_type<const N: usize>(out: &mut Bytes<N>, mut ty: ValueType) {
+    loop {
+        match normalize(ty) {
+            ValueType::Unit => out.tag(0x10),
+            ValueType::Scalar(scalar) => {
+                out.tag(0x11);
+                out.tag(scalar_tag(scalar));
+            }
+            ValueType::Text => out.tag(0x12),
+            ValueType::Named(reference) => {
+                out.tag(0x13);
+                out.append(&reference.id.to_uuid_bytes());
+            }
+            ValueType::Sequence(element) => {
+                out.tag(0x14);
+                ty = *element;
+                continue;
+            }
+            ValueType::Array(element, len) => {
+                out.tag(0x15);
+                out.append(&len.to_be_bytes());
+                ty = *element;
+                continue;
+            }
+            ValueType::Object(interface) | ValueType::WeakObject(interface) | ValueType::BoxedObject(interface) => {
+                let tag = match ty {
+                    ValueType::Object(_) => 0x16,
+                    ValueType::WeakObject(_) => 0x17,
+                    _ => 0x18,
+                };
+                out.tag(tag);
+                out.append(&interface.iid.to_uuid_bytes());
+                out.append(interface.abi_signature);
+            }
+            ValueType::Option(element) => {
+                out.tag(0x19);
+                ty = *element;
+                continue;
+            }
+        }
+        break;
+    }
+}
+
+/// File schema scalar codes are fixed independently of the Rust enum layout.
+const fn scalar_tag(scalar: ScalarType) -> u8 {
+    match scalar {
+        ScalarType::Bool => 0,
+        ScalarType::I8 => 1,
+        ScalarType::I16 => 2,
+        ScalarType::I32 => 3,
+        ScalarType::I64 => 4,
+        ScalarType::U8 => 5,
+        ScalarType::U16 => 6,
+        ScalarType::U32 => 7,
+        ScalarType::U64 => 8,
+        ScalarType::F32 => 9,
+        ScalarType::F64 => 10,
+        ScalarType::Guid => 11,
+        ScalarType::Status => 12,
+    }
+}
+
+const fn guid_cmp(left: NcGuid, right: NcGuid) -> i8 {
+    let left = left.to_uuid_bytes();
+    let right = right.to_uuid_bytes();
+    let mut index = 0;
+    while index < left.len() {
+        if left[index] < right[index] {
+            return -1;
+        }
+        if left[index] > right[index] {
+            return 1;
+        }
+        index += 1;
+    }
+    0
+}
+
+const fn bytes_eq(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < left.len() {
+        if left[index] != right[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+const fn same_shape(left: TypeShape, right: TypeShape) -> bool {
+    match (left, right) {
+        (TypeShape::Struct(a), TypeShape::Struct(b)) => same_fields(a, b, true),
+        (TypeShape::Enum(a), TypeShape::Enum(b)) => same_variants(a, b),
+        (TypeShape::NumericEnum { repr: ra, variants: a }, TypeShape::NumericEnum { repr: rb, variants: b }) => {
+            scalar_tag(ra) == scalar_tag(rb) && same_variants(a, b)
+        }
+        (TypeShape::BitEnum { repr: ra, flags: a }, TypeShape::BitEnum { repr: rb, flags: b }) => {
+            if scalar_tag(ra) != scalar_tag(rb) || a.len() != b.len() {
+                return false;
+            }
+            let mut index = 0;
+            while index < a.len() {
+                if !bytes_eq(a[index].name.as_bytes(), b[index].name.as_bytes()) || a[index].value != b[index].value {
+                    return false;
+                }
+                index += 1;
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+const fn same_variants(left: &[crate::idl_metadata::VariantMetadata], right: &[crate::idl_metadata::VariantMetadata]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < left.len() {
+        let a = left[index];
+        let b = right[index];
+        if a.tag != b.tag || !bytes_eq(a.name.as_bytes(), b.name.as_bytes()) {
+            return false;
+        }
+        match (a.payload, b.payload) {
+            (VariantPayload::Unit, VariantPayload::Unit) => {}
+            (VariantPayload::Tuple, VariantPayload::Tuple) if same_fields(a.fields, b.fields, false) => {}
+            (VariantPayload::Named, VariantPayload::Named) if same_fields(a.fields, b.fields, true) => {}
+            _ => return false,
+        }
+        index += 1;
+    }
+    true
+}
+
+const fn same_fields(left: &[FieldMetadata], right: &[FieldMetadata], named: bool) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < left.len() {
+        let a = left[index];
+        let b = right[index];
+        if (named && !bytes_eq(a.name.as_bytes(), b.name.as_bytes())) || !same_type(a.ty, b.ty) {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+const fn same_type(mut a: ValueType, mut b: ValueType) -> bool {
+    let mut depth = 1;
+    loop {
+        assert!(depth <= MAX_SCHEMA_TYPE_DEPTH, "saved field type exceeds inline nesting limit");
+        match (normalize(a), normalize(b)) {
+            (ValueType::Unit, ValueType::Unit) | (ValueType::Text, ValueType::Text) => return true,
+            (ValueType::Scalar(a), ValueType::Scalar(b)) => return scalar_tag(a) == scalar_tag(b),
+            (ValueType::Named(a), ValueType::Named(b)) => return guid_cmp(a.id, b.id) == 0,
+            (ValueType::Object(a), ValueType::Object(b))
+            | (ValueType::WeakObject(a), ValueType::WeakObject(b))
+            | (ValueType::BoxedObject(a), ValueType::BoxedObject(b)) => return guid_cmp(a.iid, b.iid) == 0 && bytes_eq(a.abi_signature, b.abi_signature),
+            (ValueType::Sequence(x), ValueType::Sequence(y)) | (ValueType::Option(x), ValueType::Option(y)) => {
+                a = *x;
+                b = *y;
+            }
+            (ValueType::Array(x, na), ValueType::Array(y, nb)) if na == nb => {
+                a = *x;
+                b = *y;
+            }
+            _ => return false,
+        }
+        depth += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::idl_metadata::NamedValue;
+
+    const PARENT: NcGuid = nominal_guid("test.Parent");
+    const CHILD: NcGuid = nominal_guid("test.Child");
+
+    const fn declaration(id: NcGuid, signature: &'static [u8; 32], fields: &'static [FieldMetadata]) -> TypeMetadata {
+        TypeMetadata {
+            id,
+            abi_signature: signature,
+            qualified_name: "",
+            rust_type: "",
+            shape: TypeShape::Struct(fields),
+            standard_option: false,
+        }
+    }
+
+    const fn named(descriptor: &'static TypeMetadata) -> ValueType {
+        // SAFETY: these fixtures model each generated supplier with an
+        // independent signature for its complete definition graph.
+        ValueType::Named(unsafe { NamedValue::__generated(descriptor.id, descriptor.abi_signature, descriptor) })
+    }
+
+    #[test]
+    fn saved_schema_matches_independent_guid_vector() {
+        const ROOT: ClassSchema = ClassSchema::record(
+            "example.Gain",
+            &[FieldMetadata {
+                name: "gain",
+                ty: ValueType::Scalar(ScalarType::U16),
+            }],
+        );
+        static SCHEMA: [u8; schema_len(ROOT)] = encode_schema(ROOT);
+        const ID: TypeId = saved_type_id(ROOT.nominal, &SCHEMA);
+        assert_eq!(ROOT.nominal, "08633bb3-438a-551f-88e6-1c122534b12c".parse().unwrap());
+        assert_eq!(
+            __nc_abi_digest(&SCHEMA),
+            [
+                0x84, 0x0a, 0x28, 0xdd, 0x7f, 0x03, 0xb2, 0x31, 0x2a, 0xc5, 0x56, 0xac, 0x91, 0x03, 0xce, 0x96, 0x4a, 0xee, 0xff, 0xbc, 0x54, 0x2b, 0xc4, 0xf2,
+                0x31, 0xde, 0x6d, 0xb1, 0x6a, 0x47, 0xfb, 0x29
+            ],
+        );
+        assert_eq!(ID.guid, "a349b056-6571-58ba-bdb2-4e156142b33e".parse().unwrap());
+    }
+
+    #[test]
+    #[should_panic(expected = "conflicting saved value definitions for one nominal GUID")]
+    fn equal_parent_fields_still_require_agreement_on_their_child() {
+        static FIRST_CHILD: TypeMetadata = declaration(
+            CHILD,
+            &[1; 32],
+            &[FieldMetadata {
+                name: "value",
+                ty: ValueType::Scalar(ScalarType::U16),
+            }],
+        );
+        static SECOND_CHILD: TypeMetadata = declaration(
+            CHILD,
+            &[2; 32],
+            &[FieldMetadata {
+                name: "value",
+                ty: ValueType::Scalar(ScalarType::U32),
+            }],
+        );
+        static FIRST_PARENT: TypeMetadata = declaration(PARENT, &[3; 32], &[FieldMetadata { name: "child", ty: named(&FIRST_CHILD) }]);
+        static SECOND_PARENT: TypeMetadata = declaration(PARENT, &[4; 32], &[FieldMetadata { name: "child", ty: named(&SECOND_CHILD) }]);
+        static FIELDS: [FieldMetadata; 2] = [
+            FieldMetadata { name: "first", ty: named(&FIRST_PARENT) },
+            FieldMetadata {
+                name: "second",
+                ty: named(&SECOND_PARENT),
+            },
+        ];
+        let _ = schema_len(ClassSchema::record("test.Root", &FIELDS));
+    }
+
+    #[test]
+    fn agreeing_suppliers_share_the_canonical_definition_budget() {
+        const fn supplier(signature: &'static [u8; 32]) -> [TypeMetadata; 129] {
+            let mut result = [declaration(NcGuid::nil(), signature, &[]); 129];
+            let mut index = 0;
+            while index < result.len() {
+                result[index].id = NcGuid::from_fields(index as u32 + 1, 0, 0, [0; 8]);
+                index += 1;
+            }
+            result
+        }
+
+        static FIRST: [TypeMetadata; 129] = supplier(&[1; 32]);
+        static SECOND: [TypeMetadata; 129] = supplier(&[2; 32]);
+        let mut definitions = Definitions::new();
+        for definition in FIRST.iter().chain(&SECOND) {
+            definitions.include(definition);
+        }
+        assert_eq!(definitions.sources_len, 258);
+        assert_eq!(definitions.output_len, 129);
+    }
+}

@@ -229,6 +229,7 @@ impl<'ast> Visit<'ast> for Mapper<'_> {
             syn::Item::Impl(value) => (&value.attrs, SourceMapKind::Implementation, format!("impl {}", value.self_ty.to_token_stream())),
             syn::Item::Fn(value) => (&value.attrs, SourceMapKind::Function, value.sig.ident.to_string()),
             syn::Item::Const(value) => (&value.attrs, SourceMapKind::Constant, value.ident.to_string()),
+            syn::Item::Static(value) => (&value.attrs, SourceMapKind::Constant, value.ident.to_string()),
             syn::Item::Type(value) => (&value.attrs, SourceMapKind::Type, value.ident.to_string()),
             syn::Item::Use(value) => (&value.attrs, SourceMapKind::Import, value.tree.to_token_stream().to_string()),
             _ => {

@@ -33,3 +33,6 @@ pub use object_stream::{ObjectReader, ObjectWriter, ReadObject, read_arc_for, re
 mod weak_slot;
 #[cfg(feature = "alloc")]
 pub use weak_slot::WeakSlot;
+
+#[doc(hidden)]
+pub mod schema;

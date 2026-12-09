@@ -819,6 +819,12 @@ fn validate_generated_names(graph: &ResolvedModules, module: &ResolvedModule) ->
     }
 
     let mut diagnostics = Vec::new();
+    if let Some((name, (origin, _))) = occupied.iter().filter(|(name, _)| name.starts_with(crate::metadata_names::DEFINITION_PREFIX)).min_by_key(|(name, _)| *name) {
+        return Err(ResolutionError {
+            diagnostics: vec![Diagnostic::new("EIDL021", format!("{name} is reserved for generated type metadata"))
+                .primary(origin, "reserved generated definition name")],
+        });
+    }
     if let Some((origin, _)) = occupied.get(crate::metadata_names::MODULE_NAMES_MEMBER) {
         diagnostics.push(
             Diagnostic::new("EIDL021", "IDL_NAMES is reserved for generated module metadata")
@@ -1076,6 +1082,16 @@ fn validate_bit_enum(declaration: &Declaration, bit_enum: &BitEnum) -> Result<()
 
 /// Checks enum discriminants against representation range and uniqueness.
 fn validate_enum(declaration: &Declaration, enumeration: &Enum) -> Result<(), ResolutionError> {
+    for variant in &enumeration.variants {
+        if variant.name == crate::metadata_names::VALUE_METADATA_MEMBER {
+            return Err(source_error(
+                "EIDL021",
+                &variant.span,
+                format!("enum {} variant {} conflicts with generated type metadata", declaration.name, variant.name),
+                "reserved generated metadata member",
+            ));
+        }
+    }
     if enumeration.has_payload() {
         if let Some(variant) = enumeration.variants.iter().find(|variant| variant.discriminant.is_some()) {
             return Err(source_error(

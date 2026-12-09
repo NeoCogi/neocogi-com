@@ -20,7 +20,7 @@
 use crate::{NcAbiReceiver, NcGuid};
 pub use neocogi_com::ScalarType;
 
-/// Structural field expression; named edges refer to the finite definition table.
+/// Declared field type. Named references may link to their static definition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ValueType {
     /// Empty value.
@@ -30,17 +30,106 @@ pub enum ValueType {
     /// Owned UTF-8 text.
     Text,
     /// Canonical identity of another value definition.
-    Named(NcGuid),
+    Named(NamedValue),
+    /// The ordinary Rust or standard NCIDL option's payload.
+    Option(&'static ValueType),
     /// Canonical identity of an explicitly retained COM capability.
-    Object(NcGuid),
+    Object(InterfaceIdentity),
     /// Canonical interface identity of shared weak bookkeeping, without a value owner.
-    WeakObject(NcGuid),
+    WeakObject(InterfaceIdentity),
     /// Exclusive ownership of an object implementing this interface.
-    BoxedObject(NcGuid),
+    BoxedObject(InterfaceIdentity),
     /// Explicitly indirect owned sequence.
     Sequence(&'static ValueType),
     /// Inline fixed-size array.
     Array(&'static ValueType, u32),
+}
+
+/// A nominal value reference and its static definition at the declared occurrence.
+/// Inspection projections with their own finite definition table may omit the link.
+#[derive(Clone, Copy)]
+pub struct NamedValue {
+    /// Canonical declaration or closed specialization GUID.
+    pub id: NcGuid,
+    /// Exact declaration signature of the supplying module.
+    pub abi_signature: &'static [u8; 32],
+    definition: Option<&'static TypeMetadata>,
+}
+
+impl NamedValue {
+    /// Describes a value whose definition belongs to a separate inspection table.
+    pub const fn for_inspection(id: NcGuid, abi_signature: &'static [u8; 32]) -> Self {
+        Self { id, abi_signature, definition: None }
+    }
+
+    /// Links a compiler-signed definition into the same finite Rust value graph.
+    ///
+    /// # Safety
+    ///
+    /// The declaration's signature must come from the exact generated module
+    /// and sign its entire dependency closure. Every linked definition must
+    /// preserve the declared identities and their resolved supplying paths.
+    /// Handwritten native class schemas supply bytes directly to registration.
+    #[doc(hidden)]
+    pub const unsafe fn __generated(id: NcGuid, abi_signature: &'static [u8; 32], definition: &'static TypeMetadata) -> Self {
+        Self {
+            id,
+            abi_signature,
+            definition: Some(definition),
+        }
+    }
+
+    /// Follows the definition when the generated value provides a direct link.
+    pub const fn definition(&self) -> Option<&'static TypeMetadata> {
+        self.definition
+    }
+
+    /// Resolves a complete generated value used in a Rust class field.
+    #[doc(hidden)]
+    pub const fn of<T: __NcIdlDefinition>() -> Self {
+        let definition = T::DEFINITION;
+        // SAFETY: the definition trait attests the source and signed closure.
+        unsafe { Self::__generated(definition.id, definition.abi_signature, definition) }
+    }
+}
+
+/// Provides the resolved definition when a consumer binds a generated Rust value.
+///
+/// # Safety
+///
+/// The definition and all accessible links must be from the exact signed
+/// declaration and dependency graph represented by the implementing Rust type.
+#[doc(hidden)]
+pub unsafe trait __NcIdlDefinition {
+    /// Authoritative static definition of this declaration or specialization.
+    const DEFINITION: &'static TypeMetadata;
+}
+
+impl core::fmt::Debug for NamedValue {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("NamedValue")
+            .field("id", &self.id)
+            .field("abi_signature", self.abi_signature)
+            .finish()
+    }
+}
+impl PartialEq for NamedValue {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.abi_signature == other.abi_signature
+    }
+}
+impl Eq for NamedValue {}
+
+/// Distinguishes the shape of a tagged enum's payload, including empty payloads.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VariantPayload {
+    /// No payload value follows this case.
+    Unit,
+    /// An ordered tuple whose fields have no authored names.
+    Tuple,
+    /// A record containing named fields.
+    Named,
 }
 
 /// One declared field paired with its resolved structural type.
@@ -48,7 +137,7 @@ pub enum ValueType {
 pub struct FieldMetadata {
     /// Field identifier, or the zero-based tuple position as decimal text.
     pub name: &'static str,
-    /// Structural type expression; named edges use resolved declaration GUIDs.
+    /// Declared type with resolved names, ownership and interface identities.
     pub ty: ValueType,
 }
 
@@ -59,7 +148,9 @@ pub struct VariantMetadata {
     pub name: &'static str,
     /// Exact declared integer discriminant used to select the payload.
     pub tag: i64,
-    /// Ordered tuple or named case fields; an empty slice denotes a unit case.
+    /// Whether this case has a tuple, record or no payload.
+    pub payload: VariantPayload,
+    /// Ordered payload fields. Their array may be empty for any payload kind.
     pub fields: &'static [FieldMetadata],
 }
 
@@ -77,10 +168,22 @@ pub struct FlagMetadata {
 pub enum TypeShape {
     /// A named record with fields in declaration order.
     Struct(&'static [FieldMetadata]),
+    /// A fieldless enum and its exact scalar representation.
+    NumericEnum {
+        /// Declared integer width and signedness.
+        repr: ScalarType,
+        /// Cases with their signed effective discriminants.
+        variants: &'static [VariantMetadata],
+    },
     /// A tagged sum with cases in declaration order.
     Enum(&'static [VariantMetadata]),
     /// A transparent set of named integer flags and aliases.
-    BitEnum(&'static [FlagMetadata]),
+    BitEnum {
+        /// The declared unsigned storage width.
+        repr: ScalarType,
+        /// Named values and aliases in source order.
+        flags: &'static [FlagMetadata],
+    },
 }
 
 /// A generated IDL aggregate and its public Rust payload location.
@@ -98,6 +201,8 @@ pub struct TypeMetadata {
     pub rust_type: &'static str,
     /// Complete source-level struct, enum, or bit-enum shape.
     pub shape: TypeShape,
+    /// The closed standard-library option, independent of authored enum spellings.
+    pub standard_option: bool,
 }
 
 /// Source-level ownership and borrowing of one method argument or success result.

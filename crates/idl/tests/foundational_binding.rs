@@ -248,7 +248,7 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
             assert_eq!(child.names.interface(peer.iid), Some((peer, "demo.mirror.IPeer")));
             assert_eq!(child.names.value_name(mirror::OnlyPeer::IDL_TYPE.id), None);
             let neocogi_com_sdk::idl_metadata::TypeShape::Struct(fields) = leaf::Holder::IDL_TYPE.shape else {{ panic!("record fields") }};
-            assert_eq!(fields[0].ty, neocogi_com_sdk::idl_metadata::ValueType::Object(peer.iid));
+            assert_eq!(fields[0].ty, neocogi_com_sdk::idl_metadata::ValueType::Object(peer));
             assert_eq!(child.values.len(), 2);
             assert_eq!(mirror.values.len(), 2);
             for value in child.values {{

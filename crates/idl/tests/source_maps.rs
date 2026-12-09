@@ -238,7 +238,7 @@ fn cargo_maps_resolve_transitive_templates_and_bundled_sources() {
         "[workspace]\nresolver='2'\nmembers=['maps-implementation','maps-bridge','maps-host']\n",
     )
     .unwrap();
-    let first = "extern origin.bridge; use origin.bridge::{Derived, First};\ninterface Counter: Derived<u32> {}\nstruct Item { value: Option<u32> }\ninterface Plain { fn read(&self) -> Result<u32>; }\n";
+    let first = "extern origin.bridge; use origin.bridge::{Derived, First};\ninterface Counter: Derived<u32> {}\nstruct Item { value: Option<u32> }\nextern neocogi.com.serialization; use neocogi.com.serialization::DiagnosticInfo;\nstruct Diagnostic { value: DiagnosticInfo }\ninterface Plain { fn read(&self) -> Result<u32>; }\n";
     let second = "use origin.bridge::Second;\nstruct Both { first: First, second: Second }\n";
     let implementation_root = if cfg!(unix) { r"idl\implementation" } else { "idl" };
     let source_part = if cfg!(unix) { r"body\template.ncidl" } else { "template.ncidl" };
@@ -326,8 +326,13 @@ mod metadata_calls {
         let neocogi_com_sdk::idl_metadata::TypeShape::Struct(fields) = value.shape else { panic!("record shape") };
         assert_eq!(fields.len(), 1);
         assert_eq!(fields[0].name, "value");
-        let neocogi_com_sdk::idl_metadata::ValueType::Named(id) = fields[0].ty else { panic!("Option metadata must retain its named enum") };
-        assert!(IDL_NAMES.value_name(id).unwrap().starts_with("neocogi.lang.OptionInstance"));
+        let neocogi_com_sdk::idl_metadata::ValueType::Named(reference) = fields[0].ty else { panic!("Option metadata must retain its named enum") };
+        assert!(IDL_NAMES.value_name(reference.id).unwrap().starts_with("neocogi.lang.OptionInstance"));
+        assert!(reference.definition().unwrap().standard_option);
+        let neocogi_com_sdk::idl_metadata::TypeShape::Struct(fields) = Diagnostic::IDL_TYPE.shape else { panic!("diagnostic record shape") };
+        let neocogi_com_sdk::idl_metadata::ValueType::Named(reference) = fields[0].ty else { panic!("named diagnostics") };
+        assert_eq!(reference.definition().unwrap().qualified_name, "neocogi.com.serialization.DiagnosticInfo");
+        assert_eq!(reference.definition().unwrap().id, reference.id);
         assert_eq!(IDL_NAMES.value_name(value.id), Some(value.qualified_name));
         assert_eq!(neocogi_com_sdk::NcAbiDigest::from_static(value.abi_signature), <Item as neocogi_com_sdk::ComValueType>::VALUE_SIGNATURE);
         let interface: neocogi_com_sdk::idl_metadata::InterfaceMetadata = PlainAbi::IDL_INTERFACE;
@@ -471,8 +476,20 @@ fn assert_metadata_origin(generated: &neocogi_idl::GeneratedRust, owner: &str, m
     };
     // Every nested token, including array/struct initializer bodies, inherits the
     // declaration constant's cause. This also covers punctuation at closing braces.
+    let definition = match &constant.expr {
+        syn::Expr::Path(path) => syntax.items.iter().find_map(|item| match item {
+            syn::Item::Static(item) if path.path.is_ident(&item.ident) => Some(item),
+            _ => None,
+        }),
+        _ => None,
+    };
     let mut pending = vec![constant.expr.to_token_stream()];
     let mut points = vec![constant.ident.span().start()];
+    if constant.ident == "IDL_TYPE" {
+        let definition = definition.expect("value metadata links to the declaration static");
+        points.push(definition.ident.span().start());
+        pending.push(definition.expr.to_token_stream());
+    }
     while let Some(tokens) = pending.pop() {
         for token in tokens {
             points.push(token.span().start());

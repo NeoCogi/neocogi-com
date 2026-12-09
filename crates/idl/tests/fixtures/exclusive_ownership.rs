@@ -123,6 +123,6 @@ mod exclusive_tests {
         let Some(Part::Owned(boxed)) = parts.pop() else { panic!("owned variant") };
         assert_eq!(boxed.value(), Ok(11));
         let TypeShape::Struct(fields) = Layout::IDL_TYPE.shape else { panic!("layout metadata") };
-        assert_eq!(fields[0].ty, ValueType::BoxedObject(<IValueAbi as neocogi_com_sdk::ComInterface>::IID));
+        assert_eq!(fields[0].ty, ValueType::BoxedObject(IValueAbi::IDL_INTERFACE.identity));
     }
 }

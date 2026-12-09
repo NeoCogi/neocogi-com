@@ -7,6 +7,20 @@ fn graph(name: &str, source: &str) -> neocogi_idl::ResolvedModules {
     resolve_modules(vec![parse_module(Path::new(&format!("proof/{name}.ncidl")), source).unwrap()]).unwrap()
 }
 
+#[test]
+fn option_metadata_follows_the_bound_template() {
+    let authored = parse_module(
+        Path::new("neocogi/lang/OptionInstanceTools.ncidl"),
+        "struct Wrapper<T> { value: T } struct Roots { standard: Option<u32>, authored: Wrapper<u32> }",
+    )
+    .unwrap();
+    let graph = resolve_modules(vec![authored]).unwrap();
+    let generated = neocogi_idl::generate_rust_with_source_map(&graph, "neocogi.lang.OptionInstanceTools").unwrap();
+    let wrapper_at = generated.source.find("qualified_name: \"neocogi.lang.OptionInstanceTools.WrapperInstance").unwrap();
+    assert!(generated.source[wrapper_at..].split_once("standard_option:").unwrap().1.trim_start().starts_with("false"));
+    assert_eq!(generated.source.matches("standard_option: true").count(), 1);
+}
+
 /// Reads callable declarations through the model exposed to downstream tools.
 fn methods<'a>(module: &'a Module, interface: &str) -> &'a [Method] {
     let DeclarationKind::Interface(interface) = &module.declaration(interface).unwrap().kind else {

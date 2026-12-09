@@ -1,8 +1,8 @@
 //! Bundled IDL library resolution, separate from syntax and intrinsic lowering.
 //!
 //! Prelude names are ordinary declarations after lexical lookup. The bundled
-//! source participates in specialization and fingerprints just like a dependency;
-//! no Option-specific rule exists in value conversion or metadata generation.
+//! source participates in specialization and ABI fingerprints like a dependency.
+//! Object persistence identifies the bound standard Option when encoding its schema.
 use crate::{IdlType, ExternalModule, Import, Module, ModuleGraphError, NamedType, ResolutionError, SourceSpan, specialize::TypeRoot};
 
 #[cfg(test)]

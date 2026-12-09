@@ -125,12 +125,12 @@ mod tests {
         assert!(copied.fixed[1].same_object(&weak));
         let neocogi_com_sdk::idl_metadata::TypeShape::Struct(fields) = References::IDL_TYPE.shape else { panic!("record metadata") };
         use neocogi_com_sdk::idl_metadata::{MethodType, ScalarType, ValueType};
-        assert_eq!(fields[0].ty, ValueType::WeakObject(CounterAbi::IID));
+        assert_eq!(fields[0].ty, ValueType::WeakObject(CounterAbi::IDL_INTERFACE.identity));
         assert_eq!(IDL_NAMES.interface(CounterAbi::IID), Some((CounterAbi::IDL_INTERFACE.identity, "proof.weak.Counter")));
         let metadata = StoreAbi::IDL_INTERFACE;
         assert_eq!(metadata.value(References::IDL_TYPE.id), Some(&References::IDL_TYPE));
         let method = |name| metadata.methods.iter().find(|method| method.name == name).unwrap();
-        assert_eq!(method("get").returns, MethodType::Value(ValueType::WeakObject(CounterAbi::IID)));
+        assert_eq!(method("get").returns, MethodType::Value(ValueType::WeakObject(CounterAbi::IDL_INTERFACE.identity)));
         assert_eq!(method("take_with_flags").parameters[0].ty, MethodType::OutputBuffer(ValueType::Scalar(ScalarType::Bool)));
         assert_eq!(method("capture").parameters[0].ty, MethodType::BorrowedValue(References::IDL_TYPE.id));
         assert_eq!(method("optional_shared").returns, MethodType::OptionalOwnedInterface(SharedAbi::IID));

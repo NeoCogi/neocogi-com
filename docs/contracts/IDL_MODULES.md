@@ -1386,8 +1386,14 @@ ownership, and reachable value definitions. Built-in scalar leaves carry a
 `ScalarType` enum, including the SDK's `Guid` and `Status` value types.
 `Value::IDL_TYPE` is a `TypeMetadata` with the declaration GUID, exact signature,
 record fields, enum cases or bit flags. A closed generic publishes the GUID and
-signature of its specialization. A named value reference carries its GUID.
-Shared and weak object references both carry the target IID in distinct variants.
+signature of its specialization. A named value reference carries the nominal
+GUID and exact declaration signature. Generated values also link to their
+supplying module's immutable definition. Recursive references point directly to
+those definitions, and comparisons use the finite identity and signature.
+Shared, weak and boxed object references carry the target IID and exact
+interface signature in distinct variants. Enum metadata preserves storage
+width and signedness for fieldless enums and flags, and distinguishes unit,
+tuple and named payloads for tagged enums.
 The method types also distinguish borrowed values, borrowed text, borrowed
 interfaces and exclusive owners. Physical interface descriptors define native
 ABI compatibility.
@@ -1420,8 +1426,23 @@ An interface reference adds the target's identity without loading its methods.
 `InterfaceAbi::IDL_INTERFACE.value(guid)` to inspect a value definition reached
 from that interface. Each root retains the selected Rust path, so two roots
 can share a GUID and canonical name while referring to different generated
-Rust projections. A standalone `Value::IDL_TYPE` can use its module's
-`IDL_NAMES` for nested references.
+Rust projections. A standalone `Value::IDL_TYPE` can follow its nested
+definitions. The finite interface descriptions use GUID lookup so an inherited
+interface does not add Rust dependencies for another module's private values.
+
+The SDK can compile a saved class schema from those same definitions. The
+canonical bytes contain a domain prefix, a big-endian definition count and
+the class's nominal GUID and fields, followed by the reachable named
+definitions in canonical UUID byte order. They preserve field order,
+primitive widths, enum cases and exact callable interface identities. The
+saved GUID is UUIDv5 using the class nominal GUID as the namespace and
+the schema's SHA-256 digest as the name. The bound standard NCIDL option and
+Rust `Option<T>` encode the same payload descriptor. The private compiler
+copy of the schema allows at most 256 distinct named definitions, 64 levels of
+inline type nesting and one MiB of canonical bytes. Independently signed
+suppliers of the same definition consume one canonical entry when their bytes
+agree. Compilation separately caps the number of supplying definitions whose
+signatures must be checked at 4,096.
 
 For example, a tool reading `fn set_value(&mut self, value: u32)` finds a mutable
 method with a `Value(Scalar(ScalarType::U32))` parameter and a unit result. It can
