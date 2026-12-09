@@ -15,7 +15,7 @@ use std::ptr::NonNull;
 use std::string::{String, ToString};
 use std::vec::Vec;
 
-use super::OpenLibraryError;
+use super::{OpenLibraryError, SymbolError};
 
 /// Opaque module handle returned by the Windows native loader.
 type Hmodule = *mut c_void;
@@ -26,6 +26,9 @@ type Farproc = *mut c_void;
 const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: u32 = 0x0000_0100;
 /// Search the OS directory without adding application, user, CWD or PATH entries.
 const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
+
+/// Windows reports no callable procedure, including an unresolved forward target.
+const ERROR_PROC_NOT_FOUND: u32 = 127;
 
 /// Keep the resolved image loaded until process termination.
 const GET_MODULE_HANDLE_EX_FLAG_PIN: u32 = 0x0000_0001;
@@ -98,12 +101,16 @@ impl DynamicLibrary {
     ///
     /// # Safety
     /// Callers must establish the resolved symbol's exact signature before use.
-    pub unsafe fn symbol(&self, symbol: &[u8]) -> Result<*mut c_void, String> {
-        let symbol = CString::new(symbol).map_err(|_| "symbol name contains an interior NUL byte".to_string())?;
+    pub unsafe fn symbol(&self, symbol: &[u8]) -> Result<*mut c_void, SymbolError> {
+        let symbol = CString::new(symbol)
+            .map_err(|_| SymbolError::Invalid("symbol name contains an interior NUL byte".to_string()))?;
         // SAFETY: `self.handle` is live and `symbol` is NUL-terminated.
         let ptr = unsafe { GetProcAddress(self.handle.as_ptr(), symbol.as_ptr()) };
         if ptr.is_null() {
-            return Err(last_error());
+            // SAFETY: Read the error from GetProcAddress on this thread.
+            let code = unsafe { GetLastError() };
+            let message = format!("Windows loader error {code}");
+            return Err(if code == ERROR_PROC_NOT_FOUND { SymbolError::Missing(message) } else { SymbolError::Invalid(message) });
         }
         let mut target = core::ptr::null_mut();
         // SAFETY: GetProcAddress supplied a non-null address. FROM_ADDRESS
@@ -112,7 +119,7 @@ impl DynamicLibrary {
         // selected DLL's handle and any ordinary import relationships.
         let pinned = unsafe { GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, ptr.cast(), &mut target) };
         if pinned == 0 {
-            return Err(format!("cannot pin the image supplying the export: {}", last_error()));
+            return Err(SymbolError::Invalid(format!("cannot pin the image supplying the export: {}", last_error())));
         }
         Ok(ptr)
     }

@@ -6,9 +6,9 @@
 
 use core::ffi::c_void;
 use std::path::Path;
-use std::string::{String, ToString};
+use std::string::ToString;
 
-use super::OpenLibraryError;
+use super::{OpenLibraryError, SymbolError};
 
 /// Uninhabited-in-practice placeholder for unsupported targets.
 pub struct DynamicLibrary;
@@ -26,7 +26,7 @@ impl DynamicLibrary {
     ///
     /// # Safety
     /// Callers must establish the resolved symbol's exact signature before use.
-    pub unsafe fn symbol(&self, _symbol: &[u8]) -> Result<*mut c_void, String> {
-        Err("dynamic loading is not implemented for this target".to_string())
+    pub unsafe fn symbol(&self, _symbol: &[u8]) -> Result<*mut c_void, SymbolError> {
+        Err(SymbolError::Invalid("dynamic loading is not implemented for this target".to_string()))
     }
 }

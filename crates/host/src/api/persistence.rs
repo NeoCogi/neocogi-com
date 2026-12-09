@@ -6,12 +6,13 @@
 
 use core::{alloc::Layout, ffi::c_void, mem, ptr, slice};
 use neocogi_com::{
-    ComArc, IUnknown, NcGuid, NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NcStatus, NC_E_INVALID_ARG, NC_E_POINTER,
+    ComArc, IUnknown, NcGuid, NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NcPluginApi, NcPluginRegistration, NcStatus, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_POINTER,
     NC_E_OUT_OF_MEMORY, NC_OK, persistence::ObjectFactoryAbi,
 };
 use neocogi_com::{lifetime::NcObjectTypeInfo, persistence::{NcPersistenceConstructors, NcReadArc, NcReadBox}};
 use neocogi_com::{BoxBorrow, ComRaw, NcRawBoxedBorrow, NcRawSharedBorrow, NcRawSharedOwner, SharedBorrow, NC_E_OUT_OF_RANGE, persistence::IPersistableAbi};
 use neocogi_com_sdk::serialization::ISerializationFormatAbi;
+use crate::{plugin_registry::PluginOrigin, state::RuntimeState};
 use crate::persistence::{GraphBudget, ObjectFactoryRegistry, RegisteredFactory, RestoredRoot, SaveRoot, restore, save, save_object_tree_with_limits};
 
 /// Immutable operation table; a getter provides it for the runtime's entire lifetime.
@@ -28,6 +29,7 @@ pub(super) static PERSISTENCE_API: NcPersistenceApi = NcPersistenceApi {
     restore_arc,
     restore_box,
     save_arc,
+    register_plugin,
     save_box,
 };
 
@@ -211,6 +213,36 @@ unsafe extern "C" fn import_static(context: *mut NcPersistenceContext, provider:
     // SAFETY: the native call promises an exact exclusive borrow for this operation.
     let registry = unsafe { &mut *context.cast::<ObjectFactoryRegistry>() };
     unsafe { registry.constructors.import(provider, None) }.map_or_else(NcStatus::normalize_error, |()| NC_OK)
+}
+
+/// Imports the optional table of one plugin issued by this host.
+unsafe extern "C" fn register_plugin(context: *mut NcPersistenceContext, issuer: *const NcPluginApi, ordinal: NcPluginRegistration) -> NcStatus {
+    if context.is_null() || !context.cast::<ObjectFactoryRegistry>().is_aligned() {
+        return NC_E_POINTER;
+    }
+    if !ptr::eq(issuer, &super::RUNTIME_API) {
+        return NC_E_INVALID_ARG;
+    }
+    let (id, get) = {
+        let catalog = RuntimeState::global().read_catalog();
+        let Some(plugin) = catalog.plugin_at(ordinal) else { return NC_E_NOT_FOUND; };
+        let get = match plugin.origin {
+            PluginOrigin::Static | PluginOrigin::Dynamic { constructors: Ok(None), .. } => return NC_E_NOT_FOUND,
+            PluginOrigin::Dynamic { constructors: Ok(Some(get)), .. } => get,
+            PluginOrigin::Dynamic { constructors: Err(status), .. } => return status.normalize_error(),
+        };
+        (plugin.descriptor.id(), get)
+    }; // The pinned function is called outside the catalog guard.
+    let mut provider = ptr::null();
+    // SAFETY: the selected namespace and catalog provenance supply this exact getter.
+    let status = unsafe { get(&mut provider) };
+    if status.is_err() {
+        return status.normalize_error();
+    }
+    // SAFETY: the caller grants exclusive access, and success grants the table
+    // and its referenced lifetime according to the native provider contract.
+    let registry = unsafe { &mut *context.cast::<ObjectFactoryRegistry>() };
+    unsafe { registry.constructors.import(provider, Some(id)) }.map_or_else(NcStatus::normalize_error, |()| NC_OK)
 }
 
 /// Allocates an empty registry in this runtime and transfers its opaque ownership.

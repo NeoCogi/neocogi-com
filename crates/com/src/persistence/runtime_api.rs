@@ -8,7 +8,7 @@ use core::{
 };
 use std::vec::Vec;
 use neocogi_com::{NcPersistenceApi, NcPersistenceContext};
-use crate::{ComArc, IUnknown, NcGuid, NcStatus, RuntimeHandle, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK};
+use crate::{ComArc, IUnknown, NcGuid, NcStatus, RegisteredPlugin, RuntimeHandle, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK};
 use super::{IPersistable, Limits, NcPersistenceConstructors, ObjectFactoryAbi, ReadObject, read_arc_for, read_box_for};
 use super::GraphLimits;
 use crate::{BoxBorrow, ComBox, ComInterface, ComRaw, NcRawSharedBorrow, NcRawSharedOwner, SharedBorrow, __NcSupportedBy, serialization::Format};
@@ -53,6 +53,16 @@ impl ObjectFactoryRegistry {
     /// by the native registry contract.
     pub unsafe fn import_static(&mut self, provider: *const NcPersistenceConstructors) -> Result<(), NcStatus> {
         let status = unsafe { (self.api.import_static)(self.context.as_ptr(), provider) };
+        if status.is_ok() { Ok(()) } else { Err(status) }
+    }
+
+    /// Imports the complete constructor table exported by a loaded plugin.
+    /// The plugin and this registry must use the same host. An absent export
+    /// returns `NC_E_NOT_FOUND`. Any failure preserves existing entries.
+    pub fn register_plugin(&mut self, plugin: &RegisteredPlugin) -> Result<(), NcStatus> {
+        let (issuer, ordinal) = plugin.issuer_and_ordinal();
+        // SAFETY: the issued identity and exclusive context are live for the call.
+        let status = unsafe { (self.api.register_plugin)(self.context.as_ptr(), issuer, ordinal) };
         if status.is_ok() { Ok(()) } else { Err(status) }
     }
 

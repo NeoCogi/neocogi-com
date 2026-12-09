@@ -7,7 +7,6 @@
 //!
 //! Each target implementation owns opening and symbol lookup.
 
-#[cfg(any(unix, windows))]
 use std::string::String;
 
 /// Native open failure before the loader attaches implementation context.
@@ -19,6 +18,26 @@ pub enum OpenLibraryError {
     /// The platform loader rejected the selected path.
     #[cfg(any(unix, windows))]
     OpenLibrary(String),
+}
+
+/// Failed lookup of an export in the selected module's native namespace.
+pub enum SymbolError {
+    /// The loader reports no callable symbol in the selected namespace.
+    #[cfg(any(unix, windows))]
+    Missing(String),
+    /// Lookup or the export's provenance could not be established.
+    Invalid(String),
+}
+
+impl SymbolError {
+    /// Keeps the platform diagnostic for a mandatory symbol failure.
+    pub fn into_message(self) -> String {
+        match self {
+            #[cfg(any(unix, windows))]
+            Self::Missing(message) => message,
+            Self::Invalid(message) => message,
+        }
+    }
 }
 
 #[cfg(unix)]

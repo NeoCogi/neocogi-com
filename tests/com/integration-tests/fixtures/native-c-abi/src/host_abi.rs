@@ -27,6 +27,7 @@ unavailable!(save_object_tree(object: &ComArc<IUnknown>, limits: NcPersistenceLi
 unavailable!(restore_object_tree(context: *const NcPersistenceContext, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut ComArc<IUnknown>));
 unavailable!(register_arc(context: *mut NcPersistenceContext, info: *const lifetime::NcObjectTypeInfo, alias: NcGuid, read: Option<persistence::NcReadArc>));
 unavailable!(register_box(context: *mut NcPersistenceContext, info: *const lifetime::NcObjectTypeInfo, alias: NcGuid, read: Option<persistence::NcReadBox>));
+unavailable!(register_plugin(context: *mut NcPersistenceContext, issuer: *const NcPluginApi, registration: NcPluginRegistration));
 unavailable!(import_static(context: *mut NcPersistenceContext, provider: *const persistence::NcPersistenceConstructors));
 unavailable!(restore_arc(context: *const NcPersistenceContext, format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>, service: NcRawSharedBorrow<IUnknown>, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut NcRawSharedOwner<IUnknown>));
 unavailable!(restore_box(context: *const NcPersistenceContext, format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>, service: NcRawSharedBorrow<IUnknown>, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut ComRaw<IUnknown>));
@@ -204,6 +205,7 @@ static PERSISTENCE: NcPersistenceApi = NcPersistenceApi {
     restore_arc,
     restore_box,
     save_arc,
+    register_plugin,
     save_box,
 };
 static HOST: NcHostApi = NcHostApi {

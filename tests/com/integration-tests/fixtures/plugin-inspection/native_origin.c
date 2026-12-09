@@ -10,6 +10,14 @@
 
 #ifdef NC_ORIGIN_DEPENDENCY
 EXPORT int nc_origin_anchor(void) { return 7; }
+#elif defined(NC_ORIGIN_CONSTRUCTOR_IMPORT)
+/* This library exports only the required getter. The linked dependency
+   has an optional constructor getter that cannot be used for this image. */
+struct NcPluginDescriptor;
+IMPORT int32_t nc_origin_descriptor(const struct NcPluginDescriptor **out);
+EXPORT int32_t nc_get_plugin_descriptor(const struct NcPluginDescriptor **out) {
+    return nc_origin_descriptor(out);
+}
 #elif defined(NC_ORIGIN_FORWARD_ONLY)
 /* The linker supplies the export forwarding. This code imports no implementation. */
 int nc_origin_forward_marker(void) { return 7; }

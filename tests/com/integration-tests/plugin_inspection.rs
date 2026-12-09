@@ -23,6 +23,11 @@ fn build_case(case: usize, directory: &Path) -> PathBuf {
 /// Optionally gives the copied fixture the name an explicit native export
 /// names. On macOS the linked install name addresses that same staged file.
 fn build_case_with_name(case: usize, directory: &Path, named_export_target: Option<&str>) -> PathBuf {
+    build_native_case(case, directory, named_export_target, None)
+}
+
+/// Builds one admitted plugin with an optional independently exported constructor table.
+fn build_native_case(case: usize, directory: &Path, named_export_target: Option<&str>, constructors: Option<&str>) -> PathBuf {
     // Cargo serializes builds, but the copy must also finish before the next
     // test can replace the same fixture output with another case.
     static BUILD: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -45,6 +50,9 @@ fn build_case_with_name(case: usize, directory: &Path, named_export_target: Opti
         .arg("--target-dir")
         .arg(&target)
         .env("NC_COM_INSPECTION_CASE", case.to_string());
+    if let Some(mode) = constructors {
+        command.args(["--features", "constructors"]).env("NC_COM_INSPECTION_CONSTRUCTORS", mode);
+    }
     if set_install_name {
         command.args(["--", "-C"]).arg(format!("link-arg=-Wl,-install_name,@loader_path/{installed}"));
     }
@@ -53,6 +61,86 @@ fn build_case_with_name(case: usize, directory: &Path, named_export_target: Opti
     let path = directory.join(installed);
     std::fs::copy(target.join("debug").join(name), &path).unwrap();
     path
+}
+
+/// Runs each native constructor admission against a fresh process catalog.
+#[test]
+fn imports_constructors_only_from_the_registered_native_source() {
+    const MODE: &str = "NC_COM_TEST_CONSTRUCTOR_SOURCE";
+    const PATH: &str = "NC_COM_TEST_CONSTRUCTOR_LIBRARY";
+    if let Some(mode) = std::env::var_os(MODE) {
+        let path = PathBuf::from(std::env::var_os(PATH).unwrap());
+        let runtime = host_runtime();
+        let host = neocogi_com_host::initialize_process();
+        if mode == "static-first" {
+            // SAFETY: inspection pins the descriptor and its code for the process.
+            unsafe {
+                runtime.with_plugin_library_descriptor(&path, |descriptor| {
+                    let mut registration = core::mem::MaybeUninit::uninit();
+                    let status = ((*host.runtime).register_plugin_descriptor)(descriptor, registration.as_mut_ptr());
+                    assert_eq!(status, NC_OK);
+                    Ok(())
+                })
+            }.unwrap();
+        }
+        // SAFETY: the parent compiled and staged immutable trusted fixtures.
+        let plugin = unsafe { runtime.load_plugin_library(&path) };
+        // Reopening through a removed path would now fail. The catalog should
+        // keep only the original native provenance and pinned getter.
+        #[cfg(unix)]
+        std::fs::remove_file(path).unwrap();
+        // SAFETY: the host owns complete immutable tables and this test uses
+        // an exclusive context on this thread for the following calls.
+        unsafe {
+            let persistence = &*host.persistence;
+            let mut context = core::ptr::null_mut();
+            assert_eq!((persistence.create_context)(&mut context), NC_OK);
+            let foreign_issuer = core::mem::MaybeUninit::<neocogi_com::NcPluginApi>::uninit();
+            assert_eq!(
+                (persistence.register_plugin)(context, foreign_issuer.as_ptr(), neocogi_com::NcPluginRegistration::new(0)),
+                NC_E_INVALID_ARG,
+            );
+            assert_eq!(
+                (persistence.register_plugin)(context, host.runtime, neocogi_com::NcPluginRegistration::new(usize::MAX)),
+                NC_E_NOT_FOUND,
+            );
+            (persistence.destroy_context)(context);
+        }
+        let mut registry = persistence::ObjectFactoryRegistry::new(&runtime).unwrap();
+        let expected = match mode.to_str().unwrap() {
+            "absent" | "static-first" => Err(NC_E_NOT_FOUND),
+            "mismatch" | "dependency" => Err(NC_E_INVALID_ARG),
+            "short" => Err(NC_E_ABI_VERSION),
+            "valid" => Ok(()),
+            _ => unreachable!("unknown native test mode"),
+        };
+        assert_eq!(registry.register_plugin(&plugin), expected);
+        if expected.is_ok() {
+            assert_eq!(registry.register_plugin(&plugin), Err(NC_E_CLOSED));
+        }
+        return;
+    }
+
+    let invoke = |mode: &str, path: &Path| {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "imports_constructors_only_from_the_registered_native_source", "--nocapture"])
+            .env(MODE, mode)
+            .env(PATH, path)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{mode}: {}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    };
+    for mode in ["absent", "valid", "mismatch", "short", "static-first"] {
+        let directory = tempfile::tempdir().unwrap();
+        let path = build_native_case(0, directory.path(), None, (mode != "absent").then_some(mode));
+        invoke(mode, &path);
+    }
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        let directory = tempfile::tempdir().unwrap();
+        let path = native_getter_origin::build_constructor_import(directory.path());
+        invoke("dependency", &path);
+    }
 }
 
 /// Independent executable starts with an empty global catalog; DSO fixtures contain no runtime.

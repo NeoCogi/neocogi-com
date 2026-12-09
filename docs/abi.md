@@ -1408,7 +1408,7 @@ identity by allocation address. Repeated siblings can occur independently in
 the encoded tree. See [persistence](../crates/host/PERSISTENCE.md) for format
 limits, asset offsets, and cross-document validation boundaries.
 
-### Linked class constructor admission
+### Class constructor admission
 
 The ABI v4 persistence table also includes `register_arc`, `register_box`
 and `import_static`. The first two slots take the exclusive context pointer,
@@ -1417,6 +1417,24 @@ corresponding receiver-free callback. Success from `NcReadArc` initializes one
 shared-owner output. Success from `NcReadBox` initializes one boxed-owner
 output. Both callbacks receive the exact mutable `IObjectReader` pair. The
 native class table describes the owner the callback will construct.
+
+A loaded plugin can additionally publish
+`nc_get_persistence_constructors`. An application imports its entries by
+calling `register_plugin` with an exclusive persistence context, the issuing
+`const NcPluginApi *` and its `NcPluginRegistration` ordinal. The issuer
+must match the runtime owning that context. The host resolves the optional
+export in the first admitted plugin's pinned native namespace using the
+same origin and forwarding rules as the required descriptor getter. The
+path is never reopened for import. A static registration or a native loader
+report of no callable export returns `NC_E_NOT_FOUND`. This includes an
+unresolved forward target when the platform returns its ordinary missing-symbol
+status. An origin, pinning or issuer error returns `NC_E_INVALID_ARG`.
+
+The constructor getter takes `const NcPersistenceConstructors **out`.
+It runs during explicit import, after the host releases the catalog guard.
+On success it writes a pointer to an immutable native table. Its
+`plugin_id` must equal the admitted descriptor's ID. Admission validates
+the entire batch before publishing any entry to the caller's context.
 
 ```c
 typedef NcStatus (*NcReadArc)(NcRawInterface reader, NcRawSharedOwner *out);

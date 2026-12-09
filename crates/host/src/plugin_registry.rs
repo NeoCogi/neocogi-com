@@ -1,15 +1,14 @@
 //! Runtime-owned index of registered plugins with one typed root.
 //!
-//! A factory plugin stores no runtime construction table: its only executable
-//! entry is the fixed root-factory acquisition pointer in its immutable
-//! description.
+//! The fixed plugin descriptor supplies root acquisition. Native provenance
+//! also stores an optional constructor export for explicit persistence import.
 
 use std::collections::HashMap;
 use std::vec::Vec;
 use std::path::PathBuf;
 
 use crate::descriptor::ValidatedPluginDescriptor;
-use neocogi_com::{NcPluginDependencyDescriptor, NcGuid, NcPluginRegistration};
+use neocogi_com::{NcPluginDependencyDescriptor, NcGuid, NcPluginRegistration, NcStatus, persistence::NcGetPersistenceConstructors};
 
 /// Append-only plugin records and identity lookup for the selected host owner.
 /// Each plugin exposes one typed root factory; entries are plugins rather than
@@ -106,5 +105,7 @@ pub(crate) enum PluginOrigin {
     Dynamic {
         /// Exact nonempty UTF-8 caller path, copied before publication.
         path: PathBuf,
+        /// Lookup in the first loaded image's namespace. Its code remains pinned.
+        constructors: Result<Option<NcGetPersistenceConstructors>, NcStatus>,
     },
 }

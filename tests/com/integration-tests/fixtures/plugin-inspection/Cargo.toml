@@ -8,5 +8,8 @@ publish = false
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+constructors = []
+
 [dependencies]
 neocogi-com = { path = "../../../../../crates/core" }

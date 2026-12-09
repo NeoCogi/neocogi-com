@@ -99,6 +99,11 @@ impl RegisteredPlugin {
         self.plugin_id
     }
 
+    /// Selects this plugin's pinned origin on the same admitted host table.
+    pub(crate) fn issuer_and_ordinal(&self) -> (&'static NcPluginApi, NcPluginRegistration) {
+        (self.api, self.registration)
+    }
+
     /// Checks the signed interface on the issuing host once. Binding never invokes
     /// the plugin. Every subsequent acquisition runs its bootstrap independently.
     pub fn bind_root<T: ComInterface>(&self) -> Result<BoundRoot<T>, NcStatus> {

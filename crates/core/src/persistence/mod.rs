@@ -78,6 +78,9 @@ pub struct NcPersistenceConstructors {
 // SAFETY: publishing the immutable table itself grants no access to its pointees.
 unsafe impl Sync for NcPersistenceConstructors {}
 
+/// Native name of the optional receiver-free constructor getter.
+pub const NC_GET_PERSISTENCE_CONSTRUCTORS_SYMBOL: &str = "nc_get_persistence_constructors";
+
 /// Optional `nc_get_persistence_constructors` plugin export.
 /// On success initializes `out` with a permanent table. The table, entries,
 /// metadata and callbacks remain usable for the registration's lifetime.

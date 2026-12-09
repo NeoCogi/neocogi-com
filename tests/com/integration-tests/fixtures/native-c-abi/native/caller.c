@@ -108,6 +108,7 @@ struct NcPersistenceApi {
     NcStatus (*restore_arc)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, const uint8_t *, size_t, NcPersistenceLimits, NcRawSharedOwner *);
     NcStatus (*restore_box)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, const uint8_t *, size_t, NcPersistenceLimits, NcRawInterface *);
     NcStatus (*save_arc)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, NcPersistenceLimits, NcPersistenceWriteBytes, void *);
+    NcStatus (*register_plugin)(NcPersistenceContext *, const NcPluginApi *, NcPluginRegistration);
     NcStatus (*save_box)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawBoxedBorrow, NcPersistenceLimits, NcPersistenceWriteBytes, void *);
 };
 typedef struct NcHostApi {

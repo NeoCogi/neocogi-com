@@ -11,7 +11,7 @@ use std::path::Path;
 use std::ptr::NonNull;
 use std::string::{String, ToString};
 
-use super::OpenLibraryError;
+use super::{OpenLibraryError, SymbolError};
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod origin;
@@ -75,28 +75,41 @@ impl DynamicLibrary {
     ///
     /// # Safety
     /// Callers must establish the resolved symbol's exact signature before use.
-    pub unsafe fn symbol(&self, symbol: &[u8]) -> Result<*mut c_void, String> {
+    pub unsafe fn symbol(&self, symbol: &[u8]) -> Result<*mut c_void, SymbolError> {
         #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
         if RTLD_FIRST.is_none() {
-            return Err("cannot verify selected module exports on this Unix loader".to_string());
+            return Err(SymbolError::Invalid("cannot verify selected module exports on this Unix loader".to_string()));
         }
-        let symbol = CString::new(symbol).map_err(|_| "symbol name contains an interior NUL byte".to_string())?;
-        // SAFETY: `self.handle` is live and `symbol` is NUL-terminated.
-        let ptr = unsafe { dlsym(self.handle.as_ptr(), symbol.as_ptr()) };
-        let address = NonNull::new(ptr).ok_or_else(dl_error)?;
+        let symbol = CString::new(symbol)
+            .map_err(|_| SymbolError::Invalid("symbol name contains an interior NUL byte".to_string()))?;
+        // SAFETY: `self.handle` is live and `symbol` is NUL-terminated. Clear
+        // the thread's stale error before distinguishing a failed lookup from
+        // an export whose address evaluates to null.
+        let ptr = unsafe {
+            dlerror();
+            dlsym(self.handle.as_ptr(), symbol.as_ptr())
+        };
+        let address = NonNull::new(ptr).ok_or_else(|| {
+            take_dl_error().map_or_else(
+                || SymbolError::Invalid("selected export resolved to a null address".to_string()),
+                SymbolError::Missing,
+            )
+        })?;
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        origin::require_local(self, address)?;
+        origin::require_local(self, address).map_err(SymbolError::Invalid)?;
         Ok(address.as_ptr())
     }
 }
 
 /// Copies the current thread-local loader error into owned Rust text.
 fn dl_error() -> String {
+    take_dl_error().unwrap_or_else(|| "unknown dynamic loader error".to_string())
+}
+
+/// Reads and clears a loader error, keeping absence distinct from diagnostic text.
+fn take_dl_error() -> Option<String> {
     // SAFETY: `dlerror` returns a thread-local C string pointer or null.
-    let error = unsafe { dlerror() };
-    if error.is_null() {
-        return "unknown dynamic loader error".to_string();
-    }
+    let error = NonNull::new(unsafe { dlerror() }.cast_mut())?;
     // SAFETY: A non-null result is a NUL-terminated loader-owned string.
-    unsafe { CStr::from_ptr(error) }.to_string_lossy().into_owned()
+    Some(unsafe { CStr::from_ptr(error.as_ptr()) }.to_string_lossy().into_owned())
 }

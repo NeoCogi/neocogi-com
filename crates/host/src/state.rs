@@ -128,7 +128,7 @@ mod tests {
                 let mut catalog = runtime.write_catalog();
                 // SAFETY: immutable static-lifetime metadata/code back this
                 // provenance-only fixture; no fake native handle is required.
-                catalog.insert(unsafe { prepare_factory_plugin(&DESCRIPTION, PluginOrigin::Dynamic { path: PathBuf::from("test-plugin") }) }.unwrap());
+                catalog.insert(unsafe { prepare_factory_plugin(&DESCRIPTION, PluginOrigin::Dynamic { path: PathBuf::from("test-plugin"), constructors: Ok(None) }) }.unwrap());
 
                 // Pause after the complete plugin record has been inserted but
                 // before the one publication guard is released.

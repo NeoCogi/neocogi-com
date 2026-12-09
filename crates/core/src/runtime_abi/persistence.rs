@@ -7,7 +7,7 @@
 
 use core::ffi::c_void;
 use crate::{ComRaw, NcRawBoxedBorrow, NcRawSharedBorrow, NcRawSharedOwner, persistence::{GraphLimits, IPersistableAbi}, serialization::{ISerializationFormatAbi, Limits as FormatLimits}};
-use crate::{IUnknown, NcGuid, NcStatus, lifetime::NcObjectTypeInfo, persistence::{NcPersistenceConstructors, NcReadArc, NcReadBox, ObjectFactoryAbi}};
+use crate::{IUnknown, NcGuid, NcPluginApi, NcPluginRegistration, NcStatus, lifetime::NcObjectTypeInfo, persistence::{NcPersistenceConstructors, NcReadArc, NcReadBox, ObjectFactoryAbi}};
 
 /// Opaque, runtime-owned recipe registry; callers may only pass its pointer back.
 #[repr(C)]
@@ -168,6 +168,11 @@ pub struct NcPersistenceApi {
         *const NcPersistenceContext, NcRawSharedBorrow<ISerializationFormatAbi>, NcRawSharedBorrow<IUnknown>,
         NcPersistenceLimits, Option<NcPersistenceWriteBytes>, *mut c_void,
     ) -> NcStatus,
+    /// Imports all entries published by an admitted pinned plugin. The issuer
+    /// must identify the runtime table that issued the ordinal, and this call
+    /// requires exclusive access to the context. The getter runs without the
+    /// catalog lock. A failed import leaves the context unchanged.
+    pub register_plugin: unsafe extern "C" fn(*mut NcPersistenceContext, *const NcPluginApi, NcPluginRegistration) -> NcStatus,
     /// Saves an inline boxed root in the same document framing.
     pub save_box: unsafe extern "C" fn(
         *const NcPersistenceContext, NcRawSharedBorrow<ISerializationFormatAbi>, NcRawBoxedBorrow<IPersistableAbi>,

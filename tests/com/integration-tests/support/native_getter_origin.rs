@@ -10,6 +10,8 @@ use std::{
 
 use neocogi_com_host::{PluginLoadErrorKind, inspect_plugin_library};
 use neocogi_com_sdk::{NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_TYPE_PLUGIN, NC_E_DROPPED, NC_E_LOAD_FAILED, NcDebugMessage, NcDebugMessengerCreateInfo, PluginOrigin};
+#[cfg(any(target_os = "macos", windows))]
+use neocogi_com_sdk::{NC_E_CLOSED, persistence::ObjectFactoryRegistry};
 
 /// Supplies an isolated native fixture or selects the ordinary parent setup.
 const FIXTURE_PATH: &str = "NC_COM_TEST_GETTER_ORIGIN";
@@ -35,7 +37,7 @@ fn getters_must_be_exported_by_the_selected_native_module() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     #[cfg(any(target_os = "macos", windows))]
-    let implementation = super::build_case_with_name(0, root, Some(FORWARD_TARGET));
+    let implementation = super::build_native_case(0, root, Some(FORWARD_TARGET), Some("valid"));
     #[cfg(not(any(target_os = "macos", windows)))]
     let implementation = super::build_case(0, root);
     // Export admission also accepts a caller-selected alias of a real implementation.
@@ -182,6 +184,9 @@ unsafe fn admit_forwarded_export(directory: &Path, runtime: neocogi_com_sdk::Run
     // The issued registration invokes the pinned plugin after the caller's
     // preload reference has been released.
     assert_eq!(plugin.acquire_root_erased().unwrap_err(), neocogi_com_sdk::NC_E_CLOSED);
+    let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+    assert_eq!(registry.register_plugin(&plugin), Ok(()));
+    assert_eq!(registry.register_plugin(&plugin), Err(NC_E_CLOSED));
 }
 
 /// Checks the public mandatory-load boundary without terminating the parent.
@@ -220,7 +225,7 @@ fn native_path(root: &Path, name: &str) -> PathBuf {
 fn build_native(root: &Path, name: &str, define: Option<&str>, forward: bool) {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("integration-tests/fixtures/plugin-inspection/native_origin.c");
     let library = native_path(root, name);
-    let dependency = native_path(root, if forward { FORWARD_TARGET } else { "nc_origin_dependency" });
+    let dependency = native_path(root, if forward || define == Some("NC_ORIGIN_CONSTRUCTOR_IMPORT") { FORWARD_TARGET } else { "nc_origin_dependency" });
     let is_dependency = define == Some("NC_ORIGIN_DEPENDENCY");
     let compiler = cc::Build::new()
         .target(env!("NC_COM_TEST_TARGET"))
@@ -233,6 +238,7 @@ fn build_native(root: &Path, name: &str, define: Option<&str>, forward: bool) {
     let mut command = compiler.to_command();
     command.current_dir(root);
     let forward_export = format!("nc_get_plugin_descriptor={FORWARD_TARGET}.nc_get_plugin_descriptor");
+    let forward_constructors = format!("nc_get_persistence_constructors={FORWARD_TARGET}.nc_get_persistence_constructors");
     if compiler.is_like_msvc() {
         if forward {
             // MSVC checks both forwarder spellings for a local symbol. Compile
@@ -256,6 +262,7 @@ fn build_native(root: &Path, name: &str, define: Option<&str>, forward: bool) {
                 .args(["-flavor", "link", "/dll", "/noentry", "/nodefaultlib"])
                 .arg(format!("/out:{}", library.display()))
                 .arg(format!("/EXPORT:{forward_export}"))
+                .arg(format!("/EXPORT:{forward_constructors}"))
                 .arg(marker);
             run_native_build("link PE forwarder", &mut link);
             return;
@@ -290,7 +297,7 @@ fn build_native(root: &Path, name: &str, define: Option<&str>, forward: bool) {
             }
             if forward {
                 let export = root.join("forwarded.def");
-                fs::write(&export, format!("EXPORTS\n    {forward_export}\n")).unwrap();
+                fs::write(&export, format!("EXPORTS\n    {forward_export}\n    {forward_constructors}\n")).unwrap();
                 command.arg(export);
             }
         } else if forward {
@@ -300,6 +307,13 @@ fn build_native(root: &Path, name: &str, define: Option<&str>, forward: bool) {
         }
     }
     run_native_build(name, &mut command);
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub(super) fn build_constructor_import(root: &Path) -> PathBuf {
+    super::build_native_case(0, root, Some(FORWARD_TARGET), Some("valid"));
+    build_native(root, "constructor_import", Some("NC_ORIGIN_CONSTRUCTOR_IMPORT"), false);
+    native_path(root, "constructor_import")
 }
 
 /// Keeps native fixture build diagnostics visible on failure.

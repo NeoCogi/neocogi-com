@@ -147,7 +147,7 @@ mod tests {
         assert_eq!(unsafe { runtime.register_plugin_descriptor(&PLUGIN) }, Ok(first));
         // The first static origin also survives a later dynamic encounter of
         // the same descriptor without reserving any dynamic-plugin slot.
-        let repeat = unsafe { prepare_factory_plugin(&PLUGIN, PluginOrigin::Dynamic { path: "later-dynamic-path".into() }) }.unwrap();
+        let repeat = unsafe { prepare_factory_plugin(&PLUGIN, PluginOrigin::Dynamic { path: "later-dynamic-path".into(), constructors: Ok(None) }) }.unwrap();
         assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(repeat), Ok(first));
         let catalog = runtime.read_catalog();
         assert!(catalog.contains_plugin(PLUGIN.plugin_id));
@@ -197,7 +197,7 @@ mod tests {
         // SAFETY: each fixture descriptor references immutable static UTF-8.
         let name = unsafe { description.qualified_name.as_str() }.unwrap();
         // SAFETY: The complete graph is immutable static metadata and code.
-        unsafe { prepare_factory_plugin(description, PluginOrigin::Dynamic { path: std::path::PathBuf::from(name) }) }.unwrap()
+        unsafe { prepare_factory_plugin(description, PluginOrigin::Dynamic { path: std::path::PathBuf::from(name), constructors: Ok(None) }) }.unwrap()
     }
 
     /// Capacity bounds distinct dynamic plugins. Repeats preserve their first
@@ -221,7 +221,7 @@ mod tests {
         let id = descriptions[0].plugin_id;
         let description = runtime.read_catalog().find(id).unwrap().1.descriptor.as_ptr();
         // SAFETY: The fixture uses immutable static metadata.
-        let repeat = unsafe { prepare_factory_plugin(description, PluginOrigin::Dynamic { path: "alternate-path".into() }) }.unwrap();
+        let repeat = unsafe { prepare_factory_plugin(description, PluginOrigin::Dynamic { path: "alternate-path".into(), constructors: Ok(None) }) }.unwrap();
         assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(repeat), Ok(first));
         // SAFETY: PLUGIN is immutable static storage.
         let static_view = unsafe { runtime.register_plugin_descriptor(&PLUGIN) }.unwrap();
