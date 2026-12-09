@@ -184,6 +184,8 @@ paths at 48 levels, and the combined object and stored aggregate release
 path at 64 levels. These path bounds cover ownership and aggregates in
 the stream. The host checks counts and required framing before
 allocating their storage or passing them into providers. Formats keep
-their own limits. Unknown type IDs return `NC_E_NOT_FOUND`, invalid object
-references return `NC_E_INVALID_ARG`, exceeded limits return
-`NC_E_OUT_OF_RANGE`, and allocation refusal returns `NC_E_OUT_OF_MEMORY`.
+their own limits and allocation behavior. Unknown type IDs return
+`NC_E_NOT_FOUND`, invalid object references return `NC_E_INVALID_ARG`,
+and exceeded limits return `NC_E_OUT_OF_RANGE`. A refused host
+reservation returns `NC_E_OUT_OF_MEMORY`. A failure reported by a format
+unwinds the private graph and propagates its status.
