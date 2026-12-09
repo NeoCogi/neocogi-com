@@ -1384,12 +1384,6 @@ fn stored_fields(declaration: &Declaration) -> Vec<StoredField<'_>> {
 /// Storage ownership form is independent of declaration lookup and specialization.
 fn validate_field_form(ty: &IdlType, context: &str, span: &SourceSpan) -> Result<(), ResolutionError> {
     match ty {
-        IdlType::ComBox(_) => Err(source_error(
-            "EIDL060",
-            span,
-            format!("{context}: exclusive owners are method transfers, not repeatable fields"),
-            "use an explicit owning object contract instead of a repeatable value codec",
-        )),
         IdlType::Borrowed(_) | IdlType::BorrowedMut(_) | IdlType::Slice(_) | IdlType::UnsizedSlice(_) | IdlType::OutputSlice(_) => Err(source_error(
             "EIDL060",
             span,
@@ -1464,6 +1458,33 @@ fn copied_type(ty: &IdlType, entries: &[ModuleEntry], values: &crate::ValueGraph
         }),
         _ => false,
     }
+}
+
+/// Detects ownership that cannot be projected as a repeatable borrowed value.
+fn contains_boxed_owner(mut ty: &IdlType, entries: &[ModuleEntry], values: &crate::ValueGraph) -> bool {
+    loop {
+        match ty {
+            IdlType::ComBox(_) => return true,
+            IdlType::Array { element, .. } | IdlType::Vector(element) => ty = element,
+            IdlType::Named(name) => {
+                return resolve_named(name, entries).is_ok_and(|symbol| {
+                    let qualified = &entries[symbol.module].declaration_identities[symbol.declaration].qualified_name;
+                    values.definitions.get(qualified).is_some_and(|definition| !definition.repeatable)
+                });
+            }
+            _ => return false,
+        }
+    }
+}
+
+/// Reports the supported call alternatives for a move-only aggregate.
+fn boxed_field_in_wire(context: &str, span: &SourceSpan) -> ResolutionError {
+    source_error(
+        "EIDL060",
+        span,
+        format!("{context} would transport a value containing an exclusive owner"),
+        "use a direct boxed transfer or a borrowed boxed interface",
+    )
 }
 
 /// One admitted definition for a canonical name. The bound origin proves the
@@ -1542,7 +1563,11 @@ fn resolve_value_graph(entries: &[ModuleEntry], admitted: &HashMap<String, Canon
                 V::Object(name) => V::WeakObject(name),
                 other => other,
             },
-            IdlType::ComArc(value) | IdlType::ComBox(value) => match field(value, entries)? {
+            IdlType::ComBox(value) => match field(value, entries)? {
+                V::Object(name) => V::BoxedObject(name),
+                other => other,
+            },
+            IdlType::ComArc(value) => match field(value, entries)? {
                 V::Object(name) => V::Object(name),
                 other => other,
             },
@@ -1583,6 +1608,7 @@ fn resolve_value_graph(entries: &[ModuleEntry], admitted: &HashMap<String, Canon
                 name: name.clone(),
                 fields,
                 copied: true,
+                repeatable: true,
                 persistence: crate::Persistence::Supported,
             };
             match graph.definitions.entry(name) {
@@ -1623,6 +1649,8 @@ fn validate_value_type(
     validate_field_type(ty, entries, context, span)?;
     if copied_type(ty, entries, values) {
         validate_live_array_lengths(ty, entries, values_with_empty_arrays, context, span)
+    } else if contains_boxed_owner(ty, entries, values) {
+        Err(boxed_field_in_wire(context, span))
     } else {
         Err(source_error(
             "EIDL060",
@@ -1685,7 +1713,12 @@ fn validate_parameter(
             | ParameterPassing::ConsumingBox,
         ) => validate_object_target(payload, entries, context, span),
         Some(ParameterPassing::SharedBorrow { optional: false } | ParameterPassing::BorrowedText) => Ok(()),
-        Some(ParameterPassing::BorrowedValue) => validate_live_array_lengths(payload, entries, values_with_empty_arrays, context, span),
+        Some(ParameterPassing::BorrowedValue) => {
+            if contains_boxed_owner(payload, entries, values) {
+                return Err(boxed_field_in_wire(context, span));
+            }
+            validate_live_array_lengths(payload, entries, values_with_empty_arrays, context, span)
+        }
         Some(ParameterPassing::InputBuffer | ParameterPassing::OutputBuffer) => {
             validate_value_type(payload, entries, values, values_with_empty_arrays, context, span)
         }

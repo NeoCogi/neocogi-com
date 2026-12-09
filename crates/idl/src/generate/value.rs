@@ -79,7 +79,9 @@ pub(super) fn generate_aggregate(
     let name = rust_ident(&declaration.name)?;
     let docs = declaration_docs(graph, declaration);
     let signature = signature_literal(identity.abi_signature);
-    let copied = graph.graph.values.definitions[&identity.qualified_name].copied;
+    let capabilities = &graph.graph.values.definitions[&identity.qualified_name];
+    let copied = capabilities.copied;
+    let repeatable = capabilities.repeatable;
     let mut cases = Vec::new();
     let (data, native) = match &declaration.kind {
         DeclarationKind::Struct(record) => {
@@ -141,19 +143,29 @@ pub(super) fn generate_aggregate(
         _ => return Err(GenerateError::new("aggregate emission requires a record or payload enum")),
     };
     let nc = &graph.support;
-    let codec = crate::codegen::emit_value(
-        &name,
-        &syn::parse_quote!(pub),
-        &cases,
-        quote! { #nc::NcAbiDigest::from_static(#signature) },
-        copied,
-        copied && matches!(declaration.kind, DeclarationKind::Struct(_)),
-        nc,
-    );
+    let codec = if repeatable {
+        crate::codegen::emit_value(
+            &name,
+            &syn::parse_quote!(pub),
+            &cases,
+            quote! { #nc::NcAbiDigest::from_static(#signature) },
+            copied,
+            copied && matches!(declaration.kind, DeclarationKind::Struct(_)),
+            nc,
+        )
+    } else {
+        quote! {
+            impl #nc::ComValueType for #name {
+                const VALUE_SIGNATURE: #nc::NcAbiDigest = #nc::NcAbiDigest::from_static(#signature);
+            }
+        }
+    };
     let derives = if copied {
         quote! { #[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug, ::core::cmp::PartialEq)] }
-    } else {
+    } else if repeatable {
         quote! { #[derive(::core::clone::Clone, ::core::fmt::Debug)] }
+    } else {
+        quote! { #[derive(::core::fmt::Debug)] }
     };
     let nominal = copied.then(|| {
         quote! {
@@ -248,7 +260,7 @@ pub(super) fn owned_type(graph: &mut Generation<'_>, module: &ResolvedModule, ty
         IdlType::Unit => quote! { () },
         IdlType::Scalar(value) => scalar(&graph.support, *value)?,
         IdlType::String => quote! { self::alloc::string::String },
-        IdlType::ComArc(_) | IdlType::ComWeak(_) => owned_object_type(graph, module, ty)?,
+        IdlType::ComArc(_) | IdlType::ComWeak(_) | IdlType::ComBox(_) => owned_object_type(graph, module, ty)?,
         IdlType::Named(name) => named_rust_type(graph, module, resolve(graph, module, name)?, false)?,
         IdlType::Vector(value) => {
             let value = owned_type(graph, module, value)?;

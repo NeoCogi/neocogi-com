@@ -533,9 +533,9 @@ An enum whose variants carry no payload generates a transparent fixed-width
 integer newtype with that representation and preserves unknown integer storage.
 Checked live COM conversion still validates the declared domain.
 
-An enum with tuple or named payloads generates a native Rust enum. Its foreign
-`ComValue::AbiRepr` is a C record with an explicit `i64` tag and recursively lowered
-active payload. The suffix bounds the declaration ordinals; it does not narrow
+An enum with tuple or named payloads generates a native Rust enum. A repeatable
+enum's `ComValue::AbiRepr` is a C record with an explicit `i64` tag and recursively
+lowered active payload. A move-only enum has no repeatable foreign wire. The suffix bounds the declaration ordinals; it does not narrow
 this foreign tag. Native Rust enum layout is not the foreign ABI and is not
 promised stable. See [native copied enums](RECURSIVE_VALUE_CONTRACT.md#native-copied-enums)
 for the checked wire contract.
@@ -1237,6 +1237,13 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | `ComWeak<I>` result or weak field in a checked borrowed aggregate | A weak owner holds shared bookkeeping. Calling the target needs a successful promotion. | One non-null header word. A direct result transfers `ComWeak`; a borrowed aggregate carries `NcSharedWeakBorrow`. |
 | Receiver-bound `&I` or `&mut I` result | Actual borrow source stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Required uses the pair directly. Optional reserves two null words for absence. The result borrows its target. |
 | `#[scoped]` `Option<&I>` or `Option<&mut I>` result | A real borrow source, such as a field guard, stays live through the callback and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Synchronous callback receives the optional pair once on success, including absence. Failure makes no delivery. |
+
+An NCIDL record or enum can own `ComBox<I>` directly or through sequences,
+arrays, named values and closed generics. The generated Rust aggregate is
+move-only. It keeps its declaration identity and field metadata. An aggregate
+that reaches a boxed field is rejected in a copied input/result, a borrowed
+value slot or a buffer element. A direct `ComBox<I>` input/result and a
+required `&ComBox<I>` input use their own declared slots.
 
 A shared implementation grants shared whole-value access, including for inherited
 methods. It may use a `Cell` or `RefCell` for local field mutation, and an atomic,

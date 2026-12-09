@@ -18,6 +18,8 @@ pub enum ValueType {
     Named(String),
     /// Explicit owned COM capability.
     Object(String),
+    /// Inline exclusive COM owner. Values containing it are move-only.
+    BoxedObject(String),
     /// Shared weak COM capability; neither transport nor persistence owns its value.
     WeakObject(String),
     /// Indirect owned collection of recursively converted values.
@@ -44,6 +46,8 @@ pub struct ValueDefinition {
     pub fields: Vec<ValueType>,
     /// Whether this shape has a self-contained copied representation.
     pub copied: bool,
+    /// Whether a checked representation can be read repeatedly.
+    pub repeatable: bool,
     /// Inferred availability of both persistence directions.
     pub persistence: Persistence,
 }
@@ -58,6 +62,8 @@ pub struct ValueGraph {
 enum Capability {
     /// Self-contained ABI-copy lowering.
     Copied,
+    /// Repeatable value representation with borrowed backing where applicable.
+    Repeatable,
     /// Symmetric format-neutral construction and encoding.
     Persistent,
 }
@@ -76,15 +82,16 @@ impl Capability {
         loop {
             match ty {
                 ValueType::Unit => return Requirement::Local(true),
-                ValueType::Text => return Requirement::Local(matches!(self, Self::Persistent)),
+                ValueType::Text => return Requirement::Local(!matches!(self, Self::Copied)),
                 ValueType::Scalar(_) => return Requirement::Local(true),
                 ValueType::Named(name) => return Requirement::Named(name),
                 ValueType::Array(element, _) => ty = element,
                 ValueType::Sequence(element) => match self {
                     Self::Copied => return Requirement::Local(false),
-                    Self::Persistent => ty = element,
+                    Self::Persistent | Self::Repeatable => ty = element,
                 },
-                ValueType::Object(_) | ValueType::WeakObject(_) => return Requirement::Local(false),
+                ValueType::Object(_) | ValueType::WeakObject(_) => return Requirement::Local(matches!(self, Self::Repeatable)),
+                ValueType::BoxedObject(_) => return Requirement::Local(false),
             }
         }
     }
@@ -93,6 +100,7 @@ impl Capability {
     fn supported(self, definition: &ValueDefinition) -> bool {
         match self {
             Self::Copied => definition.copied,
+            Self::Repeatable => definition.repeatable,
             Self::Persistent => definition.persistence == Persistence::Supported,
         }
     }
@@ -101,6 +109,7 @@ impl Capability {
     fn reject(self, definition: &mut ValueDefinition) {
         match self {
             Self::Copied => definition.copied = false,
+            Self::Repeatable => definition.repeatable = false,
             Self::Persistent => definition.persistence = Persistence::Unsupported,
         }
     }
@@ -120,7 +129,7 @@ impl ValueGraph {
     /// Propagates invalidation separately for copied and persistent shapes.
     /// Recursive definitions with only supported leaves retain their capability.
     pub(crate) fn resolve_capabilities(&mut self) {
-        for capability in [Capability::Copied, Capability::Persistent] {
+        for capability in [Capability::Copied, Capability::Repeatable, Capability::Persistent] {
             self.resolve_capability(
                 capability,
                 #[cfg(test)]
@@ -156,7 +165,7 @@ impl ValueGraph {
                     ValueType::Array(_, 0) => break Requirement::Local(false),
                     ValueType::Array(child, _) | ValueType::Sequence(child) => ty = child,
                     ValueType::Named(name) => break Requirement::Named(name),
-                    ValueType::Unit | ValueType::Scalar(_) | ValueType::Text | ValueType::Object(_) | ValueType::WeakObject(_) => {
+                    ValueType::Unit | ValueType::Scalar(_) | ValueType::Text | ValueType::Object(_) | ValueType::WeakObject(_) | ValueType::BoxedObject(_) => {
                         break Requirement::Local(true);
                     }
                 }
@@ -268,6 +277,9 @@ impl ValueGraph {
                         return Some(format!(
                             "ComArc<{name}> transports an existing object; persistence requires an explicit object reconstruction contract"
                         ));
+                    }
+                    ValueType::BoxedObject(name) => {
+                        return Some(format!("ComBox<{name}> requires an object reader that constructs an exclusive owner"));
                     }
                     ValueType::WeakObject(name) => {
                         return Some(format!(

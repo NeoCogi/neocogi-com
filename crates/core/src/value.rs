@@ -187,7 +187,7 @@ pub unsafe trait ComValue: Sized + 'static {
 }
 
 /// A named value's compiler-assigned identity, independent of its ownership.
-pub trait ComValueType: ComValue {
+pub trait ComValueType {
     /// Complete resolved IDL revision of this value and its referenced types.
     const VALUE_SIGNATURE: crate::NcAbiDigest;
 }

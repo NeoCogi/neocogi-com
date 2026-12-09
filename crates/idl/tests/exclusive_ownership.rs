@@ -25,19 +25,25 @@ fn ownership_modes_have_distinct_revision_signatures() {
     assert_ne!(signature(&shared), signature(&borrowed));
 }
 
-/// Exclusive values cannot enter repeatable field codecs or target scalar data.
+/// An aggregate that owns a box cannot be copied, transported as a repeatable borrow, or used as a buffer element.
 #[test]
 fn invalid_exclusive_positions_fail_in_the_resolver() {
     for body in [
-        "struct Bad { owner: ComBox<IValue> }",
-        "struct Bad { owner: Vec<ComBox<IValue>> }",
-        "enum Bad { Owner(ComBox<IValue>) }",
+        "struct Value { owner: ComBox<IValue> } interface Bad { fn take(&self, value: Value) -> Result<()>; }",
+        "struct Value { owner: Vec<ComBox<IValue>> } interface Bad { fn take(&self, value: &Value) -> Result<()>; }",
+        "enum Value { Owner(ComBox<IValue>) } interface Bad { fn get(&self) -> Result<Value>; }",
+        "struct Inner { owner: ComBox<IValue> } struct Value { owners: Vec<Inner> } interface Bad { fn take(&self, values: &[Value]) -> Result<()>; }",
+        "struct Holder<T> { inner: T } struct Value { holder: Holder<ComBox<IValue>> } interface Bad { fn take(&mut self, values: &mut [Value]) -> Result<()>; }",
         "interface Bad { fn take(&self, owner: ComBox<u32>) -> Result<()>; }",
         "interface Bad { fn get(&self) -> Result<ComBox<ComBox<IValue>>>; }",
         "interface Bad { fn get(&self) -> Result<WeakComBox<IValue>>; }",
         "struct Bad { observer: WeakComBox<IValue> }",
     ] {
-        assert!(graph(&format!("interface IValue {{}} {body}")).is_err(), "accepted {body}");
+        let error = graph(&format!("interface IValue {{}} {body}")).unwrap_err();
+        if body.contains("struct Value") || body.contains("enum Value") {
+            assert!(error.to_string().contains("value containing an exclusive owner"), "{body}: {error}");
+            assert!(error.to_string().contains("use a direct boxed transfer"), "{body}: {error}");
+        }
     }
 }
 
@@ -59,6 +65,11 @@ fn generated_factories_transfer_one_owner_through_real_abi_calls() {
             fn remove(&mut self) -> Result<()>;
         }
         interface Factory { fn create(&self) -> Result<ComBox<IValue>>; }
+        struct Layout { part: ComBox<IValue> }
+        enum Part { None, Owned(ComBox<IValue>) }
+        struct Bundle { parts: Vec<Part>, layouts: [Layout; 1] }
+        struct OwnerList<T> { items: Vec<T> }
+        struct GenericBundle { boxes: OwnerList<ComBox<IValue>> }
     "#,
     )
     .unwrap();
@@ -94,9 +105,13 @@ fn generated_factories_transfer_one_owner_through_real_abi_calls() {
         String::from_utf8_lossy(&result.stderr)
     );
     let execution = String::from_utf8(result.stdout).unwrap();
-    let expected = "test exclusive_tests::factory_container_and_inspection_agree_on_ownership ... ok";
-    assert!(
-        execution.lines().any(|line| line == expected),
-        "generated ownership regression must execute: {expected}\n{execution}"
-    );
+    for expected in [
+        "test exclusive_tests::factory_container_and_inspection_agree_on_ownership ... ok",
+        "test exclusive_tests::boxed_fields_move_through_generated_values ... ok",
+    ] {
+        assert!(
+            execution.lines().any(|line| line == expected),
+            "generated ownership regression must execute: {expected}\n{execution}"
+        );
+    }
 }

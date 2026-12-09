@@ -446,7 +446,9 @@ fn value_metadata(graph: &Generation<'_>, module: &ResolvedModule, declaration: 
         }
         DeclarationKind::Interface(_) => unreachable!("interfaces are handled separately"),
     };
-    Ok(quote! { #nc::idl_metadata::TypeMetadata { id: #id, abi_signature: #abi_signature, qualified_name: #qualified_name, rust_type: #rust_type, shape: #shape } })
+    Ok(
+        quote! { #nc::idl_metadata::TypeMetadata { id: #id, abi_signature: #abi_signature, qualified_name: #qualified_name, rust_type: #rust_type, shape: #shape } },
+    )
 }
 
 /// Keeps authoring metadata on the same public Rust import path as generated contracts.
@@ -515,7 +517,11 @@ fn value_type_metadata(graph: &Generation<'_>, module: &ResolvedModule, ty: &Idl
             let len = Literal::u32_unsuffixed(*len);
             Ok(quote! { #nc::idl_metadata::ValueType::Array(&#element, #len) })
         }
-        IdlType::ComBox(_) | IdlType::Borrowed(_) | IdlType::BorrowedMut(_) | IdlType::UnsizedSlice(_) | IdlType::Slice(_) | IdlType::OutputSlice(_) => {
+        IdlType::ComBox(value) => {
+            let iid = guid_literal(nc, interface_metadata::target(graph, module, value)?.iid);
+            Ok(quote! { #nc::idl_metadata::ValueType::BoxedObject(#iid) })
+        }
+        IdlType::Borrowed(_) | IdlType::BorrowedMut(_) | IdlType::UnsizedSlice(_) | IdlType::Slice(_) | IdlType::OutputSlice(_) => {
             Err(GenerateError::new("call-only type requires explicit method ownership metadata"))
         }
     }
@@ -851,6 +857,7 @@ fn owned_object_type(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &I
     let (target, wrapper) = match ty {
         IdlType::ComArc(target) => (target, "ComArc"),
         IdlType::ComWeak(target) => (target, "ComWeak"),
+        IdlType::ComBox(target) => (target, "ComBox"),
         _ => return Err(GenerateError::new("resolved type is not an object ownership wrapper")),
     };
     let interface = lower::object(graph, module, target)?;

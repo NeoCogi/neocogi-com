@@ -109,4 +109,20 @@ mod exclusive_tests {
         }
     }
 
+    /// The generated owned aggregate contains each box directly and keeps its
+    /// nominal metadata without acquiring a repeatable wire representation.
+    #[test]
+    fn boxed_fields_move_through_generated_values() {
+        use neocogi_com_sdk::idl_metadata::{TypeShape, ValueType};
+        let bundle = Bundle {
+            layouts: [Layout { part: ComBox::<IValueAbi>::new(Value(7)) }],
+            parts: vec![Part::Owned(ComBox::<IValueAbi>::new(Value(11)))],
+        };
+        let Bundle { mut parts, layouts: [Layout { part }] } = bundle;
+        assert_eq!(part.value(), Ok(7));
+        let Some(Part::Owned(boxed)) = parts.pop() else { panic!("owned variant") };
+        assert_eq!(boxed.value(), Ok(11));
+        let TypeShape::Struct(fields) = Layout::IDL_TYPE.shape else { panic!("layout metadata") };
+        assert_eq!(fields[0].ty, ValueType::BoxedObject(<IValueAbi as neocogi_com_sdk::ComInterface>::IID));
+    }
 }

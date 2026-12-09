@@ -35,6 +35,8 @@ pub enum ValueType {
     Object(NcGuid),
     /// Canonical interface identity of shared weak bookkeeping, without a value owner.
     WeakObject(NcGuid),
+    /// Exclusive ownership of an object implementing this interface.
+    BoxedObject(NcGuid),
     /// Explicitly indirect owned sequence.
     Sequence(&'static ValueType),
     /// Inline fixed-size array.

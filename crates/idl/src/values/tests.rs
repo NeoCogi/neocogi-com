@@ -17,6 +17,7 @@ fn capability_leaves_and_wrapper_boundaries() {
                 name: name.into(),
                 fields: Vec::new(),
                 copied,
+                repeatable: true,
                 persistence,
             },
         );
@@ -48,6 +49,7 @@ fn inline_references_stop_at_indirection_and_keep_field_order() {
     let value = ValueDefinition {
         name: "Owner".into(),
         copied: false,
+        repeatable: true,
         persistence: Persistence::Supported,
         fields: vec![
             ValueType::Array(Box::new(ValueType::Named("Second".into())), 2),
@@ -105,6 +107,7 @@ fn detached_capability_queries_use_constant_native_stack() {
                     name: "cached".into(),
                     fields: Vec::new(),
                     copied: true,
+                    repeatable: true,
                     persistence: Persistence::Supported,
                 },
             );
@@ -152,6 +155,7 @@ fn chain(count: usize, tail: ValueType, sequence: bool) -> ValueGraph {
                 name,
                 fields: vec![field],
                 copied: true,
+                repeatable: true,
                 persistence: Persistence::Supported,
             },
         );
