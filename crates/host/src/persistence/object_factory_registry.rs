@@ -9,6 +9,8 @@ use neocogi_com_sdk::persistence::{Limits, ObjectFactoryAbi, RestoreDocument, Re
 pub(crate) struct ObjectFactoryRegistry {
     /// Recipe identity maps to one factory; replacement is never implicit.
     factories: BTreeMap<[u8; 16], ComArc<ObjectFactoryAbi>>,
+    /// Type tables and receiver-free callbacks borrowed from their admitted providers.
+    pub(crate) constructors: super::constructor_registry::ConstructorRegistry,
 }
 impl ObjectFactoryRegistry {
     /// Creates an empty registry. The application supplies each recipe explicitly.

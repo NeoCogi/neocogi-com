@@ -7,7 +7,7 @@ use neocogi_com::{__nc_abi_digest, guid_from_name};
 #[cfg(feature = "alloc")]
 mod validation;
 #[cfg(feature = "alloc")]
-pub use validation::RegisteredSchema;
+pub use validation::{OwningField, RegisteredSchema};
 
 /// Maximum number of named declarations visited for one persisted class.
 pub const MAX_SCHEMA_DEFINITIONS: usize = 256;

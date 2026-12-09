@@ -25,6 +25,9 @@ unavailable!(context(out: *mut *mut NcPersistenceContext));
 unavailable!(factory(context: *mut NcPersistenceContext, id: NcGuid, factory: &ComArc<persistence::ObjectFactoryAbi>));
 unavailable!(save_object_tree(object: &ComArc<IUnknown>, limits: NcPersistenceLimits, write: Option<NcPersistenceWriteBytes>, data: *mut c_void));
 unavailable!(restore_object_tree(context: *const NcPersistenceContext, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut ComArc<IUnknown>));
+unavailable!(register_arc(context: *mut NcPersistenceContext, info: *const lifetime::NcObjectTypeInfo, alias: NcGuid, read: Option<persistence::NcReadArc>));
+unavailable!(register_box(context: *mut NcPersistenceContext, info: *const lifetime::NcObjectTypeInfo, alias: NcGuid, read: Option<persistence::NcReadBox>));
+unavailable!(import_static(context: *mut NcPersistenceContext, provider: *const persistence::NcPersistenceConstructors));
 
 /// Counts discovery on both independent supplied tables.
 static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
@@ -191,6 +194,9 @@ static PERSISTENCE: NcPersistenceApi = NcPersistenceApi {
     register_object_factory: factory,
     save_object_tree,
     restore_object_tree,
+    register_arc,
+    register_box,
+    import_static,
 };
 static HOST: NcHostApi = NcHostApi {
     size: size_of::<NcHostApi>(),

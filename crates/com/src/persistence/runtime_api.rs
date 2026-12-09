@@ -9,7 +9,7 @@ use core::{
 use std::vec::Vec;
 use neocogi_com::{NcPersistenceApi, NcPersistenceContext};
 use crate::{ComArc, IUnknown, NcGuid, NcStatus, RuntimeHandle, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK};
-use super::{Limits, ObjectFactoryAbi};
+use super::{IPersistable, Limits, NcPersistenceConstructors, ObjectFactoryAbi, ReadObject, read_arc_for, read_box_for};
 
 /// A caller-owned, thread-local registry of object factories keyed by recipe ID.
 ///
@@ -26,6 +26,33 @@ pub struct ObjectFactoryRegistry {
 }
 
 impl ObjectFactoryRegistry {
+    /// Registers the current schema and receiver-free constructor of a shared class.
+    pub fn register_arc<T: ReadObject + IPersistable + crate::ComObject + crate::__NcSharedConstructor>(&mut self) -> Result<(), NcStatus> {
+        let info = crate::__ComSharedInner::<T>::type_info();
+        // SAFETY: the generated storage and reader have the same shared construction contract.
+        let status = unsafe { (self.api.register_arc)(self.context.as_ptr(), info, crate::NC_GUID_NIL, Some(read_arc_for::<T>)) };
+        if status.is_ok() { Ok(()) } else { Err(status) }
+    }
+
+    /// Registers the current schema and receiver-free constructor of a boxed class.
+    pub fn register_box<T: ReadObject + IPersistable + crate::ComObject + crate::__NcBoxConstructor>(&mut self) -> Result<(), NcStatus> {
+        let info = crate::__ComBoxedInner::<T>::type_info();
+        // SAFETY: the generated storage and reader have the same boxed construction contract.
+        let status = unsafe { (self.api.register_box)(self.context.as_ptr(), info, crate::NC_GUID_NIL, Some(read_box_for::<T>)) };
+        if status.is_ok() { Ok(()) } else { Err(status) }
+    }
+
+    /// Imports all the shared, boxed, and historical entries from one linked provider.
+    ///
+    /// # Safety
+    /// The table and its arrays describe real class type info and callback code.
+    /// The provider keeps read, cleanup, and metadata storage live as required
+    /// by the native registry contract.
+    pub unsafe fn import_static(&mut self, provider: *const NcPersistenceConstructors) -> Result<(), NcStatus> {
+        let status = unsafe { (self.api.import_static)(self.context.as_ptr(), provider) };
+        if status.is_ok() { Ok(()) } else { Err(status) }
+    }
+
     /// Creates an empty context in the admitted host, retaining its table for Drop.
     /// No serialization plugin is required or registered by this operation.
     pub fn new(runtime: &RuntimeHandle) -> Result<Self, NcStatus> {

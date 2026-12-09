@@ -27,3 +27,58 @@ pub type NcReadArc = unsafe extern "C" fn(crate::ComRaw<IObjectReaderAbi>, *mut 
 
 /// Receiver-free constructor transferring the unique boxed owner on success.
 pub type NcReadBox = unsafe extern "C" fn(crate::ComRaw<IObjectReaderAbi>, *mut crate::ComRaw<crate::IUnknown>) -> crate::NcStatus;
+
+/// One registered receiver-free reader for a class backed by shared ownership.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct NcArcReadEntry {
+    /// Permanent exact type info used for the constructor's result.
+    pub type_info: *const crate::lifetime::NcObjectTypeInfo,
+    /// Nil registers the class's current GUID. A different GUID is load-only.
+    pub saved_alias: crate::NcGuid,
+    /// Required native callback. Success transfers one complete strong owner.
+    pub read: Option<NcReadArc>,
+}
+
+// SAFETY: rows are immutable data. Using a pointer requires the provider's ABI contract.
+unsafe impl Sync for NcArcReadEntry {}
+
+/// One registered receiver-free reader for a class backed by exclusive ownership.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct NcBoxReadEntry {
+    /// Permanent exact type info used for the constructor's result.
+    pub type_info: *const crate::lifetime::NcObjectTypeInfo,
+    /// Nil registers the class's current GUID. A different GUID is load-only.
+    pub saved_alias: crate::NcGuid,
+    /// Required native callback. Success transfers the complete unique owner.
+    pub read: Option<NcReadBox>,
+}
+
+// SAFETY: rows are immutable data. Using a pointer requires the provider's ABI contract.
+unsafe impl Sync for NcBoxReadEntry {}
+
+/// Sized table published by an explicitly enrolled native provider.
+#[repr(C)]
+pub struct NcPersistenceConstructors {
+    /// Readable bytes of this table, starting at this size word.
+    pub size: usize,
+    /// Exact plugin identity checked when importing a loaded provider's table.
+    pub plugin_id: crate::NcGuid,
+    /// Shared constructor records, readable through import. May be null for zero count.
+    pub arcs: *const NcArcReadEntry,
+    /// Shared constructor records readable at `arcs`.
+    pub arc_count: usize,
+    /// Boxed constructor records, readable through import. May be null for zero count.
+    pub boxes: *const NcBoxReadEntry,
+    /// Boxed constructor records readable at `boxes`.
+    pub box_count: usize,
+}
+
+// SAFETY: publishing the immutable table itself grants no access to its pointees.
+unsafe impl Sync for NcPersistenceConstructors {}
+
+/// Optional `nc_get_persistence_constructors` plugin export.
+/// On success initializes `out` with a permanent table. The table, entries,
+/// metadata and callbacks remain usable for the registration's lifetime.
+pub type NcGetPersistenceConstructors = unsafe extern "C" fn(out: *mut *const NcPersistenceConstructors) -> crate::NcStatus;

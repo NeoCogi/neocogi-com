@@ -11,6 +11,23 @@ pub struct RegisteredSchema<'a> {
     nominal: NcGuid,
 }
 
+/// An exact interface named by a shared or boxed field descriptor.
+#[derive(Clone, Copy)]
+pub struct OwningField<'a> {
+    /// Required interface IID.
+    pub iid: NcGuid,
+    /// Full signature of the declared interface, borrowed from the schema.
+    pub signature: &'a [u8; 32],
+    /// The field owns a boxed object when true and a shared object otherwise.
+    pub boxed: bool,
+}
+
+/// A named value used by schema validation, or an owner used by the host type walk.
+enum Reference<'a> {
+    Named(NcGuid),
+    Owner(OwningField<'a>),
+}
+
 impl<'a> RegisteredSchema<'a> {
     /// Verifies bounds, shape, exact definition closure and the expected saved GUID.
     pub fn validate(bytes: &'a [u8], expected: TypeId) -> Result<Self, NcStatus> {
@@ -68,6 +85,22 @@ impl<'a> RegisteredSchema<'a> {
     pub fn nominal(&self) -> NcGuid {
         self.nominal
     }
+
+    /// Visits the owning field types in every checked definition, including the root.
+    /// Weak references name an interface but do not add objects to the type closure.
+    pub fn owning_fields(&self, mut visit: impl FnMut(OwningField<'a>) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        let mut cursor = Cursor { next: self.bytes };
+        cursor.take(DOMAIN.len())?;
+        let definitions = cursor.count()?;
+        for _ in 0..definitions {
+            cursor.guid()?;
+            cursor.shape(false, |reference| match reference {
+                Reference::Named(_) => Ok(()),
+                Reference::Owner(field) => visit(field),
+            })?;
+        }
+        Ok(())
+    }
 }
 
 /// One table entry and the independently bounded slice of its encoded shape.
@@ -86,7 +119,10 @@ fn check_reachability(definitions: &[Definition<'_>]) -> Result<(), NcStatus> {
     let mut head = 0;
     while head < tail {
         let mut cursor = Cursor { next: definitions[pending[head]].shape };
-        cursor.shape(false, |id| {
+        cursor.shape(false, |reference| {
+            let Reference::Named(id) = reference else {
+                return Ok(());
+            };
             let target = definitions[1..]
                 .binary_search_by_key(&id.to_uuid_bytes(), |definition| definition.id.to_uuid_bytes())
                 .map_err(|_| NC_E_INVALID_ARG)?
@@ -179,10 +215,10 @@ impl<'a> Cursor<'a> {
     }
 
     /// Validates one aggregate and invokes the visitor for each nominal field.
-    fn shape(&mut self, check_names: bool, mut named: impl FnMut(NcGuid) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+    fn shape(&mut self, check_names: bool, mut visit: impl FnMut(Reference<'a>) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         let mut names = Names::new(check_names);
         match self.tag()? {
-            0x01 => self.fields(true, check_names, &mut named)?,
+            0x01 => self.fields(true, check_names, &mut visit)?,
             variant @ (0x02 | 0x04) => {
                 let width = self.tag()?;
                 let signed = self.tag()?;
@@ -214,8 +250,8 @@ impl<'a> Cursor<'a> {
                     names.add(self.name()?)?;
                     match self.tag()? {
                         0 => {}
-                        1 => self.fields(false, check_names, &mut named)?,
-                        2 => self.fields(true, check_names, &mut named)?,
+                        1 => self.fields(false, check_names, &mut visit)?,
+                        2 => self.fields(true, check_names, &mut visit)?,
                         _ => return Err(NC_E_INVALID_ARG),
                     }
                 }
@@ -226,36 +262,41 @@ impl<'a> Cursor<'a> {
     }
 
     /// Checks all declared field positions of a record or tuple payload.
-    fn fields(&mut self, has_names: bool, check_names: bool, named: &mut impl FnMut(NcGuid) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+    fn fields(&mut self, has_names: bool, check_names: bool, visit: &mut impl FnMut(Reference<'a>) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         let mut names = Names::new(check_names);
         let count = self.count()?;
         for _ in 0..count {
             if has_names {
                 names.add(self.name()?)?;
             }
-            self.field_type(named)?;
+            self.field_type(visit)?;
         }
         names.finish()
     }
 
     /// Peels inline wrappers without recursion. Nominal references end the
     /// descriptor and are later checked against the complete sorted table.
-    fn field_type(&mut self, named: &mut impl FnMut(NcGuid) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+    fn field_type(&mut self, visit: &mut impl FnMut(Reference<'a>) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         for _ in 0..MAX_SCHEMA_TYPE_DEPTH {
             match self.tag()? {
                 0x10 | 0x12 => return Ok(()),
                 0x11 if self.tag()? <= 0x0c => return Ok(()),
-                0x13 => return named(self.guid()?),
+                0x13 => return visit(Reference::Named(self.guid()?)),
                 0x14 | 0x19 => {}
                 0x15 => {
                     self.count()?;
                 }
-                0x16..=0x18 => {
-                    if self.guid()? == NC_GUID_NIL {
+                tag @ 0x16..=0x18 => {
+                    let iid = self.guid()?;
+                    if iid == NC_GUID_NIL {
                         return Err(NC_E_INVALID_ARG);
                     }
-                    self.take(32)?;
-                    return Ok(());
+                    let signature = self.take(32)?.try_into().expect("checked width");
+                    return if tag == 0x17 {
+                        Ok(())
+                    } else {
+                        visit(Reference::Owner(OwningField { iid, signature, boxed: tag == 0x18 }))
+                    };
                 }
                 _ => return Err(NC_E_INVALID_ARG),
             }

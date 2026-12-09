@@ -4,12 +4,13 @@
 //! and registry ownership remain in `crate::persistence`; no global handle map,
 //! erased Rust value, or interior-mutable registry is introduced.
 
-use core::{ffi::c_void, mem, ptr, slice};
+use core::{alloc::Layout, ffi::c_void, mem, ptr, slice};
 use neocogi_com::{
     ComArc, IUnknown, NcGuid, NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NcStatus, NC_E_INVALID_ARG, NC_E_POINTER,
-    NC_OK, persistence::ObjectFactoryAbi,
+    NC_E_OUT_OF_MEMORY, NC_OK, persistence::ObjectFactoryAbi,
 };
-use crate::persistence::{ObjectFactoryRegistry, save_object_tree_with_limits};
+use neocogi_com::{lifetime::NcObjectTypeInfo, persistence::{NcPersistenceConstructors, NcReadArc, NcReadBox}};
+use crate::persistence::{ObjectFactoryRegistry, RegisteredFactory, save_object_tree_with_limits};
 
 /// Immutable operation table; a getter provides it for the runtime's entire lifetime.
 pub(super) static PERSISTENCE_API: NcPersistenceApi = NcPersistenceApi {
@@ -19,20 +20,75 @@ pub(super) static PERSISTENCE_API: NcPersistenceApi = NcPersistenceApi {
     register_object_factory,
     save_object_tree,
     restore_object_tree,
+    register_arc,
+    register_box,
+    import_static,
 };
+
+/// Admits one shared reader from linked code.
+///
+/// # Safety
+/// The context and provider satisfy the lifetime contract of this native slot.
+unsafe extern "C" fn register_arc(context: *mut NcPersistenceContext, info: *const NcObjectTypeInfo, alias: NcGuid, read: Option<NcReadArc>) -> NcStatus {
+    let Some(read) = read else { return NC_E_POINTER };
+    unsafe { register_class(context, info, alias, RegisteredFactory::Arc(read)) }
+}
+
+/// Admits one boxed reader from linked code.
+///
+/// # Safety
+/// The context and provider satisfy the lifetime contract of this native slot.
+unsafe extern "C" fn register_box(context: *mut NcPersistenceContext, info: *const NcObjectTypeInfo, alias: NcGuid, read: Option<NcReadBox>) -> NcStatus {
+    let Some(read) = read else { return NC_E_POINTER };
+    unsafe { register_class(context, info, alias, RegisteredFactory::Box(read)) }
+}
+
+/// Borrows the context exclusively through one class admission.
+///
+/// # Safety
+/// A present context belongs to this table and the provider keeps its inputs live.
+unsafe fn register_class(context: *mut NcPersistenceContext, info: *const NcObjectTypeInfo, alias: NcGuid, constructor: RegisteredFactory) -> NcStatus {
+    if context.is_null() || !context.cast::<ObjectFactoryRegistry>().is_aligned() {
+        return NC_E_POINTER;
+    }
+    // SAFETY: the native call promises an exact exclusive borrow for this operation.
+    let registry = unsafe { &mut *context.cast::<ObjectFactoryRegistry>() };
+    unsafe { registry.constructors.register(info, alias, constructor) }.map_or_else(NcStatus::normalize_error, |()| NC_OK)
+}
+
+/// Admits the linked provider's complete table before publishing any entry.
+///
+/// # Safety
+/// The context and provider satisfy the lifetime contract of this native slot.
+unsafe extern "C" fn import_static(context: *mut NcPersistenceContext, provider: *const NcPersistenceConstructors) -> NcStatus {
+    if context.is_null() || !context.cast::<ObjectFactoryRegistry>().is_aligned() {
+        return NC_E_POINTER;
+    }
+    // SAFETY: the native call promises an exact exclusive borrow for this operation.
+    let registry = unsafe { &mut *context.cast::<ObjectFactoryRegistry>() };
+    unsafe { registry.constructors.import(provider, None) }.map_or_else(NcStatus::normalize_error, |()| NC_OK)
+}
 
 /// Allocates an empty registry in this runtime and transfers its opaque ownership.
 ///
 /// # Safety
 /// Non-null `out` must be writable for one context pointer and not alias live runtime data.
 unsafe extern "C" fn create_context(out: *mut *mut NcPersistenceContext) -> NcStatus {
-    if out.is_null() {
+    if out.is_null() || !out.is_aligned() {
         return NC_E_POINTER;
     }
-    // SAFETY: The output is writable; no factory callbacks run during allocation.
+    // SAFETY: The output is writable even if allocation is refused.
+    unsafe { out.write(ptr::null_mut()) };
+    let layout = Layout::new::<ObjectFactoryRegistry>();
+    // SAFETY: The context owns nonzero-sized registry fields with this exact layout.
+    let storage = unsafe { std::alloc::alloc(layout) }.cast::<ObjectFactoryRegistry>();
+    if storage.is_null() {
+        return NC_E_OUT_OF_MEMORY;
+    }
+    // SAFETY: The returned allocation is writable and the context is initialized once.
     unsafe {
-        out.write(ptr::null_mut());
-        out.write(Box::into_raw(Box::new(ObjectFactoryRegistry::new())).cast());
+        storage.write(ObjectFactoryRegistry::new());
+        out.write(storage.cast());
     }
     NC_OK
 }

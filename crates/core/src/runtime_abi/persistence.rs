@@ -6,7 +6,7 @@
 //! No Rust container layout or allocator ownership crosses this boundary.
 
 use core::ffi::c_void;
-use crate::{IUnknown, NcGuid, NcStatus, persistence::ObjectFactoryAbi};
+use crate::{IUnknown, NcGuid, NcStatus, lifetime::NcObjectTypeInfo, persistence::{NcPersistenceConstructors, NcReadArc, NcReadBox, ObjectFactoryAbi}};
 
 /// Opaque, runtime-owned recipe registry; callers may only pass its pointer back.
 #[repr(C)]
@@ -114,6 +114,14 @@ pub struct NcPersistenceApi {
         limits: NcPersistenceLimits,
         out: *mut crate::ComArc<IUnknown>,
     ) -> NcStatus,
+    /// Registers one shared class reader. Registration borrows its exact type info
+    /// and callback for the registry's lifetime. A different nonnil GUID is load-only.
+    pub register_arc: unsafe extern "C" fn(*mut NcPersistenceContext, *const NcObjectTypeInfo, NcGuid, Option<NcReadArc>) -> NcStatus,
+    /// Registers one exclusive class reader under the same admission contract.
+    pub register_box: unsafe extern "C" fn(*mut NcPersistenceContext, *const NcObjectTypeInfo, NcGuid, Option<NcReadBox>) -> NcStatus,
+    /// Admits a linked provider's full static table atomically. The caller supplies
+    /// readable table storage, exact native type info and permanent callback code.
+    pub import_static: unsafe extern "C" fn(*mut NcPersistenceContext, *const NcPersistenceConstructors) -> NcStatus,
 }
 
 #[cfg(feature = "alloc")]

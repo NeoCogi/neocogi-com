@@ -5,10 +5,12 @@
 //! COM ownership until it either returns a complete tree or cleans up failure.
 
 mod children;
+mod constructor_registry;
 mod object_factory_registry;
 mod save_object_tree;
 
 pub(crate) use object_factory_registry::ObjectFactoryRegistry;
+pub(crate) use constructor_registry::RegisteredFactory;
 pub(crate) use save_object_tree::save_object_tree_with_limits;
 
 use neocogi_com_sdk::{ComArc, NcCopyFromBufferOffset, NcStatus, guid_from_qualified_name};

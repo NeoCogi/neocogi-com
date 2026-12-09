@@ -1408,6 +1408,56 @@ identity by allocation address. Repeated siblings can occur independently in
 the encoded tree. See [persistence](../crates/host/PERSISTENCE.md) for format
 limits, asset offsets, and cross-document validation boundaries.
 
+### Linked class constructor admission
+
+The ABI v4 persistence table also includes `register_arc`, `register_box`
+and `import_static`. The first two slots take the exclusive context pointer,
+the concrete `const NcObjectTypeInfo *`, a `NcGuid` load alias and the
+corresponding receiver-free callback. Success from `NcReadArc` initializes one
+shared-owner output. Success from `NcReadBox` initializes one boxed-owner
+output. Both callbacks receive the exact mutable `IObjectReader` pair. The
+native class table describes the owner the callback will construct.
+
+```c
+typedef NcStatus (*NcReadArc)(NcRawInterface reader, NcRawSharedOwner *out);
+typedef NcStatus (*NcReadBox)(NcRawInterface reader, NcRawInterface *out);
+
+typedef struct {
+    const NcObjectTypeInfo *type_info;
+    NcGuid saved_alias;
+    NcReadArc read;
+} NcArcReadEntry;
+
+typedef struct {
+    const NcObjectTypeInfo *type_info;
+    NcGuid saved_alias;
+    NcReadBox read;
+} NcBoxReadEntry;
+
+typedef struct {
+    size_t size;
+    NcGuid plugin_id;
+    const NcArcReadEntry *arcs;
+    size_t arc_count;
+    const NcBoxReadEntry *boxes;
+    size_t box_count;
+} NcPersistenceConstructors;
+```
+
+The linked import slot receives the exclusive context and a readable sized
+provider table. The table and row arrays stay readable through the call. The
+type info, class tables, schema bytes and callable code stay usable throughout
+their registered lifetimes. A null row array is allowed for zero rows. A nil
+alias registers the class's current saved GUID. A different alias is load-only.
+Admission checks every row before publishing any entry. Missing required
+pointers return `NC_E_POINTER`. Unreadable declared extents are outside the
+producer contract, and size or signed-contract mismatches return
+`NC_E_ABI_VERSION`. Duplicate keys or interface IIDs return
+`NC_E_INVALID_ARG`. A representable shape that exceeds the resource limit
+returns `NC_E_OUT_OF_RANGE`. Allocation refusal returns `NC_E_OUT_OF_MEMORY`.
+
+### Diagnostic messengers
+
 `NcDebugApi` separately owns callback messenger creation/destruction. At most
 64 messengers are live. The host retains matching records in a fixed-size local
 array in registration order, releases the registry lock, and then invokes the

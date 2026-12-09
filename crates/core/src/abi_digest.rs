@@ -66,6 +66,13 @@ impl NcAbiDigest {
         self.digest.is_null()
     }
 
+    /// Checks a present digest's absolute numeric extent before borrowing bytes.
+    /// The producer still supplies readable immutable backing.
+    #[doc(hidden)]
+    pub fn has_nonwrapping_extent(self) -> bool {
+        !self.is_empty() && self.digest.addr().checked_add(Self::SHA256_LEN).is_some()
+    }
+
     /// Borrows the complete digest, or returns `None` for explicit absence.
     ///
     /// # Safety

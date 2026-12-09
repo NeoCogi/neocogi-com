@@ -89,6 +89,9 @@ typedef struct NcPersistenceLimits {
     size_t bytes, elements, value_depth, values, objects, object_depth;
 } NcPersistenceLimits;
 typedef NcStatus (*NcPersistenceWriteBytes)(void *, const uint8_t *, size_t);
+typedef struct NcPersistenceConstructors NcPersistenceConstructors;
+typedef NcStatus (*NcReadArc)(NcRawInterface, NcRawSharedOwner *);
+typedef NcStatus (*NcReadBox)(NcRawInterface, NcRawInterface *);
 struct NcPersistenceApi {
     size_t size;
     NcStatus (*create_context)(NcPersistenceContext **);
@@ -96,6 +99,9 @@ struct NcPersistenceApi {
     NcStatus (*register_object_factory)(NcPersistenceContext *, NcGuid, const NcRawSharedOwner *);
     NcStatus (*save_object_tree)(const NcRawSharedOwner *, NcPersistenceLimits, NcPersistenceWriteBytes, void *);
     NcStatus (*restore_object_tree)(const NcPersistenceContext *, const uint8_t *, size_t, NcPersistenceLimits, NcRawSharedOwner *);
+    NcStatus (*register_arc)(NcPersistenceContext *, const NcObjectTypeInfo *, NcGuid, NcReadArc);
+    NcStatus (*register_box)(NcPersistenceContext *, const NcObjectTypeInfo *, NcGuid, NcReadBox);
+    NcStatus (*import_static)(NcPersistenceContext *, const NcPersistenceConstructors *);
 };
 typedef struct NcHostApi {
     size_t size;

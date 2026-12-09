@@ -1483,6 +1483,13 @@ from the stable class name and the declared fields. The generated
 runtime-only fields with `#[com_persist(skip)]`. Fields whose presence depends
 on build flags must be skipped so the saved field list stays stable.
 
+The host's persistence context admits current classes and explicit load aliases
+through the same receiver-free constructor table. Static provider imports
+check every entry before publishing the batch. During type collection, the
+host follows the shared and boxed field types to registered implementations
+whose signed interface and ownership match. It sorts the resulting GUIDs in
+canonical UUID byte order. Weak fields and historical aliases add no types.
+
 For example, a tool reading `fn set_value(&mut self, value: u32)` finds a mutable
 method with a `Value(Scalar(ScalarType::U32))` parameter and a unit result. It can
 inspect the contract without acquiring an object or calling the method.
