@@ -8,11 +8,12 @@ This executable explicitly owns `neocogi-com-host`. `#[com_main]` initializes
 that selected host and supplies immutable access; plugin acquisition receives
 the same services. The implementation has no implementation dependency.
 
-This example uses static NCB helpers for its typed state and explicitly registers
-that same static serialization plugin for host persistence in both object-plugin
-linkage modes. Applications selecting a dynamic codec instead load
-`nc-serialization` before persistence and omit the static codec.
+The host explicitly selects NCB and JSON from its linked serialization plugin.
+It imports the object implementation's constructors through the registered
+plugin in dynamic mode and through the linked table in monolith mode. Both
+formats exercise the same saved fields and receive the host observer queue as
+the construction context at restore time.
 
-See the [complete dynamic/static walkthrough](../com-plugin/README.md). Pure saved
-state facts live in `support/extent_state.rs`; sharing them never links an implementation
-into the dynamic executable.
+The dynamic executable links the shared NCIDL contracts and obtains the private
+class metadata and constructor from the loaded plugin. See the complete
+[dynamic and static walkthrough](../com-plugin/README.md).

@@ -61,12 +61,13 @@ weak-origin promotion/expiry, persistence and final release. The host also
 receives a boxed mount, reads and edits its child through receiver-bound
 borrows, and checks that dropping the mount destroys the child in the implementation.
 
-The host implements a concrete observer and queues owned `ExtentNotification`
-facts with weak producer identity; UI is not involved. Its persistence adapter
-retains that observer separately from the saved dimensions and supplies it during
-restoration. The runtime-free [state schema](../com-host/support/extent_state.rs)
-is shared as source between assemblies; dynamic host code links no implementation just
-to obtain schema facts.
+The host supplies an observer queue as the construction context and checks
+restored notifications with both NCB and JSON. The class derives its saved
+schema from `Cell<Extent>` and marks the observer, weak notification source and
+caption as runtime fields. The private reader calls the same allocator as
+ordinary construction. That allocator binds the new owner's weak notification
+source before returning it. The dynamic image exports the class's constructor
+table and the monolith imports the same table directly.
 
 The Rust [compatibility task](../../tools/xtask/README.md) builds the
 host and plugins independently with selected compiler/panic/LTO/layout policies,

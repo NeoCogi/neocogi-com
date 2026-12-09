@@ -2,34 +2,71 @@
 
 use neocogi_com_serialization::ncb as binary;
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
+    ptr::NonNull,
     rc::Rc,
 };
 extern crate self as neocogi_example_com_plugin;
 /// Independently generated bindings from the common example IDL.
 pub mod contracts;
 use neocogi_com_sdk::{
-    ComBox, ComMut, ComArc, ComRef, ComStringExt, INcStringAbi, NcString, NcValueRef, IUnknown, NcBytes, INcBytesAbi, NcGuid, NcStatus, NC_E_BUSY,
-    NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, com_object,
+    ComArc, ComBox, ComMut, ComObject, ComRaw, ComRef, ComStringExt, ComWeak, INcStringAbi, IUnknown, NcString, NcValueRef, NcBytes, INcBytesAbi, NcGuid,
+    NcRawSharedOwner, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_GUID_NIL, NC_OK, com_object,
+};
+use neocogi_com_sdk::persistence::{
+    IObjectReaderAbi, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectReader, ObjectWriter, ReadObject,
 };
 #[path = "../../com-host/support/extent_state.rs"]
 mod extent_state;
 use extent_state::{ExtentState, PERSISTENT_KIND};
 
 use crate::contracts::{
-    ExampleFactory, ExampleObject, ExampleObjectAbi, Extent, ExtentReport, ICompositionFactory, IEditableWidget, IEditableWidgetAbi, IMeasured,
+    ExampleFactory, ExampleObject, ExampleObjectAbi, Extent, ExtentBinding, ExtentNotification, ExtentReport, ICompositionFactory, IEditableWidget,
+    IEditableWidgetAbi, IExtentObserverAbi, IMeasured,
     IMountedComposition, IMountedCompositionAbi,
 };
 
 /// Private mutable object constructed only through `ExampleFactory`.
-#[com_object(interfaces(crate::contracts::ExampleObject, neocogi_com_sdk::persistence::IPersistable))]
+#[com_object(interfaces(crate::contracts::ExampleObject, neocogi_com_sdk::persistence::IPersistable), persist = "nc.examples.DynamicExampleObject")]
 struct DynamicExampleObject {
     /// Dimensions owned entirely by this COM object allocation.
     extent: Cell<Extent>,
     /// Optional concrete destination, excluded from the persistent state.
-    changed: crate::contracts::notifications::ExtentDelivery,
+    #[com_persist(skip)]
+    observer: Option<ComArc<IExtentObserverAbi>>,
+    /// Weak identity of this allocation, filled before any caller receives an owner.
+    #[com_persist(skip)]
+    source: OnceCell<ComWeak<ExampleObjectAbi>>,
     /// Caption owned by the implementation, excluded from persistent dimensions.
+    #[com_persist(skip)]
     caption: RefCell<Option<ComArc<INcStringAbi>>>,
+}
+
+impl DynamicExampleObject {
+    /// Initializes the same private Rust value for ordinary construction and restore.
+    fn new(extent: Extent, observer: Option<ComArc<IExtentObserverAbi>>) -> Self {
+        Self { extent: Cell::new(extent), observer, source: OnceCell::new(), caption: RefCell::new(None) }
+    }
+
+    /// Completes the weak notification source before transferring an owner.
+    fn allocate(self) -> Result<ComArc<ExampleObjectAbi>, NcStatus> {
+        let observed = self.observer.is_some();
+        let owner = ComArc::<ExampleObjectAbi>::try_new(self)?;
+        if observed {
+            let allocation = NonNull::new(owner.as_raw().object).ok_or(NC_E_POINTER)?;
+            // SAFETY: this exact owner was just constructed from DynamicExampleObject.
+            let value = unsafe { Self::borrow_abi_ref(allocation) }?;
+            value.source.set(owner.try_downgrade()?).map_err(|_| NC_E_INVALID_ARG)?;
+        }
+        Ok(owner)
+    }
+}
+
+impl ReadObject for DynamicExampleObject {
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        let (extent,) = Self::read_fields(reader)?;
+        Ok(Self::new(extent.get(), reader.construction_context()?))
+    }
 }
 
 impl IMeasured for DynamicExampleObject {
@@ -77,7 +114,11 @@ impl ExampleObject for DynamicExampleObject {
     /// Commits dimensions before invoking the observer.
     fn resize(&self, extent: Extent) -> Result<(), NcStatus> {
         self.extent.set(extent);
-        self.changed.changed(extent)
+        if let Some(observer) = &self.observer {
+            let source = self.source.get().expect("constructor initialized the notification source").try_clone()?;
+            observer.changed(NcValueRef::new(&ExtentNotification { source, extent })?)?;
+        }
+        Ok(())
     }
 }
 
@@ -91,13 +132,11 @@ struct DynamicExampleFactory {
 impl ExampleFactory for DynamicExampleFactory {
     /// Constructs one typed object without consulting a runtime class table.
     fn create(&self, extent: Extent, events: NcValueRef<'_, crate::contracts::ExtentBinding>) -> Result<ComArc<ExampleObjectAbi>, NcStatus> {
-        crate::contracts::notifications::ExtentDelivery::build(events.to_owned()?, |changed| {
-            ComArc::new(DynamicExampleObject {
-                extent: Cell::new(extent),
-                changed,
-                caption: RefCell::new(None),
-            })
-        })
+        let observer = match events.to_owned()? {
+            ExtentBinding::Unobserved => None,
+            ExtentBinding::Observed(observer) => Some(observer),
+        };
+        DynamicExampleObject::new(extent, observer).allocate()
     }
 }
 
@@ -164,9 +203,11 @@ fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_co
     Ok(ComArc::new(DynamicExampleFactory { destroyed_widgets: Rc::new(Cell::new(0)) }))
 }
 
-// Only the final DSO exports this symbol; monoliths call the Rust getter.
+impl IPersistable for DynamicExampleObject {
+    fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+        self.write_fields(&mut ObjectWriter::new(writer))
+    }
 
-impl neocogi_com_sdk::persistence::IPersistable for DynamicExampleObject {
     /// Returns a recipe identity independent from ABI revisions.
     fn type_id(&self) -> Result<NcGuid, NcStatus> {
         Ok(PERSISTENT_KIND)
@@ -192,4 +233,60 @@ impl neocogi_com_sdk::persistence::IPersistable for DynamicExampleObject {
     fn child(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> {
         Err(NC_E_OUT_OF_RANGE)
     }
+}
+
+/// Constructs an extent object and completes its private weak source before publication.
+///
+/// # Safety
+/// The caller lends an exact exclusive reader and supplies writable result storage.
+unsafe extern "C" fn read_extent(source: ComRaw<IObjectReaderAbi>, out: *mut NcRawSharedOwner<IUnknown>) -> NcStatus {
+    if out.is_null() || !out.is_aligned() {
+        return NC_E_POINTER;
+    }
+    let read = || {
+        // SAFETY: the caller lends a live exact scoped reader for this call.
+        let source = unsafe { ComMut::try_from_raw(source) }?;
+        DynamicExampleObject::read(&mut ObjectReader::new(source))?.allocate()?.into_interface::<IUnknown>()
+    };
+    match read() {
+        Ok(owner) => {
+            // SAFETY: only successful construction transfers a credit into the caller's output.
+            unsafe { out.write(owner.into_raw()) };
+            NC_OK
+        }
+        Err(status) => status.normalize_error(),
+    }
+}
+
+/// Returns the immutable provider table for explicit registration in a monolith.
+pub fn persistence_constructors() -> &'static NcPersistenceConstructors {
+    static ARCS: [NcArcReadEntry; 1] = [NcArcReadEntry {
+        type_info: neocogi_com_sdk::__ComSharedInner::<DynamicExampleObject>::type_info(),
+        saved_alias: NC_GUID_NIL,
+        read: Some(read_extent),
+    }];
+    static TABLE: NcPersistenceConstructors = NcPersistenceConstructors {
+        size: core::mem::size_of::<NcPersistenceConstructors>(),
+        plugin_id: neocogi_com_sdk::guid_from_qualified_name("nc.examples.factory_plugin_component"),
+        arcs: ARCS.as_ptr(),
+        arc_count: ARCS.len(),
+        boxes: core::ptr::null(),
+        box_count: 0,
+    };
+    &TABLE
+}
+
+/// Publishes private class constructors from the same pinned image as the descriptor.
+///
+/// # Safety
+/// A non-null output is aligned and writable for one table pointer.
+#[cfg(feature = "dynamic-plugin")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nc_get_persistence_constructors(out: *mut *const NcPersistenceConstructors) -> NcStatus {
+    if out.is_null() || !out.is_aligned() {
+        return NC_E_POINTER;
+    }
+    // SAFETY: the native caller supplies the writable slot and the table is static.
+    unsafe { out.write(persistence_constructors()) };
+    NC_OK
 }

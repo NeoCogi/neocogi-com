@@ -1,27 +1,22 @@
 //! Exercises identical typed construction in dynamic and monolithic hosts.
 
-use neocogi_com_serialization::ncb as binary;
 #[path = "../support/notification_channel.rs"]
 mod notification_channel;
 use neocogi_com_sdk::{
-    RuntimeHandle, RegisteredPlugin, ComArc, ComRef, ComStringExt, NcString, IUnknown, NcCopyFromBufferOffset, NcStatus, NC_E_ABI_VERSION, NC_E_BUSY,
-    NC_E_INVALID_ARG, guid_from_qualified_name,
+    RuntimeHandle, RegisteredPlugin, ComStringExt, NcString, IUnknown, NcCopyFromBufferOffset, NC_E_BUSY, guid_from_qualified_name,
 };
-use neocogi_com_sdk::persistence::{ObjectFactoryRegistry, save_object_tree};
+use neocogi_com_sdk::persistence::{GraphLimits, ObjectFactoryRegistry, restore_arc_with_context, save_arc};
+use neocogi_com_sdk::serialization::{Format, ISerializationPluginAbi, Limits};
 use neocogi_com_sdk::NcValueRef;
 
-#[path = "../support/extent_state.rs"]
-mod extent_state;
-use extent_state::{ExtentState, PERSISTENT_KIND};
 use neocogi_example_com_host::contracts::{ExampleFactoryAbi, ExampleObjectAbi, Extent, ExtentReport, ICompositionFactoryAbi};
 
 /// Registers the selected plugin, acquires its checked factory, and mutates one object.
 #[neocogi_com_sdk::com_main]
 fn main(runtime: RuntimeHandle) {
-    // This example also uses static NCB helpers for typed state. Select that same
-    // static serialization implementation explicitly for host persistence.
     // SAFETY: The descriptor and all its code are linked for process lifetime.
-    unsafe { runtime.register_plugin_descriptor(neocogi_com_serialization::plugin_descriptor()) }.expect("static serialization registration");
+    let formats = unsafe { runtime.register_plugin_descriptor(neocogi_com_serialization::plugin_descriptor()) }
+        .expect("static serialization registration").acquire_root::<ISerializationPluginAbi>().unwrap();
     let plugin = register_plugin(&runtime);
     assert_eq!(plugin.plugin_id(), guid_from_qualified_name("nc.examples.factory_plugin_component"));
     qualify_peer(&runtime);
@@ -98,23 +93,25 @@ fn main(runtime: RuntimeHandle) {
     let promoted = weak.upgrade().unwrap().expect("live plugin object");
     assert_eq!(promoted.extent().unwrap(), extent);
     drop(promoted);
-    let saved = save_object_tree(&runtime, &object.query::<IUnknown>().unwrap()).unwrap();
     let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
-    registry.register(PERSISTENT_KIND, ComArc::new(PersistenceAdapter { factory, queue })).unwrap();
-    let restored = registry.restore_object_tree(&saved).unwrap();
-    assert_eq!(save_object_tree(&runtime, &restored).unwrap(), saved);
-    restored.query::<ExampleObjectAbi>().unwrap().resize(Extent { width: 45, height: 32 }).unwrap();
-    let message = messages.try_recv().unwrap();
-    let origin = message.source;
-    let changed = message.extent;
-    assert!(origin.same_object(&restored.downgrade()));
-    assert_eq!((changed.width, changed.height), (45, 32));
-    // No queued origin or persistent recipe is allowed to keep either object alive.
-    // These assertions execute in release/abort builds too, unlike debug_assert.
+    register_constructors(&mut registry, &plugin);
+    let context = queue.query::<IUnknown>().unwrap();
+    for name in [b"ncb".as_slice(), b"json".as_slice()] {
+        let format = Format::new(formats.format(NcCopyFromBufferOffset::new(0, name)).unwrap(), Limits::default());
+        let limits = GraphLimits::default();
+        let saved = save_arc(&format, &registry, &object, limits).unwrap();
+        let restored = restore_arc_with_context::<ExampleObjectAbi>(&format, &registry, &saved, Some(&context), limits).unwrap();
+        assert_eq!(restored.extent().unwrap(), extent);
+        assert_eq!(save_arc(&format, &registry, &restored, limits).unwrap(), saved);
+        restored.resize(Extent { width: 45, height: 32 }).unwrap();
+        let message = messages.try_recv().unwrap();
+        assert!(message.source.same_object(&restored.downgrade()));
+        assert_eq!((message.extent.width, message.extent.height), (45, 32));
+        drop(restored);
+        assert!(message.source.upgrade().unwrap().is_none(), "queued weak origin must expire");
+    }
     drop(object);
     assert!(weak.upgrade().unwrap().is_none(), "final release must destroy the plugin value");
-    drop(restored);
-    assert!(origin.upgrade().unwrap().is_none(), "queued weak origin must expire");
     println!("factory object: {} x {}", extent.width, extent.height);
 }
 
@@ -159,7 +156,7 @@ fn qualify_peer(runtime: &RuntimeHandle) {
     // SAFETY: this conflicting descriptor is process-lived in this executable.
     assert_eq!(
         unsafe { runtime.register_plugin_descriptor(conflict::plugin_descriptor()) }.map(|_| ()),
-        Err(NC_E_INVALID_ARG)
+        Err(neocogi_com_sdk::NC_E_INVALID_ARG)
     );
     assert_eq!(runtime.plugins().unwrap(), state, "a conflict must preserve the shared catalog");
     drop(root);
@@ -180,41 +177,15 @@ mod conflict {
     }
 }
 
-/// Adapts an existing typed factory without changing its construction ABI.
-#[neocogi_com_sdk::com_object(interfaces(neocogi_com_sdk::persistence::ObjectFactory))]
-struct PersistenceAdapter {
-    /// In shared mode this is a checked factory in the separately loaded plugin.
-    factory: ComArc<ExampleFactoryAbi>,
-    /// Same application queue is shared by ordinary and restored objects.
-    /// Live routing state is supplied separately from persisted dimensions.
-    queue: ComArc<neocogi_example_com_host::contracts::IExtentObserverAbi>,
+/// Adds private constructor entries from the application-selected provider.
+#[cfg(feature = "monolith")]
+fn register_constructors(registry: &mut ObjectFactoryRegistry, _plugin: &RegisteredPlugin) {
+    // SAFETY: the linked provider owns process-lived type information and readers.
+    unsafe { registry.import_static(nc_example_com::persistence_constructors()) }.unwrap();
 }
-/// Validates the explicitly supported schema before invoking plugin construction.
-fn decode(version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: u32) -> Result<ExtentState, NcStatus> {
-    if version != 1 {
-        return Err(NC_E_ABI_VERSION);
-    }
-    if state.offset() != 0 || children != 0 {
-        return Err(NC_E_INVALID_ARG);
-    }
-    binary::from_slice(state.as_slice()).map_err(|_| NC_E_INVALID_ARG)
-}
-impl neocogi_com_sdk::persistence::ObjectFactory for PersistenceAdapter {
-    /// Preflight has no construction side effects.
-    fn validate(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: u32) -> Result<(), NcStatus> {
-        decode(version, state, children).map(|_| ())
-    }
-    /// Binary and ordinary construction share the same implementation constructor.
-    fn restore(
-        &self,
-        version: u32,
-        state: NcCopyFromBufferOffset<'_, u8>,
-        children: ComRef<'_, neocogi_com_sdk::persistence::IObjectChildrenAbi>,
-    ) -> Result<ComArc<IUnknown>, NcStatus> {
-        let state = decode(version, state, children.count()?)?;
-        let binding = neocogi_example_com_host::contracts::ExtentBinding::Observed(self.queue.clone());
-        self.factory
-            .create(Extent { width: state.width, height: state.height }, NcValueRef::new(&binding)?)?
-            .query()
-    }
+
+/// Adds private constructor entries from the already loaded native module.
+#[cfg(not(feature = "monolith"))]
+fn register_constructors(registry: &mut ObjectFactoryRegistry, plugin: &RegisteredPlugin) {
+    registry.register_plugin(plugin).unwrap();
 }
