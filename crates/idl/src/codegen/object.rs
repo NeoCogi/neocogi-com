@@ -78,6 +78,15 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
                     // SAFETY: generated tables and borrow adapters use this exact shared storage.
                     unsafe { <#storage>::into_shared::<#target_interface>(self) }
                 }
+
+                fn __nc_try_construct_shared<#target_interface: #nc::ComInterface>(self)
+                    -> ::core::result::Result<#nc::ComArc<#target_interface>, #nc::NcStatus>
+                where
+                    #target_interface: #nc::__NcSupportedBy<Self>,
+                {
+                    // SAFETY: the same typed storage supplies the infallible constructor.
+                    unsafe { <#storage>::try_into_shared::<#target_interface>(self) }
+                }
             }
         }
     });
@@ -105,6 +114,15 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
                     // SAFETY: the generated boxed borrow adapters and interface tables select
                     // this implementation's exact storage and signed dispatch.
                     unsafe { <#storage>::into_exclusive::<#target_interface>(self) }
+                }
+
+                fn __nc_try_construct_box<#target_interface: #nc::ComInterface>(self)
+                    -> ::core::result::Result<#nc::ComBox<#target_interface>, #nc::NcStatus>
+                where
+                    #target_interface: #nc::__NcSupportedBy<Self>,
+                {
+                    // SAFETY: the same typed storage supplies the infallible constructor.
+                    unsafe { <#storage>::try_into_exclusive::<#target_interface>(self) }
                 }
             }
         }

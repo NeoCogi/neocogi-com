@@ -60,6 +60,17 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
         unsafe { NonNull::new_unchecked(object) }.cast()
     }
 
+    /// Allocates and initializes storage using the cleanup callback's layout.
+    /// Allocation refusal consumes and drops the still-private value.
+    fn try_allocate(value: T, control: Lifetime) -> Result<NonNull<c_void>, NcStatus> {
+        // SAFETY: each concrete owner layout contains a nonzero lifetime header.
+        let allocation = unsafe { alloc(Layout::new::<Self>()) };
+        let object = NonNull::new(allocation.cast::<Self>()).ok_or(NC_E_OUT_OF_MEMORY)?;
+        // SAFETY: only this function can see the uninitialized storage.
+        unsafe { object.as_ptr().write(Self { control, value: MaybeUninit::new(value) }) };
+        Ok(object.cast())
+    }
+
     /// Destroys T while the allocation remains available to implementation cleanup.
     unsafe extern "C" fn destroy_value(control: *mut c_void) {
         let storage = control.cast::<Self>();
@@ -118,20 +129,9 @@ impl<T: ComObject> __ComSharedInner<T> {
         I: ComInterface + __NcSupportedBy<T>,
     {
         let (class, table) = const { Self::select_table::<I>() };
-        // SAFETY: the storage includes a nonzero header. The global allocator
-        // provides the exact layout later consumed by Box::from_raw.
-        let allocation = unsafe { alloc(Layout::new::<Self>()) };
-        let object = NonNull::new(allocation.cast::<Self>()).ok_or(NC_E_OUT_OF_MEMORY)?;
-        // SAFETY: fresh writable storage is initialized before publishing any owner.
-        unsafe {
-            object.as_ptr().write(Self {
-                control: NcSharedLifetimeState::new(class),
-                value: MaybeUninit::new(value),
-            });
-            // The allocation now transfers its first strong credit with the
-            // exact table from the installed interface table array.
-            Ok(ComArc::__nc_from_non_null_parts(object.cast(), table))
-        }
+        let object = Self::try_allocate(value, NcSharedLifetimeState::new(class))?;
+        // SAFETY: the initialized allocation transfers the first strong credit.
+        Ok(unsafe { ComArc::__nc_from_non_null_parts(object, table) })
     }
 }
 
@@ -151,6 +151,21 @@ impl<T: ComObject> __ComBoxedInner<T> {
         // SAFETY: The initialized allocation transfers its sole owner with
         // the exact table from the installed interface table array.
         unsafe { ComBox::__nc_from_non_null_parts(object, table) }
+    }
+
+    /// Fallibly creates and transfers the sole owner of initialized boxed storage.
+    ///
+    /// # Safety
+    /// The value's tables and borrow adapters match this exact exclusive storage.
+    pub unsafe fn try_into_exclusive<I>(value: T) -> Result<ComBox<I>, NcStatus>
+    where
+        T: ComExclusiveObject,
+        I: ComInterface + __NcSupportedBy<T>,
+    {
+        let (class, table) = const { Self::select_table::<I>() };
+        let object = Self::try_allocate(value, NcBoxedLifetimeState::new(class))?;
+        // SAFETY: the initialized allocation transfers the sole owner.
+        Ok(unsafe { ComBox::__nc_from_non_null_parts(object, table) })
     }
 
     /// Recovers the exclusive Rust value from a valid receiver pointer.

@@ -24,6 +24,11 @@ pub trait __NcBoxConstructor: Sized + 'static {
     fn __nc_construct_box<I>(self) -> ComBox<I>
     where
         I: ComInterface + __NcSupportedBy<Self>;
+
+    /// Fallibly publishes the selected interface and its sole owning credit.
+    fn __nc_try_construct_box<I>(self) -> Result<ComBox<I>, NcStatus>
+    where
+        I: ComInterface + __NcSupportedBy<Self>;
 }
 
 /// The sole transferable owner of a live COM value.
@@ -55,6 +60,15 @@ impl<I: ComInterface> ComBox<I> {
         I: __NcSupportedBy<T>,
     {
         value.__nc_construct_box()
+    }
+
+    /// Allocates an exclusive implementation or returns `NC_E_OUT_OF_MEMORY`.
+    /// Allocation refusal drops the value without publishing an owner.
+    pub fn try_new<T: __NcBoxConstructor>(value: T) -> Result<Self, NcStatus>
+    where
+        I: __NcSupportedBy<T>,
+    {
+        value.__nc_try_construct_box()
     }
 }
 

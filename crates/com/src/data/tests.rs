@@ -14,6 +14,7 @@ struct Frees {
 
 std::thread_local! {
     static WATCH: Cell<Option<Frees>> = const { Cell::new(None) };
+    static REJECT: Cell<Option<Layout>> = const { Cell::new(None) };
 }
 
 struct FixtureAllocator;
@@ -25,6 +26,19 @@ static ALLOCATOR: FixtureAllocator = FixtureAllocator;
 // Observation uses allocation-free thread-local storage.
 unsafe impl GlobalAlloc for FixtureAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if REJECT
+            .try_with(|reject| {
+                if reject.get() == Some(layout) {
+                    reject.set(None);
+                    true
+                } else {
+                    false
+                }
+            })
+            .unwrap_or(false)
+        {
+            return core::ptr::null_mut();
+        }
         unsafe { System.alloc(layout) }
     }
 
@@ -122,4 +136,42 @@ fn string_and_its_byte_facet_keep_one_header_and_two_exact_tables() {
     assert!(expired_bytes.same_object(&expired_text));
     assert!(expired_bytes.upgrade().unwrap().is_none());
     assert!(expired_text.upgrade().unwrap().is_none());
+}
+
+#[cfg(feature = "macros")]
+#[test]
+fn fallible_generated_constructors_drop_values_on_allocation_refusal() {
+    use crate::{ComBox, __ComBoxedInner};
+
+    std::thread_local! { static DROPS: Cell<u32> = const { Cell::new(0) }; }
+
+    struct ObserveDrop;
+
+    impl Drop for ObserveDrop {
+        fn drop(&mut self) {
+            DROPS.with(|drops| drops.set(drops.get() + 1));
+        }
+    }
+
+    #[crate::com_object(interfaces(), neocogi_com = crate)]
+    struct Shared {
+        _observe: ObserveDrop,
+    }
+
+    #[crate::com_object(interfaces(), ownership = exclusive, neocogi_com = crate)]
+    struct Exclusive {
+        _observe: ObserveDrop,
+    }
+
+    // Set a per-thread refusal for the real owner allocation layout, then observe
+    // whether the as-yet private application value is destroyed.
+    REJECT.with(|reject| reject.set(Some(Layout::new::<__ComSharedInner<Shared>>())));
+    assert_eq!(ComArc::<IUnknown>::try_new(Shared { _observe: ObserveDrop }).unwrap_err(), NC_E_OUT_OF_MEMORY);
+    assert_eq!(DROPS.with(Cell::get), 1);
+    REJECT.with(|reject| reject.set(Some(Layout::new::<__ComBoxedInner<Exclusive>>())));
+    assert_eq!(
+        ComBox::<IUnknown>::try_new(Exclusive { _observe: ObserveDrop }).unwrap_err(),
+        NC_E_OUT_OF_MEMORY
+    );
+    assert_eq!(DROPS.with(Cell::get), 2);
 }

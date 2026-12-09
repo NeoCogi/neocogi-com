@@ -7,10 +7,7 @@
 use core::{marker::PhantomData, ptr::NonNull};
 use crate::{
     ComArc, ComInterface, ComRaw, ComWeak, IUnknown, NC_E_POINTER, NcInterfaceId, NcRawSharedBorrow, NcRawSharedOwner, NcSharedBorrow, NcSharedWeakBorrow,
-    NcSharedWeakRaw, NcStatus,
-    lifetime::NcSharedLifetimeState,
-    arc::NonNullComRaw,
-    raw::{check_shared_transfer, validate_present_table},
+    NcSharedWeakRaw, NcStatus, lifetime::NcSharedLifetimeState, arc::NonNullComRaw, raw::validate_present_table,
 };
 
 /// Checks a proposed shared transfer before a fixture writes a typed result.
@@ -21,9 +18,8 @@ use crate::{
 /// identity metadata are readable even on rejection. The producer supplies
 /// the backing, lifetime and signed permissions of an accepted view.
 pub unsafe fn try_shared_from_raw<T: ComInterface + ?Sized>(owner: NcRawSharedOwner<T>) -> Result<ComArc<T>, NcStatus> {
-    let pair = NonNullComRaw::new(owner.view).ok_or(NC_E_POINTER)?;
-    unsafe { check_shared_transfer(pair.object, pair.vtable.cast(), &T::INTERFACE_ID) }?;
-    Ok(unsafe { ComArc::__nc_from_non_null_parts(pair.object, pair.vtable) })
+    // SAFETY: the fixture supplies the same ownership obligations as production.
+    unsafe { ComArc::try_from_raw(owner) }
 }
 
 /// Checks a raw weak transfer, including an expired token. Rejection consumes

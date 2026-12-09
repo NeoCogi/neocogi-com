@@ -830,6 +830,41 @@ fn shared_prefix_retain_at_last_available_count() {
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
 
+/// Checked owner operations can take the final credit without wrapping or aborting.
+#[test]
+fn checked_owner_operations_consume_only_their_declared_credits() {
+    use crate::{ComArc, NC_E_OUT_OF_RANGE};
+
+    let (control, observed) = allocation();
+    // SAFETY: the fixture transfers its first owner with the exact class table.
+    let owner = unsafe { ComArc::<IUnknown>::from_raw(shared_owner(ComRaw { object: control.cast(), vtable: ROOT })) };
+    // SAFETY: this test is the only observer of its private synthetic counts.
+    // Restore the real counts before allowing normal cleanup.
+    let header = unsafe { &*control };
+    let limit = isize::MAX as usize;
+    header.strong_count.store(limit - 1, Ordering::Relaxed);
+    let last = owner.try_clone().unwrap();
+    assert_eq!(owner.try_clone().unwrap_err(), NC_E_OUT_OF_RANGE);
+    let last = last.into_interface::<AlternateInterface>().unwrap();
+    assert_eq!(last.as_raw().vtable, &ALTERNATE_ROOT as *const _);
+    assert_eq!(header.strong_count.load(Ordering::Relaxed), limit);
+    header.strong_count.store(2, Ordering::Relaxed);
+    drop(last);
+
+    header.weak_count.store(limit - 1, Ordering::Relaxed);
+    let weak = owner.try_downgrade().unwrap();
+    assert_eq!(owner.try_downgrade().unwrap_err(), NC_E_OUT_OF_RANGE);
+    assert_eq!(weak.try_clone().unwrap_err(), NC_E_OUT_OF_RANGE);
+    assert_eq!(header.weak_count.load(Ordering::Relaxed), limit);
+    header.weak_count.store(limit - 1, Ordering::Relaxed);
+    let other = weak.try_clone().unwrap();
+    assert_eq!(header.weak_count.load(Ordering::Relaxed), limit);
+    header.weak_count.store(3, Ordering::Relaxed);
+    drop((weak, other, owner));
+    assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
+    assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
+}
+
 /// Shared retain, weak clone and promotion terminate at capacity.
 #[test]
 #[cfg(not(miri))]

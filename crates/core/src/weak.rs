@@ -186,6 +186,16 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
         })
     }
 
+    /// Acquires a weak credit or returns `NC_E_OUT_OF_RANGE` on exhaustion.
+    pub fn try_clone(&self) -> Result<Self, NcStatus> {
+        // SAFETY: self retains the header and establishes the selected interface.
+        unsafe { self.control.as_ref().try_weak_retain() }?;
+        Ok(Self {
+            control: self.control,
+            marker: PhantomData,
+        })
+    }
+
     /// Compares allocation addresses without promoting either object.
     /// Retaining the control blocks prevents address reuse while comparison is possible.
     pub fn same_object<U: ComInterface + ?Sized>(&self, other: &ComWeak<U>) -> bool {

@@ -21,6 +21,7 @@ pub const NC_COM_HANDLE_METHOD_NAMES: &[&str] = &[
     "release",
     "clone",
     "clone_from",
+    "try_clone",
     // Standard-prelude blanket operations also precede the Deref wrapper.
     "into",       // core::convert::Into
     "try_into",   // core::convert::TryInto
@@ -36,6 +37,8 @@ pub const NC_COM_HANDLE_METHOD_NAMES: &[&str] = &[
     "query_ref",
     "query_mut",
     "downgrade",
+    "try_downgrade",
+    "into_interface",
     "supports_interface_id",
     "supports_interface_bytes",
     "same_object",

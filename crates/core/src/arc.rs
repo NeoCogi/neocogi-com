@@ -126,6 +126,11 @@ pub trait __NcSharedConstructor: Sized + 'static {
     fn __nc_construct_shared<I>(self) -> ComArc<I>
     where
         I: ComInterface + __NcSupportedBy<Self>;
+
+    /// Fallibly publishes the exact selected interface from the concrete value.
+    fn __nc_try_construct_shared<I>(self) -> Result<ComArc<I>, NcStatus>
+    where
+        I: ComInterface + __NcSupportedBy<Self>;
 }
 
 impl<I: ComInterface> ComArc<I> {
@@ -138,6 +143,15 @@ impl<I: ComInterface> ComArc<I> {
         I: __NcSupportedBy<T>,
     {
         value.__nc_construct_shared()
+    }
+
+    /// Allocates one shared implementation or returns `NC_E_OUT_OF_MEMORY`.
+    /// Allocation refusal drops the value without publishing an owner.
+    pub fn try_new<T: __NcSharedConstructor>(value: T) -> Result<Self, NcStatus>
+    where
+        I: __NcSupportedBy<T>,
+    {
+        value.__nc_try_construct_shared()
     }
 }
 
@@ -245,6 +259,21 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
         }
     }
 
+    /// Checks a complete shared transfer and preserves its supplied callable table.
+    /// Rejection releases the original credit. An incomplete pair transfers none.
+    ///
+    /// # Safety
+    /// A complete pair transfers one genuine shared credit as described by
+    /// [`Self::from_raw`], except that its selected interface may be wrong.
+    /// Its vtable prefix and any present identity and digest remain readable
+    /// until validation finishes. The backing and cleanup remain valid on rejection.
+    pub unsafe fn try_from_raw(owner: NcRawSharedOwner<T>) -> Result<Self, NcStatus> {
+        let raw = NonNullComRaw::new(owner.view).ok_or(NC_E_POINTER)?;
+        // SAFETY: the raw caller supplies a complete transfer on genuine backing.
+        unsafe { raw::check_shared_transfer(raw.object, raw.vtable.cast(), &T::INTERFACE_ID) }?;
+        Ok(Self { raw })
+    }
+
     /// Takes ownership of a present strong reference or returns `None` for absence.
     ///
     /// # Safety
@@ -313,6 +342,21 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
         NcRawSharedOwner { view: owner.as_raw() }
     }
 
+    /// Acquires a strong credit or returns `NC_E_OUT_OF_RANGE` on exhaustion.
+    pub fn try_clone(&self) -> Result<Self, NcStatus> {
+        // SAFETY: self retains the live allocation and the selected interface.
+        unsafe { self.raw.object.cast::<NcSharedLifetimeState>().as_ref().try_retain() }?;
+        Ok(Self { raw: self.raw })
+    }
+
+    /// Acquires a weak credit or returns `NC_E_OUT_OF_RANGE` on exhaustion.
+    pub fn try_downgrade(&self) -> Result<crate::ComWeak<T>, NcStatus> {
+        let control = self.raw.object.cast::<NcSharedLifetimeState>();
+        // SAFETY: self retains the allocation and establishes its exact interface.
+        unsafe { control.as_ref().try_weak_retain() }?;
+        Ok(unsafe { crate::ComWeak::from_present_owned(control) })
+    }
+
     /// Selects the exact requested facet then acquires one reference.
     ///
     /// Failed selection retains nothing. Success uses the original allocation
@@ -321,23 +365,40 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     where
         U: ComInterface + __NcSupportedBy<T>,
     {
-        let identical = const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) };
+        let raw = self.select::<U>()?;
+        // SAFETY: self retains the common header and selection proves the interface.
+        unsafe { raw.object.cast::<NcSharedLifetimeState>().as_ref().retain() };
+        Ok(ComArc { raw })
+    }
+
+    /// Moves this strong credit to the selected exact interface.
+    /// Selection failure returns its status and releases this owner.
+    pub fn into_interface<U>(self) -> Result<ComArc<U>, NcStatus>
+    where
+        U: ComInterface + __NcSupportedBy<T>,
+    {
+        let raw = self.select::<U>()?;
+        core::mem::forget(self);
+        Ok(ComArc { raw })
+    }
+
+    /// Selects the exact interface without changing the shared lifetime.
+    fn select<U>(&self) -> Result<NonNullComRaw<U>, NcStatus>
+    where
+        U: ComInterface + __NcSupportedBy<T>,
+    {
         let control = self.raw.object.cast::<NcSharedLifetimeState>();
-        let vtable = if identical {
+        let vtable = if const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) } {
             self.raw.vtable.cast()
         } else if const { U::INTERFACE_ID.const_eq(crate::IUnknown::INTERFACE_ID) } {
+            // SAFETY: the retained allocation guarantees the canonical root.
             unsafe { control.as_ref().iunknown_vtable() }.cast()
         } else {
-            // SAFETY: the source keeps the shared table array live and the signed
+            // SAFETY: the source keeps the table array live and the signed
             // bound permits the selected interface's threading mode.
             unsafe { control.as_ref().try_cast(&U::INTERFACE_ID) }?.cast()
         };
-        // SAFETY: The live source provides the common header and selection proves
-        // the compatible exact interface. The retain supplies its owned credit.
-        unsafe { control.as_ref().retain() };
-        Ok(ComArc {
-            raw: NonNullComRaw { object: self.raw.object, vtable },
-        })
+        Ok(NonNullComRaw { object: self.raw.object, vtable })
     }
 
     /// Checks an exact interface identity supplied by external metadata.

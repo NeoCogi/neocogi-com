@@ -149,8 +149,8 @@ impl NcBoxedLifetimeState {
 
 /// Increments an owned numeric counter without wrapping or reviving zero.
 ///
-/// Zero and exhaustion return None before mutation. Owning operations convert
-/// this result into fail-stop termination, including ordinary Rust weak clones.
+/// Zero and exhaustion return None before mutation. Infallible owning operations
+/// fail-stop. Checked owning operations return a status without gaining a credit.
 fn retain(counter: &AtomicUsize) -> Option<usize> {
     let mut current = counter.load(Ordering::Relaxed);
     loop {
@@ -179,6 +179,14 @@ impl NcSharedLifetimeState {
     #[inline(never)]
     pub(crate) unsafe fn retain(&self) -> u32 {
         retain(&self.strong_count).unwrap_or_else(|| counter_exhausted()).min(u32::MAX as usize) as u32
+    }
+
+    /// Acquires another strong credit without changing the counter on exhaustion.
+    ///
+    /// # Safety
+    /// A live shared owner keeps this initialized allocation retained.
+    pub(crate) unsafe fn try_retain(&self) -> Result<(), NcStatus> {
+        retain(&self.strong_count).map(|_| ()).ok_or(crate::NC_E_OUT_OF_RANGE)
     }
 }
 
@@ -344,6 +352,14 @@ impl NcSharedLifetimeState {
     #[inline(never)]
     pub(crate) unsafe fn weak_retain(&self) {
         retain(&self.weak_count).unwrap_or_else(|| counter_exhausted());
+    }
+
+    /// Acquires another weak credit without changing the counter on exhaustion.
+    ///
+    /// # Safety
+    /// A live shared or weak owner keeps the shared header retained.
+    pub(crate) unsafe fn try_weak_retain(&self) -> Result<(), NcStatus> {
+        retain(&self.weak_count).map(|_| ()).ok_or(crate::NC_E_OUT_OF_RANGE)
     }
 
     /// Consumes one matching weak reference, freeing storage on the final release.

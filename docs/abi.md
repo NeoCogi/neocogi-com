@@ -497,6 +497,16 @@ the final drop. The destructor and deallocator always receive the original
 allocation address. A boxed `Face` may expose a borrowed facet or move its sole owner
 and is destroyed through the boxed metadata when that owner drops.
 
+Rust also provides fallible ownership operations for code that handles resource
+exhaustion. `ComArc::try_clone`, `ComArc::try_downgrade`, and
+`ComWeak::try_clone` acquire exactly one credit on success and return
+`NC_E_OUT_OF_RANGE` without a counter change on exhaustion.
+`ComArc::into_interface` selects an exact interface and moves the existing
+credit. A failed selection releases that credit. `ComArc::try_from_raw`
+accepts a complete genuine transfer under its unsafe backing contract. It
+preserves a valid incoming view, and a rejected complete view releases its
+original credit. Shape failure transfers no credit.
+
 ## Allocation and borrowing
 
 The [NCIDL ownership and mutation table](contracts/IDL_MODULES.md#interface-ownership-and-mutation)
@@ -517,12 +527,17 @@ The ordinary boxed path requires no runtime borrow counter. Native callers
 must uphold the same liveness, aliasing and provenance contract. Stack format
 adapters retain their separate borrow guard.
 
+Generated classes support `ComArc::try_new` or `ComBox::try_new` according
+to their declared policy. Allocation refusal returns `NC_E_OUT_OF_MEMORY`
+and drops the private Rust value before publication.
+
 ## Drop and weak storage
 
 Every successful shared retain records exactly one additional owner. The common
 pointer-width counter is bounded by `isize::MAX`. The last available count is
-usable and may be decremented normally. Exhaustion terminates the process at a
-non-unwinding boundary before returning an owner in every build profile. A wider
+usable and may be decremented normally. Infallible ownership operations and
+weak promotion terminate at a non-unwinding boundary on counter exhaustion in
+every build profile. A wider
 actual count can exceed the capped native diagnostic. Zero is terminal, and
 owning operations require genuine live or transferred credits.
 
