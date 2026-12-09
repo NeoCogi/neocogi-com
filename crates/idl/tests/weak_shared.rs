@@ -78,7 +78,10 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
             valid: bool,
         }
         enum WeakEvent { Observed(ComWeak<Counter>), Empty }
+        enum SavedWeak { One(ComWeak<Counter>), Many(ComWeak<Counter>, u32), Fields { owner: Option<ComWeak<Counter>> }, Empty }
+        struct SavedNode { event: SavedWeak, children: Vec<SavedNode>, count: Option<u32> }
         struct SharedReferences { owner: ComArc<Shared>, observer: ComWeak<Shared> }
+        struct SharedTree { leaves: Vec<SharedReferences> }
         interface Store {
             fn get(&self) -> Result<ComWeak<Counter>>;
             fn take_with_flags(&mut self, flags: &mut [bool]) -> Result<ComWeak<Counter>>;
@@ -103,9 +106,15 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
         ),
     )
     .unwrap();
+    let rust = generate_rust(&g, "proof.weak").unwrap();
+    assert!(rust.contains("__NcWeakField for SavedNode"));
+    assert!(!rust.contains("PersistField for SharedReferences"));
+    assert!(!rust.contains("__NcWeakField for SharedReferences"));
+    assert!(!rust.contains("PersistField for SharedTree"));
+    assert!(!rust.contains("__NcWeakField for SharedTree"));
     fs::write(
         project.path().join("src/lib.rs"),
-        generate_rust(&g, "proof.weak").unwrap() + include_str!("fixtures/weak_shared.rs"),
+        rust + include_str!("fixtures/weak_shared.rs"),
     )
     .unwrap();
     let result = Command::new("cargo")
@@ -126,6 +135,7 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
     let execution = String::from_utf8(result.stdout).unwrap();
     for test in [
         "live_and_expired_tokens_round_trip_without_retaining_the_producer",
+        "saved_weak_fields_preserve_the_bound_idl_value",
         "shared_threading_survives_idl_lowering",
         "malformed_borrowed_tokens_fail_before_store_mutation",
         "raw_null_weak_result_is_rejected_before_publication",

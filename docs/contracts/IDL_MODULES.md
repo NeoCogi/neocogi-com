@@ -1451,6 +1451,24 @@ storage. Object fields use typed shared and boxed owners or a weak assignment
 slot. The Rust stream field implementation accepts only interfaces that can
 be acquired from the Local `IUnknown` available to the reader.
 
+Generated NCIDL records and tagged enums read each declared field through the
+same stream trait. The object stream requires exactly the declared record fields
+even when a standalone value decoder permits defaults. A value containing a
+weak field has a generated stream representation that uses `WeakSlot` at that
+field. Nested sequences and closed generics use the same representation rules.
+The generator selects the projected Rust type from the bound declaration, and
+retains its original NCIDL identity in the schema. A value reaching a non-Local
+COM field retains its ordinary value and callable bindings.
+
+For a generated `Selection` record containing a weak field, a persisted Rust
+class can declare its field as `SavedSelection` using the generated lookup.
+The type of that field contains the actual `WeakSlot` used during restoration.
+
+```rust,ignore
+use neocogi_com_sdk::persistence::__NcWeakField;
+type SavedSelection = <Selection as __NcWeakField>::Field;
+```
+
 For example, a tool reading `fn set_value(&mut self, value: u32)` finds a mutable
 method with a `Value(Scalar(ScalarType::U32))` parameter and a unit result. It can
 inspect the contract without acquiring an object or calling the method.

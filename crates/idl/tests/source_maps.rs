@@ -551,6 +551,22 @@ fn declaration_metadata_and_nested_initializers_have_exact_identifier_origins() 
     );
 }
 
+#[test]
+fn projected_weak_members_keep_their_authored_source_locations() {
+    let source = "interface IItem {}\nenum Event { Updated { target: ComWeak<IItem> } }\nstruct Entry { event: Event }";
+    let owner = neocogi_idl::parse_module(Path::new("proof/weak_map.ncidl"), source).unwrap();
+    let graph = resolve_modules(vec![owner]).unwrap();
+    let generated = generate_rust_with_source_map(&graph, "proof.weak_map").unwrap();
+    for (name, kind, authored) in [
+        ("__nc_persist_value_Event::Updated", SourceMapKind::Variant, "Updated"),
+        ("__nc_persist_value_Event::Updated::target", SourceMapKind::Field, "target"),
+        ("__nc_persist_value_Entry::event", SourceMapKind::Field, "event:"),
+    ] {
+        let entry = generated.source_map.mappings.iter().find(|entry| entry.name == name && entry.kind == kind).expect(name);
+        assert_eq!(entry.original.range.start, position(source, authored));
+    }
+}
+
 /// Templates without members still have a bound defining identifier. Definition
 /// origins may move independently of complete application spans used by diagnostics.
 #[test]

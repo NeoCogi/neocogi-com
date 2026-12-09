@@ -221,6 +221,15 @@ impl Mapper<'_> {
 impl<'ast> Visit<'ast> for Mapper<'_> {
     /// Covers every ordinary item form emitted by the typed backend.
     fn visit_item(&mut self, item: &'ast syn::Item) {
+        if let syn::Item::Macro(value) = item {
+            if value.mac.path.segments.last().is_some_and(|segment| segment.ident == "__nc_with_alloc") {
+                // The gate body is emitted Rust in both feature configurations.
+                // Parsing its original tokens preserves each companion member's span.
+                let syntax = syn::parse2::<syn::File>(value.mac.tokens.clone()).expect("stream field gate contains generated Rust items");
+                Visit::visit_file(self, &syntax);
+                return;
+            }
+        }
         let (attrs, kind, name) = match item {
             syn::Item::Struct(value) => (&value.attrs, SourceMapKind::Struct, value.ident.to_string()),
             syn::Item::Enum(value) => (&value.attrs, SourceMapKind::Enum, value.ident.to_string()),

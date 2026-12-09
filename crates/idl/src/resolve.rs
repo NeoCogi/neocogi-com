@@ -819,10 +819,14 @@ fn validate_generated_names(graph: &ResolvedModules, module: &ResolvedModule) ->
     }
 
     let mut diagnostics = Vec::new();
-    if let Some((name, (origin, _))) = occupied.iter().filter(|(name, _)| name.starts_with(crate::metadata_names::DEFINITION_PREFIX)).min_by_key(|(name, _)| *name) {
+    if let Some((name, (origin, _))) = occupied
+        .iter()
+        .filter(|(name, _)| name.starts_with(crate::metadata_names::DEFINITION_PREFIX) || name.starts_with("__nc_persist_"))
+        .min_by_key(|(name, _)| *name)
+    {
         return Err(ResolutionError {
-            diagnostics: vec![Diagnostic::new("EIDL021", format!("{name} is reserved for generated type metadata"))
-                .primary(origin, "reserved generated definition name")],
+            diagnostics: vec![Diagnostic::new("EIDL021", format!("{name} is reserved for generated value support"))
+                .primary(origin, "reserved generated binding name")],
         });
     }
     if let Some((origin, _)) = occupied.get(crate::metadata_names::MODULE_NAMES_MEMBER) {

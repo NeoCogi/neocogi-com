@@ -29,7 +29,7 @@ pub use runtime_api::{ObjectFactoryRegistry, save_object_tree, save_object_tree_
 mod fields;
 #[cfg(feature = "alloc")]
 #[doc(hidden)]
-pub use fields::PersistField;
+pub use fields::{PersistField, __NcWeakField};
 
 #[cfg(feature = "alloc")]
 mod object_stream;

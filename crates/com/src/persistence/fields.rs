@@ -20,6 +20,13 @@ pub trait PersistField: Sized {
     fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus>;
 }
 
+/// Selects the generated alternate representation for a value containing weak fields.
+#[doc(hidden)]
+pub trait __NcWeakField {
+    /// Same NCIDL value with deferred-assignment slots in place of weak tokens.
+    type Field: PersistField;
+}
+
 /// Uses the format's existing typed codec for primitive values.
 macro_rules! primitive_fields {
     ($($ty:ty => $descriptor:expr),* $(,)?) => { $(

@@ -2,6 +2,108 @@
 // Regenerate: NC_UPDATE_PERSISTENCE_BINDINGS=1 cargo test -p neocogi-idl serialization_bindings_match_idl
 
 use super::*;
+#[allow(non_upper_case_globals)]
+static __nc_idl_type_definition_DiagnosticInfo: crate::idl_metadata::TypeMetadata = crate::idl_metadata::TypeMetadata {
+    id: crate::NcGuid::from_fields(
+        1801825169u32,
+        42387u16,
+        22781u16,
+        [164u8, 116u8, 34u8, 49u8, 32u8, 129u8, 155u8, 0u8],
+    ),
+    abi_signature: b"\x07\xF0\xD5'\x85\xE7!\x8E{\xF1#\xEC\x97\x9F\xF88\xC2\xA3\xB6e\xE0/*\xBENM^\xDE\xBF\xF9\xC0~",
+    qualified_name: "neocogi.com.serialization.DiagnosticInfo",
+    rust_type: "neocogi_com_sdk::serialization::DiagnosticInfo",
+    shape: crate::idl_metadata::TypeShape::Struct(
+        &[
+            crate::idl_metadata::FieldMetadata {
+                name: "status",
+                ty: crate::idl_metadata::ValueType::Scalar(
+                    crate::idl_metadata::ScalarType::Status,
+                ),
+            },
+            crate::idl_metadata::FieldMetadata {
+                name: "byte_offset",
+                ty: crate::idl_metadata::ValueType::Scalar(
+                    crate::idl_metadata::ScalarType::U64,
+                ),
+            },
+            crate::idl_metadata::FieldMetadata {
+                name: "line",
+                ty: crate::idl_metadata::ValueType::Scalar(
+                    crate::idl_metadata::ScalarType::U32,
+                ),
+            },
+            crate::idl_metadata::FieldMetadata {
+                name: "column",
+                ty: crate::idl_metadata::ValueType::Scalar(
+                    crate::idl_metadata::ScalarType::U32,
+                ),
+            },
+            crate::idl_metadata::FieldMetadata {
+                name: "message_len",
+                ty: crate::idl_metadata::ValueType::Scalar(
+                    crate::idl_metadata::ScalarType::U64,
+                ),
+            },
+            crate::idl_metadata::FieldMetadata {
+                name: "path_len",
+                ty: crate::idl_metadata::ValueType::Scalar(
+                    crate::idl_metadata::ScalarType::U64,
+                ),
+            },
+        ],
+    ),
+    standard_option: false,
+};
+///The definition is emitted from this exact bound declaration and signed dependency graph.
+unsafe impl crate::idl_metadata::__NcIdlDefinition for DiagnosticInfo {
+    const DEFINITION: &'static crate::idl_metadata::TypeMetadata = &__nc_idl_type_definition_DiagnosticInfo;
+}
+crate::__nc_with_alloc! {
+    const _ : () = { #[allow(unused_imports)] use ::core::convert:: { identity as
+    __nc_persist_writer, identity as __nc_persist_reader, identity as
+    __nc_persist_value_0, identity as __nc_persist_value_1, identity as
+    __nc_persist_value_2, identity as __nc_persist_value_3, identity as
+    __nc_persist_value_4, identity as __nc_persist_value_5 }; impl crate
+    ::persistence::PersistField for DiagnosticInfo { const TYPE : crate
+    ::idl_metadata::ValueType = crate ::idl_metadata::ValueType::Named(crate
+    ::idl_metadata::NamedValue::of:: < DiagnosticInfo > ()); fn write_field(& self,
+    __nc_persist_writer : & mut crate ::persistence::ObjectWriter < '_ >) ->
+    ::core::result::Result < (), crate ::NcStatus > { let Self { status :
+    __nc_persist_value_0, byte_offset : __nc_persist_value_1, line :
+    __nc_persist_value_2, column : __nc_persist_value_3, message_len :
+    __nc_persist_value_4, path_len : __nc_persist_value_5, } = self; __nc_persist_writer
+    .record(6usize, | __nc_persist_writer | { __nc_persist_writer.field("status", |
+    __nc_persist_writer | < crate ::NcStatus as crate ::persistence::PersistField >
+    ::write_field(__nc_persist_value_0, __nc_persist_writer)) ?; __nc_persist_writer
+    .field("byte_offset", | __nc_persist_writer | < ::core::primitive::u64 as crate
+    ::persistence::PersistField > ::write_field(__nc_persist_value_1,
+    __nc_persist_writer)) ?; __nc_persist_writer.field("line", | __nc_persist_writer | <
+    ::core::primitive::u32 as crate ::persistence::PersistField >
+    ::write_field(__nc_persist_value_2, __nc_persist_writer)) ?; __nc_persist_writer
+    .field("column", | __nc_persist_writer | < ::core::primitive::u32 as crate
+    ::persistence::PersistField > ::write_field(__nc_persist_value_3,
+    __nc_persist_writer)) ?; __nc_persist_writer.field("message_len", |
+    __nc_persist_writer | < ::core::primitive::u64 as crate ::persistence::PersistField >
+    ::write_field(__nc_persist_value_4, __nc_persist_writer)) ?; __nc_persist_writer
+    .field("path_len", | __nc_persist_writer | < ::core::primitive::u64 as crate
+    ::persistence::PersistField > ::write_field(__nc_persist_value_5,
+    __nc_persist_writer)) ?; ::core::result::Result::Ok(()) }) } fn
+    read_field(__nc_persist_reader : & mut crate ::persistence::ObjectReader < '_ >) ->
+    ::core::result::Result < Self, crate ::NcStatus > { __nc_persist_reader
+    .record(6usize, | __nc_persist_reader | ::core::result::Result::Ok(Self { status :
+    __nc_persist_reader.required("status", < crate ::NcStatus as crate
+    ::persistence::PersistField > ::read_field) ?, byte_offset : __nc_persist_reader
+    .required("byte_offset", < ::core::primitive::u64 as crate
+    ::persistence::PersistField > ::read_field) ?, line : __nc_persist_reader
+    .required("line", < ::core::primitive::u32 as crate ::persistence::PersistField >
+    ::read_field) ?, column : __nc_persist_reader.required("column", <
+    ::core::primitive::u32 as crate ::persistence::PersistField > ::read_field) ?,
+    message_len : __nc_persist_reader.required("message_len", < ::core::primitive::u64 as
+    crate ::persistence::PersistField > ::read_field) ?, path_len : __nc_persist_reader
+    .required("path_len", < ::core::primitive::u64 as crate ::persistence::PersistField >
+    ::read_field) ?, })) } } };
+}
 #[doc(hidden)]
 /// Statically typed vtable and lifecycle adapters for one implementation type.
 pub struct IDeserializerVtblFor<__NcImplementation>(

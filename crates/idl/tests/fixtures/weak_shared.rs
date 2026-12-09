@@ -1,3 +1,10 @@
+#[allow(dead_code, non_upper_case_globals)]
+const __nc_persist_writer: usize = 97;
+#[allow(dead_code, non_upper_case_globals)]
+const __nc_persist_reader: usize = 98;
+#[allow(dead_code, non_upper_case_globals)]
+const __nc_persist_value_0: usize = 99;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +146,28 @@ mod tests {
         // SAFETY: these are immutable generated descriptor graphs.
         let signature = unsafe { format_method_signature(&StoreAbi::METHOD_DESCRIPTORS[0]) }.unwrap();
         assert!(signature.contains("com_weak_out<"), "{signature}");
+    }
+
+    #[test]
+    fn saved_weak_fields_preserve_the_bound_idl_value() {
+        use neocogi_com_sdk::{idl_metadata::ValueType, persistence::{PersistField, WeakSlot, __NcWeakField}};
+
+        type Node = <SavedNode as __NcWeakField>::Field;
+        type Event = <SavedWeak as __NcWeakField>::Field;
+        fn ordinary_members_keep_their_type(mut stream: Node, ordinary: SavedNode) {
+            stream.count = ordinary.count;
+        }
+        let _ = ordinary_members_keep_their_type as fn(Node, SavedNode);
+        let (owner, weak, _) = counter();
+        let slot = WeakSlot::try_new(Some(weak)).unwrap();
+        let event = Event::Fields { owner: Some(slot) };
+        let Event::Fields { owner: Some(slot) } = event else { panic!("structured weak payload") };
+        assert!(slot.get().unwrap().upgrade().unwrap().is_some());
+        drop(owner);
+        assert!(slot.get().unwrap().upgrade().unwrap().is_none());
+        let ValueType::Named(reference) = Node::TYPE else { panic!("referenced NCIDL record") };
+        assert_eq!(reference.id, SavedNode::IDL_TYPE.id);
+        assert_eq!(reference.definition(), Some(&SavedNode::IDL_TYPE));
     }
 
     /// A generated result preserves a shared interface's cross-thread permission.

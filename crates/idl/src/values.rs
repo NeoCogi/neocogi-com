@@ -183,6 +183,26 @@ impl ValueGraph {
             .collect()
     }
 
+    /// Finds values containing a matching leaf, including through recursive
+    /// sequences and nominal dependencies. The existing reverse walk visits each
+    /// affected definition once.
+    pub(crate) fn values_reaching(&self, matches_leaf: impl Fn(&ValueType) -> bool) -> BTreeSet<&str> {
+        let reached = self.rejected_definitions(
+            |_| true,
+            |mut ty| loop {
+                match ty {
+                    ValueType::Array(child, _) | ValueType::Sequence(child) => ty = child,
+                    ValueType::Named(name) => break Requirement::Named(name),
+                    leaf => break Requirement::Local(!matches_leaf(leaf)),
+                }
+            },
+            true,
+            #[cfg(test)]
+            None,
+        );
+        self.definitions.keys().zip(reached).filter_map(|(name, reached)| reached.then_some(name.as_str())).collect()
+    }
+
     /// Propagates the selected requirement through canonical definitions.
     /// A reached negative fact schedules its dependent at most once.
     fn rejected_definitions(
