@@ -9,6 +9,7 @@ mod constructor_registry;
 mod graph_limits;
 mod graph_paths;
 mod graph_restore;
+mod graph_save;
 mod object_factory_registry;
 mod save_object_tree;
 
@@ -16,6 +17,12 @@ pub(crate) use object_factory_registry::ObjectFactoryRegistry;
 pub(crate) use constructor_registry::RegisteredFactory;
 pub(crate) use graph_limits::GraphBudget;
 pub(crate) use graph_restore::{RestoredRoot, restore};
+pub(crate) use graph_save::{SaveRoot, save};
+
+/// File-local allocation identity, distinct from a concrete class's TypeId.
+#[repr(transparent)]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+struct ObjectId(neocogi_com_sdk::NcGuid);
 pub(crate) use save_object_tree::save_object_tree_with_limits;
 
 use neocogi_com_sdk::{ComArc, NcCopyFromBufferOffset, NcStatus, guid_from_qualified_name};

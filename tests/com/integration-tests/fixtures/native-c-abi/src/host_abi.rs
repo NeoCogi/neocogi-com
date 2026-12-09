@@ -30,6 +30,8 @@ unavailable!(register_box(context: *mut NcPersistenceContext, info: *const lifet
 unavailable!(import_static(context: *mut NcPersistenceContext, provider: *const persistence::NcPersistenceConstructors));
 unavailable!(restore_arc(context: *const NcPersistenceContext, format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>, service: NcRawSharedBorrow<IUnknown>, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut NcRawSharedOwner<IUnknown>));
 unavailable!(restore_box(context: *const NcPersistenceContext, format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>, service: NcRawSharedBorrow<IUnknown>, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut ComRaw<IUnknown>));
+unavailable!(save_arc(context: *const NcPersistenceContext, format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>, root: NcRawSharedBorrow<IUnknown>, limits: NcPersistenceLimits, write: Option<NcPersistenceWriteBytes>, data: *mut c_void));
+unavailable!(save_box(context: *const NcPersistenceContext, format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>, root: NcRawBoxedBorrow<persistence::IPersistableAbi>, limits: NcPersistenceLimits, write: Option<NcPersistenceWriteBytes>, data: *mut c_void));
 
 /// Counts discovery on both independent supplied tables.
 static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
@@ -201,6 +203,8 @@ static PERSISTENCE: NcPersistenceApi = NcPersistenceApi {
     import_static,
     restore_arc,
     restore_box,
+    save_arc,
+    save_box,
 };
 static HOST: NcHostApi = NcHostApi {
     size: size_of::<NcHostApi>(),

@@ -11,7 +11,8 @@ use neocogi_com::{NcPersistenceApi, NcPersistenceContext};
 use crate::{ComArc, IUnknown, NcGuid, NcStatus, RuntimeHandle, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK};
 use super::{IPersistable, Limits, NcPersistenceConstructors, ObjectFactoryAbi, ReadObject, read_arc_for, read_box_for};
 use super::GraphLimits;
-use crate::{ComBox, ComInterface, ComRaw, NcRawSharedBorrow, NcRawSharedOwner, SharedBorrow, __NcSupportedBy, serialization::Format};
+use crate::{BoxBorrow, ComBox, ComInterface, ComRaw, NcRawSharedBorrow, NcRawSharedOwner, SharedBorrow, __NcSupportedBy, serialization::Format};
+use super::IPersistableAbi;
 
 /// A caller-owned, thread-local registry of object factories keyed by recipe ID.
 ///
@@ -159,6 +160,45 @@ pub fn restore_box_with_context<I: ComInterface + __NcSupportedBy<IUnknown>>(
 /// Encodes absence as the two null words of the native optional borrow.
 fn construction_context(context: Option<&ComArc<IUnknown>>) -> NcRawSharedBorrow<IUnknown> {
     context.map_or(NcRawSharedBorrow { view: ComRaw::null() }, |owner| SharedBorrow::from_arc(owner).as_raw())
+}
+
+/// Saves a shared root through the supplied codec. Its saved values must stay
+/// stable through discovery, emission and any reentry from provider code.
+pub fn save_arc<I: ComInterface>(
+    format: &Format, registry: &ObjectFactoryRegistry, root: &ComArc<I>, limits: GraphLimits,
+) -> Result<Vec<u8>, NcStatus> {
+    let borrow = SharedBorrow::from_arc(root);
+    let root = borrow.project::<IUnknown>()?;
+    let mut destination = SaveOutput { maximum: format.limits().bytes, bytes: None };
+    // SAFETY: the root, format, registry and private byte sink live throughout the call.
+    let status = unsafe { (registry.api.save_arc)(
+        registry.context.as_ptr(), format.native_borrow(), root.as_raw(),
+        neocogi_com::NcPersistenceLimits::for_graph(format.limits(), limits),
+        Some(receive_saved_document), ptr::from_mut(&mut destination).cast(),
+    ) };
+    if status.is_err() { return Err(status); }
+    destination.bytes.ok_or(NC_E_INVALID_ARG)
+}
+
+/// Saves an inline boxed root through the supplied codec with the same stability
+/// requirement as shared graph save.
+pub fn save_box<I: ComInterface>(
+    format: &Format, registry: &ObjectFactoryRegistry, root: &ComBox<I>, limits: GraphLimits,
+) -> Result<Vec<u8>, NcStatus>
+where
+    IPersistableAbi: __NcSupportedBy<I>,
+{
+    let borrow = BoxBorrow::from_box(root);
+    let root = borrow.project::<IPersistableAbi>()?;
+    let mut destination = SaveOutput { maximum: format.limits().bytes, bytes: None };
+    // SAFETY: the root, format, registry and private byte sink live throughout the call.
+    let status = unsafe { (registry.api.save_box)(
+        registry.context.as_ptr(), format.native_borrow(), root.as_raw(),
+        neocogi_com::NcPersistenceLimits::for_graph(format.limits(), limits),
+        Some(receive_saved_document), ptr::from_mut(&mut destination).cast(),
+    ) };
+    if status.is_err() { return Err(status); }
+    destination.bytes.ok_or(NC_E_INVALID_ARG)
 }
 
 /// Saves a shared opt-in object tree to NCB bytes with the default limits.

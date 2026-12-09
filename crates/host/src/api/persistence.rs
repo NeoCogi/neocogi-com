@@ -10,9 +10,9 @@ use neocogi_com::{
     NC_E_OUT_OF_MEMORY, NC_OK, persistence::ObjectFactoryAbi,
 };
 use neocogi_com::{lifetime::NcObjectTypeInfo, persistence::{NcPersistenceConstructors, NcReadArc, NcReadBox}};
-use neocogi_com::{ComRaw, NcRawSharedBorrow, NcRawSharedOwner, SharedBorrow, NC_E_OUT_OF_RANGE};
+use neocogi_com::{BoxBorrow, ComRaw, NcRawBoxedBorrow, NcRawSharedBorrow, NcRawSharedOwner, SharedBorrow, NC_E_OUT_OF_RANGE, persistence::IPersistableAbi};
 use neocogi_com_sdk::serialization::ISerializationFormatAbi;
-use crate::persistence::{GraphBudget, ObjectFactoryRegistry, RegisteredFactory, RestoredRoot, restore, save_object_tree_with_limits};
+use crate::persistence::{GraphBudget, ObjectFactoryRegistry, RegisteredFactory, RestoredRoot, SaveRoot, restore, save, save_object_tree_with_limits};
 
 /// Immutable operation table; a getter provides it for the runtime's entire lifetime.
 pub(super) static PERSISTENCE_API: NcPersistenceApi = NcPersistenceApi {
@@ -27,7 +27,69 @@ pub(super) static PERSISTENCE_API: NcPersistenceApi = NcPersistenceApi {
     import_static,
     restore_arc,
     restore_box,
+    save_arc,
+    save_box,
 };
+
+/// Writes one fully accepted graph through an exact shared-owner borrow.
+///
+/// # Safety
+/// The registry, live owner borrows and sink satisfy the native save contract.
+unsafe extern "C" fn save_arc(
+    registry: *const NcPersistenceContext, format: NcRawSharedBorrow<ISerializationFormatAbi>, root: NcRawSharedBorrow<IUnknown>,
+    limits: NcPersistenceLimits, sink: Option<NcPersistenceWriteBytes>, user: *mut c_void,
+) -> NcStatus {
+    let Some(sink) = sink else { return NC_E_POINTER; };
+    // SAFETY: the input supplies a genuine shared owner with a live native borrow.
+    let root = match unsafe { SharedBorrow::try_from_raw(root) } {
+        Ok(root) => SaveRoot::Arc(root),
+        Err(status) => return status.normalize_error(),
+    };
+    unsafe { save_graph(registry, format, root, limits, sink, user) }
+}
+
+/// Writes a boxed graph through the caller's exact boxed-owner borrow.
+///
+/// # Safety
+/// The registry, live owner borrows and sink satisfy the native save contract.
+unsafe extern "C" fn save_box(
+    registry: *const NcPersistenceContext, format: NcRawSharedBorrow<ISerializationFormatAbi>, root: NcRawBoxedBorrow<IPersistableAbi>,
+    limits: NcPersistenceLimits, sink: Option<NcPersistenceWriteBytes>, user: *mut c_void,
+) -> NcStatus {
+    let Some(sink) = sink else { return NC_E_POINTER; };
+    // SAFETY: the input supplies a genuine boxed owner with a live native borrow.
+    let root = match unsafe { BoxBorrow::try_from_raw(root) } {
+        Ok(root) => SaveRoot::Box(root),
+        Err(status) => return status.normalize_error(),
+    };
+    unsafe { save_graph(registry, format, root, limits, sink, user) }
+}
+
+/// Selects the caller's format and sends only completed bytes to its callback.
+///
+/// # Safety
+/// The context and native format borrow are live for this call. The callback
+/// can read its synchronous byte range and never unwinds into the host.
+unsafe fn save_graph(
+    registry: *const NcPersistenceContext, format: NcRawSharedBorrow<ISerializationFormatAbi>, root: SaveRoot<'_>,
+    limits: NcPersistenceLimits, sink: NcPersistenceWriteBytes, user: *mut c_void,
+) -> NcStatus {
+    if registry.is_null() || !registry.cast::<ObjectFactoryRegistry>().is_aligned() {
+        return NC_E_POINTER;
+    }
+    // SAFETY: the table borrows its live originating registry for this operation.
+    let registry = unsafe { &*registry.cast::<ObjectFactoryRegistry>() };
+    // SAFETY: the caller supplies an exact borrow from live shared format backing.
+    let format = match unsafe { SharedBorrow::try_from_raw(format) } {
+        Ok(format) => format,
+        Err(status) => return status.normalize_error(),
+    };
+    match format.query_ref().and_then(|view| save(&registry.constructors, view, root, limits.codec(), limits.graph())) {
+        // SAFETY: the private vector stays alive for the one authorized callback.
+        Ok(bytes) => unsafe { sink(user, bytes.as_ptr(), bytes.len()) },
+        Err(status) => status.normalize_error(),
+    }
+}
 
 /// Transfers the shared root of an admitted graph into the supplied raw result.
 ///

@@ -117,6 +117,36 @@ impl GraphBudget {
         self.active_depth -= 1;
         self.value_depth -= 1;
     }
+
+    /// Records an open writer container. Discovery accounts for wire depth
+    /// separately because a child Arc begins a separate wire definition.
+    pub(super) fn enter_write_level(&mut self) -> Result<(), NcStatus> {
+        if self.active_depth >= MAX_ACTIVE_DEPTH {
+            return Err(NC_E_OUT_OF_RANGE);
+        }
+        self.value()?;
+        self.active_depth += 1;
+        Ok(())
+    }
+
+    /// Completes an open writer container.
+    pub(super) fn leave_write_level(&mut self) {
+        self.active_depth -= 1;
+    }
+
+    /// Accounts for the host's open envelope frames while a writer runs.
+    pub(super) fn enter_write_envelope(&mut self, levels: usize) -> Result<(), NcStatus> {
+        if levels > MAX_ACTIVE_DEPTH - self.active_depth {
+            return Err(NC_E_OUT_OF_RANGE);
+        }
+        self.active_depth += levels;
+        Ok(())
+    }
+
+    /// Releases the envelope frames after their body returns.
+    pub(super) fn leave_write_envelope(&mut self, levels: usize) {
+        self.active_depth -= levels;
+    }
 }
 
 /// Charges one use without wrapping a permissive usize ceiling.

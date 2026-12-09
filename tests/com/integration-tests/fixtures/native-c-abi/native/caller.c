@@ -92,6 +92,9 @@ typedef NcStatus (*NcPersistenceWriteBytes)(void *, const uint8_t *, size_t);
 typedef struct NcPersistenceConstructors NcPersistenceConstructors;
 typedef NcStatus (*NcReadArc)(NcRawInterface, NcRawSharedOwner *);
 typedef NcStatus (*NcReadBox)(NcRawInterface, NcRawInterface *);
+typedef struct NcRawBoxedBorrow {
+    NcRawInterface view;
+} NcRawBoxedBorrow;
 struct NcPersistenceApi {
     size_t size;
     NcStatus (*create_context)(NcPersistenceContext **);
@@ -104,6 +107,8 @@ struct NcPersistenceApi {
     NcStatus (*import_static)(NcPersistenceContext *, const NcPersistenceConstructors *);
     NcStatus (*restore_arc)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, const uint8_t *, size_t, NcPersistenceLimits, NcRawSharedOwner *);
     NcStatus (*restore_box)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, const uint8_t *, size_t, NcPersistenceLimits, NcRawInterface *);
+    NcStatus (*save_arc)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, NcPersistenceLimits, NcPersistenceWriteBytes, void *);
+    NcStatus (*save_box)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawBoxedBorrow, NcPersistenceLimits, NcPersistenceWriteBytes, void *);
 };
 typedef struct NcHostApi {
     size_t size;
@@ -1115,9 +1120,6 @@ NcStatus nc_c_scoped_result(void *object, uint32_t mode, void *context, NativeVa
 }
 
 /* A boxed owner borrow has the object/table layout and its own slot contract. */
-typedef struct NcRawBoxedBorrow {
-    NcRawInterface view;
-} NcRawBoxedBorrow;
 
 int nc_c_exercise_owner_borrows(
     NcRawInterface receiver, NcRawSharedBorrow shared, NcSharedWeakRaw weak, NcRawBoxedBorrow boxed,

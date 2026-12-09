@@ -118,7 +118,21 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         requires_exclusive,
         mut methods,
     } = plan;
-    let declarations = methods.iter().map(|method| super::method_declaration_with_path(method, nc));
+    let declarations = methods.iter().map(|method| {
+        let declaration = super::method_declaration_with_path(method, nc);
+        if qualified_name == "neocogi.com.persistence.IPersistable" && method.ident == "write" {
+            let mut write: syn::TraitItemFn = syn::parse2(declaration).expect("generated persistence write declaration");
+            let writer = &method.args[0].ident;
+            write.default = Some(syn::parse_quote!({
+                let _ = #writer;
+                ::core::result::Result::Err(#nc::NC_E_NOINTERFACE)
+            }));
+            write.semi_token = None;
+            quote! { #write }
+        } else {
+            declaration
+        }
+    });
     // These thread bounds govern implementation types, marker auto traits, handle
     // construction and interface selection.
     let worker_traits = super::util::threading_traits(requirement)

@@ -1456,7 +1456,18 @@ producer contract, and size or signed-contract mismatches return
 `NC_E_INVALID_ARG`. A representable shape that exceeds the resource limit
 returns `NC_E_OUT_OF_RANGE`. Allocation refusal returns `NC_E_OUT_OF_MEMORY`.
 
-### Graph restore
+### Graph save and restore
+
+`save_arc` and `save_box` use the exact shared or boxed root borrow, the
+caller-selected format and the caller's graph limits. Counted formats write
+the type GUID table before any object calls. The host discovers strong
+dependencies and assigns allocation IDs during the first object traversal.
+It emits definitions in postorder during the second traversal and requires
+the same owning references in the same order. The host holds shared
+allocations live across both passes. A weak target must have a strong
+definition in the document. The caller supplies a stable view throughout
+both passes, including across reentry. The native sink receives one complete
+document after successful format finish. Any preceding failure skips delivery.
 
 `restore_arc` and `restore_box` take a shared context borrow, the exact
 shared borrow of the caller's selected `ISerializationFormat`, an optional

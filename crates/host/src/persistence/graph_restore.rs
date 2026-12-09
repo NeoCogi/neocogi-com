@@ -7,6 +7,7 @@ use neocogi_com_sdk::{
 };
 use neocogi_com_sdk::persistence::{IObjectReader, IObjectReaderAbi, IPersistableAbi, IWeakAssignmentAbi, ScopedObjectReader};
 use neocogi_com_sdk::serialization::{Deserializer, Format, IDeserializer, IDeserializerAbi, ISerializationFormatAbi, scope::ScopedComObject};
+use super::ObjectId;
 use super::constructor_registry::{ConstructorRegistry, RegisteredFactory, RegisteredObjectType};
 use super::graph_paths::{MAX_ACTIVE_DEPTH, OwningFrame, OwningPaths};
 
@@ -29,7 +30,7 @@ struct LoadedArc {
 
 /// A weak field's retained assignment, deferred until all constructors finish.
 struct PendingWeak {
-    target: NcGuid,
+    target: ObjectId,
     assignment: ComArc<IWeakAssignmentAbi>,
 }
 
@@ -37,7 +38,7 @@ struct PendingWeak {
 struct Restore<'a, 'context> {
     codec: ComMut<'a, IDeserializerAbi>,
     admitted: Vec<RegisteredObjectType>,
-    arcs: HashMap<NcGuid, LoadedArc>,
+    arcs: HashMap<ObjectId, LoadedArc>,
     allocations: HashSet<core::ptr::NonNull<core::ffi::c_void>>,
     pending: Vec<PendingWeak>,
     context: Option<SharedBorrow<'context, IUnknown>>,
@@ -117,7 +118,7 @@ impl Restore<'_, '_> {
     }
 
     /// Constructs every shared object in order, while its decoded children are private.
-    fn definitions(&mut self, root_boxed: bool) -> Result<Option<NcGuid>, NcStatus> {
+    fn definitions(&mut self, root_boxed: bool) -> Result<Option<ObjectId>, NcStatus> {
         let count = self.codec.begin_sequence()? as usize;
         self.budget.container(count, 20, 3)?;
         let known = count.checked_add(usize::from(root_boxed)).ok_or(NC_E_OUT_OF_RANGE)?;
@@ -133,10 +134,10 @@ impl Restore<'_, '_> {
         Ok(last)
     }
 
-    fn definition(&mut self) -> Result<NcGuid, NcStatus> {
+    fn definition(&mut self) -> Result<ObjectId, NcStatus> {
         self.record(3)?;
-        let id = self.field("id", Self::guid)?;
-        if id == NcGuid::nil() || self.arcs.contains_key(&id) {
+        let id = ObjectId(self.field("id", Self::guid)?);
+        if id.0 == NcGuid::nil() || self.arcs.contains_key(&id) {
             return Err(NC_E_INVALID_ARG);
         }
         let index = self.field("type_index", |reader| reader.codec.deserialize_u32())?;
@@ -203,12 +204,12 @@ impl Restore<'_, '_> {
     }
 
     /// Reconstitutes a root reference or box and binds weak fields after codec acceptance.
-    fn finish(mut self, boxed: bool, last: Option<NcGuid>) -> Result<RestoredRoot, NcStatus> {
+    fn finish(mut self, boxed: bool, last: Option<ObjectId>) -> Result<RestoredRoot, NcStatus> {
         let root = self.read(|reader| {
             let case = Deserializer::with_limits(reader.codec.as_com_mut(), reader.budget.codec).variant(REFERENCE_NAMES)?;
             match (case, boxed) {
                 (0, false) => reader.read(|reader| {
-                    let id = reader.guid()?;
+                    let id = ObjectId(reader.guid()?);
                     if last != Some(id) {
                         return Err(NC_E_INVALID_ARG);
                     }
@@ -367,13 +368,13 @@ impl Reader<'_, '_, '_> {
     }
 
     /// Reads the format variant used for an owning or weak reference.
-    fn reference(&mut self, expected: u32) -> Result<NcGuid, NcStatus> {
+    fn reference(&mut self, expected: u32) -> Result<ObjectId, NcStatus> {
         let tag = Deserializer::with_limits(self.restore.codec.as_com_mut(), self.restore.budget.codec).variant(REFERENCE_NAMES)?;
         if tag != expected {
             return Err(NC_E_INVALID_ARG);
         }
-        let id = self.restore.read(Restore::guid)?;
-        if id == NcGuid::nil() {
+        let id = ObjectId(self.restore.read(Restore::guid)?);
+        if id.0 == NcGuid::nil() {
             return Err(NC_E_INVALID_ARG);
         }
         Ok(id)

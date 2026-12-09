@@ -6,7 +6,7 @@
 //! No Rust container layout or allocator ownership crosses this boundary.
 
 use core::ffi::c_void;
-use crate::{ComRaw, NcRawSharedBorrow, NcRawSharedOwner, persistence::GraphLimits, serialization::{ISerializationFormatAbi, Limits as FormatLimits}};
+use crate::{ComRaw, NcRawBoxedBorrow, NcRawSharedBorrow, NcRawSharedOwner, persistence::{GraphLimits, IPersistableAbi}, serialization::{ISerializationFormatAbi, Limits as FormatLimits}};
 use crate::{IUnknown, NcGuid, NcStatus, lifetime::NcObjectTypeInfo, persistence::{NcPersistenceConstructors, NcReadArc, NcReadBox, ObjectFactoryAbi}};
 
 /// Opaque, runtime-owned recipe registry; callers may only pass its pointer back.
@@ -160,6 +160,18 @@ pub struct NcPersistenceApi {
     pub restore_box: unsafe extern "C" fn(
         *const NcPersistenceContext, NcRawSharedBorrow<ISerializationFormatAbi>, NcRawSharedBorrow<IUnknown>,
         *const u8, usize, NcPersistenceLimits, *mut ComRaw<IUnknown>,
+    ) -> NcStatus,
+    /// Saves a graph rooted at the exact borrowed shared owner. The caller
+    /// keeps all saved values stable across both counted provider traversals.
+    /// On success, delivers one completed byte range to the synchronous sink.
+    pub save_arc: unsafe extern "C" fn(
+        *const NcPersistenceContext, NcRawSharedBorrow<ISerializationFormatAbi>, NcRawSharedBorrow<IUnknown>,
+        NcPersistenceLimits, Option<NcPersistenceWriteBytes>, *mut c_void,
+    ) -> NcStatus,
+    /// Saves an inline boxed root in the same document framing.
+    pub save_box: unsafe extern "C" fn(
+        *const NcPersistenceContext, NcRawSharedBorrow<ISerializationFormatAbi>, NcRawBoxedBorrow<IPersistableAbi>,
+        NcPersistenceLimits, Option<NcPersistenceWriteBytes>, *mut c_void,
     ) -> NcStatus,
 }
 

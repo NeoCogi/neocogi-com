@@ -23,7 +23,7 @@ pub use implementations::*;
 #[cfg(feature = "runtime")]
 mod runtime_api;
 #[cfg(feature = "runtime")]
-pub use runtime_api::{ObjectFactoryRegistry, restore_arc, restore_arc_with_context, restore_box, restore_box_with_context, save_object_tree, save_object_tree_with_limits};
+pub use runtime_api::{ObjectFactoryRegistry, restore_arc, restore_arc_with_context, restore_box, restore_box_with_context, save_arc, save_box, save_object_tree, save_object_tree_with_limits};
 
 #[cfg(feature = "alloc")]
 mod fields;

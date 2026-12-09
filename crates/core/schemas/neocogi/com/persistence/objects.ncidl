@@ -21,6 +21,8 @@ interface IPersistable {
     fn child_count(&self) -> Result<u32>;
     /// Returns one child in the order described by the parent's initialization.
     fn child(&self, index: u32) -> Result<ComArc<IUnknown>>;
+    /// Writes the current concrete object's typed fields.
+    fn write(&self, writer: &mut IObjectWriter) -> Result<()>;
 }
 
 /// Constructs persistent objects using the runtime services required by its registered recipe.

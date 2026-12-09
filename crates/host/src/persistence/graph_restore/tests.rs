@@ -4,12 +4,15 @@ use super::*;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use neocogi_com_sdk::{ComObject, ComSerialize, INcBytesAbi, NC_E_NOT_FOUND, NcBytes, com_object};
 use neocogi_com_sdk::persistence::{
-    GraphLimits, IPersistable, ObjectFactoryRegistry, ObjectReader, ReadObject, WeakSlot, restore_arc, restore_arc_with_context, restore_box,
+    GraphLimits, IObjectWriterAbi, IPersistable, ObjectFactoryRegistry, ObjectReader, ObjectWriter, ReadObject, WeakSlot, restore_arc,
+    restore_arc_with_context, restore_box, save_arc, save_box,
 };
 use neocogi_com_sdk::serialization::{ISerializationFormat, ISerializerAbi, Limits, Serializer};
 
 static CONSTRUCTIONS: AtomicUsize = AtomicUsize::new(0);
 static DROPS: AtomicUsize = AtomicUsize::new(0);
+static WRITES: AtomicUsize = AtomicUsize::new(0);
+static WRITE_FAULT: AtomicUsize = AtomicUsize::new(0);
 const LEAF_ID: NcGuid = NcGuid::from_fields(1, 0, 0, [0; 8]);
 const ROOT_ID: NcGuid = NcGuid::from_fields(2, 0, 0, [0; 8]);
 const WRONG_ID: NcGuid = NcGuid::from_fields(3, 0, 0, [0; 8]);
@@ -33,6 +36,33 @@ struct Boxed {
     gain: u16,
 }
 
+#[com_object(neocogi_com_sdk::persistence::IPersistable, persist = "proof.EmptyLeaf")]
+struct EmptyLeaf {}
+
+type Vec2<T> = Vec<Vec<T>>;
+type Vec4<T> = Vec2<Vec2<T>>;
+type Vec8<T> = Vec4<Vec4<T>>;
+type Vec16<T> = Vec8<Vec8<T>>;
+type Vec32<T> = Vec16<Vec16<T>>;
+type NestedArc = Vec32<Vec16<Vec8<ComArc<IUnknown>>>>;
+
+#[com_object(neocogi_com_sdk::persistence::IPersistable, persist = "proof.NestedRoot")]
+struct NestedRoot {
+    first: ComArc<IUnknown>,
+    nested: NestedArc,
+    too_deep: Vec<NestedArc>,
+}
+
+/// Places one owner beneath 56 one-element collections.
+fn nested_arc(owner: ComArc<IUnknown>) -> NestedArc {
+    fn twice<T>(value: T) -> Vec2<T> { vec![vec![value]] }
+    fn four<T>(value: T) -> Vec4<T> { twice(twice(value)) }
+    fn eight<T>(value: T) -> Vec8<T> { four(four(value)) }
+    fn sixteen<T>(value: T) -> Vec16<T> { eight(eight(value)) }
+    fn thirty_two<T>(value: T) -> Vec32<T> { sixteen(sixteen(value)) }
+    thirty_two(sixteen(eight(owner)))
+}
+
 macro_rules! persistence_facet {
     ($($ty:ty),*) => {$(
         impl IPersistable for $ty {
@@ -41,13 +71,28 @@ macro_rules! persistence_facet {
             fn save_state(&self) -> Result<ComArc<INcBytesAbi>, NcStatus> { unreachable!("fixture writes bytes directly") }
             fn child_count(&self) -> Result<u32, NcStatus> { unreachable!("fixture writes bytes directly") }
             fn child(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> { unreachable!("fixture writes bytes directly") }
+                fn write(&self, mut writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+                    WRITES.fetch_add(1, Ordering::Relaxed);
+                    match WRITE_FAULT.load(Ordering::Relaxed) {
+                        1 => {
+                            let _ = ObjectWriter::new(writer).object(1, |writer| writer.field("failure", |_| Err(NC_E_OUT_OF_MEMORY)));
+                            Ok(())
+                        }
+                        2 => {
+                            writer.begin_object(1)?;
+                            writer.field(NcCopyFromBufferOffset::new(1, b"offset"))?;
+                            unreachable!("an offset field must fail during discovery")
+                        }
+                        _ => self.write_fields(&mut ObjectWriter::new(writer)),
+                    }
+                }
         }
         impl Drop for $ty {
             fn drop(&mut self) { DROPS.fetch_add(1, Ordering::Relaxed); }
         }
     )*};
 }
-persistence_facet!(Leaf, Root, Boxed);
+persistence_facet!(Leaf, Root, Boxed, EmptyLeaf, NestedRoot);
 
 impl ReadObject for Leaf {
     fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
@@ -69,6 +114,18 @@ impl ReadObject for Boxed {
         let (gain,) = Self::read_fields(reader)?;
         CONSTRUCTIONS.fetch_add(1, Ordering::Relaxed);
         Ok(Self { gain })
+    }
+}
+impl ReadObject for EmptyLeaf {
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        Self::read_fields(reader)?;
+        Ok(Self {})
+    }
+}
+impl ReadObject for NestedRoot {
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        let (first, nested, too_deep) = Self::read_fields(reader)?;
+        Ok(Self { first, nested, too_deep })
     }
 }
 
@@ -227,9 +284,29 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         assert_eq!(leaf.context.as_ref().unwrap().as_raw().object, context.as_raw().object);
         assert_eq!(leaf.parent.get().unwrap().upgrade().unwrap().unwrap().as_raw().object, owner.as_raw().object);
         assert_eq!(boxed.gain, 37);
+        WRITES.store(0, Ordering::Relaxed);
+        let saved = save_arc(&codec, &registry, &owner, GraphLimits::default()).unwrap();
+        assert_eq!(WRITES.load(Ordering::Relaxed), 6);
+        let copy = restore_arc::<IUnknown>(&codec, &registry, &saved, GraphLimits::default()).unwrap();
+        // SAFETY: The root was constructed by the registered Root constructor.
+        let copied = unsafe { Root::borrow_abi_ref(allocation(copy.as_raw().object)) }.unwrap();
+        assert_eq!(copied.first.as_raw().object, copied.second.as_raw().object);
+        assert_ne!(copied.first.as_raw().object, root.first.as_raw().object);
+        drop(copy);
+        WRITES.store(0, Ordering::Relaxed);
+        WRITE_FAULT.store(1, Ordering::Relaxed);
+        let refused = save_arc(&codec, &registry, &owner, GraphLimits::default());
+        WRITE_FAULT.store(0, Ordering::Relaxed);
+        assert_eq!(refused, Err(NC_E_OUT_OF_MEMORY));
+        assert_eq!(WRITES.load(Ordering::Relaxed), 1);
+        WRITE_FAULT.store(2, Ordering::Relaxed);
+        let refused_offset = save_arc(&codec, &registry, &owner, GraphLimits::default());
+        WRITE_FAULT.store(0, Ordering::Relaxed);
+        assert_eq!(refused_offset, Err(NC_E_INVALID_ARG));
+        assert_eq!(WRITES.load(Ordering::Relaxed), 2);
         drop(owner);
-        assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 3);
-        assert_eq!(DROPS.load(Ordering::Relaxed), 3);
+        assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 6);
+        assert_eq!(DROPS.load(Ordering::Relaxed), 6);
 
         let bytes = codec.serialize_status(&BoxedDocument).unwrap();
         let boxed = restore_box::<IUnknown>(&codec, &registry, &bytes, GraphLimits::default()).unwrap();
@@ -237,6 +314,12 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         // SAFETY: The registered boxed constructor is the sole producer of this fixture.
         let value = unsafe { Boxed::borrow_abi_ref(allocation(boxed.as_raw().object)) }.unwrap();
         assert_eq!(value.gain, 42);
+        WRITES.store(0, Ordering::Relaxed);
+        let saved_box = save_box(&codec, &registry, &boxed, GraphLimits::default()).unwrap();
+        assert_eq!(WRITES.load(Ordering::Relaxed), 2);
+        let copied_box = restore_box::<IUnknown>(&codec, &registry, &saved_box, GraphLimits::default()).unwrap();
+        assert_eq!(copied_box.com_typeid(), Boxed::com_typeid());
+        drop(copied_box);
         drop(boxed);
 
         CONSTRUCTIONS.store(0, Ordering::Relaxed);
@@ -269,6 +352,38 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
             assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), created);
             assert_eq!(DROPS.load(Ordering::Relaxed), created);
         }
+    }
+
+    // Previsit the shared owner shallowly. A deep reference still needs a
+    // variant, GUID array and byte beneath its active provider scope.
+    let mut nested_registry = ObjectFactoryRegistry::new(&crate::initialize_runtime()).unwrap();
+    nested_registry.register_arc::<EmptyLeaf>().unwrap();
+    nested_registry.register_arc::<NestedRoot>().unwrap();
+    for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
+        let codec = Format::new(factory.try_clone().unwrap(), Limits { depth: 64, ..Limits::default() });
+        let first = ComArc::<IUnknown>::new(EmptyLeaf {});
+        let legal = ComArc::<IUnknown>::new(NestedRoot {
+            first: first.try_clone().unwrap(),
+            nested: nested_arc(first.try_clone().unwrap()),
+            too_deep: Vec::new(),
+        });
+        let bytes = save_arc(&codec, &nested_registry, &legal, GraphLimits::default()).unwrap();
+        restore_arc::<IUnknown>(&codec, &nested_registry, &bytes, GraphLimits::default()).unwrap();
+        // At 74 values the fixed document, root reference and root definition
+        // fit. At 112 the first field reference and child definition fit too.
+        // In each case the next required body fails before its writer runs.
+        for (values, writers) in [(74, 0), (112, 1)] {
+            let bounded = Format::new(factory.try_clone().unwrap(), Limits { values, ..Limits::default() });
+            WRITES.store(0, Ordering::Relaxed);
+            assert_eq!(save_arc(&bounded, &nested_registry, &legal, GraphLimits::default()), Err(NC_E_OUT_OF_RANGE));
+            assert_eq!(WRITES.load(Ordering::Relaxed), writers);
+        }
+        let illegal = ComArc::<IUnknown>::new(NestedRoot {
+            first: first.try_clone().unwrap(),
+            nested: Vec::new(),
+            too_deep: vec![nested_arc(first)],
+        });
+        assert_eq!(save_arc(&codec, &nested_registry, &illegal, GraphLimits::default()), Err(NC_E_OUT_OF_RANGE));
     }
 
     let good = neocogi_com_serialization::ncb::format(Limits::default())

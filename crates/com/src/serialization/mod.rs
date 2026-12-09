@@ -41,11 +41,17 @@ impl Format {
     }
     /// Creates one independently mutable writer with implementation-owned output.
     pub fn serializer(&self) -> Result<crate::ComBox<ISerializerAbi>, crate::NcStatus> {
-        self.object.create_serializer(
-            self.limits.bytes as u64,
-            u32::try_from(self.limits.elements).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
-            u32::try_from(self.limits.depth).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
-            self.limits.values as u64,
+        Self::open_serializer(self.object.as_com_ref(), self.limits)
+    }
+
+    /// Opens a writer through the caller's exact format method borrow.
+    #[doc(hidden)]
+    pub fn open_serializer(factory: crate::ComRef<'_, ISerializationFormatAbi>, limits: Limits) -> Result<crate::ComBox<ISerializerAbi>, crate::NcStatus> {
+        factory.create_serializer(
+            limits.bytes as u64,
+            u32::try_from(limits.elements).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
+            u32::try_from(limits.depth).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
+            limits.values as u64,
         )
     }
     /// Creates an owning source; the implementation copies input before returning.
@@ -95,13 +101,14 @@ impl Format {
         Serializer::new(writer.as_com_mut())
             .write_root(value, report_failure)
             .map_err(|status| make_error(status, Some(&writer)))?;
-        self.copy_finished_output(&writer).map_err(|status| make_error(status, None))
+        Self::copy_finished_output(&writer, self.limits.bytes).map_err(|status| make_error(status, None))
     }
     /// Checks both output counts before returning the copied committed bytes.
-    fn copy_finished_output(&self, writer: &crate::ComBox<ISerializerAbi>) -> Result<crate::__alloc::vec::Vec<u8>, crate::NcStatus> {
+    #[doc(hidden)]
+    pub fn copy_finished_output(writer: &crate::ComBox<ISerializerAbi>, maximum: usize) -> Result<crate::__alloc::vec::Vec<u8>, crate::NcStatus> {
         let output = writer.query_ref::<ISerializationOutputAbi>()?;
         let len = usize::try_from(output.byte_len()?).map_err(|_| crate::NC_E_OUT_OF_RANGE)?;
-        if len > self.limits.bytes {
+        if len > maximum {
             return Err(crate::NC_E_OUT_OF_RANGE);
         }
         let mut bytes = crate::NcOutputBuffer::<u8>::new();
