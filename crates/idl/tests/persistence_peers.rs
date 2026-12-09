@@ -1,7 +1,7 @@
 //! Fresh IDL peers must negotiate the checked-in allocation-free persistence contracts.
 use std::{fs, path::Path, process::Command};
 
-/// Exercises all three contracts in both directions, rather than comparing only digest text.
+/// Exercises the writer and saves in both directions, rather than comparing only digest text.
 #[test]
 fn current_generated_persistence_peers_call_builtin_implementations() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();

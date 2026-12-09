@@ -19,7 +19,7 @@ path = "../../support/factory_plugin_runtime_cases.rs"
 
 [[test]]
 name = "object_persistence"
-path = "../../support/object_persistence_cases.rs"
+path = "../../object_persistence.rs"
 
 [build-dependencies]
 neocogi-idl = { path = "../../../../../crates/idl" }

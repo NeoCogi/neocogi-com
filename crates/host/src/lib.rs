@@ -27,8 +27,8 @@
 //! Native and browser applications link this rlib. The linked host provides immutable
 //! C tables to every implementation, including during nested acquisition.
 //! Pure ABI records remain in core; importing them creates no runtime state.
-//! Persistence acquires named NCB from the application's explicitly registered
-//! `nc.serialization` plugin; this implementation embeds no codec or fallback.
+//! Graph persistence uses the format selected by the application and the
+//! class constructors registered in its local context.
 
 #![deny(missing_docs)]
 #![deny(unsafe_op_in_unsafe_fn)]

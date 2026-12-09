@@ -5,7 +5,7 @@
 //! implementation const-evaluable so plugin and low-level interface IDs can be
 //! emitted directly into static descriptor data.
 
-/// A 128-bit identifier used for plugins, interfaces, and application-defined recipes.
+/// A 128-bit identifier used for plugins, interfaces, saved types, and object IDs.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct NcGuid {

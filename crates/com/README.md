@@ -72,24 +72,17 @@ module's `IDL_NAMES` to find their names and exact callable identities, and
 These static Rust records stay inside their defining binary. Applications that
 copy a description across COM define their own data contracts.
 
-Concrete Rust state implements generated traits and uses `com_object`. This
-runnable example uses the ordinary object-children contract:
+Concrete Rust state implements generated traits and uses `com_object`.
+An exclusive class with only the implicit `IUnknown` interface is enough to
+allocate a box through the same constructor:
 
 ```rust
-use neocogi_com_sdk::{com_object, ComBox, ComArc, IUnknown, NcStatus, NC_E_OUT_OF_RANGE};
-use neocogi_com_sdk::persistence::{IObjectChildren, IObjectChildrenAbi};
+use neocogi_com_sdk::{com_object, ComBox, IUnknown};
 
-#[com_object(neocogi_com_sdk::persistence::IObjectChildren, ownership = exclusive)]
-struct EmptyChildren;
-impl IObjectChildren for EmptyChildren {
-    fn count(&self) -> Result<u32, NcStatus> { Ok(0) }
-    fn get(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> { Err(NC_E_OUT_OF_RANGE) }
-}
+#[com_object(ownership = exclusive)]
+struct Token;
 
-let owner: ComBox<IObjectChildrenAbi> = ComBox::new(EmptyChildren);
-assert_eq!(owner.count().unwrap(), 0);
-let borrow = owner.as_com_ref();
-assert_eq!(borrow.count().unwrap(), 0);
+let owner = ComBox::<IUnknown>::new(Token);
 drop(owner);
 ```
 
@@ -303,45 +296,38 @@ linkage modes with ordinary Cargo.
 
 ## Object persistence
 
-`neocogi_com_sdk::persistence` exposes the built-in `IPersistable`,
-`ObjectFactory`, and `IObjectChildren` contracts. Applications can implement these interfaces
-without enabling a runtime. `SavedObject` and `Limits` require only `alloc`.
-With `runtime`, hosts can capture and reconstruct explicit initialization trees.
-
-The application must first supply `nc.serialization` in the same host's catalog.
-For a static application, enable the serialization crate's `plugin` feature and
-explicitly register `neocogi_com_serialization::plugin_descriptor()`; for a
-dynamic application, load `nc-serialization`. Persistence selects
-named `ncb`, even if the implementation defaults to JSON. The host supplies no implicit
-registration or codec fallback. Missing implementations return `NC_E_NOT_FOUND`;
-empty registry creation and recipe registration remain available without one.
-
-Once the application has supplied the implementation:
+The `persist = "app.Class"` option on `#[com_object]` supplies the
+`IPersistable` interface, the saved class GUID, and typed field helpers.
+Implement the interface's `write` method and the separate associated
+`ReadObject::read` method. Fields marked `#[com_persist(skip)]` are initialized
+by the application constructor. With `runtime`, the host can register class
+readers and save or restore using an explicit format.
 
 ```rust,ignore
-use neocogi_com_sdk::persistence::{ObjectFactoryRegistry, save_object_tree};
+use neocogi_com_sdk::{IUnknown, persistence::{
+    GraphLimits, ObjectFactoryRegistry, restore_arc, save_arc,
+}, serialization::Limits};
 
-let mut recipes = ObjectFactoryRegistry::new(&runtime)?;
-recipes.register(recipe_id, factory)?;
-let bytes = save_object_tree(&runtime, &object)?;
-let restored = recipes.restore_object_tree(&bytes)?;
+let format = neocogi_com_serialization::ncb::format(Limits::default());
+let limits = GraphLimits::default();
+let mut registry = ObjectFactoryRegistry::new(&runtime)?;
+registry.register_arc::<Panel>()?;
+let bytes = save_arc(&format, &registry, &panel, limits)?;
+let restored = restore_arc::<IUnknown>(&format, &registry, &bytes, limits)?;
 ```
 
-Each persistence registry is thread-local and independently owned. Its factories
-remain retained until that registry is dropped; registration requires mutable access.
-The same supplied host allocates, operates on and destroys each context. The
-NCB-v1 document format and implementation interface identities remain unchanged.
-After implementation/format-selection failure, the context remains usable. Once the
-cause is resolved, retry without recreating or registering its recipes again;
-the catalog's rules against replacing registered descriptors still apply.
-See [persistence semantics and ownership](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/crates/host/PERSISTENCE.md).
+A registry lives on its creating thread and releases its context through the
+allocating runtime. A linked provider can import its table with `import_static`;
+a loaded plugin can supply the same table through `register_plugin`. Pass an
+application service through `restore_arc_with_context` or
+`restore_box_with_context`. See the [host persistence contract](../host/PERSISTENCE.md).
 
 ## Features and scope
 
 | Selection | Available behavior |
 | --- | --- |
 | `default-features = false` | `no_std` COM ABI types, pointer/method-wrapper support, persistence contracts, and serialization traits; no runtime linkage |
-| `alloc` | Heap-backed object helpers, owned string/byte objects, and `SavedObject` |
+| `alloc` | Heap-backed object helpers, owned text/bytes, and typed persistence fields |
 | `macros` | Implementation macro/derive re-exports |
 | `std` | `alloc` plus standard-library integrations; no runtime linkage by itself |
 | Defaults: `std`, `macros` | Local objects, owned data, and implementation macros; no runtime linkage |

@@ -1,76 +1,103 @@
-//! Identical implementations use freshly generated or checked-in contracts without sharing declarations.
+//! Fresh and checked-in peers invoke the exact same native persistence slot.
 #[allow(dead_code)]
 mod peer;
-use neocogi_com_sdk::{com_object, ComArc, ComRef, IUnknown, INcBytesAbi, NcBytes, NcCopyFromBufferOffset, NcGuid, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
-use neocogi_com_sdk::persistence as builtin;
 
-/// One exact initialization value passed through both interface representations.
-const STATE: &[u8] = b"current persistence peer";
-/// Persistent recipe identity, independent of the COM contract identities.
-const KIND: NcGuid = neocogi_com_sdk::guid_from_qualified_name("test.persistence.peers");
+use neocogi_com_sdk::{
+    BoxBorrow, ComArc, ComInterface, ComMut, ComRaw, IUnknown, NC_E_INVALID_ARG, NcCopyFromBufferOffset, NcStatus,
+    SharedBorrow, WeakBorrow, com_object,
+    persistence as builtin,
+    serialization::{ISerializer, scope::ScopedComObject},
+};
 
-/// Supplies the same behavior through each module's independently defined vtables.
+/// Checks the object/body calls and captures one scalar through the codec prefix.
+#[derive(Default)]
+struct Writer {
+    open: bool,
+    value: Option<u16>,
+}
+
+macro_rules! unsupported {
+    ($(fn $name:ident($(_: $ty:ty),*);)*) => {$(
+        fn $name(&mut self $(, _: $ty)*) -> Result<(), NcStatus> { Err(NC_E_INVALID_ARG) }
+    )*};
+}
+
+impl ISerializer for Writer {
+    fn serialize_u16(&mut self, value: u16) -> Result<(), NcStatus> {
+        if !self.open || self.value.is_some() {
+            return Err(NC_E_INVALID_ARG);
+        }
+        self.value = Some(value);
+        Ok(())
+    }
+
+    fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
+        if self.open && name.as_slice() == b"value" { Ok(()) } else { Err(NC_E_INVALID_ARG) }
+    }
+
+    unsupported! {
+        fn serialize_unit();
+        fn serialize_bool(_: bool);
+        fn serialize_u8(_: u8);
+        fn serialize_u32(_: u32);
+        fn serialize_u64(_: u64);
+        fn serialize_i8(_: i8);
+        fn serialize_i16(_: i16);
+        fn serialize_i32(_: i32);
+        fn serialize_i64(_: i64);
+        fn serialize_f32(_: f32);
+        fn serialize_f64(_: f64);
+        fn serialize_string(_: NcCopyFromBufferOffset<'_, u8>);
+        fn begin_record(_: u32);
+        fn end_record();
+        fn begin_sequence(_: u32);
+        fn end_sequence();
+        fn begin_map(_: u32);
+        fn end_map();
+        fn begin_option(_: bool);
+        fn end_option();
+        fn begin_variant(_: u32, _: NcCopyFromBufferOffset<'_, u8>);
+        fn end_variant();
+        fn fail(_: NcStatus, _: NcCopyFromBufferOffset<'_, u8>);
+        fn finish();
+    }
+}
+
+impl builtin::IObjectWriter for Writer {
+    fn begin_object(&mut self, fields: u32) -> Result<(), NcStatus> {
+        if self.open || fields != 1 {
+            return Err(NC_E_INVALID_ARG);
+        }
+        self.open = true;
+        Ok(())
+    }
+
+    fn end_object(&mut self) -> Result<(), NcStatus> {
+        if !self.open || self.value.is_none() {
+            return Err(NC_E_INVALID_ARG);
+        }
+        self.open = false;
+        Ok(())
+    }
+
+    unsupported! {
+        fn write_arc(_: SharedBorrow<'_, IUnknown>);
+        fn write_weak(_: WeakBorrow<'_, IUnknown>);
+        fn write_box(_: BoxBorrow<'_, builtin::IPersistableAbi>);
+    }
+}
+
 macro_rules! implementation {
     ($name:ident, $api:ident) => {
-        #[com_object(interfaces($api::IObjectChildren, $api::IPersistable, $api::ObjectFactory))]
-        /// The copied count selects a test child list independently of the leaf recipe.
-        struct $name(u32);
-        impl $api::IObjectChildren for $name {
-            fn count(&self) -> Result<u32, NcStatus> {
-                Ok(self.0)
-            }
-            /// Out-of-range errors remain ordinary errors after exact negotiation.
-            fn get(&self, index: u32) -> Result<ComArc<IUnknown>, NcStatus> {
-                if index < self.0 {
-                    Ok(ComArc::new(Self(0)))
-                } else {
-                    Err(NC_E_OUT_OF_RANGE)
-                }
-            }
-        }
+        #[com_object($api::IPersistable)]
+        struct $name(u16);
+
         impl $api::IPersistable for $name {
-            /// Recipe identity is application policy rather than interface identity.
-            fn type_id(&self) -> Result<NcGuid, NcStatus> {
-                Ok(KIND)
-            }
-            /// Both peers observe the same explicit initialization revision.
-            fn schema_version(&self) -> Result<u32, NcStatus> {
-                Ok(7)
-            }
-            /// Returned state owns bytes through the ordinary core buffer capability.
-            fn save_state(&self) -> Result<ComArc<INcBytesAbi>, NcStatus> {
-                Ok(NcBytes::from_slice(STATE))
-            }
-            /// This fixture has no owned descendants.
-            fn child_count(&self) -> Result<u32, NcStatus> {
-                Ok(0)
-            }
-            /// No index can select a descendant in an empty tree.
-            fn child(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> {
-                Err(NC_E_OUT_OF_RANGE)
-            }
-        }
-        impl $api::ObjectFactory for $name {
-            /// Validate actual transported byte contents and copied arguments.
-            fn validate(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, children: u32) -> Result<(), NcStatus> {
-                if version != 7 || state.offset() != 0 || state.as_slice() != STATE || children > 1 {
-                    return Err(NC_E_INVALID_ARG);
-                }
-                Ok(())
-            }
-            /// Dispatches empty and nonempty lists through the required borrow.
-            fn restore(
-                &self,
-                version: u32,
-                state: NcCopyFromBufferOffset<'_, u8>,
-                children: ComRef<'_, $api::IObjectChildrenAbi>,
-            ) -> Result<ComArc<IUnknown>, NcStatus> {
-                let count = children.count()?;
-                self.validate(version, state, count)?;
-                if count != 0 {
-                    drop(children.get(0)?);
-                }
-                Ok(ComArc::new(Self(0)))
+            fn write(&self, mut writer: ComMut<'_, $api::IObjectWriterAbi>) -> Result<(), NcStatus> {
+                writer.begin_object(1)?;
+                writer.field(NcCopyFromBufferOffset::new(0, b"value"))?;
+                writer.serialize_u16(self.0)?;
+                writer.end_object()
             }
         }
     };
@@ -78,40 +105,30 @@ macro_rules! implementation {
 implementation!(Builtin, builtin);
 implementation!(Fresh, peer);
 
-/// Tests both identity negotiation and real getter/buffer/borrowed-result ABI operations.
 macro_rules! exercise {
     ($implementation:ident, $api:ident) => {{
-        let root = ComArc::<IUnknown>::new($implementation(0));
-        let children = root.query::<$api::IObjectChildrenAbi>().unwrap();
-        assert_eq!(children.count().unwrap(), 0);
-        assert_eq!(children.get(0).err(), Some(NC_E_OUT_OF_RANGE));
-        let persistent = root.query::<$api::IPersistableAbi>().unwrap();
-        assert_eq!(persistent.type_id().unwrap(), KIND);
-        assert_eq!(persistent.schema_version().unwrap(), 7);
-        assert_eq!(persistent.child_count().unwrap(), 0);
-        assert_eq!(persistent.child(0).err(), Some(NC_E_OUT_OF_RANGE));
-        use neocogi_com_sdk::ComBytesExt;
-        assert_eq!(persistent.save_state().unwrap().to_vec().unwrap(), STATE);
-        let factory = root.query::<$api::ObjectFactoryAbi>().unwrap();
-        assert_eq!(factory.validate(7, NcCopyFromBufferOffset::new(0, STATE), 0), Ok(()));
-        assert_eq!(factory.validate(8, NcCopyFromBufferOffset::new(0, STATE), 0), Err(NC_E_INVALID_ARG));
-        let input = NcCopyFromBufferOffset::new(0, STATE);
-        assert_eq!(factory.restore(8, input, children.as_com_ref()).unwrap_err(), NC_E_INVALID_ARG);
-        assert_eq!(children.count(), Ok(0), "a failed restore leaves the child list borrow live");
-        let one = ComArc::<IUnknown>::new($implementation(1)).query::<$api::IObjectChildrenAbi>().unwrap();
-        for list in [children.as_com_ref(), one.as_com_ref()] {
-            let restored = factory.restore(7, input, list).unwrap();
-            assert_eq!(restored.query::<$api::IPersistableAbi>().unwrap().schema_version().unwrap(), 7);
-        }
+        assert_eq!(builtin::IObjectWriterAbi::INTERFACE_ID, $api::IObjectWriterAbi::INTERFACE_ID);
+        assert_eq!(builtin::IObjectReaderAbi::INTERFACE_ID, $api::IObjectReaderAbi::INTERFACE_ID);
+        assert_eq!(builtin::IWeakAssignmentAbi::INTERFACE_ID, $api::IWeakAssignmentAbi::INTERFACE_ID);
+        let root = ComArc::<IUnknown>::new($implementation(42));
+        let persistable = root.query::<$api::IPersistableAbi>().unwrap();
+        let mut scope = ScopedComObject::new(Writer::default());
+        let raw = builtin::ScopedObjectWriter::borrow_mut(&mut scope).as_raw();
+        // SAFETY: Both peers publish the exact signed writer identity, and the
+        // scoped implementation remains live and exclusively borrowed for this call.
+        let writer = unsafe { ComMut::try_from_raw(ComRaw { object: raw.object, vtable: raw.vtable.cast() }) }.unwrap();
+        persistable.write(writer).unwrap();
+        let written = scope.into_inner();
+        assert!(!written.open);
+        assert_eq!(written.value, Some(42));
     }};
 }
 
-/// Handles using freshly generated bindings must query every checked-in implementation contract successfully.
 #[test]
 fn fresh_wrappers_call_builtin_implementations() {
     exercise!(Builtin, peer);
 }
-/// Handles using checked-in bindings must likewise query and call objects built with fresh interface declarations.
+
 #[test]
 fn builtin_wrappers_call_fresh_implementations() {
     exercise!(Fresh, builtin);

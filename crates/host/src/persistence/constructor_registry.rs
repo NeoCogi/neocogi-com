@@ -248,24 +248,24 @@ unsafe fn validate(type_info: *const NcObjectTypeInfo, alias: NcGuid, constructo
 #[cfg(all(test, not(miri)))]
 mod tests {
     use super::*;
-    use neocogi_com_sdk::{ComArc, INcBytesAbi, com_object, __ComBoxedInner, __ComSharedInner};
+    use neocogi_com_sdk::{ComArc, SharedBorrow, com_object, __ComBoxedInner, __ComSharedInner};
     use neocogi_com_sdk::persistence::{
-        IObjectChildren, IObjectChildrenAbi, IObjectChildrenVtblFor, IPersistable, IPersistableVtblFor, ObjectReader, ReadObject, WeakSlot, read_arc_for,
+        IWeakAssignment, IWeakAssignmentAbi, IWeakAssignmentVtblFor, IPersistable, IObjectWriterAbi, ObjectReader, ReadObject, WeakSlot, read_arc_for,
         read_box_for,
     };
 
-    #[com_object(IPersistable, persist = "proof.RegistryRoot")]
+    #[com_object(persist = "proof.RegistryRoot")]
     struct Root {
-        owners: Option<Vec<ComArc<IObjectChildrenAbi>>>,
+        owners: Option<Vec<ComArc<IWeakAssignmentAbi>>>,
         weak: Option<WeakSlot<IUnknown>>,
     }
 
-    #[com_object(interfaces(IPersistable, IObjectChildren), persist = "proof.RegisteredShared")]
+    #[com_object(IWeakAssignment, persist = "proof.RegisteredShared")]
     struct ArcChild {
         value: u16,
     }
 
-    #[com_object(interfaces(IPersistable, IObjectChildren), ownership = exclusive, persist = "proof.RegisteredBoxed")]
+    #[com_object(IWeakAssignment, ownership = exclusive, persist = "proof.RegisteredBoxed")]
     struct BoxChild {
         value: u16,
     }
@@ -273,11 +273,9 @@ mod tests {
     macro_rules! providers {
         ($($ty:ty),*) => {$(
             impl IPersistable for $ty {
-                fn type_id(&self) -> Result<NcGuid, NcStatus> { panic!("registration never calls an object") }
-                fn schema_version(&self) -> Result<u32, NcStatus> { panic!("registration never calls an object") }
-                fn save_state(&self) -> Result<ComArc<INcBytesAbi>, NcStatus> { panic!("registration never calls an object") }
-                fn child_count(&self) -> Result<u32, NcStatus> { panic!("registration never calls an object") }
-                fn child(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> { panic!("registration never calls an object") }
+                fn write(&self, _: neocogi_com_sdk::ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+                    panic!("registration never calls an object")
+                }
             }
             impl ReadObject for $ty {
                 fn read(_: &mut ObjectReader<'_>) -> Result<Self, NcStatus> { panic!("registration never calls a constructor") }
@@ -286,15 +284,16 @@ mod tests {
     }
     providers!(Root, ArcChild, BoxChild);
 
-    macro_rules! children {
+    macro_rules! implement_assignment {
         ($($ty:ty),*) => {$(
-            impl IObjectChildren for $ty {
-                fn count(&self) -> Result<u32, NcStatus> { panic!("type collection never calls an object") }
-                fn get(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> { panic!("type collection never calls an object") }
+            impl IWeakAssignment for $ty {
+                fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
+                    panic!("type collection never calls an object")
+                }
             }
         )*};
     }
-    children!(ArcChild, BoxChild);
+    implement_assignment!(ArcChild, BoxChild);
 
     #[test]
     fn exact_type_walk_ignores_weak_fields_aliases_and_wrong_ownership() {
@@ -332,7 +331,7 @@ mod tests {
         assert_eq!(registry.type_table(root, true, 2), Err(NC_E_INVALID_ARG));
         assert_eq!(registry.type_table(TypeId { guid: old }, false, 2), Err(NC_E_INVALID_ARG));
         assert_eq!(registry.lookup(TypeId { guid: old }).unwrap().current_type, leaf);
-        let wrong_signature = NcInterfaceId::new(IObjectChildrenAbi::IID, NcAbiDigest::from_static(&[0; 32]));
+        let wrong_signature = NcInterfaceId::new(IWeakAssignmentAbi::IID, NcAbiDigest::from_static(&[0; 32]));
         assert!(!registry.lookup(leaf).unwrap().matches(false, &wrong_signature));
         let _ = (
             Root::write_fields,

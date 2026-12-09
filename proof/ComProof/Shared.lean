@@ -487,9 +487,9 @@ def checkRootBudget (objects depth : Nat) : Except Wire.Error Nat :=
   | 0, _ | _, 0 => .error .budgetOutOfRange
   | remaining + 1, _ + 1 => .ok remaining
 
-/-- Save borrows the caller's root. Its only root-related acquisition
-selects the persistence facet for the active frame after the budget passes.
-The native writer opens before this lookup, as checked by the Rust fixtures. -/
+/-- Composes a root budget gate with selection of a signed view for an abstract
+strong acquisition. Graph save retains the original IUnknown owner and borrows
+the persistence view separately. -/
 def selectSaveRoot (identityAt : Nat → Option Wire.Identity) (tables : Wire.InterfaceTables identityAt)
     (root : SharedBorrow identityAt rootIdentity) (persistence : Wire.Identity)
     (objects depth : Nat) : Except Wire.Error Wire.PresentPair :=

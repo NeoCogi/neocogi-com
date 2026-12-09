@@ -1,6 +1,5 @@
 //! One plugin implementation built as either a shared library or a linked Rust library.
 
-use neocogi_com_serialization::ncb as binary;
 use std::{
     cell::{Cell, OnceCell, RefCell},
     ptr::NonNull,
@@ -10,16 +9,12 @@ extern crate self as neocogi_example_com_plugin;
 /// Independently generated bindings from the common example IDL.
 pub mod contracts;
 use neocogi_com_sdk::{
-    ComArc, ComBox, ComMut, ComObject, ComRaw, ComRef, ComStringExt, ComWeak, INcStringAbi, IUnknown, NcString, NcValueRef, NcBytes, INcBytesAbi, NcGuid,
-    NcRawSharedOwner, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_GUID_NIL, NC_OK, com_object,
+    ComArc, ComBox, ComMut, ComObject, ComRaw, ComRef, ComStringExt, ComWeak, INcStringAbi, IUnknown, NcString, NcValueRef,
+    NcRawSharedOwner, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG, NC_E_POINTER, NC_GUID_NIL, NC_OK, com_object,
 };
 use neocogi_com_sdk::persistence::{
     IObjectReaderAbi, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectReader, ObjectWriter, ReadObject,
 };
-#[path = "../../com-host/support/extent_state.rs"]
-mod extent_state;
-use extent_state::{ExtentState, PERSISTENT_KIND};
-
 use crate::contracts::{
     ExampleFactory, ExampleObject, ExampleObjectAbi, Extent, ExtentBinding, ExtentNotification, ExtentReport, ICompositionFactory, IEditableWidget,
     IEditableWidgetAbi, IExtentObserverAbi, IMeasured,
@@ -27,7 +22,7 @@ use crate::contracts::{
 };
 
 /// Private mutable object constructed only through `ExampleFactory`.
-#[com_object(interfaces(crate::contracts::ExampleObject, neocogi_com_sdk::persistence::IPersistable), persist = "nc.examples.DynamicExampleObject")]
+#[com_object(crate::contracts::ExampleObject, persist = "nc.examples.DynamicExampleObject")]
 struct DynamicExampleObject {
     /// Dimensions owned entirely by this COM object allocation.
     extent: Cell<Extent>,
@@ -208,31 +203,6 @@ impl IPersistable for DynamicExampleObject {
         self.write_fields(&mut ObjectWriter::new(writer))
     }
 
-    /// Returns a recipe identity independent from ABI revisions.
-    fn type_id(&self) -> Result<NcGuid, NcStatus> {
-        Ok(PERSISTENT_KIND)
-    }
-    /// The persistent record has one explicitly supported revision.
-    fn schema_version(&self) -> Result<u32, NcStatus> {
-        Ok(1)
-    }
-    /// Snapshot captures current dimensions through the shared typed codec.
-    fn save_state(&self) -> Result<ComArc<INcBytesAbi>, NcStatus> {
-        let extent = self.extent.get();
-        let state = ExtentState {
-            width: extent.width,
-            height: extent.height,
-        };
-        Ok(NcBytes::from_vec(binary::to_vec(&state).map_err(|_| NC_E_INVALID_ARG)?))
-    }
-    /// This ordinary object is a leaf in the persistent tree.
-    fn child_count(&self) -> Result<u32, NcStatus> {
-        Ok(0)
-    }
-    /// A leaf has no valid child indices.
-    fn child(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> {
-        Err(NC_E_OUT_OF_RANGE)
-    }
 }
 
 /// Constructs an extent object and completes its private weak source before publication.
@@ -267,7 +237,7 @@ pub fn persistence_constructors() -> &'static NcPersistenceConstructors {
     }];
     static TABLE: NcPersistenceConstructors = NcPersistenceConstructors {
         size: core::mem::size_of::<NcPersistenceConstructors>(),
-        plugin_id: neocogi_com_sdk::guid_from_qualified_name("nc.examples.factory_plugin_component"),
+        plugin_id: plugin_descriptor().plugin_id,
         arcs: ARCS.as_ptr(),
         arc_count: ARCS.len(),
         boxes: core::ptr::null(),

@@ -1,8 +1,8 @@
 //! Independently built libraries for native ABI admission and live calls.
 
-use neocogi_com_sdk::{NcStatus, persistence::IObjectChildrenAbi};
+use neocogi_com_sdk::{NcStatus, INcBytesAbi};
 #[cfg(feature = "current")]
-use neocogi_com_sdk::{ComArc, IUnknown, NC_E_OUT_OF_RANGE, persistence::IObjectChildren};
+use neocogi_com_sdk::{ComArc, NcBytes};
 
 /// Records any call the parent process expects to detect across the image boundary.
 fn record_call(value: &[u8]) {
@@ -10,32 +10,17 @@ fn record_call(value: &[u8]) {
     std::fs::write(path, value).expect("write call trace");
 }
 
-/// Ordinary implementation-local object for the compatible control.
-#[cfg(feature = "current")]
-#[neocogi_com_sdk::com_object(neocogi_com_sdk::persistence::IObjectChildren)]
-struct EmptyChildren;
-
-#[cfg(feature = "current")]
-impl IObjectChildren for EmptyChildren {
-    fn count(&self) -> Result<u32, NcStatus> {
-        Ok(0)
-    }
-    fn get(&self, _index: u32) -> Result<ComArc<IUnknown>, NcStatus> {
-        Err(NC_E_OUT_OF_RANGE)
-    }
-}
-
 /// The generated adapter uses the host graph already admitted by the runtime.
 #[cfg(feature = "current")]
 #[neocogi_com_sdk::plugin(name = "nc.tests.abi_admission")]
-fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComArc<IObjectChildrenAbi>, NcStatus> {
+fn acquire(_runtime: neocogi_com_sdk::RuntimeHandle) -> Result<ComArc<INcBytesAbi>, NcStatus> {
     record_call(b"current");
-    Ok(ComArc::new(EmptyChildren))
+    Ok(NcBytes::from_slice(&[]))
 }
 
 #[cfg(not(feature = "current"))]
 mod rejected {
-    use super::{IObjectChildrenAbi, NcStatus, record_call};
+    use super::{INcBytesAbi, NcStatus, record_call};
     use neocogi_com_sdk::{
         ComInterface, NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_CLOSED, NC_E_POINTER, NC_OK, NcFactoryResult, NcHostApi, NcPluginDescriptor, NcStaticUtf8,
         guid_from_qualified_name,
@@ -56,7 +41,7 @@ mod rejected {
         plugin_version: NcStaticUtf8::from_static(env!("CARGO_PKG_VERSION")),
         dependency_count: 0,
         dependencies: core::ptr::null(),
-        root_factory: IObjectChildrenAbi::INTERFACE_ID,
+        root_factory: INcBytesAbi::INTERFACE_ID,
         acquire: Some(unexpected_acquire),
     };
 

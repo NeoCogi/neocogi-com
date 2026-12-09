@@ -107,21 +107,17 @@ even after application main returns. The three existing C tables remain separate
 services. Callbacks execute here and reach this host's one private registry;
 nested implementation acquisition forwards this canonical bundle.
 
-Persistence operations are available through `neocogi_com_sdk::persistence` when the
-facade's `runtime` feature is enabled. `ObjectFactoryRegistry::new(&runtime)` returns a
-fallible owner of one runtime-allocated context. Registration requires mutable
-access; restore only borrows the context. Contexts never populate the global
-plugin catalog, and dropping a context releases its retained factories through
-the same runtime that allocated it.
+Persistence operations are available through `neocogi_com_sdk::persistence` with
+the facade's `runtime` feature. `ObjectFactoryRegistry::new(&runtime)` owns a
+thread-local registry of admitted class constructors. Registration requires
+exclusive access. Save and restore borrow the registry and the selected codec.
+During restore the host validates the type table, constructs shared objects
+from leaves to root, constructs boxes inline and assigns weak fields after
+the document is accepted.
 
-The persistence table validates inputs, captures bounded object trees, preflights
-all recipes and implementation state, and constructs descendants before their parents.
-The save operation delivers the bytes once through a synchronous callback.
-The Rust facade copies them into its own allocator. No Rust vector, map, or
-allocator ownership crosses the ABI. Native and browser hosts execute the same
-implementation, while implementations need only the built-in core contracts and
-the facade's implementation helpers. See [persistence](PERSISTENCE.md) for
-limits, implementation obligations, and reconstruction semantics.
+The save operation delivers one complete byte range through a synchronous
+callback. The Rust facade copies it into its allocator. See
+[graph format, limits and construction](PERSISTENCE.md).
 
 The public Rust API of `neocogi_com_host` also includes `inspect_plugin_library` and
 `plan_plugin_load_order`, used by the build and inspection tools. Inspection
@@ -144,10 +140,7 @@ registers a plugin or invokes its factory. All metadata/code remains process-pin
 
 ## Persistence implementation
 
-Applications explicitly supply `nc.serialization` before saving or restoring an object tree.
-Register `neocogi_com_serialization::plugin_descriptor()` for static compositions,
-or load `nc-serialization` for dynamic compositions. The host uses
-the registered implementation's named `ncb` factory in both directions, regardless of
-its default format. It embeds no codec or fallback. Missing plugins return
-`NC_E_NOT_FOUND`; selection errors propagate. See [PERSISTENCE.md](PERSISTENCE.md)
-for ownership, callback ordering, limits and error precedence.
+Supply a linked or loaded format factory to each graph operation. The host
+uses the same constructor context for NCB, JSON and other compatible codecs.
+See [the persistence contract](PERSISTENCE.md) for callback ordering, limits
+and error semantics.

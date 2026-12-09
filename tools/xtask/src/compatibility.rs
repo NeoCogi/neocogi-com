@@ -19,7 +19,7 @@ const SUCCESS: &str = "factory object: 44 x 31";
 /// Final host tests must come from the maintained manifest and these source roots.
 pub(crate) const RUNTIME_TESTS: &[(&str, &str)] = &[
     ("factory_plugin_runtime", "generated_contract_factory_acquires_without_a_class_table"),
-    ("object_persistence", "registry_ownership_is_local_and_releases_retained_factories"),
+    ("object_persistence", "registries_keep_constructor_admission_local"),
 ];
 /// Native rejection and successful acquisition required by qualification gates.
 pub(crate) const ABI_ADMISSION_SENTINEL: &str = "incompatible_header_is_rejected_before_acquisition";

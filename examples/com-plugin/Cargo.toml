@@ -19,7 +19,6 @@ default = []
 # Only the final shared library owns the versioned native entry point.
 dynamic-plugin = []
 [dependencies]
-neocogi-com-serialization = { workspace = true, features = ["std"] }
 neocogi-com-sdk = { workspace = true, features = ["macros", "std"] }
 
 [build-dependencies]

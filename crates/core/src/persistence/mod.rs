@@ -1,8 +1,7 @@
 //! Built-in opt-in persistence contracts shared by implementations and the runtime.
 //!
-//! Interface identity, vtable layouts and wrappers require no allocation. Owned
-//! initialization records are enabled with `alloc`; no runtime implementation
-//! or process registry is linked by depending on these contracts.
+//! Static constructor records and scoped reader/writer contracts are shared
+//! by all codecs. The host owns the operation-local registry and graph.
 
 #[rustfmt::skip]
 mod interfaces;
@@ -12,20 +11,18 @@ mod scoped;
 #[doc(hidden)]
 pub use scoped::{IObjectReaderVtblFor as ScopedObjectReader, IObjectWriterVtblFor as ScopedObjectWriter};
 
-#[cfg(feature = "alloc")]
-mod saved_object;
 #[cfg(test)]
 mod scope_tests;
-#[cfg(feature = "alloc")]
-pub use saved_object::{Limits, SavedObject, LeafSize};
-#[cfg(feature = "alloc")]
-#[doc(hidden)]
-pub use saved_object::{RestoreDocument, RestoreNode};
 
 /// Receiver-free constructor transferring one shared owner on success.
+///
+/// The provider preserves decoded owning fields, keeps the reconstructed
+/// objects and weak assignments private, and creates no undeclared strong
+/// links between restored objects. The host publishes the final root.
 pub type NcReadArc = unsafe extern "C" fn(crate::ComRaw<IObjectReaderAbi>, *mut crate::NcRawSharedOwner<crate::IUnknown>) -> crate::NcStatus;
 
-/// Receiver-free constructor transferring the unique boxed owner on success.
+/// Receiver-free constructor transferring the unique boxed owner on success,
+/// with the same graph privacy and ownership obligations as `NcReadArc`.
 pub type NcReadBox = unsafe extern "C" fn(crate::ComRaw<IObjectReaderAbi>, *mut crate::ComRaw<crate::IUnknown>) -> crate::NcStatus;
 
 /// One registered receiver-free reader for a class backed by shared ownership.

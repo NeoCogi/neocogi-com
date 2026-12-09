@@ -386,7 +386,7 @@ existing version-1 bytes. Owned cursors keep buffers behind COM ownership;
 output and decoded strings use fresh caller-owned copies. The
 [format contract](contracts/SERIALIZATION_FORMATS.md) owns lifecycle, limits,
 errors and extensibility. [Object persistence](../crates/host/PERSISTENCE.md)
-retains explicit reconstruction recipes and an NCB envelope by default.
+uses the caller's selected format and one receiver-free constructor per registered class.
 
 ## Crates
 
@@ -411,12 +411,13 @@ unsafe descriptor borrows such as `NcStaticUtf8::as_str` from owned string copie
 This runtime is trusted same-process native code, not a sandbox or plugin
 marketplace. Applications own installation, trust, signatures, and path policy.
 
-## Experimental object persistence and typed integration
+## Object persistence
 
-`save_object_tree` serializes initialization data supplied by live COM objects.
-`restore_object_tree` uses registered factories to reconstruct the tree.
-The host/plugin example reconstructs saved objects through a typed factory
-and reconnects its application-defined observer.
+`save_arc` and `save_box` write typed class fields through the caller's format.
+`restore_arc` and `restore_box` select registered constructors by saved type
+GUID. Shared references retain identity, weak references are assigned after
+construction, and boxes are read inline. The host/plugin example supplies
+the observer queue as a construction context.
 [Persistence API](../crates/host/PERSISTENCE.md) · [Host/plugin example](../examples/com-plugin/README.md)
 
 ## Executed compatibility checks

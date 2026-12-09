@@ -11,12 +11,18 @@
 use quote::quote;
 use syn::{ItemStruct, ext::IdentExt};
 
-use crate::codegen::args::{ObjectArgs, ObjectOwnership};
+use crate::codegen::args::{ObjectArgs, ObjectInterface, ObjectOwnership};
 use crate::codegen::util::{PrivateNames, sdk_crate_path};
 
 /// Generates compact interface bindings, typed borrow adapters and legal constructors.
-pub fn expand_com_object(args: ObjectArgs, mut input: ItemStruct) -> proc_macro2::TokenStream {
+pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_macro2::TokenStream {
     let nc = sdk_crate_path(args.runtime_crate.as_ref());
+    if args.persist.is_some() {
+        args.interfaces.push(ObjectInterface {
+            abi_path: syn::parse_quote!(#nc::persistence::IPersistableAbi),
+            vtable_for_path: syn::parse_quote!(#nc::persistence::IPersistableVtblFor),
+        });
+    }
     let declared_paths = args.interfaces.iter().map(|interface| &interface.abi_path);
     let mut names = PrivateNames::new(quote! { #input #nc #(#declared_paths)* });
     let persisted = match args.persist.as_ref().map(|name| super::object_persistence::lower(&mut input, name, &nc, &mut names)).transpose() {

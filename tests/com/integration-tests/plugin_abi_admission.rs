@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Output},
 };
-use neocogi_com_sdk::{NcStatus, NC_E_ABI_VERSION, NC_E_OUT_OF_RANGE};
+use neocogi_com_sdk::{ComBytesExt, NcStatus, NC_E_ABI_VERSION, NC_E_OUT_OF_RANGE};
 
 /// A real generated adapter makes entry into authored acquisition observable.
 mod host_admission {
@@ -210,11 +210,11 @@ fn admission_child() {
     match mode.as_str() {
         "load" => std::process::exit(RETURNED),
         "current" => {
-            let root = plugin.acquire_root::<neocogi_com_sdk::persistence::IObjectChildrenAbi>().unwrap();
-            assert_eq!(root.count().unwrap(), 0);
-            let error: NcStatus = match root.get(0) {
+            let root = plugin.acquire_root::<neocogi_com_sdk::INcBytesAbi>().unwrap();
+            assert_eq!(root.len(), Ok(0));
+            let error: NcStatus = match root.byte_at(0) {
                 Err(error) => error,
-                Ok(_) => panic!("empty fixture returned a child"),
+                Ok(_) => panic!("empty buffer returned a byte"),
             };
             assert_eq!(error, NC_E_OUT_OF_RANGE);
             // This image acquires and promotes the weak token on the loaded
@@ -223,7 +223,7 @@ fn admission_child() {
             let promoted = weak.upgrade().unwrap().unwrap();
             assert_eq!(root.as_raw(), promoted.as_raw());
             drop(root);
-            assert_eq!(promoted.count(), Ok(0));
+            assert_eq!(promoted.len(), Ok(0));
             drop(promoted);
             assert!(weak.upgrade().unwrap().is_none());
         }

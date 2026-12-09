@@ -44,7 +44,7 @@ const _: () = {
             }
         }
         /// Retrieves an owner of an earlier shared definition.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:54:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:28:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -87,7 +87,7 @@ const _: () = {
             }
         }
         /// Constructs and returns an inline exclusive owner.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:56:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:30:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -130,7 +130,7 @@ const _: () = {
             }
         }
         /// Binds a weak field once all of the shared definitions are available.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:58:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:32:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -177,7 +177,7 @@ const _: () = {
             }
         }
         /// Provides an optional caller-supplied construction capability.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:60:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:34:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -268,7 +268,7 @@ const _: () = {
             }
         }
         /// Opens the current concrete object's field record.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:40:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:14:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -315,7 +315,7 @@ const _: () = {
             }
         }
         /// Completes the current object's field record.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:42:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -352,7 +352,7 @@ const _: () = {
             }
         }
         /// Writes an owning reference to an Arc definition.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:44:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -399,7 +399,7 @@ const _: () = {
             }
         }
         /// Writes a weak reference to an Arc definition.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:46:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:20:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -446,7 +446,7 @@ const _: () = {
             }
         }
         /// Writes an inline exclusive object.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:48:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:22:8` (module `neocogi.com.persistence`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.

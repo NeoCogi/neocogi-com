@@ -10,6 +10,11 @@ use super::{IObjectReaderAbi, IObjectWriterAbi, IPersistableAbi, WeakSlot};
 use crate::ComRaw;
 
 /// Static construction of a class from the object's current fields.
+///
+/// Keep the decoded owning fields in the returned value. Keep the restored
+/// objects and their weak assignments private until the host returns a
+/// successful root. Strong links between restored objects come from the
+/// declared stream fields.
 pub trait ReadObject: Sized {
     /// Decodes the declared fields and runs the class's ordinary constructor.
     fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus>;
@@ -437,6 +442,18 @@ mod tests {
 
     impl BufferLength for PersistedBuffer {
         const __NC_PERSISTED_ROOT: usize = 3;
+    }
+
+    impl crate::persistence::IPersistable for PersistedGain {
+        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            self.write_fields(&mut ObjectWriter::new(writer))
+        }
+    }
+
+    impl crate::persistence::IPersistable for PersistedBuffer {
+        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            self.write_fields(&mut ObjectWriter::new(writer))
+        }
     }
 
     impl ReadObject for PersistedGain {

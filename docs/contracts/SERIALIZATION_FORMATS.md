@@ -7,15 +7,11 @@ ordinary implementation thunks and the runtime-selectable `Format` convenience A
 The bootstrap freshness test derives these halves from the single NCIDL source.
 The reusable `neocogi-com-serialization` rlib owns every codec. The separate
 `nc-serialization` crate only exports its native descriptor entry
-point, following the platform implementation/shim split. No host implementation
-is linked merely to use a codec. Host persistence acquires the named `ncb` format
-from `nc.serialization` in its own catalog. The application explicitly registers
-the static descriptor or loads the dylib; the host embeds no implementation and
-never selects a default, registers or loads an implicit fallback. Root and format
-capabilities stay retained through codec use and restoration's recipe callbacks.
-Saving delivers complete host-owned bytes after those capabilities are
-released. Callbacks run outside catalog locks. Missing implementations return
-`NC_E_NOT_FOUND`; selection failures propagate.
+point, following the platform implementation/shim split. Applications can
+use a format factory directly or acquire one from a registered plugin.
+Graph persistence borrows the application-selected format and supplies
+typed operations to its exclusive sessions. Constructors, format
+callbacks and byte delivery run outside catalog locks.
 
 This supersedes the 0.1.0 constraint that value traits accept concrete NCB cursors.
 The retired generic Rust serializer/access traits are not restored. The new
@@ -283,15 +279,13 @@ inside an existing value scope: use `read` for each child and delegate directly
 for a transparent scalar wrapper. Anonymous aggregate enum payloads open one
 additional `value` scope. These rules keep encoder and decoder budgets symmetric.
 
-Application value formatting and live object reconstruction remain separate.
-`IPersistable` exports implementation-owned state bytes and children; the recipe's
-factory owns those bytes' schema and interpretation. The existing runtime
-saved object-tree envelope is fixed to NCB v1. The application explicitly supplies
-`nc.serialization` in the host's plugin catalog; persistence selects named `ncb`
-regardless of that plugin's default format. A missing plugin fails with
-`NC_E_NOT_FOUND`, with no implicit registration, loading or codec fallback.
-The format interfaces themselves add no global registry, filesystem access,
-loader policy or automatic object-memory capture.
+Application values and persisted object fields use the same format interfaces.
+A persistence call supplies an explicit `Format` and a caller-owned registry
+of class readers. `IPersistable::write` emits a field record, including
+typed ownership references. The host handles shared definition order, weak
+assignment and the allocation identities in the document. The format
+interfaces control the encoding. See the
+[graph document and constructor contract](../../crates/host/PERSISTENCE.md).
 
 Published `0.3.0` uses ABI v2 discovery. This branch uses unreleased ABI v4, documented in the [development ABI
 specification](../abi.md). The format interfaces and NCB format version 1

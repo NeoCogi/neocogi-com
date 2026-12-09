@@ -203,8 +203,8 @@ elements are successfully decoded, so malformed counts cannot force a large
 eager allocation before the first element is checked.
 
 Built-in persistence contracts live in `persistence`: implementation traits, interface
-markers, wrappers and metadata require neither allocation nor a runtime. With
-`alloc`, the module also provides the portable `SavedObject` schema and limits.
+markers, scoped writer/reader wrappers and the native class constructor records
+require neither allocation nor a runtime.
 The COM facade re-exports these contracts and supplies concrete-implementation thunks.
 
 The canonical IDL is `schemas/neocogi/com/persistence/objects.ncidl`. Its built-in
@@ -245,8 +245,7 @@ This supersedes the 0.1.0 NCB-only value-trait contract. The former generic Rust
 format/access traits stay retired; the new extensibility boundary is COM.
 Application code may select a format through `neocogi_com_sdk::serialization::Format`
 or use core's COM interfaces and typed traversal facades directly. Unsupported
-format/value combinations return errors. Live object reconstruction still uses
-explicit `IPersistable` recipes. Saved object trees use NCB v1.
+format/value combinations return errors. Live object persistence shares those interfaces and uses the application-selected format.
 
 ### Historical NCB specialization validation
 
@@ -296,19 +295,9 @@ there is no separate approximate size formula. User-written serialization code
 can still allocate internally. Materialized output reserves fallibly and checks
 its byte ceiling before requesting additional capacity.
 
-`ncb::encoded_leaf_len` checks the exact envelope for a known state-byte
-length and no persistent children. It shares the ordinary record field serializer
-and counts a virtual byte sequence, without allocating placeholder state. UUID and
-revision contents do not change their widths. Use it together with measurement of
-the actual inner value; it does not validate that value or cover child records.
-
-`Vec<u8>` always remains a collection: each byte consumes a value and an element
-of that collection. In particular, `SavedObject.state` receives this accounting
-even though its bytes may themselves encode implementation initialization. A separate
-opaque-blob type would require an explicit schema/codec operation; the current
-codec does not implicitly convert byte vectors to blobs. A byte ceiling therefore
-does not promise that every smaller document fits the other limits.
-
+`Vec<u8>` is a collection. Each byte consumes an element and a value.
+A document must satisfy the element, depth and value budgets as well as its
+byte limit.
 
 Concrete implementations select one ownership policy. Shared ownership is the default;
 `#[com_object(..., ownership = exclusive)]` and

@@ -17,26 +17,26 @@ const LEAF_ID: NcGuid = NcGuid::from_fields(1, 0, 0, [0; 8]);
 const ROOT_ID: NcGuid = NcGuid::from_fields(2, 0, 0, [0; 8]);
 const WRONG_ID: NcGuid = NcGuid::from_fields(3, 0, 0, [0; 8]);
 
-#[com_object(neocogi_com_sdk::persistence::IPersistable, persist = "proof.GraphLeaf")]
+#[com_object(persist = "proof.GraphLeaf")]
 struct Leaf {
     parent: WeakSlot<IUnknown>,
     #[com_persist(skip)]
     context: Option<ComArc<INcBytesAbi>>,
 }
 
-#[com_object(neocogi_com_sdk::persistence::IPersistable, persist = "proof.GraphRoot")]
+#[com_object(persist = "proof.GraphRoot")]
 struct Root {
     first: ComArc<IUnknown>,
     second: ComArc<IUnknown>,
     inline: ComBox<IUnknown>,
 }
 
-#[com_object(neocogi_com_sdk::persistence::IPersistable, ownership = exclusive, persist = "proof.BoxedValue")]
+#[com_object(ownership = exclusive, persist = "proof.BoxedValue")]
 struct Boxed {
     gain: u16,
 }
 
-#[com_object(neocogi_com_sdk::persistence::IPersistable, persist = "proof.EmptyLeaf")]
+#[com_object(persist = "proof.EmptyLeaf")]
 struct EmptyLeaf {}
 
 type Vec2<T> = Vec<Vec<T>>;
@@ -46,7 +46,7 @@ type Vec16<T> = Vec8<Vec8<T>>;
 type Vec32<T> = Vec16<Vec16<T>>;
 type NestedArc = Vec32<Vec16<Vec8<ComArc<IUnknown>>>>;
 
-#[com_object(neocogi_com_sdk::persistence::IPersistable, persist = "proof.NestedRoot")]
+#[com_object(persist = "proof.NestedRoot")]
 struct NestedRoot {
     first: ComArc<IUnknown>,
     nested: NestedArc,
@@ -66,11 +66,6 @@ fn nested_arc(owner: ComArc<IUnknown>) -> NestedArc {
 macro_rules! persistence_facet {
     ($($ty:ty),*) => {$(
         impl IPersistable for $ty {
-            fn type_id(&self) -> Result<NcGuid, NcStatus> { unreachable!("graph code uses class metadata") }
-            fn schema_version(&self) -> Result<u32, NcStatus> { unreachable!("graph code uses class metadata") }
-            fn save_state(&self) -> Result<ComArc<INcBytesAbi>, NcStatus> { unreachable!("fixture writes bytes directly") }
-            fn child_count(&self) -> Result<u32, NcStatus> { unreachable!("fixture writes bytes directly") }
-            fn child(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> { unreachable!("fixture writes bytes directly") }
                 fn write(&self, mut writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
                     WRITES.fetch_add(1, Ordering::Relaxed);
                     match WRITE_FAULT.load(Ordering::Relaxed) {

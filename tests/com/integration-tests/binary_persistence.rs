@@ -7,47 +7,6 @@ mod allocation_probe;
 use neocogi_com_sdk::{ComDeserialize, ComSerialize};
 use std::collections::BTreeMap;
 
-/// The former persistence crate's derive-based schema, retained as a wire baseline.
-mod legacy {
-    use neocogi_com_sdk::{ComDeserialize, ComSerialize};
-
-    /// Preserve the old record name as well as its exact field order and types.
-    #[derive(ComSerialize, ComDeserialize)]
-    pub struct ObjectRecord {
-        /// Canonical recipe UUID bytes.
-        pub type_id: [u8; 16],
-        /// Implementation initialization revision.
-        pub schema_version: u32,
-        /// Opaque implementation initialization payload.
-        pub state: Vec<u8>,
-        /// Recursively owned initialization records.
-        pub children: Vec<ObjectRecord>,
-    }
-}
-
-/// Moving the schema into core must leave existing nested NCB documents readable.
-#[test]
-fn builtin_object_records_preserve_the_existing_wire_format() {
-    let previous = legacy::ObjectRecord {
-        type_id: [7; 16],
-        schema_version: 9,
-        state: vec![1, 3, 5],
-        children: vec![legacy::ObjectRecord {
-            type_id: [8; 16],
-            schema_version: 2,
-            state: vec![4, 6],
-            children: vec![],
-        }],
-    };
-    // Decode bytes emitted by the old derive into the new core-owned schema,
-    // then require the encoder to produce exactly the same bytes.
-    let original = binary::to_vec(&previous).unwrap();
-    let current: neocogi_com_sdk::persistence::SavedObject = binary::from_slice(&original).unwrap();
-    assert_eq!(current.type_id, [7; 16]);
-    assert_eq!(current.children[0].state, [4, 6]);
-    assert_eq!(binary::to_vec(&current).unwrap(), original);
-}
-
 /// Representative recursive construction data, independent from live objects.
 #[derive(Debug, PartialEq, ComSerialize, ComDeserialize)]
 enum Node {
@@ -254,70 +213,22 @@ fn collections_records_options_and_variants_have_symmetric_boundaries() {
     assert_accounting(&Node::Group { enabled: true, children: vec![] }, 4, 3, 2);
 }
 
-/// A byte vector remains a collection even when a persistence envelope uses it
-/// to store another encoded document. Saving must reject the same value limit
-/// as restoring, rather than returning an artifact the receiver cannot accept.
+/// An oversized byte collection exceeds the same value budget in both directions.
 #[test]
-fn oversized_persistence_state_is_rejected_by_both_directions() {
-    use neocogi_com_sdk::persistence::SavedObject;
-    let record = SavedObject {
-        type_id: [0; 16],
-        schema_version: 1,
-        state: vec![42; 1_048_576],
-        children: vec![],
-    };
+fn oversized_byte_collection_is_rejected_by_both_directions() {
+    let value = vec![42u8; 1_048_576];
     let limits = Limits {
         bytes: 16 * 1024 * 1024,
         elements: 16 * 1024 * 1024,
         depth: 192,
         values: 1_000_000,
     };
-    assert!(binary::to_vec_with_limits(&record, limits).is_err());
-
-    // A deliberately larger policy produces the formerly accepted envelope so
-    // the reader's rejection is checked independently of the fixed writer.
+    assert!(binary::to_vec_with_limits(&value, limits).is_err());
     let permissive = Limits { values: 2_000_000, ..limits };
-    let encoded = binary::to_vec_with_limits(&record, permissive).unwrap();
-    assert_eq!(encoded.len(), 1_048_616);
-    assert!(binary::from_slice_with_limits::<SavedObject>(&encoded, limits).is_err());
-    assert_eq!(binary::from_slice_with_limits::<SavedObject>(&encoded, permissive).unwrap(), record);
-}
-
-/// Real records and virtual leaf envelopes must agree at every independent budget
-/// boundary, including zero bytes, UUID elements and the final empty child vector.
-#[test]
-fn measured_leaf_envelopes_match_real_encoding_and_decoding() {
-    use neocogi_com_sdk::persistence::SavedObject;
-    for state_bytes in [0, 1, 15, 16, 17, 64] {
-        let record = SavedObject {
-            type_id: [0xab; 16],
-            schema_version: u32::MAX,
-            state: vec![0xff; state_bytes],
-            children: vec![],
-        };
-        let encoded = binary::to_vec(&record).unwrap();
-        let exact = Limits {
-            bytes: encoded.len(),
-            elements: state_bytes.max(16),
-            depth: 3,
-            values: state_bytes + 21,
-        };
-        assert_eq!(binary::encoded_leaf_len(state_bytes, exact).unwrap(), encoded.len());
-        assert_accounting(&record, exact.values, exact.depth, exact.elements);
-        for limits in [
-            Limits { bytes: exact.bytes - 1, ..exact },
-            Limits { elements: exact.elements - 1, ..exact },
-            Limits { depth: 2, ..exact },
-            Limits { values: exact.values - 1, ..exact },
-            Limits { bytes: 0, ..exact },
-        ] {
-            assert_eq!(
-                binary::encoded_leaf_len(state_bytes, limits).unwrap_err(),
-                binary::to_vec_with_limits(&record, limits).unwrap_err()
-            );
-            assert!(binary::from_slice_with_limits::<SavedObject>(&encoded, limits).is_err());
-        }
-    }
+    let encoded = binary::to_vec_with_limits(&value, permissive).unwrap();
+    assert_eq!(encoded.len(), 1_048_584);
+    assert!(binary::from_slice_with_limits::<Vec<u8>>(&encoded, limits).is_err());
+    assert_eq!(binary::from_slice_with_limits::<Vec<u8>>(&encoded, permissive).unwrap(), value);
 }
 
 /// Admission visits borrowed payloads without allocating their encoded copies;
@@ -328,10 +239,8 @@ fn measurement_needs_no_output_allocation_and_encoding_failure_is_recoverable() 
     let text = "x".repeat(2 * 1024 * 1024);
     let probe = Probe::start(Some(0));
     let measured = binary::encoded_len_with_limits(&text, Limits::default());
-    let envelope = binary::encoded_leaf_len(text.len(), Limits::default());
     let report = probe.finish();
     assert_eq!(measured.unwrap(), text.len() + 8);
-    assert!(envelope.is_err());
     assert_eq!(report.attempts, 0);
     assert_eq!(report.denied, 0);
 

@@ -11,7 +11,6 @@ pub const NATIVE_C_CASES: &[&str] = &[
     "lifetime_abi::tests::borrowed_downgrade_at_strong_limit",
     "lifetime_abi::tests::borrowed_live_upgrade_at_weak_limit",
     "lifetime_abi::tests::borrowed_expired_upgrade_at_weak_limit",
-    "persistence_abi::plain_c_calls_required_restore_children_slot",
     "persistence_abi::plain_c_saves_and_restores_through_the_linked_host",
     "tests::native_c_can_consume_weak_lifetimes",
     "tests::native_c_uses_distinct_shared_and_boxed_lifetime_states",

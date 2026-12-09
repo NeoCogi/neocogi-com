@@ -1,198 +1,143 @@
-# Experimental COM object persistence
+# COM object persistence
 
-The runtime persistence service saves and reconstructs explicit initialization trees. It
-supports shared components, monolithic applications, and WebAssembly through
-the same generated COM interfaces. It has no filesystem or dynamic-loader
-policy and does not register factories in the process-global COM runtime.
+Applications select a format and create one `ObjectFactoryRegistry` from the
+host's `RuntimeHandle`. A host can use a linked format factory or select a
+format from a loaded serialization plugin. NCB and JSON both support this
+contract. Their codec framing follows the
+[serialization specification](../../docs/contracts/SERIALIZATION_FORMATS.md).
 
-An object implements `IPersistable` to export a recipe GUID, initialization
-schema version, typed binary state, and ordered owned children. Runtime hosts,
-GPU handles, receivers, pointers, caches, and parent links are excluded. Parent
-state owns edge properties such as grid placement. Repeated noncyclic references
-are copied as separate tree instances; graph aliasing is not preserved.
+A class declares its saved fields through the concrete Rust struct and its
+NCIDL field types. The `persist = "app.Class"` option attaches the built-in
+`IPersistable` interface, generates `write_fields` and `read_fields`, and
+writes the saved type GUID in the allocation's class metadata. Generic fields
+use their resolved concrete field types. `#[com_persist(skip)]` excludes fields
+the constructor initializes from live services, such as an observer.
 
-Through `neocogi_com_sdk::persistence`, the application registers context-bound `ObjectFactory` objects in a
-`ObjectFactoryRegistry`. Create it with `ObjectFactoryRegistry::new(&runtime)?`.
-`restore_object_tree` decodes a bounded `SavedObject` tree, validates
-all recipe IDs, revisions and implementation state, then constructs descendants
-before their parents. Implementation `validate` must be observational; `restore`
-must still validate its input when called directly through COM. A factory can
-migrate an explicitly supported old revision before constructing its object.
-Unknown recipes or revisions fail rather than loading code or guessing defaults.
+```rust,ignore
+use neocogi_com_sdk::{ComArc, ComMut, IUnknown, NcStatus, com_object};
+use neocogi_com_sdk::persistence::{
+    GraphLimits, IObjectWriterAbi, IPersistable, ObjectFactoryRegistry,
+    ObjectReader, ObjectWriter, ReadObject, restore_arc, save_arc,
+};
+use neocogi_com_sdk::serialization::Limits;
 
-The registry releases partially built trees on failure. Implementations must release
-external resources and undo unpublished topology on construction failure; this
-does not publish application objects atomically. Keep construction detached
-until the complete root and its application bindings have been accepted.
+#[com_object(persist = "app.Gain")]
+struct Gain {
+    value: u16,
+}
 
-`save_object_tree` opens the selected NCB writer, then reads the live tree as
-the ordinary serializer writes it. Each object is a sequence of exactly four
-values in order: recipe UUID bytes, schema version, initialization bytes, and
-ordered child objects. The host keeps the active ownership path to detect cycles
-and uses one 4 KiB buffer for state copies. It queries each state length once,
-checks its representability, and opens the state sequence before copying.
-An empty state causes zero copy calls. On success NCB emits the same v1 bytes.
+impl IPersistable for Gain {
+    fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+        self.write_fields(&mut ObjectWriter::new(writer))
+    }
+}
 
-The application supplies a stable view for the complete synchronous save.
-That includes recipe IDs, versions, state lengths and bytes, and ordered children
-through reentrant callbacks. An immutable view can be saved while the live model
-advances independently.
+impl ReadObject for Gain {
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        let (value,) = Self::read_fields(reader)?;
+        Ok(Self { value })
+    }
+}
 
-The wire format and these APIs are experimental. The tests exercise recursive
-real COM objects, exact save and restore round trips, whole-tree preflight, bounded
-traversal, duplicate recipe rejection, and cleanup after parent failure.
+let format = neocogi_com_serialization::ncb::format(Limits::default());
+let mut registry = ObjectFactoryRegistry::new(&runtime)?;
+registry.register_arc::<Gain>()?;
+let root = ComArc::<IUnknown>::try_new(Gain { value: 42 })?;
+let limits = GraphLimits::default();
+let bytes = save_arc(&format, &registry, &root, limits)?;
+let restored = restore_arc::<IUnknown>(&format, &registry, &bytes, limits)?;
+assert_eq!(root.com_typeid(), restored.com_typeid());
+```
 
-## Executable integration examples
+For a boxed class use `ownership = exclusive`, `register_box`, `save_box`
+and `restore_box`. A linked provider can import a native constructor table.
+A loaded provider can expose the optional `nc_get_persistence_constructors`
+function described in the [native ABI](../../docs/abi.md#class-constructor-admission).
+Import is explicit and is atomic for the complete table. Each registration
+key selects one constructor and ownership policy. A load-only alias can select
+an older schema's reader that constructs the current class. It does not join
+the saved type table for new files.
 
-The [plain-Cargo plugin example](../../examples/com-plugin/README.md) saves
-objects and attaches typed class streams across a relocated shared library and in a
-monolith. Its adapter reconstructs through the implementation's existing typed factory.
+## Document representation
 
-## Ownership and linkage
+The logical document is a sequence of three values. Field names are supplied
+to the codec. GUIDs are arrays of 16 canonical UUID bytes.
 
-The final application must supply `nc.serialization` in this host's catalog
-before saving or restoring. A static/monolithic application explicitly registers
-`neocogi_com_serialization::plugin_descriptor()`; a dynamic application loads
-`nc-serialization`. Host initialization and empty context creation
-remain implementation-independent. The host has no runtime dependency on a codec
-implementation, implicit registration, loader policy, format registry or fallback.
+```text
+[
+  [TypeId, ...],
+  [{ id: ObjectId, type_index: u32, fields: record }, ...],
+  ArcRef(ObjectId) | InlineBox({ type_index: u32, fields: record })
+]
+```
 
-Each operation acquires `ISerializationPluginAbi` through this host's own admitted
-runtime tables and requests `format("ncb")`, never `default_format()`. The shipped
-implementation defaults to NCB; even an external implementation with a different default
-cannot redirect persistence away from named NCB. The root and selected format
-factory are retained through codec use, including restoration preflight and
-construction. Saving returns independent host-owned bytes, releasing
-the codec objects before the raw adapter calls the byte sink. Each document uses
-an independent exclusive session. Catalog locks
-are released before bootstrap, selection, session and recipe callbacks. Existing
-thread-local context and reentrancy rules still apply; this adds no global codec
-state or persistence-context mutation through shared access.
+The type list is nonempty, sorted by UUID bytes, unique and contains no nil
+GUIDs. Each ID identifies a concrete class contract. A `type_index` is a
+zero-based index into that list. Each object ID is nonnil, unique within
+the document and identifies one shared allocation. A boxed value is inline.
 
-Persistence is implemented in `neocogi-com-host` and called through
-`NcPersistenceApi`, supplied in the admitted host API description. Enable the
-facade's `runtime` feature for callers. The application links the host rlib and passes
-its access to registry creation and capture.
-WIP ABI v4 identifies the current table layouts and
-calling/ownership contract; these remain provisional until release freeze.
-The explicit codec requirement adds no table field, callback, interface signature or NCB-v1
-wire change. COM `0.2.0` embedded the codec; applications upgrading must now
-supply the implementation explicitly. Package versions and application deployment
-requirements are separate from the native ABI version. Incompatible changes to
-a frozen native layout or call contract require advancing the ABI version.
-Implementations only implementing the contracts need neither runtime
-nor host linkage. The built-in contracts remain available without allocation; portable
-`SavedObject` authoring requires `alloc` but no linked runtime.
+| Variant | Ordinal | Payload |
+| --- | --- | --- |
+| `ArcRef` | 0 | Shared allocation's `ObjectId` |
+| `WeakRef` | 1 | Shared allocation's `ObjectId` |
+| `InlineBox` | 2 | Record with `type_index` and `fields` |
 
-`ObjectFactoryRegistry` is an owning, non-Clone, thread-local handle. Its runtime
-allocation contains an ordinary `BTreeMap`; `register(&mut self, ...)` is the
-only mutating operation, and `restore_object_tree(&self, ...)` borrows it. Dropping the
-handle destroys its context and releases retained factories in the allocating
-runtime. Independently owned restored objects remain valid afterward.
+The class schema contract derives the saved type GUID from the class's
+qualified name and canonical field declarations. The canonical bytes include
+scalar kinds, named value GUIDs and their reachable definitions, reference
+ownership, and exact signed interface identities. The host checks the class
+schema and its GUID when admitting native constructor metadata. It walks the
+reachable class types before visiting objects, following owning Arc and box
+field declarations. For an owning interface field it includes every matching
+current class registered under that ownership policy. Weak fields alone add
+no classes. See the [schema definitions](../com/src/persistence/schema.rs)
+and [native admission](src/persistence/constructor_registry.rs).
 
-Saving traverses shared ownership trees and retains canonical identities along
-the active traversal path. The Rust SDK takes `&ComArc<IUnknown>`. The
-save root and the registration factory each point to an admitted exact shared
-owner borrowed for the entire call. The caller establishes shape, identity
-and live shared backing before calling the slot. A persistence factory
-borrows a required `IObjectChildren` list during `restore`. A leaf's list
-has count zero. The factory can keep independently owned references
-returned by `get`.
+## Object order and ownership
 
-The save operation produces one document. A synchronous byte callback
-copies the completed document into caller-owned storage; failure publishes no
-partial document. The runtime releases its temporary bytes after the callback.
-Restoration accepts a borrowed byte range and returns one owned COM root.
-Neither direction exposes Rust container layout or transfers allocator ownership.
+A counted writer traverses live objects twice. During discovery it assigns
+one file ID per shared allocation, follows owning references, and records the
+definition after discovering its dependencies. It retains shared owners for
+the save. A weak-first reference can reserve an ID and a temporary weak
+credit for address stability. A strong definition must be discovered for
+every weak target. Adopted boxes are written inline where encountered. The
+second pass emits definitions from leaves to root and checks the same
+owning references occur in the same order. Callers preserve the saved view
+across both passes and callback reentry. A repeated Arc field references the
+same definition. Owning cycles fail before the sink receives bytes.
 
-## Limits and failure behavior
+Restore admits the full type table before invoking a reader. It constructs
+each shared definition in file order. An Arc field retrieves one strong
+credit for an earlier definition and a box is constructed at its field.
+Every shared definition must be used by an owning field or the root; a
+shared root selects the last definition. Rust and native constructors
+preserve the decoded owning fields and keep the restored graph and its
+weak assignments private until the host returns success. The decoded
+owning fields establish the strong links between restored objects.
+The host checks the raw output's shape, exact interface and saved class
+identity. Backing and cleanup follow the constructor's declared ownership
+contract. A `WeakSlot<I>` is empty during construction. The reader
+registers it for assignment to the decoded ID after the codec accepts the
+document. An optional Local COM capability passed through
+`restore_arc_with_context` or `restore_box_with_context` allows all readers
+to acquire the same application service.
 
-`save_object_tree_with_limits` and `ObjectFactoryRegistry::restore_object_tree_with_limits` accept the
-same `Limits`. Defaults allow 4,096 objects and at most 48 objects along a
-root-to-leaf path. The nested binary policy defaults to a 16 MiB document,
-65,536 elements/fields per container, 64 levels of value nesting, and 1,000,000
-logical values. Each format session honors the caller's document limits. A
-format may add stricter limits. The built-in NCB and JSON codecs enforce
-document bytes, total logical values, elements per container, and depth.
-They lack separate per-saved-object quotas, object offset tables, and
-cross-document links. The host charges each declared child slot, including
-pending siblings, before the node's state or child getters. The writer checks
-wire counts and depth as it opens the actual sequences. It may reject a child's
-required prefix before the host acquires that child.
+Save delivers one complete byte range after the codec finishes. Restore stays
+private until the document, owning references and deferred assignments all
+succeed. On failure, the host releases every owner acquired by the operation
+and returns the original error. A native output slot stays untouched on
+failure.
 
-Restore charges the root and each declared child count during decoding. Pending
-siblings count toward the object limit as soon as their sequence's binary count
-is admitted. An impossible count or path returns `NC_E_OUT_OF_RANGE` before
-reading the children or reserving their record storage. The host decodes
-into flat records with an explicit parent stack. Decoded state uses fallible
-vector growth with at most 4 KiB of eager capacity. After a successful finish,
-the host releases the source and orders records for parent-first preflight.
-It then uses the same ordered records to build children before their parents
-with a separate explicit stack. Every factory receives a live required
-`IObjectChildren` borrow backed by the build frame's child owners. The stack
-adapter serves both empty and nonempty lists. Its `get` returns an independent
-child owner when the index is in range. Refused host storage for state, records,
-pending parents or constructed child owners returns `NC_E_OUT_OF_MEMORY`.
-Decode failures discard the source without calling its
-diagnostic method. A reconstruction failure releases partial owners from the
-deepest active frame outward. The same context can retry after either failure.
-The selected format owns its input copy and binary limits for the document and
-implementation-state bytes.
-The format COM ABI represents container and value-depth ceilings as `u32`.
-Persistence saturates larger `usize` ceilings to `u32::MAX` at that boundary,
-so permissive caller policy still accepts small NCB-v1 documents.
+## Resource limits
 
-The Rust registration method takes a `ComArc` by value and provides its pair to
-the runtime. The runtime retains its own reference on success. Duplicate IDs
-return `NC_E_INVALID_ARG` and preserve the existing implementation. Restoration reports
-`NC_E_NOT_FOUND` for an unregistered recipe. Implementations decide which schema
-versions they support and return their own validation errors. No factory
-constructor runs until the full preflight succeeds, although implementation `validate`
-calls have already run.
-
-Cycles return `NC_E_INVALID_ARG`. Saving charges the object budget while
-borrowing the root. It opens named NCB before acquiring the active persistence
-projection and reading object data. The first
-failed operation determines the save status, including codec range and allocation
-errors. A pre-delivery failure leaves the sink untouched. A sink that declines a
-complete document returns its own status after that one call.
-
-An unregistered serialization plugin returns `NC_E_NOT_FOUND`. Root acquisition
-and named-format selection errors propagate. Restore checks the input-byte budget
-before selection. Success writes the admitted root once and failure leaves the
-output untouched. It selects and fully decodes before any
-recipe callback. Codec errors during restore map to `NC_E_INVALID_ARG`. An earlier
-codec failure takes precedence over an object limit. An admitted count exceeding
-the object budget takes precedence over unread child bytes and recipe failures.
-
-Implementation absence or selection failure does not invalidate a context or remove
-its registered recipes. Register/load a missing implementation, or resolve a transient
-selection failure, then retry on the same live context. This does not permit
-replacing an already registered descriptor. Context creation and recipe
-registration never require codec availability.
-
-## Large assets and document relationships
-
-A format session has a single document budget. Applications coordinating several
-documents can cap their combined bytes, objects, values, and link work across
-the operation. A large texture can use an NCB manifest and separate page payloads
-in an asset file. A 16384 × 16384 RGBA8 texture is 1 GiB before mipmaps. Dividing
-it into smaller NCB sequences still charges all the pixel bytes and values to
-the same document.
-
-An asset loader that defines offsets checks the range with checked arithmetic
-and verifies that each offset identifies an admitted page or object boundary
-in its owning document. For cross-document links, resolve against an explicit
-set of admitted document versions and check target identity, type, and
-relationship rules before construction. Bound page payloads and decoded sizes
-independently of the manifest. The COM persistence document embeds its children
-as nested values and supplies a recipe GUID for construction.
-
-## Rust access
-
-Callers enable `neocogi-com-sdk/runtime` to save and restore trees. Construct an owned
-context with `ObjectFactoryRegistry::new(&runtime)?`; capture a shared `ComArc<IUnknown>` with
-`save_object_tree(&runtime, &object)` or `save_object_tree_with_limits(&runtime, &object, limits)`.
-The supplied handle already admits the native ABI version. Contexts
-retain their exact creation table for operations and Drop. Implementation interface
-identities, application recipe schemas and NCB-v1 bytes remain independent.
+The caller chooses codec limits for bytes, values, container counts and
+value depth. The graph limits bound type IDs, objects, owning depth,
+references and pending weak assignments. The host additionally caps active
+codec and native callback nesting at 64 levels, object callbacks and owning
+paths at 48 levels, and the combined object and stored aggregate release
+path at 64 levels. These path bounds cover ownership and aggregates in
+the stream. The host checks counts and required framing before
+allocating their storage or passing them into providers. Formats keep
+their own limits. Unknown type IDs return `NC_E_NOT_FOUND`, invalid object
+references return `NC_E_INVALID_ARG`, exceeded limits return
+`NC_E_OUT_OF_RANGE`, and allocation refusal returns `NC_E_OUT_OF_MEMORY`.

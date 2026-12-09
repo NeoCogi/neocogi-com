@@ -10,12 +10,8 @@ mod unit_tests {
     #[com_object(IUnits)]
     struct Units { accepted: std::rc::Rc<Cell<usize>>, drops: Arc<AtomicUsize> }
     /// A real returned owner must be released if another output is malformed.
-    #[com_object(neocogi_com_sdk::persistence::IObjectChildren)]
+    #[com_object]
     struct Item { drops: Arc<AtomicUsize> }
-    impl neocogi_com_sdk::persistence::IObjectChildren for Item {
-        fn count(&self)->Result<u32,NcStatus> { Ok(0) }
-        fn get(&self,_:u32)->Result<ComArc<IUnknown>,NcStatus> { Err(NC_E_OUT_OF_RANGE) }
-    }
     impl Drop for Item { fn drop(&mut self) { self.drops.fetch_add(1,Ordering::SeqCst); } }
     impl IUnits for Units {
         fn status(&self)->Result<(),NcStatus> { Ok(()) }

@@ -22,9 +22,6 @@ macro_rules! unavailable {
 unavailable!(inspect(path: *const u8, len: usize, callback: Option<NcInspectPluginDescriptorCallback>, data: *mut c_void));
 unavailable!(messenger(info: *const NcDebugMessengerCreateInfo, out: *mut u64));
 unavailable!(context(out: *mut *mut NcPersistenceContext));
-unavailable!(factory(context: *mut NcPersistenceContext, id: NcGuid, factory: &ComArc<persistence::ObjectFactoryAbi>));
-unavailable!(save_object_tree(object: &ComArc<IUnknown>, limits: NcPersistenceLimits, write: Option<NcPersistenceWriteBytes>, data: *mut c_void));
-unavailable!(restore_object_tree(context: *const NcPersistenceContext, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut ComArc<IUnknown>));
 unavailable!(register_arc(context: *mut NcPersistenceContext, info: *const lifetime::NcObjectTypeInfo, alias: NcGuid, read: Option<persistence::NcReadArc>));
 unavailable!(register_box(context: *mut NcPersistenceContext, info: *const lifetime::NcObjectTypeInfo, alias: NcGuid, read: Option<persistence::NcReadBox>));
 unavailable!(register_plugin(context: *mut NcPersistenceContext, issuer: *const NcPluginApi, registration: NcPluginRegistration));
@@ -196,9 +193,6 @@ static PERSISTENCE: NcPersistenceApi = NcPersistenceApi {
     size: size_of::<NcPersistenceApi>(),
     create_context: context,
     destroy_context,
-    register_object_factory: factory,
-    save_object_tree,
-    restore_object_tree,
     register_arc,
     register_box,
     import_static,

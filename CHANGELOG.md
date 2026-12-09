@@ -6,6 +6,13 @@ Use the SDK release tags for the full historical ABI specifications.
 
 ## 0.5.0-wip-alpha.1 (development)
 
+- Save and restore shared and boxed graphs through a caller-selected format.
+  Persisted classes have one writer method and a receiver-free reader. Documents
+  begin with a type GUID table, then carry shared definitions in postorder and
+  boxes inline. The host resolves weak references after construction. Linked
+  and loaded providers explicitly register constructors. This replaces the
+  earlier object-tree API within WIP ABI v4.
+
 - Use `ScalarType` in NCIDL and generated Rust metadata. Resolve named values
   by declaration GUID and callable types by IID. Generated modules expose
   `IDL_NAMES` for canonical names and exact callable identities. The compiler

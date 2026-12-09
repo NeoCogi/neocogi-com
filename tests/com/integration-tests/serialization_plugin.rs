@@ -73,6 +73,7 @@ fn exercise_staged_plugin(artifact: &Path) {
         let format = Format::new(root.format(NcCopyFromBufferOffset::new(0, name.as_bytes())).unwrap(), Limits::default());
         let bytes = format.serialize(&value).unwrap();
         assert_eq!(format.deserialize::<State>(&bytes).unwrap(), value);
+        persistence_round_trip(&runtime, &format);
         if name == "json" {
             let error = format.deserialize::<State>(br#"{"count":true,"label":"bad","active":true}"#).unwrap_err();
             assert_eq!(error.path, "$.count");
@@ -86,79 +87,44 @@ fn exercise_staged_plugin(artifact: &Path) {
     }
     let default = Format::new(root.default_format().unwrap(), Limits::default());
     assert!(default.serialize(&value).unwrap().starts_with(b"NCB\x01"));
-    persistence_round_trip(&runtime);
 }
 
-/// Exercises host persistence with the actual independently built deployment DLL.
-/// This process never registers a static serialization descriptor.
-fn persistence_round_trip(runtime: &neocogi_com_sdk::RuntimeHandle) {
-    use neocogi_com_sdk::persistence::{ObjectFactoryRegistry, IPersistableAbi, SavedObject, save_object_tree};
-    let value = ::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Persistent);
-    let bytes = save_object_tree(runtime, &value).unwrap();
-    let expected = neocogi_com_serialization::ncb::to_vec(&SavedObject {
-        type_id: PERSISTENT_KIND.to_uuid_bytes(),
-        schema_version: 1,
-        state: vec![1, 2, 3],
-        children: vec![],
-    })
-    .unwrap();
-    assert_eq!(bytes, expected, "the loaded implementation preserves NCB-v1 bytes");
+/// Exercises the graph API using the format from the independently loaded codec.
+fn persistence_round_trip(runtime: &neocogi_com_sdk::RuntimeHandle, format: &Format) {
+    use neocogi_com_sdk::{ComArc, IUnknown};
+    use neocogi_com_sdk::persistence::{GraphLimits, ObjectFactoryRegistry, restore_arc, save_arc};
+    let value = ComArc::<IUnknown>::new(Persistent { values: [1, 2, 3] });
     let mut registry = ObjectFactoryRegistry::new(runtime).unwrap();
-    registry.register(PERSISTENT_KIND, ::neocogi_com_sdk::ComArc::new(PersistenceFactory)).unwrap();
-    let restored = registry.restore_object_tree(&bytes).unwrap();
-    assert_eq!(restored.query::<IPersistableAbi>().unwrap().schema_version().unwrap(), 1);
-    assert_eq!(save_object_tree(runtime, &restored).unwrap(), bytes);
+    registry.register_arc::<Persistent>().unwrap();
+    let limits = GraphLimits::default();
+    let bytes = save_arc(format, &registry, &value, limits).unwrap();
+    let restored = restore_arc::<IUnknown>(format, &registry, &bytes, limits).unwrap();
+    assert_eq!(restored.com_typeid(), value.com_typeid());
+    assert_eq!(save_arc(format, &registry, &restored, limits).unwrap(), bytes);
     for end in 0..bytes.len() {
-        assert_eq!(registry.restore_object_tree(&bytes[..end]).unwrap_err(), neocogi_com_sdk::NC_E_INVALID_ARG);
+        assert!(restore_arc::<IUnknown>(format, &registry, &bytes[..end], limits).is_err());
     }
     let mut trailing = bytes;
-    trailing.push(0);
-    assert_eq!(registry.restore_object_tree(&trailing).unwrap_err(), neocogi_com_sdk::NC_E_INVALID_ARG);
+    trailing.push(b'0');
+    assert!(restore_arc::<IUnknown>(format, &registry, &trailing, limits).is_err());
 }
 
-/// Explicit recipe identity for an application object crossing the loaded codec.
-const PERSISTENT_KIND: neocogi_com_sdk::NcGuid = neocogi_com_sdk::guid_from_qualified_name("nc.tests.loaded-serialization.persistence");
+/// Concrete application values crossing the independently loaded codec.
+#[neocogi_com_sdk::com_object(persist = "nc.tests.LoadedSerialization")]
+struct Persistent {
+    values: [u8; 3],
+}
 
-/// Opaque application state; the host and codec own only its persistence envelope.
-#[neocogi_com_sdk::com_object(neocogi_com_sdk::persistence::IPersistable)]
-struct Persistent;
 impl neocogi_com_sdk::persistence::IPersistable for Persistent {
-    fn type_id(&self) -> Result<neocogi_com_sdk::NcGuid, neocogi_com_sdk::NcStatus> {
-        Ok(PERSISTENT_KIND)
-    }
-    fn schema_version(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {
-        Ok(1)
-    }
-    fn save_state(&self) -> Result<neocogi_com_sdk::ComArc<neocogi_com_sdk::INcBytesAbi>, neocogi_com_sdk::NcStatus> {
-        Ok(neocogi_com_sdk::NcBytes::from_vec(vec![1, 2, 3]))
-    }
-    fn child_count(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {
-        Ok(0)
-    }
-    fn child(&self, _: u32) -> Result<neocogi_com_sdk::ComArc<neocogi_com_sdk::IUnknown>, neocogi_com_sdk::NcStatus> {
-        Err(neocogi_com_sdk::NC_E_OUT_OF_RANGE)
+    fn write(&self, writer: neocogi_com_sdk::ComMut<'_, neocogi_com_sdk::persistence::IObjectWriterAbi>) -> Result<(), neocogi_com_sdk::NcStatus> {
+        self.write_fields(&mut neocogi_com_sdk::persistence::ObjectWriter::new(writer))
     }
 }
 
-/// Reconstruction validates the initialization received through real COM calls.
-#[neocogi_com_sdk::com_object(neocogi_com_sdk::persistence::ObjectFactory)]
-struct PersistenceFactory;
-impl neocogi_com_sdk::persistence::ObjectFactory for PersistenceFactory {
-    fn validate(&self, version: u32, state: NcCopyFromBufferOffset<'_, u8>, count: u32) -> Result<(), neocogi_com_sdk::NcStatus> {
-        if version == 1 && state.offset() == 0 && state.as_slice() == [1, 2, 3] && count == 0 {
-            Ok(())
-        } else {
-            Err(neocogi_com_sdk::NC_E_INVALID_ARG)
-        }
-    }
-    fn restore(
-        &self,
-        version: u32,
-        state: NcCopyFromBufferOffset<'_, u8>,
-        children: neocogi_com_sdk::ComRef<'_, neocogi_com_sdk::persistence::IObjectChildrenAbi>,
-    ) -> Result<neocogi_com_sdk::ComArc<neocogi_com_sdk::IUnknown>, neocogi_com_sdk::NcStatus> {
-        self.validate(version, state, children.count()?)?;
-        Ok(::neocogi_com_sdk::ComArc::new(Persistent))
+impl neocogi_com_sdk::persistence::ReadObject for Persistent {
+    fn read(reader: &mut neocogi_com_sdk::persistence::ObjectReader<'_>) -> Result<Self, neocogi_com_sdk::NcStatus> {
+        let (values,) = Self::read_fields(reader)?;
+        Ok(Self { values })
     }
 }
 

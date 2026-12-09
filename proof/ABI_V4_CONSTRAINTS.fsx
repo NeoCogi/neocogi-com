@@ -1479,19 +1479,12 @@ module WireExamples =
             check "required raw conversion skips table for half-null" (Wire.checkRequiredPair unread identity half = Error Wire.MalformedPair)
             check "raw selection half-null skips interface tables" (Wire.selectRawSharedView (fun _ _ -> unread ()) identity half = Error Wire.MalformedPair)
         check "required raw conversion preserves exact words" (Wire.checkRequiredPair identityAt identity raw = Ok pair)
-        // Rust in crates/host/src/persistence/children/tests.rs.
-        //     let adapter = Children { values: &[] };
-        //     let list = adapter.as_com_ref();
-        //     assert_eq!(list.count(), Ok(0));
-        //     assert_eq!(list.get(0).unwrap_err(), NC_E_OUT_OF_RANGE);
-        // F# constraint (Lean Wire.BorrowedSlot.select). The declared
-        // (20, 21) borrow already names the live list with its exact table.
-        let children : Wire.RawPair = { ObjectWord = 20n; TableWord = 21n }
-        let liveChildren = Wire.tryIntoPresent children |> get
-        let countChildren (from: Wire.PresentPair) =
-            if from = liveChildren then 0 else unread ()
-        check "required leaf dispatches a live empty list"
-            (Wire.selectBorrowed (Wire.Required liveChildren) |> Option.map countChildren = Some 0)
+        // Native graph constructors receive a live scoped reader pair.
+        // Wire.BorrowedSlot.select preserves both words of the required view.
+        let reader : Wire.RawPair = { ObjectWord = 20n; TableWord = 21n }
+        let liveReader = Wire.tryIntoPresent reader |> get
+        check "required constructor reader preserves both words"
+            (Wire.selectBorrowed (Wire.Required liveReader) = Some liveReader)
 
         // A Rust method thunk recovers its receiver before dispatch.
         // The generated slot supplies a present receiver and can refuse actual access.
@@ -2616,13 +2609,11 @@ module SharedExamples =
         require "shared borrow source rejects half-null shape" (partialBorrow = Error Wire.MalformedPair)
         require "strong decode retains the exact original pair"
             (decode 3I borrowSource 1I 1I before = Some (Ok alternateRoot, retained))
-        // Rust in crates/host/src/persistence/save_object_tree.rs.
-        //     let remaining_after_root = limits.objects.checked_sub(1).ok_or(NC_E_OUT_OF_RANGE)?;
-        //     if limits.depth == 0 { return Err(NC_E_OUT_OF_RANGE); }
-        // Later, the writer can call object.query::<IPersistableAbi>().
-        // F# constraint (Lean Shared.checkRootBudget and Shared.selectSaveRoot).
-        // A zero object or depth budget returns BudgetOutOfRange before looking up
-        // the interface or retaining the owner. A valid budget allows one facet retain.
+        // GraphBudget::check_root in crates/host/src/persistence/graph_limits.rs
+        // rejects a zero object or depth limit before graph_save retains an owner.
+        // The abstract selectSaveRoot trace composes a budget gate and a strong
+        // acquisition. The runtime retains IUnknown and separately borrows the
+        // selected persistence projection.
         let full = Map.add 7n (state 3I 0I 1I Live) world
         require "the saturated allocation and its neighbors satisfy both count bounds"
             (full |> Map.forall (fun _ snapshot -> valid 3I snapshot))

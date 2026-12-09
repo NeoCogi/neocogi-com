@@ -291,7 +291,6 @@ name = "neocogi-example-com-plugin"
 version = "0.0.0"
 dependencies = [
  "neocogi-com-sdk",
- "neocogi-com-serialization",
  "neocogi-idl",
 ]
 

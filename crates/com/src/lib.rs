@@ -21,22 +21,15 @@
 //! checkout `calculator` example in `tests/com` document a complete source/build/implementation flow.
 //!
 //! Concrete Rust state uses `com_object` with those generated interfaces.
-//! The following runnable example uses the ordinary object-children contract:
+//! An object can expose only the implicit `IUnknown` interface:
 //!
 //! ```
-//! use neocogi_com_sdk::{com_object, ComBox, ComArc, IUnknown, NcStatus, NC_E_OUT_OF_RANGE};
-//! use neocogi_com_sdk::persistence::{IObjectChildren, IObjectChildrenAbi};
+//! use neocogi_com_sdk::{com_object, ComBox, IUnknown};
 //!
-//! #[com_object(neocogi_com_sdk::persistence::IObjectChildren, ownership = exclusive)]
-//! struct EmptyChildren;
-//! impl IObjectChildren for EmptyChildren {
-//!     fn count(&self) -> Result<u32, NcStatus> { Ok(0) }
-//!     fn get(&self, _: u32) -> Result<ComArc<IUnknown>, NcStatus> { Err(NC_E_OUT_OF_RANGE) }
-//! }
+//! #[com_object(ownership = exclusive)]
+//! struct Token;
 //!
-//! let owner: ComBox<IObjectChildrenAbi> = ComBox::new(EmptyChildren);
-//! let children = owner.as_com_ref();
-//! assert_eq!(children.count().unwrap(), 0);
+//! let owner = ComBox::<IUnknown>::new(Token);
 //! drop(owner);
 //! ```
 //!

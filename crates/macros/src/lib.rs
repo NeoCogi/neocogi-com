@@ -62,7 +62,7 @@ pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
 /// The storage policy controls ownership and method admission. Each interface
 /// defines its own ABI signature and thread permissions.
 ///
-/// `persist = "example.Class"` derives a saved class GUID and field helpers
+/// `persist = "example.Class"` adds the persistence interface and derives a saved class GUID and field helpers
 /// from a concrete Rust struct's named fields. Use `#[com_persist(skip)]` on
 /// runtime-only fields.
 #[proc_macro_attribute]

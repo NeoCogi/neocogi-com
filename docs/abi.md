@@ -1327,86 +1327,14 @@ Receiver-free construction writes its raw owner slot only on success.
 
 ## Persistence and diagnostics
 
-`NcPersistenceApi` creates/destroys caller-owned, thread-local contexts, retains
-one owner of each borrowed `ObjectFactory` registered by `register_object_factory`,
-saves shared-owned `IPersistable` trees with `save_object_tree`, and returns an
-owned exact `IUnknown` from `restore_object_tree`. Registration and save
-receive a pointer to a complete, exact `NcRawSharedOwner` record, expressed as
-`&ComArc<ObjectFactoryAbi>` and `&ComArc<IUnknown>` in Rust. The record
-must be readable, aligned, unchanged and backed by the caller's live credit
-through the synchronous call and its callbacks. The caller establishes
-both pointer words and the exact declared identity before calling either
-slot. A vacant recipe retains the factory exactly once. A duplicate returns
-`NC_E_INVALID_ARG` before retaining the candidate and keeps the original entry.
-The selected factory table, its other interface tables and implementation code stay live for the
-registry's retained factory. Restore writes a typed `ComArc<IUnknown>`
-using the same two-word C layout. Contexts do not
-populate or replace the global plugin catalog. Mutation/destruction requires
-exclusive access; restore takes a shared borrow. `NcPersistenceLimits` carries
-binary and object-tree budgets explicitly.
-
-Table presence and successful host API validation establish supported operation
-layouts, not an available serialization plugin. The caller still owes the
-host API's complete backing and lifetime guarantees. Host initialization, empty
-context creation and recipe registration do not require a codec or populate the catalog.
-The final application must explicitly register `nc.serialization` or load its
-library before saving or restoring. Each operation acquires that plugin through
-this host's own catalog and selects named `ncb`; `default_format()` is never used,
-even when an external plugin defaults to JSON. The shipped serialization
-plugin still defaults to NCB; JSON-default tests challenge persistence's
-independence from default selection. There is no implicit registration, loading
-or embedded fallback. The plugin root and selected format remain retained
-through codec use and restoration's recipe callbacks. Restore counts the root
-and charges each accepted child count during decoding. The host rejects an
-impossible object count or depth before reading the children or reserving their
-record storage. Child-record storage grows as children complete. Saving produces
-an independent host-owned byte vector; its later delivery callback does not
-retain the codec objects. Plugin and delivery callbacks run outside catalog locks.
-
-A missing plugin returns `NC_E_NOT_FOUND`. Root projection and named-format
-selection errors propagate. `save_object_tree` checks the sink, charges one
-object slot and checks the depth while borrowing the caller's typed root.
-It selects the codec and opens the writer before querying the root's persistence
-interface. The active frame retains that exact projection once.
-The application supplies a stable view of the complete tree through the
-synchronous call, including reentrant calls. The state buffer keeps the same
-length and contents through all chunk copies.
-
-The saver writes each node via the ordinary serializer as four positional
-values in NCB-v1 order: recipe UUID bytes, schema version, initialization byte
-sequence, and ordered children. It charges all declared child object slots
-before reading their parent's state or fetching children. The format enforces
-document bytes, element count, value count, and wire depth. A sequence with
-nonzero count requires room for its immediate element. The saver returns the
-first failing operation's status, including codec failures.
-
-`restore_object_tree` checks the input byte bound before codec selection. On
-success it writes the typed root owner. On failure the output remains
-untouched. The object's count and ownership depth limits return
-`NC_E_OUT_OF_RANGE`. Refused host storage for decoded state, child records,
-pending build frames or constructed child owners returns `NC_E_OUT_OF_MEMORY`.
-Restore maps codec failures to `NC_E_INVALID_ARG`,
-including failures originating in the codec's own allocation.
-Recipe validation begins after accepting the complete document and finishes
-before constructing any object. The same live context can retry after a failure.
-Each `ObjectFactory::restore` call receives a required two-word
-`IObjectChildren` borrow. The host provides an immutable adapter over the build
-frame's ordered child owners for the duration of the call. A leaf receives a
-live list with count zero, and its `get` returns `NC_E_OUT_OF_RANGE`. A successful
-`get` gives the factory an independent child owner.
-
-Saving opens the writer before reading object state, copies the state in
-bounded chunks, and preserves the originating save status. The saved NCB-v1
-representation uses the same count and value order.
-
-After successful encoding and output copy, `save_object_tree` calls
-`NcPersistenceWriteBytes` once with borrowed complete bytes. The callback may
-copy its input, must not unwind, and cannot retain that pointer. A pre-delivery
-failure makes no call. The sink's own error propagates after the attempt.
-While saving, the host retains the active ancestor allocations. It tests
-identity by allocation address. Repeated siblings can occur independently in
-the encoded tree. See [persistence](../crates/host/PERSISTENCE.md) for format
-limits, asset offsets, and cross-document validation boundaries.
+`NcPersistenceApi` allocates and destroys a thread-local context for class
+constructors. Registration takes exclusive access and operations borrow the
+context. The application selects a live shared format for each operation.
+The host owns every copy of its registry and its traversal storage.
+`IPersistable` has one native method, a shared call to `write` with a mutable
+`IObjectWriter` borrow. The class has a separate receiver-free reader.
+Both use call-scoped interfaces. See the
+[graph document and provider contract](../crates/host/PERSISTENCE.md).
 
 ### Class constructor admission
 
@@ -1476,8 +1404,11 @@ returns `NC_E_OUT_OF_RANGE`. Allocation refusal returns `NC_E_OUT_OF_MEMORY`.
 
 ### Graph save and restore
 
-`save_arc` and `save_box` use the exact shared or boxed root borrow, the
-caller-selected format and the caller's graph limits. Counted formats write
+`save_arc` and `save_box` take a shared borrow of the constructor context,
+the exact shared or boxed root borrow, the caller-selected format and the
+caller's graph limits. The context remains shared-borrowed through all
+synchronous graph callbacks. Registration and destruction require exclusive
+access. Counted formats write
 the type GUID table before any object calls. The host discovers strong
 dependencies and assigns allocation IDs during the first object traversal.
 It emits definitions in postorder during the second traversal and requires
@@ -1501,9 +1432,13 @@ reads exactly three document members in order, the canonical type GUID list,
 the shared definitions and the root. It verifies the whole type list before
 running a constructor. Each shared definition can acquire only earlier
 definitions, and a shared root selects the last definition. The reader
-constructs a boxed field at its location. It binds deferred weak fields only
-after the codec and owning references have been accepted. A failure releases
-the private output and every temporary owner acquired by the session.
+constructs a boxed field at its location. Each provider preserves the decoded
+owning fields, keeps the restored graph and its weak assignments private,
+and creates strong links between restored objects through the declared fields.
+The graph path limits cover the ownership and aggregates represented in the
+stream. The host binds deferred weak fields after the codec and owning
+references have been accepted. A failure releases the private output and
+every temporary owner acquired by the session.
 
 ### Diagnostic messengers
 
@@ -1666,7 +1601,7 @@ canonical weak-origin identity, fresh copied output (nested enum/boolean and sho
 prefix) through ABI v4, transfer of a boxed mount with shared and mutable child
 borrows, implementation-side destruction of the child after host release, persistence
 through implementation-owned byte buffers,
-restoration through a host-implemented factory adapter, promotion while live,
+restoration through the plugin's private class reader, promotion while live,
 and failed promotion after final object release. All assertions execute in
 release/abort builds. Normal completion crosses calls in both directions; panic
 settings are build policies, not permission to unwind over a COM call.

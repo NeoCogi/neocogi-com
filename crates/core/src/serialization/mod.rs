@@ -191,8 +191,6 @@ pub struct Deserializer<'a> {
     interface: DeserializerView<'a>,
     /// Caller-side caps also bound allocation requests from foreign implementations.
     limits: Limits,
-    /// Whether to report facade errors through the implementation's diagnostics.
-    report_failure: bool,
 }
 impl<'a> Deserializer<'a> {
     /// Uses default construction limits with the caller-retained format object.
@@ -204,16 +202,6 @@ impl<'a> Deserializer<'a> {
         Self {
             interface: DeserializerView::Format(interface),
             limits,
-            report_failure: true,
-        }
-    }
-    /// Restore discards the owning source and returns only the error status.
-    #[cfg(feature = "alloc")]
-    pub(crate) fn for_restore(interface: ComMut<'a, IDeserializerAbi>, limits: Limits) -> Self {
-        Self {
-            interface: DeserializerView::Format(interface),
-            limits,
-            report_failure: false,
         }
     }
     /// Uses inherited format methods while an object reader owns the value scope.
@@ -230,7 +218,6 @@ impl<'a> Deserializer<'a> {
         Self {
             interface: DeserializerView::Object(interface),
             limits,
-            report_failure: true,
         }
     }
 
@@ -270,12 +257,10 @@ impl<'a> Deserializer<'a> {
     /// Reports the originating status when the caller can use the diagnostic.
     fn fail(&mut self, status: NcStatus, message: &str) -> NcStatus {
         let status = status.normalize_error();
-        if self.report_failure {
-            let scoped = matches!(&self.interface, DeserializerView::Object(_));
-            let reported = self.interface.fail(status, text(message));
-            if scoped {
-                return reported.err().map_or(status, NcStatus::normalize_error);
-            }
+        let scoped = matches!(&self.interface, DeserializerView::Object(_));
+        let reported = self.interface.fail(status, text(message));
+        if scoped {
+            return reported.err().map_or(status, NcStatus::normalize_error);
         }
         status
     }

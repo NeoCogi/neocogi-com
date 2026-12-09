@@ -497,8 +497,3 @@ pub fn format(limits: Limits) -> neocogi_com_sdk::serialization::Format {
 pub fn factory() -> neocogi_com_sdk::ComArc<neocogi_com_sdk::serialization::ISerializationFormatAbi> {
     ::neocogi_com_sdk::ComArc::new(NcbFormat)
 }
-/// Measures a leaf envelope using its authoritative format-neutral value schema.
-#[cfg(feature = "alloc")]
-pub fn encoded_leaf_len(state_bytes: usize, limits: Limits) -> Result<usize, Error> {
-    encoded_len_with_limits(&neocogi_com_sdk::persistence::SavedObject::leaf_size(state_bytes), limits)
-}

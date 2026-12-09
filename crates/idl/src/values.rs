@@ -271,7 +271,7 @@ impl ValueGraph {
     }
 
     /// Checks format-neutral construction, independently of the COM wire codec.
-    /// Guid and Status use explicit scalar/array recipes, never native-memory copies.
+    /// Guid and Status use explicit scalar/array encodings, never native-memory copies.
     pub fn can_persist(&self, ty: &ValueType) -> bool {
         self.supports(Capability::Persistent, ty)
     }

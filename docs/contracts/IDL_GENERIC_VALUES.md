@@ -237,7 +237,7 @@ IDL attributes are rejected rather than retained as compatibility aliases.
   Operation-specific validity checks still apply after reconstruction.
 - `Guid` persists an exact 16-element sequence of canonical UUID bytes, never
   native struct memory. `Status` persists its raw signed 32-bit code, including
-  extension codes. These recipes are symmetric and available without allocation.
+  extension codes. These representations are symmetric and available without allocation.
 
 Thus `Option<u32>` gains both persistence traits automatically, while
 `Option<ComArc<I>>` remains transportable but has neither persistence trait.

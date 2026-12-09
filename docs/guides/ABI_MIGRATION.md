@@ -39,22 +39,23 @@ declaration order and can forward it through an ordinary call. A native
 implementation receives the two-word `NcRawInterface` by value. Update manual vtables
 to the [current boxed argument contract](../abi.md#by-value-boxed-arguments).
 
-The persistence service borrows factory and root owners by pointer. Restoration
-writes a typed root owner on success using the two-word C owner layout.
-Implement the `ObjectFactory` interface to construct persistent objects. Pass a
-`ComArc<ObjectFactoryAbi>` to `ObjectFactoryRegistry::register` and a
-`&ComArc<IUnknown>` to `save_object_tree`. Use
-`ObjectFactoryRegistry::restore_object_tree` to rebuild the objects from the document.
-The portable record type is `SavedObject`. Handwritten native implementations
-must provide the corresponding live shared interface for the full raw call.
-Persisted NCB-v1 documents keep their encoding.
+For persistence, add `persist = "app.Class"` to the concrete Rust class.
+Implement `IPersistable::write` using the generated field writer and
+`ReadObject::read` as a receiver-free constructor. Register the reader using
+`ObjectFactoryRegistry::register_arc`, `register_box`, or an explicit provider
+table. Supply the same selected format to `save_arc` or `save_box` and the
+corresponding restore function. Native callers pass the format and live owner
+borrows as two words. The raw result transfers one owner on success.
+The graph document starts with its type GUID table and requires the graph
+reader. Existing files with earlier application envelopes require a reader for
+their original schema.
 
 Both serialization session `fail` slots take the originating `Status` before the
 text buffer. A format implementation records that
 status with the first failure and keeps it for subsequent operations.
 
 Link `neocogi-com-host` and forward its supplied `RuntimeHandle` to nested
-plugins. Register or load `nc.serialization` before saving and restoring.
+plugins. Choose each operation's format through a linked format factory or a loaded serialization plugin.
 
 ## Compose a native interface prefix
 
@@ -81,8 +82,10 @@ the already-typed borrow under its declared contract. Checkout fixtures use
 `neocogi_com_sdk::testing` for standalone raw checks and counter observations.
 The `test-support` Cargo feature makes those adapters available to integration
 tests that compile the SDK as a dependency.
-Generated methods and host restore return typed owners directly. An optional
-shared result writes either the owner's two words or two null words.
+Generated methods and native restore each transfer an owner on success.
+The host puts a raw owner in the native restore output slot and the SDK adopts
+and projects it to the requested interface. An optional shared result writes
+either the owner's two words or two null words.
 Optional borrowed inputs, ordinary outputs, and scoped callback arguments use
 the same encodings for a borrow. Bind the factory once with `bind_root::<T>()`
 and call `acquire()` on that handle for each independent factory reference.
