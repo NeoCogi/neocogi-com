@@ -32,6 +32,8 @@
 
 #![deny(missing_docs)]
 #![deny(unsafe_op_in_unsafe_fn)]
+// Rust 1.85 checks nested Vec storage recursively in the graph depth test.
+#![cfg_attr(test, recursion_limit = "256")]
 
 mod api;
 mod debug;
