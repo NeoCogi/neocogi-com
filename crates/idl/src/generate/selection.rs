@@ -106,7 +106,7 @@ pub(super) fn named_rust_path<'a>(
     if resolved.module.source.name == module.source.name {
         return Ok(syn::parse_quote! { self::#emitted });
     }
-    let mut selected = graph.paths.dependency_path(&resolved.module.source.name.to_string())?;
+    let mut selected = graph.dependency_path(&resolved.module.source.name.to_string())?;
     selected.segments.push(syn::PathSegment {
         ident: emitted.clone(),
         arguments: syn::PathArguments::None,

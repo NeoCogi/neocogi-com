@@ -10,13 +10,36 @@ mod tests;
 
 /// Compiler-owned module containing portable generic value declarations.
 const LANGUAGE_MODULE: &str = "neocogi.lang";
+/// Built-in callable contracts and the SDK paths that publish them.
+const RUNTIME_MODULES: [(&str, &str, &str, &str); 2] = [
+    (
+        "neocogi.com.persistence",
+        "persistence",
+        "neocogi/com/persistence/objects.ncidl",
+        neocogi_com::__NC_PERSISTENCE_IDL_SOURCE,
+    ),
+    (
+        "neocogi.com.serialization",
+        "serialization",
+        "neocogi/com/serialization/formats.ncidl",
+        neocogi_com::__NC_SERIALIZATION_IDL_SOURCE,
+    ),
+];
 /// The shipped source is the authoritative definition, including decoder policy.
 const LANGUAGE_SOURCE: &str = include_str!("../stdlib/neocogi/lang.ncidl");
 
 /// Whether a module is supplied by this compiler rather than a Cargo contract package.
 /// Build integrations must not request a DEP_* graph for these source dependencies.
 pub fn is_bundled_module(name: &str) -> bool {
-    name == LANGUAGE_MODULE
+    name == LANGUAGE_MODULE || runtime_module(name).is_some()
+}
+
+/// Rust module exported by the SDK for a compiler-supplied callable contract.
+pub(crate) fn runtime_module(name: &str) -> Option<&'static str> {
+    RUNTIME_MODULES
+        .iter()
+        .find(|(module, _, _, _)| *module == name)
+        .map(|(_, sdk_module, _, _)| *sdk_module)
 }
 
 /// Recognizes the declaration already selected by lexical binding.
@@ -25,8 +48,8 @@ pub(crate) fn is_optional_declaration(module: &crate::ModuleName, name: &str) ->
 }
 
 /// Creates the one diagnostic for an authored claim on the bundled module.
-pub(crate) fn reserved_owner_diagnostic() -> crate::Diagnostic {
-    crate::Diagnostic::new("EIDL067", "neocogi.lang is reserved for the bundled IDL library")
+pub(crate) fn reserved_owner_diagnostic(module: &str) -> crate::Diagnostic {
+    crate::Diagnostic::new("EIDL067", format!("{module} is reserved for the bundled IDL library"))
 }
 
 /// Adds the standard source only when used and supplies unshadowed prelude imports.
@@ -36,24 +59,41 @@ pub(crate) fn reserved_owner_diagnostic() -> crate::Diagnostic {
 pub(crate) fn attach(mut modules: Vec<Module>) -> Result<Vec<Module>, ModuleGraphError> {
     // Tested syntax is not proof that the OS can start another syntax worker.
     let standard = crate::parse_module(std::path::Path::new("neocogi/lang.ncidl"), LANGUAGE_SOURCE).map_err(ModuleGraphError::BundledSource)?;
-    if modules.iter().any(|module| is_bundled_module(&module.name.to_string())) {
+    if let Some(module) = modules.iter().find(|module| is_bundled_module(&module.name.to_string())) {
         return Err(ResolutionError {
-            diagnostics: vec![reserved_owner_diagnostic()],
+            diagnostics: vec![reserved_owner_diagnostic(&module.name.to_string())],
         }
         .into());
+    }
+    // The persistence source can request the format source. Consider it first,
+    // so a transitive format dependency uses the same built-in definition.
+    for (name, _, file, source) in RUNTIME_MODULES {
+        if modules
+            .iter()
+            .any(|module| module.externals.iter().any(|external| external.module == name) || module.imports.iter().any(|import| import.module == name))
+        {
+            let file = std::path::Path::new(file);
+            modules.push(
+                crate::parse_module_parts(
+                    file.parent().expect("bundled source part has a logical module directory"),
+                    &[crate::ModuleSource { path: file, text: source }],
+                )
+                .map_err(ModuleGraphError::BundledSource)?,
+            );
+        }
     }
     let mut needed = false;
     for module in &mut modules {
         let mut dependency = module
             .externals
             .iter()
-            .find(|external| is_bundled_module(&external.module))
+            .find(|external| external.module == LANGUAGE_MODULE)
             .map(|external| external.span.clone())
             .or_else(|| {
                 module
                     .imports
                     .iter()
-                    .find(|import| is_bundled_module(&import.module))
+                    .find(|import| import.module == LANGUAGE_MODULE)
                     .map(|import| import.span.clone())
             });
         for library in &standard.declarations {
@@ -77,7 +117,7 @@ pub(crate) fn attach(mut modules: Vec<Module>) -> Result<Vec<Module>, ModuleGrap
         }
         if let Some(span) = dependency {
             needed = true;
-            if !module.externals.iter().any(|external| is_bundled_module(&external.module)) {
+            if !module.externals.iter().any(|external| external.module == LANGUAGE_MODULE) {
                 module.externals.push(ExternalModule { span, module: LANGUAGE_MODULE.into() });
             }
         }

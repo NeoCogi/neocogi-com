@@ -54,6 +54,14 @@ mod metadata;
 mod object;
 mod owner_borrow;
 pub use owner_borrow::{BoxBorrow, NcRawBoxedBorrow, SharedBorrow, WeakBorrow};
+/// Authoritative built-in object persistence source for the NCIDL compiler.
+#[doc(hidden)]
+pub const __NC_PERSISTENCE_IDL_SOURCE: &str = include_str!("../schemas/neocogi/com/persistence/objects.ncidl");
+
+/// Authoritative built-in format source for the NCIDL compiler.
+#[doc(hidden)]
+pub const __NC_SERIALIZATION_IDL_SOURCE: &str = include_str!("../schemas/neocogi/com/serialization/formats.ncidl");
+
 pub mod persistence;
 pub use boxed::ComBox;
 #[doc(hidden)]

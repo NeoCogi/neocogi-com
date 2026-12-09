@@ -60,3 +60,20 @@ fn bundled_option_is_discovered_in_a_named_base() {
     let graph = resolve_modules(vec![module]).unwrap();
     assert!(graph.module("neocogi.lang").is_some());
 }
+
+#[test]
+fn authored_runtime_contracts_cannot_replace_bundled_sources() {
+    for (name, _, path, _) in super::RUNTIME_MODULES {
+        let part = std::path::Path::new(path);
+        let supplied = crate::parse_module_parts(
+            part.parent().unwrap(),
+            &[crate::ModuleSource {
+                path: part,
+                text: "interface Replacement {}",
+            }],
+        )
+        .unwrap();
+        let error = crate::resolve_modules(vec![supplied]).unwrap_err().to_string();
+        assert!(error.contains(&format!("{name} is reserved")), "{error}");
+    }
+}

@@ -29,6 +29,8 @@ pub struct SharedSources {
     roots: Vec<PathBuf>,
     /// Requested local emissions and explicit external Rust binding locations.
     bindings: Vec<Binding>,
+    /// Optional Cargo rename of the SDK dependency.
+    sdk_path: Option<String>,
 }
 
 /// One declared Rust location with an explicit source-generation policy.
@@ -67,6 +69,7 @@ impl SharedSources {
         Self {
             roots: vec![root.into()],
             bindings: Vec::new(),
+            sdk_path: None,
         }
     }
 
@@ -110,6 +113,12 @@ impl SharedSources {
         self
     }
 
+    /// Routes generated support through a renamed Cargo SDK dependency.
+    pub fn sdk_path(mut self, path: impl Into<String>) -> Self {
+        self.sdk_path = Some(path.into());
+        self
+    }
+
     /// Builds from Cargo's manifest directory into this consumer's `OUT_DIR`.
     /// Emits source rerun instructions, but no Cargo ownership metadata.
     /// Use source-only watched directories for incremental builds. A watched
@@ -131,7 +140,7 @@ impl SharedSources {
             if crate::is_bundled_module(&binding.module) {
                 return Err(BuildError::Resolve(
                     crate::ResolutionError {
-                        diagnostics: vec![crate::standard::reserved_owner_diagnostic()],
+                        diagnostics: vec![crate::standard::reserved_owner_diagnostic(&binding.module)],
                     }
                     .into(),
                 ));
@@ -196,7 +205,10 @@ impl SharedSources {
         }
         let resolved = crate::resolve_modules(parsed).map_err(BuildError::Resolve)?;
         super::emit_warnings(&resolved);
-        let paths = RustModulePaths::from_validated_modules(paths);
+        let mut paths = RustModulePaths::from_validated_modules(paths);
+        if let Some(path) = &self.sdk_path {
+            paths.set_sdk_path(path).map_err(|source| BuildError::Idl(source.to_string()))?;
+        }
         let mut emissions = Vec::new();
         for name in local {
             emissions.push(generate_module_emission(

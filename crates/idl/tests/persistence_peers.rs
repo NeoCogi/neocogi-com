@@ -5,15 +5,7 @@ use std::{fs, path::Path, process::Command};
 #[test]
 fn current_generated_persistence_peers_call_builtin_implementations() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
-    let source = fs::read_to_string(root.join("crates/core/schemas/neocogi/com/persistence/objects.ncidl")).unwrap();
-    let module = neocogi_idl::parse_module_parts(
-        Path::new("neocogi/com/persistence"),
-        &[neocogi_idl::ModuleSource {
-            path: Path::new("neocogi/com/persistence/objects.ncidl"),
-            text: &source,
-        }],
-    )
-    .unwrap();
+    let module = neocogi_idl::parse_module(Path::new("proof/peer.ncidl"), "extern neocogi.com.persistence; interface Peer {}").unwrap();
     let graph = neocogi_idl::resolve_modules(vec![module]).unwrap();
     let generated = neocogi_idl::generate_rust(&graph, "neocogi.com.persistence").unwrap();
     let project = tempfile::tempdir().unwrap();

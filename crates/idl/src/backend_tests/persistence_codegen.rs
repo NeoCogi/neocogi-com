@@ -7,20 +7,17 @@
 use crate as neocogi_idl;
 use std::path::Path;
 
+/// Loads the authoritative built-in source through the ordinary dependency path.
+fn bundled_graph(name: &str) -> crate::ResolvedModules {
+    let dependency = crate::parse_module(Path::new("proof/bootstrap.ncidl"), &format!("extern {name}; interface Bootstrap {{}}")).unwrap();
+    crate::resolve_modules(vec![dependency]).unwrap()
+}
+
 /// Checks that the built-in contract retains exactly the original IDL identity.
 #[test]
 fn persistence_bindings_match_idl() {
     let consumer = super::test_consumer::Consumer::new("persistence-binding-proof");
-    let source = std::fs::read_to_string(consumer.core.join("schemas/neocogi/com/persistence/objects.ncidl")).unwrap();
-    let module = neocogi_idl::parse_module_parts(
-        Path::new("neocogi/com/persistence"),
-        &[neocogi_idl::ModuleSource {
-            path: Path::new("neocogi/com/persistence/objects.ncidl"),
-            text: &source,
-        }],
-    )
-    .unwrap();
-    let graph = neocogi_idl::resolve_modules(vec![module]).unwrap();
+    let graph = bundled_graph("neocogi.com.persistence");
     let generated = neocogi_idl::generate::generate_bootstrap(&graph, "neocogi.com.persistence").unwrap();
     // Each half already points to the public support of its including crate.
     let abi = generated.abi;
@@ -58,16 +55,7 @@ fn check_generated(path: &Path, tokens: &str) {
 #[test]
 fn serialization_bindings_match_idl() {
     let consumer = super::test_consumer::Consumer::new("serialization-binding-proof");
-    let source = std::fs::read_to_string(consumer.core.join("schemas/neocogi/com/serialization/formats.ncidl")).unwrap();
-    let module = crate::parse_module_parts(
-        Path::new("neocogi/com/serialization"),
-        &[crate::ModuleSource {
-            path: Path::new("neocogi/com/serialization/formats.ncidl"),
-            text: &source,
-        }],
-    )
-    .unwrap();
-    let graph = crate::resolve_modules(vec![module]).unwrap();
+    let graph = bundled_graph("neocogi.com.serialization");
     let bindings = crate::generate::generate_bootstrap(&graph, "neocogi.com.serialization").unwrap();
     check_generated(&consumer.core.join("src/serialization/interfaces.rs"), &bindings.abi);
     check_generated(
@@ -109,15 +97,6 @@ fn bootstrap_values_are_automatic_scalar_records() {
 #[test]
 fn idl_methods_accept_builtin_serializers_from_the_shared_source_contract() {
     let consumer = super::test_consumer::Consumer::new("serialization-interface-consumer").with_serialization();
-    let source = std::fs::read_to_string(consumer.core.join("schemas/neocogi/com/serialization/formats.ncidl")).unwrap();
-    let format = crate::parse_module_parts(
-        Path::new("neocogi/com/serialization"),
-        &[crate::ModuleSource {
-            path: Path::new("neocogi/com/serialization/formats.ncidl"),
-            text: &source,
-        }],
-    )
-    .unwrap();
     let user = crate::parse_module(
         Path::new("proof/serialization.ncidl"),
         r#"
@@ -127,9 +106,8 @@ fn idl_methods_accept_builtin_serializers_from_the_shared_source_contract() {
     "#,
     )
     .unwrap();
-    let graph = crate::resolve_modules(vec![format, user]).unwrap();
-    let mut paths = crate::generate::RustModulePaths::default();
-    paths.insert("neocogi.com.serialization", "neocogi_com_sdk::serialization").unwrap();
+    let graph = crate::resolve_modules(vec![user]).unwrap();
+    let paths = crate::generate::RustModulePaths::default();
     let bindings = crate::generate::generate_rust_with_paths(&graph, "proof.serialization", &paths).unwrap();
     let source = format!(
         r#"
@@ -154,6 +132,76 @@ fn idl_methods_accept_builtin_serializers_from_the_shared_source_contract() {
     "#
     );
     super::name_ownership_tests::run_consumers_with_files(consumer, [("builtin COM parameter".into(), source)], &[], &["real_format_call"]);
+}
+
+/// Both Cargo routes resolve bundled APIs without a separate source crate
+/// or the SDK crate's default Rust dependency name.
+#[test]
+fn cargo_builders_resolve_bundled_contracts_through_renamed_sdk() {
+    let consumer = super::test_consumer::Consumer::new("renamed-bundled-abi");
+    let root = consumer.directory.path();
+    let manifest_path = root.join("Cargo.toml");
+    let manifest = std::fs::read_to_string(&manifest_path).unwrap();
+    let links = crate::cargo::contract_links_name("proof.packaged");
+    let sdk = format!("renamed_sdk={{package='neocogi-com-sdk',path={:?}}}", consumer.facade);
+    let mut manifest = manifest
+        .lines()
+        .map(|line| if line.starts_with("neocogi-com-sdk=") { sdk.as_str() } else { line })
+        .collect::<Vec<_>>()
+        .join("\n");
+    manifest = manifest.replace("[workspace]", &format!("links={links:?}\n[workspace]"));
+    std::fs::write(
+        manifest_path,
+        manifest + &format!("\n[build-dependencies]\nneocogi-idl={{path={:?}}}\n", Path::new(env!("CARGO_MANIFEST_DIR"))),
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("schemas/proof")).unwrap();
+    std::fs::write(
+        root.join("schemas/proof/packaged.ncidl"),
+        "extern neocogi.com.serialization; use neocogi.com.serialization::ISerializer;
+         interface IPackaged { fn encode(&self, writer: &mut ISerializer) -> Result<()>; }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("schemas/proof/shared.ncidl"),
+        "extern neocogi.com.persistence; use neocogi.com.persistence::IPersistable;
+         interface IShared { fn object(&self) -> Result<ComArc<IPersistable>>; }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("build.rs"),
+        r#"fn main() {
+            let packaged = neocogi_idl::cargo::Module::new("schemas", "proof/packaged.ncidl")
+                .rust_path("fixture::packaged").sdk_path("renamed_sdk").build().unwrap();
+            let shared = neocogi_idl::cargo::SharedSources::new("schemas")
+                .module("proof.shared", "fixture::shared").sdk_path("renamed_sdk")
+                .build().unwrap().remove(0);
+            println!("cargo::rustc-env=PACKAGED_BINDINGS={}", packaged.include.display());
+            println!("cargo::rustc-env=SHARED_BINDINGS={}", shared.include.display());
+        }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("src/lib.rs"),
+        r#"extern crate self as fixture;
+        pub mod packaged { include!(env!("PACKAGED_BINDINGS")); }
+        pub mod shared { include!(env!("SHARED_BINDINGS")); }
+        use renamed_sdk::ComInterface;
+        #[test]
+        fn exact_bundled_contracts() {
+            assert_eq!(packaged::ISerializerAbi::INTERFACE_ID, renamed_sdk::serialization::ISerializerAbi::INTERFACE_ID);
+            assert_eq!(shared::IPersistableAbi::INTERFACE_ID, renamed_sdk::persistence::IPersistableAbi::INTERFACE_ID);
+        }"#,
+    )
+    .unwrap();
+    let output = std::process::Command::new("cargo")
+        .args(["test", "--offline", "--lib", "--manifest-path"])
+        .arg(root.join("Cargo.toml"))
+        .env("CARGO_TARGET_DIR", root.join("target"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("test exact_bundled_contracts ... ok"));
 }
 
 /// Generated thunks normalize nonnegative value-conversion errors and still settle boxed inputs.

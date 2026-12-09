@@ -153,7 +153,7 @@ fn with_rust_generation<T: Send>(
         let module = graph
             .module(module_name)
             .ok_or_else(|| GenerateError::new(format!("resolved graph has no module {module_name:?}")))?;
-        emit(&mut Generation::new(graph, paths, crate::codegen::sdk_crate_path(None)), module)
+        emit(&mut Generation::new(graph, paths, paths.sdk_path()?), module)
     })
 }
 
@@ -181,6 +181,23 @@ impl<'a> Generation<'a> {
             bindings: Default::default(),
         }
     }
+
+    /// The selected SDK exposes its bundled contract types directly.
+    fn runtime_path(&self, module: &str) -> Option<syn::Path> {
+        let name = crate::standard::runtime_module(module)?;
+        let module = syn::Ident::new(name, proc_macro2::Span::call_site());
+        let sdk = &self.support;
+        Some(syn::parse_quote!(#sdk::#module))
+    }
+
+    /// Chooses the actual Rust dependency used in this generated module.
+    fn dependency_path(&self, module: &str) -> Result<syn::Path, GenerateError> {
+        match self.runtime_path(module) {
+            Some(path) => Ok(path),
+            None => self.paths.dependency_path(module),
+        }
+    }
+
 }
 
 /// Generated allocation-free interface contracts and their facade-owned implementations.
@@ -453,7 +470,11 @@ fn value_metadata(graph: &Generation<'_>, module: &ResolvedModule, declaration: 
 
 /// Keeps authoring metadata on the same public Rust import path as generated contracts.
 fn public_rust_path(graph: &Generation<'_>, module: &ResolvedModule, name: &str) -> Result<String, GenerateError> {
-    let path = graph.paths.path(&module.source.name.to_string())?;
+    let module_name = module.source.name.to_string();
+    let path = match graph.runtime_path(&module_name) {
+        Some(path) => path,
+        None => graph.paths.path(&module_name)?,
+    };
     let mut parts = path.segments.iter().map(|segment| segment.ident.to_string()).collect::<Vec<_>>();
     parts.push(name.to_owned());
     let result = parts.join("::");

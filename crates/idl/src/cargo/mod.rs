@@ -50,6 +50,8 @@ pub struct Module {
     input: ModuleInput,
     /// Optional Rust location published to consumers, independent of IDL identity.
     rust_path: Option<String>,
+    /// Optional Cargo rename of the SDK dependency.
+    sdk_path: Option<String>,
 }
 
 /// Source layout selected for one logical contract module.
@@ -68,6 +70,7 @@ impl Module {
             idl_root: idl_root.into(),
             input: ModuleInput::File(source.into()),
             rust_path: None,
+            sdk_path: None,
         }
     }
 
@@ -80,6 +83,7 @@ impl Module {
             idl_root: idl_root.into(),
             input: ModuleInput::Directory(module_directory.into()),
             rust_path: None,
+            sdk_path: None,
         }
     }
 
@@ -93,6 +97,12 @@ impl Module {
     /// the trait and all four companions, not only the marker or used methods.
     pub fn rust_path(mut self, path: impl Into<String>) -> Self {
         self.rust_path = Some(path.into());
+        self
+    }
+
+    /// Routes generated support through a renamed Cargo SDK dependency.
+    pub fn sdk_path(mut self, path: impl Into<String>) -> Self {
+        self.sdk_path = Some(path.into());
         self
     }
 
@@ -217,6 +227,9 @@ impl Module {
         // Rust locations travel with the source owner but never enter resolution
         // or hashing. Every transitive consumer uses the same validated mapping.
         let mut paths = RustModulePaths::default();
+        if let Some(path) = &self.sdk_path {
+            paths.set_sdk_path(path).map_err(|source| BuildError::Idl(source.to_string()))?;
+        }
         for (name, record) in &records {
             if let Some(path) = &record.rust_path {
                 paths.insert(name, path).map_err(|source| BuildError::Idl(source.to_string()))?;

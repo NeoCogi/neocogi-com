@@ -20,6 +20,8 @@ pub struct RustModulePaths {
     /// the supplying module's hidden re-exports; canonical owner paths above still own
     /// public inspection metadata. Pure generation leaves this map empty.
     pub(super) dependencies: BTreeMap<String, RustPath>,
+    /// Configured SDK crate root, including a Cargo dependency alias when supplied.
+    sdk: Option<RustPath>,
 }
 
 /// Validated path spelling without thread-local token spans. Backend syntax is
@@ -63,6 +65,9 @@ impl RustModulePaths {
     /// The logical key separately uses ModuleName's nonraw segment rule and the
     /// existing qualified-name metadata bound; Rust placement never rewrites it.
     pub fn insert(&mut self, module: &str, rust_path: &str) -> Result<(), GenerateError> {
+        if crate::standard::runtime_module(module).is_some() {
+            return Err(GenerateError::new(format!("bundled IDL module {module:?} uses the SDK support path")));
+        }
         let path = RustPath::validate_location(module, rust_path)?;
         match self.modules.entry(module.to_owned()) {
             Entry::Vacant(entry) => {
@@ -74,10 +79,24 @@ impl RustModulePaths {
         Ok(())
     }
 
+    /// Uses the Cargo name of the SDK dependency for support and bundled APIs.
+    pub fn set_sdk_path(&mut self, path: &str) -> Result<(), GenerateError> {
+        self.sdk = Some(parse_rust_path(path)?);
+        Ok(())
+    }
+
+    /// Returns the support route on the compiler worker.
+    pub(super) fn sdk_path(&self) -> Result<syn::Path, GenerateError> {
+        match &self.sdk {
+            Some(path) => path.syntax(),
+            None => Ok(crate::codegen::sdk_crate_path(None)),
+        }
+    }
+
     /// Projects admitted module locations without reparsing their Rust paths.
     /// SharedSources has already validated each key, path and ownership policy.
     pub(crate) fn from_validated_modules(modules: BTreeMap<String, RustPath>) -> Self {
-        Self { modules, dependencies: BTreeMap::new() }
+        Self { modules, ..Self::default() }
     }
 
     /// Selects access through one real direct Cargo dependency.

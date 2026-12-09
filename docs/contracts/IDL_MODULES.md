@@ -1217,6 +1217,12 @@ module graph or impose a process-wide single revision for each module.
 exclusive owners use 12. Tag 13 is reserved. Closed generic identities encode
 the declared ownership category.
 
+The SDK publishes `neocogi.com.persistence` and `neocogi.com.serialization`
+from compiler-supplied NCIDL sources. Applications import those modules through
+ordinary `extern` declarations. Both Cargo builders resolve them without
+`DEP_*` graph exchange. For a Cargo-renamed SDK dependency such as
+`renamed_sdk`, use `.sdk_path("renamed_sdk")` on the builder.
+
 ## Interface ownership and mutation
 
 NCIDL specifies access and lifetime through the receiver, argument and result
