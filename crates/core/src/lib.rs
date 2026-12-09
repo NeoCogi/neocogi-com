@@ -109,7 +109,10 @@ pub use metadata::{
     NcAbiTypeDescriptor, NcInterfaceDescriptor, NcInterfaceId, NcMethodDescriptor, NcMethodParamDescriptor, NcMethodReturnDescriptor,
     NcPluginDependencyDescriptor, NcQualifiedNameError, NcStaticUtf8, NcVersionTextError, validate_qualified_name, validate_version_text,
 };
-pub use object::{__nc_find_interface, __NcSupportedBy, ComInterface, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown, IUnknownVTable};
+pub use object::{
+    __nc_find_interface, __NcSupportedBy, ComInterface, ComObject, IID_IUNKNOWN, IUNKNOWN_INTERFACE_ID, IUNKNOWN_QUALIFIED_NAME, IUnknown, IUnknownVTable,
+    NcObjectUnknownVTable, TypeId,
+};
 pub use raw_handle::{ComRaw, NcRawSharedBorrow, NcRawSharedOwner};
 #[doc(hidden)]
 pub use arc::__NcSharedConstructor;

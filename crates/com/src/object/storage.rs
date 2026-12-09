@@ -189,7 +189,6 @@ mod tests {
     #[cfg(feature = "std")]
     #[test]
     fn boxed_target_reborrows_and_cleanup_share_one_allocation() {
-        use crate::lifetime::IUNKNOWN_VTABLE;
         use crate::{IUnknownVTable, NcAbiDigest, NcInterfaceId, guid_from_qualified_name};
         use core::{
             cell::Cell,
@@ -224,8 +223,8 @@ mod tests {
         // SAFETY: both tables use this exact layout. Cell is Send, and every
         // projected borrow comes from the sole owner.
         unsafe impl ComObject for Value {
-            const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
-            const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, &SEND_TABLE];
+            const UNKNOWN_VTABLE: &'static crate::NcObjectUnknownVTable = &crate::NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::Value"));
+            const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE.as_unknown_ptr(), &SEND_TABLE];
 
             unsafe fn borrow_abi_ref<'a>(object: NonNull<c_void>) -> Result<&'a Self, NcStatus> {
                 unsafe { __ComBoxedInner::<Self>::borrow_ref(object) }

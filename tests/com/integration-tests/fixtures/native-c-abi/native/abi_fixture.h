@@ -61,6 +61,14 @@ typedef struct IUnknownVTable {
     const NcInterfaceId *interface_id;
 } IUnknownVTable;
 
+/* Whole class table supplied at slot zero by each owned implementation. */
+typedef struct NcObjectUnknownVTable {
+    IUnknownVTable unknown;
+    NcGuid type_id;
+    const uint8_t *schema;
+    size_t schema_len;
+} NcObjectUnknownVTable;
+
 /* Receiver address and its exact method table, as supplied by the declared slot. */
 typedef struct NcRawInterface {
     void *object;
@@ -81,7 +89,7 @@ typedef struct NcObjectTypeInfo {
     /* Both callbacks receive the original allocation address and must return. */
     void (*destroy_value)(void *object);
     void (*deallocate)(void *object);
-    /* Immutable canonical tables with unique nominal IIDs, including IUnknown. */
+    /* Immutable tables with unique IIDs. Slot zero points to the whole class table. */
     const IUnknownVTable *const *interfaces;
     size_t interface_count;
 } NcObjectTypeInfo;

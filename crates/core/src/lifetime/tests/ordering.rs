@@ -1,6 +1,6 @@
 //! Visibility checks for the two refcount-to-cleanup synchronization edges.
 
-use super::{ROOT, WorkerShared, shared_owner};
+use super::{WorkerShared, shared_owner};
 use crate::{
     ComArc, ComInterface, ComRaw, IUnknownVTable,
     lifetime::{NcObjectTypeInfo, NcSharedLifetimeState},
@@ -26,10 +26,11 @@ struct Storage {
 static TABLE: IUnknownVTable = IUnknownVTable {
     interface_id: &WorkerShared::INTERFACE_ID,
 };
+static CLASS_TABLE: crate::NcObjectUnknownVTable = crate::NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::Ordering"));
 static CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
     destroy_value,
     deallocate,
-    interfaces: [&ROOT as *const IUnknownVTable, &TABLE as *const IUnknownVTable].as_ptr(),
+    interfaces: [CLASS_TABLE.as_unknown_ptr(), &TABLE as *const IUnknownVTable].as_ptr(),
     interface_count: 2,
 };
 

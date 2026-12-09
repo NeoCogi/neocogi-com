@@ -17,8 +17,7 @@ use neocogi_com::{
 
 use crate::__alloc::string::String;
 use crate::__alloc::vec::Vec;
-use crate::lifetime::IUNKNOWN_VTABLE;
-use crate::{ComArc, ComObject, ComRef, ComRaw, __ComSharedInner};
+use crate::{ComArc, ComObject, ComRef, ComRaw, NcObjectUnknownVTable, __ComSharedInner};
 
 #[cfg(all(test, feature = "std"))]
 mod tests;
@@ -72,8 +71,8 @@ struct StringObject {
 // SAFETY: every table selects shared methods on this exact common storage.
 // Both advertised interfaces are Local and retain the same allocation.
 unsafe impl ComObject for BytesObject {
-    const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
-    const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, (&raw const BYTES_VTABLE).cast()];
+    const UNKNOWN_VTABLE: &'static NcObjectUnknownVTable = &NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::BytesObject"));
+    const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE.as_unknown_ptr(), (&raw const BYTES_VTABLE).cast()];
 
     unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: the matched method table and live borrow establish our storage.
@@ -84,8 +83,12 @@ unsafe impl ComObject for BytesObject {
 // SAFETY: the string and bytes thunks both recover the live StringObject
 // payload from this storage. All advertised facets are Local.
 unsafe impl ComObject for StringObject {
-    const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
-    const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, (&raw const STRING_VTABLE).cast(), (&raw const STRING_BYTES_VTABLE).cast()];
+    const UNKNOWN_VTABLE: &'static NcObjectUnknownVTable = &NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::StringObject"));
+    const VTABLES: &'static [*const IUnknownVTable] = &[
+        Self::UNKNOWN_VTABLE.as_unknown_ptr(),
+        (&raw const STRING_VTABLE).cast(),
+        (&raw const STRING_BYTES_VTABLE).cast(),
+    ];
 
     unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: the matched method table and live borrow establish our storage.

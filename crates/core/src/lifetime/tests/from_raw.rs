@@ -31,7 +31,7 @@ static STALE_ALTERNATE_ID: NcInterfaceId = NcInterfaceId::new(AlternateInterface
 static STALE_ALTERNATE_BOX_TABLE: IUnknownVTable = IUnknownVTable { interface_id: &STALE_ALTERNATE_ID };
 /// Both nominal IIDs have one canonical entry, including the exact IUnknown.
 static STALE_BOX_CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
-    interfaces: [&BOX_ROOT as *const IUnknownVTable, &STALE_ALTERNATE_BOX_TABLE as *const IUnknownVTable].as_ptr(),
+    interfaces: [super::BOX_CLASS_TABLE.as_unknown_ptr(), &STALE_ALTERNATE_BOX_TABLE as *const IUnknownVTable].as_ptr(),
     interface_count: 2,
     ..BOX_CLASS
 };
@@ -58,21 +58,21 @@ fn boxed_owner_identity_rejection_destroys_and_frees_once() {
     reject::<IUnknown>(&BOX_CLASS, &MISSING_IDENTITY_BOX_TABLE, NC_E_POINTER);
     // Incoming identity matches, but cannot invent allocation membership.
     reject::<AlternateInterface>(&BOX_CLASS, &UNLISTED_BOX_TABLE, NC_E_NOINTERFACE);
-    reject::<AlternateInterface>(&BOX_CLASS, &BOX_ROOT, NC_E_NOINTERFACE);
+    reject::<AlternateInterface>(&BOX_CLASS, BOX_ROOT, NC_E_NOINTERFACE);
 }
 
 /// A checked boxed transfer with a copied table uses the allocation's canonical table.
 #[test]
 fn boxed_try_from_raw_uses_the_canonical_table_and_destroys_once() {
     let (control, observed) = boxed_allocation();
-    let copied = IUnknownVTable { ..BOX_ROOT };
-    assert_ne!(&copied as *const _, &BOX_ROOT as *const _);
+    let copied = IUnknownVTable { ..*BOX_ROOT };
+    assert_ne!(&copied as *const _, BOX_ROOT as *const _);
     let raw = ComRaw::<IUnknown> { object: control.cast(), vtable: &copied };
     // SAFETY: the copied table matches this genuine boxed allocation. Its
     // identity and the allocation's list of interface tables are readable during conversion.
     let owner = unsafe { crate::ComBox::<IUnknown>::try_from_raw(raw) }.unwrap();
     assert_eq!(owner.as_raw().object, control.cast());
-    assert_eq!(owner.as_raw().vtable, &BOX_ROOT as *const _);
+    assert_eq!(owner.as_raw().vtable, BOX_ROOT as *const _);
     drop(owner);
     assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
@@ -168,11 +168,12 @@ fn raw_mutable_borrow_checks_presence_before_interface_metadata() {
 #[test]
 fn optional_shared_transfer_preserves_the_incoming_view() {
     let (control, observed) = allocation();
-    let copied = IUnknownVTable { ..ROOT };
+    let copied = IUnknownVTable { ..*ROOT };
     let view = ComRaw::<IUnknown> { object: control.cast(), vtable: &copied };
     // SAFETY: This moves the fixture's initial credit with an exact live table.
     let owner = unsafe { crate::ComArc::from_optional_raw(NcRawSharedOwner { view }) }.unwrap();
     assert_eq!(owner.as_raw(), view);
+    assert_eq!(owner.com_typeid().guid, super::SHARED_CLASS_TABLE.type_id);
     assert_eq!(unsafe { &*control }.strong_count.load(Ordering::Relaxed), 1);
     drop(owner);
     assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);

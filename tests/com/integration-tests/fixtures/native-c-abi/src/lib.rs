@@ -232,9 +232,25 @@ mod tests {
         type_info_align: usize,
         boxed_header_size: usize,
         boxed_header_align: usize,
+        class_table_size: usize,
+        class_table_align: usize,
+        class_unknown_offset: usize,
+        class_type_id_offset: usize,
+        class_schema_offset: usize,
+        class_schema_len_offset: usize,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct NcLifecycleCounters {
+        destroyed: core::ffi::c_uint,
+        freed: core::ffi::c_uint,
     }
 
     unsafe extern "C" {
+        fn nc_c_new_shared(counts: *mut NcLifecycleCounters) -> neocogi_com_sdk::NcRawSharedOwner<IUnknown>;
+        fn nc_c_new_boxed(counts: *mut NcLifecycleCounters) -> neocogi_com_sdk::ComRaw<IUnknown>;
+
         /// Borrows one owner and checks C-local digest copies, every byte and absence.
         fn nc_c_exercise_signature(object: neocogi_com_sdk::NcRawSharedBorrow<IUnknown>, expected: *const NcInterfaceId, mismatch: NcStatus) -> i32;
 
@@ -268,6 +284,34 @@ mod tests {
             },
             1
         );
+    }
+
+    #[test]
+    fn native_c_owned_class_ids_are_read_from_the_allocation() {
+        use neocogi_com_sdk::{ComBox, NcGuid, TypeId};
+
+        let mut shared_counts = NcLifecycleCounters::default();
+        let mut boxed_counts = NcLifecycleCounters::default();
+        // SAFETY: Both C constructors return a genuine allocation with the
+        // declared owner policy. Their cleanup counters outlive both owners.
+        let shared =
+            unsafe { ComArc::<IUnknown>::from_optional_raw(nc_c_new_shared(&mut shared_counts)) }.expect("C shared allocation");
+        let boxed = unsafe { ComBox::<IUnknown>::try_from_raw(nc_c_new_boxed(&mut boxed_counts)) }.unwrap();
+        assert_eq!(
+            shared.com_typeid(),
+            TypeId {
+                guid: "e9b628e0-e2a4-54f4-82b1-434b1049b3f2".parse::<NcGuid>().unwrap()
+            }
+        );
+        assert_eq!(
+            boxed.com_typeid(),
+            TypeId {
+                guid: "9d834d8f-c817-58c7-9311-c98bf1a19935".parse::<NcGuid>().unwrap()
+            }
+        );
+        drop((shared, boxed));
+        assert_eq!((shared_counts.destroyed, shared_counts.freed), (1, 1));
+        assert_eq!((boxed_counts.destroyed, boxed_counts.freed), (1, 1));
     }
 
     /// An independent C caller can negotiate using its own fixed-width digest.
@@ -327,7 +371,7 @@ mod tests {
     fn native_abi_layouts() -> NativeAbiLayouts {
         use core::mem::{align_of, offset_of, size_of};
         use neocogi_com_sdk::{
-            NcRawSharedBorrow, NcRawSharedOwner, NcSharedWeakRaw,
+            NcObjectUnknownVTable, NcRawSharedBorrow, NcRawSharedOwner, NcSharedWeakRaw,
             lifetime::{NcBoxedLifetimeState, NcObjectTypeInfo},
         };
 
@@ -374,6 +418,12 @@ mod tests {
             type_info_align: align_of::<NcObjectTypeInfo>(),
             boxed_header_size: size_of::<NcBoxedLifetimeState>(),
             boxed_header_align: align_of::<NcBoxedLifetimeState>(),
+            class_table_size: size_of::<NcObjectUnknownVTable>(),
+            class_table_align: align_of::<NcObjectUnknownVTable>(),
+            class_unknown_offset: offset_of!(NcObjectUnknownVTable, unknown),
+            class_type_id_offset: offset_of!(NcObjectUnknownVTable, type_id),
+            class_schema_offset: offset_of!(NcObjectUnknownVTable, schema),
+            class_schema_len_offset: offset_of!(NcObjectUnknownVTable, schema_len),
         }
     }
 

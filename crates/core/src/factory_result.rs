@@ -155,7 +155,7 @@ mod tests {
         ffi::c_void,
         sync::atomic::{AtomicU32, Ordering::Relaxed},
     };
-    use crate::lifetime::{NcObjectTypeInfo, NcSharedLifetimeState, IUNKNOWN_VTABLE};
+    use crate::lifetime::{NcObjectTypeInfo, NcSharedLifetimeState};
     use crate::{ComRaw, IUnknownVTable, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_INVALID_ARG, NC_E_NOINTERFACE, NC_E_POINTER, NcAbiDigest};
 
     /// Local test interface with the common prefix and a distinct signed identity.
@@ -202,10 +202,11 @@ mod tests {
         probe.freed.fetch_add(1, Relaxed);
     }
 
+    static CLASS_TABLE: crate::NcObjectUnknownVTable = crate::NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::Allocation"));
     static CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
         destroy_value: destroy,
         deallocate: free,
-        interfaces: [&IUNKNOWN_VTABLE as *const _, &PROBE_TABLE as *const _].as_ptr(),
+        interfaces: [CLASS_TABLE.as_unknown_ptr(), &PROBE_TABLE as *const _].as_ptr(),
         interface_count: 2,
     };
 

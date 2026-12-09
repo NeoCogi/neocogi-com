@@ -17,7 +17,7 @@ use core::{
     sync::atomic::{AtomicUsize, Ordering, fence},
 };
 pub use crate::object::IUNKNOWN_VTABLE;
-use crate::{IUnknown, IUnknownVTable, NcInterfaceId, NcStatus, arc::NonNullComRaw};
+use crate::{IUnknown, IUnknownVTable, NcInterfaceId, NcObjectUnknownVTable, NcStatus, arc::NonNullComRaw};
 
 /// Immutable cleanup callbacks and interface tables for one implementation.
 ///
@@ -38,13 +38,23 @@ pub struct NcObjectTypeInfo {
     /// Frees storage in its allocating module after value destruction has returned.
     pub deallocate: unsafe extern "C" fn(*mut c_void),
     /// Pointer to the implementation's array of vtable pointers, one per implemented
-    /// interface IID. Entry zero points to its `IUnknown` vtable. Every entry
-    /// stays readable until the allocation is freed.
+    /// interface IID. Entry zero points to the whole [`NcObjectUnknownVTable`] through
+    /// its `IUnknown` prefix. Every entry stays readable until the allocation is freed.
     pub interfaces: *const *const IUnknownVTable,
     /// Number of vtable pointers in `interfaces`.
     pub interface_count: usize,
 }
 impl NcObjectTypeInfo {
+    /// Reads the owned class metadata behind the standalone `IUnknown` table.
+    ///
+    /// # Safety
+    /// The producer supplies a nonempty, readable catalog. Its first pointer
+    /// addresses the whole immutable class table for the returned borrow.
+    pub unsafe fn class_table(&self) -> &NcObjectUnknownVTable {
+        // SAFETY: the catalog's first pointer was derived from the whole table.
+        unsafe { &*(*self.interfaces).cast::<NcObjectUnknownVTable>() }
+    }
+
     /// Returns the allocating module's `IUnknown` vtable at `interfaces[0]`.
     ///
     /// # Safety
@@ -71,6 +81,15 @@ pub struct NcSharedLifetimeState {
     weak_count: AtomicUsize,
 }
 impl NcSharedLifetimeState {
+    /// Borrows the type metadata kept live by a matching owned allocation.
+    ///
+    /// # Safety
+    /// The caller retains the initialized allocation and its immutable type info.
+    pub(crate) unsafe fn type_info(&self) -> &NcObjectTypeInfo {
+        // SAFETY: the caller retains this allocation and its type information.
+        unsafe { &*self.type_info }
+    }
+
     /// Starts one shared owner and one implicit weak reference before publication.
     pub const fn new(type_info: &'static NcObjectTypeInfo) -> Self {
         Self {
@@ -92,6 +111,15 @@ pub struct NcBoxedLifetimeState {
 }
 
 impl NcBoxedLifetimeState {
+    /// Borrows the type metadata kept live by a matching owned allocation.
+    ///
+    /// # Safety
+    /// The caller retains the initialized allocation and its immutable type info.
+    pub(crate) unsafe fn type_info(&self) -> &NcObjectTypeInfo {
+        // SAFETY: the caller retains this allocation and its type information.
+        unsafe { &*self.type_info }
+    }
+
     /// Initializes the metadata prefix for an allocation with one boxed owner.
     pub const fn new(type_info: &'static NcObjectTypeInfo) -> Self {
         Self { type_info }

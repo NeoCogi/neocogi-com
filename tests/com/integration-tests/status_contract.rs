@@ -75,7 +75,7 @@ fn generated_thunks_normalize_only_non_negative_errors_for_every_return_shape() 
 #[test]
 fn generated_thunks_normalize_receiver_borrow_errors() {
     use core::ffi::c_void;
-    use neocogi_com_sdk::{ComObject, ComRaw, ComRef, IUnknownVTable, lifetime::IUNKNOWN_VTABLE};
+    use neocogi_com_sdk::{ComObject, ComRaw, ComRef, IUnknownVTable};
 
     struct ReceiverWithBorrowError {
         status: NcStatus,
@@ -84,8 +84,9 @@ fn generated_thunks_normalize_receiver_borrow_errors() {
     // SAFETY: test-only object whose borrow hook intentionally returns a configured
     // status before method entry; its table is never used for Retain/Release.
     unsafe impl ComObject for ReceiverWithBorrowError {
-        const UNKNOWN_VTABLE: &'static IUnknownVTable = &IUNKNOWN_VTABLE;
-        const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE];
+        const UNKNOWN_VTABLE: &'static neocogi_com_sdk::NcObjectUnknownVTable =
+            &neocogi_com_sdk::NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::ReceiverWithBorrowError"));
+        const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE.as_unknown_ptr()];
 
         unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
             // SAFETY: the caller passes the address of the live receiver below.

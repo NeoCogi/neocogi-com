@@ -201,6 +201,15 @@ mod generic_constructor_names {
             marker: PhantomData,
         });
         let weak = pointer.downgrade();
+        let other = ComArc::<ICounterAbi>::new(__NcInterface2::<u32, u8, 9> {
+            value: Cell::new(35),
+            marker: PhantomData,
+        });
+        let unknown = pointer.query::<neocogi_com_sdk::IUnknown>().unwrap();
+        assert_eq!(pointer.com_typeid(), other.com_typeid());
+        assert_eq!(pointer.com_typeid(), unknown.com_typeid());
+        assert_eq!(pointer.com_typeid().guid, <Model as neocogi_com_sdk::ComObject>::UNKNOWN_VTABLE.type_id);
+        drop(unknown);
         assert_eq!(pointer.value(), Ok(42));
         pointer.set_value(36).unwrap();
         assert_eq!(weak.upgrade().unwrap().unwrap().value(), Ok(43));

@@ -4,10 +4,12 @@
 //! and empty method descriptor. Generated and built-in interfaces implement
 //! [`ComInterface`] to describe their identity, vtable type, and common identity prefix, independent of object layout.
 
-use crate::guid::NcGuid;
+use core::{ffi::c_void, ptr::NonNull};
+
+use crate::guid::{NcGuid, NC_COM_GUID_NAMESPACE, guid_from_name};
 use crate::metadata::{NcInterfaceDescriptor, NcInterfaceId, NcStaticUtf8};
 use crate::abi_digest::NcAbiDigest;
-use crate::NcAbiThreadingMode;
+use crate::{NcAbiThreadingMode, NcStatus};
 
 /// Interface identifier for [`IUnknown`].
 pub const IID_IUNKNOWN: NcGuid = NcGuid::from_fields(0x0000_0000, 0x0000, 0x0000, [0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46]);
@@ -57,6 +59,83 @@ pub static IUNKNOWN_VTABLE: IUnknownVTable = IUnknownVTable { interface_id: &IUN
 // immutable static identity metadata. Sharing the table does not grant cross-thread access to an object.
 unsafe impl Sync for IUnknownVTable {}
 
+/// Identifies an owned class declaration, or an exact saved class schema.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct TypeId {
+    /// Canonical class GUID. File object IDs identify allocations separately.
+    pub guid: NcGuid,
+}
+
+/// Exact `IUnknown` table in slot zero of an owned class's interface catalog.
+///
+/// Callable interface tables and stack-bound views use only `IUnknownVTable`.
+/// This extension is read through the owned allocation's type information.
+#[repr(C)]
+pub struct NcObjectUnknownVTable {
+    /// Exact `IUnknown` prefix used by ordinary interface dispatch.
+    pub unknown: IUnknownVTable,
+    /// Class or saved-schema GUID.
+    pub type_id: NcGuid,
+    /// Immutable canonical saved field description, null for ordinary classes.
+    pub schema: *const u8,
+    /// Number of readable schema bytes. An ordinary class supplies zero.
+    pub schema_len: usize,
+}
+
+impl NcObjectUnknownVTable {
+    /// Builds the owned table of an ordinary Rust class declaration.
+    ///
+    /// The name is the declaration's qualified Rust path. Different generic
+    /// instantiations of the declaration share its ordinary class GUID.
+    pub const fn ordinary(qualified_name: &str) -> Self {
+        const NAMESPACE: NcGuid = guid_from_name(NC_COM_GUID_NAMESPACE, b"neocogi.owned-class.v1");
+        Self {
+            unknown: IUnknownVTable { interface_id: &IUNKNOWN_INTERFACE_ID },
+            type_id: guid_from_name(NAMESPACE, qualified_name.as_bytes()),
+            schema: core::ptr::null(),
+            schema_len: 0,
+        }
+    }
+
+    /// Returns the prefix pointer with provenance for the entire class table.
+    pub const fn as_unknown_ptr(&self) -> *const IUnknownVTable {
+        (self as *const Self).cast()
+    }
+}
+
+// SAFETY: this table itself is immutable, and reading its schema pointer
+// requires the owned producer's contract. Sharing it grants no object access.
+unsafe impl Sync for NcObjectUnknownVTable {}
+
+/// Construction proof connecting generated projections to a concrete Rust value.
+///
+/// # Safety
+///
+/// An implementation recovers the exact initialized value from its class's
+/// shared or boxed storage. The interface tables and the lifetime header must
+/// agree for every instance. Shared storage permits only shared value access.
+/// Every advertised interface fulfills its own signed threading minimum.
+/// Shared and boxed owners carry the mode of their selected interface. The supplied mode covers inherited and
+/// same-object dispatch, retain, release, promotion and implementation cleanup where
+/// applicable. A transferable handle can put destruction or deallocation on a
+/// different thread, including deallocation after the final weak release.
+pub unsafe trait ComObject: Sized + 'static {
+    /// The allocating module's owned class table, also stored in `VTABLES[0]`.
+    const UNKNOWN_VTABLE: &'static NcObjectUnknownVTable;
+    /// Immutable exact tables for this storage. Slot zero points to the whole
+    /// class table through its `IUnknown` prefix.
+    const VTABLES: &'static [*const crate::IUnknownVTable];
+
+    /// Recovers the live target for a shared borrow.
+    ///
+    /// # Safety
+    /// The receiver must address the exact matching initialized storage.
+    /// The caller must retain the implementation and grant shared target access for
+    /// the requested lifetime.
+    unsafe fn borrow_abi_ref<'a>(object: NonNull<c_void>) -> Result<&'a Self, NcStatus>;
+}
+
 /// Metadata and raw-pair contract implemented by every COM ABI interface type.
 ///
 /// Define callable contracts in `.ncidl`; the compiler emits this implementation.
@@ -98,7 +177,9 @@ unsafe impl Sync for IUnknownVTable {}
 ///   uses the selected interface's permissions.
 /// - Ownership transfers are governed by the declaring ABI slot. A shared
 ///   owner relies on a common shared lifetime header whose interface tables include the selected interface.
-///   A boxed owner relies on the allocation's boxed lifetime header.
+///   A boxed owner relies on the allocation's boxed lifetime header. In both
+///   headers, slot zero of the allocation's type information points to the
+///   full, readable [`NcObjectUnknownVTable`].
 ///
 /// Violating these invariants can make safe operations such as
 /// [`crate::ComArc::query`], `Clone`, or `Drop` cause undefined behavior.

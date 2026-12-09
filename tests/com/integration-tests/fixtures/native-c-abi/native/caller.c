@@ -258,6 +258,7 @@ typedef struct NativeAbiLayouts {
     size_t shared_borrow_size, shared_borrow_align, shared_borrow_view_offset;
     size_t weak_size, weak_align, weak_control_offset;
     size_t type_info_size, type_info_align, boxed_header_size, boxed_header_align;
+    size_t class_table_size, class_table_align, class_unknown_offset, class_type_id_offset, class_schema_offset, class_schema_len_offset;
 } NativeAbiLayouts;
 
 /* The ABI pair has no hidden allocation, header pointer, or ownership counter. */
@@ -346,7 +347,13 @@ int32_t nc_c_validate_abi_layouts(const NativeAbiLayouts *layouts) {
         layouts->type_info_size == sizeof(NcObjectTypeInfo) &&
         layouts->type_info_align == _Alignof(NcObjectTypeInfo) &&
         layouts->boxed_header_size == sizeof(NcBoxedLifetimeState) &&
-        layouts->boxed_header_align == _Alignof(NcBoxedLifetimeState);
+        layouts->boxed_header_align == _Alignof(NcBoxedLifetimeState) &&
+        layouts->class_table_size == sizeof(NcObjectUnknownVTable) &&
+        layouts->class_table_align == _Alignof(NcObjectUnknownVTable) &&
+        layouts->class_unknown_offset == offsetof(NcObjectUnknownVTable, unknown) &&
+        layouts->class_type_id_offset == offsetof(NcObjectUnknownVTable, type_id) &&
+        layouts->class_schema_offset == offsetof(NcObjectUnknownVTable, schema) &&
+        layouts->class_schema_len_offset == offsetof(NcObjectUnknownVTable, schema_len);
 }
 
 static int failed(NcStatus status) {
@@ -772,8 +779,11 @@ static const IUnknownVTable FACTORY_TABLE = { &factory_contract };
 static const IUnknownVTable FACTORY_WITHOUT_ID = { NULL };
 static const uint8_t ROOT_DIGEST[32] = NC_IUNKNOWN_ABI_DIGEST_INIT;
 static const NcInterfaceId ROOT_ID = { NC_IUNKNOWN_IID_INIT, { &ROOT_DIGEST } };
-static const IUnknownVTable ROOT_TABLE = { &ROOT_ID };
-static const IUnknownVTable *const FACTORY_TABLES[] = { &ROOT_TABLE };
+static const NcObjectUnknownVTable ROOT_TABLE = {
+    { &ROOT_ID }, { UINT32_C(0xfc6f9560), UINT16_C(0xb419), UINT16_C(0x50ad), { 0x81, 0x24, 0xb0, 0x4a, 0xb0, 0xad, 0x48, 0x0f } },
+    NULL, 0
+};
+static const IUnknownVTable *const FACTORY_TABLES[] = { &ROOT_TABLE.unknown };
 static const NcObjectTypeInfo FACTORY_INFO = { destroy_factory, deallocate_factory, FACTORY_TABLES, 1 };
 
 void nc_c_prepare_native_factory(const NcInterfaceId *identity, NcStatus status) {
@@ -789,7 +799,7 @@ unsigned nc_c_factory_releases(void) { return factory_released; }
 unsigned nc_c_factory_frees(void) { return factory_freed; }
 
 NcRawSharedBorrow nc_c_factory_borrow(void) { return (NcRawSharedBorrow){ { factory_current, &FACTORY_TABLE } }; }
-const IUnknownVTable *nc_c_factory_iunknown_vtable(void) { return &ROOT_TABLE; }
+const IUnknownVTable *nc_c_factory_iunknown_vtable(void) { return &ROOT_TABLE.unknown; }
 
 /* A negative result must never inspect either word of the inactive owner. */
 static NcFactoryResult native_factory_failure(NcStatus status) {
@@ -830,6 +840,9 @@ typedef struct NcBoxedCAllocation {
     NcBoxedLifetimeState lifetime;
     NcLifecycleCounters *counters;
 } NcBoxedCAllocation;
+_Static_assert(offsetof(NcObjectUnknownVTable, unknown) == 0, "class table IUnknown prefix");
+_Static_assert(offsetof(NcObjectUnknownVTable, type_id) == sizeof(void *), "class GUID offset");
+_Static_assert(sizeof(NcObjectUnknownVTable) == 3 * sizeof(void *) + sizeof(NcGuid), "owned class table size");
 _Static_assert(sizeof(NcObjectTypeInfo) == 4 * sizeof(void *), "object type information size");
 _Static_assert(offsetof(NcObjectTypeInfo, destroy_value) == 0, "object cleanup callback offset");
 _Static_assert(offsetof(NcObjectTypeInfo, deallocate) == sizeof(void *), "object deallocate callback offset");
@@ -845,6 +858,20 @@ static void nc_c_boxed_free(void *object) {
     NcBoxedCAllocation *storage = object;
     storage->counters->freed += 1;
     free(storage);
+}
+
+static const NcObjectUnknownVTable BOXED_ROOT_TABLE = {
+    { &ROOT_ID }, { UINT32_C(0x9d834d8f), UINT16_C(0xc817), UINT16_C(0x58c7), { 0x93, 0x11, 0xc9, 0x8b, 0xf1, 0xa1, 0x99, 0x35 } },
+    NULL, 0
+};
+static const IUnknownVTable *const BOXED_TABLES[] = { &BOXED_ROOT_TABLE.unknown };
+static const NcObjectTypeInfo BOXED_INFO = { nc_c_boxed_destroy, nc_c_boxed_free, BOXED_TABLES, 1 };
+
+NcRawInterface nc_c_new_boxed(NcLifecycleCounters *counters) {
+    NcBoxedCAllocation *boxed = malloc(sizeof(*boxed));
+    if (!boxed) return (NcRawInterface){0};
+    *boxed = (NcBoxedCAllocation){ { &BOXED_INFO }, counters };
+    return (NcRawInterface){ boxed, &BOXED_ROOT_TABLE.unknown };
 }
 
 /* Boxed disposal uses the sole-owner slot and the header's matched callbacks. */
@@ -874,11 +901,9 @@ int nc_c_exercise_split_lifetimes(const NcInterfaceId *rust_root, size_t rust_si
     if (!shared.view.object || !exact_identity(shared.view.vtable, rust_root)) return 0;
     if (!nc_c_exercise_weak(shared, rust_root)) return 0;
 
-    const NcObjectTypeInfo boxed_info = { nc_c_boxed_destroy, nc_c_boxed_free, FACTORY_TABLES, 1 };
-    NcBoxedCAllocation *boxed = malloc(sizeof(*boxed));
-    if (!boxed) return 0;
-    *boxed = (NcBoxedCAllocation){ { &boxed_info }, &boxed_counts };
-    nc_c_dispose_boxed((IUnknown){ boxed, &ROOT_TABLE });
+    NcRawInterface boxed = nc_c_new_boxed(&boxed_counts);
+    if (!boxed.object || !exact_identity(boxed.vtable, rust_root)) return 0;
+    nc_c_dispose_boxed(boxed);
     return shared_counts.freed == 1 && boxed_counts.freed == 1 &&
         shared_counts.destroyed == 1 && boxed_counts.destroyed == 1;
 }

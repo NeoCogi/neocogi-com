@@ -14,7 +14,7 @@ fn shared_value_decodes_a_typed_shared_borrow() {
     use crate::{ComArc, ComValue, NcAbiDigest, NcRawSharedBorrow, ValueBudget, NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_POINTER};
 
     let (control, observed) = allocation();
-    let original = ComRaw::<IUnknown> { object: control.cast(), vtable: &ROOT };
+    let original = ComRaw::<IUnknown> { object: control.cast(), vtable: ROOT };
     let raw_owner = NcRawSharedOwner { view: original };
     assert_eq!(raw_owner.as_raw_shared_borrow().view, original);
     // SAFETY: The fixture transfers its initial credit and exact root table.
@@ -78,7 +78,7 @@ fn strong_field_preflight_precedes_retain_and_leaves_the_original_credit() {
 
     for (values, depth) in [(0, 1), (1, 0), (1, 1)] {
         let (control, observed) = allocation();
-        let view = ComRaw::<IUnknown> { object: control.cast(), vtable: &ROOT };
+        let view = ComRaw::<IUnknown> { object: control.cast(), vtable: ROOT };
         // SAFETY: this pair transfers the fixture's sole live strong owner.
         let owner = unsafe { ComArc::from_raw(shared_owner(view)) };
         let weak = owner.downgrade();
@@ -188,7 +188,8 @@ unsafe extern "C" fn free<Lifetime, Weak>(control: *mut c_void) {
     allocation.observations.freed.fetch_add(1, Ordering::SeqCst);
     drop(allocation);
 }
-use super::IUNKNOWN_VTABLE as ROOT;
+static SHARED_CLASS_TABLE: crate::NcObjectUnknownVTable = crate::NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::Shared"));
+static ROOT: &IUnknownVTable = &SHARED_CLASS_TABLE.unknown;
 
 fn shared_owner<T: ComInterface + ?Sized>(view: ComRaw<T>) -> NcRawSharedOwner<T> {
     NcRawSharedOwner { view }
@@ -211,7 +212,7 @@ static ALTERNATE_ROOT: IUnknownVTable = IUnknownVTable {
 static CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
     destroy_value: destroy::<NcSharedLifetimeState, crate::ComWeak<IUnknown>>,
     deallocate: free::<NcSharedLifetimeState, crate::ComWeak<IUnknown>>,
-    interfaces: [&ROOT as *const IUnknownVTable, &ALTERNATE_ROOT as *const IUnknownVTable].as_ptr(),
+    interfaces: [SHARED_CLASS_TABLE.as_unknown_ptr(), &ALTERNATE_ROOT as *const IUnknownVTable].as_ptr(),
     interface_count: 2,
 };
 /// Allocates a fully initialized implementation object with one shared owner.
@@ -235,8 +236,8 @@ fn downgrade_uses_the_original_header_only() {
     let (source, source_counts) = allocation();
     let (other, other_counts) = allocation();
     // SAFETY: Both allocations supply one strong reference and matching root storage.
-    let source_owner = unsafe { crate::ComArc::<IUnknown>::from_raw(shared_owner(ComRaw { object: source.cast(), vtable: &ROOT })) };
-    let other_owner = unsafe { crate::ComArc::<IUnknown>::from_raw(shared_owner(ComRaw { object: other.cast(), vtable: &ROOT })) };
+    let source_owner = unsafe { crate::ComArc::<IUnknown>::from_raw(shared_owner(ComRaw { object: source.cast(), vtable: ROOT })) };
+    let other_owner = unsafe { crate::ComArc::<IUnknown>::from_raw(shared_owner(ComRaw { object: other.cast(), vtable: ROOT })) };
     let weak = source_owner.downgrade();
     assert_eq!(weak.as_raw().control, source);
     unsafe {
@@ -276,10 +277,11 @@ fn worker_allocation(observed: &Arc<Observations>) -> crate::ComArc<WorkerShared
     static WORKER_TABLE: IUnknownVTable = IUnknownVTable {
         interface_id: &WorkerShared::INTERFACE_ID,
     };
+    static WORKER_CLASS_TABLE: crate::NcObjectUnknownVTable = crate::NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::WorkerShared"));
     static WORKER_CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
         destroy_value: destroy::<NcSharedLifetimeState, ()>,
         deallocate: free::<NcSharedLifetimeState, ()>,
-        interfaces: [&ROOT as *const IUnknownVTable, &WORKER_TABLE as *const IUnknownVTable].as_ptr(),
+        interfaces: [WORKER_CLASS_TABLE.as_unknown_ptr(), &WORKER_TABLE as *const IUnknownVTable].as_ptr(),
         interface_count: 2,
     };
     let object = Box::into_raw(Box::new(Allocation::<NcSharedLifetimeState, ()> {
@@ -372,8 +374,8 @@ fn concurrent_explicit_weak_releases_free_once() {
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
 
-/// The boxed fixture uses the same root identity table.
-use super::IUNKNOWN_VTABLE as BOX_ROOT;
+static BOX_CLASS_TABLE: crate::NcObjectUnknownVTable = crate::NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::Boxed"));
+static BOX_ROOT: &IUnknownVTable = &BOX_CLASS_TABLE.unknown;
 
 /// A distinct boxed projection with the same owner and backing.
 static BOX_ALTERNATE_ROOT: IUnknownVTable = IUnknownVTable {
@@ -384,13 +386,13 @@ static BOX_ALTERNATE_ROOT: IUnknownVTable = IUnknownVTable {
 static BOX_CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
     destroy_value: destroy::<NcBoxedLifetimeState, ()>,
     deallocate: free::<NcBoxedLifetimeState, ()>,
-    interfaces: [&BOX_ROOT as *const IUnknownVTable].as_ptr(),
+    interfaces: [BOX_CLASS_TABLE.as_unknown_ptr()].as_ptr(),
     interface_count: 1,
 };
 
 /// The projection fixture also exposes an alternate exact interface.
 static BOX_PROJECTION_CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
-    interfaces: [&BOX_ROOT as *const IUnknownVTable, &BOX_ALTERNATE_ROOT as *const IUnknownVTable].as_ptr(),
+    interfaces: [BOX_CLASS_TABLE.as_unknown_ptr(), &BOX_ALTERNATE_ROOT as *const IUnknownVTable].as_ptr(),
     interface_count: 2,
     ..BOX_CLASS
 };
@@ -523,7 +525,7 @@ fn checked_projection_balances_all_ownership_paths() {
         assert_eq!(NcSharedLifetimeState::release(present(control)), 1);
         let promoted = upgrade(control, &crate::IUNKNOWN_INTERFACE_ID).unwrap().unwrap();
         assert_eq!(NcSharedLifetimeState::release(present(promoted.object.cast())), 1);
-        assert_eq!((*control).try_cast(&crate::IUNKNOWN_INTERFACE_ID).unwrap(), NonNull::from(&ROOT));
+        assert_eq!((*control).try_cast(&crate::IUNKNOWN_INTERFACE_ID).unwrap(), NonNull::from(ROOT));
         assert_eq!((*control).strong_count.load(Ordering::Relaxed), 1);
         assert_eq!(NcSharedLifetimeState::release(present(control)), 0);
         assert_eq!(upgrade(control, &wrong).unwrap(), None);
@@ -550,7 +552,7 @@ fn erased_factory_uses_slot_zero_without_retaining() {
         let result = crate::NcFactoryResult::__nc_from_validated_raw(input);
         let owner = result.__nc_complete_erased().unwrap();
         assert_eq!(owner.as_raw().object, control.cast());
-        assert_eq!(owner.as_raw().vtable, &ROOT as *const _);
+        assert_eq!(owner.as_raw().vtable, ROOT as *const _);
         assert_eq!(header.strong_count.load(Ordering::Relaxed), isize::MAX as usize);
         header.strong_count.store(1, Ordering::Relaxed);
         drop(owner);
@@ -622,12 +624,7 @@ fn count_exhaustion_never_wraps_or_changes_the_counter() {
 fn borrowed_box_queries_share_identity_and_preserve_the_owner() {
     let (control, observed) = boxed_allocation_with_type_info(&BOX_PROJECTION_CLASS);
     // SAFETY: this fixture transfers the initialized sole owner with its exact root table.
-    let mut owner = unsafe {
-        crate::ComBox::<IUnknown>::from_raw(ComRaw {
-            object: control.cast(),
-            vtable: &BOX_ROOT,
-        })
-    };
+    let mut owner = unsafe { crate::ComBox::<IUnknown>::from_raw(ComRaw { object: control.cast(), vtable: BOX_ROOT }) };
     let raw = owner.as_raw();
     {
         let projection = owner.query_ref::<AlternateInterface>().unwrap();
@@ -656,6 +653,13 @@ fn policy_headers_keep_metadata_first_and_have_expected_sizes() {
     assert_eq!(size_of::<NcBoxedLifetimeState>(), word);
     assert_eq!(align_of::<NcSharedLifetimeState>(), align_of::<usize>());
     assert_eq!(align_of::<NcBoxedLifetimeState>(), align_of::<usize>());
+    assert_eq!(size_of::<IUnknownVTable>(), word);
+    let guid = size_of::<crate::NcGuid>();
+    assert_eq!(size_of::<crate::NcObjectUnknownVTable>(), 3 * word + guid);
+    assert_eq!(offset_of!(crate::NcObjectUnknownVTable, unknown), 0);
+    assert_eq!(offset_of!(crate::NcObjectUnknownVTable, type_id), word);
+    assert_eq!(offset_of!(crate::NcObjectUnknownVTable, schema), word + guid);
+    assert_eq!(offset_of!(crate::NcObjectUnknownVTable, schema_len), 2 * word + guid);
     assert_eq!(size_of::<NcObjectTypeInfo>(), 4 * word);
     assert_eq!(offset_of!(NcObjectTypeInfo, destroy_value), 0);
     assert_eq!(offset_of!(NcObjectTypeInfo, deallocate), word);
@@ -688,10 +692,13 @@ fn either_policy_frees_without_an_extra_weak_only_phase() {
 fn root_identity_is_independent_of_ownership() {
     let (shared, shared_observed) = allocation();
     let (boxed, boxed_observed) = boxed_allocation();
-    let pair = ComRaw { object: shared.cast(), vtable: &ROOT };
+    let pair = ComRaw { object: shared.cast(), vtable: ROOT };
     let owner = unsafe { crate::ComArc::<IUnknown>::from_raw(shared_owner(pair)) };
-    let boxed = unsafe { crate::ComBox::<IUnknown>::from_raw(ComRaw { object: boxed.cast(), vtable: &ROOT }) };
-    assert_eq!(owner.as_raw().vtable, boxed.as_raw().vtable);
+    let boxed = unsafe { crate::ComBox::<IUnknown>::from_raw(ComRaw { object: boxed.cast(), vtable: BOX_ROOT }) };
+    // The callable signatures agree, while the fixture classes retain their own identities.
+    assert_eq!(unsafe { *(*owner.as_raw().vtable).interface_id }, IUnknown::INTERFACE_ID);
+    assert_eq!(unsafe { *(*boxed.as_raw().vtable).interface_id }, IUnknown::INTERFACE_ID);
+    assert_ne!(owner.com_typeid(), boxed.com_typeid());
     drop((owner, boxed));
     for observed in [shared_observed, boxed_observed] {
         assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
@@ -769,7 +776,7 @@ fn shared_counter_contenders_claim_the_last_credit_once() {
 fn shared_diagnostics_cap_without_losing_owners() {
     let cap = u32::MAX as usize;
     let (control, observed) = allocation();
-    let raw = crate::ComRaw::<IUnknown> { object: control.cast(), vtable: &ROOT };
+    let raw = crate::ComRaw::<IUnknown> { object: control.cast(), vtable: ROOT };
     // SAFETY: one real strong owner keeps this fixture live. The synthetic
     // counts are private to this test and are restored before final teardown.
     let (first, second, full, remaining) = unsafe {

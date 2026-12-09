@@ -60,7 +60,7 @@ metadata, raw tokens and bootstrap names to this development contract.
 A concrete Rust type implements an interface by supplying its methods. A factory is an object that constructs other objects. A plugin is the module that exports a descriptor and a factory entry point. Host code can implement interfaces too.
 
 Every owned COM object implements `IUnknown`, the base interface. Its ID is
-reserved. Its vtable contains the interface identity and has no callable methods.
+reserved. Its vtable prefix contains the interface identity and has no callable methods.
 NCIDL rejects another interface that claims this ID.
 
 `NcObjectTypeInfo::interfaces` points to an array of vtable pointers, one per
@@ -399,6 +399,13 @@ A box has a one-word metadata prefix. Both point to the same four-word type
 information layout.
 
 ```c
+typedef struct NcObjectUnknownVTable {
+    IUnknownVTable unknown;
+    NcGuid type_id;
+    const uint8_t *schema;
+    size_t schema_len;
+} NcObjectUnknownVTable;
+
 typedef struct NcObjectTypeInfo {
     void (*destroy_value)(void *object);
     void (*deallocate)(void *object);
@@ -423,8 +430,18 @@ static inline void nc_dispose_boxed(NcRawInterface owner) {
 
 The callbacks destroy the initialized value and free the storage in its
 allocating binary. The interface table array is immutable and contains one
-vtable per IID, with `IUnknown` first. Ownership follows construction
-and the declared slot. The type information carries no ownership tag.
+vtable per IID. Slot zero points to the complete `NcObjectUnknownVTable`
+through its exact `IUnknown` prefix. This is required of native and generated
+owned producers even for ordinary nonpersistent classes. A null schema
+pointer and zero length describe an ordinary class. A nonempty schema names
+immutable readable bytes for the lifetime of the class table. The ordinary
+Rust class GUID uses its qualified declaration path, shared by all generic
+instantiations of that declaration. The GUID of a live owner comes from slot
+zero of the allocation's type info even when its selected callable table is
+another facet or an alternate exact `IUnknown` view. Scoped stack views and
+ordinary callable vtable prefixes keep the one-word `IUnknownVTable`.
+Ownership follows construction and the declared slot. The type information
+carries no ownership tag.
 
 Checked adoption validates presence and exact interface identity. An owner
 rejected after transfer is released through its declared policy. Shared weak

@@ -235,6 +235,8 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     /// reference on a common shared header at the original object address.
     /// The header's immutable table array includes this view's exact signed identity,
     /// even if the incoming callable table is an alternate for that identity.
+    /// The header supplies [`crate::lifetime::NcObjectTypeInfo`] with the full
+    /// owned class table at slot zero.
     /// The selected interface authorizes the implementation lifecycle on this thread
     /// and any worker it permits. Both addresses must be non-null.
     pub unsafe fn from_raw(raw: NcRawSharedOwner<T>) -> Self {
@@ -262,6 +264,15 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     #[doc(hidden)]
     pub unsafe fn __nc_from_non_null_parts(object: NonNull<c_void>, vtable: NonNull<T::VTable>) -> Self {
         Self { raw: NonNullComRaw { object, vtable } }
+    }
+
+    /// Identifies the class through the owned allocation's type information.
+    /// The selected callable interface does not affect this identity.
+    pub fn com_typeid(&self) -> crate::TypeId {
+        // SAFETY: this typed owner retains the matching lifetime header and
+        // the allocating class's immutable extended table.
+        let table = unsafe { self.raw.object.cast::<NcSharedLifetimeState>().as_ref().type_info().class_table() };
+        crate::TypeId { guid: table.type_id }
     }
 
     /// Provides the object and selected method table for dispatch.

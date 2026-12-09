@@ -10,7 +10,7 @@ test_contracts::borrowed_calls!();
 use neocogi_com_sdk::{
     ComArc, ComInterface, ComRaw, ComRef, ComWeak, IUnknownVTable, NC_E_ABI_VERSION, NC_E_CLOSED, NC_E_INVALID_ARG, NC_OK, NcOutputBuffer, NcRawSharedOwner,
     NcStatus,
-    lifetime::{IUNKNOWN_VTABLE, NcObjectTypeInfo, NcSharedLifetimeState},
+    lifetime::{NcObjectTypeInfo, NcSharedLifetimeState},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -50,10 +50,11 @@ unsafe extern "C" fn free(object: *mut c_void) {
     returned.events.freed.set(returned.events.freed.get() + 1);
 }
 
+static CLASS_TABLE: neocogi_com_sdk::NcObjectUnknownVTable = neocogi_com_sdk::NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::Returned"));
 static CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
     destroy_value: destroy,
     deallocate: free,
-    interfaces: [&IUNKNOWN_VTABLE as *const _, (&raw const RESULT_TABLE).cast(), (&raw const RESULT_BASE).cast()].as_ptr(),
+    interfaces: [CLASS_TABLE.as_unknown_ptr(), (&raw const RESULT_TABLE).cast(), (&raw const RESULT_BASE).cast()].as_ptr(),
     interface_count: 3,
 };
 

@@ -155,7 +155,8 @@ pub use neocogi_com::{
     ParseGuidError, QUALIFIED_NAME_INC_BYTES, QUALIFIED_NAME_INC_STRING, guid_from_qualified_name, __nc_check_plugin_contract, return_plugin_descriptor,
     validate_plugin_descriptor, validate_qualified_name, validate_version_text, validate_rust_path, NcRustPathError, NC_DESCRIPTOR_RUST_PATH_MAX_LEN,
 };
-pub use object::{ComExclusiveObject, ComObject};
+pub use object::ComExclusiveObject;
+pub use neocogi_com::{ComObject, NcObjectUnknownVTable, TypeId};
 #[cfg(feature = "alloc")]
 #[doc(hidden)]
 pub use object::{__ComBoxedInner, __ComSharedInner};

@@ -100,6 +100,8 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
     /// use neocogi_com::{NcSharedWeakRaw, lifetime::NcBoxedLifetimeState};
     /// let _ = NcSharedWeakRaw { control: core::ptr::null_mut::<NcBoxedLifetimeState>() };
     /// ```
+    /// The retained header supplies [`crate::lifetime::NcObjectTypeInfo`] with
+    /// the full owned class table at slot zero, including after destruction.
     pub unsafe fn from_raw(raw: NcSharedWeakRaw) -> Self {
         unsafe { Self::from_present_owned(NonNull::new_unchecked(raw.control)) }
     }

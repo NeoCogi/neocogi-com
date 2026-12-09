@@ -113,12 +113,12 @@ pub const fn __nc_count_object_interfaces(chains: &[&[&NcInterfaceDescriptor]]) 
 /// Descriptors and typed entries share their selected root's ordered positions.
 /// Even a discarded duplicate must have the exact descriptor and vtable pair.
 #[doc(hidden)]
-pub const fn __nc_object_interface_vtables<T, const N: usize>(
+pub const fn __nc_object_interface_vtables<T: crate::ComObject, const N: usize>(
     chains: &[&[&NcInterfaceDescriptor]],
     table_chains: &[&[ComInterfaceTableEntry<T>]],
 ) -> [*const IUnknownVTable; N] {
     assert!(chains.len() == table_chains.len(), "object has differing descriptor and vtable root counts");
-    let mut result = [&raw const crate::lifetime::IUNKNOWN_VTABLE; N];
+    let mut result = [T::UNKNOWN_VTABLE.as_unknown_ptr(); N];
     let mut output = 1;
     let mut root = 0;
     while root < chains.len() {

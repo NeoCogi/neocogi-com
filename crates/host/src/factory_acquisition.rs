@@ -48,7 +48,7 @@ mod tests {
         ComRaw, IUnknownVTable, NcRawSharedOwner, NcAbiDigest, NcFactoryResult, NcGuid, NcHostApi, NcPluginDescriptor, NcStaticUtf8, guid_from_qualified_name,
     };
 
-    use neocogi_com::lifetime::{NcObjectTypeInfo, NcSharedLifetimeState, IUNKNOWN_VTABLE};
+    use neocogi_com::lifetime::{NcObjectTypeInfo, NcSharedLifetimeState};
 
     use super::*;
     use crate::plugin_registry::PluginOrigin;
@@ -83,10 +83,11 @@ mod tests {
 
     /// Vtable prefix advertising the exact fake factory interface identity.
     static VTABLE: IUnknownVTable = IUnknownVTable { interface_id: &FACTORY_INTERFACE };
+    static CLASS_TABLE: neocogi_com::NcObjectUnknownVTable = neocogi_com::NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::Allocation"));
     static CLASS: NcObjectTypeInfo = NcObjectTypeInfo {
         destroy_value: destroy,
         deallocate: free,
-        interfaces: [&IUNKNOWN_VTABLE as *const _, &VTABLE as *const _].as_ptr(),
+        interfaces: [CLASS_TABLE.as_unknown_ptr(), &VTABLE as *const _].as_ptr(),
         interface_count: 2,
     };
 

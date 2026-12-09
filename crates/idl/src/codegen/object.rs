@@ -9,7 +9,7 @@
 //! exposes an allocation before initializing that value.
 
 use quote::quote;
-use syn::ItemStruct;
+use syn::{ItemStruct, ext::IdentExt};
 
 use crate::codegen::args::{ObjectArgs, ObjectOwnership};
 use crate::codegen::util::{PrivateNames, sdk_crate_path};
@@ -22,6 +22,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
     let object_pointer = names.binding("__nc_object_pointer");
     let target_interface = names.fresh("__NcTargetInterface");
     let object_ident = &input.ident;
+    let class_name = object_ident.unraw().to_string();
     // Rust implementation generics stay inside the allocating binary, and COM
     // pointers cannot carry the lifetime of borrowed application storage.
     let generic = !input.generics.params.is_empty();
@@ -58,7 +59,11 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
     let abis = args.interfaces.iter().map(|iface| &iface.abi_path).collect::<Vec<_>>();
     // Generate the concrete storage type once. Method thunks borrow the
     // receiver through that type's layout.
-    let unknown_vtable = quote! { &#nc::lifetime::IUNKNOWN_VTABLE };
+    let unknown_vtable = quote! {
+        &#nc::NcObjectUnknownVTable::ordinary(
+            ::core::concat!(::core::module_path!(), "::", #class_name),
+        )
+    };
     let storage = match args.ownership {
         ObjectOwnership::Shared => quote! { #nc::__ComSharedInner<Self> },
         ObjectOwnership::Exclusive => quote! { #nc::__ComBoxedInner<Self> },
@@ -122,7 +127,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
         // are generated together and select one concrete ownership policy.
         unsafe impl #impl_generics #nc::ComObject for #object_type #where_clause {
             /// The allocating module's `IUnknown` vtable.
-            const UNKNOWN_VTABLE: &'static #nc::IUnknownVTable = #unknown_vtable;
+            const UNKNOWN_VTABLE: &'static #nc::NcObjectUnknownVTable = #unknown_vtable;
             /// The vtables for this object's interfaces, with `IUnknown` at index zero.
             const VTABLES: &'static [*const #nc::IUnknownVTable] = &{
                 // Explicit Rust roots may use aliases. Each implementation's nominal

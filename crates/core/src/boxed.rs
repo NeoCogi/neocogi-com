@@ -71,6 +71,8 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// The present raw pair transfers one unique initialized owner, with common
     /// boxed storage and exact T identity. The value has no outstanding
     /// borrows, and its implementation stays loaded until its owner is released.
+    /// The header supplies [`crate::lifetime::NcObjectTypeInfo`] with the full
+    /// owned class table at slot zero.
     /// The supplied table and its method code must stay live for every use of
     /// the returned box and its borrows.
     /// Every advertised interface honors its signed threading declaration, which
@@ -103,6 +105,8 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// the sole owner of an initialized boxed allocation. All dependent borrows
     /// must have ended. The original boxed header, implementation metadata and
     /// cleanup code must remain valid through rejection or final release.
+    /// The allocation's [`crate::lifetime::NcObjectTypeInfo`] supplies the full
+    /// owned class table at slot zero.
     ///
     /// The supplied vtable prefix and any present identity and digest must be
     /// aligned and readable through this call. The returned owner uses the table
@@ -132,6 +136,15 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
     /// Transfers the sole owner to the caller, who must take responsibility for releasing it.
     pub fn into_raw(self) -> ComRaw<T> {
         ManuallyDrop::new(self).raw.as_raw()
+    }
+
+    /// Identifies the class through the owned allocation's type information.
+    /// The selected callable interface does not affect this identity.
+    pub fn com_typeid(&self) -> crate::TypeId {
+        // SAFETY: this typed owner retains the matching lifetime header and
+        // the allocating class's immutable extended table.
+        let table = unsafe { self.raw.object.cast::<NcBoxedLifetimeState>().as_ref().type_info().class_table() };
+        crate::TypeId { guid: table.type_id }
     }
 
     /// Borrows the raw C record without transferring or duplicating ownership.

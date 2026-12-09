@@ -104,6 +104,9 @@ fn string_and_its_byte_facet_keep_one_header_and_two_exact_tables() {
     assert!(identity.as_com_ref().same_object(text.as_com_ref()));
     assert_eq!(round_trip.as_raw().vtable, text.as_raw().vtable);
     assert_ne!(bytes.as_raw().vtable, standalone.as_raw().vtable);
+    assert_eq!(identity.com_typeid(), text.com_typeid());
+    assert_eq!(bytes.com_typeid(), text.com_typeid());
+    assert_ne!(standalone.com_typeid(), text.com_typeid());
     let observed_text = text.downgrade();
     let observed_bytes = bytes.downgrade();
     assert!(observed_text.same_object(&observed_bytes));

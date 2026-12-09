@@ -376,8 +376,9 @@ impl Pair {
 // SAFETY: this fixture uses typed boxed storage, one local owner and the
 // matching generated IPair table.
 unsafe impl ComObject for Pair {
-    const UNKNOWN_VTABLE: &'static IUnknownVTable = &neocogi_com_sdk::lifetime::IUNKNOWN_VTABLE;
-    const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE, &IPairVtblFor::<Self>::VTABLE.unknown];
+    const UNKNOWN_VTABLE: &'static neocogi_com_sdk::NcObjectUnknownVTable =
+        &neocogi_com_sdk::NcObjectUnknownVTable::ordinary(concat!(module_path!(), "::Pair"));
+    const VTABLES: &'static [*const IUnknownVTable] = &[Self::UNKNOWN_VTABLE.as_unknown_ptr(), &IPairVtblFor::<Self>::VTABLE.unknown];
 
     unsafe fn borrow_abi_ref<'a>(object: core::ptr::NonNull<c_void>) -> Result<&'a Self, NcStatus> {
         // SAFETY: the receiver points to this boxed implementation's exact storage.

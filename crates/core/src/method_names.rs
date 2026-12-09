@@ -39,6 +39,7 @@ pub const NC_COM_HANDLE_METHOD_NAMES: &[&str] = &[
     "supports_interface_id",
     "supports_interface_bytes",
     "same_object",
+    "com_typeid",
     "into_unknown",
     "fmt",
     "deref",
