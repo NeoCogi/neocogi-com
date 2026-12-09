@@ -104,6 +104,22 @@
 #[doc(hidden)]
 pub extern crate alloc as __alloc;
 
+/// Emits generated stream helpers when this SDK provides allocation support.
+#[cfg(feature = "alloc")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __nc_with_alloc {
+    ($($item:item)*) => { $($item)* };
+}
+
+/// Leaves allocation-free generated contracts available to SDK consumers.
+#[cfg(not(feature = "alloc"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __nc_with_alloc {
+    ($($item:item)*) => {};
+}
+
 #[cfg(feature = "alloc")]
 mod data;
 /// Static descriptions of generated IDL interfaces, methods and value types.

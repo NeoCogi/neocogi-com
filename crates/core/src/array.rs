@@ -7,7 +7,7 @@ use crate::NcStatus;
 
 /// Constructs each element once, handing complete ownership to the returned array.
 /// Only the initialized prefix is destroyed on error or ordinary panic unwinding.
-pub(crate) fn try_from_fn<T, const N: usize>(make: impl FnMut(usize) -> Result<T, NcStatus>) -> Result<[T; N], NcStatus> {
+pub fn try_from_fn<T, const N: usize>(make: impl FnMut(usize) -> Result<T, NcStatus>) -> Result<[T; N], NcStatus> {
     let mut output = MaybeUninit::<[T; N]>::uninit();
     // SAFETY: an array is contiguous T storage; MaybeUninit preserves size and
     // alignment without requiring any initialized T. The typed destination also

@@ -31,6 +31,8 @@ mod abi;
 mod abi_hash;
 mod array;
 #[doc(hidden)]
+pub use array::try_from_fn as __nc_try_array_from_fn;
+#[doc(hidden)]
 pub use abi_hash::__nc_abi_digest;
 mod buffer;
 mod method_names;

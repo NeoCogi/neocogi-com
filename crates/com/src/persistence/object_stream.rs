@@ -37,6 +37,17 @@ impl<'call> ObjectWriter<'call> {
         self.finish_operation(result)
     }
 
+    /// Writes a nested value's record inside the current object body.
+    pub fn record(&mut self, fields: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        let result = (|| {
+            let fields = u32::try_from(fields).map_err(|_| NC_E_OUT_OF_RANGE)?;
+            self.interface.begin_record(fields)?;
+            write(self)?;
+            self.interface.end_record()
+        })();
+        self.finish_operation(result)
+    }
+
     /// Writes one field name and its value within the current record.
     pub fn field(&mut self, name: &str, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         let result = self.interface.field(text(name)).and_then(|()| write(self));
@@ -166,6 +177,24 @@ impl<'call> ObjectReader<'call> {
             Ok(values)
         })();
         self.finish_operation(result)
+    }
+
+    /// Reads a counted sequence with a declared exact arity.
+    pub fn fixed_sequence<T>(&mut self, expected: usize, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
+        let result = (|| {
+            if self.interface.begin_sequence()? as usize != expected {
+                return Err(NC_E_INVALID_ARG);
+            }
+            let value = read(self)?;
+            self.interface.end_sequence()?;
+            Ok(value)
+        })();
+        self.finish_operation(result)
+    }
+
+    /// Checks array length before constructing elements, then owns the initialized prefix until success.
+    pub fn read_array<T, const N: usize>(&mut self, mut read: impl FnMut(&mut Self) -> Result<T, NcStatus>) -> Result<[T; N], NcStatus> {
+        self.fixed_sequence(N, |reader| neocogi_com::__nc_try_array_from_fn(|_| reader.with_value(&mut read)))
     }
 
     /// Selects a variant by its declared wire ordinal and corresponding name.
@@ -320,6 +349,19 @@ mod tests {
         fn deserialize_u16(&mut self) -> Result<u16, NcStatus> {
             Ok(self.0)
         }
+        fn begin_sequence(&mut self) -> Result<u32, NcStatus> {
+            Ok(3)
+        }
+        fn end_sequence(&mut self) -> Result<(), NcStatus> {
+            Ok(())
+        }
+        fn variant_is(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>) -> Result<bool, NcStatus> {
+            match (index, name.as_slice()) {
+                (0, b"None") => Ok(self.0 == 0),
+                (1, b"Some") => Ok(self.0 != 0),
+                _ => Err(NC_E_INVALID_ARG),
+            }
+        }
         fn fail(&mut self, status: NcStatus, _: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
             Err(*self.1.get_or_insert(status))
         }
@@ -338,11 +380,8 @@ mod tests {
             fn string_len() -> u32;
             fn copy_string(_: NcOutputWriter<'_, u8>) -> u32;
             fn option_present() -> bool;
-            fn begin_sequence() -> u32;
-            fn end_sequence() -> ();
             fn begin_map() -> u32;
             fn end_map() -> ();
-            fn variant_is(_: u32, _: NcCopyFromBufferOffset<'_, u8>) -> bool;
             fn finish() -> ();
         }
     }
@@ -385,6 +424,48 @@ mod tests {
             read_gain(reader)?;
             Ok(Self)
         }
+    }
+
+    #[test]
+    fn typed_option_and_array_use_the_scoped_decoder() {
+        use crate::persistence::PersistField;
+
+        let mut some_scope = ScopedComObject::new(FieldSource(7, None));
+        let some = ScopedObjectReader::borrow_mut(&mut some_scope);
+        let mut reader = ObjectReader::new(some);
+        assert_eq!(Option::<u16>::read_field(&mut reader), Ok(Some(7)));
+        assert_eq!(<[u16; 3]>::read_field(&mut reader), Ok([7, 7, 7]));
+        assert_eq!(core::cell::Cell::<u16>::read_field(&mut reader).unwrap().get(), 7);
+
+        let mut none_scope = ScopedComObject::new(FieldSource(0, None));
+        let none = ScopedObjectReader::borrow_mut(&mut none_scope);
+        let mut reader = ObjectReader::new(none);
+        assert_eq!(Option::<u16>::read_field(&mut reader), Ok(None));
+        assert_eq!(
+            reader.read_array::<u16, 2>(|_| panic!("array length must be checked before reading")),
+            Err(NC_E_INVALID_ARG)
+        );
+    }
+
+    #[test]
+    fn failed_array_read_drops_the_initialized_prefix() {
+        struct Item<'a>(&'a core::cell::Cell<usize>);
+        impl Drop for Item<'_> {
+            fn drop(&mut self) {
+                self.0.set(self.0.get() + 1);
+            }
+        }
+
+        let mut scope = ScopedComObject::new(FieldSource(7, None));
+        let mut reader = ObjectReader::new(ScopedObjectReader::borrow_mut(&mut scope));
+        let dropped = core::cell::Cell::new(0);
+        let mut reads = 0;
+        let result = reader.read_array::<_, 3>(|_| {
+            reads += 1;
+            if reads == 3 { Err(NC_E_OUT_OF_MEMORY) } else { Ok(Item(&dropped)) }
+        });
+        assert!(matches!(result, Err(NC_E_OUT_OF_MEMORY)));
+        assert_eq!(dropped.get(), 2);
     }
 
     #[test]

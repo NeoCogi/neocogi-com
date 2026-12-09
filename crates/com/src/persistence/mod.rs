@@ -26,6 +26,12 @@ mod runtime_api;
 pub use runtime_api::{ObjectFactoryRegistry, save_object_tree, save_object_tree_with_limits};
 
 #[cfg(feature = "alloc")]
+mod fields;
+#[cfg(feature = "alloc")]
+#[doc(hidden)]
+pub use fields::PersistField;
+
+#[cfg(feature = "alloc")]
 mod object_stream;
 #[cfg(feature = "alloc")]
 pub use object_stream::{ObjectReader, ObjectWriter, ReadObject, read_arc_for, read_box_for};

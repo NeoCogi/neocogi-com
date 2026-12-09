@@ -1444,6 +1444,13 @@ suppliers of the same definition consume one canonical entry when their bytes
 agree. Compilation separately caps the number of supplying definitions whose
 signatures must be checked at 4,096.
 
+The SDK's scoped object reader checks a fixed array's length before decoding
+any elements. It builds directly into the array and drops the initialized
+prefix if an element fails. Vectors acquire elements in order with fallible
+storage. Object fields use typed shared and boxed owners or a weak assignment
+slot. The Rust stream field implementation accepts only interfaces that can
+be acquired from the Local `IUnknown` available to the reader.
+
 For example, a tool reading `fn set_value(&mut self, value: u32)` finds a mutable
 method with a `Value(Scalar(ScalarType::U32))` parameter and a unit result. It can
 inspect the contract without acquiring an object or calling the method.
