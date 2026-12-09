@@ -1320,7 +1320,10 @@ scalar and container slots of these format interfaces. A scoped object
 adapter uses a single exclusive call gate for both the inherited prefix and
 its own object methods. The prefix advertises the derived interface identity
 while dispatching to the same scoped storage. Each nested object callback
-needs its own reborrowed scope.
+needs its own reborrowed scope. An object reader applies the document's requested
+bounds before returning any value count or string length to a provider. A
+provider's typed field and ownership errors are reported to the same scope.
+Receiver-free construction writes its raw owner slot only on success.
 
 ## Persistence and diagnostics
 

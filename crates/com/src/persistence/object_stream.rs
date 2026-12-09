@@ -1,0 +1,453 @@
+//! Typed provider views for the fields of one scoped persistence object.
+
+use crate::{
+    BoxBorrow, ComArc, ComBox, ComDeserialize, ComInterface, ComMut, ComSerialize, ComWeak, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE,
+    NC_E_POINTER, NC_OK, NcCopyFromBufferOffset, NcRawSharedOwner, NcStatus, SharedBorrow, WeakBorrow, __NcBoxConstructor, __NcSharedConstructor,
+    __NcSupportedBy,
+    serialization::{Deserializer, Serializer},
+};
+use super::{IObjectReaderAbi, IObjectWriterAbi, IPersistableAbi, WeakSlot};
+use crate::ComRaw;
+
+/// Static construction of a class from the object's current fields.
+pub trait ReadObject: Sized {
+    /// Decodes the declared fields and runs the class's ordinary constructor.
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus>;
+}
+
+/// Opens and writes the field record of one live persistence object.
+pub struct ObjectWriter<'call> {
+    interface: ComMut<'call, IObjectWriterAbi>,
+}
+
+impl<'call> ObjectWriter<'call> {
+    /// Wraps an exact live writer scope supplied by the current call.
+    pub fn new(interface: ComMut<'call, IObjectWriterAbi>) -> Self {
+        Self { interface }
+    }
+
+    /// Writes the provider's object body. The host owns its class and object identifiers.
+    pub fn object(&mut self, fields: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        let result = (|| {
+            let fields = u32::try_from(fields).map_err(|_| NC_E_OUT_OF_RANGE)?;
+            self.interface.begin_object(fields)?;
+            write(self)?;
+            self.interface.end_object()
+        })();
+        self.finish_operation(result)
+    }
+
+    /// Writes one field name and its value within the current record.
+    pub fn field(&mut self, name: &str, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        let result = self.interface.field(text(name)).and_then(|()| write(self));
+        self.finish_operation(result)
+    }
+
+    /// Writes one ordinary typed value through the scoped format prefix.
+    pub fn write_value<T: ComSerialize + ?Sized>(&mut self, value: &T) -> Result<(), NcStatus> {
+        let result = value.com_serialize(&mut Serializer::for_object(self.interface.as_com_mut()));
+        self.finish_operation(result)
+    }
+
+    /// Writes an ordered collection and its exact number of elements.
+    pub fn sequence(&mut self, count: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        let result = (|| {
+            let count = u32::try_from(count).map_err(|_| NC_E_OUT_OF_RANGE)?;
+            self.interface.begin_sequence(count)?;
+            write(self)?;
+            self.interface.end_sequence()
+        })();
+        self.finish_operation(result)
+    }
+
+    /// Writes one named variant and its typed payload.
+    pub fn variant(&mut self, index: u32, name: &str, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        let result = (|| {
+            self.interface.begin_variant(index, text(name))?;
+            write(self)?;
+            self.interface.end_variant()
+        })();
+        self.finish_operation(result)
+    }
+
+    /// Writes a shared reference while retaining the caller's original credit.
+    pub fn write_arc<I: ComInterface>(&mut self, owner: &ComArc<I>) -> Result<(), NcStatus> {
+        let source = SharedBorrow::from_arc(owner);
+        let result = source.project::<IUnknown>().and_then(|source| self.interface.write_arc(source));
+        self.finish_operation(result)
+    }
+
+    /// Writes a weak reference without promoting its target.
+    pub fn write_weak<I: ComInterface>(&mut self, owner: &ComWeak<I>) -> Result<(), NcStatus> {
+        let source = WeakBorrow::from_weak(owner);
+        let result = source.project::<IUnknown>().and_then(|source| self.interface.write_weak(source));
+        self.finish_operation(result)
+    }
+
+    /// Writes an initialized persistable weak field.
+    pub fn write_weak_slot<I: ComInterface + __NcSupportedBy<IUnknown> + 'static>(&mut self, slot: &WeakSlot<I>) -> Result<(), NcStatus> {
+        match slot.get() {
+            Some(weak) => self.write_weak(weak),
+            None => self.finish_operation(Err(NC_E_INVALID_ARG)),
+        }
+    }
+
+    /// Writes a persistable box inside its containing object field.
+    pub fn write_box<I: ComInterface>(&mut self, owner: &ComBox<I>) -> Result<(), NcStatus>
+    where
+        IPersistableAbi: __NcSupportedBy<I>,
+    {
+        let source = BoxBorrow::from_box(owner);
+        let result = source.project::<IPersistableAbi>().and_then(|source| self.interface.write_box(source));
+        self.finish_operation(result)
+    }
+
+    /// Reports typed Rust failures through the same native scope as its value calls.
+    fn finish_operation<T>(&mut self, result: Result<T, NcStatus>) -> Result<T, NcStatus> {
+        result.map_err(|status| {
+            let status = status.normalize_error();
+            self.interface
+                .fail(status, text("invalid persisted field"))
+                .err()
+                .map_or(status, NcStatus::normalize_error)
+        })
+    }
+}
+
+/// Reads exactly one provider's fields under a live scoped object reader.
+pub struct ObjectReader<'call> {
+    interface: ComMut<'call, IObjectReaderAbi>,
+}
+
+impl<'call> ObjectReader<'call> {
+    /// Wraps the exact native scope supplied by the constructor caller.
+    pub fn new(interface: ComMut<'call, IObjectReaderAbi>) -> Self {
+        Self { interface }
+    }
+
+    /// Reads the exact number of fields declared by a concrete class.
+    pub fn record<T>(&mut self, fields: usize, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
+        let result = (|| {
+            let fields = u32::try_from(fields).map_err(|_| NC_E_OUT_OF_RANGE)?;
+            if self.interface.begin_record(fields)? != fields {
+                return Err(NC_E_INVALID_ARG);
+            }
+            let value = read(self)?;
+            self.interface.end_record()?;
+            Ok(value)
+        })();
+        self.finish_operation(result)
+    }
+
+    /// Reads a required field and enters its one typed format value.
+    pub fn required<T>(&mut self, name: &str, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
+        let result = (|| {
+            if !self.interface.field(text(name))? {
+                return Err(NC_E_INVALID_ARG);
+            }
+            self.with_value(read)
+        })();
+        self.finish_operation(result)
+    }
+
+    /// Reads an ordinary value whose enclosing scope is already open.
+    pub fn read_value<T: ComDeserialize>(&mut self) -> Result<T, NcStatus> {
+        let mut codec = Deserializer::for_object(self.interface.as_com_mut());
+        let result = T::com_deserialize(&mut codec);
+        self.finish_operation(result)
+    }
+
+    /// Reads a counted collection with fallible storage and exact element scope.
+    pub fn read_vec<T>(&mut self, mut read: impl FnMut(&mut Self) -> Result<T, NcStatus>) -> Result<crate::__alloc::vec::Vec<T>, NcStatus> {
+        let result = (|| {
+            let count = self.interface.begin_sequence()? as usize;
+            let values = crate::serialization::collect_sequence(count, || self.with_value(&mut read), || NC_E_OUT_OF_MEMORY)?;
+            self.interface.end_sequence()?;
+            Ok(values)
+        })();
+        self.finish_operation(result)
+    }
+
+    /// Selects a variant by its declared wire ordinal and corresponding name.
+    pub fn variant(&mut self, names: &[&str]) -> Result<u32, NcStatus> {
+        let result = Deserializer::for_object(self.interface.as_com_mut()).variant(names);
+        self.finish_operation(result)
+    }
+
+    /// Opens a nested value, keeping its cleanup private until it is complete.
+    pub fn with_value<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
+        let result = (|| {
+            self.interface.enter_value()?;
+            let value = read(self)?;
+            self.interface.leave_value()?;
+            Ok(value)
+        })();
+        self.finish_operation(result)
+    }
+
+    /// Moves the one shared credit returned by the reader to the exact field interface.
+    pub fn read_arc<I: ComInterface + __NcSupportedBy<IUnknown>>(&mut self) -> Result<ComArc<I>, NcStatus> {
+        let result = self.interface.read_arc().and_then(ComArc::into_interface);
+        self.finish_operation(result)
+    }
+
+    /// Moves the unique reader result to the exact declared boxed interface.
+    pub fn read_box<I: ComInterface + __NcSupportedBy<IUnknown>>(&mut self) -> Result<ComBox<I>, NcStatus> {
+        let result = self.interface.read_box().and_then(|owner| owner.query().map_err(|(status, _owner)| status));
+        self.finish_operation(result)
+    }
+
+    /// Creates and registers a weak field that the host will assign after construction.
+    pub fn read_weak<I: ComInterface + __NcSupportedBy<IUnknown> + 'static>(&mut self) -> Result<WeakSlot<I>, NcStatus> {
+        let result = (|| {
+            let slot = WeakSlot::try_new(None)?;
+            self.interface.read_weak_into(slot.assignment())?;
+            Ok(slot)
+        })();
+        self.finish_operation(result)
+    }
+
+    /// Acquires the caller-supplied local construction capability.
+    pub fn construction_context<I: ComInterface + __NcSupportedBy<IUnknown>>(&mut self) -> Result<Option<ComArc<I>>, NcStatus> {
+        let result = self
+            .interface
+            .construction_context()
+            .and_then(|value| value.map(ComArc::into_interface).transpose());
+        self.finish_operation(result)
+    }
+
+    /// Latches projection or field failures even if the provider catches a Result.
+    fn finish_operation<T>(&mut self, result: Result<T, NcStatus>) -> Result<T, NcStatus> {
+        result.map_err(|status| {
+            let status = status.normalize_error();
+            self.interface
+                .fail(status, text("invalid persisted field"))
+                .err()
+                .map_or(status, NcStatus::normalize_error)
+        })
+    }
+}
+
+/// Calls a shared class's static reader and publishes its fully initialized owner.
+///
+/// # Safety
+/// The input lends a live exact exclusive reader. A non-null output is aligned,
+/// exclusive, and writable for one raw owner pair.
+#[doc(hidden)]
+pub unsafe extern "C" fn read_arc_for<T: ReadObject + __NcSharedConstructor>(
+    source: ComRaw<IObjectReaderAbi>,
+    out: *mut NcRawSharedOwner<IUnknown>,
+) -> NcStatus {
+    if out.is_null() {
+        return NC_E_POINTER;
+    }
+    match unsafe { read_from_source::<T>(source) }.and_then(ComArc::<IUnknown>::try_new) {
+        Ok(owner) => {
+            unsafe { out.write(owner.into_raw()) };
+            NC_OK
+        }
+        Err(status) => status.normalize_error(),
+    }
+}
+
+/// Calls a boxed class's static reader and publishes its sole initialized owner.
+///
+/// # Safety
+/// The input lends a live exact exclusive reader. A non-null output is aligned,
+/// exclusive, and writable for one raw pair.
+#[doc(hidden)]
+pub unsafe extern "C" fn read_box_for<T: ReadObject + __NcBoxConstructor>(source: ComRaw<IObjectReaderAbi>, out: *mut ComRaw<IUnknown>) -> NcStatus {
+    if out.is_null() {
+        return NC_E_POINTER;
+    }
+    match unsafe { read_from_source::<T>(source) }.and_then(ComBox::<IUnknown>::try_new) {
+        Ok(owner) => {
+            unsafe { out.write(owner.into_raw()) };
+            NC_OK
+        }
+        Err(status) => status.normalize_error(),
+    }
+}
+
+/// Reads a private Rust value before either owner exists.
+///
+/// # Safety
+/// The raw source meets the native reader borrow contract for the call.
+unsafe fn read_from_source<T: ReadObject>(source: ComRaw<IObjectReaderAbi>) -> Result<T, NcStatus> {
+    let interface = unsafe { ComMut::try_from_raw(source) }?;
+    T::read(&mut ObjectReader::new(interface))
+}
+
+fn text(value: &str) -> NcCopyFromBufferOffset<'_, u8> {
+    NcCopyFromBufferOffset::new(0, value.as_bytes())
+}
+
+#[cfg(all(test, feature = "macros"))]
+mod tests {
+    use super::*;
+    use crate::{
+        NcOutputWriter,
+        serialization::{IDeserializer, scope::ScopedComObject},
+    };
+    use crate::persistence::{IObjectReader, ScopedObjectReader};
+
+    struct FieldSource(u16, Option<NcStatus>);
+
+    macro_rules! unsupported {
+        ($(fn $method:ident($(_: $ty:ty),*) -> $out:ty;)*) => {
+            $(fn $method(&mut self $(, _: $ty)*) -> Result<$out, NcStatus> {
+                Err(NC_E_INVALID_ARG)
+            })*
+        };
+    }
+
+    impl IDeserializer for FieldSource {
+        fn enter_value(&mut self) -> Result<(), NcStatus> {
+            Ok(())
+        }
+        fn leave_value(&mut self) -> Result<(), NcStatus> {
+            Ok(())
+        }
+        fn begin_record(&mut self, max: u32) -> Result<u32, NcStatus> {
+            Ok(max)
+        }
+        fn end_record(&mut self) -> Result<(), NcStatus> {
+            Ok(())
+        }
+        fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<bool, NcStatus> {
+            Ok(name.as_slice() == b"gain")
+        }
+        fn deserialize_u16(&mut self) -> Result<u16, NcStatus> {
+            Ok(self.0)
+        }
+        fn fail(&mut self, status: NcStatus, _: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
+            Err(*self.1.get_or_insert(status))
+        }
+        unsupported! {
+            fn deserialize_unit() -> ();
+            fn deserialize_bool() -> bool;
+            fn deserialize_u8() -> u8;
+            fn deserialize_u32() -> u32;
+            fn deserialize_u64() -> u64;
+            fn deserialize_i8() -> i8;
+            fn deserialize_i16() -> i16;
+            fn deserialize_i32() -> i32;
+            fn deserialize_i64() -> i64;
+            fn deserialize_f32() -> f32;
+            fn deserialize_f64() -> f64;
+            fn string_len() -> u32;
+            fn copy_string(_: NcOutputWriter<'_, u8>) -> u32;
+            fn option_present() -> bool;
+            fn begin_sequence() -> u32;
+            fn end_sequence() -> ();
+            fn begin_map() -> u32;
+            fn end_map() -> ();
+            fn variant_is(_: u32, _: NcCopyFromBufferOffset<'_, u8>) -> bool;
+            fn finish() -> ();
+        }
+    }
+
+    impl IObjectReader for FieldSource {
+        fn construction_context(&mut self) -> Result<Option<ComArc<IUnknown>>, NcStatus> {
+            Ok(None)
+        }
+        unsupported! {
+            fn read_arc() -> ComArc<IUnknown>;
+            fn read_box() -> ComBox<IUnknown>;
+            fn read_weak_into(_: SharedBorrow<'_, crate::persistence::IWeakAssignmentAbi>) -> ();
+        }
+    }
+
+    #[crate::com_object(interfaces(), neocogi_com = crate)]
+    struct Shared;
+    #[crate::com_object(interfaces(), ownership = exclusive, neocogi_com = crate)]
+    struct Boxed;
+
+    fn read_gain(reader: &mut ObjectReader<'_>) -> Result<(), NcStatus> {
+        if reader.construction_context::<IUnknown>()?.is_some() {
+            return Err(NC_E_INVALID_ARG);
+        }
+        let gain: u16 = reader.record(1, |reader| reader.required("gain", ObjectReader::read_value))?;
+        if gain != 7 {
+            return Err(NC_E_INVALID_ARG);
+        }
+        Ok(())
+    }
+
+    impl ReadObject for Shared {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            read_gain(reader)?;
+            Ok(Self)
+        }
+    }
+    impl ReadObject for Boxed {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            read_gain(reader)?;
+            Ok(Self)
+        }
+    }
+
+    #[test]
+    fn static_readers_publish_exact_owners_and_leave_failed_output_untouched() {
+        let mut valid = ScopedComObject::new(FieldSource(7, None));
+        let mut reader = ScopedObjectReader::borrow_mut(&mut valid);
+        let mut shared = NcRawSharedOwner::null();
+        let mut boxed = ComRaw::null();
+        // SAFETY: the scoped source and result slots are both valid for these calls.
+        assert_eq!(unsafe { read_arc_for::<Shared>(reader.as_com_mut().as_raw(), &mut shared) }, NC_OK);
+        let shared = unsafe { ComArc::<IUnknown>::try_from_raw(shared) }.unwrap();
+        assert_eq!(
+            shared.com_typeid(),
+            crate::TypeId {
+                guid: <Shared as crate::ComObject>::UNKNOWN_VTABLE.type_id
+            }
+        );
+        assert_eq!(unsafe { read_box_for::<Boxed>(reader.as_com_mut().as_raw(), &mut boxed) }, NC_OK);
+        let boxed = unsafe { ComBox::<IUnknown>::try_from_raw(boxed) }.unwrap();
+        assert_eq!(
+            boxed.com_typeid(),
+            crate::TypeId {
+                guid: <Boxed as crate::ComObject>::UNKNOWN_VTABLE.type_id
+            }
+        );
+
+        let mut invalid = ScopedComObject::new(FieldSource(9, None));
+        let mut reader = ScopedObjectReader::borrow_mut(&mut invalid);
+        let sentinel = ComRaw {
+            object: core::ptr::dangling_mut(),
+            vtable: core::ptr::dangling(),
+        };
+        let mut arc_out = NcRawSharedOwner { view: sentinel };
+        let mut box_out = sentinel;
+        assert_eq!(unsafe { read_arc_for::<Shared>(reader.as_com_mut().as_raw(), &mut arc_out) }, NC_E_INVALID_ARG);
+        assert_eq!(arc_out.view, sentinel);
+        assert_eq!(unsafe { read_box_for::<Boxed>(reader.as_com_mut().as_raw(), &mut box_out) }, NC_E_INVALID_ARG);
+        assert_eq!(box_out, sentinel);
+    }
+
+    #[test]
+    fn local_field_errors_preserve_the_first_scope_failure() {
+        let mut scope = ScopedComObject::new(FieldSource(7, None));
+        let view = ScopedObjectReader::borrow_mut(&mut scope);
+        let mut reader = ObjectReader::new(view);
+        assert_eq!(reader.required("missing", |reader| reader.read_value::<u16>()), Err(NC_E_INVALID_ARG));
+        if usize::BITS > 32 {
+            assert_eq!(reader.record(usize::MAX, |_| Ok(())), Err(NC_E_INVALID_ARG));
+        }
+    }
+
+    #[test]
+    fn inherited_value_codecs_observe_the_current_scope_failure() {
+        struct Observe;
+        impl ComDeserialize for Observe {
+            fn com_deserialize(reader: &mut Deserializer<'_>) -> Result<Self, NcStatus> {
+                assert_eq!(reader.error("later error"), NC_E_OUT_OF_RANGE);
+                Ok(Self)
+            }
+        }
+
+        let mut scope = ScopedComObject::new(FieldSource(7, Some(NC_E_OUT_OF_RANGE)));
+        let view = ScopedObjectReader::borrow_mut(&mut scope);
+        ObjectReader::new(view).read_value::<Observe>().unwrap();
+    }
+}

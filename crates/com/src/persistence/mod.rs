@@ -24,3 +24,12 @@ pub use implementations::*;
 mod runtime_api;
 #[cfg(feature = "runtime")]
 pub use runtime_api::{ObjectFactoryRegistry, save_object_tree, save_object_tree_with_limits};
+
+#[cfg(feature = "alloc")]
+mod object_stream;
+#[cfg(feature = "alloc")]
+pub use object_stream::{ObjectReader, ObjectWriter, ReadObject, read_arc_for, read_box_for};
+#[cfg(feature = "alloc")]
+mod weak_slot;
+#[cfg(feature = "alloc")]
+pub use weak_slot::WeakSlot;

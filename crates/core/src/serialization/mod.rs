@@ -42,15 +42,51 @@ impl Default for Limits {
     }
 }
 
+/// Storage for a full format view or its inherited object-writer view.
+enum SerializerView<'call> {
+    Format(ComMut<'call, ISerializerAbi>),
+    Object(ComMut<'call, crate::persistence::IObjectWriterAbi>),
+}
+
+impl core::ops::Deref for SerializerView<'_> {
+    type Target = ISerializerWrapper;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Format(view) => view,
+            Self::Object(view) => view,
+        }
+    }
+}
+
+impl core::ops::DerefMut for SerializerView<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::Format(view) => view,
+            Self::Object(view) => view,
+        }
+    }
+}
+
 /// Typed writing facade over an actual mutable COM format capability.
 pub struct Serializer<'a> {
     /// Caller-retained or scoped implementation; no Rust implementation layout crosses COM.
-    interface: ComMut<'a, ISerializerAbi>,
+    interface: SerializerView<'a>,
 }
 impl<'a> Serializer<'a> {
     /// Borrows a format object. The caller retains it until this facade is dropped.
     pub fn new(interface: ComMut<'a, ISerializerAbi>) -> Self {
-        Self { interface }
+        Self {
+            interface: SerializerView::Format(interface),
+        }
+    }
+
+    /// Uses the inherited format methods of an object writer's scoped view.
+    #[doc(hidden)]
+    pub fn for_object(interface: ComMut<'a, crate::persistence::IObjectWriterAbi>) -> Self {
+        Self {
+            interface: SerializerView::Object(interface),
+        }
     }
     /// Writes one root and commits the session only after its complete success.
     pub fn serialize<T: ComSerialize + ?Sized>(&mut self, value: &T) -> Result<(), NcStatus> {
@@ -78,8 +114,13 @@ impl<'a> Serializer<'a> {
     /// Reports a detected error without asking the implementation to choose its status.
     fn fail(&mut self, status: NcStatus, message: &str) -> NcStatus {
         let status = status.normalize_error();
-        let _ = self.interface.fail(status, text(message));
-        status
+        let scoped = matches!(&self.interface, SerializerView::Object(_));
+        let reported = self.interface.fail(status, text(message));
+        if scoped {
+            reported.err().map_or(status, NcStatus::normalize_error)
+        } else {
+            status
+        }
     }
     /// Converts a local count before it crosses the fixed-width COM boundary.
     fn count(&mut self, count: usize) -> Result<u32, NcStatus> {
@@ -118,10 +159,36 @@ impl<'a> Serializer<'a> {
     }
 }
 
+/// Storage for a full format view or its inherited object-reader view.
+enum DeserializerView<'call> {
+    Format(ComMut<'call, IDeserializerAbi>),
+    Object(ComMut<'call, crate::persistence::IObjectReaderAbi>),
+}
+
+impl core::ops::Deref for DeserializerView<'_> {
+    type Target = IDeserializerWrapper;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Format(view) => view,
+            Self::Object(view) => view,
+        }
+    }
+}
+
+impl core::ops::DerefMut for DeserializerView<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::Format(view) => view,
+            Self::Object(view) => view,
+        }
+    }
+}
+
 /// Typed construction facade over an actual mutable COM source capability.
 pub struct Deserializer<'a> {
     /// Format-owned cursor and lifetime, retained by the caller or enclosing scope.
-    interface: ComMut<'a, IDeserializerAbi>,
+    interface: DeserializerView<'a>,
     /// Caller-side caps also bound allocation requests from foreign implementations.
     limits: Limits,
     /// Whether to report facade errors through the implementation's diagnostics.
@@ -134,13 +201,39 @@ impl<'a> Deserializer<'a> {
     }
     /// Supplies explicit allocation and collection caps in addition to implementation limits.
     pub fn with_limits(interface: ComMut<'a, IDeserializerAbi>, limits: Limits) -> Self {
-        Self { interface, limits, report_failure: true }
+        Self {
+            interface: DeserializerView::Format(interface),
+            limits,
+            report_failure: true,
+        }
     }
     /// Restore discards the owning source and returns only the error status.
     #[cfg(feature = "alloc")]
     pub(crate) fn for_restore(interface: ComMut<'a, IDeserializerAbi>, limits: Limits) -> Self {
-        Self { interface, limits, report_failure: false }
+        Self {
+            interface: DeserializerView::Format(interface),
+            limits,
+            report_failure: false,
+        }
     }
+    /// Uses inherited format methods while an object reader owns the value scope.
+    #[doc(hidden)]
+    pub fn for_object(interface: ComMut<'a, crate::persistence::IObjectReaderAbi>) -> Self {
+        // The object-reader scope admits its actual document limits before
+        // returning a count or byte length. A second default would narrow them.
+        let limits = Limits {
+            bytes: usize::MAX,
+            elements: usize::MAX,
+            depth: usize::MAX,
+            values: usize::MAX,
+        };
+        Self {
+            interface: DeserializerView::Object(interface),
+            limits,
+            report_failure: true,
+        }
+    }
+
     /// Constructs one root and requires complete document consumption.
     pub fn deserialize<T: ComDeserialize>(&mut self) -> Result<T, NcStatus> {
         let value = self.read()?;
@@ -178,7 +271,11 @@ impl<'a> Deserializer<'a> {
     fn fail(&mut self, status: NcStatus, message: &str) -> NcStatus {
         let status = status.normalize_error();
         if self.report_failure {
-            let _ = self.interface.fail(status, text(message));
+            let scoped = matches!(&self.interface, DeserializerView::Object(_));
+            let reported = self.interface.fail(status, text(message));
+            if scoped {
+                return reported.err().map_or(status, NcStatus::normalize_error);
+            }
         }
         status
     }
@@ -317,22 +414,42 @@ pub struct SequenceReader<'a, 's> {
     /// Elements still present in the bounded source.
     remaining: usize,
 }
+/// Collects an admitted sequence with at most 4 KiB of eager allocation.
+/// Each callback returns one element. All initialized elements drop on error.
+#[cfg(feature = "alloc")]
+#[doc(hidden)]
+pub fn collect_sequence<T>(
+    count: usize,
+    mut read: impl FnMut() -> Result<T, NcStatus>,
+    mut allocation_failed: impl FnMut() -> NcStatus,
+) -> Result<alloc::vec::Vec<T>, NcStatus> {
+    let eager = 4_096 / core::mem::size_of::<T>().max(1);
+    let mut values = alloc::vec::Vec::new();
+    values.try_reserve_exact(count.min(eager)).map_err(|_| allocation_failed())?;
+    for _ in 0..count {
+        let value = read()?;
+        if values.len() == values.capacity() {
+            values.try_reserve(1).map_err(|_| allocation_failed())?;
+        }
+        values.push(value);
+    }
+    Ok(values)
+}
+
 impl SequenceReader<'_, '_> {
     /// Collects admitted values fallibly, with at most 4 KiB of eager capacity.
     /// The callback identifies a local reservation refusal separately from a
     /// format implementation returning the same status while reading an element.
     #[cfg(feature = "alloc")]
-    pub(crate) fn read_vec<T: ComDeserialize>(&mut self, mut allocation_failed: impl FnMut() -> NcStatus) -> Result<alloc::vec::Vec<T>, NcStatus> {
-        let eager = 4096 / core::mem::size_of::<T>().max(1);
-        let mut values = alloc::vec::Vec::new();
-        values.try_reserve_exact(self.remaining().min(eager)).map_err(|_| allocation_failed())?;
-        while let Some(value) = self.read_next()? {
-            if values.len() == values.capacity() {
-                values.try_reserve(1).map_err(|_| allocation_failed())?;
-            }
-            values.push(value);
-        }
-        Ok(values)
+    pub(crate) fn read_vec<T: ComDeserialize>(&mut self, allocation_failed: impl FnMut() -> NcStatus) -> Result<alloc::vec::Vec<T>, NcStatus> {
+        collect_sequence(
+            self.remaining,
+            || {
+                self.remaining -= 1;
+                self.reader.read()
+            },
+            allocation_failed,
+        )
     }
     /// Acquires the next typed element, or None at a genuine collection end.
     pub fn read_next<T: ComDeserialize>(&mut self) -> Result<Option<T>, NcStatus> {
