@@ -1469,6 +1469,13 @@ use neocogi_com_sdk::persistence::__NcWeakField;
 type SavedSelection = <Selection as __NcWeakField>::Field;
 ```
 
+The Rust class attribute `persist = "example.Panel"` derives the saved GUID
+from the stable class name and the declared fields. The generated
+`write_fields` method writes the class's record in declaration order and
+`read_fields` returns its decoded fields as constructor arguments. Mark
+runtime-only fields with `#[com_persist(skip)]`. Fields whose presence depends
+on build flags must be skipped so the saved field list stays stable.
+
 For example, a tool reading `fn set_value(&mut self, value: u32)` finds a mutable
 method with a `Value(Scalar(ScalarType::U32))` parameter and a unit result. It can
 inspect the contract without acquiring an object or calling the method.

@@ -35,10 +35,16 @@ impl<T: ComObject, Lifetime: 'static> ComObjectInner<T, Lifetime> {
         interface_count: T::VTABLES.len(),
     };
 
+    /// The immutable native type information installed by this constructor.
+    #[doc(hidden)]
+    pub const fn type_info() -> &'static NcObjectTypeInfo {
+        &Self::CLASS
+    }
+
     /// Selects the implementation's vtable for interface `I`.
     /// The caller instantiates this in a const block before publishing a value.
     const fn select_table<I: ComInterface>() -> (&'static NcObjectTypeInfo, NonNull<I::VTable>) {
-        let class = &Self::CLASS;
+        let class = Self::type_info();
         // SAFETY: CLASS was assembled from the constructor's permanent interface tables.
         let tables = unsafe { core::slice::from_raw_parts(class.interfaces, class.interface_count) };
         // All owned allocations expose the implementation's IUnknown in slot zero.

@@ -14,6 +14,7 @@ mod method_docs;
 /// Typed ownership and wire plans supplied by the resolved IDL compiler.
 pub(crate) mod model;
 mod object;
+mod object_persistence;
 mod plugin;
 mod scalar;
 mod serialize;

@@ -15,10 +15,14 @@ use crate::codegen::args::{ObjectArgs, ObjectOwnership};
 use crate::codegen::util::{PrivateNames, sdk_crate_path};
 
 /// Generates compact interface bindings, typed borrow adapters and legal constructors.
-pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::TokenStream {
+pub fn expand_com_object(args: ObjectArgs, mut input: ItemStruct) -> proc_macro2::TokenStream {
     let nc = sdk_crate_path(args.runtime_crate.as_ref());
     let declared_paths = args.interfaces.iter().map(|interface| &interface.abi_path);
     let mut names = PrivateNames::new(quote! { #input #nc #(#declared_paths)* });
+    let persisted = match args.persist.as_ref().map(|name| super::object_persistence::lower(&mut input, name, &nc, &mut names)).transpose() {
+        Ok(persisted) => persisted,
+        Err(error) => return error.to_compile_error(),
+    };
     let object_pointer = names.binding("__nc_object_pointer");
     let target_interface = names.fresh("__NcTargetInterface");
     let object_ident = &input.ident;
@@ -59,10 +63,14 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
     let abis = args.interfaces.iter().map(|iface| &iface.abi_path).collect::<Vec<_>>();
     // Generate the concrete storage type once. Method thunks borrow the
     // receiver through that type's layout.
-    let unknown_vtable = quote! {
+    let ordinary_vtable = quote! {
         &#nc::NcObjectUnknownVTable::ordinary(
             ::core::concat!(::core::module_path!(), "::", #class_name),
         )
+    };
+    let (unknown_vtable, persistence_definitions) = match persisted {
+        Some(persisted) => (persisted.table, persisted.definitions),
+        None => (ordinary_vtable, Default::default()),
     };
     let storage = match args.ownership {
         ObjectOwnership::Shared => quote! { #nc::__ComSharedInner<Self> },
@@ -132,6 +140,7 @@ pub fn expand_com_object(args: ObjectArgs, input: ItemStruct) -> proc_macro2::To
         #input
         const _: () = {
         #binding_imports
+        #persistence_definitions
 
         impl #impl_generics #object_type #where_clause {
             /// Number of interfaces implemented by this object, including `IUnknown`.

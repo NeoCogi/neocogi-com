@@ -20,6 +20,8 @@ pub struct ObjectArgs {
     pub(crate) ownership: ObjectOwnership,
     /// Optional path overriding automatic `neocogi-com-sdk` crate discovery.
     pub(crate) runtime_crate: Option<Path>,
+    /// Stable qualified class name for its saved field contract.
+    pub(crate) persist: Option<LitStr>,
 }
 
 /// Implementation-side lifetime policy; interface ABI and threading remain independent.
@@ -68,13 +70,19 @@ impl Parse for ObjectArgs {
         let mut runtime_crate = None;
         let mut primary = None;
         let mut ownership = None;
+        let mut persist = None;
 
         while !input.is_empty() {
             let starts_qualified_path = input.peek(Token![::]) || input.peek(Token![crate]) || input.peek(Token![self]) || input.peek(Token![super]);
             let starts_named_path = if input.peek(Ident) {
                 let lookahead = input.fork();
                 let candidate: Ident = lookahead.parse()?;
-                lookahead.peek(Token![::]) || !matches!(candidate.to_string().as_str(), "interfaces" | "neocogi_com" | "ownership")
+                lookahead.peek(Token![::])
+                    || match candidate.to_string().as_str() {
+                        "interfaces" | "neocogi_com" | "ownership" => false,
+                        "persist" => !lookahead.peek(Token![=]),
+                        _ => true,
+                    }
             } else {
                 false
             };
@@ -112,6 +120,18 @@ impl Parse for ObjectArgs {
                     "exclusive" => ObjectOwnership::Exclusive,
                     _ => return Err(syn::Error::new(policy.span(), "expected shared or exclusive ownership")),
                 });
+            } else if keyword == "persist" {
+                if persist.is_some() {
+                    return Err(syn::Error::new(keyword.span(), "duplicate persist = ..."));
+                }
+                input.parse::<Token![=]>()?;
+                let name: LitStr = input.parse()?;
+                let value = name.value();
+                neocogi_com::validate_qualified_name(&value).map_err(|error| syn::Error::new(name.span(), error))?;
+                if !value.contains('.') || value.contains([':', '-']) {
+                    return Err(syn::Error::new(name.span(), "persist requires a dot-separated namespace and class name"));
+                }
+                persist = Some(name);
             } else if keyword == "neocogi_com" {
                 if runtime_crate.is_some() {
                     return Err(syn::Error::new(keyword.span(), "duplicate neocogi_com = ..."));
@@ -121,7 +141,7 @@ impl Parse for ObjectArgs {
             } else {
                 return Err(syn::Error::new(
                     keyword.span(),
-                    "expected a primary interface path, interfaces(...), ownership = shared/exclusive, or neocogi_com = path",
+                    "expected an interface path, interfaces(...), ownership = shared/exclusive, persist = name, or neocogi_com = path",
                 ));
             }
 
@@ -150,6 +170,7 @@ impl Parse for ObjectArgs {
             interfaces,
             runtime_crate,
             ownership: ownership.unwrap_or(ObjectOwnership::Shared),
+            persist,
         })
     }
 }
@@ -162,6 +183,18 @@ impl ObjectInterface {
 
         Ok(Self { abi_path, vtable_for_path })
     }
+}
+
+#[test]
+fn persist_option_preserves_existing_primary_interface_spellings() {
+    for path in ["persist", "persist::IFace"] {
+        let arguments = syn::parse_str::<ObjectArgs>(path).unwrap();
+        assert!(arguments.persist.is_none());
+        assert_eq!(arguments.interfaces.len(), 1);
+    }
+    let arguments = syn::parse_str::<ObjectArgs>("interfaces(), persist = \"example.Gain\"").unwrap();
+    assert_eq!(arguments.persist.unwrap().value(), "example.Gain");
+    assert!(arguments.interfaces.is_empty());
 }
 
 /// Rejects explicit `IUnknown` and repeated authored interface paths.

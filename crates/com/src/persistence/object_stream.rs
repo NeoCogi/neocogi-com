@@ -402,6 +402,50 @@ mod tests {
     #[crate::com_object(interfaces(), ownership = exclusive, neocogi_com = crate)]
     struct Boxed;
 
+    #[crate::com_object(interfaces(), persist = "example.Gain", neocogi_com = crate)]
+    struct PersistedGain {
+        #[cfg_attr(all(), doc = "A documented saved field")]
+        gain: <Self as Gain>::Scalar,
+        #[cfg(any())]
+        #[com_persist(skip)]
+        conditional_cache: u64,
+        #[com_persist(skip)]
+        cache: core::cell::Cell<Option<u16>>,
+    }
+
+    trait Gain {
+        type Scalar;
+    }
+
+    impl Gain for PersistedGain {
+        type Scalar = u16;
+    }
+
+    impl PersistedGain {
+        #[allow(non_upper_case_globals)]
+        const __nc_persist_root: u16 = 19;
+    }
+
+    #[crate::com_object(interfaces(), persist = "example.Buffer", neocogi_com = crate)]
+    struct PersistedBuffer {
+        data: [u16; Self::__NC_PERSISTED_ROOT],
+    }
+
+    trait BufferLength {
+        const __NC_PERSISTED_ROOT: usize;
+    }
+
+    impl BufferLength for PersistedBuffer {
+        const __NC_PERSISTED_ROOT: usize = 3;
+    }
+
+    impl ReadObject for PersistedGain {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (gain,) = Self::read_fields(reader)?;
+            Ok(Self { gain, cache: core::cell::Cell::new(None) })
+        }
+    }
+
     fn read_gain(reader: &mut ObjectReader<'_>) -> Result<(), NcStatus> {
         if reader.construction_context::<IUnknown>()?.is_some() {
             return Err(NC_E_INVALID_ARG);
@@ -504,6 +548,31 @@ mod tests {
         assert_eq!(arc_out.view, sentinel);
         assert_eq!(unsafe { read_box_for::<Boxed>(reader.as_com_mut().as_raw(), &mut box_out) }, NC_E_INVALID_ARG);
         assert_eq!(box_out, sentinel);
+    }
+
+    #[test]
+    fn generated_class_uses_its_saved_fields_for_identity_and_construction() {
+        let mut scope = ScopedComObject::new(FieldSource(37, None));
+        let mut source = ScopedObjectReader::borrow_mut(&mut scope);
+        let mut out = NcRawSharedOwner::null();
+        // SAFETY: the exact mutable reader borrow lasts for the call; out is a live slot.
+        assert_eq!(unsafe { read_arc_for::<PersistedGain>(source.as_com_mut().as_raw(), &mut out) }, NC_OK);
+        // SAFETY: a successful typed read returned exactly one owner.
+        let owner = unsafe { ComArc::<IUnknown>::try_from_raw(out) }.unwrap();
+        let registered = crate::__ComSharedInner::<PersistedGain>::type_info();
+        // SAFETY: generated registration and the live owner supply their exact class table.
+        let table = unsafe { registered.class_table() };
+        assert_eq!(owner.com_typeid().guid, table.type_id);
+        assert_eq!(table.type_id, "a349b056-6571-58ba-bdb2-4e156142b33e".parse().unwrap());
+        let allocation = core::ptr::NonNull::new(owner.as_raw().object).unwrap();
+        // SAFETY: this is the live allocation of our concrete PersistedGain from read_arc_for.
+        let gain = unsafe { <PersistedGain as crate::ComObject>::borrow_abi_ref(allocation) }.unwrap();
+        assert_eq!(gain.gain, 37);
+        assert_eq!(PersistedGain::__nc_persist_root, 19);
+        assert!(gain.cache.get().is_none());
+        let _write_fields = PersistedGain::write_fields;
+        assert!(<PersistedBuffer as crate::ComObject>::UNKNOWN_VTABLE.schema_len > 0);
+        assert_eq!(PersistedBuffer { data: [1, 2, 3] }.data, [1, 2, 3]);
     }
 
     #[test]

@@ -61,6 +61,10 @@ pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
 /// Implementations declared with `ownership = exclusive` use `ComBox::new`.
 /// The storage policy controls ownership and method admission. Each interface
 /// defines its own ABI signature and thread permissions.
+///
+/// `persist = "example.Class"` derives a saved class GUID and field helpers
+/// from a concrete Rust struct's named fields. Use `#[com_persist(skip)]` on
+/// runtime-only fields.
 #[proc_macro_attribute]
 pub fn com_object(attr: TokenStream, item: TokenStream) -> TokenStream {
     let args = parse_macro_input!(attr as neocogi_idl::codegen::ObjectArgs);
