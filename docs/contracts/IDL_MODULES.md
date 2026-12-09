@@ -1444,6 +1444,13 @@ suppliers of the same definition consume one canonical entry when their bytes
 agree. Compilation separately caps the number of supplying definitions whose
 signatures must be checked at 4,096.
 
+Native schema admission applies the same bounds to the canonical bytes.
+It checks the record and type tags, integer encodings, the uniqueness of member
+names in each record and enum, and the sorted table
+of reachable named definitions. A named reference can point to a recursive
+definition in that table. Missing, duplicated, or unused definitions,
+trailing bytes, and a mismatched saved GUID fail admission.
+
 The SDK's scoped object reader checks a fixed array's length before decoding
 any elements. It builds directly into the array and drops the initialized
 prefix if an element fails. Vectors acquire elements in order with fallible

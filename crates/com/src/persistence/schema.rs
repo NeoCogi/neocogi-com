@@ -1,8 +1,13 @@
 //! Canonical saved class identity compiled from its field and value definitions.
 
-use neocogi_com::{__nc_abi_digest, guid_from_name};
-use crate::{NC_COM_GUID_NAMESPACE, NcGuid, TypeId};
 use crate::idl_metadata::{FieldMetadata, ScalarType, TypeMetadata, TypeShape, ValueType, VariantPayload};
+use crate::{NC_COM_GUID_NAMESPACE, NcGuid, TypeId};
+use neocogi_com::{__nc_abi_digest, guid_from_name};
+
+#[cfg(feature = "alloc")]
+mod validation;
+#[cfg(feature = "alloc")]
+pub use validation::RegisteredSchema;
 
 /// Maximum number of named declarations visited for one persisted class.
 pub const MAX_SCHEMA_DEFINITIONS: usize = 256;
