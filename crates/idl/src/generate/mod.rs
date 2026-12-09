@@ -197,7 +197,6 @@ impl<'a> Generation<'a> {
             None => self.paths.dependency_path(module),
         }
     }
-
 }
 
 /// Generated allocation-free interface contracts and their facade-owned implementations.
@@ -226,7 +225,7 @@ fn generate_bootstrap_inner(graph: &ResolvedModules, module_name: &str) -> Resul
     if !module.source.templates.is_empty() {
         return Err(GenerateError::new("bootstrap cannot contain open templates"));
     }
-    let mut abi = module_header(&mut generation, module)?;
+    let mut abi = module_header(&mut generation, module, false)?;
     let mut implementation = String::new();
     for declaration in &module.source.declarations {
         match &declaration.kind {
@@ -264,10 +263,20 @@ pub fn generate_scoped_serialization_adapters(graph: &ResolvedModules, module_na
         let module = graph.module(module_name).ok_or_else(|| GenerateError::new("serialization module is absent"))?;
         let mut output = String::new();
         for declaration in &module.source.declarations {
-            if !matches!(declaration.name.as_str(), "ISerializer" | "IDeserializer") {
+            if !matches!(declaration.name.as_str(), "ISerializer" | "IDeserializer" | "IObjectWriter" | "IObjectReader") {
                 continue;
             }
             let ancestry = interface_metadata::ancestry(&generation, module, declaration)?;
+            // A scoped prefix must be supplied by a known scoped implementation,
+            // so inherited slots never recover an owned or wrong-policy receiver.
+            for projection in ancestry.iter().skip(1) {
+                if !matches!(
+                    projection.identity.qualified_name.as_str(),
+                    "neocogi.com.serialization.ISerializer" | "neocogi.com.serialization.IDeserializer"
+                ) {
+                    return Err(GenerateError::new("scoped object adapters require a built-in scoped format base"));
+                }
+            }
             let plan = interface_plan(&mut generation, module, declaration, &ancestry)?;
             let parts = crate::codegen::expand_scoped_interface_parts(plan, &generation.support).map_err(|error| GenerateError::new(error.to_string()))?;
             output.push_str(&format_rust(parts.implementation)?);
@@ -280,7 +289,7 @@ pub fn generate_scoped_serialization_adapters(graph: &ResolvedModules, module_na
 /// Generated support paths are absolute: local IDL declarations such as Option,
 /// Some and None must remain application names, never capture Rust scaffolding.
 fn generate_module(graph: &mut Generation<'_>, module: &ResolvedModule, mut source_map: Option<&mut crate::RustSourceMap>) -> Result<String, GenerateError> {
-    let mut source = module_header(graph, module)?;
+    let mut source = module_header(graph, module, true)?;
     source.push_str(&format_rust(reachable_metadata::module_names(graph, module)?)?);
     let mut line_offset = 0;
     if let Some(map) = source_map.as_deref_mut() {
@@ -308,8 +317,8 @@ fn generate_module(graph: &mut Generation<'_>, module: &ResolvedModule, mut sour
 }
 
 /// Formats the contract header once for ordinary emission and core bootstrap.
-fn module_header(graph: &mut Generation<'_>, module: &ResolvedModule) -> Result<String, GenerateError> {
-    let imports = generate_imports(graph, module)?;
+fn module_header(graph: &mut Generation<'_>, module: &ResolvedModule, import_provider_tables: bool) -> Result<String, GenerateError> {
+    let imports = generate_imports(graph, module, import_provider_tables)?;
     let dependency_exports = graph.paths.dependency_exports(graph.graph)?;
     let value_alloc = module
         .source
@@ -574,7 +583,7 @@ fn needs_value_allocation(value: &crate::ValueType) -> bool {
 }
 
 /// Generates authored imports through accessible typed dependency paths.
-fn generate_imports(graph: &mut Generation<'_>, module: &ResolvedModule) -> Result<TokenStream, GenerateError> {
+fn generate_imports(graph: &mut Generation<'_>, module: &ResolvedModule, import_provider_tables: bool) -> Result<TokenStream, GenerateError> {
     let imports = module.source.imports.iter().map(|import| {
         // Imports already name an exact admitted module/declaration. Open
         // template imports were consumed by specialization and are not Rust types.
@@ -583,7 +592,9 @@ fn generate_imports(graph: &mut Generation<'_>, module: &ResolvedModule) -> Resu
             .resolve_import(import)
             .ok_or_else(|| GenerateError::new("resolved import lost its declaration"))?;
         let mut selected = selection::named_rust_path(graph, module, resolved, false)?;
+        let provider_table = format!("{}{}", resolved.declaration.name, NcComInterfaceCompanion::VTableFor.suffix());
         let names = crate::rust_names::declaration_names(resolved.declaration)
+            .filter(|name| import_provider_tables || !matches!(resolved.declaration.kind, DeclarationKind::Interface(_)) || *name != provider_table)
             .map(|name| rust_ident(&name))
             .collect::<Result<Vec<_>, _>>()?;
         let origin = origin_docs(&[], &import.span);

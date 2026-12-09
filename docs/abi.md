@@ -1315,6 +1315,13 @@ Failed owning sessions expose `ISerializationDiagnostics`; convenience operation
 copy the first failure message, logical path and available source coordinates
 into a caller-owned error before releasing the session.
 
+The object-stream contracts `IObjectWriter` and `IObjectReader` inherit the
+scalar and container slots of these format interfaces. A scoped object
+adapter uses a single exclusive call gate for both the inherited prefix and
+its own object methods. The prefix advertises the derived interface identity
+while dispatching to the same scoped storage. Each nested object callback
+needs its own reborrowed scope.
+
 ## Persistence and diagnostics
 
 `NcPersistenceApi` creates/destroys caller-owned, thread-local contexts, retains

@@ -27,6 +27,8 @@ fn persistence_bindings_match_idl() {
         &consumer.facade.join("src/persistence/implementations.rs"),
         &format!("use super::*; {}", implementation),
     );
+    let scoped = crate::generate::generate_scoped_serialization_adapters(&graph, "neocogi.com.persistence").unwrap();
+    check_generated(&consumer.core.join("src/persistence/scoped.rs"), &format!("use super::*; {scoped}"));
 }
 
 /// Formats one generated half and either verifies it or explicitly refreshes it.

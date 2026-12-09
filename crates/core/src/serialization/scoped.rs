@@ -39,11 +39,11 @@ const _: () = {
             unsafe { scope.interface(&Self::VTABLE) }
         }
         /// Table for a standalone projection of this interface.
-        const VTABLE: IDeserializerVTable = Self::with_identity(
+        pub(crate) const VTABLE: IDeserializerVTable = Self::with_identity(
             &<IDeserializerAbi as crate::ComInterface>::INTERFACE_ID,
         );
         /// Builds an inherited prefix advertising the actual outer projection.
-        const fn with_identity(
+        pub(crate) const fn with_identity(
             __nc_identity: &'static crate::NcInterfaceId,
         ) -> IDeserializerVTable {
             IDeserializerVTable {
@@ -1460,11 +1460,11 @@ const _: () = {
             unsafe { scope.interface(&Self::VTABLE) }
         }
         /// Table for a standalone projection of this interface.
-        const VTABLE: ISerializerVTable = Self::with_identity(
+        pub(crate) const VTABLE: ISerializerVTable = Self::with_identity(
             &<ISerializerAbi as crate::ComInterface>::INTERFACE_ID,
         );
         /// Builds an inherited prefix advertising the actual outer projection.
-        const fn with_identity(
+        pub(crate) const fn with_identity(
             __nc_identity: &'static crate::NcInterfaceId,
         ) -> ISerializerVTable {
             ISerializerVTable {

@@ -13,6 +13,8 @@ pub mod scope;
 mod scoped;
 #[doc(hidden)]
 pub use scoped::{ISerializerVtblFor as ScopedSerializer, IDeserializerVtblFor as ScopedDeserializer};
+/// Implementation companions used only by derived scoped core bindings.
+pub(crate) use scoped::{IDeserializerVtblFor, ISerializerVtblFor};
 
 use crate::{ComDeserialize, ComSerialize, ComMut, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
 

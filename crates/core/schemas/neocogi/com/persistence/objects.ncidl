@@ -1,3 +1,6 @@
+extern neocogi.com.serialization;
+use neocogi.com.serialization::{ISerializer, IDeserializer};
+
 /// An ordered list of initialized children lent while constructing a persistent object.
 interface IObjectChildren {
     /// Returns the number of fully initialized child objects.
@@ -27,4 +30,36 @@ interface ObjectFactory {
     /// Returns a fully initialized object. The child list is live for this call and empty for a leaf.
     /// Failure must release resources acquired by this call and publish no root.
     fn restore(&self, version: u32, state: &[u8], children: &IObjectChildren) -> Result<ComArc<IUnknown>>;
+}
+
+/// One call-scoped object body. Inherited value slots use the same exclusive gate.
+interface IObjectWriter: ISerializer {
+    /// Opens the current concrete object's field record.
+    fn begin_object(&mut self, fields: u32) -> Result<()>;
+    /// Completes the current object's field record.
+    fn end_object(&mut self) -> Result<()>;
+    /// Writes an owning reference to an Arc definition.
+    fn write_arc(&mut self, source: &ComArc<IUnknown>) -> Result<()>;
+    /// Writes a weak reference to an Arc definition.
+    fn write_weak(&mut self, source: &ComWeak<IUnknown>) -> Result<()>;
+    /// Writes an inline exclusive object.
+    fn write_box(&mut self, source: &ComBox<IPersistable>) -> Result<()>;
+}
+
+/// Constructs fields from the current object body in a bounded restore session.
+interface IObjectReader: IDeserializer {
+    /// Retrieves an owner of an earlier shared definition.
+    fn read_arc(&mut self) -> Result<ComArc<IUnknown>>;
+    /// Constructs and returns an inline exclusive owner.
+    fn read_box(&mut self) -> Result<ComBox<IUnknown>>;
+    /// Binds a weak field once all of the shared definitions are available.
+    fn read_weak_into(&mut self, assignment: &ComArc<IWeakAssignment>) -> Result<()>;
+    /// Provides an optional caller-supplied construction capability.
+    fn construction_context(&mut self) -> Result<Option<ComArc<IUnknown>>>;
+}
+
+/// Deferred assignment to an independently retained weak field.
+interface IWeakAssignment {
+    /// Initializes the field with a weak credit of this completed target.
+    fn assign(&self, target: &ComArc<IUnknown>) -> Result<()>;
 }

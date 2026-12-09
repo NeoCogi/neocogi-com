@@ -7,6 +7,13 @@
 #[rustfmt::skip]
 mod interfaces;
 pub use interfaces::*;
+#[rustfmt::skip]
+mod scoped;
+#[doc(hidden)]
+pub use scoped::{IObjectReaderVtblFor as ScopedObjectReader, IObjectWriterVtblFor as ScopedObjectWriter};
+
+#[cfg(test)]
+mod scope_tests;
 #[cfg(feature = "alloc")]
 mod saved_object;
 #[cfg(feature = "alloc")]

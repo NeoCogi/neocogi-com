@@ -62,7 +62,7 @@ pub(crate) fn expand_interface_parts_with_path(plan: InterfacePlan, nc: &syn::Pa
 /// Built-in format adapters borrow their caller's state without granting ownership.
 pub(crate) fn expand_scoped_interface_parts(plan: InterfacePlan, nc: &syn::Path) -> Result<InterfaceExpansion> {
     if !matches!(plan.threading, Threading::Local)
-        || !plan.bases.is_empty()
+        || plan.bases.len() > 1
         || plan
             .methods
             .iter()
@@ -70,7 +70,7 @@ pub(crate) fn expand_scoped_interface_parts(plan: InterfacePlan, nc: &syn::Path)
     {
         return Err(syn::Error::new_spanned(
             &plan.name,
-            "scoped adapters require thread-local root interfaces with mutable methods",
+            "scoped adapters require thread-local interfaces with one physical base at most and mutable methods",
         ));
     }
     expand_parts(plan, ReceiverStorage::Scoped, nc)
@@ -89,7 +89,7 @@ fn stack_adapter_rejects_signed_worker_permissions() {
     assert!(
         failure
             .to_string()
-            .contains("scoped adapters require thread-local root interfaces with mutable methods")
+            .contains("scoped adapters require thread-local interfaces with one physical base at most and mutable methods")
     );
 }
 
@@ -138,7 +138,16 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     } else {
         quote! { : #(#implementation_bounds)+* }
     };
-    let input = quote! { #(#docs)* #vis trait #name #supertraits { #(#declarations)* } };
+    let class_identity = (qualified_name == "neocogi.com.persistence.IPersistable").then(|| quote! {
+        /// Reads the concrete owned class's GUID without adding a native method.
+        fn com_typeid() -> #nc::TypeId
+        where
+            Self: #nc::ComObject,
+        {
+            #nc::TypeId { guid: Self::UNKNOWN_VTABLE.type_id }
+        }
+    });
+    let input = quote! { #(#docs)* #vis trait #name #supertraits { #(#declarations)* #class_identity } };
     // All authored syntax is known before introducing implementation/wrapper binders or
     // executable locals. The same spelling policy survives printing/reparsing.
     let mut names = PrivateNames::new(quote! { #input #nc });
@@ -760,7 +769,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     let (raw_table_visibility, borrow_mut) = match dispatch {
         ReceiverStorage::Owned => (quote! { pub }, quote! {}),
         ReceiverStorage::Scoped => (
-            quote! {},
+            quote! { pub(crate) },
             quote! {
                 /// Borrows the scope's local interface mutably for the lifetime of `scope`.
                 pub fn borrow_mut(
