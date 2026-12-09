@@ -28,6 +28,8 @@ unavailable!(restore_object_tree(context: *const NcPersistenceContext, bytes: *c
 unavailable!(register_arc(context: *mut NcPersistenceContext, info: *const lifetime::NcObjectTypeInfo, alias: NcGuid, read: Option<persistence::NcReadArc>));
 unavailable!(register_box(context: *mut NcPersistenceContext, info: *const lifetime::NcObjectTypeInfo, alias: NcGuid, read: Option<persistence::NcReadBox>));
 unavailable!(import_static(context: *mut NcPersistenceContext, provider: *const persistence::NcPersistenceConstructors));
+unavailable!(restore_arc(context: *const NcPersistenceContext, format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>, service: NcRawSharedBorrow<IUnknown>, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut NcRawSharedOwner<IUnknown>));
+unavailable!(restore_box(context: *const NcPersistenceContext, format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>, service: NcRawSharedBorrow<IUnknown>, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut ComRaw<IUnknown>));
 
 /// Counts discovery on both independent supplied tables.
 static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
@@ -197,6 +199,8 @@ static PERSISTENCE: NcPersistenceApi = NcPersistenceApi {
     register_arc,
     register_box,
     import_static,
+    restore_arc,
+    restore_box,
 };
 static HOST: NcHostApi = NcHostApi {
     size: size_of::<NcHostApi>(),

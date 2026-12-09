@@ -10,6 +10,8 @@ use std::vec::Vec;
 use neocogi_com::{NcPersistenceApi, NcPersistenceContext};
 use crate::{ComArc, IUnknown, NcGuid, NcStatus, RuntimeHandle, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK};
 use super::{IPersistable, Limits, NcPersistenceConstructors, ObjectFactoryAbi, ReadObject, read_arc_for, read_box_for};
+use super::GraphLimits;
+use crate::{ComBox, ComInterface, ComRaw, NcRawSharedBorrow, NcRawSharedOwner, SharedBorrow, __NcSupportedBy, serialization::Format};
 
 /// A caller-owned, thread-local registry of object factories keyed by recipe ID.
 ///
@@ -107,6 +109,56 @@ impl Drop for ObjectFactoryRegistry {
         // non-Send pointer keeps release on the context's creating thread.
         unsafe { (self.api.destroy_context)(self.context.as_ptr()) };
     }
+}
+
+/// Restores a shared root through the caller's selected codec.
+pub fn restore_arc<I: ComInterface + __NcSupportedBy<IUnknown>>(
+    format: &Format, registry: &ObjectFactoryRegistry, input: &[u8], limits: GraphLimits,
+) -> Result<ComArc<I>, NcStatus> {
+    restore_arc_with_context(format, registry, input, None, limits)
+}
+
+/// Restores a shared root with one optional local service available to every reader.
+pub fn restore_arc_with_context<I: ComInterface + __NcSupportedBy<IUnknown>>(
+    format: &Format, registry: &ObjectFactoryRegistry, input: &[u8], context: Option<&ComArc<IUnknown>>, limits: GraphLimits,
+) -> Result<ComArc<I>, NcStatus> {
+    let mut owner = NcRawSharedOwner::null();
+    // SAFETY: the selected format, registry, optional context and bytes are live
+    // for the synchronous call. The host writes the fresh slot only on success.
+    let status = unsafe { (registry.api.restore_arc)(
+        registry.context.as_ptr(), format.native_borrow(), construction_context(context), input.as_ptr(), input.len(),
+        neocogi_com::NcPersistenceLimits::for_graph(format.limits(), limits), &mut owner,
+    ) };
+    if status.is_err() { return Err(status); }
+    // SAFETY: Success transferred one genuine exact IUnknown shared owner.
+    unsafe { ComArc::<IUnknown>::try_from_raw(owner) }?.into_interface()
+}
+
+/// Restores a boxed root through the caller's selected codec.
+pub fn restore_box<I: ComInterface + __NcSupportedBy<IUnknown>>(
+    format: &Format, registry: &ObjectFactoryRegistry, input: &[u8], limits: GraphLimits,
+) -> Result<ComBox<I>, NcStatus> {
+    restore_box_with_context(format, registry, input, None, limits)
+}
+
+/// Restores a boxed root with one optional local service available to every reader.
+pub fn restore_box_with_context<I: ComInterface + __NcSupportedBy<IUnknown>>(
+    format: &Format, registry: &ObjectFactoryRegistry, input: &[u8], context: Option<&ComArc<IUnknown>>, limits: GraphLimits,
+) -> Result<ComBox<I>, NcStatus> {
+    let mut owner = ComRaw::null();
+    // SAFETY: all borrows stay live through the call, and success initializes one transfer.
+    let status = unsafe { (registry.api.restore_box)(
+        registry.context.as_ptr(), format.native_borrow(), construction_context(context), input.as_ptr(), input.len(),
+        neocogi_com::NcPersistenceLimits::for_graph(format.limits(), limits), &mut owner,
+    ) };
+    if status.is_err() { return Err(status); }
+    // SAFETY: Success transferred the entire exact IUnknown box.
+    unsafe { ComBox::<IUnknown>::try_from_raw(owner) }?.query().map_err(|(status, _owner)| status)
+}
+
+/// Encodes absence as the two null words of the native optional borrow.
+fn construction_context(context: Option<&ComArc<IUnknown>>) -> NcRawSharedBorrow<IUnknown> {
+    context.map_or(NcRawSharedBorrow { view: ComRaw::null() }, |owner| SharedBorrow::from_arc(owner).as_raw())
 }
 
 /// Saves a shared opt-in object tree to NCB bytes with the default limits.

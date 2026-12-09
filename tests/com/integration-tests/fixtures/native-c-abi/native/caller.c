@@ -86,7 +86,7 @@ typedef struct NcDebugApiPrefix {
 typedef struct NcPersistenceApi NcPersistenceApi;
 typedef struct NcPersistenceContext NcPersistenceContext;
 typedef struct NcPersistenceLimits {
-    size_t bytes, elements, value_depth, values, objects, object_depth;
+    size_t bytes, elements, value_depth, values, objects, object_depth, types, references, pending_weaks;
 } NcPersistenceLimits;
 typedef NcStatus (*NcPersistenceWriteBytes)(void *, const uint8_t *, size_t);
 typedef struct NcPersistenceConstructors NcPersistenceConstructors;
@@ -102,6 +102,8 @@ struct NcPersistenceApi {
     NcStatus (*register_arc)(NcPersistenceContext *, const NcObjectTypeInfo *, NcGuid, NcReadArc);
     NcStatus (*register_box)(NcPersistenceContext *, const NcObjectTypeInfo *, NcGuid, NcReadBox);
     NcStatus (*import_static)(NcPersistenceContext *, const NcPersistenceConstructors *);
+    NcStatus (*restore_arc)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, const uint8_t *, size_t, NcPersistenceLimits, NcRawSharedOwner *);
+    NcStatus (*restore_box)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, const uint8_t *, size_t, NcPersistenceLimits, NcRawInterface *);
 };
 typedef struct NcHostApi {
     size_t size;
@@ -730,7 +732,7 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, NcGuid kind,
     factory = (NcRawSharedOwner){0};
     if (count != 1) goto done;
 
-    const NcPersistenceLimits limits = { 1024, 32, 16, 128, 8, 8 };
+    const NcPersistenceLimits limits = { 1024, 32, 16, 128, 8, 8, 8, 32, 32 };
     NcSavedDocument document = { .status = NC_E_CLOSED };
     const IUnknownVTable *root_table = root.view.vtable;
     if (api->save_object_tree(&root, limits, receive_saved_document, &document) != NC_E_CLOSED ||

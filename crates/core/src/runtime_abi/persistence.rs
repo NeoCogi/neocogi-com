@@ -6,6 +6,7 @@
 //! No Rust container layout or allocator ownership crosses this boundary.
 
 use core::ffi::c_void;
+use crate::{ComRaw, NcRawSharedBorrow, NcRawSharedOwner, persistence::GraphLimits, serialization::{ISerializationFormatAbi, Limits as FormatLimits}};
 use crate::{IUnknown, NcGuid, NcStatus, lifetime::NcObjectTypeInfo, persistence::{NcPersistenceConstructors, NcReadArc, NcReadBox, ObjectFactoryAbi}};
 
 /// Opaque, runtime-owned recipe registry; callers may only pass its pointer back.
@@ -31,6 +32,31 @@ pub struct NcPersistenceLimits {
     pub objects: usize,
     /// Maximum objects along one ownership path.
     pub object_depth: usize,
+    /// Maximum saved type GUIDs in a graph document.
+    pub types: usize,
+    /// Maximum shared and weak reference occurrences.
+    pub references: usize,
+    /// Maximum weak assignments retained during graph restore.
+    pub pending_weaks: usize,
+}
+
+impl NcPersistenceLimits {
+    /// Copies the selected format limits and graph limits into their native representation.
+    pub const fn for_graph(codec: FormatLimits, graph: GraphLimits) -> Self {
+        Self { bytes: codec.bytes, elements: codec.elements, value_depth: codec.depth, values: codec.values,
+            objects: graph.objects, object_depth: graph.object_depth, types: graph.types, references: graph.references, pending_weaks: graph.pending_weaks }
+    }
+
+    /// Returns the codec portion of the native operation's limits.
+    pub const fn codec(self) -> FormatLimits {
+        FormatLimits { bytes: self.bytes, elements: self.elements, depth: self.value_depth, values: self.values }
+    }
+
+    /// Returns the typed graph portion of the native operation's limits.
+    pub const fn graph(self) -> GraphLimits {
+        GraphLimits { types: self.types, objects: self.objects, object_depth: self.object_depth,
+            references: self.references, pending_weaks: self.pending_weaks }
+    }
 }
 
 /// Receives one complete saved document synchronously after successful encoding.
@@ -45,13 +71,13 @@ pub type NcPersistenceWriteBytes = unsafe extern "C" fn(user_data: *mut c_void, 
 ///
 /// The host bundle supplies the native ABI version and admission checks this
 /// table's size. Callers still owe the host API's backing and lifetime
-/// guarantees. The application must explicitly
+/// guarantees. For the tree slots, the application must explicitly
 /// register or load `nc.serialization` in this host's catalog before saving
 /// or restoring. Each operation acquires its root and requests named `ncb`;
 /// the plugin's default format is irrelevant. No codec is registered or loaded
 /// implicitly, and no embedded codec is used as a fallback.
 ///
-/// A missing plugin returns [`crate::NC_E_NOT_FOUND`]. Root acquisition and
+/// For tree operations, a missing plugin returns [`crate::NC_E_NOT_FOUND`]. Root acquisition and
 /// named-format selection errors propagate. Save returns the first failing
 /// operation's status. Codec failures during restore map to
 /// [`crate::NC_E_INVALID_ARG`]. Restore's own object count and depth
@@ -122,6 +148,19 @@ pub struct NcPersistenceApi {
     /// Admits a linked provider's full static table atomically. The caller supplies
     /// readable table storage, exact native type info and permanent callback code.
     pub import_static: unsafe extern "C" fn(*mut NcPersistenceContext, *const NcPersistenceConstructors) -> NcStatus,
+    /// Restores a graph using the borrowed format factory. The optional
+    /// construction capability is absent when both words are null. On success
+    /// transfers one exact shared owner into the writable output. The format,
+    /// registry, context and document remain live through the synchronous call.
+    pub restore_arc: unsafe extern "C" fn(
+        *const NcPersistenceContext, NcRawSharedBorrow<ISerializationFormatAbi>, NcRawSharedBorrow<IUnknown>,
+        *const u8, usize, NcPersistenceLimits, *mut NcRawSharedOwner<IUnknown>,
+    ) -> NcStatus,
+    /// Same restore contract, transferring the unique boxed owner on success.
+    pub restore_box: unsafe extern "C" fn(
+        *const NcPersistenceContext, NcRawSharedBorrow<ISerializationFormatAbi>, NcRawSharedBorrow<IUnknown>,
+        *const u8, usize, NcPersistenceLimits, *mut ComRaw<IUnknown>,
+    ) -> NcStatus,
 }
 
 #[cfg(feature = "alloc")]
@@ -135,6 +174,9 @@ impl From<crate::persistence::Limits> for NcPersistenceLimits {
             values: limits.binary.values,
             objects: limits.objects,
             object_depth: limits.depth,
+            types: 0,
+            references: 0,
+            pending_weaks: 0,
         }
     }
 }

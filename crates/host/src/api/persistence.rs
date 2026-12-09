@@ -10,7 +10,9 @@ use neocogi_com::{
     NC_E_OUT_OF_MEMORY, NC_OK, persistence::ObjectFactoryAbi,
 };
 use neocogi_com::{lifetime::NcObjectTypeInfo, persistence::{NcPersistenceConstructors, NcReadArc, NcReadBox}};
-use crate::persistence::{ObjectFactoryRegistry, RegisteredFactory, save_object_tree_with_limits};
+use neocogi_com::{ComRaw, NcRawSharedBorrow, NcRawSharedOwner, SharedBorrow, NC_E_OUT_OF_RANGE};
+use neocogi_com_sdk::serialization::ISerializationFormatAbi;
+use crate::persistence::{GraphBudget, ObjectFactoryRegistry, RegisteredFactory, RestoredRoot, restore, save_object_tree_with_limits};
 
 /// Immutable operation table; a getter provides it for the runtime's entire lifetime.
 pub(super) static PERSISTENCE_API: NcPersistenceApi = NcPersistenceApi {
@@ -23,7 +25,87 @@ pub(super) static PERSISTENCE_API: NcPersistenceApi = NcPersistenceApi {
     register_arc,
     register_box,
     import_static,
+    restore_arc,
+    restore_box,
 };
+
+/// Transfers the shared root of an admitted graph into the supplied raw result.
+///
+/// # Safety
+/// The registry, format, context, input and result satisfy the native restore slot.
+unsafe extern "C" fn restore_arc(
+    registry: *const NcPersistenceContext, format: NcRawSharedBorrow<ISerializationFormatAbi>, context: NcRawSharedBorrow<IUnknown>,
+    bytes: *const u8, length: usize, limits: NcPersistenceLimits, output: *mut NcRawSharedOwner<IUnknown>,
+) -> NcStatus {
+    if output.is_null() || !output.is_aligned() {
+        return NC_E_POINTER;
+    }
+    // SAFETY: all native input borrows are live for the complete call.
+    match unsafe { restore_graph(registry, format, context, bytes, length, limits, false) } {
+        Ok(RestoredRoot::Arc(owner)) => {
+            // SAFETY: success alone initializes one caller-owned transfer.
+            unsafe { output.write(owner.into_raw()) };
+            NC_OK
+        }
+        Ok(RestoredRoot::Box(_)) => unreachable!("shared restore selects the shared root"),
+        Err(status) => status.normalize_error(),
+    }
+}
+
+/// Transfers the unique boxed root of an admitted graph.
+///
+/// # Safety
+/// The registry, format, context, input and result satisfy the native restore slot.
+unsafe extern "C" fn restore_box(
+    registry: *const NcPersistenceContext, format: NcRawSharedBorrow<ISerializationFormatAbi>, context: NcRawSharedBorrow<IUnknown>,
+    bytes: *const u8, length: usize, limits: NcPersistenceLimits, output: *mut ComRaw<IUnknown>,
+) -> NcStatus {
+    if output.is_null() || !output.is_aligned() {
+        return NC_E_POINTER;
+    }
+    // SAFETY: all native input borrows are live for the complete call.
+    match unsafe { restore_graph(registry, format, context, bytes, length, limits, true) } {
+        Ok(RestoredRoot::Box(owner)) => {
+            // SAFETY: success alone initializes one caller-owned transfer.
+            unsafe { output.write(owner.into_raw()) };
+            NC_OK
+        }
+        Ok(RestoredRoot::Arc(_)) => unreachable!("boxed restore selects the boxed root"),
+        Err(status) => status.normalize_error(),
+    }
+}
+
+/// Establishes the checked native borrows before opening any selected codec session.
+///
+/// # Safety
+/// Present inputs provide the registry, shared backing and readable bytes required by the ABI.
+unsafe fn restore_graph(
+    registry: *const NcPersistenceContext, format: NcRawSharedBorrow<ISerializationFormatAbi>, context: NcRawSharedBorrow<IUnknown>,
+    bytes: *const u8, length: usize, limits: NcPersistenceLimits, boxed: bool,
+) -> Result<RestoredRoot, NcStatus> {
+    if registry.is_null() || !registry.cast::<ObjectFactoryRegistry>().is_aligned() || (bytes.is_null() && length != 0) {
+        return Err(NC_E_POINTER);
+    }
+    if length > limits.bytes || length > isize::MAX as usize || bytes.addr().checked_add(length).is_none() {
+        return Err(NC_E_OUT_OF_RANGE);
+    }
+    let budget = GraphBudget::new(limits.codec(), limits.graph());
+    budget.check_root()?;
+    // SAFETY: context storage belongs to this host and stays shared-borrowed during restore.
+    let registry = unsafe { &*registry.cast::<ObjectFactoryRegistry>() };
+    // SAFETY: the native arguments promise genuine shared backing for complete pairs.
+    let source = unsafe { SharedBorrow::try_from_raw(format) }?;
+    let context = if context.view.object.is_null() && context.view.vtable.is_null() {
+        None
+    } else {
+        Some(unsafe { SharedBorrow::try_from_raw(context) }?)
+    };
+    let bytes = if length == 0 { &[] } else {
+        // SAFETY: the input's shape and extent are checked and its producer keeps it live.
+        unsafe { slice::from_raw_parts(bytes, length) }
+    };
+    restore(&registry.constructors, source.query_ref()?, bytes, context, budget, boxed)
+}
 
 /// Admits one shared reader from linked code.
 ///

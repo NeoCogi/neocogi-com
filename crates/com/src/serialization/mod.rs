@@ -28,6 +28,17 @@ impl Format {
     pub fn new(object: crate::ComArc<ISerializationFormatAbi>, limits: Limits) -> Self {
         Self { object, limits }
     }
+    /// Borrows the existing format factory for a caller-supplied host operation.
+    #[cfg(feature = "runtime")]
+    pub(crate) fn native_borrow(&self) -> crate::NcRawSharedBorrow<ISerializationFormatAbi> {
+        crate::SharedBorrow::from_arc(&self.object).as_raw()
+    }
+
+    /// Returns the format limits already selected by its caller.
+    #[cfg(feature = "runtime")]
+    pub(crate) fn limits(&self) -> Limits {
+        self.limits
+    }
     /// Creates one independently mutable writer with implementation-owned output.
     pub fn serializer(&self) -> Result<crate::ComBox<ISerializerAbi>, crate::NcStatus> {
         self.object.create_serializer(
@@ -39,15 +50,23 @@ impl Format {
     }
     /// Creates an owning source; the implementation copies input before returning.
     pub fn deserializer(&self, bytes: &[u8]) -> Result<crate::ComBox<IDeserializerAbi>, crate::NcStatus> {
-        if bytes.len() > self.limits.bytes {
+        Self::open_deserializer(self.object.as_com_ref(), bytes, self.limits)
+    }
+
+    /// Opens a source directly through the caller's exact method borrow.
+    #[doc(hidden)]
+    pub fn open_deserializer(
+        factory: crate::ComRef<'_, ISerializationFormatAbi>, bytes: &[u8], limits: Limits,
+    ) -> Result<crate::ComBox<IDeserializerAbi>, crate::NcStatus> {
+        if bytes.len() > limits.bytes {
             return Err(crate::NC_E_OUT_OF_RANGE);
         }
-        self.object.create_deserializer(
+        factory.create_deserializer(
             crate::NcCopyFromBufferOffset::new(0, bytes),
-            self.limits.bytes as u64,
-            u32::try_from(self.limits.elements).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
-            u32::try_from(self.limits.depth).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
-            self.limits.values as u64,
+            limits.bytes as u64,
+            u32::try_from(limits.elements).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
+            u32::try_from(limits.depth).map_err(|_| crate::NC_E_OUT_OF_RANGE)?,
+            limits.values as u64,
         )
     }
     /// Writes a complete typed document and copies its committed bytes locally.

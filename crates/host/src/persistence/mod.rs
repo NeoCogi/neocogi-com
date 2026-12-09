@@ -6,11 +6,16 @@
 
 mod children;
 mod constructor_registry;
+mod graph_limits;
+mod graph_paths;
+mod graph_restore;
 mod object_factory_registry;
 mod save_object_tree;
 
 pub(crate) use object_factory_registry::ObjectFactoryRegistry;
 pub(crate) use constructor_registry::RegisteredFactory;
+pub(crate) use graph_limits::GraphBudget;
+pub(crate) use graph_restore::{RestoredRoot, restore};
 pub(crate) use save_object_tree::save_object_tree_with_limits;
 
 use neocogi_com_sdk::{ComArc, NcCopyFromBufferOffset, NcStatus, guid_from_qualified_name};

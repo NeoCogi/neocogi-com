@@ -1456,6 +1456,26 @@ producer contract, and size or signed-contract mismatches return
 `NC_E_INVALID_ARG`. A representable shape that exceeds the resource limit
 returns `NC_E_OUT_OF_RANGE`. Allocation refusal returns `NC_E_OUT_OF_MEMORY`.
 
+### Graph restore
+
+`restore_arc` and `restore_box` take a shared context borrow, the exact
+shared borrow of the caller's selected `ISerializationFormat`, an optional
+exact Local `IUnknown` construction capability and the input byte slice.
+Both native borrow slots are two pointer words. Both words in the optional
+context slot are null for absence. A complete present pair retains its caller
+credit through the call. The result slot is writable for the corresponding
+raw owner and stays untouched on failure.
+
+The graph limits extend the codec and object limits with saved type count,
+reference occurrence count and pending weak assignment count. Graph restore
+reads exactly three document members in order, the canonical type GUID list,
+the shared definitions and the root. It verifies the whole type list before
+running a constructor. Each shared definition can acquire only earlier
+definitions, and a shared root selects the last definition. The reader
+constructs a boxed field at its location. It binds deferred weak fields only
+after the codec and owning references have been accepted. A failure releases
+the private output and every temporary owner acquired by the session.
+
 ### Diagnostic messengers
 
 `NcDebugApi` separately owns callback messenger creation/destruction. At most

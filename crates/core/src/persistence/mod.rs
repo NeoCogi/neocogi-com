@@ -82,3 +82,24 @@ unsafe impl Sync for NcPersistenceConstructors {}
 /// On success initializes `out` with a permanent table. The table, entries,
 /// metadata and callbacks remain usable for the registration's lifetime.
 pub type NcGetPersistenceConstructors = unsafe extern "C" fn(out: *mut *const NcPersistenceConstructors) -> crate::NcStatus;
+
+/// Bounds applied to one persisted object graph.
+#[derive(Clone, Copy, Debug)]
+pub struct GraphLimits {
+    /// Maximum entries in the document's type table.
+    pub types: usize,
+    /// Maximum shared definitions and inline boxes, including the root.
+    pub objects: usize,
+    /// Maximum objects on one owning path.
+    pub object_depth: usize,
+    /// Maximum owning and weak reference occurrences.
+    pub references: usize,
+    /// Maximum deferred assignments retained during construction.
+    pub pending_weaks: usize,
+}
+
+impl Default for GraphLimits {
+    fn default() -> Self {
+        Self { types: 1024, objects: 65_536, object_depth: 48, references: 262_144, pending_weaks: 65_536 }
+    }
+}
