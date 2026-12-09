@@ -324,11 +324,14 @@ fn wrapped_generic_borrows_report_the_argument_using_bound_option_identity() {
         assert_eq!(diagnostic.labels[0].span.start().line, 5);
         assert!(error.to_string().contains("specialize T with &I"), "{error}");
     }
-    for argument in ["Option<&str>", "Option<&mut str>", "Option<ComBox<ILoan>>"] {
+    for argument in ["Option<&str>", "Option<&mut str>"] {
         let source = format!("interface ILoan {{}} struct Phantom<T> {{ n: u32 }} struct Use {{ field: Phantom<{argument}> }}");
         let error = resolve(&source).unwrap_err().to_string();
         assert!(!error.contains("EIDL102"), "{error}");
     }
+    let boxed = "interface ILoan {} struct Phantom<T> { n: u32 }
+        struct Use { field: Phantom<Option<ComBox<ILoan>>> }";
+    assert!(resolve(boxed).is_ok());
     let shadowed = "interface ILoan {} enum Option<T> { Empty, Some(T) }
         struct Phantom<T> { n: u32 } struct Use { field: Phantom<Option<&ILoan>> }";
     assert!(!resolve(shadowed).unwrap_err().to_string().contains("EIDL102"));
