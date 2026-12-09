@@ -2,8 +2,9 @@
 
 use core::{mem::MaybeUninit, ptr::NonNull};
 use neocogi_com_sdk::{
-    ComArc, ComMut, ComObject, IUnknown, NC_OK, NcHostApi, NcRawSharedBorrow, NcRawSharedOwner, NcStatus,
-    SharedBorrow, __ComSharedInner, com_object, lifetime::NcObjectTypeInfo,
+    ComArc, ComMut, ComObject, IUnknown, NC_OK, NcHostApi, NcObjectUnknownVTable, NcRawSharedBorrow, NcRawSharedOwner, NcStatus, SharedBorrow,
+    __ComSharedInner, com_object,
+    lifetime::NcObjectTypeInfo,
     persistence::{IObjectWriterAbi, IPersistable, NcReadArc, ObjectReader, ObjectWriter, ReadObject, read_arc_for},
     serialization::ISerializationFormatAbi,
 };
@@ -32,7 +33,21 @@ impl ReadObject for Node {
 #[com_object]
 struct Wrong;
 
+/// Canonical class and field spelling shared with the independent C vector.
+#[com_object(persist = "example.Gain")]
+struct Gain {
+    gain: u16,
+}
+
+impl IPersistable for Gain {
+    fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+        self.write_fields(&mut ObjectWriter::new(writer))
+    }
+}
+
 unsafe extern "C" {
+    fn nc_c_matches_persisted_gain(table: *const NcObjectUnknownVTable) -> i32;
+
     /// Calls the native registry, save sink, result validation and restore slots.
     fn nc_c_exercise_persistence(
         host: *const NcHostApi,
@@ -43,6 +58,12 @@ unsafe extern "C" {
         wrong: NcRawSharedOwner<IUnknown>,
         output: *mut NcRawSharedOwner<IUnknown>,
     ) -> NcStatus;
+}
+
+#[test]
+fn c_checks_canonical_class_schema_and_guid() {
+    // SAFETY: the C check borrows the generated immutable class table and schema.
+    assert_eq!(unsafe { nc_c_matches_persisted_gain(Gain::UNKNOWN_VTABLE) }, 1);
 }
 
 #[test]

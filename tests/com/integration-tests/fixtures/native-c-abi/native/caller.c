@@ -660,6 +660,22 @@ typedef struct NcSavedDocument {
     NcStatus status;
 } NcSavedDocument;
 
+/* Canonical schema and UUIDv5 for example.Gain with one U16 field. */
+int32_t nc_c_matches_persisted_gain(const NcObjectUnknownVTable *table) {
+    static const uint8_t schema[] =
+        "neocogi.persisted-stream.v1\0"
+        "\x00\x00\x00\x01"
+        "\x08\x63\x3b\xb3\x43\x8a\x55\x1f\x88\xe6\x1c\x12\x25\x34\xb1\x2c"
+        "\x01\x00\x00\x00\x01"
+        "\x00\x00\x00\x04" "gain" "\x11\x06";
+    static const NcGuid saved = {
+        UINT32_C(0xa349b056), UINT16_C(0x6571), UINT16_C(0x58ba), { 0xbd, 0xb2, 0x4e, 0x15, 0x61, 0x42, 0xb3, 0x3e }
+    };
+    return table && table->schema_len == sizeof(schema) - 1 &&
+        memcmp(table->schema, schema, sizeof(schema) - 1) == 0 &&
+        memcmp(&table->type_id, &saved, sizeof(saved)) == 0;
+}
+
 /* The document is borrowed only for this synchronous callback. */
 static NcStatus receive_saved_document(void *context, const uint8_t *bytes, size_t len) {
     NcSavedDocument *document = context;
@@ -675,8 +691,14 @@ static NcStatus receive_saved_document(void *context, const uint8_t *bytes, size
 static NcReadArc read_node;
 static unsigned read_mode;
 static NcRawSharedOwner wrong_node;
+static NcRawSharedOwner repeated_node;
+static const IUnknownVTable *wrong_iid_view;
+static const IUnknownVTable *stale_digest_view;
+static unsigned constructor_calls;
+static unsigned repeated_reads;
 
 static NcStatus read_test_node(NcRawInterface reader, NcRawSharedOwner *out) {
+    ++constructor_calls;
     switch (read_mode) {
     case 1:
         *out = (NcRawSharedOwner){0};
@@ -689,9 +711,28 @@ static NcStatus read_test_node(NcRawInterface reader, NcRawSharedOwner *out) {
         *out = (NcRawSharedOwner){ { reader.object, reader.vtable } };
         return NC_E_CLOSED;
     case 4:
+    case 6:
+    case 7:
         nc_test_shared_retain((NcRawSharedBorrow){ wrong_node.view });
         *out = wrong_node;
+        if (read_mode == 6) out->view.vtable = wrong_iid_view;
+        if (read_mode == 7) out->view.vtable = stale_digest_view;
         return NC_OK;
+    case 5: {
+        NcRawSharedOwner decoded = {0};
+        NcStatus status = read_node(reader, &decoded);
+        if (status != NC_OK) return status;
+        if (repeated_node.view.object) {
+            nc_test_shared_release(decoded);
+            decoded = repeated_node;
+        } else {
+            repeated_node = decoded;
+        }
+        nc_test_shared_retain((NcRawSharedBorrow){decoded.view});
+        *out = decoded;
+        ++repeated_reads;
+        return NC_OK;
+    }
     default:
         return read_node(reader, out);
     }
@@ -707,12 +748,19 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, const NcObjectTypeInfo
     const NcPersistenceApi *api = host->persistence;
     const NcRawSharedBorrow absent = {0};
     const NcGuid current = {0};
+    static const uint8_t stale_digest[32] = {0};
+    const NcInterfaceId wrong_identity = { current, wrong.view.vtable->interface_id->abi_signature };
+    const NcInterfaceId stale_identity = { wrong.view.vtable->interface_id->iid, { &stale_digest } };
+    const IUnknownVTable wrong_iid = { &wrong_identity };
+    const IUnknownVTable wrong_digest = { &stale_identity };
     const NcPersistenceLimits limits = { 1024, 32, 16, 128, 8, 8, 8, 32, 32 };
     if (api->size != sizeof(*api) || api->create_context(&context) != NC_OK || !context)
         goto done;
 
     read_node = read;
     wrong_node = wrong;
+    wrong_iid_view = &wrong_iid;
+    stale_digest_view = &wrong_digest;
     if (api->register_arc(context, info, current, read_test_node) != NC_OK) goto done;
     NcSavedDocument document = { .status = NC_E_CLOSED };
     const NcRawSharedBorrow root_borrow = {root.view};
@@ -728,14 +776,24 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, const NcObjectTypeInfo
     const NcRawSharedBorrow half_context = { { root.view.object, NULL } };
     if (api->restore_arc(context, format, absent, document.bytes, 1, limits, &rejected) == NC_OK ||
         api->restore_arc(context, format, half_context, document.bytes, document.len, limits, &rejected) != NC_E_POINTER ||
-        rejected.view.object != document.bytes || rejected.view.vtable != root.view.vtable) goto done;
-    const NcStatus failures[] = {NC_E_POINTER, NC_E_POINTER, NC_E_CLOSED, NC_E_INVALID_ARG};
-    for (read_mode = 1; read_mode <= 4; ++read_mode) {
+        rejected.view.object != document.bytes || rejected.view.vtable != root.view.vtable || constructor_calls != 0) goto done;
+    const NcStatus failures[] = {
+        NC_E_POINTER, NC_E_POINTER, NC_E_CLOSED, NC_E_INVALID_ARG, NC_E_INVALID_ARG, NC_E_NOINTERFACE, NC_E_ABI_VERSION
+    };
+    for (read_mode = 1; read_mode <= sizeof(failures) / sizeof(*failures); ++read_mode) {
+        unsigned calls = constructor_calls;
         if (api->restore_arc(context, format, absent, document.bytes, document.len, limits, &rejected) != failures[read_mode - 1] ||
             rejected.view.object != document.bytes || rejected.view.vtable != root.view.vtable) goto done;
+        if (constructor_calls - calls != (read_mode == 5 ? 2u : 1u)) goto done;
+        if (read_mode == 4 || read_mode == 6 || read_mode == 7) {
+            uint32_t retained = nc_test_shared_retain((NcRawSharedBorrow){wrong.view});
+            if (nc_test_shared_release(wrong) != 1 || retained != 2) goto done;
+        }
     }
-    if (nc_test_shared_retain((NcRawSharedBorrow){wrong.view}) != 2 ||
-        nc_test_shared_release(wrong) != 1) goto done;
+    if (repeated_reads != 2 || !repeated_node.view.object || !repeated_node.view.vtable) goto done;
+    uint32_t remaining = nc_test_shared_release(repeated_node);
+    repeated_node = (NcRawSharedOwner){0};
+    if (remaining != 0) goto done;
     read_mode = 0;
     if (api->restore_arc(context, format, absent, document.bytes, document.len, limits, &restored) != NC_OK) goto done;
     *output = restored;
@@ -743,11 +801,17 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, const NcObjectTypeInfo
     outcome = NC_OK;
 done:
     read_mode = 0;
+    constructor_calls = 0;
+    repeated_reads = 0;
     read_node = NULL;
     wrong_node = (NcRawSharedOwner){0};
+    wrong_iid_view = NULL;
+    stale_digest_view = NULL;
     nc_test_shared_release(restored);
     nc_test_shared_release(root);
     nc_test_shared_release(wrong);
+    nc_test_shared_release(repeated_node);
+    repeated_node = (NcRawSharedOwner){0};
     if (context) api->destroy_context(context);
     return outcome;
 }

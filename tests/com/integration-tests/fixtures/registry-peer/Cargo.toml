@@ -12,6 +12,7 @@ crate-type = ["rlib"]
 
 [features]
 dynamic-plugin = []
+private-persistence = []
 
 [dependencies]
 neocogi-com-sdk = { path = "../../../../../crates/com", features = ["runtime"] }

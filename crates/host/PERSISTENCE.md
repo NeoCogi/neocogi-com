@@ -93,6 +93,52 @@ current class registered under that ownership policy. Weak fields alone add
 no classes. See the [schema definitions](../com/src/persistence/schema.rs)
 and [native admission](src/persistence/constructor_registry.rs).
 
+### Canonical class schema
+
+The class name consists of at least two dot-separated ASCII identifiers. An
+identifier starts with a letter or underscore and may then include digits.
+The class's nominal GUID is UUIDv5 in `NC_COM_GUID_NAMESPACE` over the ASCII
+string `neocogi.persisted-class.v1`, one zero byte, and the class name as bytes.
+The saved type GUID is UUIDv5 in that nominal GUID over the 32 SHA-256 digest
+bytes of the canonical schema.
+
+The canonical schema starts with the ASCII string `neocogi.persisted-stream.v1`,
+one zero byte, a definition count and the definitions. Counts, array lengths, tagged enum ordinals and
+UTF-8 byte lengths are big-endian `u32`. Each definition starts with its
+canonical UUID bytes and a one-byte shape tag. The class's record comes first
+with a nonnil nominal GUID. Exactly its reachable named NCIDL value definitions
+follow in lexicographic UUID byte order. Each appears once and uses a GUID
+distinct from the root. Recursive references use the same nominal definition.
+Repeated definitions from different providers must agree through their
+dependencies. Member names are nonempty, length-prefixed UTF-8 and unique
+within their record, enum or named payload.
+
+Admission allows up to 1 MiB of schema bytes, 256 named definitions plus the
+root and 64 levels of inline type descriptors. It rejects an incomplete or
+unreachable named definition, reserved or unknown tags, malformed fields and
+trailing bytes. Shape tag `0x05` is reserved.
+
+| Shape tag | Encoding after the tag |
+| --- | --- |
+| `0x01` Record | Field count, then each field's length-prefixed name and type in declaration order |
+| `0x02` Numeric enum, `0x04` flags | One width byte (8, 16, 32 or 64 bits), one signedness byte (0 for unsigned, 1 for signed), member count, then each name and big-endian 64-bit value. Each value fits the declared storage width. Signed values use two's complement. Flags use signedness 0. |
+| `0x03` Tagged enum | Case count, then each zero-based `u32` index, name and payload tag. Tags 0, 1 and 2 are unit, tuple and named payloads. Tuple and named payloads carry a field count. Tuple fields omit names. |
+
+| Type tag | Encoding after the tag |
+| --- | --- |
+| `0x10` Unit, `0x12` text | Empty |
+| `0x11` Scalar | One code from 0 through 12 in order `Bool, I8, I16, I32, I64, U8, U16, U32, U64, F32, F64, Guid, Status` |
+| `0x13` Named | The referenced definition's nominal UUID bytes |
+| `0x14` Sequence, `0x19` standard option | Element or payload type |
+| `0x15` Array | Length and element type |
+| `0x16` Arc, `0x17` weak, `0x18` box | Interface IID followed by the 32-byte ABI signature |
+
+`example.Gain` with the field `gain: u16` has nominal GUID
+`08633bb3-438a-551f-88e6-1c122534b12c` and saved GUID
+`a349b056-6571-58ba-bdb2-4e156142b33e`. The
+[independent C fixture](../../tests/com/integration-tests/fixtures/native-c-abi/native/caller.c)
+checks the canonical bytes and saved GUID against a generated Rust class.
+
 ## Object order and ownership
 
 A counted writer traverses live objects twice. During discovery it assigns
