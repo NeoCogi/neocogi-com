@@ -1,8 +1,9 @@
 //! Typed method plans selected from resolved IDL ownership, never reparsed Rust types.
 use super::*;
+use quote::format_ident;
 use crate::{
     Parameter,
-    model::{ParameterPassing, ReturnPassing},
+    model::{OwnerBorrowKind, ParameterPassing, ReturnPassing},
 };
 use crate::codegen::model::{AbiArg, AbiArgKind, AbiMethod, AbiReceiver, AbiReturn, AbiReturnKind, InterfaceBorrow, InterfaceOwnership};
 use syn::parse::Parser;
@@ -122,6 +123,24 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
                 AbiArgKind::ComRef {
                     interface_ty: Box::new(interface),
                     access,
+                },
+            )
+        }
+        ParameterPassing::OwnerBorrow(source) => {
+            let interface = object(graph, module, ty)?;
+            let nc = &graph.support;
+            let wrapper = format_ident!("{}", source.wrapper());
+            let abi = match source {
+                OwnerBorrowKind::Shared => syn::parse_quote!(#nc::NcRawSharedBorrow<#interface>),
+                OwnerBorrowKind::Weak => syn::parse_quote!(#nc::NcSharedWeakRaw),
+                OwnerBorrowKind::Boxed => syn::parse_quote!(#nc::NcRawBoxedBorrow<#interface>),
+            };
+            (
+                syn::parse_quote!(#nc::#wrapper<'_, #interface>),
+                abi,
+                AbiArgKind::OwnerBorrow {
+                    source,
+                    interface_ty: Box::new(interface),
                 },
             )
         }

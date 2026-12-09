@@ -106,6 +106,12 @@ pub enum MethodType {
     Value(ValueType),
     /// One exclusive interface owner transferred through the call.
     ExclusiveObject(NcGuid),
+    /// Call-scoped borrow from a strong shared owner.
+    SharedOwnerBorrow(NcGuid),
+    /// Call-scoped borrow from a weak owner, including an expired value.
+    WeakOwnerBorrow(NcGuid),
+    /// Call-scoped read-only borrow from the sole boxed owner.
+    BoxedOwnerBorrow(NcGuid),
     /// Call-scoped view of a named value, identified by its declaration GUID.
     BorrowedValue(NcGuid),
     /// Call-scoped UTF-8 text.

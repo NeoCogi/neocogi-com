@@ -352,7 +352,7 @@ slot, and bare unit inputs remain excluded. The
 [recursive value contract](RECURSIVE_VALUE_CONTRACT.md) defines conversion and budgets.
 
 Templates and concrete declarations share the explicit binary declaration
-encoder under `neocogi-idl:module-abi:v23`. The former separate template string
+encoder under `neocogi-idl:module-abi:v24`. The former separate template string
 encoding and its Debug-formatted policy values are removed. Both paths encode
 parameter positions, resolved free identities, member order, authored enum
 assignment presence, and declaration policies. Regenerate bindings and rebuild
@@ -375,8 +375,9 @@ followed by its element type. Base slots retain the explicit bound/free grammar
 described above.
 
 Interfaces have no implementation-role discriminator in their canonical encoding.
-Canonical encoding v23 covers ordinary value and callable-interface contracts,
+Canonical encoding v24 covers ordinary value and callable-interface contracts,
 including argument and result types, passing modes, and threading requirements.
+The three required owning-handle borrows use distinct tags 29, 30 and 31.
 A `ComArc<I>` owner carries the two addresses in the
 [native shared-owner layout](../abi.md#interface-identity-and-calls). A
 `ComBox<I>` input passes its two-word owner by value. Rebuild contracts,
@@ -805,7 +806,7 @@ enter generated contract data. Malformed attribute syntax and duplicate explicit
 UUID overrides remain errors.
 
 Generated nominal IDs and signatures change: rebuild contracts, implementations and
-hosts together. Compiler encoding v23 records the versionless contract with
+hosts together. Compiler encoding v24 records the versionless contract with
 two-word shared owner and borrow records. COM discovery uses ABI v2 for SDK 0.3.0,
 ABI v3 for SDK 0.4.0, and ABI v4 on
 this development branch.
@@ -1227,6 +1228,9 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | `&mut self` receiver | The thunk forms `&mut T` under a sole owner or live exclusive borrow. | Original `object` address and selected mutable method slot. Other projections cannot overlap this writer. |
 | `&I` or `Option<&I>` input | `ComRef` grants read access for the call. | Required uses the pair directly. Optional reserves two null words for absence. |
 | `&mut I` or `Option<&mut I>` input | `ComMut` grants a writer for the call. | Required uses the pair directly. Optional reserves two null words for absence. Receiver and arguments jointly obey the alias rules. |
+| `&ComArc<I>` input | `SharedBorrow` provides read-only target access and checked retention. | Required exact pair. The original strong credit stays live for the call. Its table and code also outlive retained owners. |
+| `&ComWeak<I>` input | `WeakBorrow` borrows a weak credit without promotion. | Required control pointer. Exact interface selection uses the shared catalog. |
+| `&ComBox<I>` input | `BoxBorrow` provides read-only access from a boxed owner. | Required exact pair backed by a live box. The call borrows that owner. |
 | `ComBox<I>` input or result | One sole owner moves after its dependent borrows end. | Two-word pair. Dispatch consumes an input and success transfers a result. |
 | `ComArc<I>` or `Option<ComArc<I>>` result | One independent strong owner when present. | Required returns the typed owner. Optional reserves two null words for absence. |
 | Shared field in a checked borrowed aggregate | The field borrows a live shared owner and permits retention during decode. | `NcSharedBorrow` with both words present and exact identity before any typed wire read. Decode acquires one owner. |

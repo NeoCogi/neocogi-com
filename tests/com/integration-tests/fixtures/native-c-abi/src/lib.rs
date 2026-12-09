@@ -294,8 +294,7 @@ mod tests {
         let mut boxed_counts = NcLifecycleCounters::default();
         // SAFETY: Both C constructors return a genuine allocation with the
         // declared owner policy. Their cleanup counters outlive both owners.
-        let shared =
-            unsafe { ComArc::<IUnknown>::from_optional_raw(nc_c_new_shared(&mut shared_counts)) }.expect("C shared allocation");
+        let shared = unsafe { ComArc::<IUnknown>::from_optional_raw(nc_c_new_shared(&mut shared_counts)) }.expect("C shared allocation");
         let boxed = unsafe { ComBox::<IUnknown>::try_from_raw(nc_c_new_boxed(&mut boxed_counts)) }.unwrap();
         assert_eq!(
             shared.com_typeid(),
@@ -873,6 +872,73 @@ mod callable_slots {
         assert_eq!(
             INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 7, |borrow| borrow.value()),
             Ok(Some(Ok(42)))
+        );
+    }
+}
+
+#[cfg(test)]
+mod owner_borrows {
+    use super::*;
+    use core::ffi::c_void;
+    use neocogi_com_sdk::{BoxBorrow, ComBox, ComRaw, NcRawBoxedBorrow, NcRawSharedBorrow, NcSharedWeakRaw, SharedBorrow, WeakBorrow};
+
+    #[com_object(interfaces(INativeValue), ownership = exclusive)]
+    struct BoxedValue(i32);
+
+    impl INativeValue for BoxedValue {
+        fn value(&self) -> Result<i32, NcStatus> {
+            Ok(self.0)
+        }
+    }
+
+    #[com_object(interfaces(INativeOwnerBorrows))]
+    struct Receiver;
+
+    impl INativeOwnerBorrows for Receiver {
+        fn read(
+            &self,
+            shared: SharedBorrow<'_, INativeValueAbi>,
+            weak: WeakBorrow<'_, INativeValueAbi>,
+            boxed: BoxBorrow<'_, INativeValueAbi>,
+        ) -> Result<i32, NcStatus> {
+            let expired = weak.try_query::<INativeValueAbi>()?.upgrade()?.is_none();
+            Ok(shared.try_retain()?.value()? + boxed.as_com_ref().value()? + if expired { 100 } else { 0 })
+        }
+    }
+
+    type ReadSlot =
+        unsafe extern "C" fn(*mut c_void, NcRawSharedBorrow<INativeValueAbi>, NcSharedWeakRaw, NcRawBoxedBorrow<INativeValueAbi>, *mut i32) -> NcStatus;
+
+    unsafe extern "C" {
+        fn nc_c_exercise_owner_borrows(
+            receiver: ComRaw<INativeOwnerBorrowsAbi>,
+            shared: NcRawSharedBorrow<INativeValueAbi>,
+            weak: NcSharedWeakRaw,
+            boxed: NcRawBoxedBorrow<INativeValueAbi>,
+            call: ReadSlot,
+        ) -> i32;
+    }
+
+    #[test]
+    fn native_c_calls_all_three_owner_borrow_slots() {
+        let receiver = ComArc::<INativeOwnerBorrowsAbi>::new(Receiver);
+        let shared = ComArc::<INativeValueAbi>::new(NativeValue { value: 7 });
+        let expired = ComArc::<INativeValueAbi>::new(NativeValue { value: 5 }).downgrade();
+        let boxed = ComBox::<INativeValueAbi>::new(BoxedValue(11));
+        let raw = receiver.as_raw();
+        // SAFETY: genuine owners keep all backing live through the C call. Each
+        // malformed case supplies an absent pair or weak token and valid output.
+        assert_eq!(
+            unsafe {
+                nc_c_exercise_owner_borrows(
+                    raw,
+                    shared.as_raw_shared_borrow(),
+                    expired.as_raw(),
+                    BoxBorrow::from_box(&boxed).as_raw(),
+                    (*raw.vtable).read,
+                )
+            },
+            1
         );
     }
 }

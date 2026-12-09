@@ -12,3 +12,13 @@ interface ICounter {
 interface IDerivedCounter: ICounter {
 
 }
+
+interface IOwnerValue {
+    fn value(&self) -> Result<u32>;
+}
+
+interface IOwnerBorrowProbe {
+    fn share(&self, source: &ComArc<IOwnerValue>) -> Result<u32>;
+    fn expired(&self, source: &ComWeak<IOwnerValue>) -> Result<bool>;
+    fn exclusive(&self, source: &ComBox<IOwnerValue>) -> Result<u32>;
+}

@@ -50,6 +50,13 @@ pub struct AbiArg {
 
 /// Ownership/passing rule selected for a method parameter.
 pub enum AbiArgKind {
+    /// Required lifetime-bound borrow from a shared, weak or exclusive owner.
+    OwnerBorrow {
+        /// Source ownership and native pointer shape.
+        source: crate::model::OwnerBorrowKind,
+        /// Exact generated interface selected by the producer.
+        interface_ty: Box<Type>,
+    },
     /// Exclusive owner moved by value as an object/table pair on every status.
     ComBox {
         /// Exact generated interface transferred into the receiving object.

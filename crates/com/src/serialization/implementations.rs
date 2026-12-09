@@ -98,8 +98,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn enter_value_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
@@ -132,8 +134,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn leave_value_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
@@ -166,8 +170,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn deserialize_unit_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
@@ -200,8 +206,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn deserialize_bool_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
@@ -246,8 +254,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn deserialize_u8_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u8 as crate::ComValue>::AbiRepr,
@@ -292,8 +302,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn deserialize_u16_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u16 as crate::ComValue>::AbiRepr,
@@ -338,8 +350,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn deserialize_u32_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -384,8 +398,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn deserialize_u64_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u64 as crate::ComValue>::AbiRepr,
@@ -430,8 +446,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn deserialize_i8_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::i8 as crate::ComValue>::AbiRepr,
@@ -476,8 +494,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn deserialize_i16_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::i16 as crate::ComValue>::AbiRepr,
@@ -522,8 +542,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn deserialize_i32_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::i32 as crate::ComValue>::AbiRepr,
@@ -568,8 +590,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn deserialize_i64_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::i64 as crate::ComValue>::AbiRepr,
@@ -614,8 +638,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn deserialize_f32_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::f32 as crate::ComValue>::AbiRepr,
@@ -660,8 +686,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn deserialize_f64_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::f64 as crate::ComValue>::AbiRepr,
@@ -706,8 +734,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn string_len_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -752,8 +782,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn copy_string_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_offset: ::core::primitive::u64,
@@ -825,8 +857,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn option_present_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
@@ -871,8 +905,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn begin_record_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -927,8 +963,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn field_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_1_offset: ::core::primitive::u64,
@@ -991,8 +1029,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn end_record_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
@@ -1025,8 +1065,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn begin_sequence_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -1071,8 +1113,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn end_sequence_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
@@ -1105,8 +1149,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn begin_map_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -1151,8 +1197,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn end_map_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
@@ -1185,8 +1233,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn variant_is_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_2: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -1260,8 +1310,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn fail_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_3: <crate::NcStatus as crate::ComValue>::AbiRepr,
@@ -1322,8 +1374,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn finish_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
@@ -1413,8 +1467,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn metadata_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <self::DiagnosticInfo as crate::ComValue>::AbiRepr,
@@ -1457,8 +1513,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn copy_message_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_offset: ::core::primitive::u64,
@@ -1528,8 +1586,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn copy_path_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_0_offset: ::core::primitive::u64,
@@ -1654,8 +1714,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn create_serializer_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
@@ -1732,8 +1794,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn create_deserializer_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_0_offset: ::core::primitive::u64,
@@ -1881,8 +1945,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn byte_len_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u64 as crate::ComValue>::AbiRepr,
@@ -1925,8 +1991,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn copy_to_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_offset: ::core::primitive::u64,
@@ -2048,8 +2116,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn default_format_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut crate::ComArc<self::ISerializationFormatAbi>,
@@ -2086,8 +2156,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn format_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_offset: ::core::primitive::u64,
@@ -2232,8 +2304,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_unit_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
@@ -2266,8 +2340,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_bool_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::bool as crate::ComValue>::AbiRepr,
@@ -2310,8 +2386,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_u8_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_0: <::core::primitive::u8 as crate::ComValue>::AbiRepr,
@@ -2354,8 +2432,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_u16_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_1: <::core::primitive::u16 as crate::ComValue>::AbiRepr,
@@ -2398,8 +2478,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_u32_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_2: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -2442,8 +2524,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_u64_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_3: <::core::primitive::u64 as crate::ComValue>::AbiRepr,
@@ -2486,8 +2570,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_i8_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_4: <::core::primitive::i8 as crate::ComValue>::AbiRepr,
@@ -2530,8 +2616,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_i16_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_5: <::core::primitive::i16 as crate::ComValue>::AbiRepr,
@@ -2574,8 +2662,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_i32_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_6: <::core::primitive::i32 as crate::ComValue>::AbiRepr,
@@ -2618,8 +2708,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_i64_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_7: <::core::primitive::i64 as crate::ComValue>::AbiRepr,
@@ -2662,8 +2754,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_f32_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_8: <::core::primitive::f32 as crate::ComValue>::AbiRepr,
@@ -2706,8 +2800,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_f64_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_9: <::core::primitive::f64 as crate::ComValue>::AbiRepr,
@@ -2750,8 +2846,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn serialize_string_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_10_offset: ::core::primitive::u64,
@@ -2802,8 +2900,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn begin_option_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_11: <::core::primitive::bool as crate::ComValue>::AbiRepr,
@@ -2846,8 +2946,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn end_option_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
@@ -2880,8 +2982,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn begin_record_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_12: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -2924,8 +3028,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn field_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_13_offset: ::core::primitive::u64,
@@ -2976,8 +3082,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn end_record_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
@@ -3010,8 +3118,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn begin_sequence_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_14: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -3054,8 +3164,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn end_sequence_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
@@ -3088,8 +3200,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn begin_map_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_15: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -3132,8 +3246,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn end_map_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
@@ -3166,8 +3282,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn begin_variant_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_16: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -3228,8 +3346,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn end_variant_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {
@@ -3263,8 +3383,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn fail_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_17: <crate::NcStatus as crate::ComValue>::AbiRepr,
@@ -3325,8 +3447,10 @@ const _: () = {
         /// The interface belongs to the exact live implementation storage. The
         /// receiver and every input must jointly satisfy their declared
         /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Required pointers are non-null, aligned and valid for their declared storage.
-        /// Each boxed argument transfers a unique owner with its exact live method table.
+        /// Non-null pointers are aligned and valid for their declared storage.
+        /// Required pointers are present, with absent owner-borrow inputs rejected
+        /// by the slot's checked import before it accesses backing.
+        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn finish_thunk(
             __nc_this: *mut ::core::ffi::c_void,
         ) -> crate::NcStatus {

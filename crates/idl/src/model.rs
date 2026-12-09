@@ -308,7 +308,10 @@ impl Parameter {
 
     /// Provides the type's runtime operand without interpreting its passing.
     pub(crate) fn payload(&self) -> &IdlType {
-        self.ty.call_payload()
+        match self.passing() {
+            Some(ParameterPassing::OwnerBorrow(_)) => self.ty.call_payload().call_payload(),
+            _ => self.ty.call_payload(),
+        }
     }
 }
 
@@ -354,8 +357,41 @@ pub enum ParameterPassing {
         /// Whether two null pointer words denote absence.
         optional: bool,
     },
+    /// A required call-scoped borrow of an owning handle.
+    OwnerBorrow(OwnerBorrowKind),
     /// An exclusive owner moved through a by-value raw interface pair.
     ConsumingBox,
+}
+
+/// Declared source authority for the lifetime of a required owning-handle borrow.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OwnerBorrowKind {
+    /// A live Arc credit can provide shared access or retain another owner.
+    Shared,
+    /// A live weak credit retains the storage without promoting the value.
+    Weak,
+    /// A live box lends shared access to its sole-owned initialized value.
+    Boxed,
+}
+
+impl OwnerBorrowKind {
+    /// Names the lifetime-bound Rust capability emitted in provider traits.
+    pub(crate) fn wrapper(self) -> &'static str {
+        match self {
+            Self::Shared => "SharedBorrow",
+            Self::Weak => "WeakBorrow",
+            Self::Boxed => "BoxBorrow",
+        }
+    }
+
+    /// Names the corresponding type and signed native passing contract.
+    pub(crate) fn descriptor(self) -> &'static str {
+        match self {
+            Self::Shared => "SharedOwnerBorrow",
+            Self::Weak => "WeakOwnerBorrow",
+            Self::Boxed => "BoxedOwnerBorrow",
+        }
+    }
 }
 
 /// Successful native method completion, independent of Rust status projection.

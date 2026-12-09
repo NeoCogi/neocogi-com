@@ -108,6 +108,23 @@ module Wire =
         tryIntoPresent raw
         |> Result.bind (fun pair -> checkPresent identityAt expected pair |> Result.map (fun () -> pair))
 
+    /// Required owner-borrow slots carry source authority and gain no credit.
+    type OwnerBorrowInput =
+        | ArcInput of RawPair
+        | WeakInput of RawWeak
+        | BoxInput of RawPair
+
+    type OwnerBorrowView =
+        | ArcView of PresentPair
+        | WeakView of nativeint
+        | BoxView of PresentPair
+
+    let checkOwnerBorrow identityAt lookup expected = function
+        | ArcInput raw -> checkRequiredPair identityAt expected raw |> Result.map ArcView
+        | WeakInput raw when raw.ControlWord = 0n -> Error RequiredPairAbsent
+        | WeakInput raw -> lookup raw.ControlWord expected |> Result.map (fun _ -> WeakView raw.ControlWord)
+        | BoxInput raw -> checkRequiredPair identityAt expected raw |> Result.map BoxView
+
     /// An optional typed pair occupies two words. The producer initializes
     /// both words and uses two zeros for absence.
     let encodeOptional = function
@@ -1522,6 +1539,14 @@ module WireExamples =
         // one drop for its original object and carries those original words.
         let tables = Wire.interfaceTables identityAt iunknown [7n, [15n; 10n]; 8n, [15n]]
         let lookup control expected = tables.Lookup control expected
+        check "required Arc borrow preserves a complete exact alternate pair"
+            (Wire.checkOwnerBorrow identityAt lookup identity (Wire.ArcInput (Wire.toRaw alternate)) = Ok (Wire.ArcView alternate))
+        check "required box borrow preserves a complete exact alternate pair"
+            (Wire.checkOwnerBorrow identityAt lookup identity (Wire.BoxInput (Wire.toRaw alternate)) = Ok (Wire.BoxView alternate))
+        check "required weak borrow checks its exact membership without promotion"
+            (Wire.checkOwnerBorrow identityAt lookup identity (Wire.WeakInput { ControlWord = 7n }) = Ok (Wire.WeakView 7n))
+        check "missing weak borrow supplies no credit"
+            (Wire.checkOwnerBorrow identityAt lookup identity (Wire.WeakInput { ControlWord = 0n }) = Error Wire.RequiredPairAbsent)
         let token = Wire.Shared pair
         let sharedResult = Wire.Accepted (Some (Wire.Owned token))
         check "box keeps its object and uses its implementation's table"

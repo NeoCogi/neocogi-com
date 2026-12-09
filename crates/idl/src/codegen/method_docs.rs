@@ -68,6 +68,13 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
     let physical = arg.abi_ty.to_token_stream();
     let native = arg.rust_ty.to_token_stream();
     let contract = match &arg.kind {
+        AbiArgKind::OwnerBorrow { source, .. } => match source {
+            crate::OwnerBorrowKind::Shared => "Supply a complete exact shared owner pair. Keep the original strong reference live during the call and its selected table, metadata and code live for all owners retained from this borrow.",
+            crate::OwnerBorrowKind::Weak => {
+                "Supply a non-null weak control pointer and retain its weak reference for the call, including if the value has expired."
+            }
+            crate::OwnerBorrowKind::Boxed => "Supply a complete exact read-only pair backed by a live boxed owner retained for the call.",
+        },
         AbiArgKind::ComBox { .. } => {
             "The by-value pair transfers the sole boxed owner on entry regardless of status. End all dependent borrows before dispatch. Its exact method table and code must remain live while the recipient can use the box."
         }
@@ -218,6 +225,13 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
 pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.ident;
     match &arg.kind {
+        AbiArgKind::OwnerBorrow { source, .. } => vec![literal_doc(
+            format!(
+                "- `{ident}` supplies a call-scoped `{}` while the original credit remains with its owner.",
+                source.wrapper()
+            ),
+            ident.span(),
+        )],
         AbiArgKind::ComBox { .. } => vec![literal_doc(
             format!("- `{ident}` moves one exclusive owner. It is consumed even if preparation or dispatch fails."),
             ident.span(),

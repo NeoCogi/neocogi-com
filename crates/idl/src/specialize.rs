@@ -269,6 +269,9 @@ impl Expansion {
             IdlType::OutputSlice(_) => ParameterPassing::OutputBuffer,
             IdlType::Borrowed(_) if optional => ParameterPassing::SharedBorrow { optional },
             IdlType::Borrowed(target) => match target.as_ref() {
+                IdlType::ComArc(_) => ParameterPassing::OwnerBorrow(crate::model::OwnerBorrowKind::Shared),
+                IdlType::ComWeak(_) => ParameterPassing::OwnerBorrow(crate::model::OwnerBorrowKind::Weak),
+                IdlType::ComBox(_) => ParameterPassing::OwnerBorrow(crate::model::OwnerBorrowKind::Boxed),
                 IdlType::Named(name) if name.is_str() => ParameterPassing::BorrowedText,
                 IdlType::Named(name) => {
                     if self.is_interface_target(name)? {

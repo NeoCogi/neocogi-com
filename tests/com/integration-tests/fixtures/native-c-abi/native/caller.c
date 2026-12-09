@@ -1105,3 +1105,24 @@ NcStatus nc_c_scoped_result(void *object, uint32_t mode, void *context, NativeVa
         default: callback(context, absent); return INT32_C(1);
     }
 }
+
+/* A boxed owner borrow has the object/table layout and its own slot contract. */
+typedef struct NcRawBoxedBorrow {
+    NcRawInterface view;
+} NcRawBoxedBorrow;
+
+int nc_c_exercise_owner_borrows(
+    NcRawInterface receiver, NcRawSharedBorrow shared, NcSharedWeakRaw weak, NcRawBoxedBorrow boxed,
+    NcStatus (*call)(void *, NcRawSharedBorrow, NcSharedWeakRaw, NcRawBoxedBorrow, int32_t *)
+) {
+    int32_t value = -1;
+    if (call(receiver.object, shared, weak, boxed, &value) != NC_OK || value != 118)
+        return 0;
+
+    value = -1;
+    if (call(receiver.object, (NcRawSharedBorrow){0}, weak, boxed, &value) != NC_E_POINTER || value != -1)
+        return 0;
+    if (call(receiver.object, shared, (NcSharedWeakRaw){0}, boxed, &value) != NC_E_POINTER || value != -1)
+        return 0;
+    return call(receiver.object, shared, weak, (NcRawBoxedBorrow){0}, &value) == NC_E_POINTER && value == -1;
+}

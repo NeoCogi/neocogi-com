@@ -132,6 +132,21 @@ pub enum NcAbiPassing {
         /// Threading capability retained after the referenced value expires.
         mode: NcAbiThreadingMode,
     },
+    /// Required borrow that can retain a live shared owner.
+    SharedOwnerBorrow {
+        /// Threading authority of the exact selected interface.
+        mode: NcAbiThreadingMode,
+    },
+    /// Required borrow of a weak credit which can outlive the value.
+    WeakOwnerBorrow {
+        /// Threading authority retained by the selected weak token.
+        mode: NcAbiThreadingMode,
+    },
+    /// Required read-only borrow from a boxed owner.
+    BoxedOwnerBorrow {
+        /// Threading authority of the exact read-only view.
+        mode: NcAbiThreadingMode,
+    },
     /// Exclusive owner transferred by value regardless of call status.
     ComBoxIn {
         /// Threading capability preserved by ownership transfer.
@@ -383,6 +398,12 @@ pub const NC_ABI_PASSING_OPTIONAL_COM_MUT: u32 = 0x15;
 pub const NC_ABI_PASSING_SCOPED_COM_MUT_OUT: u32 = 0x16;
 /// Exclusive owner input transferred as a by-value raw object/table pair.
 pub const NC_ABI_PASSING_COM_BOX_IN: u32 = 0x17;
+/// Required borrowed Arc owner pair.
+pub const NC_ABI_PASSING_SHARED_OWNER_BORROW: u32 = 0x18;
+/// Required borrowed weak control pointer.
+pub const NC_ABI_PASSING_WEAK_OWNER_BORROW: u32 = 0x19;
+/// Required borrowed boxed owner pair.
+pub const NC_ABI_PASSING_BOXED_OWNER_BORROW: u32 = 0x1a;
 
 /// C-stable threading value requiring calls and final release on one thread.
 pub const NC_ABI_THREADING_THREAD_LOCAL: u32 = 0x00;
@@ -495,6 +516,18 @@ impl NcAbiPassingDescriptor {
         match passing {
             NcAbiPassing::ComWeakOut { mode } => Self {
                 tag: NC_ABI_PASSING_COM_WEAK_OUT,
+                threading: threading_descriptor(mode),
+            },
+            NcAbiPassing::SharedOwnerBorrow { mode } => Self {
+                tag: NC_ABI_PASSING_SHARED_OWNER_BORROW,
+                threading: threading_descriptor(mode),
+            },
+            NcAbiPassing::WeakOwnerBorrow { mode } => Self {
+                tag: NC_ABI_PASSING_WEAK_OWNER_BORROW,
+                threading: threading_descriptor(mode),
+            },
+            NcAbiPassing::BoxedOwnerBorrow { mode } => Self {
+                tag: NC_ABI_PASSING_BOXED_OWNER_BORROW,
                 threading: threading_descriptor(mode),
             },
             NcAbiPassing::ComBoxIn { mode } => Self {

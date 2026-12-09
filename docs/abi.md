@@ -39,7 +39,7 @@ Opening an image may still execute its initializers and descriptor getter.
 | Native header marker | `NCBA` (`0x4e434241`), fixed from ABI v4 onward |
 | Native getter | `nc_get_plugin_descriptor`, fixed C signature and descriptor header |
 | Interface contract | IID plus exact 32-byte ABI signature; checked for a particular interface |
-| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v23 with typed boxed inputs, required callbacks and bound factory acquisition |
+| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v24 with distinct required owner-borrow slots |
 | Inspection JSON | Schema 14, the saved document format. Records the advertised native ABI version. |
 | NCB format | Version 1; independent of live object ownership and lifetime layout |
 
@@ -161,6 +161,20 @@ Unsafe Rust adoption of an already verified pair follows the caller's proof.
 complete exact pair before the call.
 
 ### Directional interface slots
+
+`&ComArc<I>`, `&ComWeak<I>`, and `&ComBox<I>` are distinct required
+input slots. Their passing tags are `0x18`, `0x19`, and `0x1a`. Shared and
+boxed owner borrows carry the two-word object and exact callable table.
+The weak owner borrow carries a shared control pointer and resolves the
+declared marker from the immutable interface catalog. The producer keeps
+the original owner or weak credit live through the call. The exact supplied
+Arc dispatch table, its metadata and code stay live through any owner
+retained from the borrow. Borrowing
+transfers no credit. The Rust provider receives a call-scoped
+`SharedBorrow`, `WeakBorrow`, or `BoxBorrow` with the matching authority.
+A `BoxBorrow` allows shared target access and can come only from a boxed
+owner. A `ComRef` supplies shared method access and can also come from
+shared ownership or a scoped stack adapter.
 
 Generated owning results write a typed `ComArc<I>`, `ComBox<I>`, or
 `ComWeak<I>` into the writable out slot. The native layout is the owner's

@@ -161,6 +161,11 @@ impl<T: ComInterface + ?Sized> ComBox<T> {
         crate::TypeId { guid: table.type_id }
     }
 
+    /// The present pair of the one live owner, for the typed owner borrow.
+    pub(crate) fn non_null_pair(&self) -> NonNullComRaw<T> {
+        self.raw
+    }
+
     /// Borrows the raw C record without transferring or duplicating ownership.
     pub fn as_raw(&self) -> ComRaw<T> {
         self.raw.as_raw()

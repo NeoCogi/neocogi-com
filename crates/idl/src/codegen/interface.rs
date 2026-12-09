@@ -323,6 +323,18 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         // starts. Rust drops these locals on any subsequent conversion error.
         let arg_conversions = method.args.iter().map(|arg| match &arg.kind {
             AbiArgKind::ComBox { .. } => quote! {},
+            AbiArgKind::OwnerBorrow { source, interface_ty } => {
+                let ident = &arg.binding;
+                let wrapper = format_ident!("{}", source.wrapper());
+                quote! {
+                    // SAFETY: the declared slot keeps its owning source live
+                    // and the checked import confirms the exact view.
+                    let #ident = match unsafe { #nc::#wrapper::<#interface_ty>::try_from_raw(#ident) } {
+                        ::core::result::Result::Ok(#value_local) => #value_local,
+                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
+                    };
+                }
+            },
             AbiArgKind::BorrowedValue { value_ty } => {
                 let ident = &arg.binding;
                 quote! {
@@ -526,8 +538,10 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             /// The interface belongs to the exact live implementation storage. The
             /// receiver and every input must jointly satisfy their declared
             /// lifetime and aliasing contracts through the call and any returned reference.
-            /// Required pointers are non-null, aligned and valid for their declared storage.
-            /// Each boxed argument transfers a unique owner with its exact live method table.
+            /// Non-null pointers are aligned and valid for their declared storage.
+            /// Required pointers are present, with absent owner-borrow inputs rejected
+            /// by the slot's checked import before it accesses backing.
+            /// Each by-value boxed argument transfers a unique owner with its exact live method table.
             unsafe extern "C" fn #thunk_ident(
                 #this_local: *mut ::core::ffi::c_void,
                 #(#params,)*
@@ -983,6 +997,11 @@ fn method_return_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::
 /// Maps an argument kind to its C-shaped passing descriptor.
 fn arg_passing_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> proc_macro2::TokenStream {
     match &arg.kind {
+        AbiArgKind::OwnerBorrow { source, interface_ty } => {
+            let mode = threading_mode_expr(nc, interface_ty);
+            let passing = format_ident!("{}", source.descriptor());
+            quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing { mode: #mode }) }
+        }
         AbiArgKind::ComBox { interface_ty, .. } => {
             let mode = threading_mode_expr(nc, interface_ty);
             quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::ComBoxIn { mode: #mode }) }
@@ -1036,7 +1055,7 @@ fn arg_type_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> p
                 #nc::NcAbiTypeDescriptor::from_abi_type(#nc::__nc_abi_plain_type::<#element_ty>())
             }
         }
-        AbiArgKind::ComRef { interface_ty, .. } | AbiArgKind::ComBox { interface_ty, .. } => {
+        AbiArgKind::ComRef { interface_ty, .. } | AbiArgKind::ComBox { interface_ty, .. } | AbiArgKind::OwnerBorrow { interface_ty, .. } => {
             let interface_ty = interface_ty.as_ref();
             quote! {
                 #nc::NcAbiTypeDescriptor::from_interface(
@@ -1120,7 +1139,7 @@ fn return_type_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::To
 fn raw_vtable_arg_params(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.binding;
     match &arg.kind {
-        AbiArgKind::Plain | AbiArgKind::BorrowedValue { .. } | AbiArgKind::ComRef { .. } | AbiArgKind::ComBox { .. } => {
+        AbiArgKind::Plain | AbiArgKind::BorrowedValue { .. } | AbiArgKind::ComRef { .. } | AbiArgKind::ComBox { .. } | AbiArgKind::OwnerBorrow { .. } => {
             let ty = &arg.abi_ty;
             vec![quote! { #ident: #ty }]
         }
@@ -1171,7 +1190,7 @@ fn safe_arg_preparation(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> 
             let ident = &arg.binding;
             Some(quote! { let #ident = #nc::EncodedInput::new(#ident)?; })
         }
-        AbiArgKind::BorrowedValue { .. } | AbiArgKind::ComRef { .. } => None,
+        AbiArgKind::BorrowedValue { .. } | AbiArgKind::ComRef { .. } | AbiArgKind::OwnerBorrow { .. } => None,
     }
 }
 
@@ -1188,7 +1207,7 @@ fn safe_vtable_call_args(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2
         } => {
             vec![quote! { #ident.as_ref().map(|#ident| #ident.as_raw()).unwrap_or_default() }]
         }
-        AbiArgKind::ComRef { .. } => vec![quote! { #ident.as_raw() }],
+        AbiArgKind::ComRef { .. } | AbiArgKind::OwnerBorrow { .. } => vec![quote! { #ident.as_raw() }],
         AbiArgKind::CopyFromBufferOffset { .. } => vec![quote! { #ident.offset() }, quote! { #ident.len() }, quote! { #ident.as_ptr() }],
         AbiArgKind::OutputBuffer { .. } => vec![
             quote! { #ident.offset() },

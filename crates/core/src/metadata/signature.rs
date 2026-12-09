@@ -192,12 +192,18 @@ fn write_passing_type(out: &mut String, passing: NcAbiPassingDescriptor, ty: &Nc
         NC_ABI_PASSING_COM_REF
         | crate::NC_ABI_PASSING_OPTIONAL_COM_REF
         | crate::NC_ABI_PASSING_COM_BOX_IN
+        | crate::NC_ABI_PASSING_SHARED_OWNER_BORROW
+        | crate::NC_ABI_PASSING_WEAK_OWNER_BORROW
+        | crate::NC_ABI_PASSING_BOXED_OWNER_BORROW
         | crate::NC_ABI_PASSING_COM_MUT
         | crate::NC_ABI_PASSING_OPTIONAL_COM_MUT => {
             validate_interface_type(ty)?;
             out.push_str(match passing.tag {
                 NC_ABI_PASSING_COM_REF => "com_ref<",
                 crate::NC_ABI_PASSING_COM_BOX_IN => "com_box_in<",
+                crate::NC_ABI_PASSING_SHARED_OWNER_BORROW => "borrowed_com_arc<",
+                crate::NC_ABI_PASSING_WEAK_OWNER_BORROW => "borrowed_com_weak<",
+                crate::NC_ABI_PASSING_BOXED_OWNER_BORROW => "borrowed_com_box<",
                 crate::NC_ABI_PASSING_COM_MUT => "com_mut<",
                 crate::NC_ABI_PASSING_OPTIONAL_COM_MUT => "optional_com_mut<",
                 _ => "optional_com_ref<",

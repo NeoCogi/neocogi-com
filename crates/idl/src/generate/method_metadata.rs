@@ -1,6 +1,7 @@
 //! Ordinary callable introspection derived from bound interfaces, independent of UI policy.
 
 use super::*;
+use quote::format_ident;
 use std::collections::HashSet;
 use crate::model::{ParameterPassing, ReturnPassing};
 
@@ -91,6 +92,10 @@ fn parameter_type(graph: &Generation<'_>, module: &ResolvedModule, parameter: &c
         ParameterPassing::MutableBorrow { optional: false } => quote! { MutableBorrowedInterface },
         ParameterPassing::MutableBorrow { optional: true } => quote! { OptionalMutableBorrowedInterface },
         ParameterPassing::ConsumingBox => quote! { ExclusiveObject },
+        ParameterPassing::OwnerBorrow(source) => {
+            let kind = format_ident!("{}", source.descriptor());
+            quote! { #kind }
+        }
     };
     interface_slot(graph, module, kind, ty)
 }

@@ -258,3 +258,77 @@ fn absent_shared_owner_still_publishes_both_valid_prefixes() {
     assert_eq!(bad.as_slice(), [false, true]);
     assert_eq!(events.destroyed.get(), 0);
 }
+
+/// Separate generated storage lets the same read-only interface use both owning policies.
+#[neocogi_com_sdk::com_object(interfaces(IOwnerValue))]
+struct SharedValue(u32);
+
+#[neocogi_com_sdk::com_object(interfaces(IOwnerValue), ownership = exclusive)]
+struct BoxedValue(u32);
+
+impl IOwnerValue for SharedValue {
+    fn value(&self) -> Result<u32, NcStatus> {
+        Ok(self.0)
+    }
+}
+
+impl IOwnerValue for BoxedValue {
+    fn value(&self) -> Result<u32, NcStatus> {
+        Ok(self.0)
+    }
+}
+
+#[neocogi_com_sdk::com_object(interfaces(IOwnerBorrowProbe))]
+struct OwnerBorrowProbe;
+
+impl IOwnerBorrowProbe for OwnerBorrowProbe {
+    fn share(&self, source: neocogi_com_sdk::SharedBorrow<'_, IOwnerValueAbi>) -> Result<u32, NcStatus> {
+        source.try_retain()?.value()
+    }
+
+    fn expired(&self, source: neocogi_com_sdk::WeakBorrow<'_, IOwnerValueAbi>) -> Result<bool, NcStatus> {
+        Ok(source.try_query::<IOwnerValueAbi>()?.upgrade()?.is_none())
+    }
+
+    fn exclusive(&self, source: neocogi_com_sdk::BoxBorrow<'_, IOwnerValueAbi>) -> Result<u32, NcStatus> {
+        source.as_com_ref().value()
+    }
+}
+
+#[test]
+fn generated_owner_borrows_cross_native_slots_with_the_declared_policy() {
+    use neocogi_com_sdk::{
+        BoxBorrow, ComBox, SharedBorrow, WeakBorrow, NC_ABI_PASSING_BOXED_OWNER_BORROW, NC_ABI_PASSING_SHARED_OWNER_BORROW, NC_ABI_PASSING_WEAK_OWNER_BORROW,
+    };
+
+    let probe = ComArc::<IOwnerBorrowProbeAbi>::new(OwnerBorrowProbe);
+    let shared = ComArc::<IOwnerValueAbi>::new(SharedValue(7));
+    let boxed = ComBox::<IOwnerValueAbi>::new(BoxedValue(11));
+    assert_eq!(probe.share(SharedBorrow::from_arc(&shared)), Ok(7));
+    assert_eq!(probe.exclusive(BoxBorrow::from_box(&boxed)), Ok(11));
+    assert_eq!(boxed.value(), Ok(11));
+    let weak = shared.try_downgrade().unwrap();
+    assert_eq!(probe.expired(WeakBorrow::from_weak(&weak)), Ok(false));
+    drop(shared);
+    assert_eq!(probe.expired(WeakBorrow::from_weak(&weak)), Ok(true));
+
+    // SAFETY: generated descriptors and their parameter arrays are static.
+    let methods = unsafe { std::slice::from_raw_parts(IOwnerBorrowProbeAbi::INTERFACE_DESCRIPTOR.methods, 3) };
+    let tags = methods.iter().map(|method| unsafe { (*method.params).passing.tag }).collect::<Vec<_>>();
+    assert_eq!(
+        tags,
+        [
+            NC_ABI_PASSING_SHARED_OWNER_BORROW,
+            NC_ABI_PASSING_WEAK_OWNER_BORROW,
+            NC_ABI_PASSING_BOXED_OWNER_BORROW
+        ]
+    );
+
+    let raw = probe.as_raw();
+    let mut out = 0;
+    // SAFETY: the native thunk checks shape before reading the owner slot. The
+    // probe is live and the supplied result has writable storage.
+    let status = unsafe { ((*raw.vtable).share)(raw.object, neocogi_com_sdk::NcRawSharedBorrow { view: ComRaw::null() }, &mut out) };
+    assert_eq!(status, neocogi_com_sdk::NC_E_POINTER);
+    assert_eq!(out, 0);
+}

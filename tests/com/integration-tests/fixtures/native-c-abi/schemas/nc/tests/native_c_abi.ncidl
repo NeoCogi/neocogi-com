@@ -79,3 +79,7 @@ interface INativeBoxedActions {
     /// Moves the argument by value and stores it at the selected position.
     fn replace_child(&mut self, child: ComBox<INativeBoxedActions>, position: u32) -> Result<()>;
 }
+
+interface INativeOwnerBorrows {
+    fn read(&self, shared: &ComArc<INativeValue>, weak: &ComWeak<INativeValue>, boxed: &ComBox<INativeValue>) -> Result<i32>;
+}

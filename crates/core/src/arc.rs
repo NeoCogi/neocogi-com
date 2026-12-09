@@ -365,7 +365,8 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     where
         U: ComInterface + __NcSupportedBy<T>,
     {
-        let raw = self.select::<U>()?;
+        // SAFETY: this owner retains the exact shared allocation and callable view.
+        let raw = unsafe { select_shared::<T, U>(self.raw) }?;
         // SAFETY: self retains the common header and selection proves the interface.
         unsafe { raw.object.cast::<NcSharedLifetimeState>().as_ref().retain() };
         Ok(ComArc { raw })
@@ -377,28 +378,10 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
     where
         U: ComInterface + __NcSupportedBy<T>,
     {
-        let raw = self.select::<U>()?;
+        // SAFETY: this owner retains the exact shared allocation and callable view.
+        let raw = unsafe { select_shared::<T, U>(self.raw) }?;
         core::mem::forget(self);
         Ok(ComArc { raw })
-    }
-
-    /// Selects the exact interface without changing the shared lifetime.
-    fn select<U>(&self) -> Result<NonNullComRaw<U>, NcStatus>
-    where
-        U: ComInterface + __NcSupportedBy<T>,
-    {
-        let control = self.raw.object.cast::<NcSharedLifetimeState>();
-        let vtable = if const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) } {
-            self.raw.vtable.cast()
-        } else if const { U::INTERFACE_ID.const_eq(crate::IUnknown::INTERFACE_ID) } {
-            // SAFETY: the retained allocation guarantees the canonical root.
-            unsafe { control.as_ref().iunknown_vtable() }.cast()
-        } else {
-            // SAFETY: the source keeps the table array live and the signed
-            // bound permits the selected interface's threading mode.
-            unsafe { control.as_ref().try_cast(&U::INTERFACE_ID) }?.cast()
-        };
-        Ok(NonNullComRaw { object: self.raw.object, vtable })
     }
 
     /// Checks an exact interface identity supplied by external metadata.
@@ -413,6 +396,28 @@ impl<T: ComInterface + ?Sized> ComArc<T> {
         unsafe { control.try_cast(expected) }.map(|_| ())
     }
 }
+
+/// Selects the exact interface while the pointer's borrowed owner retains its backing.
+///
+/// # Safety
+/// The input pair identifies a retained shared allocation and exact interface T.
+pub(crate) unsafe fn select_shared<T: ComInterface + ?Sized, U: ComInterface + __NcSupportedBy<T>>(
+    raw: NonNullComRaw<T>,
+) -> Result<NonNullComRaw<U>, NcStatus> {
+    let control = raw.object.cast::<NcSharedLifetimeState>();
+    let vtable = if const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) } {
+        raw.vtable.cast()
+    } else if const { U::INTERFACE_ID.const_eq(crate::IUnknown::INTERFACE_ID) } {
+        // SAFETY: the retained allocation guarantees the canonical root.
+        unsafe { control.as_ref().iunknown_vtable() }.cast()
+    } else {
+        // SAFETY: the source keeps the table array live and the signed
+        // bound permits the selected interface's threading mode.
+        unsafe { control.as_ref().try_cast(&U::INTERFACE_ID) }?.cast()
+    };
+    Ok(NonNullComRaw { object: raw.object, vtable })
+}
+
 impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
     /// Validates an incoming borrowed contract before exposing typed methods.
     /// In `proof/ComProof/Wire.lean`, `Wire.checkRequiredPair` checks the two

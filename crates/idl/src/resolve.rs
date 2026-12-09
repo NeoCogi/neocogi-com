@@ -1678,9 +1678,12 @@ fn validate_parameter(
     let payload = parameter.payload();
     let span = type_span(ty).unwrap_or(&parameter.span);
     match parameter.passing() {
-        Some(ParameterPassing::SharedBorrow { optional: true } | ParameterPassing::MutableBorrow { .. } | ParameterPassing::ConsumingBox) => {
-            validate_object_target(payload, entries, context, span)
-        }
+        Some(
+            ParameterPassing::SharedBorrow { optional: true }
+            | ParameterPassing::MutableBorrow { .. }
+            | ParameterPassing::OwnerBorrow(_)
+            | ParameterPassing::ConsumingBox,
+        ) => validate_object_target(payload, entries, context, span),
         Some(ParameterPassing::SharedBorrow { optional: false } | ParameterPassing::BorrowedText) => Ok(()),
         Some(ParameterPassing::BorrowedValue) => validate_live_array_lengths(payload, entries, values_with_empty_arrays, context, span),
         Some(ParameterPassing::InputBuffer | ParameterPassing::OutputBuffer) => {
@@ -1887,7 +1890,7 @@ fn fingerprint_modules(entries: &[ModuleEntry]) -> Result<Vec<ContractDigests>, 
 /// the native ABI version. Documentation checks use this same prefix;
 /// changing source provenance or Cargo name mangling must not change its bytes.
 /// Revision 22 lowers optional COM slots to two-word records with null absence.
-pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v23\0";
+pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v24\0";
 
 /// Encodes the native contract and its Rust-only projection in canonical order.
 fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, ContractDigests)]) -> Result<ContractDigests, ResolutionError> {
@@ -2127,6 +2130,9 @@ fn encode_methods(
                 Some(ParameterPassing::SharedBorrow { optional: true }) => Some(TypeTag::OptionalSharedBorrow),
                 Some(ParameterPassing::MutableBorrow { optional: false }) => Some(TypeTag::MutableBorrow),
                 Some(ParameterPassing::MutableBorrow { optional: true }) => Some(TypeTag::OptionalMutableBorrow),
+                Some(ParameterPassing::OwnerBorrow(crate::model::OwnerBorrowKind::Shared)) => Some(TypeTag::SharedOwnerBorrow),
+                Some(ParameterPassing::OwnerBorrow(crate::model::OwnerBorrowKind::Weak)) => Some(TypeTag::WeakOwnerBorrow),
+                Some(ParameterPassing::OwnerBorrow(crate::model::OwnerBorrowKind::Boxed)) => Some(TypeTag::BoxedOwnerBorrow),
                 _ => None,
             };
             if let Some(passing) = passing {
@@ -2215,6 +2221,12 @@ enum TypeTag {
     OptionalMutableBorrow = 27,
     /// An optional whole-value exclusive borrow delivered by a synchronous callback.
     ScopedMutableBorrow = 28,
+    /// A required borrow retaining an existing Arc credit.
+    SharedOwnerBorrow = 29,
+    /// A required borrow retaining an existing weak credit.
+    WeakOwnerBorrow = 30,
+    /// A required shared borrow backed by an exclusive owner.
+    BoxedOwnerBorrow = 31,
 }
 
 /// Encodes one recursively structured ABI type.
@@ -2460,7 +2472,10 @@ fn symbol_kind(kind: &DeclarationKind) -> SymbolKind {
 /// Returns whether an identifier collides with an IDL built-in.
 pub(crate) fn is_reserved_name(name: &str) -> bool {
     crate::ScalarType::from_name(name).is_some()
-        || matches!(name, "IUnknown" | "INcBytes" | "INcString" | "ComArc" | "ComWeak" | "ComBox" | "Vec" | "Slice" | "Array" | "str" | "String" | "Result")
+        || matches!(
+            name,
+            "IUnknown" | "INcBytes" | "INcString" | "ComArc" | "ComWeak" | "ComBox" | "Vec" | "Slice" | "Array" | "str" | "String" | "Result"
+        )
 }
 
 /// Converts a host length to the fixed ABI count type.
