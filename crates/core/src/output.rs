@@ -335,12 +335,15 @@ impl<'a, T: ComInlineValue> NcOutput<'a, T> {
             }
         }
     }
-    /// Admits every possible fresh output and reserves storage before dispatch.
+    /// Admits fresh capacity and reserves storage before dispatch.
+    /// A forwarded writer already established the same capacity and slot layout.
     /// View acquisition already discarded old results; preparation may short-circuit
     /// without visiting other supplied views. Completion guards discard new results.
     #[doc(hidden)]
     pub fn prepare(mut self) -> Result<PreparedOutput<'a, T>, NcStatus> {
-        crate::check_buffer_output::<T>(u64::try_from(self.capacity).map_err(|_| NC_E_OUT_OF_RANGE)?)?;
+        if !matches!(&self.target, OutputTarget::Forward { .. }) {
+            crate::check_buffer_output::<T>(u64::try_from(self.capacity).map_err(|_| NC_E_OUT_OF_RANGE)?)?;
+        }
         match &mut self.target {
             #[cfg(feature = "alloc")]
             OutputTarget::Buffer(buffer) => {

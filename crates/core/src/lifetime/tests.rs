@@ -768,9 +768,7 @@ fn shared_counter_contenders_claim_the_last_credit_once() {
     assert_eq!(count.load(Ordering::Relaxed), limit);
 }
 
-/// The public u32 diagnostic stays nonzero when the private count can grow
-/// past u32::MAX. Both the acquisition decision and release report use the
-/// actual prefix callbacks on one initialized implementation allocation.
+/// Fixture counts cap at u32::MAX while the common engine keeps every credit.
 #[test]
 #[cfg(target_pointer_width = "64")]
 fn shared_diagnostics_cap_without_losing_owners() {
@@ -779,27 +777,19 @@ fn shared_diagnostics_cap_without_losing_owners() {
     let raw = crate::ComRaw::<IUnknown> { object: control.cast(), vtable: ROOT };
     // SAFETY: one real strong owner keeps this fixture live. The synthetic
     // counts are private to this test and are restored before final teardown.
-    let (first, second, full, remaining) = unsafe {
+    let (retained, full, released) = unsafe {
         let header = &*control;
-        header.strong_count.store(cap, Ordering::Relaxed);
-        let first = crate::testing::clone_shared_from_raw::<IUnknown>(shared_owner(raw).as_raw_shared_borrow())
-            .into_raw()
-            .view;
-        let second = crate::testing::clone_shared_from_raw::<IUnknown>(shared_owner(raw).as_raw_shared_borrow())
-            .into_raw()
-            .view;
+        header.strong_count.store(cap - 1, Ordering::Relaxed);
+        let retained = [(); 3].map(|()| crate::testing::retain_shared(shared_owner(raw).as_raw_shared_borrow()));
         let full = header.strong_count.load(Ordering::Relaxed);
-        let remaining = NcSharedLifetimeState::release(present(control));
-        // All synthetic references are raw. Restore the sole real owner's
-        // count, which also discards any acquisitions the test could not use.
+        let released = [(); 3].map(|()| crate::testing::release_shared(shared_owner(raw)));
         header.strong_count.store(1, Ordering::Relaxed);
-        NcSharedLifetimeState::release(present(control));
-        (first, second, full, remaining)
+        assert_eq!(crate::testing::release_shared(shared_owner(raw)), 0);
+        (retained, full, released)
     };
-    assert_eq!(first, raw);
-    assert_eq!(second, raw);
+    assert_eq!(retained, [u32::MAX; 3]);
     assert_eq!(full, cap + 2);
-    assert_eq!(remaining, u32::MAX);
+    assert_eq!(released, [u32::MAX, u32::MAX, u32::MAX - 1]);
     assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);
 }
@@ -822,9 +812,9 @@ fn shared_prefix_retain_at_last_available_count() {
         NcSharedLifetimeState::release(present(control));
         (diagnostic, full, remaining, balanced)
     };
-    assert_eq!(diagnostic, limit.min(u32::MAX as usize) as u32);
+    assert_eq!(diagnostic, limit);
     assert_eq!(full, limit);
-    assert_eq!(remaining, (limit - 1).min(u32::MAX as usize) as u32);
+    assert_eq!(remaining, limit - 1);
     assert_eq!(balanced, limit - 1);
     assert_eq!(observed.destroyed.load(Ordering::SeqCst), 1);
     assert_eq!(observed.freed.load(Ordering::SeqCst), 1);

@@ -5,7 +5,8 @@ use core::{ffi::c_void, marker::PhantomData, ptr::NonNull};
 use crate::{
     ComArc, ComBox, ComInterface, ComRaw, ComRef, ComWeak, IUnknown, NC_E_POINTER, NcRawSharedBorrow, NcSharedWeakRaw, NcStatus, __NcSupportedBy,
     arc::{NonNullComRaw, raw::validate_present_table},
-    lifetime::{NcBoxedLifetimeState, NcObjectTypeInfo, NcSharedLifetimeState, try_box_cast},
+    boxed::select_boxed,
+    lifetime::{NcBoxedLifetimeState, NcObjectTypeInfo, NcSharedLifetimeState},
 };
 
 /// A read-only borrow of a live shared owner, permitting a checked retain.
@@ -234,16 +235,11 @@ impl<'call, I: ComInterface + ?Sized> BoxBorrow<'call, I> {
         unsafe { self.raw.object.cast::<NcBoxedLifetimeState>().as_ref().type_info() }
     }
 
-    /// Selects an exact boxed borrow without changing the box's ownership.
+    /// Selects an exact boxed borrow, preserving the table for the same signed interface.
     pub fn project<U: ComInterface + __NcSupportedBy<I>>(&self) -> Result<BoxBorrow<'_, U>, NcStatus> {
-        let vtable = if const { I::INTERFACE_ID.const_eq(U::INTERFACE_ID) } {
-            self.raw.vtable.cast()
-        } else {
-            // SAFETY: the source keeps the boxed header and its table catalog live.
-            unsafe { try_box_cast::<U>(self.raw.object.cast()) }?.cast()
-        };
+        // SAFETY: this borrow keeps the boxed storage and exact source table live.
         Ok(BoxBorrow {
-            raw: NonNullComRaw { object: self.raw.object, vtable },
+            raw: unsafe { select_boxed::<I, U>(self.raw) }?,
             lifetime: PhantomData,
         })
     }

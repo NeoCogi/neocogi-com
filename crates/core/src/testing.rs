@@ -26,8 +26,12 @@ pub unsafe fn try_shared_from_raw<T: ComInterface + ?Sized>(owner: NcRawSharedOw
 /// a present token's weak credit through the original allocation.
 ///
 /// # Safety
-/// A present token transfers genuine weak backing and the implementation obligations
-/// of [`ComWeak::from_raw`], including readable metadata even on rejection.
+/// A present token transfers one weak credit on its original
+/// [`NcSharedLifetimeState`]. Its immutable catalog and cleanup code must stay live
+/// through release of that credit, including if the requested identity is missing
+/// or stale. The original weak cleanup must be permitted on the calling thread.
+/// For a match, the producer also supplies `T`'s signed permissions for use of
+/// the resulting owner, including promotion, rollback, and final deallocation.
 pub unsafe fn try_weak_from_raw<T: ComInterface + ?Sized>(owner: NcSharedWeakRaw) -> Result<ComWeak<T>, NcStatus> {
     let control = NonNull::new(owner.control).ok_or(NC_E_POINTER)?;
     if let Err(status) = unsafe { control.as_ref().try_cast(&T::INTERFACE_ID) } {
@@ -135,8 +139,8 @@ pub unsafe fn validate_interface<T: ComInterface + ?Sized>(raw: ComRaw<T>) -> Re
     unsafe { validate_iunknown(raw.cast(), &T::INTERFACE_ID) }
 }
 
-/// Retains one strong credit and reports the observed count. An incomplete
-/// record contributes zero credits.
+/// Retains one strong credit and reports the observed count, capped at `u32::MAX`.
+/// An incomplete record contributes zero credits.
 ///
 /// # Safety
 /// A complete record provides live backing with a genuine shared header.
@@ -144,11 +148,11 @@ pub unsafe fn retain_shared<T: ComInterface + ?Sized>(borrow: NcRawSharedBorrow<
     let Some(pair) = NonNullComRaw::new(borrow.view) else {
         return 0;
     };
-    unsafe { pair.object.cast::<NcSharedLifetimeState>().as_ref().retain() }
+    fixture_count(unsafe { pair.object.cast::<NcSharedLifetimeState>().as_ref().retain() })
 }
 
-/// Releases the original credit and reports the observed count. An incomplete
-/// record transfers nothing.
+/// Releases the original credit and reports the observed count, capped at `u32::MAX`.
+/// An incomplete record transfers nothing.
 ///
 /// # Safety
 /// A complete record transfers one live strong credit on genuine shared
@@ -157,5 +161,10 @@ pub unsafe fn release_shared<T: ComInterface + ?Sized>(owner: NcRawSharedOwner<T
     let Some(pair) = NonNullComRaw::new(owner.view) else {
         return 0;
     };
-    unsafe { NcSharedLifetimeState::release(pair.object.cast()) }
+    fixture_count(unsafe { NcSharedLifetimeState::release(pair.object.cast()) })
+}
+
+/// Narrows the saved atomic result to the fixture's reporting width.
+fn fixture_count(count: usize) -> u32 {
+    count.min(u32::MAX as usize) as u32
 }

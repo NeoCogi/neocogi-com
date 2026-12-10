@@ -4,8 +4,8 @@ mod test_contracts {
     include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
 }
 use neocogi_com_sdk::{
-    __ComBoxedInner, com_object, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComArc, ComRef, IUnknown, IUnknownVTable, NcStatus, NC_E_BUSY,
-    NC_E_INVALID_ARG,
+    __ComBoxedInner, com_object, BoxBorrow, ComBox, ComExclusiveObject, ComInterface, ComMut, ComObject, ComArc, ComRef, IUnknown, IUnknownVTable, NcStatus,
+    NC_E_BUSY, NC_E_INVALID_ARG,
 };
 use std::ffi::c_void;
 use std::cell::{Cell, RefCell};
@@ -302,7 +302,7 @@ fn moved_inputs_support_receiver_and_scoped_borrows() {
     let first_drops = first.drops.clone();
     let child = copied_value_owner(first);
     let identity = child.as_raw();
-    assert_ne!(identity.vtable, child.query_ref::<IValueAbi>().unwrap().as_raw().vtable);
+    assert_eq!(identity, child.query_ref::<IValueAbi>().unwrap().as_raw());
     container.store(child);
     assert_eq!(container.child().unwrap().as_raw(), identity);
 
@@ -545,20 +545,31 @@ fn rejected_owner_query_returns_the_same_live_owner() {
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 
-/// An identity projection moves the sole token without changing its table or
-/// adding ownership; destruction still runs exactly once.
+/// Each exact projection uses the selected alternate table and the sole owner
+/// still destroys the allocation exactly once.
 #[test]
-fn owner_identity_projection_preserves_cached_table_and_destroys_once() {
+fn identity_projections_preserve_cached_table_and_destroy_once() {
     let state = value();
     let drops = state.drops.clone();
-    let owner = copied_value_owner(state);
+    let mut owner = copied_value_owner(state);
     let original = owner.as_raw();
+    let copied_calls = COPIED_VALUE_CALLS.get();
+    let shared = owner.query_ref::<IValueAbi>().unwrap();
+    assert_eq!(shared.as_raw(), original);
+    assert_eq!(shared.value(), Ok(42));
+    let borrow = BoxBorrow::from_box(&owner);
+    assert_eq!(borrow.project::<IValueAbi>().unwrap().as_com_ref().value(), Ok(42));
+    let mut exclusive = owner.query_mut::<IValueAbi>().unwrap();
+    assert_eq!(exclusive.as_raw(), original);
+    exclusive.set(57).unwrap();
+    assert_eq!(exclusive.as_com_ref().value(), Ok(57));
+    assert_eq!(COPIED_VALUE_CALLS.get(), copied_calls + 3);
+
     let mut owner = owner.query::<IValueAbi>().unwrap();
     assert_eq!(owner.as_raw(), original);
-    owner.set(57).unwrap();
-    let copied_calls = COPIED_VALUE_CALLS.get();
-    assert_eq!(owner.value(), Ok(57));
-    assert_eq!(COPIED_VALUE_CALLS.get(), copied_calls + 1);
+    owner.set(59).unwrap();
+    assert_eq!(owner.value(), Ok(59));
+    assert_eq!(COPIED_VALUE_CALLS.get(), copied_calls + 4);
     assert_eq!(drops.load(Ordering::SeqCst), 0);
     drop(owner);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -621,6 +632,8 @@ fn borrowed_interface_queries_preserve_identity_and_errors() {
     });
     assert!(matches!(owner.query_ref::<IContainerAbi>(), Err(neocogi_com_sdk::NC_E_NOINTERFACE)));
     assert!(matches!(owner.query_ref::<IValueOtherRevisionAbi>(), Err(neocogi_com_sdk::NC_E_ABI_VERSION)));
+    assert!(matches!(owner.query_mut::<IContainerAbi>(), Err(neocogi_com_sdk::NC_E_NOINTERFACE)));
+    assert!(matches!(owner.query_mut::<IValueOtherRevisionAbi>(), Err(neocogi_com_sdk::NC_E_ABI_VERSION)));
     assert_eq!(owner.value(), Ok(53));
 }
 

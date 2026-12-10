@@ -54,4 +54,6 @@ interface IOneWay {
     fn get(&self, reject: bool, output: &mut [Choice]) -> Result<u32>;
     /// Allows a later sibling conversion to fail during delegated completion.
     fn siblings(&self, left: &mut [Choice], right: &mut [Choice]) -> Result<u32>;
+    /// Forwards a short prefix through identity-wire stack slots.
+    fn words(&self, output: &mut [u64]) -> Result<u32>;
 }

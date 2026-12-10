@@ -448,8 +448,12 @@ through its exact `IUnknown` prefix. This is required of native and generated
 owned producers even for ordinary nonpersistent classes. A null schema
 pointer and zero length describe an ordinary class. A nonempty schema names
 immutable readable bytes for the lifetime of the class table. The ordinary
-Rust class GUID uses its qualified declaration path, shared by all generic
-instantiations of that declaration. The GUID of a live owner comes from slot
+Rust `com_object` default hashes `module_path!()`, `::`, and the unraw struct
+identifier. Generic instantiations of the same declaration share that GUID.
+Function and block names are outside the module path, so distinct same-named
+local declarations in one module can share a GUID. Distinct module or struct
+names supply different inputs to the ordinary hash. Persisted classes use
+their declared saved schema identity. The GUID of a live owner comes from slot
 zero of the allocation's type info even when its selected callable table is
 another facet or an alternate exact `IUnknown` view. Scoped stack views and
 ordinary callable vtable prefixes keep the one-word `IUnknownVTable`.
@@ -611,9 +615,11 @@ A caller that needs continued access can keep the owner and pass a borrow or
 an application handle with its own lifetime contract. The usual return shapes
 and status projections apply. See [prepared output completion](contracts/COM_OUTPUT_COMPLETION.md).
 
-`ComBox::query` returns the original owner when dynamic lookup fails. A query
-of the same exact interface reuses its validated table. Selection compares the
-IID and complete ABI signature. `ComBox::upcast` selects a statically declared
+`ComBox::query` returns the original owner when dynamic lookup fails.
+`ComBox::query`, `ComBox::query_ref`, `ComBox::query_mut`, and
+`BoxBorrow::project` reuse the validated source pair for the same exact
+interface. Selection compares the IID and complete ABI signature.
+`ComBox::upcast` selects a statically declared
 base or `IUnknown` and transfers the same sole owner. Every boxed
 allocation supplies the exact tables for all declared bases and `IUnknown`.
 An owned projection uses that exact table. An inherited borrowed view can use

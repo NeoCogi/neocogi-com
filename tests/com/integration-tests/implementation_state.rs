@@ -14,6 +14,34 @@ use std::{
 extern crate self as fixture_implementation_state;
 test_contracts::implementation_state!();
 
+/// Ordinary IDs use module and struct names even for distinct lexical declarations.
+#[test]
+fn ordinary_class_identity_uses_module_and_struct_name() {
+    use neocogi_com_sdk::{ComBox, IUnknown};
+
+    fn first() -> ComArc<IUnknown> {
+        #[com_object]
+        struct Token;
+        ComArc::new(Token)
+    }
+
+    fn second() -> ComArc<IUnknown> {
+        #[com_object]
+        struct Token;
+        ComArc::new(Token)
+    }
+
+    #[com_object(ownership = exclusive)]
+    struct Token;
+    #[com_object]
+    struct DistinctToken;
+
+    let id = first().com_typeid();
+    assert_eq!(second().com_typeid(), id);
+    assert_eq!(ComBox::<IUnknown>::new(Token).com_typeid(), id);
+    assert_ne!(ComArc::<IUnknown>::new(DistinctToken).com_typeid(), id);
+}
+
 #[com_object(interfaces(ICounter))]
 /// One shared owner may mutate the value through the same field used by COM.
 struct Counter {

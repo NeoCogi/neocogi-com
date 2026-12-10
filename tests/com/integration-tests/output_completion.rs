@@ -213,31 +213,59 @@ impl IOneWay for OneWay {
         }
         Ok(37)
     }
+
+    fn words(&self, mut output: NcOutputWriter<'_, u64>) -> Result<u32, NcStatus> {
+        output.push(19)?;
+        Ok(37)
+    }
 }
+
+/// The delegating provider can settle the nested call in different ways.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Forwarding {
+    Propagate,
+    Recover,
+    RefuseAfterSuccess,
+    FreshLeft,
+    FreshRight,
+}
+
 #[com_object(IOneWay)]
 /// Real COM delegation provides the same raw wire slots and requires no scratch storage.
 struct Forwarded {
     /// Owning shared handle keeps only the implementation alive, not caller storage.
     source: ComArc<IOneWayAbi>,
-    /// The recovery test exposes the status observed by the outer implementation.
-    recover_errors: bool,
+    /// Controls the fixture's handling of the inner result and destinations.
+    mode: Forwarding,
 }
 impl IOneWay for Forwarded {
     /// The nested generated wrapper validates its prefix before the outer thunk publishes.
     fn get(&self, reject: bool, output: NcOutputWriter<'_, Choice>) -> Result<u32, NcStatus> {
         let inner = self.source.get(reject, output.forward()?);
-        match (self.recover_errors, inner) {
-            (true, Err(NC_E_INVALID_TAG)) => Ok(101),
-            (true, Err(NC_E_OUT_OF_RANGE)) => Ok(102),
+        match (self.mode, inner) {
+            (Forwarding::Recover, Err(NC_E_INVALID_TAG)) => Ok(101),
+            (Forwarding::Recover, Err(NC_E_OUT_OF_RANGE)) => Ok(102),
+            (Forwarding::RefuseAfterSuccess, Ok(37)) => Err(NC_E_CLOSED),
             (_, other) => other,
         }
     }
 
     fn siblings(&self, left: NcOutputWriter<'_, Choice>, right: NcOutputWriter<'_, Choice>) -> Result<u32, NcStatus> {
-        match self.source.siblings(left.forward()?, right.forward()?) {
-            Err(NC_E_INVALID_TAG) if self.recover_errors => Ok(101),
+        let mut fresh = NcOutputBuffer::new();
+        let oversized = MAX_VALUE_COUNT / 5 + 1;
+        let inner = match self.mode {
+            Forwarding::FreshLeft => self.source.siblings(fresh.output(0, oversized), right.forward()?),
+            Forwarding::FreshRight => self.source.siblings(left.forward()?, fresh.output(0, oversized)),
+            _ => self.source.siblings(left.forward()?, right.forward()?),
+        };
+        match inner {
+            Err(NC_E_INVALID_TAG) if self.mode == Forwarding::Recover => Ok(101),
             other => other,
         }
+    }
+
+    fn words(&self, output: NcOutputWriter<'_, u64>) -> Result<u32, NcStatus> {
+        self.source.words(output.forward()?)
     }
 }
 
@@ -333,7 +361,7 @@ fn delegated_sibling_failure_rolls_back_before_outer_success() {
     raw.view.vtable = &TABLE;
     // SAFETY: the static shim preserves the original transfer and lifecycle.
     let source = unsafe { ComArc::from_raw(raw) };
-    let outer = ComArc::<IOneWayAbi>::new(Forwarded { source, recover_errors: true });
+    let outer = ComArc::<IOneWayAbi>::new(Forwarded { source, mode: Forwarding::Recover });
     let mut left = generated_calls::seeded_output(Choice::Idle);
     let mut right = generated_calls::seeded_output(Choice::Idle);
     assert_eq!(outer.siblings(left.output(4, 2), right.output(0, 2)), Ok(101));
@@ -345,7 +373,7 @@ fn delegated_sibling_failure_rolls_back_before_outer_success() {
 fn generated_forwarding_preserves_short_prefix_and_discards_failed_output() {
     use allocation_probe::Probe;
     let source = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(OneWay);
-    let forwarded = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(Forwarded { source, recover_errors: false });
+    let forwarded = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(Forwarded { source, mode: Forwarding::Propagate });
     let mut output = NcOutputBuffer::new();
     assert_eq!(forwarded.get(false, output.output(0, 4)), Ok(37));
     assert_eq!(output.as_slice(), [Choice::Filled(Details { flags: [true, false] })]);
@@ -358,6 +386,61 @@ fn generated_forwarding_preserves_short_prefix_and_discards_failed_output() {
     assert_eq!(rejected, Err(NC_E_INVALID_ARG));
     assert!(output.is_empty());
     assert_eq!(attempts, 0);
+}
+
+/// The inner call wrote one checked value before the outer provider refused it.
+#[test]
+fn outer_refusal_leaves_a_successfully_forwarded_prefix_private() {
+    let source = ComArc::<IOneWayAbi>::new(OneWay);
+    let outer = ComArc::<IOneWayAbi>::new(Forwarded {
+        source,
+        mode: Forwarding::RefuseAfterSuccess,
+    });
+    let raw = outer.as_raw();
+    let mut slot = encode_inline(&Choice::Idle).unwrap();
+    let mut written = 0;
+    let mut result = 17;
+    // SAFETY: the receiver and independent output, count and result slots are live.
+    let status = unsafe { ((*raw.vtable).get)(raw.object, 0, 0, 1, &mut slot, &mut written, &mut result) };
+    assert_eq!((status, written, result), (NC_E_CLOSED, 0, 17));
+    // SAFETY: the test owns the initialized wire and observes the inner write directly.
+    assert_eq!(
+        unsafe { decode_inline::<Choice>(&slot) }.unwrap(),
+        Choice::Filled(Details { flags: [true, false] })
+    );
+}
+
+/// The nested wrapper still admits a fresh sibling in either argument order.
+#[test]
+fn forwarding_preserves_fresh_sibling_capacity_checks() {
+    use allocation_probe::Probe;
+    let source = ComArc::<IOneWayAbi>::new(OneWay);
+    for mode in [Forwarding::FreshLeft, Forwarding::FreshRight] {
+        let outer = ComArc::<IOneWayAbi>::new(Forwarded { source: source.clone(), mode });
+        let mut left = generated_calls::seeded_output(Choice::Idle);
+        let mut right = generated_calls::seeded_output(Choice::Idle);
+        let probe = Probe::start(Some(0));
+        let result = outer.siblings(left.output(0, 1), right.output(0, 1));
+        assert_eq!(probe.finish().attempts, 0);
+        assert_eq!(result, Err(NC_E_OUT_OF_RANGE));
+        assert!(left.is_empty() && right.is_empty());
+    }
+}
+
+/// Identity-wire forwarding keeps a short prefix in caller-owned stack storage.
+#[test]
+fn identity_forwarding_uses_the_existing_stack_slots() {
+    use allocation_probe::Probe;
+    let source = ComArc::<IOneWayAbi>::new(OneWay);
+    let outer = ComArc::<IOneWayAbi>::new(Forwarded { source, mode: Forwarding::Propagate });
+    let mut slots = [core::mem::MaybeUninit::new(5); 2];
+    let mut written = 0;
+    let probe = Probe::start(Some(0));
+    let result = outer.words(NcOutput::from_slots(0, &mut slots, &mut written).unwrap());
+    assert_eq!(probe.finish().attempts, 0);
+    assert_eq!((result, written), (Ok(37), 1));
+    // SAFETY: the first slot is in the checked prefix and the second kept its initial value.
+    assert_eq!(unsafe { slots.map(|slot| slot.assume_init()) }, [19, 5]);
 }
 
 /// A test slot preserves the genuine inner thunk's successful result and changes
@@ -398,7 +481,7 @@ fn generated_forwarding_validates_before_outer_recovery() {
     // SAFETY: the real OneWay owner is transferred unchanged. The static table
     // preserves identity and lifecycle operations and forwards its sole getter.
     let source = unsafe { ComArc::from_raw(raw) };
-    let forwarded = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(Forwarded { source, recover_errors: true });
+    let forwarded = ::neocogi_com_sdk::ComArc::<IOneWayAbi>::new(Forwarded { source, mode: Forwarding::Recover });
     let mut output = NcOutputBuffer::new();
     for (bad_count, recovered) in [(false, 101), (true, 102)] {
         assert_eq!(forwarded.get(bad_count, output.output(0, 1)), Ok(recovered));

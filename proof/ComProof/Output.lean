@@ -386,19 +386,19 @@ the inner call successfully updates that count.
 ```rust,ignore
 fn get(&self, reject: bool, output: NcOutputWriter<'_, Choice>) -> Result<u32, NcStatus> {
     let inner = self.source.get(reject, output.forward()?);
-    match (self.recover_errors, inner) {
-        (true, Err(NC_E_INVALID_TAG)) => Ok(101),
-        (true, Err(NC_E_OUT_OF_RANGE)) => Ok(102),
+    match (self.mode, inner) {
+        (Forwarding::Recover, Err(NC_E_INVALID_TAG)) => Ok(101),
+        (Forwarding::Recover, Err(NC_E_OUT_OF_RANGE)) => Ok(102),
+        (Forwarding::RefuseAfterSuccess, Ok(37)) => Err(NC_E_CLOSED),
         (_, other) => other,
     }
 }
 ```
 
-This [delegating implementation](../../tests/com/integration-tests/output_completion.rs#L225)
-uses a successful scalar to show that an inner error was checked before
-outer recovery. Its fresh output still has count zero.
-The examples cover the private count on inner failure and a separate outer
-failure after successful forwarding.
+The [delegating implementation](../../tests/com/integration-tests/output_completion.rs)
+uses a successful scalar to show that it can recover from a checked inner error.
+Another case observes the inner success and returns `NC_E_CLOSED` without
+publishing the outer count. The examples model both cases.
 -/
 
 private def copiedSuccess : Wire.ResultCompletion := .accepted none

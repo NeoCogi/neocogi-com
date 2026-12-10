@@ -16,7 +16,8 @@ receiver rejects the proposed method table's identity.
 | --- | --- | --- |
 | Shared owner transfer | A complete `NcRawSharedOwner` transfers one strong reference on the original common shared header. | Check pair shape and exact method identity. Adopt one transferred credit on success and release a complete rejected record through its original header. |
 | Retainable shared borrow | The owner behind `NcRawSharedBorrow` keeps the shared backing live throughout acquisition. | Check both pointer words and the exact interface before constructing an `NcSharedBorrow`. Rejection leaves the count unchanged. Acquiring from the typed borrow adds one independent owner. |
-| Shared raw weak | `NcSharedWeakRaw.control: *mut NcSharedLifetimeState` points to retained shared backing. | Check presence and exact interface. Failed owned adoption releases one shared weak. Wrap a checked borrowed token in `NcSharedWeakBorrow` before typed decode. |
+| Shared weak transfer | A present `NcSharedWeakRaw` transfers one genuine weak credit on its original `NcSharedLifetimeState`. | [`testing::try_weak_from_raw`](../../crates/core/src/testing.rs) admits an exact signed interface and releases a rejected present credit through the original header. |
+| Shared raw weak borrow | The caller keeps the shared weak backing live through acquisition. | Wrap a checked borrowed token in `NcSharedWeakBorrow` before typed decode. |
 | Checked boxed raw import | A complete pair transfers a genuine boxed allocation with a readable table. | Check pair shape and both incoming and canonical identity. Release a complete rejected transfer through boxed allocation metadata. |
 | Checked raw borrow import | The live borrow source grants the requested access if identity matches. | Check shape and exact signed interface. The table selects dispatch within the lifetime of that borrow. Acceptance and rejection both leave ownership untouched. |
 | Typed handle or matched callback | Construction, an existing owner or the unsafe matched native contract. | Operate on the declared backing directly. |
@@ -30,6 +31,14 @@ Successful typed handles keep both pointer words
 non-null through cloning, reborrowing and encoding. At a checked raw boundary,
 check both words once, then use the non-null pair for the exact identity check
 and the ownership operation. The shape check establishes only which words are present.
+
+`ComWeak::from_raw` adopts a present transfer whose producer has already
+established the exact signed interface. The checked `test-support` fixture
+`testing::try_weak_from_raw` also accepts a genuine transfer for a missing
+or stale proposed interface, including after the value has expired. The
+producer keeps the original metadata and cleanup code usable through
+release of that credit and supplies the signed permissions of any accepted
+owner.
 
 ## Interface validation is independent
 

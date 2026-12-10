@@ -172,13 +172,13 @@ extern "C" fn counter_exhausted() -> ! {
 }
 
 impl NcSharedLifetimeState {
-    /// Adds one numeric shared owner without changing ownership policy.
+    /// Adds one shared credit and returns the count at that atomic step.
     ///
     /// # Safety
     /// The caller retains a live shared owner throughout this operation.
     #[inline(never)]
-    pub(crate) unsafe fn retain(&self) -> u32 {
-        retain(&self.strong_count).unwrap_or_else(|| counter_exhausted()).min(u32::MAX as usize) as u32
+    pub(crate) unsafe fn retain(&self) -> usize {
+        retain(&self.strong_count).unwrap_or_else(|| counter_exhausted())
     }
 
     /// Acquires another strong credit without changing the counter on exhaustion.
@@ -191,7 +191,8 @@ impl NcSharedLifetimeState {
 }
 
 impl NcSharedLifetimeState {
-    /// Consumes one shared owner and destroys the value on the final release.
+    /// Consumes one shared credit and returns the count at that atomic step.
+    /// Final release destroys the value.
     /// `final_strong_release_starts_destruction` and `destructor_retains_storage`
     /// in `proof/ComProof/Shared.lean` describe the count reaching zero while the
     /// implicit weak reference still retains storage.
@@ -201,7 +202,7 @@ impl NcSharedLifetimeState {
     /// The caller must not use that owner after this call. The raw typed pointer
     /// avoids a protected &self argument across final deallocation.
     #[inline(never)]
-    pub(crate) unsafe fn release(control: NonNull<Self>) -> u32 {
+    pub(crate) unsafe fn release(control: NonNull<Self>) -> usize {
         let object = control.as_ptr().cast::<c_void>();
         let header = unsafe { control.as_ref() };
         let previous = header.strong_count.fetch_sub(1, Ordering::Release);
@@ -214,7 +215,7 @@ impl NcSharedLifetimeState {
                 unsafe { Self::weak_release(control) };
                 0
             }
-            _ => (previous - 1).min(u32::MAX as usize) as u32,
+            _ => previous - 1,
         }
     }
 }

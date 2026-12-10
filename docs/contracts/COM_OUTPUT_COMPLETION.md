@@ -75,7 +75,10 @@ and raw wire capacity. Implementations write directly into the caller's wire sto
 numeric outputs use only native storage, preserving bulk copy.
 `NcOutput::from_slots` permits allocation-free identity-only stack storage;
 `NcOutputWriter::forward` permits allocation-free synchronous implementation delegation
-through the same raw slots. Both publish a count only after complete acquisition.
+through the same raw slots. The delegating wrapper reuses the writer's capacity
+admission. The nested thunk admits the capacity at its own boundary, and the
+nested wrapper validates the returned prefix before updating the outer thunk's
+private count. The outer call publishes its count only after complete acquisition.
 
 ## Maximum output cost
 
@@ -98,7 +101,7 @@ are no incoming output elements whose actual contents could justify admission.
 | Readable input | Existing checked decoding and actual-input resource policy. |
 | Copied scalar or aggregate return | Actual-value budget applied during result conversion. |
 
-Caller preparation checks the capacity against the converted element maximum
+Fresh caller preparation checks the capacity against the converted element maximum
 and reserves storage before dispatch. Implementation thunks also check admission
 before invoking the implementation. Each side checks the sizes for its own
 compiler. The per-buffer limits are 8 MiB of element storage, 1,000,000 visited

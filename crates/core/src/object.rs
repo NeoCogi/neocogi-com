@@ -86,8 +86,9 @@ pub struct NcObjectUnknownVTable {
 impl NcObjectUnknownVTable {
     /// Builds the owned table of an ordinary Rust class declaration.
     ///
-    /// The name is the declaration's qualified Rust path. Different generic
-    /// instantiations of the declaration share its ordinary class GUID.
+    /// The generated name combines `module_path!()`, `::`, and the unraw
+    /// struct identifier. Generic instantiations share the same name, as can
+    /// distinct function-local declarations with the same identifier in one module.
     pub const fn ordinary(qualified_name: &str) -> Self {
         const NAMESPACE: NcGuid = guid_from_name(NC_COM_GUID_NAMESPACE, b"neocogi.owned-class.v1");
         Self {

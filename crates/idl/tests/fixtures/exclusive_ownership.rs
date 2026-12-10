@@ -79,8 +79,11 @@ mod exclusive_tests {
         let child = factory.create().unwrap();
         assert_eq!(child.as_raw().vtable, &COPIED_VALUE_TABLE as *const _);
         let selected = child.as_raw();
-        assert_ne!(selected.vtable, child.query_ref::<IValueAbi>().unwrap().as_raw().vtable);
-        assert_eq!(child.value(), Ok(42));
+        let canonical = ComBox::<IValueAbi>::new(Value(0));
+        assert_ne!(selected.vtable, canonical.as_raw().vtable);
+        let projection = child.query_ref::<IValueAbi>().unwrap();
+        assert_eq!(projection.as_raw(), selected);
+        assert_eq!(projection.value(), Ok(42));
         assert_eq!(COPIED_CALLS.load(std::sync::atomic::Ordering::SeqCst), copied_calls + 1);
         parent.insert(child).unwrap();
         let borrow = parent.child().unwrap();
