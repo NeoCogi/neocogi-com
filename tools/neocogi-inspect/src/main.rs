@@ -19,6 +19,7 @@ use neocogi_com_host::{inspect_plugin_library, plan_plugin_load_order};
 use crate::cli::{Command, DiffMode, OutputFormat, USAGE, parse_args};
 use crate::compat::check_compatibility;
 use crate::diff::diff_inspections;
+use crate::output::ReportOutput;
 use crate::plan::{render_plan_json, render_plan_text};
 use crate::render::{render_compatibility, render_diff, render_json, render_text};
 use crate::schema::{ArtifactValidationError, InspectionArtifact};
@@ -26,6 +27,7 @@ use crate::schema::{ArtifactValidationError, InspectionArtifact};
 mod cli;
 mod compat;
 mod diff;
+mod output;
 mod plan;
 mod render;
 mod schema;
@@ -61,16 +63,17 @@ fn main() -> ExitCode {
 fn run() -> Result<ExitCode, CliError> {
     let command = parse_args(std::env::args_os()).map_err(CliError::Usage)?;
     match command {
-        Command::Help => publish(None, USAGE)?,
+        Command::Help => ReportOutput::STDOUT.publish(USAGE)?,
         Command::Dump { library, format, output } => {
+            let output = ReportOutput::for_inspection(output, [library.as_path()])?;
             // SAFETY: The user explicitly asks the inspector to load this
             // shared library. The runtime reads only neocogi-com-sdk descriptor metadata.
-            let inspection = unsafe { inspect_plugin_library(&library) }.map_err(CliError::Inspect)?;
+            let inspection = unsafe { inspect_plugin_library(output.inspection_path(0, &library)) }.map_err(CliError::Inspect)?;
             let rendered = match format {
                 OutputFormat::Json => render_json(&inspection).map_err(CliError::Json)?,
                 OutputFormat::Text => render_text(&inspection),
             };
-            publish(output.as_deref(), &rendered)?;
+            output.publish(&rendered)?;
         }
         Command::Check { library } => {
             // SAFETY: The user explicitly asks the inspector to load this
@@ -82,15 +85,16 @@ fn run() -> Result<ExitCode, CliError> {
                 inspection.qualified_name,
                 inspection.factory.root_factory_id
             );
-            publish(None, &rendered)?;
+            ReportOutput::STDOUT.publish(&rendered)?;
         }
         Command::Plan { libraries, format, output } => {
+            let output = ReportOutput::for_inspection(output, libraries.iter().map(|library| library.as_path()))?;
             let mut artifacts = Vec::with_capacity(libraries.len());
             let mut errors = Vec::new();
-            for library in libraries {
+            for (index, library) in libraries.into_iter().enumerate() {
                 // SAFETY: Each user-selected trusted artifact is inspected
                 // independently and never registered or recursively loaded.
-                match unsafe { inspect_plugin_library(&library) } {
+                match unsafe { inspect_plugin_library(output.inspection_path(index, &library)) } {
                     Ok(inspection) => artifacts.push((library, inspection)),
                     Err(error) => errors.push(error.to_string()),
                 }
@@ -104,7 +108,7 @@ fn run() -> Result<ExitCode, CliError> {
                 OutputFormat::Json => render_plan_json(&artifacts, &order).map_err(CliError::Json)?,
                 OutputFormat::Text => render_plan_text(&artifacts, &order),
             };
-            publish(output.as_deref(), &rendered)?;
+            output.publish(&rendered)?;
         }
         Command::Diff { old, new, mode } => {
             let old = read_json(&old)?;
@@ -113,15 +117,15 @@ fn run() -> Result<ExitCode, CliError> {
                 DiffMode::Exact => {
                     let differences = diff_inspections(&old, &new);
                     if differences.is_empty() {
-                        publish(None, "no differences\n")?;
+                        ReportOutput::STDOUT.publish("no differences\n")?;
                     } else {
-                        publish(None, &render_diff(&differences))?;
+                        ReportOutput::STDOUT.publish(&render_diff(&differences))?;
                         return Ok(ExitCode::FAILURE);
                     }
                 }
                 DiffMode::Compatible => {
                     let report = check_compatibility(&old, &new);
-                    publish(None, &render_compatibility(&report))?;
+                    ReportOutput::STDOUT.publish(&render_compatibility(&report))?;
                     if !report.is_compatible() {
                         return Ok(ExitCode::FAILURE);
                     }
@@ -132,21 +136,9 @@ fn run() -> Result<ExitCode, CliError> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Writes a complete rendering to the selected destination and checks stdout flush.
-fn publish(output: Option<&Path>, rendered: &str) -> Result<(), CliError> {
-    match output {
-        Some(path) => fs::write(path, rendered),
-        None => {
-            let mut stdout = io::stdout().lock();
-            stdout.write_all(rendered.as_bytes()).and_then(|()| stdout.flush())
-        }
-    }
-    .map_err(CliError::Io)
-}
-
 /// Loads and validates one saved inspection before rendering comparisons.
 fn read_json(path: &Path) -> Result<InspectionArtifact, CliError> {
-    let data = fs::read(path).map_err(CliError::Io)?;
+    let data = fs::read(path)?;
     let artifact: InspectionArtifact = serde_json::from_slice(&data).map_err(CliError::Json)?;
     artifact.validate().map_err(CliError::Artifact)?;
     Ok(artifact)
@@ -161,4 +153,10 @@ enum CliError {
     Artifact(ArtifactValidationError),
     PlanInspection(Vec<String>),
     Plan(neocogi_com_host::PluginDependencyPlanError),
+}
+
+impl From<io::Error> for CliError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
 }

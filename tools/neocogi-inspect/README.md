@@ -37,7 +37,20 @@ neocogi-inspect diff old.nccom.json new.nccom.json --compat
 ```
 
 Pass values to `--output` / `-o` and `--format` / `-f` as separate arguments.
-Output files use the exact supplied native path.
+Named output uses the supplied native path and requires readable input files
+with native filesystem identities. Relative input and output paths resolve
+before inspection begins. On Unix this makes a bare input name select the
+file in the current directory when a named report is requested.
+
+The inspector rejects an output that identifies an input file, a final
+symbolic link, a read-only file, or an unsupported special file. It stages
+regular reports in the destination directory, then replaces an existing
+writable report with its portable permissions or exclusively creates a new
+file. Writing a regular report requires permission to update that directory.
+Other links to the old report keep its original contents. Stdout and supported
+Unix character devices remain streams. Concurrent changes to an existing
+destination name require coordination by the caller. Regular report replacement
+gives readers a complete file. Crash durability requires separate synchronization.
 
 Usage errors exit with status 2. Inspection, artifact, and output I/O failures
 exit with status 1. Exact differences and incompatible comparisons write their
