@@ -9,7 +9,7 @@ mod host;
 mod persistence;
 mod plugin;
 mod plugin_api;
-pub use persistence::{NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes};
+pub use persistence::{NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits};
 
 pub use debug::{
     NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS, NC_DEBUG_SEVERITY_ALL, NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_SEVERITY_INFO, NC_DEBUG_SEVERITY_WARNING,

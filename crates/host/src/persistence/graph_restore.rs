@@ -5,7 +5,7 @@ use neocogi_com_sdk::{
     BoxBorrow, ComArc, ComBox, ComRef, ComMut, ComRaw, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcCopyFromBufferOffset, NcGuid,
     NcOutputWriter, NcRawSharedOwner, NcStatus, SharedBorrow, TypeId,
 };
-use neocogi_com_sdk::persistence::{IObjectReader, IObjectReaderAbi, IPersistableAbi, IWeakAssignmentAbi, ScopedObjectReader};
+use neocogi_com_sdk::persistence::{IObjectReader, IObjectReaderAbi, IWeakAssignmentAbi, ScopedObjectReader};
 use neocogi_com_sdk::serialization::{Deserializer, Format, IDeserializer, IDeserializerAbi, ISerializationFormatAbi, scope::ScopedComObject};
 use super::ObjectId;
 use super::constructor_registry::{ConstructorRegistry, RegisteredFactory, RegisteredObjectType};
@@ -251,10 +251,8 @@ unsafe fn call(entry: RegisteredObjectType, reader: ComRaw<IObjectReaderAbi>) ->
                 return Err(status);
             }
             let owner = unsafe { ComArc::<IUnknown>::try_from_raw(output) }?;
-            if owner.com_typeid() != entry.current_type {
-                return Err(NC_E_INVALID_ARG);
-            }
-            SharedBorrow::from_arc(&owner).query_ref::<IPersistableAbi>()?;
+            // SAFETY: The adopted shared credit keeps its complete class catalog live.
+            unsafe { entry.verify_class(SharedBorrow::from_arc(&owner).type_info()) }?;
             Ok(RestoredRoot::Arc(owner))
         }
         RegisteredFactory::Box(construct) => {
@@ -264,10 +262,8 @@ unsafe fn call(entry: RegisteredObjectType, reader: ComRaw<IObjectReaderAbi>) ->
                 return Err(status);
             }
             let owner = unsafe { ComBox::<IUnknown>::try_from_raw(output) }?;
-            if owner.com_typeid() != entry.current_type {
-                return Err(NC_E_INVALID_ARG);
-            }
-            BoxBorrow::from_box(&owner).project::<IPersistableAbi>()?;
+            // SAFETY: The adopted unique owner keeps its complete class catalog live.
+            unsafe { entry.verify_class(BoxBorrow::from_box(&owner).type_info()) }?;
             Ok(RestoredRoot::Box(owner))
         }
     }

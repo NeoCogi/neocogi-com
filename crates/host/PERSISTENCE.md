@@ -93,6 +93,13 @@ current class registered under that ownership policy. Weak fields alone add
 no classes. See the [schema definitions](../com/src/persistence/schema.rs)
 and [native admission](src/persistence/constructor_registry.rs).
 
+The type GUID describes the saved schema. A registry row also requires its
+exact signed interface catalog. During save the live class must match the
+current reader's catalog, including facets unused by the document. During
+restore a returned owner must match the selected row's current class and
+catalog. Independently compiled providers can supply the same contracts with
+different native table addresses and orders.
+
 ### Canonical class schema
 
 The class name consists of at least two dot-separated ASCII identifiers. An
@@ -177,15 +184,18 @@ shared root selects the last definition. Rust and native constructors
 preserve the decoded owning fields and keep the restored graph and its
 weak assignments private until the host returns success. The decoded
 owning fields establish the strong links between restored objects.
-The host checks the raw output's shape, exact interface and saved class
-identity. Backing and cleanup follow the constructor's declared ownership
-contract. A `WeakSlot<I>` is empty during construction. The reader
-registers it for assignment to the decoded ID after the codec accepts the
-document. An optional Local COM capability passed through
+The host checks the raw output's shape and exact interface before checking the
+adopted owner's class identity and signed catalog. Backing and cleanup follow
+the constructor's declared ownership contract. A `WeakSlot<I>` is empty
+during construction. The reader registers it for assignment to the decoded ID
+after the codec accepts the document. An optional Local COM capability passed through
 `restore_arc_with_context` or `restore_box_with_context` allows all readers
 to acquire the same application service.
 
-Save delivers one complete byte range after the codec finishes. Restore stays
+Native save transfers one finished boxed `ISerializationOutput` owner after
+checking its byte length and buffer extent. The caller can copy the bytes and
+release the owner independently of the registry, format and root borrows.
+The Rust convenience calls copy once into a caller-owned vector. Restore stays
 private until the document, owning references and deferred assignments all
 succeed. On failure, the host releases every owner acquired by the operation
 and returns the original error. A native output slot stays untouched on

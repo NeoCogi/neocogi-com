@@ -88,7 +88,6 @@ typedef struct NcPersistenceContext NcPersistenceContext;
 typedef struct NcPersistenceLimits {
     size_t bytes, elements, value_depth, values, objects, object_depth, types, references, pending_weaks;
 } NcPersistenceLimits;
-typedef NcStatus (*NcPersistenceWriteBytes)(void *, const uint8_t *, size_t);
 typedef struct NcPersistenceConstructors NcPersistenceConstructors;
 typedef NcStatus (*NcReadArc)(NcRawInterface, NcRawSharedOwner *);
 typedef NcStatus (*NcReadBox)(NcRawInterface, NcRawInterface *);
@@ -104,9 +103,9 @@ struct NcPersistenceApi {
     NcStatus (*import_static)(NcPersistenceContext *, const NcPersistenceConstructors *);
     NcStatus (*restore_arc)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, const uint8_t *, size_t, NcPersistenceLimits, NcRawSharedOwner *);
     NcStatus (*restore_box)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, const uint8_t *, size_t, NcPersistenceLimits, NcRawInterface *);
-    NcStatus (*save_arc)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, NcPersistenceLimits, NcPersistenceWriteBytes, void *);
+    NcStatus (*save_arc)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawSharedBorrow, NcPersistenceLimits, NcRawInterface *);
     NcStatus (*register_plugin)(NcPersistenceContext *, const NcPluginApi *, NcPluginRegistration);
-    NcStatus (*save_box)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawBoxedBorrow, NcPersistenceLimits, NcPersistenceWriteBytes, void *);
+    NcStatus (*save_box)(const NcPersistenceContext *, NcRawSharedBorrow, NcRawBoxedBorrow, NcPersistenceLimits, NcRawInterface *);
 };
 typedef struct NcHostApi {
     size_t size;
@@ -653,12 +652,12 @@ int32_t nc_c_exercise_registration(const NcPluginApi *api, const NcPluginDescrip
     return api->bind_factory_plugin(SIZE_MAX, found.factory.interface, &binding) == range_error;
 }
 
-typedef struct NcSavedDocument {
-    uint8_t bytes[1024];
-    size_t len;
-    unsigned calls;
-    NcStatus status;
-} NcSavedDocument;
+/* Exact completed serializer projection, independently declared in C. */
+typedef struct NcSerializationOutputVTable {
+    IUnknownVTable unknown;
+    NcStatus (*byte_len)(void *, uint64_t *);
+    NcStatus (*copy_to)(void *, uint64_t, uint64_t, uint8_t *, uint64_t *, uint64_t *);
+} NcSerializationOutputVTable;
 
 /* Canonical schema and UUIDv5 for example.Gain with one U16 field. */
 int32_t nc_c_matches_persisted_gain(const NcObjectUnknownVTable *table) {
@@ -674,16 +673,6 @@ int32_t nc_c_matches_persisted_gain(const NcObjectUnknownVTable *table) {
     return table && table->schema_len == sizeof(schema) - 1 &&
         memcmp(table->schema, schema, sizeof(schema) - 1) == 0 &&
         memcmp(&table->type_id, &saved, sizeof(saved)) == 0;
-}
-
-/* The document is borrowed only for this synchronous callback. */
-static NcStatus receive_saved_document(void *context, const uint8_t *bytes, size_t len) {
-    NcSavedDocument *document = context;
-    if (++document->calls != 1 || !bytes || len > sizeof(document->bytes))
-        return NC_E_INVALID_ARG;
-    memcpy(document->bytes, bytes, len);
-    document->len = len;
-    return document->status;
 }
 
 /* Only this fixture owns these callback controls. The C entry calls the host
@@ -744,6 +733,7 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, const NcObjectTypeInfo
     NcRawSharedOwner *output) {
     NcPersistenceContext *context = NULL;
     NcRawSharedOwner restored = {0};
+    NcRawInterface output_owner = {0};
     NcStatus outcome = NC_E_INVALID_ARG;
     const NcPersistenceApi *api = host->persistence;
     const NcRawSharedBorrow absent = {0};
@@ -762,28 +752,42 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, const NcObjectTypeInfo
     wrong_iid_view = &wrong_iid;
     stale_digest_view = &wrong_digest;
     if (api->register_arc(context, info, current, read_test_node) != NC_OK) goto done;
-    NcSavedDocument document = { .status = NC_E_CLOSED };
+    uint8_t document[1024] = {0};
+    uint64_t length = 0, written = 0, copied = 0;
     const NcRawSharedBorrow root_borrow = {root.view};
-    if (api->save_arc(context, format, root_borrow, limits, receive_saved_document, &document) != NC_E_CLOSED ||
-        document.calls != 1) goto done;
-    document.calls = 0;
-    document.status = NC_OK;
-    if (api->save_arc(context, format, root_borrow, limits, receive_saved_document, &document) != NC_OK ||
-        document.calls != 1 || !document.len) goto done;
+    const NcRawInterface sentinel = { document, root.view.vtable };
+    NcRawInterface rejected_output = sentinel;
+    NcPersistenceLimits too_small = limits;
+    too_small.objects = 0;
+    if (api->save_arc(context, format, root_borrow, too_small, &rejected_output) != NC_E_OUT_OF_RANGE ||
+        rejected_output.object != sentinel.object || rejected_output.vtable != sentinel.vtable) goto done;
+    if (api->save_arc(context, format, root_borrow, limits, &output_owner) != NC_OK ||
+        !output_owner.object || !output_owner.vtable) goto done;
+    /* Output custody survives ending the original registry's lifetime. */
+    api->destroy_context(context);
+    context = NULL;
+    const NcSerializationOutputVTable *output_table = (const NcSerializationOutputVTable *)output_owner.vtable;
+    if (output_table->byte_len(output_owner.object, &length) != NC_OK || length < 2 || length > sizeof(document)) goto done;
+    if (output_table->copy_to(output_owner.object, 0, 1, document, &written, &copied) != NC_E_OUT_OF_RANGE ||
+        written != 0 || copied != 0) goto done;
+    if (output_table->copy_to(output_owner.object, 0, sizeof(document), document, &written, &copied) != NC_OK ||
+        written != length || copied != length) goto done;
+    if (api->create_context(&context) != NC_OK || !context ||
+        api->register_arc(context, info, current, read_test_node) != NC_OK) goto done;
 
     /* A malformed document, context or callback result cannot publish an owner. */
-    NcRawSharedOwner rejected = { { document.bytes, root.view.vtable } };
+    NcRawSharedOwner rejected = { { document, root.view.vtable } };
     const NcRawSharedBorrow half_context = { { root.view.object, NULL } };
-    if (api->restore_arc(context, format, absent, document.bytes, 1, limits, &rejected) == NC_OK ||
-        api->restore_arc(context, format, half_context, document.bytes, document.len, limits, &rejected) != NC_E_POINTER ||
-        rejected.view.object != document.bytes || rejected.view.vtable != root.view.vtable || constructor_calls != 0) goto done;
+    if (api->restore_arc(context, format, absent, document, 1, limits, &rejected) == NC_OK ||
+        api->restore_arc(context, format, half_context, document, (size_t)length, limits, &rejected) != NC_E_POINTER ||
+        rejected.view.object != document || rejected.view.vtable != root.view.vtable || constructor_calls != 0) goto done;
     const NcStatus failures[] = {
         NC_E_POINTER, NC_E_POINTER, NC_E_CLOSED, NC_E_INVALID_ARG, NC_E_INVALID_ARG, NC_E_NOINTERFACE, NC_E_ABI_VERSION
     };
     for (read_mode = 1; read_mode <= sizeof(failures) / sizeof(*failures); ++read_mode) {
         unsigned calls = constructor_calls;
-        if (api->restore_arc(context, format, absent, document.bytes, document.len, limits, &rejected) != failures[read_mode - 1] ||
-            rejected.view.object != document.bytes || rejected.view.vtable != root.view.vtable) goto done;
+        if (api->restore_arc(context, format, absent, document, (size_t)length, limits, &rejected) != failures[read_mode - 1] ||
+            rejected.view.object != document || rejected.view.vtable != root.view.vtable) goto done;
         if (constructor_calls - calls != (read_mode == 5 ? 2u : 1u)) goto done;
         if (read_mode == 4 || read_mode == 6 || read_mode == 7) {
             uint32_t retained = nc_test_shared_retain((NcRawSharedBorrow){wrong.view});
@@ -795,7 +799,7 @@ NcStatus nc_c_exercise_persistence(const NcHostApi *host, const NcObjectTypeInfo
     repeated_node = (NcRawSharedOwner){0};
     if (remaining != 0) goto done;
     read_mode = 0;
-    if (api->restore_arc(context, format, absent, document.bytes, document.len, limits, &restored) != NC_OK) goto done;
+    if (api->restore_arc(context, format, absent, document, (size_t)length, limits, &restored) != NC_OK) goto done;
     *output = restored;
     restored = (NcRawSharedOwner){0};
     outcome = NC_OK;
@@ -807,6 +811,11 @@ done:
     wrong_node = (NcRawSharedOwner){0};
     wrong_iid_view = NULL;
     stale_digest_view = NULL;
+    if (output_owner.object) {
+        const NcObjectTypeInfo *output_info = ((NcBoxedLifetimeState *)output_owner.object)->type_info;
+        output_info->destroy_value(output_owner.object);
+        output_info->deallocate(output_owner.object);
+    }
     nc_test_shared_release(restored);
     nc_test_shared_release(root);
     nc_test_shared_release(wrong);

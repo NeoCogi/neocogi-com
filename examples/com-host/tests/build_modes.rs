@@ -87,6 +87,25 @@ mod mixed_persistence {
         peer: ComArc<IUnknown>,
     }
 
+    /// A separately compiled producer for the private native peer's saved schema.
+    #[com_object(persist = "nc.tests.PrivatePeerValue")]
+    struct LinkedPeerValue {
+        value: u16,
+    }
+
+    impl IPersistable for LinkedPeerValue {
+        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            self.write_fields(&mut ObjectWriter::new(writer))
+        }
+    }
+
+    impl ReadObject for LinkedPeerValue {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (value,) = Self::read_fields(reader)?;
+            Ok(Self { value })
+        }
+    }
+
     impl IPersistable for Mixed {
         fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             self.write_fields(&mut ObjectWriter::new(writer))
@@ -191,6 +210,9 @@ mod mixed_persistence {
         let peer_object = peer.acquire_root_erased().unwrap();
         let peer_id = peer_object.com_typeid();
         assert_ne!(example_id, peer_id);
+        let linked_peer = ComArc::<IUnknown>::new(LinkedPeerValue { value: 73 });
+        assert_eq!(linked_peer.com_typeid(), peer_id);
+        let native_peer = peer_object.try_clone().unwrap();
         let root = ComArc::<IUnknown>::new(Mixed {
             example: example_object,
             peer_alias: peer_object.try_clone().unwrap(),
@@ -204,6 +226,13 @@ mod mixed_persistence {
 
         let json = Format::new(neocogi_com_serialization::json::factory(), Limits::default());
         for format in [binary, json] {
+            // The native peer's registered reader also admits an equivalent
+            // catalog from the test executable, with different table addresses.
+            let linked_bytes = save_arc(&format, &registry, &linked_peer, limits).unwrap();
+            assert_eq!(linked_bytes, save_arc(&format, &registry, &native_peer, limits).unwrap());
+            let native_copy = restore_arc::<IUnknown>(&format, &registry, &linked_bytes, limits).unwrap();
+            assert_eq!(native_copy.com_typeid(), peer_id);
+            assert_eq!(save_arc(&format, &registry, &native_copy, limits).unwrap(), linked_bytes);
             let bytes = save_arc(&format, &registry, &root, limits).unwrap();
             let restored = restore_arc::<IUnknown>(&format, &registry, &bytes, limits).unwrap();
             // SAFETY: the shared root was produced by the exact registered Mixed reader.

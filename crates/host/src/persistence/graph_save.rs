@@ -3,11 +3,11 @@
 use std::collections::HashMap;
 use core::{ffi::c_void, ptr::NonNull};
 use neocogi_com_sdk::{
-    BoxBorrow, ComArc, ComMut, ComRef, ComSerialize, ComWeak, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcCopyFromBufferOffset,
-    NcGuid, NcStatus, SharedBorrow, TypeId, WeakBorrow,
+    BoxBorrow, ComArc, ComBox, ComMut, ComRef, ComSerialize, ComWeak, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE,
+    NcCopyFromBufferOffset, NcGuid, NcStatus, SharedBorrow, TypeId, WeakBorrow,
 };
 use neocogi_com_sdk::persistence::{GraphLimits, IObjectWriter, IPersistableAbi, ScopedObjectWriter};
-use neocogi_com_sdk::serialization::{Format, ISerializationFormatAbi, ISerializer, ISerializerAbi, Serializer, scope::ScopedComObject};
+use neocogi_com_sdk::serialization::{Format, ISerializationFormatAbi, ISerializationOutputAbi, ISerializer, ISerializerAbi, Serializer, scope::ScopedComObject};
 use super::{
     ObjectId,
     constructor_registry::ConstructorRegistry,
@@ -197,7 +197,9 @@ impl Save<'_, '_> {
         let id = TypeId {
             guid: unsafe { info.class_table() }.type_id,
         };
-        self.registry.current(id, boxed)?;
+        let entry = self.registry.current(id, boxed)?;
+        // SAFETY: This writer's owning borrow retains the live class catalog.
+        unsafe { entry.verify_class(info) }?;
         let index = self
             .classes
             .binary_search_by_key(&id.guid.to_uuid_bytes(), |id| id.guid.to_uuid_bytes())
@@ -763,7 +765,7 @@ pub(crate) fn save(
     root: SaveRoot<'_>,
     codec_limits: neocogi_com_sdk::serialization::Limits,
     limits: GraphLimits,
-) -> Result<Vec<u8>, NcStatus> {
+) -> Result<ComBox<ISerializationOutputAbi>, NcStatus> {
     let mut discovery_budget = GraphBudget::new(codec_limits, limits);
     discovery_budget.check_root()?;
     let (info, boxed) = match &root {
@@ -774,7 +776,10 @@ pub(crate) fn save(
     let id = TypeId {
         guid: unsafe { info.class_table() }.type_id,
     };
-    let classes = registry.type_table(id, boxed, limits.types)?;
+    let entry = registry.current(id, boxed)?;
+    // SAFETY: The root borrow retains the live class catalog through save.
+    unsafe { entry.verify_class(info) }?;
+    let classes = registry.type_table(id, boxed, class_capacity(&discovery_budget)?)?;
     charge_envelope(&mut discovery_budget, classes.len())?;
     discovery_budget.enter_write_envelope(1)?;
     let mut codec = Format::open_serializer(format, discovery_budget.codec)?;
@@ -881,25 +886,39 @@ pub(crate) fn save(
         codec.finish()
     })?;
     drop(emission);
-    Format::copy_finished_output(&codec, codec_limits.bytes)
-}
-
-/// Charges framing written by the host around provider-owned bodies.
-fn charge_envelope(budget: &mut GraphBudget, classes: usize) -> Result<(), NcStatus> {
-    // Document array, type array, GUID array, then the first UUID byte.
-    if budget.codec.depth < 4 {
+    let output = codec.query::<ISerializationOutputAbi>().map_err(|(status, _)| status)?;
+    let len = output.byte_len()?;
+    if usize::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)? > codec_limits.bytes {
         return Err(NC_E_OUT_OF_RANGE);
     }
-    budget.container(3, 1, 1)?;
-    budget.container(classes, 17, 2)?;
-    budget.container(16, 1, 1)?;
-    for _ in 0..3 {
-        budget.value()?;
-    } // document array, types array, definitions array
-    for _ in 0..classes {
-        for _ in 0..17 {
-            budget.value()?;
-        } // canonical GUID array and its bytes
+    neocogi_com::check_buffer_output::<u8>(len)?;
+    Ok(output)
+}
+
+/// The document array, type array and definitions array are each one value.
+const DOCUMENT_VALUES: usize = 3;
+const GUID_BYTES: usize = 16;
+const TYPE_VALUES: usize = 1 + GUID_BYTES;
+
+/// Derives the collector bound before reserving a type or opening the codec.
+fn class_capacity(budget: &GraphBudget) -> Result<usize, NcStatus> {
+    // Document array, type array, GUID array, then the first UUID byte.
+    if budget.codec.depth < 4 || budget.codec.elements < GUID_BYTES {
+        return Err(NC_E_OUT_OF_RANGE);
     }
-    Ok(())
+    let values = budget.codec.values.checked_sub(DOCUMENT_VALUES).ok_or(NC_E_OUT_OF_RANGE)?;
+    let cap = budget.limits.types.min(budget.codec.elements).min(values / TYPE_VALUES);
+    if cap == 0 {
+        return Err(NC_E_OUT_OF_RANGE);
+    }
+    Ok(cap)
+}
+
+/// Charges only the actual fixed envelope after type collection succeeds.
+fn charge_envelope(budget: &mut GraphBudget, classes: usize) -> Result<(), NcStatus> {
+    let values = classes
+        .checked_mul(TYPE_VALUES)
+        .and_then(|n| n.checked_add(DOCUMENT_VALUES))
+        .ok_or(NC_E_OUT_OF_RANGE)?;
+    budget.reserve_values(values)
 }

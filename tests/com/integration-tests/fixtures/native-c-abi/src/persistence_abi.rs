@@ -48,7 +48,7 @@ impl IPersistable for Gain {
 unsafe extern "C" {
     fn nc_c_matches_persisted_gain(table: *const NcObjectUnknownVTable) -> i32;
 
-    /// Calls the native registry, save sink, result validation and restore slots.
+    /// Calls the native registry, boxed save output, result validation and restore slots.
     fn nc_c_exercise_persistence(
         host: *const NcHostApi,
         info: *const NcObjectTypeInfo,

@@ -26,10 +26,46 @@ unavailable!(register_arc(context: *mut NcPersistenceContext, info: *const lifet
 unavailable!(register_box(context: *mut NcPersistenceContext, info: *const lifetime::NcObjectTypeInfo, alias: NcGuid, read: Option<persistence::NcReadBox>));
 unavailable!(register_plugin(context: *mut NcPersistenceContext, issuer: *const NcPluginApi, registration: NcPluginRegistration));
 unavailable!(import_static(context: *mut NcPersistenceContext, provider: *const persistence::NcPersistenceConstructors));
-unavailable!(restore_arc(context: *const NcPersistenceContext, format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>, service: NcRawSharedBorrow<IUnknown>, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut NcRawSharedOwner<IUnknown>));
-unavailable!(restore_box(context: *const NcPersistenceContext, format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>, service: NcRawSharedBorrow<IUnknown>, bytes: *const u8, len: usize, limits: NcPersistenceLimits, out: *mut ComRaw<IUnknown>));
-unavailable!(save_arc(context: *const NcPersistenceContext, format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>, root: NcRawSharedBorrow<IUnknown>, limits: NcPersistenceLimits, write: Option<NcPersistenceWriteBytes>, data: *mut c_void));
-unavailable!(save_box(context: *const NcPersistenceContext, format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>, root: NcRawBoxedBorrow<persistence::IPersistableAbi>, limits: NcPersistenceLimits, write: Option<NcPersistenceWriteBytes>, data: *mut c_void));
+unavailable!(
+    restore_arc(
+        context: *const NcPersistenceContext,
+        format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>,
+        service: NcRawSharedBorrow<IUnknown>,
+        bytes: *const u8,
+        len: usize,
+        limits: NcPersistenceLimits,
+        out: *mut NcRawSharedOwner<IUnknown>,
+    )
+);
+unavailable!(
+    restore_box(
+        context: *const NcPersistenceContext,
+        format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>,
+        service: NcRawSharedBorrow<IUnknown>,
+        bytes: *const u8,
+        len: usize,
+        limits: NcPersistenceLimits,
+        out: *mut ComRaw<IUnknown>,
+    )
+);
+unavailable!(
+    save_arc(
+        context: *const NcPersistenceContext,
+        format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>,
+        root: NcRawSharedBorrow<IUnknown>,
+        limits: NcPersistenceLimits,
+        out: *mut ComRaw<serialization::ISerializationOutputAbi>,
+    )
+);
+unavailable!(
+    save_box(
+        context: *const NcPersistenceContext,
+        format: NcRawSharedBorrow<serialization::ISerializationFormatAbi>,
+        root: NcRawBoxedBorrow<persistence::IPersistableAbi>,
+        limits: NcPersistenceLimits,
+        out: *mut ComRaw<serialization::ISerializationOutputAbi>,
+    )
+);
 
 /// Counts discovery on both independent supplied tables.
 static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
@@ -303,7 +339,9 @@ fn rust_completes_native_c_factory_results() {
         let borrow = nc_c_factory_borrow();
         assert_eq!(bootstrap_owner.view, borrow.view);
         drop(ComArc::<IUnknown>::from_raw(bootstrap_owner));
-        let acquired = nc_c_native_acquire(NcPluginRegistration::new(0), *expected).try_into_raw_owner(*expected).unwrap();
+        let acquired = nc_c_native_acquire(NcPluginRegistration::new(0), *expected)
+            .try_into_raw_owner(*expected)
+            .unwrap();
         assert_eq!(acquired.view, nc_c_factory_borrow().view);
         let owner = ComArc::<IUnknown>::from_raw(acquired);
         let weak = owner.downgrade();

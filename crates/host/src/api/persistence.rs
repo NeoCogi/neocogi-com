@@ -4,14 +4,17 @@
 //! and registry ownership remain in `crate::persistence`; no global handle map,
 //! erased Rust value, or interior-mutable registry is introduced.
 
-use core::{alloc::Layout, ffi::c_void, mem, ptr, slice};
+use core::{alloc::Layout, mem, ptr, slice};
 use neocogi_com::{
-    IUnknown, NcGuid, NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPersistenceWriteBytes, NcPluginApi, NcPluginRegistration, NcStatus, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_POINTER,
-    NC_E_OUT_OF_MEMORY, NC_OK,
+    IUnknown, NcGuid, NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcPluginApi, NcPluginRegistration, NcStatus, NC_E_INVALID_ARG,
+    NC_E_NOT_FOUND, NC_E_POINTER, NC_E_OUT_OF_MEMORY, NC_OK,
 };
-use neocogi_com::{lifetime::NcObjectTypeInfo, persistence::{NcPersistenceConstructors, NcReadArc, NcReadBox}};
+use neocogi_com::{
+    lifetime::NcObjectTypeInfo,
+    persistence::{NcPersistenceConstructors, NcReadArc, NcReadBox},
+};
 use neocogi_com::{BoxBorrow, ComRaw, NcRawBoxedBorrow, NcRawSharedBorrow, NcRawSharedOwner, SharedBorrow, NC_E_OUT_OF_RANGE, persistence::IPersistableAbi};
-use neocogi_com_sdk::serialization::ISerializationFormatAbi;
+use neocogi_com_sdk::serialization::{ISerializationFormatAbi, ISerializationOutputAbi};
 use crate::{plugin_registry::PluginOrigin, state::RuntimeState};
 use crate::persistence::{ConstructorRegistry, GraphBudget, RegisteredFactory, RestoredRoot, SaveRoot, restore, save};
 
@@ -33,45 +36,58 @@ pub(super) static PERSISTENCE_API: NcPersistenceApi = NcPersistenceApi {
 /// Writes one fully accepted graph through an exact shared-owner borrow.
 ///
 /// # Safety
-/// The registry, live owner borrows and sink satisfy the native save contract.
+/// The registry and owner borrows are live, and the output slot is exclusively writable.
 unsafe extern "C" fn save_arc(
-    registry: *const NcPersistenceContext, format: NcRawSharedBorrow<ISerializationFormatAbi>, root: NcRawSharedBorrow<IUnknown>,
-    limits: NcPersistenceLimits, sink: Option<NcPersistenceWriteBytes>, user: *mut c_void,
+    registry: *const NcPersistenceContext,
+    format: NcRawSharedBorrow<ISerializationFormatAbi>,
+    root: NcRawSharedBorrow<IUnknown>,
+    limits: NcPersistenceLimits,
+    output: *mut ComRaw<ISerializationOutputAbi>,
 ) -> NcStatus {
-    let Some(sink) = sink else { return NC_E_POINTER; };
+    if output.is_null() || !output.is_aligned() {
+        return NC_E_POINTER;
+    }
     // SAFETY: the input supplies a genuine shared owner with a live native borrow.
     let root = match unsafe { SharedBorrow::try_from_raw(root) } {
         Ok(root) => SaveRoot::Arc(root),
         Err(status) => return status.normalize_error(),
     };
-    unsafe { save_graph(registry, format, root, limits, sink, user) }
+    unsafe { save_graph(registry, format, root, limits, output) }
 }
 
 /// Writes a boxed graph through the caller's exact boxed-owner borrow.
 ///
 /// # Safety
-/// The registry, live owner borrows and sink satisfy the native save contract.
+/// The registry and owner borrows are live, and the output slot is exclusively writable.
 unsafe extern "C" fn save_box(
-    registry: *const NcPersistenceContext, format: NcRawSharedBorrow<ISerializationFormatAbi>, root: NcRawBoxedBorrow<IPersistableAbi>,
-    limits: NcPersistenceLimits, sink: Option<NcPersistenceWriteBytes>, user: *mut c_void,
+    registry: *const NcPersistenceContext,
+    format: NcRawSharedBorrow<ISerializationFormatAbi>,
+    root: NcRawBoxedBorrow<IPersistableAbi>,
+    limits: NcPersistenceLimits,
+    output: *mut ComRaw<ISerializationOutputAbi>,
 ) -> NcStatus {
-    let Some(sink) = sink else { return NC_E_POINTER; };
+    if output.is_null() || !output.is_aligned() {
+        return NC_E_POINTER;
+    }
     // SAFETY: the input supplies a genuine boxed owner with a live native borrow.
     let root = match unsafe { BoxBorrow::try_from_raw(root) } {
         Ok(root) => SaveRoot::Box(root),
         Err(status) => return status.normalize_error(),
     };
-    unsafe { save_graph(registry, format, root, limits, sink, user) }
+    unsafe { save_graph(registry, format, root, limits, output) }
 }
 
-/// Selects the caller's format and sends only completed bytes to its callback.
+/// Transfers the finished codec owner when every graph and format check passes.
 ///
 /// # Safety
-/// The context and native format borrow are live for this call. The callback
-/// can read its synchronous byte range and never unwinds into the host.
+/// The context and native format borrow are live for this call. The output
+/// slot has already passed shape admission and is exclusively writable.
 unsafe fn save_graph(
-    registry: *const NcPersistenceContext, format: NcRawSharedBorrow<ISerializationFormatAbi>, root: SaveRoot<'_>,
-    limits: NcPersistenceLimits, sink: NcPersistenceWriteBytes, user: *mut c_void,
+    registry: *const NcPersistenceContext,
+    format: NcRawSharedBorrow<ISerializationFormatAbi>,
+    root: SaveRoot<'_>,
+    limits: NcPersistenceLimits,
+    output: *mut ComRaw<ISerializationOutputAbi>,
 ) -> NcStatus {
     if registry.is_null() || !registry.cast::<ConstructorRegistry>().is_aligned() {
         return NC_E_POINTER;
@@ -84,8 +100,11 @@ unsafe fn save_graph(
         Err(status) => return status.normalize_error(),
     };
     match format.query_ref().and_then(|view| save(registry, view, root, limits.codec(), limits.graph())) {
-        // SAFETY: the private vector stays alive for the one authorized callback.
-        Ok(bytes) => unsafe { sink(user, bytes.as_ptr(), bytes.len()) },
+        Ok(owner) => {
+            // SAFETY: admission checked the slot, and the caller grants unique access.
+            unsafe { output.write(owner.into_raw()) };
+            NC_OK
+        }
         Err(status) => status.normalize_error(),
     }
 }
@@ -95,8 +114,13 @@ unsafe fn save_graph(
 /// # Safety
 /// The registry, format, context, input and result satisfy the native restore slot.
 unsafe extern "C" fn restore_arc(
-    registry: *const NcPersistenceContext, format: NcRawSharedBorrow<ISerializationFormatAbi>, context: NcRawSharedBorrow<IUnknown>,
-    bytes: *const u8, length: usize, limits: NcPersistenceLimits, output: *mut NcRawSharedOwner<IUnknown>,
+    registry: *const NcPersistenceContext,
+    format: NcRawSharedBorrow<ISerializationFormatAbi>,
+    context: NcRawSharedBorrow<IUnknown>,
+    bytes: *const u8,
+    length: usize,
+    limits: NcPersistenceLimits,
+    output: *mut NcRawSharedOwner<IUnknown>,
 ) -> NcStatus {
     if output.is_null() || !output.is_aligned() {
         return NC_E_POINTER;
@@ -118,8 +142,13 @@ unsafe extern "C" fn restore_arc(
 /// # Safety
 /// The registry, format, context, input and result satisfy the native restore slot.
 unsafe extern "C" fn restore_box(
-    registry: *const NcPersistenceContext, format: NcRawSharedBorrow<ISerializationFormatAbi>, context: NcRawSharedBorrow<IUnknown>,
-    bytes: *const u8, length: usize, limits: NcPersistenceLimits, output: *mut ComRaw<IUnknown>,
+    registry: *const NcPersistenceContext,
+    format: NcRawSharedBorrow<ISerializationFormatAbi>,
+    context: NcRawSharedBorrow<IUnknown>,
+    bytes: *const u8,
+    length: usize,
+    limits: NcPersistenceLimits,
+    output: *mut ComRaw<IUnknown>,
 ) -> NcStatus {
     if output.is_null() || !output.is_aligned() {
         return NC_E_POINTER;
@@ -141,8 +170,13 @@ unsafe extern "C" fn restore_box(
 /// # Safety
 /// Present inputs provide the registry, shared backing and readable bytes required by the ABI.
 unsafe fn restore_graph(
-    registry: *const NcPersistenceContext, format: NcRawSharedBorrow<ISerializationFormatAbi>, context: NcRawSharedBorrow<IUnknown>,
-    bytes: *const u8, length: usize, limits: NcPersistenceLimits, boxed: bool,
+    registry: *const NcPersistenceContext,
+    format: NcRawSharedBorrow<ISerializationFormatAbi>,
+    context: NcRawSharedBorrow<IUnknown>,
+    bytes: *const u8,
+    length: usize,
+    limits: NcPersistenceLimits,
+    boxed: bool,
 ) -> Result<RestoredRoot, NcStatus> {
     if registry.is_null() || !registry.cast::<ConstructorRegistry>().is_aligned() || (bytes.is_null() && length != 0) {
         return Err(NC_E_POINTER);
@@ -161,7 +195,9 @@ unsafe fn restore_graph(
     } else {
         Some(unsafe { SharedBorrow::try_from_raw(context) }?)
     };
-    let bytes = if length == 0 { &[] } else {
+    let bytes = if length == 0 {
+        &[]
+    } else {
         // SAFETY: the input's shape and extent are checked and its producer keeps it live.
         unsafe { slice::from_raw_parts(bytes, length) }
     };
@@ -222,7 +258,9 @@ unsafe extern "C" fn register_plugin(context: *mut NcPersistenceContext, issuer:
     }
     let (id, get) = {
         let catalog = RuntimeState::global().read_catalog();
-        let Some(plugin) = catalog.plugin_at(ordinal) else { return NC_E_NOT_FOUND; };
+        let Some(plugin) = catalog.plugin_at(ordinal) else {
+            return NC_E_NOT_FOUND;
+        };
         let get = match plugin.origin {
             PluginOrigin::Static | PluginOrigin::Dynamic { constructors: Ok(None), .. } => return NC_E_NOT_FOUND,
             PluginOrigin::Dynamic { constructors: Ok(Some(get)), .. } => get,

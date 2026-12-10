@@ -22,9 +22,8 @@ Published SDK 0.3.0 uses [ABI v2](https://github.com/NeoCogi/neocogi-com/blob/v0
 The [ABI v1 specification](https://github.com/NeoCogi/neocogi-com/blob/v0.1.0/docs/abi-v1.md)
 is available at its release tag.
 
-The persistence service borrows shared-owned roots and factories. Construction
-and declared ownership establish the matching lifetime header. Serialization
-session failures carry the originating status.
+See [persistence and diagnostics](#persistence-and-diagnostics) for typed graph
+save and restore, shared and inline boxed roots, and codec output ownership.
 
 ## ABI identities and versions
 
@@ -1402,6 +1401,19 @@ producer contract, and size or signed-contract mismatches return
 `NC_E_INVALID_ARG`. A representable shape that exceeds the resource limit
 returns `NC_E_OUT_OF_RANGE`. Allocation refusal returns `NC_E_OUT_OF_MEMORY`.
 
+Each registered reader agrees to supply the current class GUID and the exact
+set of signed interfaces in its admitted class table. Save checks the same
+catalog for each live class against its current reader. Restore checks the
+returned owner after checked raw adoption and before admitting it to the private
+graph. A load alias checks the reader's current class. Equivalent catalogs can
+use different table addresses and orders. An unexpected current class GUID
+returns `NC_E_INVALID_ARG`. The host checks required IID and digest pairs in
+registered order and returns `NC_E_NOINTERFACE` for a missing IID or
+`NC_E_ABI_VERSION` for a different digest. Extra interfaces after all required
+matches return `NC_E_INVALID_ARG`. A rejected genuine transfer releases the
+original owner under the callback's declared ownership contract. An earlier
+failure recorded by the scoped reader keeps its status.
+
 ### Graph save and restore
 
 `save_arc` and `save_box` take a shared borrow of the constructor context,
@@ -1424,8 +1436,19 @@ traversal emits shared definitions in postorder and checks the same ordered
 owning references and paths. A weak target must have a strong definition in
 the document. Object IDs identify allocations within one document. The caller
 supplies a stable view throughout both passes, including across reentry.
-The native sink receives one complete document after successful format finish.
-Any preceding failure skips delivery.
+After successful codec finish and byte length admission, native save initializes
+its writable result slot with the exact boxed `ISerializationOutput` pair.
+The caller owns that result independently of the save borrows and releases it
+through the codec's allocation operations. Failure leaves the slot untouched.
+A later copy or file write reports its own status. The Rust convenience API
+copies the completed bytes once into a caller-owned vector.
+
+```c
+typedef NcStatus (*NcSaveArc)(const NcPersistenceContext *, NcRawSharedBorrow format,
+    NcRawSharedBorrow root, NcPersistenceLimits, NcRawInterface *out);
+typedef NcStatus (*NcSaveBox)(const NcPersistenceContext *, NcRawSharedBorrow format,
+    NcRawBoxedBorrow root, NcPersistenceLimits, NcRawInterface *out);
+```
 
 `restore_arc` and `restore_box` take a shared context borrow, the exact
 shared borrow of the caller's selected `ISerializationFormat`, an optional

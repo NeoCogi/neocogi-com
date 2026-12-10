@@ -62,7 +62,9 @@ impl Format {
     /// Opens a source directly through the caller's exact method borrow.
     #[doc(hidden)]
     pub fn open_deserializer(
-        factory: crate::ComRef<'_, ISerializationFormatAbi>, bytes: &[u8], limits: Limits,
+        factory: crate::ComRef<'_, ISerializationFormatAbi>,
+        bytes: &[u8],
+        limits: Limits,
     ) -> Result<crate::ComBox<IDeserializerAbi>, crate::NcStatus> {
         if bytes.len() > limits.bytes {
             return Err(crate::NC_E_OUT_OF_RANGE);
@@ -101,13 +103,14 @@ impl Format {
         Serializer::new(writer.as_com_mut())
             .write_root(value, report_failure)
             .map_err(|status| make_error(status, Some(&writer)))?;
-        Self::copy_finished_output(&writer, self.limits.bytes).map_err(|status| make_error(status, None))
+        let output = writer.query_ref::<ISerializationOutputAbi>().map_err(|status| make_error(status, None))?;
+        Self::copy_output(output, self.limits.bytes).map_err(|status| make_error(status, None))
     }
     /// Checks both output counts before returning the copied committed bytes.
-    #[doc(hidden)]
-    pub fn copy_finished_output(writer: &crate::ComBox<ISerializerAbi>, maximum: usize) -> Result<crate::__alloc::vec::Vec<u8>, crate::NcStatus> {
-        let output = writer.query_ref::<ISerializationOutputAbi>()?;
-        let len = usize::try_from(output.byte_len()?).map_err(|_| crate::NC_E_OUT_OF_RANGE)?;
+    pub(crate) fn copy_output(output: crate::ComRef<'_, ISerializationOutputAbi>, maximum: usize) -> Result<crate::__alloc::vec::Vec<u8>, crate::NcStatus> {
+        let native_len = output.byte_len()?;
+        neocogi_com::check_buffer_output::<u8>(native_len)?;
+        let len = usize::try_from(native_len).map_err(|_| crate::NC_E_OUT_OF_RANGE)?;
         if len > maximum {
             return Err(crate::NC_E_OUT_OF_RANGE);
         }

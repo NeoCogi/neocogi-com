@@ -80,6 +80,51 @@ fn graph_save_and_restore_can_retry_after_allocation_refusal() {
     assert_eq!(save_arc(&format, &registry, &restored, limits).unwrap(), expected);
 }
 
+#[test]
+fn impossible_type_framing_is_rejected_before_the_first_reservation() {
+    let runtime = neocogi_com_host::initialize_runtime();
+    let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+    registry.register_arc::<Value>().unwrap();
+    let owner = ComArc::<IUnknown>::new(Value { data: 41 });
+    for limits in [
+        Limits { elements: 15, ..Limits::default() },
+        Limits { depth: 3, ..Limits::default() },
+        Limits { values: 19, ..Limits::default() },
+    ] {
+        let format = neocogi_com_serialization::ncb::format(limits);
+        let probe = allocation_probe::Probe::start(Some(0));
+        let result = save_arc(&format, &registry, &owner, GraphLimits::default());
+        let report = probe.finish();
+        assert_eq!(result, Err(NC_E_OUT_OF_RANGE), "{limits:?}");
+        assert_eq!(report.attempts, 0, "{limits:?}");
+    }
+}
+
+#[test]
+fn rust_save_allocates_one_caller_buffer_after_codec_finish() {
+    let runtime = neocogi_com_host::initialize_runtime();
+    let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+    registry.register_arc::<Value>().unwrap();
+    let format = neocogi_com_serialization::ncb::format(Limits::default());
+    let owner = ComArc::<IUnknown>::new(Value { data: 17 });
+    let limits = GraphLimits::default();
+    let expected = save_arc(&format, &registry, &owner, limits).unwrap();
+    let layout = std::alloc::Layout::array::<u8>(expected.len()).unwrap();
+    // The NCB encoder and graph storage use their own growth capacities.
+    // Observe only the exact byte extent of the finished caller buffer.
+    let probe = allocation_probe::Probe::matching(layout, None);
+    let bytes = save_arc(&format, &registry, &owner, limits);
+    let report = probe.finish();
+    assert_eq!(bytes, Ok(expected.clone()));
+    assert_eq!(report.attempts, 1);
+    let probe = allocation_probe::Probe::matching(layout, Some(1));
+    let refused = save_arc(&format, &registry, &owner, limits);
+    let report = probe.finish();
+    assert_eq!(refused, Err(NC_E_OUT_OF_MEMORY));
+    assert_eq!(report.denied, 1);
+    assert_eq!(save_arc(&format, &registry, &owner, limits), Ok(expected));
+}
+
 /// An independently enrolled older reader can construct the current allocation.
 #[test]
 fn historical_type_id_selects_only_its_registered_reader() {

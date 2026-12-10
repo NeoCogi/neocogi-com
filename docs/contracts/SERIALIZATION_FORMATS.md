@@ -10,8 +10,9 @@ The reusable `neocogi-com-serialization` rlib owns every codec. The separate
 point, following the platform implementation/shim split. Applications can
 use a format factory directly or acquire one from a registered plugin.
 Graph persistence borrows the application-selected format and supplies
-typed operations to its exclusive sessions. Constructors, format
-callbacks and byte delivery run outside catalog locks.
+typed operations to its exclusive sessions. Constructors and format calls
+run outside catalog locks. See the host's [graph save output contract](../../crates/host/PERSISTENCE.md)
+for ownership of a completed document.
 
 This supersedes the 0.1.0 constraint that value traits accept concrete NCB cursors.
 The retired generic Rust serializer/access traits are not restored. The new

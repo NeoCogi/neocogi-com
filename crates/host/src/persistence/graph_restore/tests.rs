@@ -55,11 +55,21 @@ struct NestedRoot {
 
 /// Places one owner beneath 56 one-element collections.
 fn nested_arc(owner: ComArc<IUnknown>) -> NestedArc {
-    fn twice<T>(value: T) -> Vec2<T> { vec![vec![value]] }
-    fn four<T>(value: T) -> Vec4<T> { twice(twice(value)) }
-    fn eight<T>(value: T) -> Vec8<T> { four(four(value)) }
-    fn sixteen<T>(value: T) -> Vec16<T> { eight(eight(value)) }
-    fn thirty_two<T>(value: T) -> Vec32<T> { sixteen(sixteen(value)) }
+    fn twice<T>(value: T) -> Vec2<T> {
+        vec![vec![value]]
+    }
+    fn four<T>(value: T) -> Vec4<T> {
+        twice(twice(value))
+    }
+    fn eight<T>(value: T) -> Vec8<T> {
+        four(four(value))
+    }
+    fn sixteen<T>(value: T) -> Vec16<T> {
+        eight(eight(value))
+    }
+    fn thirty_two<T>(value: T) -> Vec32<T> {
+        sixteen(sixteen(value))
+    }
     thirty_two(sixteen(eight(owner)))
 }
 
@@ -398,5 +408,259 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
             Some(NC_E_OUT_OF_RANGE)
         );
         assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 0);
+    }
+}
+
+mod class_catalog {
+    use super::*;
+    use std::{cell::Cell, ptr};
+    use neocogi_com_sdk::{
+        NC_E_CLOSED, NC_E_NOINTERFACE, NC_OK, NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NcRawSharedBorrow, __ComBoxedInner, __ComSharedInner,
+    };
+    use neocogi_com_sdk::persistence::{IWeakAssignment, IWeakAssignmentVtblFor};
+
+    /// Native result offered by a reader with either a complete or failed body.
+    #[derive(Clone, Copy)]
+    enum ReadMode {
+        MissingFacet,
+        FailedBodyWithMissingFacet,
+        FailedBodyWithMatchingClass,
+    }
+
+    thread_local! {
+        /// Selects a sticky failure and an equivalent or different returned catalog.
+        static READ_MODE: Cell<ReadMode> = const { Cell::new(ReadMode::MissingFacet) };
+        /// Counts only fixture classes and runs independently on each test worker.
+        static VALUE_DROPS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[com_object(IWeakAssignment, persist = "proof.CatalogArc")]
+    struct ArcWithFacet {}
+
+    #[com_object(persist = "proof.CatalogArc")]
+    struct ArcWithoutFacet {}
+
+    #[com_object(IWeakAssignment, ownership = exclusive, persist = "proof.CatalogBox")]
+    struct BoxWithFacet {}
+
+    #[com_object(ownership = exclusive, persist = "proof.CatalogBox")]
+    struct BoxWithoutFacet {}
+
+    macro_rules! empty_classes {
+        ($($class:ty),+) => {$ (
+            impl IPersistable for $class {
+                fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+                    self.write_fields(&mut ObjectWriter::new(writer))
+                }
+            }
+            impl ReadObject for $class {
+                fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+                    Self::read_fields(reader)?;
+                    Ok(Self {})
+                }
+            }
+            impl Drop for $class {
+                fn drop(&mut self) {
+                    VALUE_DROPS.set(VALUE_DROPS.get() + 1);
+                }
+            }
+        )+};
+    }
+    empty_classes!(ArcWithFacet, ArcWithoutFacet, BoxWithFacet, BoxWithoutFacet);
+
+    impl IWeakAssignment for ArcWithFacet {
+        fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
+            Ok(())
+        }
+    }
+
+    impl IWeakAssignment for BoxWithFacet {
+        fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
+            Ok(())
+        }
+    }
+
+    #[com_object(persist = "proof.CatalogAliasRoot")]
+    struct AliasRoot {
+        erased: ComArc<IUnknown>,
+        typed: ComArc<IWeakAssignmentAbi>,
+    }
+
+    impl IPersistable for AliasRoot {
+        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            self.write_fields(&mut ObjectWriter::new(writer))
+        }
+    }
+
+    impl ReadObject for AliasRoot {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (erased, typed) = Self::read_fields(reader)?;
+            Ok(Self { erased, typed })
+        }
+    }
+
+    #[test]
+    fn save_requires_the_same_catalog_for_typed_and_erased_references() {
+        let runtime = crate::initialize_runtime();
+        let mut missing = ObjectFactoryRegistry::new(&runtime).unwrap();
+        missing.register_arc::<AliasRoot>().unwrap();
+        missing.register_arc::<ArcWithoutFacet>().unwrap();
+        let mut matching = ObjectFactoryRegistry::new(&runtime).unwrap();
+        matching.register_arc::<AliasRoot>().unwrap();
+        matching.register_arc::<ArcWithFacet>().unwrap();
+        let typed = ComArc::<IWeakAssignmentAbi>::new(ArcWithFacet {});
+        let erased = typed.query::<IUnknown>().unwrap();
+        let root = ComArc::<IUnknown>::new(AliasRoot { erased, typed });
+        let graph = GraphLimits::default();
+        for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
+            let format = Format::new(factory, Limits::default());
+            assert_eq!(save_arc(&format, &missing, &root, graph), Err(NC_E_INVALID_ARG));
+            let bytes = save_arc(&format, &matching, &root, graph).unwrap();
+            let owner = restore_arc::<IUnknown>(&format, &matching, &bytes, graph).unwrap();
+            // SAFETY: The registered AliasRoot reader created this still-owned allocation.
+            let restored = unsafe { AliasRoot::borrow_abi_ref(core::ptr::NonNull::new(owner.as_raw().object).unwrap()) }.unwrap();
+            assert_eq!(restored.erased.as_raw().object, restored.typed.as_raw().object);
+        }
+    }
+
+    /// Reads the empty body, or intentionally leaves a sticky error in the reader.
+    unsafe fn read_body(source: ComRaw<IObjectReaderAbi>) -> Result<(), NcStatus> {
+        // SAFETY: The native host supplies a live exact scoped reader.
+        let mut reader = unsafe { ComMut::try_from_raw(source) }?;
+        if !matches!(READ_MODE.get(), ReadMode::MissingFacet) {
+            // Retain the failure in the reader and deliberately continue as a
+            // native callback that reports success despite that refusal.
+            let refusal = reader.fail(NC_E_CLOSED, text("fixture refusal"));
+            if refusal != Err(NC_E_CLOSED) {
+                return Err(NC_E_INVALID_ARG);
+            }
+            Ok(())
+        } else {
+            ArcWithFacet::read_fields(&mut ObjectReader::new(reader))
+        }
+    }
+
+    /// Transfers a genuine shared credit from one of the two class catalogs.
+    unsafe extern "C" fn read_arc_fixture(source: ComRaw<IObjectReaderAbi>, out: *mut NcRawSharedOwner<IUnknown>) -> NcStatus {
+        let owner = unsafe { read_body(source) }.and_then(|()| match READ_MODE.get() {
+            ReadMode::MissingFacet | ReadMode::FailedBodyWithMissingFacet => ComArc::<IUnknown>::try_new(ArcWithoutFacet {}),
+            ReadMode::FailedBodyWithMatchingClass => ComArc::<IUnknown>::try_new(ArcWithFacet {}),
+        });
+        match owner {
+            Ok(owner) => {
+                // SAFETY: The native host supplies writable storage for the declared shared owner.
+                unsafe { out.write(owner.into_raw()) };
+                NC_OK
+            }
+            Err(status) => status,
+        }
+    }
+
+    /// Transfers a genuine boxed owner from one of the two class catalogs.
+    unsafe extern "C" fn read_box_fixture(source: ComRaw<IObjectReaderAbi>, out: *mut ComRaw<IUnknown>) -> NcStatus {
+        let owner = unsafe { read_body(source) }.and_then(|()| match READ_MODE.get() {
+            ReadMode::MissingFacet | ReadMode::FailedBodyWithMissingFacet => ComBox::<IUnknown>::try_new(BoxWithoutFacet {}),
+            ReadMode::FailedBodyWithMatchingClass => ComBox::<IUnknown>::try_new(BoxWithFacet {}),
+        });
+        match owner {
+            Ok(owner) => {
+                // SAFETY: The native host supplies writable storage for the declared unique owner.
+                unsafe { out.write(owner.into_raw()) };
+                NC_OK
+            }
+            Err(status) => status,
+        }
+    }
+
+    /// Keeps the raw native test context scoped even if an assertion fails.
+    struct NativeContext<'a>(&'a NcPersistenceApi, *mut NcPersistenceContext);
+
+    impl Drop for NativeContext<'_> {
+        fn drop(&mut self) {
+            // SAFETY: This context owns the live registry and has no active calls.
+            unsafe { (self.0.destroy_context)(self.1) };
+        }
+    }
+
+    #[test]
+    fn declined_native_catalogs_and_sticky_reader_failures_drop_the_transferred_owner() {
+        let runtime = crate::initialize_runtime();
+        let mut source = ObjectFactoryRegistry::new(&runtime).unwrap();
+        source.register_arc::<ArcWithFacet>().unwrap();
+        source.register_box::<BoxWithFacet>().unwrap();
+        let arc = ComArc::<IUnknown>::new(ArcWithFacet {});
+        let boxed = ComBox::<IUnknown>::new(BoxWithFacet {});
+        assert_eq!(arc.com_typeid(), ArcWithoutFacet::com_typeid());
+        assert_eq!(boxed.com_typeid(), BoxWithoutFacet::com_typeid());
+
+        // SAFETY: This host owns the complete service table for process life.
+        let api = unsafe { &*crate::initialize_process().persistence };
+        let mut context = NativeContext(api, ptr::null_mut());
+        assert_eq!(unsafe { (api.create_context)(&mut context.1) }, NC_OK);
+        // SAFETY: These callbacks and descriptors are linked for the context's lifetime.
+        unsafe {
+            assert_eq!(
+                (api.register_arc)(context.1, __ComSharedInner::<ArcWithFacet>::type_info(), NcGuid::nil(), Some(read_arc_fixture)),
+                NC_OK
+            );
+            assert_eq!(
+                (api.register_box)(context.1, __ComBoxedInner::<BoxWithFacet>::type_info(), NcGuid::nil(), Some(read_box_fixture)),
+                NC_OK
+            );
+        }
+        let graph = GraphLimits::default();
+        let codec = Limits::default();
+        let limits = NcPersistenceLimits::for_graph(codec, graph);
+        let absent = NcRawSharedBorrow { view: ComRaw::null() };
+        for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
+            let format = Format::new(factory.try_clone().unwrap(), codec);
+            let arc_bytes = save_arc(&format, &source, &arc, graph).unwrap();
+            let box_bytes = save_box(&format, &source, &boxed, graph).unwrap();
+            for (mode, expected) in [
+                (ReadMode::MissingFacet, NC_E_NOINTERFACE),
+                (ReadMode::FailedBodyWithMissingFacet, NC_E_CLOSED),
+                (ReadMode::FailedBodyWithMatchingClass, NC_E_CLOSED),
+            ] {
+                READ_MODE.set(mode);
+                VALUE_DROPS.set(0);
+                let mut arc_out = NcRawSharedOwner { view: arc.as_raw() };
+                let mut box_out = boxed.as_raw();
+                // SAFETY: All inputs are live for the synchronous calls. The
+                // prefilled records are sentinels, with no ownership transferred in them.
+                unsafe {
+                    assert_eq!(
+                        (api.restore_arc)(
+                            context.1,
+                            factory.as_raw_shared_borrow(),
+                            absent,
+                            arc_bytes.as_ptr(),
+                            arc_bytes.len(),
+                            limits,
+                            &mut arc_out
+                        ),
+                        expected
+                    );
+                }
+                assert_eq!(arc_out.view, arc.as_raw());
+                assert_eq!(VALUE_DROPS.get(), 1);
+                // SAFETY: The same live context and format now restore the boxed document.
+                unsafe {
+                    assert_eq!(
+                        (api.restore_box)(
+                            context.1,
+                            factory.as_raw_shared_borrow(),
+                            absent,
+                            box_bytes.as_ptr(),
+                            box_bytes.len(),
+                            limits,
+                            &mut box_out
+                        ),
+                        expected
+                    );
+                }
+                assert_eq!(box_out, boxed.as_raw());
+                assert_eq!(VALUE_DROPS.get(), 2);
+            }
+        }
     }
 }

@@ -115,9 +115,7 @@ During restore the host validates the type table, constructs shared objects
 from leaves to root, constructs boxes inline and assigns weak fields after
 the document is accepted.
 
-The save operation delivers one complete byte range through a synchronous
-callback. The Rust facade copies it into its allocator. See
-[graph format, limits and construction](PERSISTENCE.md).
+See [graph format, limits, construction and save output ownership](PERSISTENCE.md).
 
 The public Rust API of `neocogi_com_host` also includes `inspect_plugin_library` and
 `plan_plugin_load_order`, used by the build and inspection tools. Inspection

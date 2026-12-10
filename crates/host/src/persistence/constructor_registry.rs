@@ -143,6 +143,36 @@ impl ConstructorRegistry {
 }
 
 impl RegisteredObjectType {
+    /// Checks the allocating class against this reader's admitted current class.
+    /// Expected signed facets are checked in registration order before extras.
+    /// Separate implementations may publish equivalent catalogs at different addresses.
+    ///
+    /// # Safety
+    /// A live owner keeps `actual`, its extended slot-zero class table and its
+    /// immutable catalog of distinct, readable signed interfaces valid.
+    pub(super) unsafe fn verify_class(self, actual: &NcObjectTypeInfo) -> Result<(), NcStatus> {
+        if core::ptr::eq(self.type_info, actual) {
+            return Ok(());
+        }
+        // SAFETY: The owner supplies its extended class table in slot zero.
+        if unsafe { actual.class_table() }.type_id != self.current_type.guid {
+            return Err(NC_E_INVALID_ARG);
+        }
+        // SAFETY: Registration admitted the expected catalog. The caller
+        // supplies the live allocation's readable immutable catalog.
+        let expected = unsafe { slice::from_raw_parts(self.type_info.interfaces, self.type_info.interface_count) };
+        let actual = unsafe { slice::from_raw_parts(actual.interfaces, actual.interface_count) };
+        for &table in expected {
+            // SAFETY: The admitted entry has a live prefix and signed identity.
+            let identity = unsafe { &*(*table).interface_id };
+            unsafe { __nc_find_interface(actual, identity) }?;
+        }
+        if actual.len() != expected.len() {
+            return Err(NC_E_INVALID_ARG);
+        }
+        Ok(())
+    }
+
     /// Matches a field's declared transfer policy and exact signed interface.
     fn matches(self, boxed: bool, requested: &NcInterfaceId) -> bool {
         if matches!(self.constructor, RegisteredFactory::Box(_)) != boxed {
@@ -294,6 +324,48 @@ mod tests {
         )*};
     }
     implement_assignment!(ArcChild, BoxChild);
+
+    #[test]
+    fn exact_catalog_matches_by_value_and_checks_required_facets_before_extras() {
+        use neocogi_com_sdk::{IUnknownVTable, NC_E_NOINTERFACE, guid_from_qualified_name};
+
+        let original = __ComSharedInner::<ArcChild>::type_info();
+        let mut registry = ConstructorRegistry::default();
+        // SAFETY: The generated descriptor and reader remain live for registration and use.
+        unsafe { registry.register(original, NC_GUID_NIL, RegisteredFactory::Arc(read_arc_for::<ArcChild>)) }.unwrap();
+        let entry = registry.current(ArcChild::com_typeid(), false).unwrap();
+        // SAFETY: The generated class publishes a nonempty array of exact tables.
+        let tables = unsafe { slice::from_raw_parts(original.interfaces, original.interface_count) };
+        let first = tables[0];
+        let persist = unsafe { __nc_find_interface(tables, &IPersistableAbi::INTERFACE_ID) }.unwrap();
+        let assignment = unsafe { __nc_find_interface(tables, &IWeakAssignmentAbi::INTERFACE_ID) }.unwrap();
+        static STALE: NcInterfaceId = NcInterfaceId::new(IWeakAssignmentAbi::IID, NcAbiDigest::from_static(&[0; 32]));
+        static EXTRA: NcInterfaceId = NcInterfaceId::new(guid_from_qualified_name("proof.ExtraCatalogFacet"), NcAbiDigest::from_static(&[1; 32]));
+        let stale = IWeakAssignmentVtblFor::<ArcChild>::with_identity(&STALE);
+        let extra = IUnknownVTable { interface_id: &EXTRA };
+        let verify = |tables: &[*const IUnknownVTable]| {
+            let actual = NcObjectTypeInfo {
+                destroy_value: original.destroy_value,
+                deallocate: original.deallocate,
+                interfaces: tables.as_ptr(),
+                interface_count: tables.len(),
+            };
+            // SAFETY: Every proposal has the genuine class at slot zero and
+            // distinct readable signed facets. The verifier only reads metadata.
+            unsafe { entry.verify_class(&actual) }
+        };
+        // Deliberately swap the two non-root entries from the admitted order.
+        let mut reversed = [first, tables[2], tables[1]];
+        assert_eq!(verify(&reversed), Ok(()));
+        // An equivalent table at a different address also advertises the same contract.
+        let alternate = IWeakAssignmentVtblFor::<ArcChild>::with_identity(&IWeakAssignmentAbi::INTERFACE_ID);
+        let index = reversed.iter().position(|&table| table == assignment).unwrap();
+        reversed[index] = core::ptr::from_ref(&alternate).cast();
+        assert_eq!(verify(&reversed), Ok(()));
+        assert_eq!(verify(&[first, persist]), Err(NC_E_NOINTERFACE));
+        assert_eq!(verify(&[first, persist, assignment, &extra]), Err(NC_E_INVALID_ARG));
+        assert_eq!(verify(&[first, persist, core::ptr::from_ref(&stale).cast(), &extra]), Err(NC_E_ABI_VERSION));
+    }
 
     #[test]
     fn exact_type_walk_ignores_weak_fields_aliases_and_wrong_ownership() {
