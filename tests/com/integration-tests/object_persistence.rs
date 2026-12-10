@@ -59,25 +59,35 @@ fn graph_save_and_restore_can_retry_after_allocation_refusal() {
     let runtime = neocogi_com_host::initialize_runtime();
     let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
     registry.register_arc::<Value>().unwrap();
-    let format = neocogi_com_serialization::ncb::format(Limits::default());
     let value = ComArc::<IUnknown>::new(Value { data: 73 });
     let limits = GraphLimits::default();
-    let expected = save_arc(&format, &registry, &value, limits).unwrap();
+    for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
+        let format = neocogi_com_sdk::serialization::Format::new(factory, Limits::default());
+        let probe = allocation_probe::Probe::start(None);
+        let saved = save_arc(&format, &registry, &value, limits);
+        let writes = probe.finish().attempts;
+        let expected = saved.unwrap();
+        for ordinal in 1..=writes {
+            let probe = allocation_probe::Probe::start(Some(ordinal));
+            let failed = save_arc(&format, &registry, &value, limits);
+            assert_eq!(probe.finish().denied, 1, "save request {ordinal}");
+            assert_eq!(failed, Err(NC_E_OUT_OF_MEMORY), "save request {ordinal}");
+        }
 
-    let probe = allocation_probe::Probe::start(Some(0));
-    let failed = save_arc(&format, &registry, &value, limits);
-    let counts = probe.finish();
-    assert_eq!((counts.attempts, counts.denied), (1, 1));
-    assert_eq!(failed, Err(NC_E_OUT_OF_MEMORY));
+        let probe = allocation_probe::Probe::start(None);
+        let restored = restore_arc::<IUnknown>(&format, &registry, &expected, limits);
+        let reads = probe.finish().attempts;
+        drop(restored.unwrap());
+        for ordinal in 1..=reads {
+            let probe = allocation_probe::Probe::start(Some(ordinal));
+            let failed = restore_arc::<IUnknown>(&format, &registry, &expected, limits);
+            assert_eq!(probe.finish().denied, 1, "restore request {ordinal}");
+            assert_eq!(failed.unwrap_err(), NC_E_OUT_OF_MEMORY, "restore request {ordinal}");
+        }
 
-    let probe = allocation_probe::Probe::start(Some(0));
-    let failed = restore_arc::<IUnknown>(&format, &registry, &expected, limits);
-    let counts = probe.finish();
-    assert_eq!((counts.attempts, counts.denied), (1, 1));
-    assert_eq!(failed.unwrap_err(), NC_E_OUT_OF_MEMORY);
-
-    let restored = restore_arc::<IUnknown>(&format, &registry, &expected, limits).unwrap();
-    assert_eq!(save_arc(&format, &registry, &restored, limits).unwrap(), expected);
+        let restored = restore_arc::<IUnknown>(&format, &registry, &expected, limits).unwrap();
+        assert_eq!(save_arc(&format, &registry, &restored, limits).unwrap(), expected);
+    }
 }
 
 #[test]

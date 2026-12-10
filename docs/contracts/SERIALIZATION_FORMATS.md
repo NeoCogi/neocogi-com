@@ -232,6 +232,18 @@ length against both the returned count and the copied buffer length. Each
 copied buffer must be valid UTF-8. Queries preserve the original failure.
 Active or successfully finished sessions report that no failure exists.
 
+Built-in NCB and JSON status-returning slots report `NC_E_OUT_OF_MEMORY`
+when required codec-owned storage is refused. This covers owning session
+creation, input, syntax and cursor storage, and construction and finish of
+the output. JSON can refuse source creation when parsing runs out of storage.
+Ordinary invalid input supplies a rejected source with its first diagnostic
+when the source object can be allocated. If allocation of optional diagnostic
+text or a path is refused, the codec preserves the original status and any
+known coordinates and supplies static text or a root path. The status-only
+graph calls propagate codec failures. Application values, caller-side SDK
+diagnostic enrichment and other codec implementations have their own
+allocation contracts.
+
 NCB supplies its exact failure cursor and native diagnostic. JSON syntax
 errors include an exact zero-based byte offset and one-based line/column. Columns
 count Unicode scalars, and lines count LF separators. Typed text failures report the expected type and a field/index path,
@@ -250,9 +262,9 @@ still return `NcStatus`; callers retaining a session can query details themselve
 Diagnostic details accompany the returned operation only if the implementation reports
 the same failure status. Otherwise the original operation status uses a generic
 diagnostic. Diagnostic copies are bounded to 64 KiB each in the
-convenience API. Successful traversal does no diagnostic formatting; field keys
-move from the syntax map into path components, and a path string is built only
-on failure.
+convenience API. A selected JSON field uses its stable index in the parent
+record. Present field acquisition copies no name. The reader formats a path
+only on failure.
 
 After typed field construction succeeds, the deserializer asks the implementation to
 complete the record so it can diagnose unconsumed fields at the enclosing record.

@@ -1,7 +1,9 @@
 //! Private JSON syntax, never an application payload ABI.
-use alloc::{collections::BTreeMap, string::String, vec::Vec};
+use alloc::{string::String, vec::Vec};
 use neocogi_com_sdk::{NcStatus, NC_E_OUT_OF_RANGE, NC_E_OUT_OF_MEMORY};
 use neocogi_com_sdk::serialization::Limits;
+
+use super::members::Members;
 
 /// Exact numeric categories retained until a typed COM scalar is requested.
 #[derive(Debug)]
@@ -48,7 +50,7 @@ pub(super) enum Node {
     /// Ordered syntax, also used by the explicit map-entry grammar.
     Array(Vec<Node>),
     /// Unique string keys; duplicates are rejected while parsing or constructing.
-    Object(BTreeMap<String, Node>),
+    Object(Members),
 }
 
 /// Finite syntax admission before building a node. Tagged option/case/map syntax
@@ -94,7 +96,7 @@ impl SyntaxBudget {
                 if fields.len() > self.elements {
                     return Err(NC_E_OUT_OF_RANGE);
                 }
-                for value in fields.values() {
+                for (_, value) in fields.iter() {
                     self.validate(value, depth + 1)?;
                 }
             }

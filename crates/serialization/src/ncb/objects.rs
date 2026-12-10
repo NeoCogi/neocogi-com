@@ -37,7 +37,7 @@ impl NcbSerializer {
             encoder: binary::Encoder::owned(limits)?,
             message: None,
         };
-        Ok(ComBox::new(value))
+        ComBox::try_new(value).map_err(|status| binary::Failure::new(status, 0, "serializer allocation failed"))
     }
 }
 impl NcbDeserializer {
@@ -47,7 +47,7 @@ impl NcbDeserializer {
             source: Source::Ready(binary::Decoder::new(bytes, limits)?),
             message: None,
         };
-        Ok(ComBox::new(value))
+        ComBox::try_new(value).map_err(|status| binary::Failure::new(status, 0, "deserializer allocation failed").into())
     }
 }
 impl ISerializer for NcbSerializer {
@@ -160,7 +160,7 @@ impl ISerializer for NcbSerializer {
         status: NcStatus,
         message: ::neocogi_com_sdk::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
     ) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.encoder.fail_application(status, message, |text| self.message = Some(text.into()))
+        self.encoder.fail_application(status, message, |text| self.message = crate::diagnostics::copy_text(text).ok())
     }
     /// Delegates finish to the canonical NCB format state.
     fn finish(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
@@ -286,7 +286,7 @@ impl IDeserializer for NcbDeserializer {
     ) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
         self.source
             .decoder()?
-            .fail_application(status, message, |text| self.message = Some(text.into()))
+            .fail_application(status, message, |text| self.message = crate::diagnostics::copy_text(text).ok())
     }
     /// Delegates finish to the canonical NCB format state.
     fn finish(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
@@ -333,7 +333,7 @@ impl ISerializationFormat for NcbFormat {
         let mut bytes = neocogi_com_sdk::__alloc::vec::Vec::new();
         bytes.try_reserve_exact(input.len()).map_err(|_| neocogi_com_sdk::NC_E_OUT_OF_MEMORY)?;
         bytes.extend_from_slice(input.as_slice());
-        Ok(NcbDeserializer::session(bytes, limits))
+        NcbDeserializer::session(bytes, limits)
     }
 }
 /// Validates fixed-width factory limits before local allocation or cursor construction.
@@ -368,12 +368,12 @@ impl Source {
 }
 impl NcbDeserializer {
     /// Creates a source whose first read reports an initial parse failure, if any.
-    fn session(bytes: neocogi_com_sdk::__alloc::vec::Vec<u8>, limits: Limits) -> ComBox<IDeserializerAbi> {
+    fn session(bytes: neocogi_com_sdk::__alloc::vec::Vec<u8>, limits: Limits) -> Result<ComBox<IDeserializerAbi>, NcStatus> {
         let source = match binary::Decoder::input(binary::Input::Owned(bytes), limits) {
             Ok(value) => Source::Ready(value),
             Err(error) => Source::Rejected(error),
         };
-        ComBox::new(Self { source, message: None })
+        ComBox::try_new(Self { source, message: None })
     }
     /// Borrows the original native diagnostic without allocating during queries.
     fn details(&self) -> Result<crate::diagnostics::Details<'_>, NcStatus> {

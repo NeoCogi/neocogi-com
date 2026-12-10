@@ -1,14 +1,17 @@
 //! Small strict UTF-8 JSON parser and compact writer. Syntax is admitted before
 //! constructing nodes; no generic serialization framework or external parser is
 //! part of the runtime. Numeric conversion uses Rust's correctly rounded floats.
-use alloc::{borrow::ToOwned, collections::BTreeMap, string::String, vec::Vec};
+use alloc::{string::String, vec::Vec};
 use core::fmt::Write;
 use neocogi_com_sdk::{NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
-use neocogi_com_sdk::serialization::{Error, Limits};
+use neocogi_com_sdk::serialization::Limits;
 use super::grammar::{Node, Number, SyntaxBudget, Output};
+use super::members::PendingMembers;
+use super::{Failure, try_push};
+use crate::diagnostics::append_text;
 
 /// Parses exactly one bounded document and retains a precise source diagnostic.
-pub(super) fn decode(bytes: &[u8], limits: Limits) -> Result<Node, Error> {
+pub(super) fn decode(bytes: &[u8], limits: Limits) -> Result<Node, Failure> {
     if bytes.len() > limits.bytes {
         return Err(location(bytes, 0, NC_E_OUT_OF_RANGE, "document byte limit"));
     }
@@ -27,12 +30,12 @@ pub(super) fn decode(bytes: &[u8], limits: Limits) -> Result<Node, Error> {
 }
 /// Calculates coordinates only on failure; successful input scanning maintains
 /// a byte cursor without a per-character line/column bookkeeping cost.
-fn location(bytes: &[u8], offset: usize, status: NcStatus, message: &str) -> Error {
+fn location(bytes: &[u8], offset: usize, status: NcStatus, message: &'static str) -> Failure {
     let prefix = &bytes[..offset.min(bytes.len())];
     let line = prefix.iter().filter(|&&byte| byte == b'\n').count() + 1;
     let start = prefix.iter().rposition(|&byte| byte == b'\n').map_or(0, |index| index + 1);
     let column = core::str::from_utf8(&prefix[start..]).map_or(prefix.len() - start, |text| text.chars().count()) + 1;
-    let mut error = Error::new(status, message);
+    let mut error = Failure::new(status, message);
     error.byte_offset = Some(offset as u64);
     error.line = u32::try_from(line).ok();
     error.column = u32::try_from(column).ok();
@@ -49,7 +52,7 @@ struct Parser<'a> {
 }
 impl Parser<'_> {
     /// Associates the current byte cursor with a stable explanatory diagnostic.
-    fn error(&self, status: NcStatus, message: &str) -> Error {
+    fn error(&self, status: NcStatus, message: &'static str) -> Failure {
         location(self.input.as_bytes(), self.position, status, message)
     }
     /// Looks ahead without consuming an absent byte or reading outside the input.
@@ -63,7 +66,7 @@ impl Parser<'_> {
         }
     }
     /// Admits a node before parsing or allocating its representation.
-    fn value(&mut self, depth: usize) -> Result<Node, Error> {
+    fn value(&mut self, depth: usize) -> Result<Node, Failure> {
         self.whitespace();
         self.budget
             .enter(depth)
@@ -89,7 +92,7 @@ impl Parser<'_> {
         }
     }
     /// Consumes one fixed JSON literal; delimiters are checked by its enclosing scope.
-    fn literal(&mut self, expected: &[u8]) -> Result<(), Error> {
+    fn literal(&mut self, expected: &[u8]) -> Result<(), Failure> {
         if !self.input.as_bytes()[self.position..].starts_with(expected) {
             return Err(self.error(NC_E_INVALID_ARG, "invalid JSON literal"));
         }
@@ -97,7 +100,7 @@ impl Parser<'_> {
         Ok(())
     }
     /// Rejects an extra collection element before parsing any of its subtree.
-    fn element(&self, count: usize) -> Result<(), Error> {
+    fn element(&self, count: usize) -> Result<(), Failure> {
         if count >= self.budget.elements {
             Err(self.error(NC_E_OUT_OF_RANGE, "JSON container limit exceeded"))
         } else {
@@ -105,7 +108,7 @@ impl Parser<'_> {
         }
     }
     /// Builds one ordered array, rejecting missing elements and trailing commas.
-    fn array(&mut self, depth: usize) -> Result<Node, Error> {
+    fn array(&mut self, depth: usize) -> Result<Node, Failure> {
         self.position += 1;
         self.whitespace();
         let mut values = Vec::new();
@@ -115,7 +118,7 @@ impl Parser<'_> {
         }
         loop {
             self.element(values.len())?;
-            values.push(self.value(depth + 1)?);
+            try_push(&mut values, self.value(depth + 1)?).map_err(|status| self.error(status, "cannot allocate JSON array"))?;
             self.whitespace();
             match self.peek() {
                 Some(b']') => {
@@ -131,18 +134,18 @@ impl Parser<'_> {
         }
     }
     /// Builds a unique-key object with admission before acquiring another key/value.
-    fn object(&mut self, depth: usize) -> Result<Node, Error> {
+    fn object(&mut self, depth: usize) -> Result<Node, Failure> {
         self.position += 1;
         self.whitespace();
-        let mut fields = BTreeMap::new();
+        let mut fields = PendingMembers::default();
         if self.peek() == Some(b'}') {
             self.position += 1;
-            return Ok(Node::Object(fields));
+            return Ok(Node::Object(fields.finish()));
         }
         loop {
             self.element(fields.len())?;
             let name = self.string()?;
-            if fields.contains_key(&name) {
+            if fields.contains(&name) {
                 return Err(self.error(NC_E_INVALID_ARG, "duplicate JSON object key"));
             }
             self.whitespace();
@@ -151,12 +154,12 @@ impl Parser<'_> {
             }
             self.position += 1;
             let value = self.value(depth + 1)?;
-            fields.insert(name, value);
+            fields.insert_unique(name, value).map_err(|status| self.error(status, "cannot allocate JSON member"))?;
             self.whitespace();
             match self.peek() {
                 Some(b'}') => {
                     self.position += 1;
-                    return Ok(Node::Object(fields));
+                    return Ok(Node::Object(fields.finish()));
                 }
                 Some(b',') => {
                     self.position += 1;
@@ -168,29 +171,23 @@ impl Parser<'_> {
     }
     /// Copies unescaped strings in one operation, allocating an escape buffer only
     /// when required. ASCII quote/backslash boundaries cannot split UTF-8 scalars.
-    fn string(&mut self) -> Result<String, Error> {
+    fn string(&mut self) -> Result<String, Failure> {
         if self.peek() != Some(b'"') {
             return Err(self.error(NC_E_INVALID_ARG, "expected quoted JSON string"));
         }
         self.position += 1;
         let mut start = self.position;
-        let mut escaped: Option<String> = None;
+        let mut decoded = String::new();
         loop {
             match self.peek() {
                 Some(b'"') => {
                     let tail = &self.input[start..self.position];
                     self.position += 1;
-                    return Ok(match escaped {
-                        Some(mut text) => {
-                            text.push_str(tail);
-                            text
-                        }
-                        None => tail.to_owned(),
-                    });
+                    self.append_string(&mut decoded, tail)?;
+                    return Ok(decoded);
                 }
                 Some(b'\\') => {
-                    let text = escaped.get_or_insert_with(String::new);
-                    text.push_str(&self.input[start..self.position]);
+                    self.append_string(&mut decoded, &self.input[start..self.position])?;
                     self.position += 1;
                     let character = match self.peek() {
                         Some(b'"') => '"',
@@ -219,14 +216,15 @@ impl Parser<'_> {
                             } else {
                                 u32::from(high)
                             };
-                            text.push(char::from_u32(scalar).ok_or_else(|| self.error(NC_E_INVALID_ARG, "invalid Unicode scalar"))?);
+                            let character = char::from_u32(scalar).ok_or_else(|| self.error(NC_E_INVALID_ARG, "invalid Unicode scalar"))?;
+                            self.append_string(&mut decoded, character.encode_utf8(&mut [0; 4]))?;
                             start = self.position;
                             continue;
                         }
                         _ => return Err(self.error(NC_E_INVALID_ARG, "invalid JSON string escape")),
                     };
                     self.position += 1;
-                    text.push(character);
+                    self.append_string(&mut decoded, character.encode_utf8(&mut [0; 4]))?;
                     start = self.position;
                 }
                 Some(0..=0x1f) => return Err(self.error(NC_E_INVALID_ARG, "unescaped control character in JSON string")),
@@ -235,9 +233,13 @@ impl Parser<'_> {
             }
         }
     }
+    /// Adds a parsed UTF-8 run or escape fragment with a source-located refusal.
+    fn append_string(&self, decoded: &mut String, text: &str) -> Result<(), Failure> {
+        append_text(decoded, text).map_err(|status| self.error(status, "cannot allocate JSON string"))
+    }
     /// Acquires exactly four hexadecimal digits; invalid/short escapes never
     /// advance past an unread byte or create an invalid Rust character.
-    fn hex(&mut self) -> Result<u16, Error> {
+    fn hex(&mut self) -> Result<u16, Failure> {
         let mut value = 0;
         for _ in 0..4 {
             let digit = match self.peek() {
@@ -253,7 +255,7 @@ impl Parser<'_> {
     }
     /// Checks JSON's number grammar before using standard integer/float conversion.
     /// Integer endpoints stay exact rather than being routed through f64.
-    fn number(&mut self) -> Result<Node, Error> {
+    fn number(&mut self) -> Result<Node, Failure> {
         let start = self.position;
         let negative = self.peek() == Some(b'-');
         if negative {
@@ -317,7 +319,7 @@ impl Parser<'_> {
         Ok(Node::Number(number))
     }
     /// Requires a nonempty run rather than accepting a partial fraction/exponent.
-    fn digits(&mut self, message: &str) -> Result<(), Error> {
+    fn digits(&mut self, message: &'static str) -> Result<(), Failure> {
         let start = self.position;
         while matches!(self.peek(), Some(b'0'..=b'9')) {
             self.position += 1;

@@ -259,11 +259,22 @@ fn owning_ncb_reports_output_allocation_refusal() {
     use neocogi_com_sdk::serialization::{ISerializationDiagnosticsAbi, ISerializationOutputAbi};
 
     let format = binary::factory();
-    let probe = Probe::start(Some(1));
-    let creation = format.create_serializer(64, 16, 8, 32);
-    let report = probe.finish();
-    assert_eq!(creation.err(), Some(NC_E_OUT_OF_MEMORY));
-    assert_eq!(report.denied, 1);
+    let bytes = binary::to_vec(&8u64).unwrap();
+    for ordinal in [1, 2] {
+        // The first allocation owns the header buffer or input bytes.
+        // The second owns the session after that storage already exists.
+        let probe = Probe::start(Some(ordinal));
+        let creation = format.create_serializer(64, 16, 8, 32);
+        let report = probe.finish();
+        assert_eq!(creation.err(), Some(NC_E_OUT_OF_MEMORY));
+        assert_eq!(report.denied, 1);
+
+        let probe = Probe::start(Some(ordinal));
+        let creation = format.create_deserializer(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, &bytes), 64, 16, 8, 32);
+        let report = probe.finish();
+        assert_eq!(creation.err(), Some(NC_E_OUT_OF_MEMORY));
+        assert_eq!(report.denied, 1);
+    }
 
     let mut writer = format.create_serializer(64, 16, 8, 32).unwrap();
     let probe = Probe::start(Some(1));
@@ -282,6 +293,219 @@ fn owning_ncb_reports_output_allocation_refusal() {
     diagnostic.copy_message(message.output(0, len)).unwrap();
     assert_eq!(message.into_vec(), b"output allocation failed");
     assert_eq!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len(), Err(NC_E_INVALID_ARG));
+}
+
+#[test]
+fn json_opens_a_parsed_sequence_without_replacing_its_storage() {
+    use allocation_probe::Probe;
+    use neocogi_com_serialization::json;
+    use neocogi_com_sdk::NcCopyFromBufferOffset;
+
+    let factory = json::factory();
+    let mut reader = factory.create_deserializer(NcCopyFromBufferOffset::new(0, b"[1,2,3]"), 128, 16, 8, 32).unwrap();
+    reader.enter_value().unwrap();
+    let probe = Probe::start(Some(0));
+    let count = reader.begin_sequence();
+    let report = probe.finish();
+    assert_eq!(count, Ok(3));
+    assert_eq!(report.attempts, 0);
+}
+
+/// Sweeps every successful JSON writer and reader allocation through native slots.
+#[test]
+fn json_recovers_from_allocation_refusal_during_document_traversal() {
+    use allocation_probe::Probe;
+    use neocogi_com_sdk::{NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NcOutputBuffer, NcStatus, serialization::Format};
+
+    /// Traverses real codec state with fixed caller storage, including every
+    /// kind of ordered scope and records selected out of lexical order.
+    fn read(format: &Format) -> Result<(u16, u16), NcStatus> {
+        let bytes = br#"{"z":{"$map":[["line\n\uD834\uDD1E",{"$case":"Ready","$value":{"$some":[7]}}]]},"a":42}"#;
+        let text = |name: &'static str| neocogi_com_sdk::NcCopyFromBufferOffset::new(0, name.as_bytes());
+        let mut reader = format.deserializer(bytes)?;
+        reader.enter_value()?;
+        if reader.begin_record(2)? != 2 || !reader.field(text("z"))? {
+            return Err(NC_E_INVALID_ARG);
+        }
+        reader.enter_value()?;
+        if reader.begin_map()? != 1 {
+            return Err(NC_E_INVALID_ARG);
+        }
+        reader.enter_value()?;
+        let width = reader.string_len()? as usize;
+        let mut slots = [core::mem::MaybeUninit::uninit(); 24];
+        let mut copied = 0;
+        if width > slots.len() {
+            return Err(NC_E_INVALID_ARG);
+        }
+        reader.copy_string(neocogi_com_sdk::NcOutput::from_slots(0, &mut slots[..width], &mut copied)?)?;
+        if copied != width {
+            return Err(NC_E_INVALID_ARG);
+        }
+        reader.leave_value()?;
+        reader.enter_value()?;
+        if !reader.variant_is(0, text("Ready"))? {
+            return Err(NC_E_INVALID_ARG);
+        }
+        reader.enter_value()?;
+        if !reader.option_present()? {
+            return Err(NC_E_INVALID_ARG);
+        }
+        reader.enter_value()?;
+        if reader.begin_sequence()? != 1 {
+            return Err(NC_E_INVALID_ARG);
+        }
+        reader.enter_value()?;
+        let mapped = reader.deserialize_u16()?;
+        reader.leave_value()?;
+        reader.end_sequence()?;
+        reader.leave_value()?; // sequence
+        reader.leave_value()?; // option
+        reader.leave_value()?; // variant
+        reader.end_map()?;
+        reader.leave_value()?;
+        if !reader.field(text("a"))? {
+            return Err(NC_E_INVALID_ARG);
+        }
+        reader.enter_value()?;
+        let scalar = reader.deserialize_u16()?;
+        reader.leave_value()?;
+        reader.end_record()?;
+        reader.leave_value()?;
+        reader.finish()?;
+        Ok((mapped, scalar))
+    }
+
+    let format = Format::new(neocogi_com_serialization::json::factory(), Limits::default());
+    let mut fixture = document();
+    fixture.title = Some("Réglages\n\"\\".into());
+
+    let probe = Probe::start(None);
+    let encoded = format.serialize_status(&fixture);
+    let writes = probe.finish().attempts;
+    let encoded = encoded.unwrap();
+    assert!(writes > 10);
+    for ordinal in 1..=writes {
+        let probe = Probe::start(Some(ordinal));
+        let result = format.serialize_status(&fixture);
+        assert_eq!(probe.finish().denied, 1, "writer request {ordinal}");
+        assert_eq!(result, Err(NC_E_OUT_OF_MEMORY), "writer request {ordinal}");
+    }
+    assert_eq!(format.serialize_status(&fixture).unwrap(), encoded);
+
+    let probe = Probe::start(None);
+    let result = read(&format);
+    let reads = probe.finish().attempts;
+    assert_eq!(result, Ok((7, 42)));
+    assert!(reads > 10);
+    for ordinal in 1..=reads {
+        let probe = Probe::start(Some(ordinal));
+        let result = read(&format);
+        assert_eq!(probe.finish().denied, 1, "reader request {ordinal}");
+        assert_eq!(result, Err(NC_E_OUT_OF_MEMORY), "reader request {ordinal}");
+    }
+    assert_eq!(read(&format), Ok((7, 42)));
+
+    // An invalid duplicate payload must not displace the earlier duplicate-key diagnostic.
+    let duplicate = br#"{"x":0,"x":[}"#;
+    let error = format.deserialize::<()>(duplicate).unwrap_err();
+    assert_eq!(error.status, NC_E_INVALID_ARG);
+    assert_eq!(error.message, "duplicate JSON object key");
+    assert_eq!((error.byte_offset, error.line, error.column), (Some(10), Some(1), Some(11)));
+
+    // A present name is kept in the parent members, even while its value is consumed.
+    let mut reader = format.deserializer(br#"{"a.b":7}"#).unwrap();
+    reader.enter_value().unwrap();
+    reader.begin_record(1).unwrap();
+    let probe = Probe::start(Some(0));
+    let selected = reader.field(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"a.b"));
+    assert_eq!(probe.finish().attempts, 0);
+    assert_eq!(selected, Ok(true));
+    reader.enter_value().unwrap();
+    assert_eq!(reader.deserialize_bool(), Err(NC_E_INVALID_ARG));
+    let diagnostic = reader.query_ref::<neocogi_com_sdk::serialization::ISerializationDiagnosticsAbi>().unwrap();
+    let mut path = NcOutputBuffer::<u8>::new();
+    let length = diagnostic.metadata().unwrap().path_len as usize;
+    diagnostic.copy_path(path.output(0, length)).unwrap();
+    assert_eq!(path.into_vec(), br#"$["a.b"]"#);
+
+    let mut writer = format.serializer().unwrap();
+    writer.begin_record(2).unwrap();
+    let key = neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"x");
+    writer.field(key).unwrap();
+    writer.serialize_u16(7).unwrap();
+    let probe = Probe::start(Some(0));
+    let duplicate = writer.field(key);
+    assert_eq!(probe.finish().attempts, 0);
+    assert_eq!(duplicate, Err(NC_E_INVALID_ARG));
+    assert_eq!(writer.finish(), Err(NC_E_INVALID_ARG));
+
+    let mut reader = format.deserializer(br#"{"a.b":7}"#).unwrap();
+    reader.enter_value().unwrap();
+    reader.begin_record(1).unwrap();
+    assert!(reader.field(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"a.b")).unwrap());
+    reader.enter_value().unwrap();
+    let mut path = NcOutputBuffer::from_vec(Vec::with_capacity(24));
+    let probe = Probe::start(Some(0));
+    let type_error = reader.deserialize_bool();
+    let copied = reader
+        .query_ref::<neocogi_com_sdk::serialization::ISerializationDiagnosticsAbi>()
+        .and_then(|diagnostic| diagnostic.copy_path(path.output(0, 24)));
+    assert!(probe.finish().denied >= 2);
+    assert_eq!(type_error, Err(NC_E_INVALID_ARG));
+    assert_eq!(copied, Ok(1));
+    assert_eq!(path.as_slice(), b"$");
+}
+
+/// Both codecs preserve a known status through persistent diagnostic allocation refusal.
+#[test]
+fn codec_diagnostics_use_static_fallback_after_continued_refusal() {
+    use allocation_probe::Probe;
+    use neocogi_com_sdk::{
+        ComBox, ComInterface, NC_E_CLOSED, NcOutputBuffer, NcStatus,
+        serialization::{DiagnosticInfo, Format, ISerializationDiagnosticsAbi},
+    };
+
+    fn details<I: ComInterface>(source: &ComBox<I>, message: &mut NcOutputBuffer<u8>) -> Result<DiagnosticInfo, NcStatus> {
+        let diagnostics = source.query_ref::<ISerializationDiagnosticsAbi>()?;
+        let info = diagnostics.metadata()?;
+        diagnostics.copy_message(message.output(0, 64))?;
+        Ok(info)
+    }
+
+    for (format, bytes, offset) in [
+        (binary::format(Limits::default()), b"NCB\x01\x07\x00".as_slice(), 6),
+        (
+            Format::new(neocogi_com_serialization::json::factory(), Limits::default()),
+            b"7".as_slice(),
+            u64::MAX,
+        ),
+    ] {
+        let mut writer = format.serializer().unwrap();
+        writer.serialize_u16(7).unwrap();
+        let mut reader = format.deserializer(bytes).unwrap();
+        reader.enter_value().unwrap();
+        reader.deserialize_u16().unwrap();
+        let mut write_message = NcOutputBuffer::from_vec(Vec::with_capacity(64));
+        let mut read_message = NcOutputBuffer::from_vec(Vec::with_capacity(64));
+        let text = neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"optional rich application detail");
+        let probe = Probe::start(Some(0));
+        let writer_status = writer.fail(NC_E_CLOSED, text);
+        let reader_status = reader.fail(NC_E_CLOSED, text);
+        let writer_details = details(&writer, &mut write_message);
+        let reader_details = details(&reader, &mut read_message);
+        assert!(probe.finish().denied >= 2);
+        assert_eq!(writer_status, Err(NC_E_CLOSED));
+        assert_eq!(reader_status, Err(NC_E_CLOSED));
+        for (detail, message) in [(writer_details, write_message), (reader_details, read_message)] {
+            let detail = detail.unwrap();
+            assert_eq!(detail.status, NC_E_CLOSED);
+            assert_eq!(detail.byte_offset, offset);
+            assert_eq!(message.as_slice(), b"invalid persistent value");
+        }
+        assert_eq!(writer.finish(), Err(NC_E_CLOSED));
+        assert_eq!(reader.finish(), Err(NC_E_CLOSED));
+    }
 }
 
 /// A caller-supplied diagnostic retains both its text and its independent status.

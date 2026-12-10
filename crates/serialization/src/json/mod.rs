@@ -1,19 +1,60 @@
 //! COM sessions for bounded JSON syntax. Only this module knows the private
 //! syntax tree; application construction stays in the caller's typed value traits.
 mod grammar;
+mod members;
 mod syntax;
 
 use alloc::{
-    borrow::ToOwned,
-    collections::{BTreeMap, VecDeque},
+    borrow::Cow,
+    collections::VecDeque,
     string::String,
     vec::Vec,
-    format, vec,
 };
-use neocogi_com_sdk::{ComArc, ComBox, NcStatus, NcCopyFromBufferOffset, NcOutputWriter, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
+use core::fmt::{self, Write as _};
+use neocogi_com_sdk::{ComArc, ComBox, NcStatus, NcCopyFromBufferOffset, NcOutputWriter, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE};
 use neocogi_com_sdk::serialization::*;
 use grammar::{Node, Number, SyntaxBudget};
-use neocogi_com_sdk::serialization::Error as Failure;
+use members::{Members, PendingMembers};
+use crate::diagnostics::{Text, copy_text};
+
+/// First-failure details keep their status and coordinates without allocation.
+struct Failure {
+    /// The original operation result, independent of diagnostic allocation.
+    status: NcStatus,
+    /// Describes the failure, with static text available when copying fails.
+    message: Cow<'static, str>,
+    /// Typed field and index path, or a static root path.
+    path: Cow<'static, str>,
+    /// Source byte position for syntax errors.
+    byte_offset: Option<u64>,
+    /// One-based line for a source position.
+    line: Option<u32>,
+    /// One-based Unicode column for a source position.
+    column: Option<u32>,
+}
+
+impl Failure {
+    /// Establishes a complete static diagnostic before any optional enrichment.
+    fn new(status: NcStatus, message: &'static str) -> Self {
+        Self { status, message: Cow::Borrowed(message), path: Cow::Borrowed("$"), byte_offset: None, line: None, column: None }
+    }
+
+    /// Copies optional application text while retaining the original failure on refusal.
+    fn application(status: NcStatus, message: &str) -> Self {
+        let mut failure = Self::new(status, "invalid persistent value");
+        if let Ok(message) = copy_text(message) {
+            failure.message = Cow::Owned(message);
+        }
+        failure
+    }
+}
+
+/// Adds a value only after reserving the storage for it.
+fn try_push<T>(values: &mut Vec<T>, value: T) -> Result<(), NcStatus> {
+    values.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+    values.push(value);
+    Ok(())
+}
 
 /// A session has one root and no recovery after its first failed operation.
 enum Phase {
@@ -81,7 +122,7 @@ enum WriteFrame {
     /// Each unique field must be selected before its value is accepted.
     Record {
         expected: usize,
-        fields: BTreeMap<String, Node>,
+        fields: PendingMembers,
         selected: Option<String>,
     },
     /// Maps contain exactly twice their pair count in alternating key/value order.
@@ -156,11 +197,9 @@ impl Writer {
         match self.frames.last_mut() {
             Some(WriteFrame::Record { expected, fields, selected }) if fields.len() < *expected => {
                 let name = selected.take().ok_or(NC_E_INVALID_ARG)?;
-                if fields.insert(name, node).is_some() {
-                    return Err(NC_E_INVALID_ARG);
-                }
+                fields.insert_unique(name, node)?;
             }
-            Some(WriteFrame::Ordered { expected, values, .. }) if values.len() < *expected => values.push(node),
+            Some(WriteFrame::Ordered { expected, values, .. }) if values.len() < *expected => try_push(values, node)?,
             Some(WriteFrame::Option { present: true, child } | WriteFrame::Variant { child, .. }) if child.is_none() => *child = Some(node),
             None if self.root.is_none() => self.root = Some(node),
             _ => return Err(NC_E_INVALID_ARG),
@@ -198,8 +237,7 @@ impl Writer {
         };
         let pairs = count.checked_mul(per_pair).ok_or(NC_E_OUT_OF_RANGE)?;
         self.charge(&[attachment, framing, count.saturating_sub(1), pairs])?;
-        self.frames.push(WriteFrame::Ordered { kind, expected, values: Vec::new() });
-        Ok(())
+        try_push(&mut self.frames, WriteFrame::Ordered { kind, expected, values: Vec::new() })
     }
     /// Completes a sequence or explicit arbitrary-key map, checking its end kind.
     fn end_ordered(&mut self, expected_kind: Ordered) -> Result<(), NcStatus> {
@@ -214,17 +252,25 @@ impl Writer {
         } else {
             let mut values = values.into_iter();
             let mut pairs = Vec::new();
+            pairs.try_reserve_exact(expected / 2).map_err(|_| NC_E_OUT_OF_MEMORY)?;
             while let Some(key) = values.next() {
-                pairs.push(Node::Array(vec![key, values.next().ok_or(NC_E_INVALID_ARG)?]));
+                let value = values.next().ok_or(NC_E_INVALID_ARG)?;
+                let mut pair = Vec::new();
+                pair.try_reserve_exact(2).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+                pair.push(key);
+                pair.push(value);
+                pairs.push(Node::Array(pair));
             }
-            object("$map", Node::Array(pairs))
+            object("$map", Node::Array(pairs))?
         };
         self.store(node)
     }
 }
 /// Constructs fixed framing without admitting an application field implicitly.
-fn object(name: &str, value: Node) -> Node {
-    Node::Object(BTreeMap::from([(name.to_owned(), value)]))
+fn object(name: &str, value: Node) -> Result<Node, NcStatus> {
+    let mut fields = PendingMembers::default();
+    fields.insert_unique(copy_text(name)?, value)?;
+    Ok(Node::Object(fields.finish()))
 }
 /// Validates whole UTF-8 buffer semantics before any implementation copies it.
 fn text(value: NcCopyFromBufferOffset<'_, u8>) -> Result<&str, NcStatus> {
@@ -244,8 +290,8 @@ enum ReadValue {
     String(String),
     /// Fields may be selected in any schema order; leftovers remain detectable.
     Record {
-        fields: BTreeMap<String, Node>,
-        selected: Option<(String, Node)>,
+        fields: Members,
+        selected: Option<usize>,
         missing: Option<String>,
     },
     /// Sequence entries or flattened map keys/values remain in order.
@@ -303,7 +349,11 @@ impl Reader {
         let actual = self.actual();
         call(self).inspect_err(|&status| {
             if matches!(self.phase, Phase::Active) {
-                let mut error = Failure::new(status, format!("{}; found {actual}", expectation(operation)));
+                let mut error = Failure::new(status, expectation(operation));
+                let mut message = Text::default();
+                if write!(message, "{}; found {actual}", error.message).is_ok() {
+                    error.message = Cow::Owned(message.0);
+                }
                 let site = match operation {
                     "enter_value" => PathSite::NextChild,
                     "fail" => PathSite::SelectedField,
@@ -328,28 +378,34 @@ impl Reader {
     /// Acquires a child only from its selected parent or the unconsumed root.
     fn enter(&mut self) -> Result<(), NcStatus> {
         self.budget.enter(self.values.len() + 1)?;
-        let (node, part) = match self.values.last_mut() {
-            None if !self.opened => {
-                self.opened = true;
-                (self.root.take(), Part::Root)
+        let part = match self.values.last() {
+            None if !self.opened && self.root.is_some() => Part::Root,
+            Some(ReadValue::Record { selected: Some(index), .. }) => Part::Field(*index),
+            Some(ReadValue::Option(Some(_))) => Part::Some,
+            Some(ReadValue::Ordered { kind, values, index }) if !values.is_empty() => {
+                if *kind == Ordered::Map { Part::Map(*index) } else { Part::Index(*index) }
             }
-            Some(ReadValue::Record { selected, .. }) => {
-                let (name, node) = selected.take().ok_or(NC_E_INVALID_ARG)?;
-                (Some(node), Part::Field(name))
-            }
-            Some(ReadValue::Option(selected)) => (selected.take(), Part::Some),
-            Some(ReadValue::Ordered { kind, values, index }) => {
-                let part = if *kind == Ordered::Map { Part::Map(*index) } else { Part::Index(*index) };
-                // A failed entry refers to the attempted child, not its successor.
-                // Advance only after acquiring an actual node.
-                let node = values.pop_front().ok_or(NC_E_INVALID_ARG)?;
-                *index += 1;
-                (Some(node), part)
-            }
-            Some(ReadValue::Variant { child, matched: true, .. }) => (child.take(), Part::Payload),
-            _ => (None, Part::Root),
+            Some(ReadValue::Variant { child: Some(_), matched: true, .. }) => Part::Payload,
+            _ => return Err(NC_E_INVALID_ARG),
         };
-        let node = node.ok_or(NC_E_INVALID_ARG)?;
+        // Leave selection and indices intact until both cursor slots fit so a
+        // failed reservation can still identify the attempted child.
+        self.paths.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+        self.values.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+        let node = match self.values.last_mut() {
+            None => {
+                self.opened = true;
+                self.root.take()
+            }
+            Some(ReadValue::Record { fields, selected, .. }) => selected.take().and_then(|index| fields.take(index)),
+            Some(ReadValue::Option(selected)) => selected.take(),
+            Some(ReadValue::Ordered { values, index, .. }) => {
+                *index += 1;
+                values.pop_front()
+            }
+            Some(ReadValue::Variant { child, .. }) => child.take(),
+            _ => unreachable!("the parent and selection were just checked"),
+        }.expect("the selected child was just checked");
         self.paths.push(part);
         self.values.push(ReadValue::Unread(node));
         Ok(())
@@ -389,20 +445,26 @@ impl Reader {
         };
         let count = nodes.len();
         self.budget.collection(count, if kind == Ordered::Map { 2 } else { 1 })?;
-        let mut values = VecDeque::new();
-        if kind == Ordered::Map {
-            for pair in nodes {
-                let Node::Array(pair) = pair else {
-                    return Err(NC_E_INVALID_ARG);
-                };
-                if pair.len() != 2 {
+        let values = match kind {
+            Ordered::Sequence => VecDeque::from(nodes),
+            Ordered::Map => {
+                if nodes.iter().any(|pair| !matches!(pair, Node::Array(pair) if pair.len() == 2)) {
                     return Err(NC_E_INVALID_ARG);
                 }
-                values.extend(pair);
+                let mut values = VecDeque::new();
+                let slots = count.checked_mul(2).ok_or(NC_E_OUT_OF_RANGE)?;
+                values.try_reserve_exact(slots).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+                for pair in nodes {
+                    let Node::Array(pair) = pair else {
+                        unreachable!("map pairs were just checked");
+                    };
+                    for node in pair {
+                        values.push_back(node);
+                    }
+                }
+                values
             }
-        } else {
-            values.extend(nodes);
-        }
+        };
         *self.values.last_mut().ok_or(NC_E_INVALID_ARG)? = ReadValue::Ordered { kind, values, index: 0 };
         u32::try_from(count).map_err(|_| NC_E_OUT_OF_RANGE)
     }
@@ -447,7 +509,7 @@ fn limits(bytes: u64, elements: u32, depth: u32, values: u64) -> Result<Limits, 
 impl ISerializationFormat for JsonFormat {
     fn create_serializer(&self, bytes: u64, elements: u32, depth: u32, values: u64) -> Result<ComBox<ISerializerAbi>, NcStatus> {
         let writer = Writer::new(limits(bytes, elements, depth, values)?);
-        Ok(ComBox::new(JsonSerializer { writer }))
+        ComBox::try_new(JsonSerializer { writer })
     }
     fn create_deserializer(
         &self,
@@ -462,7 +524,10 @@ impl ISerializationFormat for JsonFormat {
         }
         let limits = limits(bytes, elements, depth, values)?;
         let node = syntax::decode(input.as_slice(), limits);
-        Ok(ComBox::new(JsonDeserializer { reader: Reader::new(node, limits) }))
+        if matches!(&node, Err(failure) if failure.status == NC_E_OUT_OF_MEMORY) {
+            return Err(NC_E_OUT_OF_MEMORY);
+        }
+        ComBox::try_new(JsonDeserializer { reader: Reader::new(node, limits) })
     }
 }
 impl ISerializationOutput for JsonSerializer {
@@ -545,7 +610,7 @@ impl ISerializer for JsonSerializer {
             let value = text(value)?;
             let attachment = w.begin_value()?;
             w.charge(&[attachment, b"\"\"".len(), value.len()])?;
-            w.store(Node::String(value.to_owned()))
+            w.store(Node::String(copy_text(value)?))
         })
     }
     fn begin_record(&mut self, count: u32) -> Result<(), NcStatus> {
@@ -554,12 +619,11 @@ impl ISerializer for JsonSerializer {
             let count = count as usize;
             w.budget.collection(count, 1)?;
             w.charge(&[attachment, b"{}".len(), count.saturating_sub(1)])?;
-            w.frames.push(WriteFrame::Record {
+            try_push(&mut w.frames, WriteFrame::Record {
                 expected: count,
-                fields: BTreeMap::new(),
+                fields: PendingMembers::default(),
                 selected: None,
-            });
-            Ok(())
+            })
         })
     }
     fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
@@ -568,20 +632,20 @@ impl ISerializer for JsonSerializer {
             let Some(WriteFrame::Record { expected, fields, selected }) = w.frames.last() else {
                 return Err(NC_E_INVALID_ARG);
             };
-            if selected.is_some() || fields.len() >= *expected || fields.contains_key(name) {
+            if selected.is_some() || fields.len() >= *expected || fields.contains(name) {
                 return Err(NC_E_INVALID_ARG);
             }
             w.charge(&[b"\"\":".len(), name.len()])?;
             let Some(WriteFrame::Record { selected, .. }) = w.frames.last_mut() else {
                 unreachable!("charging bytes leaves the record open");
             };
-            *selected = Some(name.to_owned());
+            *selected = Some(copy_text(name)?);
             Ok(())
         })
     }
     fn end_record(&mut self) -> Result<(), NcStatus> {
         self.writer.run("end_record", |w| match w.frames.pop() {
-            Some(WriteFrame::Record { expected, fields, selected: None }) if fields.len() == expected => w.store(Node::Object(fields)),
+            Some(WriteFrame::Record { expected, fields, selected: None }) if fields.len() == expected => w.store(Node::Object(fields.finish())),
             _ => Err(NC_E_INVALID_ARG),
         })
     }
@@ -602,14 +666,13 @@ impl ISerializer for JsonSerializer {
             let attachment = w.begin_value()?;
             let framing = if present { br#"{"$some":}"#.len() } else { b"null".len() };
             w.charge(&[attachment, framing])?;
-            w.frames.push(WriteFrame::Option { present, child: None });
-            Ok(())
+            try_push(&mut w.frames, WriteFrame::Option { present, child: None })
         })
     }
     fn end_option(&mut self) -> Result<(), NcStatus> {
         self.writer.run("end_option", |w| match w.frames.pop() {
             Some(WriteFrame::Option { present: false, child: None }) => w.store(Node::Null),
-            Some(WriteFrame::Option { present: true, child: Some(child) }) => w.store(object("$some", child)),
+            Some(WriteFrame::Option { present: true, child: Some(child) }) => w.store(object("$some", child)?),
             _ => Err(NC_E_INVALID_ARG),
         })
     }
@@ -618,8 +681,7 @@ impl ISerializer for JsonSerializer {
             let name = text(name)?;
             let attachment = w.begin_value()?;
             w.charge(&[attachment, br#"{"$case":""}"#.len(), name.len()])?;
-            w.frames.push(WriteFrame::Variant { name: name.to_owned(), child: None });
-            Ok(())
+            try_push(&mut w.frames, WriteFrame::Variant { name: copy_text(name)?, child: None })
         })
     }
     fn end_variant(&mut self) -> Result<(), NcStatus> {
@@ -627,17 +689,18 @@ impl ISerializer for JsonSerializer {
             let Some(WriteFrame::Variant { name, child }) = w.frames.pop() else {
                 return Err(NC_E_INVALID_ARG);
             };
-            let mut fields = BTreeMap::from([("$case".to_owned(), Node::String(name))]);
+            let mut fields = PendingMembers::default();
+            fields.insert_unique(copy_text("$case")?, Node::String(name))?;
             if let Some(child) = child {
-                fields.insert("$value".to_owned(), child);
+                fields.insert_unique(copy_text("$value")?, child)?;
             }
-            w.store(Node::Object(fields))
+            w.store(Node::Object(fields.finish()))
         })
     }
     fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         self.writer.run("fail", |w| {
             let status = status.normalize_error();
-            w.phase = Phase::Failed(Failure::new(status, text(message)?));
+            w.phase = Phase::Failed(Failure::application(status, text(message)?));
             Err(status)
         })
     }
@@ -812,8 +875,10 @@ impl IDeserializer for JsonDeserializer {
             let name = text(name)?;
             match r.values.last_mut() {
                 Some(ReadValue::Record { fields, selected, missing }) if selected.is_none() => {
-                    *selected = fields.remove_entry(name);
-                    *missing = if selected.is_none() { Some(name.to_owned()) } else { None };
+                    *selected = fields.available(name);
+                    // A missing name is useful for a later schema diagnostic.
+                    // Optional detail must not change the missing-field result.
+                    *missing = if selected.is_none() { copy_text(name).ok() } else { None };
                     Ok(selected.is_some())
                 }
                 _ => Err(NC_E_INVALID_ARG),
@@ -866,7 +931,7 @@ impl IDeserializer for JsonDeserializer {
     fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         self.reader.run("fail", |r| {
             let status = status.normalize_error();
-            let mut error = Failure::new(status, text(message)?);
+            let mut error = Failure::application(status, text(message)?);
             error.path = r.path(PathSite::SelectedField);
             r.phase = Phase::Failed(error);
             Err(status)
@@ -883,13 +948,14 @@ impl IDeserializer for JsonDeserializer {
     }
 }
 
-/// Path components borrow no foreign memory. Field names move out of the parsed
-/// map; indices require no string allocation until a diagnostic is requested.
+/// Path components use stable indices. The enclosing record owns its names
+/// until every nested scope closes, so selecting a present field needs no copy.
+#[derive(Clone, Copy)]
 enum Part {
     /// Root document marker.
     Root,
-    /// Authored named field, owned by this active scope.
-    Field(String),
+    /// Position of a named field in the immediately enclosing record.
+    Field(usize),
     /// Sequence element ordinal.
     Index(usize),
     /// Alternating key/value ordinal in an arbitrary-key map.
@@ -901,35 +967,35 @@ enum Part {
 }
 impl Part {
     /// Formats a component only while constructing the first failure diagnostic.
-    fn append(&self, path: &mut String) {
-        use core::fmt::Write;
+    fn append(self, parent: Option<&ReadValue>, path: &mut impl fmt::Write) -> fmt::Result {
         match self {
-            Self::Root => {}
-            Self::Field(name) => append_field(path, name),
-            Self::Index(index) => {
-                let _ = write!(path, "[{index}]");
+            Self::Root => Ok(()),
+            Self::Field(index) => {
+                let Some(ReadValue::Record { fields, .. }) = parent else {
+                    unreachable!("a field scope keeps its parent record live");
+                };
+                append_field(path, fields.name(index))
             }
-            Self::Map(index) => {
-                let _ = write!(path, "[$map][{}].{}", index / 2, if index % 2 == 0 { "key" } else { "value" });
-            }
-            Self::Some => path.push_str(".$some"),
-            Self::Payload => path.push_str(".$value"),
+            Self::Index(index) => write!(path, "[{index}]"),
+            Self::Map(index) => write!(path, "[$map][{}].{}", index / 2, if index % 2 == 0 { "key" } else { "value" }),
+            Self::Some => path.write_str(".$some"),
+            Self::Payload => path.write_str(".$value"),
         }
     }
 }
 /// Uses dot notation for identifiers and a JSON string literal for any other key.
-fn append_field(path: &mut String, name: &str) {
+fn append_field(path: &mut impl fmt::Write, name: &str) -> fmt::Result {
     if name
         .as_bytes()
         .split_first()
         .is_some_and(|(&first, rest)| (first.is_ascii_alphabetic() || first == b'_') && rest.iter().all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_'))
     {
-        path.push('.');
-        path.push_str(name);
+        path.write_char('.')?;
+        path.write_str(name)
     } else {
-        path.push('[');
-        syntax::quoted(name, path).expect("writing a diagnostic String cannot fail");
-        path.push(']');
+        path.write_char('[')?;
+        syntax::quoted(name, path)?;
+        path.write_char(']')
     }
 }
 
@@ -947,28 +1013,39 @@ impl Reader {
         }
     }
     /// Builds a logical path only on failure; successful scalar calls do no formatting.
-    fn path(&self, site: PathSite) -> String {
-        let mut path = String::from("$");
-        for part in &self.paths {
-            part.append(&mut path);
+    fn path(&self, site: PathSite) -> Cow<'static, str> {
+        let mut path = Text::default();
+        if self.write_path(site, &mut path).is_ok() {
+            Cow::Owned(path.0)
+        } else {
+            Cow::Borrowed("$")
+        }
+    }
+
+    /// Formats paths from retained record names, keeping generic format errors private.
+    fn write_path(&self, site: PathSite, path: &mut impl fmt::Write) -> fmt::Result {
+        path.write_str("$")?;
+        for (level, &part) in self.paths.iter().enumerate() {
+            let parent = level.checked_sub(1).and_then(|index| self.values.get(index));
+            part.append(parent, path)?;
         }
         if site != PathSite::Current {
             match self.values.last() {
-                Some(ReadValue::Record { selected: Some((name, _)), .. }) => append_field(&mut path, name),
-                Some(ReadValue::Record { missing: Some(name), .. }) => append_field(&mut path, name),
+                Some(parent @ ReadValue::Record { selected: Some(index), .. }) => Part::Field(*index).append(Some(parent), path)?,
+                Some(ReadValue::Record { missing: Some(name), .. }) => append_field(path, name)?,
                 Some(ReadValue::Ordered { kind, index, .. }) if site == PathSite::NextChild => {
                     if *kind == Ordered::Map {
-                        Part::Map(*index).append(&mut path);
+                        Part::Map(*index).append(None, path)?;
                     } else {
-                        Part::Index(*index).append(&mut path);
+                        Part::Index(*index).append(None, path)?;
                     }
                 }
-                Some(ReadValue::Option(_)) if site == PathSite::NextChild => Part::Some.append(&mut path),
-                Some(ReadValue::Variant { matched: true, .. }) if site == PathSite::NextChild => Part::Payload.append(&mut path),
+                Some(ReadValue::Option(_)) if site == PathSite::NextChild => Part::Some.append(None, path)?,
+                Some(ReadValue::Variant { matched: true, .. }) if site == PathSite::NextChild => Part::Payload.append(None, path)?,
                 _ => {}
             }
         }
-        path
+        Ok(())
     }
 }
 /// Borrows caller-visible diagnostic data from one failed owning text session.

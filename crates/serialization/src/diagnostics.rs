@@ -1,6 +1,33 @@
 //! Shared read-only diagnostic projection. Strings are copied only when a caller
 //! asks for them; successful document traversal allocates no diagnostic objects.
 use neocogi_com_sdk::{NcStatus, NcOutputWriter, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
+use alloc::string::String;
+
+/// Appends UTF-8 after admitting its storage in the current allocator.
+pub(crate) fn append_text(output: &mut String, value: &str) -> Result<(), NcStatus> {
+    output.try_reserve(value.len()).map_err(|_| neocogi_com_sdk::NC_E_OUT_OF_MEMORY)?;
+    output.push_str(value);
+    Ok(())
+}
+
+/// Copies borrowed text without aborting on allocation refusal.
+pub(crate) fn copy_text(value: &str) -> Result<String, NcStatus> {
+    let mut output = String::new();
+    append_text(&mut output, value)?;
+    Ok(output)
+}
+
+/// Fallible formatting for optional JSON diagnostic details.
+#[cfg(feature = "json")]
+#[derive(Default)]
+pub(crate) struct Text(pub String);
+
+#[cfg(feature = "json")]
+impl core::fmt::Write for Text {
+    fn write_str(&mut self, value: &str) -> core::fmt::Result {
+        append_text(&mut self.0, value).map_err(|_| core::fmt::Error)
+    }
+}
 
 /// Borrowed first-failure data, never transferred as a Rust value through COM.
 pub(crate) struct Details<'a> {
