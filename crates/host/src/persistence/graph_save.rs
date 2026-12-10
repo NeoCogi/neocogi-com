@@ -1,13 +1,16 @@
-//! Postorder discovery followed by emission into a counted codec.
+//! Shared postorder discovery with counted emission or codec-owned value assembly.
 
 use std::collections::HashMap;
 use core::{ffi::c_void, ptr::NonNull};
 use neocogi_com_sdk::{
-    BoxBorrow, ComArc, ComBox, ComMut, ComRef, ComSerialize, ComWeak, IUnknown, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE,
+    BoxBorrow, ComArc, ComBox, ComMut, ComRef, ComSerialize, ComWeak, IUnknown, NC_E_NOINTERFACE, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE,
     NcCopyFromBufferOffset, NcGuid, NcStatus, SharedBorrow, TypeId, WeakBorrow,
 };
 use neocogi_com_sdk::persistence::{GraphLimits, IObjectWriter, IPersistableAbi, ScopedObjectWriter};
-use neocogi_com_sdk::serialization::{Format, ISerializationFormatAbi, ISerializationOutputAbi, ISerializer, ISerializerAbi, Serializer, scope::ScopedComObject};
+use neocogi_com_sdk::serialization::{
+    Format, ISerializationFormatAbi, ISerializationOutputAbi, ISerializationSequenceAssemblyAbi, ISerializer, ISerializerAbi, Serializer,
+    scope::ScopedComObject,
+};
 use super::{
     ObjectId,
     constructor_registry::ConstructorRegistry,
@@ -35,6 +38,8 @@ impl Index {
 struct Retained {
     owner: ComArc<IUnknown>,
     type_index: u32,
+    /// Ordinal at which the codec captured this definition during discovery.
+    capture: u32,
 }
 
 /// One owning occurrence and the path cost before reaching its shared target.
@@ -86,6 +91,8 @@ struct Graph {
     entries: Vec<Entry>,
     order: Vec<Index>,
     shared_count: usize,
+    /// Counts independent provider calls, excluding the optional boxed root.
+    captured: u32,
 }
 
 impl Graph {
@@ -169,10 +176,17 @@ struct Frame {
     next: usize,
 }
 
-/// Discovery runs typed providers without a codec. Emission forwards checked operations.
+/// Discovery can also feed a codec whose sequence assembly owns complete values.
+/// Counted emission rechecks the ordered references discovered on the first pass.
 enum Phase<'a, 'codec> {
-    Discover(&'a mut Graph),
-    Emit { graph: &'a Graph, codec: ComMut<'codec, ISerializerAbi> },
+    Discover {
+        graph: &'a mut Graph,
+        codec: Option<ComMut<'codec, ISerializerAbi>>,
+    },
+    Emit {
+        graph: &'a Graph,
+        codec: ComMut<'codec, ISerializerAbi>,
+    },
 }
 
 struct Save<'a, 'codec> {
@@ -210,8 +224,8 @@ impl Save<'_, '_> {
     /// Runs one checked write operation in the emission codec.
     fn relay(&mut self, write: impl FnOnce(&mut ComMut<'_, ISerializerAbi>) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         match &mut self.phase {
-            Phase::Discover(_) => Ok(()),
-            Phase::Emit { codec, .. } => write(codec),
+            Phase::Discover { codec: None, .. } => Ok(()),
+            Phase::Discover { codec: Some(codec), .. } | Phase::Emit { codec, .. } => write(codec),
         }
     }
 
@@ -239,6 +253,20 @@ impl Save<'_, '_> {
         if depth > self.budget.codec.depth { Err(NC_E_OUT_OF_RANGE) } else { Ok(()) }
     }
 
+    /// Writes the host-owned portion before calling the definition's provider.
+    fn begin_definition(&mut self, index: Index, type_index: u32) -> Result<(), NcStatus> {
+        self.relay(|codec| {
+            codec.begin_record(3)?;
+            codec.field(text("id"))
+        })?;
+        self.emit_guid(index.id())?;
+        self.relay(|codec| {
+            codec.field(text("type_index"))?;
+            codec.serialize_u32(type_index)?;
+            codec.field(text("fields"))
+        })
+    }
+
     /// A separate shared definition always starts in the document's definitions
     /// array. Check its wire shape independently of the writer that schedules it.
     fn charge_definition(&mut self) -> Result<(), NcStatus> {
@@ -248,7 +276,7 @@ impl Save<'_, '_> {
     }
 
     fn discovery_graph(&mut self) -> &mut Graph {
-        let Phase::Discover(graph) = &mut self.phase else {
+        let Phase::Discover { graph, .. } = &mut self.phase else {
             unreachable!("discovery-only operation")
         };
         graph
@@ -274,7 +302,7 @@ impl Save<'_, '_> {
         let type_index = self.class(source.type_info(), false)?;
         let owner = source.try_retain()?;
         let graph = self.discovery_graph();
-        let entry = Entry::Queued(Retained { owner, type_index });
+        let entry = Entry::Queued(Retained { owner, type_index, capture: 0 });
         let index = if let Some(index) = previous {
             // Release the weak pin after the checked strong retain.
             graph.entries[index.0] = entry;
@@ -288,10 +316,14 @@ impl Save<'_, '_> {
 
     /// Runs one independent writer under the document, definition list and record.
     fn shared_frame(&mut self, index: Index, limits: OwningPaths) -> Result<Frame, NcStatus> {
-        let entry = &mut self.discovery_graph().entries[index.0];
-        let Entry::Queued(retained) = core::mem::replace(entry, Entry::Visiting) else {
+        let graph = self.discovery_graph();
+        let entry = &mut graph.entries[index.0];
+        let Entry::Queued(mut retained) = core::mem::replace(entry, Entry::Visiting) else {
             unreachable!("queued definition")
         };
+        retained.capture = graph.captured;
+        graph.captured += 1;
+        self.begin_definition(index, retained.type_index)?;
         let source = SharedBorrow::from_arc(&retained.owner);
         let view = source.query_ref::<IPersistableAbi>()?;
         let mut references = Vec::new();
@@ -300,6 +332,7 @@ impl Save<'_, '_> {
             references: References::Record(&mut references),
         };
         let paths = self.within_envelope(2, |save| save.body(view, 3, limits, &mut dependencies))?;
+        self.relay(|codec| codec.end_record())?;
         Ok(Frame {
             owner: FrameOwner::Shared { index, retained },
             limits,
@@ -332,7 +365,9 @@ impl Save<'_, '_> {
                     start: limits,
                     references: References::Record(&mut references),
                 };
+                self.relay(|codec| codec.begin_variant(2, text("InlineBox")))?;
                 let paths = self.boxed(root.project()?, 3, limits, &mut dependencies)?;
+                self.relay(|codec| codec.end_variant())?;
                 Frame {
                     owner: FrameOwner::BoxRoot,
                     limits,
@@ -383,7 +418,7 @@ impl Save<'_, '_> {
     fn weak(&mut self, source: WeakBorrow<'_, IUnknown>) -> Result<Index, NcStatus> {
         let key = source.allocation_key();
         match &mut self.phase {
-            Phase::Discover(graph) => match graph.by_address.get(&key) {
+            Phase::Discover { graph, .. } => match graph.by_address.get(&key) {
                 Some(&index) => Ok(index),
                 None => graph.insert(key, Entry::WeakOnly { _pin: source.try_query::<IUnknown>()? }),
             },
@@ -707,9 +742,10 @@ impl IObjectWriter for Writer<'_, '_, '_, '_> {
             let aggregate_depth = this.shape.depth - 1;
             let available = this.enclosing.for_child(aggregate_depth)?;
             match &this.save.phase {
-                Phase::Discover(_) => {
+                Phase::Discover { .. } => {
                     let index = this.save.schedule_arc(source)?;
-                    this.dependencies.push(index, available)
+                    this.dependencies.push(index, available)?;
+                    this.reference(0, "ArcRef", index.id())
                 }
                 Phase::Emit { graph, .. } => {
                     let index = graph.completed_index(source.allocation_key())?;
@@ -792,11 +828,19 @@ pub(crate) fn save(
         }
         writer.end_sequence()?;
     }
+    let assembly = match codec.query_mut::<ISerializationSequenceAssemblyAbi>() {
+        Ok(mut assembly) => assembly.begin_sequence_assembly(boxed)?,
+        Err(NC_E_NOINTERFACE) => false,
+        Err(status) => return Err(status),
+    };
     let mut graph = Graph::default();
     let plan = Save {
         registry,
         classes: &classes,
-        phase: Phase::Discover(&mut graph),
+        phase: Phase::Discover {
+            graph: &mut graph,
+            codec: assembly.then(|| codec.as_com_mut()),
+        },
         budget: discovery_budget,
     }
     .discover(&root)?;
@@ -805,15 +849,65 @@ pub(crate) fn save(
         return Err(NC_E_INVALID_ARG);
     }
 
-    let mut budget = GraphBudget::new(codec_limits, limits);
+    if assembly {
+        let mut order = Vec::new();
+        order.try_reserve_exact(graph.order.len()).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+        for Index(index) in graph.order {
+            let Entry::Complete { retained, .. } = &graph.entries[index] else {
+                unreachable!("postorder entry")
+            };
+            order.push(retained.capture);
+        }
+        codec
+            .query_mut::<ISerializationSequenceAssemblyAbi>()?
+            .end_sequence_assembly(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, &order))?;
+        if let RootPlan::Arc(index) = plan {
+            let mut writer = codec.as_com_mut();
+            writer.begin_variant(0, text("ArcRef"))?;
+            index.id().0.com_serialize(&mut Serializer::new(writer.as_com_mut()))?;
+            writer.end_variant()?;
+        }
+    } else {
+        emit_counted(
+            registry,
+            &classes,
+            root,
+            &graph,
+            plan,
+            codec.as_com_mut(),
+            GraphBudget::new(codec_limits, limits),
+        )?;
+    }
+    codec.as_com_mut().end_sequence()?;
+    codec.as_com_mut().finish()?;
+    let output = codec.query::<ISerializationOutputAbi>().map_err(|(status, _)| status)?;
+    let len = output.byte_len()?;
+    if usize::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)? > codec_limits.bytes {
+        return Err(NC_E_OUT_OF_RANGE);
+    }
+    neocogi_com::check_buffer_output::<u8>(len)?;
+    Ok(output)
+}
+
+/// Writes a counted document's shared definitions and root from validated postorder.
+fn emit_counted(
+    registry: &ConstructorRegistry,
+    classes: &[TypeId],
+    root: SaveRoot<'_>,
+    graph: &Graph,
+    plan: RootPlan,
+    codec: ComMut<'_, ISerializerAbi>,
+    mut budget: GraphBudget,
+) -> Result<(), NcStatus> {
+    let boxed = matches!(root, SaveRoot::Box(_));
     charge_envelope(&mut budget, classes.len())?;
     let known_objects = graph.order.len().checked_add(usize::from(boxed)).ok_or(NC_E_OUT_OF_RANGE)?;
     budget.reserve_objects(known_objects)?;
     budget.enter_write_envelope(2)?;
     let mut emission = Save {
         registry,
-        classes: &classes,
-        phase: Phase::Emit { graph: &graph, codec: codec.as_com_mut() },
+        classes,
+        phase: Phase::Emit { graph, codec },
         budget,
     };
     // Reserve the fixed root and shared definition frames before any second
@@ -835,16 +929,7 @@ pub(crate) fn save(
             unreachable!("postorder entry")
         };
         let source = SharedBorrow::from_arc(&retained.owner);
-        emission.relay(|codec| {
-            codec.begin_record(3)?;
-            codec.field(text("id"))
-        })?;
-        emission.emit_guid(index.id())?;
-        emission.relay(|codec| {
-            codec.field(text("type_index"))?;
-            codec.serialize_u32(retained.type_index)?;
-            codec.field(text("fields"))
-        })?;
+        emission.begin_definition(index, retained.type_index)?;
         let limits = emission.budget.paths();
         let mut dependencies = Dependencies {
             start: limits,
@@ -880,19 +965,7 @@ pub(crate) fn save(
         }
         _ => unreachable!("the declared root policy remains fixed"),
     }
-    emission.relay(|codec| {
-        codec.end_variant()?;
-        codec.end_sequence()?;
-        codec.finish()
-    })?;
-    drop(emission);
-    let output = codec.query::<ISerializationOutputAbi>().map_err(|(status, _)| status)?;
-    let len = output.byte_len()?;
-    if usize::try_from(len).map_err(|_| NC_E_OUT_OF_RANGE)? > codec_limits.bytes {
-        return Err(NC_E_OUT_OF_RANGE);
-    }
-    neocogi_com::check_buffer_output::<u8>(len)?;
-    Ok(output)
+    emission.relay(|codec| codec.end_variant())
 }
 
 /// The document array, type array and definitions array are each one value.

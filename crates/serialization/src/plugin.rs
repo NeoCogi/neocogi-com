@@ -20,6 +20,8 @@ impl ISerializationPlugin for Formats {
             "ncb" => Ok(crate::ncb::factory()),
             #[cfg(feature = "json")]
             "json" => Ok(crate::json::factory()),
+            #[cfg(feature = "json")]
+            "json-graph" => Ok(crate::json::graph_factory()),
             _ => Err(NC_E_NOINTERFACE),
         }
     }

@@ -22,7 +22,8 @@ format boundary consists of explicit C-compatible COM calls.
 
 | Interface | Responsibility | Lifetime |
 | --- | --- | --- |
-| `ISerializationPlugin` | Select `ncb` or `json`; NCB is always default | Shared static or dynamic plugin root |
+| `ISerializationPlugin` | Select `ncb`, `json` or `json-graph`. NCB is always the default. | Shared static or dynamic plugin root |
+| `ISerializationSequenceAssembly` | Optional assembly of a sequence from complete codec-owned values in caller-supplied order | Exclusive projection of the selected serializer session |
 | `ISerializationDiagnostics` | Read the first failure and copy its message/path | Borrowed projection of a failed owning session |
 | `ISerializationFormat` | Create bounded document sessions | Shared COM factory; suitable for a plugin root |
 | `ISerializer` | Accept typed scalars, named fields and container operations; finish one document | Exclusive `ComBox` for owned implementations |

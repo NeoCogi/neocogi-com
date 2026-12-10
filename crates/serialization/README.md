@@ -35,8 +35,11 @@ fn select_json(formats: &ComArc<ISerializationPluginAbi>) -> Result<ComArc<ISeri
 }
 ```
 
-`default_format()` always returns NCB. Explicit selection returns
-`NC_E_NOINTERFACE` for an unknown name or for `json` when its feature is disabled.
+`default_format()` always returns NCB. `json` uses counted containers.
+`json-graph` also offers sequence assembly so the host can save an object
+graph with one call per provider. Both options write the same JSON and share
+the same reader. Explicit selection returns `NC_E_NOINTERFACE` for unknown
+names and for either JSON option when the `json` feature is disabled.
 
 Default features provide the static plugin and owned sessions using `alloc`.
 The implementation needs no `std` or runtime API feature. Without default

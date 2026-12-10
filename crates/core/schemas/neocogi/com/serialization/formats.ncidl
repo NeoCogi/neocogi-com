@@ -122,6 +122,16 @@ interface ISerializationOutput {
     fn copy_to(&self, output: &mut [u8]) -> Result<u64>;
 }
 
+/// An optional serializer capability for producing values before their sequence order is known.
+interface ISerializationSequenceAssembly {
+    /// Starts one sequence in the current document. A false result leaves the writer unchanged.
+    /// If trailing_first is true, the first completed value becomes the sibling after the sequence.
+    fn begin_sequence_assembly(&mut self, trailing_first: bool) -> Result<bool>;
+    /// Finishes with a permutation of the completed sequence value indices, starting at zero.
+    /// The trailing sibling, if present, is excluded from indices and placed after the sequence.
+    fn end_sequence_assembly(&mut self, order: &[u32]) -> Result<()>;
+}
+
 /// A format plugin's shared root; each document receives its own exclusive session.
 interface ISerializationFormat {
     /// Creates a bounded serializer with format-owned output storage.
@@ -134,7 +144,7 @@ interface ISerializationFormat {
 interface ISerializationPlugin {
     /// Returns the unconditional default NCB format factory.
     fn default_format(&self) -> Result<ComArc<ISerializationFormat>>;
-    /// Selects ncb or json; disabled and unknown names return NC_E_NOINTERFACE.
+    /// Selects ncb, json or json-graph; disabled and unknown names return NC_E_NOINTERFACE.
     fn format(&self, name: &str) -> Result<ComArc<ISerializationFormat>>;
 }
 

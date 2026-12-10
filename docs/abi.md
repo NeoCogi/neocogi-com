@@ -1427,8 +1427,8 @@ the exact shared or boxed root borrow, the caller-selected format and the
 caller's graph limits. The context remains shared-borrowed through all
 synchronous graph callbacks. Registration and destruction require exclusive
 access. Counted formats write the type GUID table before any object calls.
-The host retains one original `IUnknown` credit per shared definition across
-both traversals. In discovery, it records Arc occurrences from a shared
+The host retains one original `IUnknown` credit per shared definition for the
+duration of save. In discovery, it records Arc occurrences from a shared
 definition or boxed root and its inline box writers. The host invokes the
 recorded shared providers after the enclosing writer returns. An inline box
 provider runs synchronously within its owner borrow. A scoped writer reports
@@ -1437,11 +1437,17 @@ the shared providers queued during that call.
 
 The host checks a shared definition's wire and callback scopes independently
 of the scopes in which its reference was written. Owning and release paths
-still include the inline boxes and aggregates at each reference. The second
-traversal emits shared definitions in postorder and checks the same ordered
-owning references and paths. A weak target must have a strong definition in
-the document. Object IDs identify allocations within one document. The caller
-supplies a stable view throughout both passes, including across reentry.
+still include the inline boxes and aggregates at each reference. A weak target
+must have a strong definition in the document. Object IDs identify allocations
+within one document. The caller supplies a stable view throughout save,
+including across reentry.
+
+For a counted serializer, a second traversal emits shared definitions in
+postorder and checks the same ordered owning references and paths. When the
+selected serializer accepts the optional
+`ISerializationSequenceAssembly` capability, the host writes providers once
+and orders the codec's completed shared definitions before finishing the graph.
+The saved document has the same structure and restore order.
 After successful codec finish and byte length admission, native save initializes
 its writable result slot with the exact boxed `ISerializationOutput` pair.
 The caller owns that result independently of the save borrows and releases it

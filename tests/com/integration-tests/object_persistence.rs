@@ -61,7 +61,11 @@ fn graph_save_and_restore_can_retry_after_allocation_refusal() {
     registry.register_arc::<Value>().unwrap();
     let value = ComArc::<IUnknown>::new(Value { data: 73 });
     let limits = GraphLimits::default();
-    for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
+    for factory in [
+        neocogi_com_serialization::ncb::factory(),
+        neocogi_com_serialization::json::factory(),
+        neocogi_com_serialization::json::graph_factory(),
+    ] {
         let format = neocogi_com_sdk::serialization::Format::new(factory, Limits::default());
         let probe = allocation_probe::Probe::start(None);
         let saved = save_arc(&format, &registry, &value, limits);
@@ -761,6 +765,56 @@ mod shared_traversal {
             });
             assert_eq!(save_arc(&format, &registry, &incomplete, limits), Err(NC_E_INVALID_ARG), "{codec} orphan weak");
         }
+    }
+
+    #[test]
+    fn graph_json_runs_each_writer_once_and_preserves_counted_wire_order() {
+        let runtime = neocogi_com_host::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<Link>().unwrap();
+        registry.register_arc::<Leaf>().unwrap();
+        registry.register_box::<InlineRoot>().unwrap();
+        registry.register_arc::<AliasedRoot>().unwrap();
+        let counted = Format::new(neocogi_com_serialization::json::factory(), Limits::default());
+        let assembly = Format::new(neocogi_com_serialization::json::graph_factory(), Limits::default());
+        let limits = GraphLimits::default();
+
+        let shared = chain(3);
+        let root = ComArc::<IUnknown>::new(AliasedRoot {
+            weak: WeakSlot::try_new(Some(shared.try_downgrade().unwrap())).unwrap(),
+            direct: shared.try_clone().unwrap(),
+            inline: ComBox::new(InlineRoot {
+                child: shared.try_clone().unwrap(),
+                refuse: None,
+            }),
+        });
+        let expected = save_arc(&counted, &registry, &root, limits).unwrap();
+        WRITES.set(0);
+        let bytes = save_arc(&assembly, &registry, &root, limits).unwrap();
+        assert_eq!(WRITES.get(), 5);
+        assert_eq!(bytes, expected);
+        let restored = restore_arc::<IUnknown>(&counted, &registry, &bytes, limits).unwrap();
+        assert_eq!(save_arc(&counted, &registry, &restored, limits).unwrap(), expected);
+
+        let boxed = ComBox::<IUnknown>::new(InlineRoot { child: shared, refuse: None });
+        let expected = save_box(&counted, &registry, &boxed, limits).unwrap();
+        WRITES.set(0);
+        let bytes = save_box(&assembly, &registry, &boxed, limits).unwrap();
+        assert_eq!(WRITES.get(), 4);
+        assert_eq!(bytes, expected);
+        let restored = restore_box::<IUnknown>(&counted, &registry, &bytes, limits).unwrap();
+        assert_eq!(save_box(&counted, &registry, &restored, limits).unwrap(), expected);
+
+        // The same graph bounds apply to the selected assembly session.
+        let deepest = chain(48);
+        WRITES.set(0);
+        let bytes = save_arc(&assembly, &registry, &deepest, limits).unwrap();
+        assert_eq!(WRITES.get(), 48);
+        restore_arc::<IUnknown>(&counted, &registry, &bytes, limits).unwrap();
+        let beyond = chain(49);
+        WRITES.set(0);
+        assert_eq!(save_arc(&assembly, &registry, &beyond, limits), Err(NC_E_OUT_OF_RANGE));
+        assert_eq!(WRITES.get(), 48);
     }
 
     #[test]

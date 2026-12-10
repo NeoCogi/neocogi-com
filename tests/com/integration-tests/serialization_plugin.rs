@@ -57,7 +57,7 @@ fn native_shim_supplies_formats_and_failure_details() {
     stage.close().unwrap();
 }
 
-/// Acquires both built-in formats, exercises calls, and copies back diagnostics.
+/// Acquires the built-in formats, exercises calls, and copies back diagnostics.
 fn exercise_staged_plugin(artifact: &Path) {
     let runtime = neocogi_com_host::initialize_runtime();
     // SAFETY: The parent stages a trusted local build of the production plugin.
@@ -69,11 +69,14 @@ fn exercise_staged_plugin(artifact: &Path) {
         active: true,
         weight: 0.125,
     };
-    for name in ["ncb", "json"] {
+    for name in ["ncb", "json", "json-graph"] {
         let format = Format::new(root.format(NcCopyFromBufferOffset::new(0, name.as_bytes())).unwrap(), Limits::default());
         let bytes = format.serialize(&value).unwrap();
         assert_eq!(format.deserialize::<State>(&bytes).unwrap(), value);
         persistence_round_trip(&runtime, &format);
+        if name == "json-graph" {
+            reject_invalid_assembly(&format);
+        }
         if name == "json" {
             let error = format.deserialize::<State>(br#"{"count":true,"label":"bad","active":true}"#).unwrap_err();
             assert_eq!(error.path, "$.count");
@@ -87,6 +90,23 @@ fn exercise_staged_plugin(artifact: &Path) {
     }
     let default = Format::new(root.default_format().unwrap(), Limits::default());
     assert!(default.serialize(&value).unwrap().starts_with(b"NCB\x01"));
+}
+
+/// A bad order aborts the exclusive session before it publishes bytes.
+fn reject_invalid_assembly(format: &Format) {
+    use neocogi_com_sdk::{NC_E_INVALID_ARG, NcCopyFromBufferOffset};
+    use neocogi_com_sdk::serialization::{ISerializationOutputAbi, ISerializationSequenceAssemblyAbi};
+
+    for order in [&[0, 0][..], &[0, 2], &[0]] {
+        let mut serializer = format.serializer().unwrap();
+        assert!(serializer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().begin_sequence_assembly(false).unwrap());
+        serializer.as_com_mut().serialize_u32(100).unwrap();
+        serializer.as_com_mut().serialize_u32(200).unwrap();
+        let mut assembly = serializer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap();
+        assert_eq!(assembly.end_sequence_assembly(NcCopyFromBufferOffset::new(0, order)), Err(NC_E_INVALID_ARG));
+        assert_eq!(serializer.as_com_mut().finish(), Err(NC_E_INVALID_ARG));
+        assert!(serializer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().is_err());
+    }
 }
 
 /// Exercises the graph API using the format from the independently loaded codec.

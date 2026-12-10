@@ -148,7 +148,7 @@ checks the canonical bytes and saved GUID against a generated Rust class.
 
 ## Object order and ownership
 
-A counted writer traverses live objects twice. During discovery the host uses
+The counted NCB and JSON writers traverse live objects twice. During discovery the host uses
 one allocation-address map to index its shared definitions and weak pins. The
 first strong encounter retains one credit for the original `IUnknown` pair.
 Repeated Arc fields refer to the same definition. The host borrows
@@ -162,13 +162,21 @@ owner borrow.
 A weak-first reference can reserve a file ID and keep a temporary weak credit
 for address stability without promoting the target. The host releases this pin
 after retaining the same allocation strongly. Every weak target must have a
-strong definition. Owning cycles return `NC_E_INVALID_ARG`. In the second
-pass, the host emits shared definitions after their owning dependencies and
-checks the same ordered Arc occurrences and their ownership and release paths.
+strong definition. Owning cycles return `NC_E_INVALID_ARG`. With a counted
+serializer, the second pass emits shared definitions after their owning
+dependencies and checks the same ordered Arc occurrences and their ownership
+and release paths.
 File IDs are deterministic for the same discovery order and identify
 allocations within one document. A different discovery order may assign
-different IDs. Callers preserve the saved view across both passes and
+different IDs. Callers preserve the saved view throughout save, including
 callback reentry.
+
+The optional `json-graph` format uses a signed sequence assembly interface
+from the serializer. It writes each provider once during the same host
+discovery walk. The codec owns each completed value in its own storage until
+the host supplies the shared definitions' postorder. An inline boxed root
+assembled first is placed after the shared definitions. The finished document
+has the same structure and restore order as counted JSON.
 
 The first error recorded by a scoped writer takes precedence over the status
 returned by that provider. When the current provider returns an error after
