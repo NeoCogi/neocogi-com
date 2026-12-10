@@ -342,7 +342,7 @@ fn cargo_artifacts_reject_missing_foreign_duplicate_and_renamed_roots() -> Resul
         fs::write(&executable, name)?;
         let source = owner.path().join(format!("support/{name}_cases.rs"));
         fs::write(&source, "// cases")?;
-        records.push(json!({"reason":"compiler-artifact", "manifest_path":manifest, "target":{"name":name,"kind":["test"],"src_path":source},"profile":{"test":true},"executable":executable,"fresh":false}));
+        records.push(json!({"reason":"compiler-artifact", "manifest_path":manifest, "target":{"name":name,"kind":["test"],"crate_types":["bin"],"src_path":source},"profile":{"test":true},"executable":executable,"filenames":[executable],"fresh":false}));
     }
     let admit = |rows: &[Value]| qualification_artifacts(&rows.iter().map(Value::to_string).collect::<Vec<_>>().join("\n"), &manifest);
     for fresh in [false, true] {

@@ -5,11 +5,12 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 pub(crate) use crate::native_fixture::require_named_execution;
 use crate::{
+    artifacts::{NativeOutput, compiler_artifacts, native_artifact},
     native_fixture::{NATIVE_C_CASES, require_native_c_execution},
     process::{Result, Runner, require_file, sources},
 };
@@ -359,54 +360,21 @@ fn library(name: &str) -> Result<String> {
     }
 }
 
-/// Cargo's compiler-artifact envelope; other message types are ignored explicitly.
-#[derive(Deserialize)]
-struct Artifact {
-    /// Protocol discriminator.
-    reason: String,
-    /// Owner's manifest, present for compiler artifacts.
-    manifest_path: Option<PathBuf>,
-    /// Executable-producing target identity.
-    target: Option<Target>,
-    /// Test-profile identity; fresh and cached messages are equally authoritative.
-    profile: Option<ArtifactProfile>,
-    /// Only executable artifacts are admitted as qualification test roots.
-    executable: Option<PathBuf>,
-}
-/// Identity fields necessary to distinguish a maintained test from another binary.
-#[derive(Deserialize)]
-struct Target {
-    /// Cargo target name.
-    name: String,
-    /// Must be exactly one test kind.
-    kind: Vec<String>,
-    /// Actual maintained source root.
-    src_path: PathBuf,
-}
-/// Test status is separate from target name and kind.
-#[derive(Deserialize)]
-struct ArtifactProfile {
-    /// Whether Cargo compiled a test harness.
-    test: bool,
-}
-
 /// Admit the complete, distinct expected executables from fresh or cached Cargo JSON.
 pub(crate) fn qualification_artifacts(output: &str, manifest: &Path) -> Result<BTreeMap<String, PathBuf>> {
     let mut result = BTreeMap::new();
-    for line in output.lines().filter(|line| line.starts_with('{')) {
-        let artifact: Artifact = serde_json::from_str(line)?;
-        if artifact.reason != "compiler-artifact" {
-            continue;
-        }
+    let owner = manifest.canonicalize()?;
+    for artifact in compiler_artifacts(output) {
+        let artifact = artifact?;
         let Some(executable) = artifact.executable else {
             continue;
         };
-        let target = artifact.target.ok_or("missing artifact target")?;
+        let target = artifact.target;
         let expected = manifest.parent().unwrap().join(format!("../../support/{}_cases.rs", target.name));
         if !RUNTIME_TESTS.iter().any(|(name, _)| *name == target.name)
-            || artifact.manifest_path.ok_or("missing artifact manifest")?.canonicalize()? != manifest.canonicalize()?
+            || artifact.manifest_path.canonicalize()? != owner
             || target.kind != ["test"]
-            || !artifact.profile.is_some_and(|p| p.test)
+            || !artifact.profile.test
             || target.src_path.canonicalize()? != expected.canonicalize()?
             || result.contains_key(&target.name)
         {
@@ -420,6 +388,17 @@ pub(crate) fn qualification_artifacts(output: &str, manifest: &Path) -> Result<B
     }
     Ok(result)
 }
+
+/// Copies the selected artifact and verifies the relocated bytes before removing its build directory.
+fn copy_artifact(original: &Path, relocated: &Path) -> Result<()> {
+    let expected = Sha256::digest(fs::read(original)?);
+    fs::copy(original, relocated)?;
+    if Sha256::digest(fs::read(relocated)?) != expected {
+        return Err(format!("relocated Cargo artifact differs from {}", original.display()).into());
+    }
+    Ok(())
+}
+
 /// Run relocated full host suites and bind their evidence to unchanged file bytes.
 fn qualification_tests(runner: &Runner, artifacts: BTreeMap<String, PathBuf>) -> Result<Value> {
     let mut evidence = serde_json::Map::new();
@@ -533,9 +512,10 @@ fn execute(runner: &Runner, case: Case, linked: bool, sanitizer: Option<Sanitize
         let executable = format!("neocogi-example-com{}", std::env::consts::EXE_SUFFIX);
         let plugin = library("nc_example_com")?;
         let peer = library("nc_registry_peer")?;
-        let mut peer_args = manifest_args(&runner.root, "rustc", "tests/com/integration-tests/fixtures/registry-peer/Cargo.toml");
+        let peer_dir = "tests/com/integration-tests/fixtures/registry-peer";
+        let mut peer_args = manifest_args(&runner.root, "rustc", &format!("{peer_dir}/Cargo.toml"));
         peer_args.extend(words(&["--lib", "--crate-type", "cdylib", "--features", "dynamic-plugin"]));
-        for (role, build, args, filename) in [
+        for (role, build, mut args, directory, name, source, kind, filename) in [
             (
                 "plugin",
                 case.plugin,
@@ -549,24 +529,39 @@ fn execute(runner: &Runner, case: Case, linked: bool, sanitizer: Option<Sanitize
                     "--features",
                     "dynamic-plugin",
                 ]),
+                "examples/com-plugin",
+                "nc_example_com",
+                "src/lib.rs",
+                NativeOutput::Library,
                 &plugin,
             ),
-            ("peer", case.plugin, peer_args, &peer),
+            (
+                "peer",
+                case.plugin,
+                peer_args,
+                peer_dir,
+                "nc_registry_peer",
+                "src/lib.rs",
+                NativeOutput::Library,
+                &peer,
+            ),
             (
                 "host",
                 case.host,
                 words(&["build", "-p", "neocogi-example-com-host", "--bin", "neocogi-example-com"]),
+                "examples/com-host",
+                "neocogi-example-com",
+                "src/main.rs",
+                NativeOutput::Executable,
                 &executable,
             ),
         ] {
             let target = work.join(role);
-            cargo(runner, build, &target, &args, native, sanitizer, &[])?;
-            let artifact = target
-                .join(native)
-                .join(if build.profile == "dev" { "debug" } else { build.profile })
-                .join(filename);
-            require_file(&artifact)?;
-            fs::copy(artifact, stage.join(filename))?;
+            args.push("--message-format=json-render-diagnostics".into());
+            let messages = cargo(runner, build, &target, &args, native, sanitizer, &[])?;
+            let directory = runner.root.join(directory);
+            let artifact = native_artifact(&messages, &directory.join("Cargo.toml"), name, Some(&directory.join(source)), kind)?;
+            copy_artifact(&artifact, &stage.join(filename))?;
             clean(runner, build, &target)?;
             if target.exists() {
                 return Err(format!("build target survived cleanup: {}", target.display()).into());
@@ -588,14 +583,14 @@ fn execute(runner: &Runner, case: Case, linked: bool, sanitizer: Option<Sanitize
             let manifest = runner.root.join("tests/com/integration-tests/fixtures/host-runtime/Cargo.toml");
             require_file(&manifest.with_file_name("Cargo.lock"))?;
             let mut args = manifest_args(&runner.root, "test", "tests/com/integration-tests/fixtures/host-runtime/Cargo.toml");
-            args.extend(words(&["--tests", "--no-run", "--message-format=json"]));
+            args.extend(words(&["--tests", "--no-run", "--message-format=json-render-diagnostics"]));
             let output = cargo(runner, case.host, &target, &args, native, sanitizer, &[])?;
             let qualification = work.join("qualification");
             fs::create_dir(&qualification)?;
             let mut artifacts = BTreeMap::new();
             for (name, original) in qualification_artifacts(&output, &manifest)? {
                 let destination = qualification.join(original.file_name().unwrap());
-                fs::copy(original, &destination)?;
+                copy_artifact(&original, &destination)?;
                 artifacts.insert(name, destination);
             }
             clean(runner, case.host, &target)?;

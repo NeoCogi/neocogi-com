@@ -6,6 +6,7 @@ use std::{
 };
 use flate2::read::GzDecoder;
 use crate::{
+    artifacts::{NativeOutput, native_artifact},
     compatibility::{IMPORTED_INTERFACE_IMPLEMENTATION_TEST, SHARED_SOURCE_CONSUMER_TEST, require_named_execution, words},
     process::{Result, Runner},
 };
@@ -148,15 +149,6 @@ fn consumers(repository: &Path, root: &Path, version: &str) -> Result<()> {
     Ok(())
 }
 
-/// Native output requested from Cargo; library and executable records differ.
-#[derive(Clone, Copy)]
-enum NativeOutput {
-    /// One cdylib filename selected for the running platform.
-    Library,
-    /// One ordinary, non-test executable reported by Cargo.
-    Executable,
-}
-
 /// Build the native codec shim and publish its hyphenated deployment filename.
 pub(crate) fn stage_serialization(runner: &Runner, directory: &Path) -> Result<()> {
     let (package, manifest_dir) = SERIALIZATION_PLUGIN;
@@ -182,7 +174,7 @@ pub(crate) fn stage_serialization(runner: &Runner, directory: &Path) -> Result<(
         ],
     )?;
     let target = package.replace('-', "_");
-    let artifact = native_artifact(&output, &manifest, &target, NativeOutput::Library)?;
+    let artifact = native_artifact(&output, &manifest, &target, None, NativeOutput::Library)?;
     let filename = format!("{}{package}{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
     fs::create_dir_all(directory)?;
     let deployed = directory.join(filename);
@@ -194,48 +186,6 @@ pub(crate) fn stage_serialization(runner: &Runner, directory: &Path) -> Result<(
     pending.persist(&deployed)?;
     println!("Staged {}", deployed.display());
     Ok(())
-}
-
-/// Select one actual fresh/cached artifact by manifest, target and output kind.
-/// Reject ambiguous or missing outputs instead of guessing target directories.
-fn native_artifact(output: &str, manifest: &Path, name: &str, kind: NativeOutput) -> Result<std::path::PathBuf> {
-    let manifest = manifest.canonicalize()?;
-    let mut selected = BTreeSet::new();
-    for line in output.lines().filter(|line| line.starts_with('{')) {
-        let record: serde_json::Value = serde_json::from_str(line)?;
-        if record["reason"] != "compiler-artifact" || record["target"]["name"] != name || record["profile"]["test"] != false {
-            continue;
-        }
-        let Some(owner) = record["manifest_path"].as_str() else { continue };
-        if Path::new(owner).canonicalize()? != manifest {
-            continue;
-        }
-        match kind {
-            NativeOutput::Executable if record["target"]["kind"] == serde_json::json!(["bin"]) => {
-                if let Some(path) = record["executable"].as_str() {
-                    selected.insert(std::path::PathBuf::from(path));
-                }
-            }
-            NativeOutput::Library
-                if record["target"]["kind"] == serde_json::json!(["cdylib"]) && record["target"]["crate_types"] == serde_json::json!(["cdylib"]) =>
-            {
-                let filename = format!("{}{name}{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
-                for path in record["filenames"].as_array().ok_or("missing Cargo artifact filenames")? {
-                    let path = Path::new(path.as_str().ok_or("invalid Cargo artifact filename")?);
-                    if path.file_name().is_some_and(|actual| actual == filename.as_str()) {
-                        selected.insert(path.to_path_buf());
-                    }
-                }
-            }
-            NativeOutput::Executable | NativeOutput::Library => {}
-        }
-    }
-    if selected.len() != 1 {
-        return Err(format!("expected one native artifact for {name}, found {}", selected.len()).into());
-    }
-    let path = selected.into_iter().next().unwrap();
-    crate::process::require_file(&path)?;
-    Ok(path.canonicalize()?)
 }
 
 /// Verify native normal/build dependencies by their resolved package IDs.
@@ -352,19 +302,19 @@ fn walkthrough(runner: &Runner, version: &str) -> Result<()> {
                 "build",
                 "--manifest-path",
                 manifest.to_str().ok_or("non-UTF8 tutorial manifest")?,
-                "--message-format=json",
+                "--message-format=json-render-diagnostics",
                 "--locked",
             ],
         )
     };
-    let library = native_artifact(&build(&plugin)?, &plugin, "getting_started_plugin", NativeOutput::Library)?;
-    let executable = native_artifact(&build(&host)?, &host, "getting-started-host", NativeOutput::Executable)?;
+    let library = native_artifact(&build(&plugin)?, &plugin, "getting_started_plugin", None, NativeOutput::Library)?;
+    let executable = native_artifact(&build(&host)?, &host, "getting-started-host", None, NativeOutput::Executable)?;
     let output = runner.run(executable, [library.as_os_str()])?;
     if output.trim() != "2 + 3 = 5" {
         return Err(format!("unexpected tutorial output: {output}").into());
     }
     let inspector = runner.root.join(format!("neocogi-inspect-{version}/Cargo.toml"));
-    let executable = native_artifact(&build(&inspector)?, &inspector, "neocogi-inspect", NativeOutput::Executable)?;
+    let executable = native_artifact(&build(&inspector)?, &inspector, "neocogi-inspect", None, NativeOutput::Executable)?;
     let output = runner.run(&executable, ["dump".as_ref(), library.as_os_str()])?;
     let metadata: serde_json::Value = serde_json::from_str(&output)?;
     let signature = metadata["factory"]["root_factory_signature"]
@@ -543,31 +493,42 @@ mod tests {
         let owner = tempfile::tempdir()?;
         let manifest = owner.path().join("Cargo.toml");
         let other_manifest = owner.path().join("other.toml");
+        let source = owner.path().join("main.rs");
         fs::write(&manifest, "[package]")?;
         fs::write(&other_manifest, "[package]")?;
+        fs::write(&source, "fn main() {}")?;
         let executable = owner.path().join("probe");
         let other_executable = owner.path().join("other");
         fs::write(&executable, b"artifact")?;
         fs::write(&other_executable, b"artifact")?;
         let record = serde_json::json!({
             "reason": "compiler-artifact", "manifest_path": manifest,
-            "target": {"name": "probe", "kind": ["bin"]},
-            "profile": {"test": false}, "executable": executable, "fresh": true,
+            "target": {"name": "probe", "kind": ["bin"], "crate_types": ["bin"], "src_path": source},
+            "profile": {"test": false}, "executable": executable, "filenames": [executable], "fresh": true,
         });
-        assert_eq!(
-            native_artifact(&record.to_string(), &manifest, "probe", NativeOutput::Executable)?,
-            executable.canonicalize()?
-        );
+        let select = |rows: &str| native_artifact(rows, &manifest, "probe", Some(&source), NativeOutput::Executable);
+        assert_eq!(select(&record.to_string())?, executable.canonicalize()?);
         let mut wrong_owner = record.clone();
         wrong_owner["manifest_path"] = serde_json::json!(other_manifest);
-        assert!(native_artifact(&wrong_owner.to_string(), &manifest, "probe", NativeOutput::Executable).is_err());
+        assert!(select(&wrong_owner.to_string()).is_err());
+        let mut wrong_source = record.clone();
+        wrong_source["target"]["src_path"] = serde_json::json!(manifest);
+        assert!(select(&wrong_source.to_string()).unwrap_err().to_string().contains("source root"));
         let mut test = record.clone();
         test["profile"]["test"] = serde_json::json!(true);
-        assert!(native_artifact(&test.to_string(), &manifest, "probe", NativeOutput::Executable).is_err());
+        assert!(select(&test.to_string()).is_err());
         let mut different = record.clone();
         different["executable"] = serde_json::json!(other_executable);
-        assert!(native_artifact(&format!("{record}\n{different}"), &manifest, "probe", NativeOutput::Executable).is_err());
-        assert!(native_artifact(&record.to_string(), &manifest, "probe", NativeOutput::Library).is_err());
+        assert!(select(&format!("{record}\n{different}")).is_err());
+        assert!(native_artifact(&record.to_string(), &manifest, "probe", None, NativeOutput::Library).is_err());
+        let mut malformed = record.clone();
+        malformed["target"]["kind"] = serde_json::json!("bin");
+        assert!(
+            select(&format!("{{\"reason\":\"compiler-message\"}}\n{malformed}"))
+                .unwrap_err()
+                .to_string()
+                .contains("stdout line 2")
+        );
         Ok(())
     }
 

@@ -118,7 +118,9 @@ IDL consumer tests must actually execute successfully. All three native CI platf
 Compatibility accepts `--report PATH`. Relative paths belong to the caller's
 working directory. Receipts record the selected compiler/panic/LTO policies,
 nonempty exact and complete test execution, and SHA-256 of relocated host test
-executables. A new invocation writes `running` before validating or copying its
+executables. Native sample staging selects the files Cargo reports for the expected
+manifest, target kind and source, then verifies the copy under its deployment name.
+A new invocation writes `running` before validating or copying its
 checkout, including when the binary's original checkout no longer exists, then
 `passed` only after every selected case and source teardown finish; failures
 write `failed`, retaining completed cases. An interruption leaves `running`,
