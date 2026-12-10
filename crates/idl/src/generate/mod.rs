@@ -18,6 +18,7 @@ mod paths;
 mod persist_field;
 mod reachable_metadata;
 mod selection;
+mod unlinked_metadata;
 mod value;
 pub use paths::RustModulePaths;
 pub(crate) use paths::RustPath;
@@ -139,11 +140,11 @@ pub fn generate_rust_with_paths_and_source_map(
 }
 
 /// Admits Rust locations and lowers the selected module on the syntax worker.
-fn with_rust_generation<T: Send>(
-    graph: &ResolvedModules,
+fn with_rust_generation<'a, T: Send>(
+    graph: &'a ResolvedModules,
     module_name: &str,
-    paths: &RustModulePaths,
-    emit: impl FnOnce(&mut Generation<'_>, &ResolvedModule) -> Result<T, GenerateError> + Send,
+    paths: &'a RustModulePaths,
+    emit: impl FnOnce(&mut Generation<'a>, &'a ResolvedModule) -> Result<T, GenerateError> + Send,
 ) -> Result<T, GenerateError> {
     for name in paths.modules.keys().chain(paths.dependencies.keys()) {
         if graph.module(name).is_none() {
@@ -299,7 +300,11 @@ pub fn generate_scoped_serialization_adapters(graph: &ResolvedModules, module_na
 /// Emits one module after validating backend mappings against its semantic graph.
 /// Generated support paths are absolute: local IDL declarations such as Option,
 /// Some and None must remain application names, never capture Rust scaffolding.
-fn generate_module(graph: &mut Generation<'_>, module: &ResolvedModule, mut source_map: Option<&mut crate::RustSourceMap>) -> Result<String, GenerateError> {
+fn generate_module<'a>(
+    graph: &mut Generation<'a>,
+    module: &'a ResolvedModule,
+    mut source_map: Option<&mut crate::RustSourceMap>,
+) -> Result<String, GenerateError> {
     let nonlocal = graph
         .graph
         .modules()
@@ -325,10 +330,11 @@ fn generate_module(graph: &mut Generation<'_>, module: &ResolvedModule, mut sour
         mapping::map_header(&source, module, map)?;
         line_offset = source.lines().count();
     }
+    let mut unlinked = unlinked_metadata::Definitions::default();
     for (index, origin) in module.source.declarations.iter().enumerate() {
         // Both pieces are already formatted Rust. Map the completed declaration
         // once, so its associated metadata and deep initializers share its cause.
-        let declaration = generate_declaration(graph, module, origin, index)?;
+        let declaration = generate_declaration(graph, module, origin, index, &mut unlinked)?;
         // Keep declarations visibly separated so generated files remain useful
         // during diagnostics, reviews, and editor navigation.
         source.push('\n');
@@ -339,6 +345,7 @@ fn generate_module(graph: &mut Generation<'_>, module: &ResolvedModule, mut sour
         }
         source.push_str(&declaration);
     }
+    unlinked.emit(graph, &mut source, source_map, line_offset)?;
     // Checks follow the mapped declarations so their addition cannot move the
     // authored-source ranges. The diagnostic itself names both selected owners.
     source.push_str(&format_rust(graph.bindings.assertions(&graph.support))?);
@@ -389,72 +396,67 @@ fn module_header(graph: &mut Generation<'_>, module: &ResolvedModule, import_pro
     Ok(source)
 }
 
-/// Completes one declaration with authoring metadata derived from its bound graph.
-/// Ordinary emission maps this with the declaration; allocation-free bootstrap
-/// emits ABI/implementation halves directly and intentionally omits these descriptions.
-fn generate_declaration_metadata(
-    graph: &Generation<'_>,
-    module: &ResolvedModule,
-    declaration: &Declaration,
+/// Completes one ordinary interface with authoring metadata derived from its bound graph.
+fn generate_interface_metadata<'a>(
+    graph: &Generation<'a>,
+    module: &'a ResolvedModule,
+    declaration: &'a Declaration,
     ancestry: &[interface_metadata::Projection<'_>],
+    unlinked: &mut unlinked_metadata::Definitions<'a>,
 ) -> Result<String, GenerateError> {
     let nc = &graph.support;
-    let description = if let DeclarationKind::Interface(_) = &declaration.kind {
-        let interface_member = rust_ident(crate::metadata_names::INTERFACE_METADATA_MEMBER)?;
-        let names_member = rust_ident(crate::metadata_names::MODULE_NAMES_MEMBER)?;
-        let abi_name = format!("{}{}", declaration.name, NcComInterfaceCompanion::Abi.suffix());
-        let abi = rust_ident(&abi_name)?;
-        let declaration_identity = module.declaration(&declaration.name).expect("resolved interface identity");
-        let qualified_name = Literal::string(&declaration_identity.qualified_name);
-        let identity = interface_metadata::identity(nc, declaration_identity);
-        let chain = ancestry.iter().map(|row| interface_metadata::identity(nc, row.identity));
-        let rust_abi = Literal::string(&public_rust_path(graph, module, &abi_name)?);
-        let methods = method_metadata::descriptions(graph, module, declaration)?;
-        let values = reachable_metadata::definitions(
-            graph,
-            ResolvedDeclaration {
-                module,
-                declaration,
-                identity: declaration_identity,
-            },
-        )?
-        .into_iter()
-        .map(|value| value_metadata(graph, value.module, value.declaration, false))
-        .collect::<Result<Vec<_>, _>>()?;
-        quote! {
-            impl #abi {
-                /// Callable interface identity, inherited methods and reachable value definitions.
-                pub const #interface_member: #nc::idl_metadata::InterfaceMetadata = #nc::idl_metadata::InterfaceMetadata {
-                    qualified_name: #qualified_name,
-                    identity: #identity,
-                    chain: &[#(#chain),*],
-                    rust_abi: #rust_abi,
-                    methods: &[#(#methods),*],
-                    values: &[#(#values),*],
-                    names: &self::#names_member,
-                };
-            }
+    let interface_member = rust_ident(crate::metadata_names::INTERFACE_METADATA_MEMBER)?;
+    let names_member = rust_ident(crate::metadata_names::MODULE_NAMES_MEMBER)?;
+    let abi_name = format!("{}{}", declaration.name, NcComInterfaceCompanion::Abi.suffix());
+    let abi = rust_ident(&abi_name)?;
+    let declaration_identity = module.declaration(&declaration.name).expect("resolved interface identity");
+    let qualified_name = Literal::string(&declaration_identity.qualified_name);
+    let identity = interface_metadata::identity(nc, declaration_identity);
+    let chain = ancestry.iter().map(|row| interface_metadata::identity(nc, row.identity));
+    let rust_abi = Literal::string(&public_rust_path(graph, module, &abi_name)?);
+    let methods = method_metadata::descriptions(graph, module, declaration)?;
+    let values = reachable_metadata::definitions(
+        graph,
+        ResolvedDeclaration {
+            module,
+            declaration,
+            identity: declaration_identity,
+        },
+    )?
+    .into_iter()
+    .map(|value| unlinked.member(graph, value))
+    .collect::<Result<Vec<_>, _>>()?;
+    format_rust(quote! {
+        impl #abi {
+            /// Callable interface identity, inherited methods and reachable value definitions.
+            pub const #interface_member: #nc::idl_metadata::InterfaceMetadata = #nc::idl_metadata::InterfaceMetadata {
+                qualified_name: #qualified_name,
+                identity: #identity,
+                chain: &[#(#chain),*],
+                rust_abi: #rust_abi,
+                methods: &[#(#methods),*],
+                values: &[#(self::#values),*],
+                names: &self::#names_member,
+            };
         }
-    } else {
-        generate_value_metadata(graph, module, declaration, true)?
-    };
-    format_rust(description)
+    })
 }
 
 /// The SDK implements the definition trait on the core-owned runtime value.
 /// Ordinary generated values also expose their inherent metadata constant.
-fn generate_value_metadata(
-    graph: &Generation<'_>, module: &ResolvedModule, declaration: &Declaration, inherent: bool,
-) -> Result<TokenStream, GenerateError> {
+fn generate_value_metadata(graph: &Generation<'_>, module: &ResolvedModule, declaration: &Declaration, inherent: bool) -> Result<TokenStream, GenerateError> {
     let nc = &graph.support;
     let value_member = rust_ident(crate::metadata_names::VALUE_METADATA_MEMBER)?;
     let name = rust_ident(&declaration.name)?;
-    let descriptor = value_metadata(graph, module, declaration, true)?;
+    let rust_type = public_rust_path(graph, module, &declaration.name)?;
+    let descriptor = value_metadata(graph, module, declaration, &rust_type, true)?;
     let definition = metadata_definition_ident(&declaration.name)?;
-    let inherent = inherent.then(|| quote! {
-        impl #name {
-            /// Source-level declaration shape and public Rust payload name, generated by IDL.
-            pub const #value_member: #nc::idl_metadata::TypeMetadata = #definition;
+    let inherent = inherent.then(|| {
+        quote! {
+            impl #name {
+                /// Source-level declaration shape and public Rust payload name, generated by IDL.
+                pub const #value_member: #nc::idl_metadata::TypeMetadata = #definition;
+            }
         }
     });
     Ok(quote! {
@@ -470,14 +472,20 @@ fn generate_value_metadata(
 
 /// Materializes a resolved definition as data, without requiring a Rust dependency
 /// on the package of a transitively referenced value.
-fn value_metadata(graph: &Generation<'_>, module: &ResolvedModule, declaration: &Declaration, linked: bool) -> Result<TokenStream, GenerateError> {
+fn value_metadata(
+    graph: &Generation<'_>,
+    module: &ResolvedModule,
+    declaration: &Declaration,
+    rust_type: &str,
+    linked: bool,
+) -> Result<TokenStream, GenerateError> {
     let nc = &graph.support;
     let identity = module.declaration(&declaration.name).expect("resolved declaration");
     let id = guid_literal(nc, identity.id);
     let abi_signature = signature_literal(identity.abi_signature);
     let standard_option = is_standard_option(graph, declaration);
     let qualified_name = Literal::string(&identity.qualified_name);
-    let rust_type = Literal::string(&public_rust_path(graph, module, &declaration.name)?);
+    let rust_type = Literal::string(rust_type);
     let shape = match &declaration.kind {
         DeclarationKind::Struct(record) => {
             let fields = field_metadata(graph, module, &record.fields, linked)?;
@@ -722,7 +730,13 @@ fn generate_imports(graph: &mut Generation<'_>, module: &ResolvedModule, import_
 }
 
 /// Generates one public declaration from its resolved source-order identity.
-fn generate_declaration(graph: &mut Generation<'_>, module: &ResolvedModule, declaration: &Declaration, source_index: usize) -> Result<String, GenerateError> {
+fn generate_declaration<'a>(
+    graph: &mut Generation<'a>,
+    module: &'a ResolvedModule,
+    declaration: &'a Declaration,
+    source_index: usize,
+    unlinked: &mut unlinked_metadata::Definitions<'a>,
+) -> Result<String, GenerateError> {
     let identity = module
         .declarations
         .get(source_index)
@@ -737,12 +751,12 @@ fn generate_declaration(graph: &mut Generation<'_>, module: &ResolvedModule, dec
             let abi = parts.abi;
             let implementation = parts.implementation;
             let mut output = format_rust(quote! { #abi #implementation })?;
-            output.push_str(&generate_declaration_metadata(graph, module, declaration, &ancestry)?);
+            output.push_str(&generate_interface_metadata(graph, module, declaration, &ancestry, unlinked)?);
             return Ok(output);
         }
     }?;
     output.push_str(&format_rust(binding_proof(&rust_ident(&declaration.name)?, identity.rust_binding))?);
-    output.push_str(&generate_declaration_metadata(graph, module, declaration, &[])?);
+    output.push_str(&format_rust(generate_value_metadata(graph, module, declaration, true)?)?);
     output.push_str(&persist_field::generate_field_support(graph, module, declaration, identity)?);
     Ok(output)
 }

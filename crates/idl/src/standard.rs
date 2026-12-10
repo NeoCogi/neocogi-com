@@ -58,7 +58,8 @@ pub(crate) fn reserved_owner_diagnostic(module: &str) -> crate::Diagnostic {
 /// replace the meaning or fingerprint of the shipped standard library.
 pub(crate) fn attach(mut modules: Vec<Module>) -> Result<Vec<Module>, ModuleGraphError> {
     // Tested syntax is not proof that the OS can start another syntax worker.
-    let standard = crate::parse_module(std::path::Path::new("neocogi/lang.ncidl"), LANGUAGE_SOURCE).map_err(ModuleGraphError::BundledSource)?;
+    let standard = crate::parse_module(std::path::Path::new("neocogi/lang.ncidl"), LANGUAGE_SOURCE)
+        .map_err(|source| ModuleGraphError::BundledSource { module: LANGUAGE_MODULE, source })?;
     if let Some(module) = modules.iter().find(|module| is_bundled_module(&module.name.to_string())) {
         return Err(ResolutionError {
             diagnostics: vec![reserved_owner_diagnostic(&module.name.to_string())],
@@ -78,7 +79,7 @@ pub(crate) fn attach(mut modules: Vec<Module>) -> Result<Vec<Module>, ModuleGrap
                     file.parent().expect("bundled source part has a logical module directory"),
                     &[crate::ModuleSource { path: file, text: source }],
                 )
-                .map_err(ModuleGraphError::BundledSource)?,
+                .map_err(|source| ModuleGraphError::BundledSource { module: name, source })?,
             );
         }
     }

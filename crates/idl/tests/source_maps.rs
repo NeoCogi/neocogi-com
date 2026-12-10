@@ -102,6 +102,66 @@ fn source_maps_are_deterministic_and_round_trip() {
     assert_eq!(decoded, first.source_map);
 }
 
+/// A pooled definition maps to its provider's fields and each use maps to its own interface.
+#[test]
+fn shared_reflection_keeps_supplier_fields_and_requesting_interfaces() {
+    let provider = "struct Record { item: u32 } enum Choice: u8 { Named { key: u32 }, Tuple(Record) }";
+    let requester = "extern proof.provider;
+        interface First { fn get(&self) -> Result<proof::provider::Choice>; }
+        interface Second { fn get(&self) -> Result<proof::provider::Choice>; }";
+    let graph = resolve_modules(vec![
+        neocogi_idl::parse_module(Path::new("proof/provider.ncidl"), provider).unwrap(),
+        neocogi_idl::parse_module(Path::new("proof/requester.ncidl"), requester).unwrap(),
+    ])
+    .unwrap();
+    let generated = generate_rust_with_source_map(&graph, "proof.requester").unwrap();
+    let map = &generated.source_map;
+    for (field, idl) in [("::item", "item:"), ("::Named::key", "key:"), ("::Tuple::0", "Tuple(")] {
+        let mut entries = map
+            .mappings
+            .iter()
+            .filter(|entry| entry.kind == SourceMapKind::Field && entry.name.ends_with(field));
+        let entry = entries.next().unwrap_or_else(|| panic!("unmapped {field}"));
+        assert!(entries.next().is_none(), "duplicate {field} metadata");
+        assert_eq!(map.sources[entry.original.source].path, "proof/provider.ncidl");
+        assert_eq!(entry.original.range.start, position(provider, idl));
+        assert_eq!(map.lookup(entry.generated.start), Some(entry));
+    }
+    let references = generated
+        .source
+        .lines()
+        .enumerate()
+        .flat_map(|(line, text)| text.match_indices("self::__nc_idl_type_definition_").map(move |(column, _)| (line, column)))
+        .map(|(line, column)| {
+            let entry = map.lookup(SourceMapPosition { line: line + 1, column: column + 1 }).unwrap();
+            assert_eq!(map.sources[entry.original.source].path, "proof/requester.ncidl");
+            assert_eq!(entry.kind, SourceMapKind::Constant);
+            entry.original.range.start
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(references, ["First", "First", "Second", "Second"].map(|owner| position(requester, owner)));
+}
+
+/// The audit's wide fan-in retains a linked initializer and one unlinked initializer.
+#[test]
+fn wide_value_reflection_is_emitted_once_per_projection() {
+    use std::fmt::Write as _;
+
+    let mut schema = String::from("struct Common { ");
+    for field in 0..128 {
+        write!(schema, "field_{field}: u32, ").unwrap();
+    }
+    schema.push_str(" } ");
+    for interface in 0..32 {
+        write!(schema, "interface Face{interface} {{ fn get(&self) -> Result<Common>; }}").unwrap();
+    }
+    let graph = resolve_modules(vec![neocogi_idl::parse_module(Path::new("audit/wide.ncidl"), &schema).unwrap()]).unwrap();
+    let rust = neocogi_idl::generate_rust(&graph, "audit.wide").unwrap();
+    assert_eq!(rust.matches("name: \"field_0\"").count(), 2);
+    assert_eq!(rust.matches("values: &[self::__nc_idl_type_definition_").count(), 32);
+    eprintln!("32 roots × 128 fields generate {} Rust bytes", rust.len());
+}
+
 /// Direct callers get the same fallible provenance rules as parser callers.
 #[test]
 fn diagnostic_sources_require_utf8_relative_paths() {
@@ -562,7 +622,12 @@ fn projected_weak_members_keep_their_authored_source_locations() {
         ("__nc_persist_value_Event::Updated::target", SourceMapKind::Field, "target"),
         ("__nc_persist_value_Entry::event", SourceMapKind::Field, "event:"),
     ] {
-        let entry = generated.source_map.mappings.iter().find(|entry| entry.name == name && entry.kind == kind).expect(name);
+        let entry = generated
+            .source_map
+            .mappings
+            .iter()
+            .find(|entry| entry.name == name && entry.kind == kind)
+            .expect(name);
         assert_eq!(entry.original.range.start, position(source, authored));
     }
 }

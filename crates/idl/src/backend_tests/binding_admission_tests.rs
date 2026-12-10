@@ -1305,19 +1305,48 @@ fn imported_rival_source() -> String {
 /// One rival-glob case witnesses every companion without four extra projects.
 #[test]
 fn cargo_imported_interface_families_preserve_precedence() {
-    let fixture = Fixture::new("binding-import-cargo-host", IMPORTED_BASE, IMPORTED_BASE);
+    let provider = format!("{IMPORTED_BASE} struct Unused {{ value: u32 }} struct Reached {{ value: u32 }} struct Ambient {{ value: Option<u32> }}");
+    let requester = format!("{IMPORTING_MODULE} use proof.value::{{Unused, Reached}}; struct Reference {{ value: Reached }}");
+    let fixture = Fixture::new("binding-import-cargo-host", &provider, &provider);
     fixture.select("");
-    fixture.source_packages(IMPORTED_BASE, IMPORTING_MODULE);
+    fixture.source_packages(&provider, &requester);
     let manifest = fixture.consumer.directory.path().join("Cargo.toml");
     let mut source = fs::read_to_string(&manifest).unwrap();
     source.push_str("binding-helper={path='helper'}\n");
     fs::write(manifest, source).unwrap();
-    let resolved = graph(IMPORTED_BASE, Some(IMPORTING_MODULE));
+    let resolved = graph(&provider, Some(&requester));
     let owner = resolved.module("proof.service").unwrap();
-    fixture.write("src/lib.rs", &format!(
-        "{}\n#[test] fn consumer_metadata_keeps_its_owner() {{ assert_eq!(binding_implementation::service::MODULE_NAME, \"proof.service\"); assert_eq!(binding_implementation::service::MODULE_ID.to_uuid_bytes(), {:?}); assert_eq!(binding_implementation::service::ABI_FINGERPRINT, {:?}); assert_eq!(binding_implementation::service::IDL_NAMES.value_name(binding_implementation::service::Anchor::IDL_TYPE.id), Some(\"proof.service.Anchor\")); }}",
-        imported_host_source(), owner.module_id.to_uuid_bytes(), owner.abi_fingerprint,
-    ));
+    fixture.write(
+        "src/lib.rs",
+        &format!(
+            r#"
+        {}
+        #[test] fn consumer_metadata_keeps_its_owner() {{
+            use binding_helper::selected as provider;
+            use binding_implementation::service as consumer;
+
+            assert_eq!(consumer::MODULE_NAME, "proof.service");
+            assert_eq!(consumer::MODULE_ID.to_uuid_bytes(), {:?});
+            assert_eq!(consumer::ABI_FINGERPRINT, {:?});
+            assert_eq!(consumer::IDL_NAMES.value_name(consumer::Anchor::IDL_TYPE.id), Some("proof.service.Anchor"));
+            let _: provider::Unused = consumer::Unused {{ value: 3 }};
+            let unused = consumer::Unused::IDL_TYPE.id;
+            let imported = consumer::IBaseAbi::IDL_INTERFACE.identity.iid;
+            assert_eq!(provider::IDL_NAMES.value_name(unused), Some("proof.value.Unused"));
+            assert_eq!(provider::IDL_NAMES.interface(imported).unwrap().1, "proof.value.IBase");
+            assert_eq!(consumer::IDL_NAMES.value_name(unused), None);
+            assert_eq!(consumer::IDL_NAMES.interface(imported), None);
+            assert_eq!(consumer::IDL_NAMES.value_name(consumer::Reached::IDL_TYPE.id), Some("proof.value.Reached"));
+            assert_eq!(consumer::IDL_NAMES.value_name(provider::Ambient::IDL_TYPE.id), None);
+            let (dependency, _) = provider::IDL_NAMES.values.iter().find(|(_, name)| name.starts_with("neocogi.lang.")).unwrap();
+            assert_eq!(consumer::IDL_NAMES.value_name(*dependency), None);
+        }}
+        "#,
+            imported_host_source(),
+            owner.module_id.to_uuid_bytes(),
+            owner.abi_fingerprint,
+        ),
+    );
     for (label, selection) in [
         (
             "shared",
@@ -1367,13 +1396,13 @@ fn cargo_imported_interface_families_preserve_precedence() {
         let output_dir = std::path::PathBuf::from(fs::read_to_string(fixture.consumer.directory.path().join("implementation/last-output")).unwrap());
         crate::cargo::test_support::seed_unrelated(&output_dir);
         let before = crate::cargo::test_support::snapshot(&output_dir);
-        fixture.write("schemas/proof/service.ncidl", &IMPORTING_MODULE.replace("struct Anchor", "struct IBaseAbi"));
+        fixture.write("schemas/proof/service.ncidl", &requester.replace("struct Anchor", "struct IBaseAbi"));
         let rejected = fixture.cargo("check");
         let stderr = String::from_utf8_lossy(&rejected.stderr);
         assert!(!rejected.status.success(), "{label}: imported collision compiled");
         assert!(stderr.contains("NC_IMPORTED_FAMILY_RESOLVE_REJECTION"), "{label}: {stderr}");
         assert!(!stderr.contains("cargo::metadata="), "{label}: rejected build advertised graph ownership");
         assert_eq!(crate::cargo::test_support::snapshot(&output_dir), before);
-        fixture.write("schemas/proof/service.ncidl", IMPORTING_MODULE);
+        fixture.write("schemas/proof/service.ncidl", &requester);
     }
 }

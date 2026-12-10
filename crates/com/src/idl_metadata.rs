@@ -275,6 +275,10 @@ pub enum ReturnProjection {
 pub struct MethodMetadata {
     /// Authored method identifier.
     pub name: &'static str,
+    /// IID of the declaring interface. Its exact signature is in the containing interface's `chain`.
+    pub declaring_iid: NcGuid,
+    /// Zero-based position among methods declared directly on that interface.
+    pub declaration_ordinal: u32,
     /// Shared or exclusive access required to call the implementation.
     pub receiver: NcAbiReceiver,
     /// Ordered logical parameters, excluding the receiver.
@@ -299,7 +303,9 @@ pub struct InterfaceIdentity {
     pub abi_signature: &'static [u8; 32],
 }
 
-/// Names and exact interface identities reachable in one generated module.
+/// Names and exact interface identities reached from one generated module's declarations.
+/// A plain reexport appears when a local declaration reaches it. Its defining
+/// module supplies its own metadata independently of that reexport.
 ///
 /// Value GUIDs and IIDs have separate namespaces. Each slice contains one
 /// entry per GUID and is sorted by its canonical UUID bytes.

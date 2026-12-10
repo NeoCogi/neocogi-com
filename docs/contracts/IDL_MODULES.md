@@ -116,9 +116,9 @@ failure in `BuildError::Generation` with the logical module name and the
 original generator error. These failures precede artifact publication.
 The public `resolve_modules`
 operation first admits the ordinary bundled `neocogi.lang` source. Its
-`ModuleGraphError::BundledSource(ParseError)` retains parser/worker failures,
-including their operating-system cause, rather than asserting that tested
-source guarantees an available worker. The subsequent semantic algorithm starts
+`ModuleGraphError::BundledSource { module, source }` identifies the compiler-owned
+module and retains parser or worker failures, including their operating-system
+cause. The subsequent semantic algorithm starts
 no syntax worker and retains `ResolutionError` diagnostics through
 `ModuleGraphError::Resolution`. Cargo preserves this typed graph failure in
 `BuildError::Resolve` before generation, artifact writes or success metadata.
@@ -1410,17 +1410,24 @@ digest bytes without changing canonical encoding or the physical ABI.
 The local interface chain is derived-first in declared-parent order, with shared
 ancestors once and required siblings retained. A no-base interface contains only
 itself; IUnknown is supplied separately by object construction. Methods remain
-base-first and retain their bound supplying scopes. Generation rejects repeated
-IIDs with different signatures before deduplicating them. Full generated-chain
+base-first and retain their bound supplying scopes. Each row provides
+`declaring_iid` and the zero-based `declaration_ordinal` among methods written on
+that interface. Look up its full signed identity in `chain` by IID. The ordinal
+describes declaration order. Physical interface descriptors define native slots.
+Generation rejects repeated IIDs with different signatures before deduplicating
+them. Full generated-chain
 comparisons protect agreement with physical projection order.
 
 Every ordinary generated module publishes a static `IDL_NAMES`. Use
 `value_name(guid)` for a named value's canonical name and `interface(iid)` for a
 callable interface's exact identity and canonical name. The two lookups use
 separate sorted slices, so a value GUID can have the same bytes as an IID. A
-lookup returns `None` when the ID is absent. The tables cover the module's
-generated declarations and referenced types, including inherited signatures.
-An interface reference adds the target's identity without loading its methods.
+lookup returns `None` when the ID is absent. The tables start from the module's
+local declarations and follow their reflected types, including inherited
+signatures. An interface reference adds the target's identity without loading
+its methods. A plain closed reexport is a public Rust binding and appears in
+the catalog when a local declaration reaches it. Use its defining module's
+catalog for an unused reexport.
 
 `InterfaceAbi::IDL_INTERFACE.names` points to the module's table. Use
 `InterfaceAbi::IDL_INTERFACE.value(guid)` to inspect a value definition reached
@@ -1429,6 +1436,10 @@ can share a GUID and canonical name while referring to different generated
 Rust projections. A standalone `Value::IDL_TYPE` can follow its nested
 definitions. The finite interface descriptions use GUID lookup so an inherited
 interface does not add Rust dependencies for another module's private values.
+Within an output module, interfaces share one unlinked initializer per bound
+value declaration and selected Rust path. Interface lists retain their own
+value order. Source maps associate reflected fields with their defining IDL
+and each interface's list with that interface.
 
 The SDK can compile a saved class schema from those same definitions. The
 canonical bytes contain a domain prefix, a big-endian definition count and

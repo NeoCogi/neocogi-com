@@ -32,7 +32,7 @@ pub(super) fn definitions<'a>(graph: &Generation<'a>, requested: ResolvedDeclara
     Ok(walk(graph, requested.module, vec![Work::Declaration(requested)], None)?.into_values().collect())
 }
 
-/// Emits a single display catalog for all declarations in the ordinary module.
+/// Emits a display catalog rooted in this ordinary module's declared metadata.
 pub(super) fn module_names(graph: &Generation<'_>, module: &ResolvedModule) -> Result<TokenStream, GenerateError> {
     let work = module
         .source
@@ -68,7 +68,8 @@ pub(super) fn module_names(graph: &Generation<'_>, module: &ResolvedModule) -> R
         quote! { (#identity, #name) }
     });
     Ok(quote! {
-        /// Names and exact callable contracts referenced by this module's IDL metadata.
+        /// Names and exact callable contracts reached from this module's IDL declarations.
+        /// Look up unused reexports in their defining modules.
         pub static #member: #nc::idl_metadata::MetadataNames = #nc::idl_metadata::MetadataNames {
             values: &[#(#values),*],
             interfaces: &[#(#interfaces),*],
@@ -79,7 +80,10 @@ pub(super) fn module_names(graph: &Generation<'_>, module: &ResolvedModule) -> R
 /// Records a callable leaf without following the interface's methods.
 fn record_interface<'a>(names: &mut Option<&mut InterfaceNames<'a>>, interface: InterfaceName<'a>) -> Result<(), GenerateError> {
     if let Some(names) = names.as_deref_mut() {
-        if names.insert(interface.iid.to_uuid_bytes(), interface).is_some_and(|previous| previous != interface) {
+        if names
+            .insert(interface.iid.to_uuid_bytes(), interface)
+            .is_some_and(|previous| previous != interface)
+        {
             return Err(GenerateError::new(format!(
                 "conflicting interface names or signatures for {} ({})",
                 interface.qualified_name, interface.iid

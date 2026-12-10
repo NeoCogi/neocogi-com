@@ -1,6 +1,6 @@
 //! Independent bindings freeze traversal order and prove callable compatibility.
-use std::{fmt::Write, fs, path::Path, process::Command};
 use super::test_consumer::Consumer;
+use std::{fmt::Write, fs, path::Path, process::Command};
 
 /// A diamond has different preorder identities and postorder methods. Metadata
 /// follows reachable fields once, while independently generated views make calls.
@@ -8,8 +8,8 @@ use super::test_consumer::Consumer;
 fn metadata_diamond_order_and_independent_com_calls() {
     let source = "struct Alpha { value: u32 } struct Zeta { nested: Alpha }
         interface Base { fn base(&self) -> Result<u32>; }
-        interface Left: Base { fn left(&self) -> Result<u32>; }
-        interface Right: Base { fn right(&self) -> Result<u32>; }
+        interface Left: Base { fn left(&self) -> Result<u32>; fn get(&self) -> Result<u32>; }
+        interface Right: Base { fn get(&self) -> Result<u32>; fn right(&self) -> Result<u32>; }
         interface Leaf: Left + Right { fn echo(&self, value: Zeta) -> Result<Zeta>; }";
     let emit = || {
         let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/order.ncidl"), source).unwrap()]).unwrap();
@@ -25,8 +25,14 @@ fn metadata_diamond_order_and_independent_com_calls() {
         mod producer; mod consumer;
         #[neocogi_com_sdk::com_object(producer::Leaf)] struct Probe;
         impl producer::Base for Probe { fn base(&self) -> Result<u32,neocogi_com_sdk::NcStatus> { Ok(11) } }
-        impl producer::Left for Probe { fn left(&self) -> Result<u32,neocogi_com_sdk::NcStatus> { Ok(22) } }
-        impl producer::Right for Probe { fn right(&self) -> Result<u32,neocogi_com_sdk::NcStatus> { Ok(33) } }
+        impl producer::Left for Probe {
+            fn left(&self) -> Result<u32,neocogi_com_sdk::NcStatus> { Ok(22) }
+            fn get(&self) -> Result<u32,neocogi_com_sdk::NcStatus> { Ok(23) }
+        }
+        impl producer::Right for Probe {
+            fn get(&self) -> Result<u32,neocogi_com_sdk::NcStatus> { Ok(32) }
+            fn right(&self) -> Result<u32,neocogi_com_sdk::NcStatus> { Ok(33) }
+        }
         impl producer::Leaf for Probe {
             fn echo(&self, value: producer::Zeta) -> Result<producer::Zeta,neocogi_com_sdk::NcStatus> { Ok(value) }
         }
@@ -37,14 +43,28 @@ fn metadata_diamond_order_and_independent_com_calls() {
                 LeafAbi::IDL_INTERFACE.identity.iid, LeftAbi::IDL_INTERFACE.identity.iid,
                 BaseAbi::IDL_INTERFACE.identity.iid, RightAbi::IDL_INTERFACE.identity.iid,
             ]);
-            assert_eq!(metadata.methods.iter().map(|m|m.name).collect::<Vec<_>>(), ["base","left","right","echo"]);
+            let methods = metadata.methods.iter().map(|method| {
+                let declaring = metadata.chain.iter().find(|id| id.iid == method.declaring_iid).unwrap();
+                (method.name, *declaring, method.declaration_ordinal)
+            }).collect::<Vec<_>>();
+            assert_eq!(methods, [
+                ("base", producer::BaseAbi::IDL_INTERFACE.identity, 0),
+                ("left", producer::LeftAbi::IDL_INTERFACE.identity, 0),
+                ("get", producer::LeftAbi::IDL_INTERFACE.identity, 1),
+                ("get", producer::RightAbi::IDL_INTERFACE.identity, 0),
+                ("right", producer::RightAbi::IDL_INTERFACE.identity, 1),
+                ("echo", producer::LeafAbi::IDL_INTERFACE.identity, 0),
+            ]);
             assert_eq!(metadata.values.iter().map(|v|v.qualified_name).collect::<Vec<_>>(), ["proof.order.Alpha","proof.order.Zeta"]);
             assert_eq!(producer::ABI_FINGERPRINT,consumer::ABI_FINGERPRINT);
             let owner=::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Probe);
             let leaf=owner.query::<LeafAbi>().unwrap();
             assert_eq!(leaf.base().unwrap(),11);
             assert_eq!(leaf.left().unwrap(),22);
-            assert_eq!(owner.query::<RightAbi>().unwrap().right().unwrap(),33);
+            assert_eq!(owner.query::<LeftAbi>().unwrap().get().unwrap(),23);
+            let right=owner.query::<RightAbi>().unwrap();
+            assert_eq!(right.get().unwrap(),32);
+            assert_eq!(right.right().unwrap(),33);
             assert_eq!(leaf.echo(consumer::Zeta { nested: consumer::Alpha { value: 47 } }).unwrap().nested.value,47);
         }
     "#,

@@ -208,8 +208,13 @@ impl std::error::Error for ResolutionError {}
 /// failure must never be represented by an empty set of authored diagnostics.
 #[derive(Debug)]
 pub enum ModuleGraphError {
-    /// The compiler-owned `neocogi.lang` dependency could not be parsed.
-    BundledSource(ParseError),
+    /// The compiler-owned dependency could not be parsed.
+    BundledSource {
+        /// Logical name of the compiler-owned source.
+        module: &'static str,
+        /// Parser diagnostic or worker failure.
+        source: ParseError,
+    },
     /// Source-level semantic errors or a build configuration ownership violation.
     Resolution(ResolutionError),
 }
@@ -218,7 +223,7 @@ impl fmt::Display for ModuleGraphError {
     /// Adds bundled-source context while preserving existing semantic rendering.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::BundledSource(source) => write!(formatter, "cannot admit bundled neocogi.lang source: {source}"),
+            Self::BundledSource { module, source } => write!(formatter, "cannot admit bundled {module} source: {source}"),
             Self::Resolution(source) => source.fmt(formatter),
         }
     }
@@ -228,7 +233,7 @@ impl std::error::Error for ModuleGraphError {
     /// Retains the parser/OS cause or complete semantic diagnostic collection.
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::BundledSource(source) => Some(source),
+            Self::BundledSource { source, .. } => Some(source),
             Self::Resolution(source) => Some(source),
         }
     }
@@ -825,8 +830,9 @@ fn validate_generated_names(graph: &ResolvedModules, module: &ResolvedModule) ->
         .min_by_key(|(name, _)| *name)
     {
         return Err(ResolutionError {
-            diagnostics: vec![Diagnostic::new("EIDL021", format!("{name} is reserved for generated value support"))
-                .primary(origin, "reserved generated binding name")],
+            diagnostics: vec![
+                Diagnostic::new("EIDL021", format!("{name} is reserved for generated value support")).primary(origin, "reserved generated binding name"),
+            ],
         });
     }
     if let Some((origin, _)) = occupied.get(crate::metadata_names::MODULE_NAMES_MEMBER) {

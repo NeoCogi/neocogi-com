@@ -199,6 +199,10 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
         for module in ["ext", "mid", "mirror", "leaf"] {
             let generated = neocogi_idl::generate::generate_rust_with_paths(&graph, &format!("demo.{module}"), &paths).unwrap();
             assert!(!generated.contains("aaa_other_contracts"));
+            if module == "leaf" {
+                let unlinked = generated.lines().filter(|line| line.starts_with("const __nc_idl_type_definition_")).count();
+                assert_eq!(unlinked, if local { 2 } else { 4 });
+            }
             fs::write(project.path().join(format!("src/{module}.rs")), generated).unwrap();
         }
         let name = |template: &str| {

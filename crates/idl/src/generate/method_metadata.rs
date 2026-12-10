@@ -33,7 +33,9 @@ pub(super) fn descriptions(graph: &Generation<'_>, module: &ResolvedModule, decl
             continue;
         }
         frames.pop();
-        for method in &interface.methods {
+        let declaring_iid = guid_literal(nc, value.identity.id);
+        for (ordinal, method) in interface.methods.iter().enumerate() {
+            let declaration_ordinal = u32::try_from(ordinal).map_err(|_| GenerateError::new("declared method ordinal exceeds u32"))?;
             let name = Literal::string(&method.name);
             let receiver = match method.receiver {
                 Receiver::Shared => quote! { #nc::NcAbiReceiver::Shared },
@@ -55,7 +57,8 @@ pub(super) fn descriptions(graph: &Generation<'_>, module: &ResolvedModule, decl
             };
             methods.push(quote! {
                 #nc::idl_metadata::MethodMetadata {
-                    name: #name, receiver: #receiver, parameters: &[#(#parameters),*],
+                    name: #name, declaring_iid: #declaring_iid, declaration_ordinal: #declaration_ordinal,
+                    receiver: #receiver, parameters: &[#(#parameters),*],
                     returns: #returns, return_projection: #projection,
                 }
             });

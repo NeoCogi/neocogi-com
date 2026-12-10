@@ -16,7 +16,7 @@ fn graph(parameters: (&str, &str), base: &str, event: &str, instantiate: bool) -
         interface IBase {{ fn value(&self) -> Result<u32>; }}
         interface IChanged {{ fn number(&self) -> Result<u32>; }}
         interface ForwardBase<{base_parameter}>: {base} {{}}
-        interface ForwardCapability<{event_parameter}>: {event} {{}}
+        interface ForwardCapability<{event_parameter}>: {event} {{ fn forwarded(&self) -> Result<u32>; }}
     "#
     );
     let consumer = if instantiate {
@@ -179,7 +179,7 @@ fn generated_bound_reference_peers_execute_real_com_and_method_metadata() {
         struct Counter;
         impl templates::IBase for Counter {{ fn value(&self) -> Result<u32, neocogi_com_sdk::NcStatus> {{ Ok(73) }} }}
         impl first::{base} for Counter {{}}
-        impl first::{events} for Counter {{}}
+        impl first::{events} for Counter {{ fn forwarded(&self) -> Result<u32,neocogi_com_sdk::NcStatus> {{ Ok(95) }} }}
         impl templates::IChanged for Counter {{ fn number(&self) -> Result<u32,neocogi_com_sdk::NcStatus> {{ Ok(91) }} }}
         impl first::Counter for Counter {{}}
         #[neocogi_com_sdk::com_object(interfaces(templates::IChanged), ownership = exclusive)]
@@ -190,9 +190,16 @@ fn generated_bound_reference_peers_execute_real_com_and_method_metadata() {
             let object=::neocogi_com_sdk::ComArc::<first::CounterAbi>::new(Counter);
             let peer=object.query::<second::CounterAbi>().unwrap();
             assert_eq!(peer.value().unwrap(),73);
-            let declared=second::{events}Abi::IDL_INTERFACE.methods;
-            assert_eq!(declared.len(),1);
-            assert_eq!(declared[0].name,"number");
+            let metadata=second::{events}Abi::IDL_INTERFACE;
+            let methods=metadata.methods.iter().map(|method| {{
+                let declaring=metadata.chain.iter().find(|id| id.iid == method.declaring_iid).unwrap();
+                (method.name, *declaring, method.declaration_ordinal)
+            }}).collect::<Vec<_>>();
+            assert_eq!(methods, [
+                ("number", templates::IChangedAbi::IDL_INTERFACE.identity, 0),
+                ("forwarded", first::{events}Abi::IDL_INTERFACE.identity, 0),
+            ]);
+            assert_eq!(peer.query::<second::{events}Abi>().unwrap().forwarded().unwrap(),95);
             let event=::neocogi_com_sdk::ComBox::<templates::IChangedAbi>::new(Fact);
             assert_eq!(event.query_ref::<templates::IChangedAbi>().unwrap().number().unwrap(),91);
         }}

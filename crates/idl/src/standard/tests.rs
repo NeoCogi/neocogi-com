@@ -17,7 +17,11 @@ fn bundled_worker_failure_is_returned_for_plain_and_standard_consumers() {
         assert!(error.to_string().contains("bundled neocogi.lang"));
         let parser = error.source().unwrap();
         assert!(parser.source().unwrap().to_string().contains("test denied syntax worker start"));
-        let ModuleGraphError::BundledSource(ParseError::Worker(cause)) = error else {
+        let ModuleGraphError::BundledSource {
+            module: "neocogi.lang",
+            source: ParseError::Worker(cause),
+        } = error
+        else {
             panic!("expected bundled worker failure")
         };
         assert_eq!(cause.kind(), io::ErrorKind::WouldBlock);
@@ -39,7 +43,10 @@ fn graph_failure_precedence_preserves_semantic_diagnostics() {
     // Empty input left the denial unconsumed; the reserved check is after parsing.
     assert!(matches!(
         resolve_modules(vec![reserved.clone()]),
-        Err(ModuleGraphError::BundledSource(ParseError::Worker(_)))
+        Err(ModuleGraphError::BundledSource {
+            module: "neocogi.lang",
+            source: ParseError::Worker(_)
+        })
     ));
     drop(denial);
     let error = resolve_modules(vec![reserved]).unwrap_err();

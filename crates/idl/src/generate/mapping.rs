@@ -72,7 +72,7 @@ pub(super) fn map_header(source: &str, module: &ResolvedModule, map: &mut RustSo
         .iter()
         .map(|import| (origin_label(&import.span), original(&import.span, map)))
         .collect();
-    map_syntax(source, 0, origins, None, &mut map.mappings)
+    map_syntax(source, 0, origins, None, Vec::new(), &mut map.mappings)
 }
 
 /// Maps a complete declaration fragment and refines it with nested syntax ranges.
@@ -130,7 +130,45 @@ pub(super) fn map_declaration(
             }
         }
     }
-    map_syntax(source, offset, origins, Some(origin), &mut map.mappings)
+    map_syntax(source, offset, origins, Some(origin), Vec::new(), &mut map.mappings)
+}
+
+/// Maps an unlinked definition to its supplier and each reflected field.
+pub(super) fn map_reflected_definition(
+    source: &str,
+    offset: usize,
+    declaration: &Declaration,
+    declaration_origin: &SourceSpan,
+    map: &mut RustSourceMap,
+) -> Result<(), GenerateError> {
+    let parent = original(declaration_origin, map);
+    let mut fields = Vec::new();
+    match &declaration.kind {
+        DeclarationKind::Struct(record) => {
+            fields.extend(record.fields.iter().map(|field| (field.name.clone(), original(&field.span, map))));
+        }
+        DeclarationKind::Enum(enumeration) => {
+            for variant in &enumeration.variants {
+                match &variant.fields {
+                    VariantFields::Named(named) => fields.extend(
+                        named
+                            .iter()
+                            .map(|field| (format!("{}::{}", variant.name, field.name), original(&field.span, map))),
+                    ),
+                    VariantFields::Tuple(tuple) => fields.extend(
+                        tuple
+                            .iter()
+                            .enumerate()
+                            .map(|(index, _)| (format!("{}::{index}", variant.name), original(&variant.span, map))),
+                    ),
+                    VariantFields::Unit => {}
+                }
+            }
+        }
+        DeclarationKind::BitEnum(_) => {}
+        DeclarationKind::Interface(_) => unreachable!("unlinked definitions describe values"),
+    }
+    map_syntax(source, offset, BTreeMap::new(), Some(parent), fields, &mut map.mappings)
 }
 
 /// Parses the exact final layout so doc comments, attributes and wrapping are accounted for.
@@ -139,6 +177,7 @@ fn map_syntax(
     offset: usize,
     origins: BTreeMap<String, SourceMapOrigin>,
     parent: Option<SourceMapOrigin>,
+    reflected_fields: Vec<(String, SourceMapOrigin)>,
     mappings: &mut Vec<SourceMapping>,
 ) -> Result<(), GenerateError> {
     let syntax = syn::parse_file(source).map_err(|error| GenerateError::new(format!("cannot map generated Rust: {error}")))?;
@@ -147,9 +186,13 @@ fn map_syntax(
         origins,
         parent,
         scope: String::new(),
+        reflected_fields: reflected_fields.into_iter(),
         mappings,
     };
     mapper.visit_file(&syntax);
+    if mapper.reflected_fields.len() != 0 {
+        return Err(GenerateError::new("generated reflection omits an expected field mapping"));
+    }
     Ok(())
 }
 
@@ -163,6 +206,8 @@ struct Mapper<'a> {
     parent: Option<SourceMapOrigin>,
     /// Enclosing Rust definition used to distinguish repeated member names.
     scope: String,
+    /// Reflected value fields in initializer order, empty for ordinary syntax.
+    reflected_fields: std::vec::IntoIter<(String, SourceMapOrigin)>,
     /// Result buffer owned by the module generation call.
     mappings: &'a mut Vec<SourceMapping>,
 }
@@ -192,30 +237,35 @@ impl Mapper<'_> {
             true => name,
             false => format!("{}::{name}", self.scope),
         };
-        if let Some(original) = &origin {
-            let start = span.start();
-            let end = span.end();
-            self.mappings.push(SourceMapping {
-                kind,
-                name: name.clone(),
-                generated: SourceMapRange {
-                    start: SourceMapPosition {
-                        line: self.offset + start.line,
-                        column: start.column + 1,
-                    },
-                    end: SourceMapPosition {
-                        line: self.offset + end.line,
-                        column: end.column + 1,
-                    },
-                },
-                original: original.clone(),
-            });
+        if let Some(original) = origin.clone() {
+            self.record(span, kind, name.clone(), original);
         }
         let previous_origin = std::mem::replace(&mut self.parent, origin);
         let previous_scope = std::mem::replace(&mut self.scope, name);
         children(self);
         self.scope = previous_scope;
         self.parent = previous_origin;
+    }
+
+    /// Records coordinates for one generated item or reflected field initializer.
+    fn record(&mut self, span: Span, kind: SourceMapKind, name: String, original: SourceMapOrigin) {
+        let start = span.start();
+        let end = span.end();
+        self.mappings.push(SourceMapping {
+            kind,
+            name,
+            generated: SourceMapRange {
+                start: SourceMapPosition {
+                    line: self.offset + start.line,
+                    column: start.column + 1,
+                },
+                end: SourceMapPosition {
+                    line: self.offset + end.line,
+                    column: end.column + 1,
+                },
+            },
+            original,
+        });
     }
 }
 impl<'ast> Visit<'ast> for Mapper<'_> {
@@ -269,6 +319,16 @@ impl<'ast> Visit<'ast> for Mapper<'_> {
         self.enter(&field.attrs, field.span(), SourceMapKind::Field, name, |mapper| {
             visit::visit_field(mapper, field)
         });
+    }
+
+    /// An emitted FieldMetadata initializer carries its supplying IDL field's range.
+    fn visit_expr_struct(&mut self, value: &'ast syn::ExprStruct) {
+        if value.path.segments.last().is_some_and(|segment| segment.ident == "FieldMetadata") {
+            if let Some((name, origin)) = self.reflected_fields.next() {
+                self.record(value.span(), SourceMapKind::Field, format!("{}::{name}", self.scope), origin);
+            }
+        }
+        visit::visit_expr_struct(self, value);
     }
 
     /// Variant scopes ensure identically named payload fields remain distinguishable.

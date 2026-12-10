@@ -15,19 +15,25 @@ const TEST: &str = "cargo::worker_failure_tests::worker_failures_preserve_artifa
 /// Written only after the child has checked the typed failure and unchanged files.
 const OBSERVED: &str = "observed parser worker rejection";
 
-/// Both Cargo builders retain the first authored worker failure. Packaged
-/// builds reuse that parse, so worker two still admits the bundled source.
+/// Both builders preserve authored and compiler-owned source attribution.
 #[test]
 fn worker_failures_preserve_artifacts_and_metadata() {
     if let Ok(selection) = std::env::var(CASE) {
         let (case, source) = selection.split_once(':').unwrap();
+        let (builder, stage) = case.split_once('-').unwrap();
         let output = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
         let before = snapshot(&output);
-        let bundled = case == "bundled-packaged";
-        let _denial = failure::after(usize::from(bundled));
-        let error = match case {
-            "authored-shared" => SharedSources::new("idl").module("proof.build", "fixture::bindings").build().unwrap_err(),
-            "authored-packaged" | "bundled-packaged" => {
+        let (allowed, expected_module) = match stage {
+            "authored" => (0, None),
+            "language" => (1, Some("neocogi.lang")),
+            "persistence" => (2, Some("neocogi.com.persistence")),
+            "serialization" => (3, Some("neocogi.com.serialization")),
+            _ => panic!("unexpected worker stage {stage}"),
+        };
+        let _denial = failure::after(allowed);
+        let error = match builder {
+            "shared" => SharedSources::new("idl").module("proof.build", "fixture::bindings").build().unwrap_err(),
+            "packaged" => {
                 let builder = if source.ends_with(".ncidl") {
                     Module::new("idl", source)
                 } else {
@@ -39,12 +45,13 @@ fn worker_failures_preserve_artifacts_and_metadata() {
         };
         let cause = error.source().expect("the build error retains its typed cause");
         let parse = match &error {
-            BuildError::Resolve(ModuleGraphError::BundledSource(ParseError::Worker(_))) if bundled => {
-                assert!(error.to_string().contains("bundled neocogi.lang"));
+            BuildError::Resolve(ModuleGraphError::BundledSource { module, source: ParseError::Worker(_) }) => {
+                assert_eq!(Some(*module), expected_module);
+                assert!(error.to_string().contains(&format!("bundled {module} source")));
                 assert!(cause.is::<ModuleGraphError>());
                 cause.source().unwrap()
             }
-            BuildError::Parse { path, source: ParseError::Worker(_) } if !bundled => {
+            BuildError::Parse { path, source: ParseError::Worker(_) } if expected_module.is_none() => {
                 assert_eq!(path, Path::new(source));
                 assert!(error.to_string().contains(&path.display().to_string()));
                 cause
@@ -69,7 +76,8 @@ fn worker_failures_preserve_artifacts_and_metadata() {
             let source = fixture.path().join("idl").join(relative);
             let source = if directory { source.join("part.ncidl") } else { source };
             fs::create_dir_all(source.parent().unwrap()).unwrap();
-            fs::write(source, "interface Plain {}").unwrap();
+            // The authored module reaches serialization only through persistence.
+            fs::write(source, "extern neocogi.com.persistence; interface Plain {}").unwrap();
             if seeded {
                 let parsed = crate::parse_module(Path::new("proof/build.ncidl"), "interface Plain {}").unwrap();
                 let resolved = crate::resolve_modules(vec![parsed]).unwrap();
@@ -86,20 +94,23 @@ fn worker_failures_preserve_artifacts_and_metadata() {
                 }
             }
             let before = snapshot(&output);
-            for case in ["authored-packaged", "authored-shared", "bundled-packaged"] {
-                let result = Command::new(std::env::current_exe().unwrap())
-                    .args(["--exact", TEST, "--nocapture", "--test-threads=1"])
-                    .env(CASE, format!("{case}:{relative}"))
-                    .env("CARGO_MANIFEST_DIR", fixture.path())
-                    .env("OUT_DIR", &output)
-                    .env("CARGO_MANIFEST_LINKS", contract_links_name("proof.build"))
-                    .output()
-                    .unwrap();
-                let stdout = String::from_utf8_lossy(&result.stdout);
-                assert!(result.status.success(), "{case}: {stdout}\n{}", String::from_utf8_lossy(&result.stderr));
-                assert!(stdout.contains(OBSERVED), "child must execute its admission assertions: {stdout}");
-                assert!(!stdout.contains("cargo::metadata="), "failed admission advertised success: {stdout}");
-                assert_eq!(snapshot(&output), before);
+            for builder in ["packaged", "shared"] {
+                for stage in ["authored", "language", "persistence", "serialization"] {
+                    let case = format!("{builder}-{stage}");
+                    let result = Command::new(std::env::current_exe().unwrap())
+                        .args(["--exact", TEST, "--nocapture", "--test-threads=1"])
+                        .env(CASE, format!("{case}:{relative}"))
+                        .env("CARGO_MANIFEST_DIR", fixture.path())
+                        .env("OUT_DIR", &output)
+                        .env("CARGO_MANIFEST_LINKS", contract_links_name("proof.build"))
+                        .output()
+                        .unwrap();
+                    let stdout = String::from_utf8_lossy(&result.stdout);
+                    assert!(result.status.success(), "{case}: {stdout}\n{}", String::from_utf8_lossy(&result.stderr));
+                    assert!(stdout.contains(OBSERVED), "child must execute its admission assertions: {stdout}");
+                    assert!(!stdout.contains("cargo::metadata="), "failed admission advertised success: {stdout}");
+                    assert_eq!(snapshot(&output), before);
+                }
             }
         }
     }
