@@ -154,7 +154,9 @@ impl Parser<'_> {
             }
             self.position += 1;
             let value = self.value(depth + 1)?;
-            fields.insert_unique(name, value).map_err(|status| self.error(status, "cannot allocate JSON member"))?;
+            fields
+                .insert_unique(name, value)
+                .map_err(|status| self.error(status, "cannot allocate JSON member"))?;
             self.whitespace();
             match self.peek() {
                 Some(b'}') => {

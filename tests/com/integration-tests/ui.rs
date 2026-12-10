@@ -45,6 +45,10 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
             [("E0277", "ComBox::<IUnknown>::new(Service)"), ("E0277", "ComArc::<IUnknown>::new(Widget)")].as_slice(),
         ),
         (
+            "object_no_cyclic_constructor",
+            [("E0599", "ComArc::<IUnknown>::new_cyclic"), ("E0599", "ComBox::<IUnknown>::new_cyclic")].as_slice(),
+        ),
+        (
             "interface_value_ref_escape",
             [("lifetime may not live long enough", "self.saved = Some(value)")].as_slice(),
         ),
@@ -135,12 +139,6 @@ fn rust_ownership_rejections_match_the_invalid_expressions() {
             );
         }
     }
-}
-
-/// Construction accepts complete values; none of the former initializer APIs exist.
-#[test]
-fn object_construction_requires_initialized_values() {
-    trybuild::TestCases::new().compile_fail("integration-tests/ui/object_no_cyclic_constructor.rs");
 }
 
 /// Missing implementation remains a compiler error for independently generated

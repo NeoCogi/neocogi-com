@@ -99,7 +99,13 @@ fn reject_invalid_assembly(format: &Format) {
 
     for order in [&[0, 0][..], &[0, 2], &[0]] {
         let mut serializer = format.serializer().unwrap();
-        assert!(serializer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().begin_sequence_assembly(false).unwrap());
+        assert!(
+            serializer
+                .query_mut::<ISerializationSequenceAssemblyAbi>()
+                .unwrap()
+                .begin_sequence_assembly(false)
+                .unwrap()
+        );
         serializer.as_com_mut().serialize_u32(100).unwrap();
         serializer.as_com_mut().serialize_u32(200).unwrap();
         let mut assembly = serializer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap();

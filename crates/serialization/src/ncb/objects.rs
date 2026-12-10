@@ -160,7 +160,8 @@ impl ISerializer for NcbSerializer {
         status: NcStatus,
         message: ::neocogi_com_sdk::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
     ) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.encoder.fail_application(status, message, |text| self.message = crate::diagnostics::copy_text(text).ok())
+        self.encoder
+            .fail_application(status, message, |text| self.message = crate::diagnostics::copy_text(text).ok())
     }
     /// Delegates finish to the canonical NCB format state.
     fn finish(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
