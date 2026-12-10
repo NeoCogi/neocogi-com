@@ -119,7 +119,7 @@ inductive Error where
   | wrongIdentity
   | staleDigest
   | requiredPairAbsent
-  | callbackCardinality
+  | retainExhausted
   | budgetOutOfRange
   deriving DecidableEq, Repr
 
@@ -721,123 +721,34 @@ theorem weak_identity_rejection_releases_weak {checkWeak : Nat → Identity → 
       .rejected err (some (.weakShared addr)) := by
   simp [tryWeakFromRaw, rejected]
 
-/-- Records whether delivery supplied no reference or ran the callback to completion.
-The reference is valid for the duration of the callback. -/
-inductive Delivery where
-  | absent
-  | called
-  deriving DecidableEq, Repr
+/-- A generated input slot borrows its declared owner. The producer keeps
+genuine backing and its existing credit live throughout the call. -/
+inductive OwnerBorrowInput where
+  | arc (pair : RawPair)
+  | box (pair : RawPair)
+  | weak (control : Option Nat)
 
-/-- Reference model of the checked callback protocol. A duplicate overrides the
-first outcome. Generated trusted calls use Borrow.Call.NormalReturn. -/
-inductive CallbackProgress where
-  | notCalled
-  | running
-  | finished (delivery : Delivery)
-  | duplicate
+/-- Admission preserves the callable pair or original weak control.
+These views carry no transfer or count effect. -/
+inductive OwnerBorrowView where
+  | arc (pair : PresentPair)
+  | box (pair : PresentPair)
+  | weak (control : Nat)
 
-/-- An attempt supplies a lawful optional pair. A finish event records the return
-of a running callback. -/
-inductive CallbackEvent where
-  | attempt (pair : Option PresentPair)
-  | finish
+/-- The pair imports check the supplied signed view. A present genuine
+IUnknown weak control has the slot-zero guarantee even after value expiry. -/
+def checkOwnerBorrow (tables : InterfaceTables identityAt) (expected : Identity) :
+    OwnerBorrowInput → Except Error OwnerBorrowView
+  | .arc pair => (checkRequiredPair identityAt expected pair).map .arc
+  | .box pair => (checkRequiredPair identityAt expected pair).map .box
+  | .weak none => .error .requiredPairAbsent
+  | .weak (some control) =>
+    if expected = iunknown then .ok (.weak control)
+    else (tables.lookup control expected).map fun _ => .weak control
 
-/-- First entry either records absence or starts the callback with the supplied pair.
-A later entry marks a duplicate without using its pair. The duplicate state
-persists when the first callback returns. -/
-def advanceCallback : CallbackProgress → CallbackEvent → Option CallbackProgress
-  | .notCalled, .attempt none => some (.finished .absent)
-  | .notCalled, .attempt (some _) => some .running
-  | _, .attempt _ => some .duplicate
-  | .running, .finish => some (.finished .called)
-  | .duplicate, .finish => some .duplicate
-  | _, .finish => none
-
-/-- Replay in chronological order. An out-of-order finish has no transition. -/
-def replayCallback (progress : CallbackProgress) : List CallbackEvent → Option CallbackProgress
-  | [] => some progress
-  | event :: rest => do
-      let next ← advanceCallback progress event
-      replayCallback next rest
-
-/-- Native return settles the observation after the live borrow has ended.
-A cardinality error cannot undo user effects from the first callback. -/
-def completeCallback (status : NativeStatus) (progress : CallbackProgress) :
-    Except Error Delivery :=
-  match status, progress with
-  | .success, .finished delivery => .ok delivery
-  | .failure code, .notCalled => .error (.native code)
-  | _, _ => .error .callbackCardinality
-
-/-- Entry after the first delivery never opens a borrow. -/
-theorem later_delivery_skips_borrow (progress : CallbackProgress)
-    (started : progress ≠ .notCalled) :
-    advanceCallback progress (.attempt pair) = some .duplicate := by
-  cases progress <;> simp_all [advanceCallback]
-
-/-- Duplicate stays terminal through every later attempt and finish. -/
-theorem replay_duplicate (events : List CallbackEvent) :
-    replayCallback .duplicate events = some .duplicate := by
-  induction events with
-  | nil => rfl
-  | cons event _ ih => cases event <;> simpa [replayCallback, advanceCallback] using ih
-
-private theorem replay_finished_called_iff (events : List CallbackEvent) (delivery : Delivery) :
-    replayCallback (.finished delivery) events = some (.finished .called) ↔
-      events = [] ∧ delivery = .called := by
-  cases events with
-  | nil => simp [replayCallback]
-  | cons event _ => cases event <;> simp [replayCallback, advanceCallback, replay_duplicate]
-
-private theorem replay_running_called_iff (events : List CallbackEvent) :
-    replayCallback .running events = some (.finished .called) ↔ events = [.finish] := by
-  cases events with
-  | nil => simp [replayCallback]
-  | cons event _ =>
-      cases event <;> simp [replayCallback, advanceCallback, replay_duplicate, replay_finished_called_iff]
-
-/-- Successful callback completion requires a present first delivery, one finish
-and successful native status. Exact identity and the live borrow source are premises. -/
-theorem callback_success_iff_one_delivery (status : NativeStatus) (events : List CallbackEvent) :
-    (replayCallback .notCalled events).map (completeCallback status) = some (.ok .called) ↔
-      status = .success ∧ ∃ pair, events = [.attempt (some pair), .finish] := by
-  have accepted :
-      (replayCallback .notCalled events).map (completeCallback status) = some (.ok .called) ↔
-        status = .success ∧ replayCallback .notCalled events = some (.finished .called) := by
-    cases status <;> cases replayCallback .notCalled events with
-    | none => simp
-    | some progress => cases progress <;> simp [completeCallback]
-  rw [accepted]
-  apply and_congr_right
-  intro _
-  cases events with
-  | nil => simp [replayCallback]
-  | cons event rest =>
-      cases event with
-      | finish => simp [replayCallback, advanceCallback]
-      | attempt wire =>
-          cases wire with
-          | none => simp [replayCallback, advanceCallback, replay_finished_called_iff]
-          | some pair => simp [replayCallback, advanceCallback, replay_running_called_iff]
-
-/-- The callback uses the original signed pair supplied by the producer. -/
-theorem callback_success_preserves_words_and_identity
-    {identityAt : Nat → Option Identity} (status : NativeStatus)
-    (events : List CallbackEvent)
-    (exact : ∀ pair, CallbackEvent.attempt (some pair) ∈ events →
-      identityAt pair.tableWord = some expected)
-    (called : (replayCallback .notCalled events).map (completeCallback status) = some (.ok .called)) :
-    ∃ pair : PresentPair, events = [.attempt (some pair), .finish] ∧
-      encodeOptional (some pair) = pair.toRaw ∧ identityAt pair.tableWord = some expected := by
-  obtain ⟨_, pair, delivery⟩ := (callback_success_iff_one_delivery status events).mp called
-  exact ⟨pair, delivery, rfl, exact pair (by simp [delivery])⟩
-
-/-- The native status is selected as the error's cause only before entry.
-Rust can emit the same status value for a native cause and a protocol cause. -/
-theorem callback_native_cause_iff_not_called (code : Nat) (progress : CallbackProgress) :
-    completeCallback (.failure code) progress = .error (.native code) ↔
-      progress = .notCalled := by
-  cases progress <;> simp [completeCallback]
+@[simp] theorem root_weak_owner_borrow (tables : InterfaceTables identityAt) (control : Nat) :
+    checkOwnerBorrow tables iunknown (.weak (some control)) = .ok (.weak control) := by
+  simp [checkOwnerBorrow]
 
 section Examples
 
@@ -862,6 +773,14 @@ private def tables : InterfaceTables identityAt where
 
 private def firstOwner : PresentPair := ⟨11, 20⟩
 private def secondOwner : PresentPair := ⟨12, 21⟩
+
+example : checkOwnerBorrow tables expected (.arc firstOwner.toRaw) = .ok (.arc firstOwner) ∧
+    checkOwnerBorrow tables expected (.box firstOwner.toRaw) = .ok (.box firstOwner) ∧
+    checkOwnerBorrow tables expected (.arc ⟨some 11, none⟩) = .error .malformedPair ∧
+    checkOwnerBorrow tables expected (.weak none) = .error .requiredPairAbsent ∧
+    checkOwnerBorrow tables expected (.weak (some 11)) = .ok (.weak 11) ∧
+    checkOwnerBorrow tables ⟨7, 20⟩ (.weak (some 11)) = .error .staleDigest :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-!
 ## Completing a declared borrowed result
@@ -976,45 +895,6 @@ tracks both input owners through a subsequent implementation error.
 
 example : tryBoxFromRaw tables expected
     ⟨some 11, none⟩ = .rejected .malformedPair none := rfl
-
-/-- Replay the worked fixture from the same initial state as the theorem. -/
-private def replay := replayCallback .notCalled
-
-/-!
-## Checked callback replay
-
-The checked protocol reports a duplicate after every later observation,
-including return of the first callback. These examples deliberately exercise
-invalid input to that protocol. The generated slot's branded continuation
-establishes a normal return with exactly one delivery on success or no delivery
-on error. BorrowCall.lean composes that rule with the matching live borrow.
--/
-
-example : (replay [.attempt none]).map (completeCallback .success) = some (.ok .absent) := rfl
-
-example : (replay [.attempt (some firstOwner), .finish]).map (completeCallback .success) =
-    some (.ok .called) := rfl
-
-example : (replay []).map (completeCallback .success) = some (.error .callbackCardinality) := rfl
-
-example : (replay [.attempt (some firstOwner)]).map (completeCallback .success) =
-    some (.error .callbackCardinality) := rfl
-
--- Absence consumes first-entry authority even when the callback never runs.
-example : replay [.attempt none] = some (.finished .absent) ∧
-    replay [.attempt none, .attempt (some firstOwner)] = some .duplicate := ⟨rfl, rfl⟩
-
--- The first callback's return keeps duplicate sticky after a reentrant attempt.
-example : replay [.attempt (some firstOwner)] = some .running ∧
-    replay [.attempt (some firstOwner), .attempt (some secondOwner)] = some .duplicate ∧
-    (replay [.attempt (some firstOwner), .attempt (some secondOwner), .finish]).map
-      (completeCallback .success) = some (.error .callbackCardinality) := ⟨rfl, rfl, rfl⟩
-
--- The same NC_E_INVALID_ARG can come from native status or the protocol.
-example : (replay []).map (completeCallback (.failure 4)) = some (.error (.native 4)) := rfl
-
-example : (replay [.attempt none]).map (completeCallback (.failure 4)) =
-    some (.error .callbackCardinality) := rfl
 
 end Examples
 

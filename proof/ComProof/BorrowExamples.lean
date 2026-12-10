@@ -5,7 +5,7 @@ import ComProof.Wire
 # Borrow witness traces
 
 These examples instantiate the generic transitions with actual borrow source and child
-paths. Callback progress in this file exercises the checked replay protocol.
+paths. Invocation receipts here track first entry and the end of the matching borrow.
 [BorrowCall](BorrowCall.lean) checks the generated trusted call and its two
 dependencies. These examples fail to elaborate if a positive step is accidentally removed or a
 negative example stops following from the rules. A native endpoint must still
@@ -30,7 +30,7 @@ private def root : Place := Place.root 0
 private def field : Place := root.descend [0]
 
 /-- One observed invocation with the indicated current borrow tree. -/
-private def observed (borrows : Tree) (grant : ResultGrant) (progress : Wire.CallbackProgress) : State :=
+private def observed (borrows : Tree) (grant : ResultGrant) (progress : CallbackReceipt) : State :=
   ⟨borrows, State.start.progress.record grant.invocation progress⟩
 
 /-- Fixture declarations and the separately supplied live grants. -/
@@ -185,8 +185,8 @@ impl IContainer for Container {
 The scoped part of the fixture checks the local owner on both sides of native
 callback completion. `Boxed.owner_action_requires_idle` applies to destruction
 of the implementation-local owner. Once the borrow ends the implementation can keep or drop
-that owner independently of the caller. See also `Wire.callback_success_iff_one_delivery`
-for checked callback delivery.
+that owner independently of the caller. The single-tree receipt records return of the matching borrow.
+`BorrowCall.normal_return_delivery` states the whole-call delivery rule.
 
 ```rust
 let local = value();
@@ -223,7 +223,7 @@ private def movedContext : CheckedResults := fixtures
 private def movedCallback : Tree := .reading movedRoot ⟨.callback, safeMode, .result movedGrant⟩ .idle .idle
 private def movedRunning : State := observed movedCallback movedGrant .running
 private def movedFinished : State :=
-  ⟨.idle, movedRunning.progress.record movedGrant.invocation (.finished .called)⟩
+  ⟨.idle, movedRunning.progress.record movedGrant.invocation .finished⟩
 
 /-- The implementation's local input owner remains live until its named callback ends. -/
 theorem implementation_local_borrow_ends_before_moved_input_drops :
@@ -329,7 +329,7 @@ example : ∃ last, Trace guardContext .exclusive guardRoot localMode State.star
     [.issue .ordinary (.guardProjection guardGrant), .issue .ordinary .reborrow,
       .issue .callback (.result guardGrant), .issue .worker .reborrow, .finish .worker,
       .finishResult guardGrant, .finish .ordinary, .finish .ordinary] last ∧
-      last.borrows = .idle ∧ Wire.completeCallback .success (last.progress guardGrant.invocation) = .ok .called := by
+      last.borrows = .idle ∧ last.progress guardGrant.invocation = .finished := by
   have project := projectChild (grant := guardGrant) ⟨rfl, rfl, rfl, rfl, rfl⟩
     (by decide) rfl rfl rfl rfl rfl ⟨[0], rfl⟩ (by decide)
   have enter : Step guardContext .exclusive guardRoot localMode
@@ -342,7 +342,7 @@ example : ∃ last, Trace guardContext .exclusive guardRoot localMode State.star
       (projectGuard guardGrant (guardReborrow (guardCallback guardWorker))) :=
     .inWriter (.inWriter (.inWriter (.writeIdle .reborrow rfl) trivial) trivial) trivial
   let finished := (observed .idle guardGrant .running).progress.record guardGrant.invocation
-    (.finished .called)
+    .finished
   refine ⟨⟨.idle, finished⟩, ?_, rfl, rfl⟩
   exact .next (.next (.next (.next (.next (.next (.next
     (.next .refl (.plain project trivial)) (.plain (.inWriter (.writeIdle (.reborrow (scope := .ordinary)) trivial) trivial) trivial))
@@ -528,7 +528,7 @@ example : Trace sameAllocationContext .shared guardedSharedRoot safeMode State.s
     [.issue .callback (.result sameAllocationGrant), .issue .worker .reborrow,
       .finish .worker, .finishResult sameAllocationGrant]
     ⟨.idle, (observed guardedSharedCallback sameAllocationGrant .running).progress.record
-      sameAllocationGrant.invocation (.finished .called)⟩ := by
+      sameAllocationGrant.invocation .finished⟩ := by
   have issueWorker : BorrowStep sameAllocationContext .shared guardedSharedRoot safeMode guardedSharedCallback
       (.issue .worker .reborrow) guardedSharedRunning :=
     .inReader (.readIdle .reborrow rfl) trivial
@@ -581,16 +581,9 @@ example : ¬ BorrowOrigin sameAllocationContext guardedSharedRoot safeMode .shar
   rw [matched.2.1.2] at scope
   cases scope
 
-example : (Wire.replayCallback .notCalled
-    [.attempt (some deliveredPair), .finish, .attempt (some deliveredPair)]).map (Wire.completeCallback .success) =
-      some (.error .callbackCardinality) := rfl
-
 private def firstRunning : State := observed guardedSharedCallback sameAllocationGrant .running
 private def firstFinished : State :=
-  ⟨.idle, firstRunning.progress.record sameAllocationGrant.invocation (.finished .called)⟩
-private def firstDuplicate : State :=
-  ⟨guardedSharedCallback, firstRunning.progress.record sameAllocationGrant.invocation .duplicate⟩
-
+  ⟨.idle, firstRunning.progress.record sameAllocationGrant.invocation .finished⟩
 private theorem enterFirst : Step sameAllocationContext .shared guardedSharedRoot safeMode State.start
     (.issue .callback (.result sameAllocationGrant)) firstRunning :=
   .enter issueGuardedSharedCallback (fun _ => ⟨rfl, rfl, rfl, within_self _⟩) rfl
@@ -598,19 +591,6 @@ private theorem enterFirst : Step sameAllocationContext .shared guardedSharedRoo
 private theorem finishFirst : Step sameAllocationContext .shared guardedSharedRoot safeMode firstRunning
     (.finishResult sameAllocationGrant) firstFinished :=
   .finish .endRead rfl
-
-/-- The borrow remains usable during a reentrant duplicate. The duplicate skips
-borrow recovery and the original callback can still return before status completion. -/
-example : ∃ last, Trace sameAllocationContext .shared guardedSharedRoot safeMode State.start
-    [.issue .callback (.result sameAllocationGrant),
-      .noBorrow sameAllocationGrant.invocation sameAllocationSlot (some deliveredPair),
-      .finishResult sameAllocationGrant] last ∧
-    last.borrows = .idle ∧
-    Wire.completeCallback .success (last.progress sameAllocationGrant.invocation) = .error .callbackCardinality := by
-  have duplicate : Step sameAllocationContext .shared guardedSharedRoot safeMode firstRunning
-      (.noBorrow sameAllocationGrant.invocation sameAllocationSlot (some deliveredPair)) firstDuplicate :=
-    .noBorrow rfl rfl rfl rfl (by intro same; cases same)
-  exact ⟨_, .next (.next (.next .refl enterFirst) duplicate) (.finish .endRead rfl), rfl, rfl⟩
 
 /-- A successful first call uses its only entry even while its borrow is live. -/
 example (after : State) : ¬ Step sameAllocationContext .shared guardedSharedRoot safeMode firstRunning
@@ -627,8 +607,8 @@ example : ∃ last, Trace sameAllocationContext .shared guardedSharedRoot safeMo
     [.issue .callback (.result sameAllocationGrant), .finishResult sameAllocationGrant,
       .issue .callback (.result secondAllocationGrant), .finishResult secondAllocationGrant] last ∧
     last.borrows = .idle ∧
-    Wire.completeCallback .success (last.progress sameAllocationGrant.invocation) = .ok .called ∧
-    Wire.completeCallback .success (last.progress secondAllocationGrant.invocation) = .ok .called := by
+    last.progress sameAllocationGrant.invocation = .finished ∧
+    last.progress secondAllocationGrant.invocation = .finished := by
   have placement : BorrowStep sameAllocationContext .shared guardedSharedRoot safeMode .idle
       (.issue .callback (.result secondAllocationGrant))
       (.reading guardedSharedRoot ⟨.callback, safeMode, .result secondAllocationGrant⟩ .idle .idle) :=
@@ -640,11 +620,11 @@ example : ∃ last, Trace sameAllocationContext .shared guardedSharedRoot safeMo
 /-- An absent first callback consumes the invocation without supplying a borrow. -/
 example :
     ∃ next, Step sameAllocationContext .shared guardedSharedRoot safeMode State.start
-      (.noBorrow sameAllocationGrant.invocation sameAllocationSlot none) next ∧
+      (.absence sameAllocationGrant.invocation sameAllocationSlot) next ∧
     next.borrows = .idle ∧
     ∀ after, ¬ Step sameAllocationContext .shared guardedSharedRoot safeMode next
       (.issue .callback (.result sameAllocationGrant)) after :=
-  ⟨_, .noBorrow rfl rfl rfl rfl (by intro same; cases same), rfl,
+  ⟨_, .absence rfl rfl rfl rfl rfl, rfl,
     fun _ entry => by cases entry.enter_fresh⟩
 
 /-- A table for an unrelated IID or a stale signature cannot install the
@@ -697,7 +677,7 @@ private theorem enterLocalFacet :
 example : ∃ last, Trace localGuardContext .shared guardedSharedRoot safeMode State.start
     [.issue .ordinary .facetSelection, .issue .callback (.result localGrant),
       .finishResult localGrant, .finish .ordinary] last ∧
-    last.borrows = .idle ∧ Wire.completeCallback .success (last.progress localGrant.invocation) = .ok .called :=
+    last.borrows = .idle ∧ last.progress localGrant.invocation = .finished :=
   ⟨_, .next (.next (.next (.next .refl chooseLocalFacet) enterLocalFacet)
     (.finish (.inReader .endRead trivial) rfl)) (.plain .endRead trivial), rfl, rfl⟩
 
@@ -1029,7 +1009,7 @@ example : Trace inheritedContext .exclusive root localMode State.start
       .finish .ordinary, .issue .callback (.result inheritedCallbackGrant), .issue .worker .reborrow,
       .finish .worker, .finishResult inheritedCallbackGrant]
     ⟨.idle, (observed inheritedCallbackTree inheritedCallbackGrant .running).progress.record inheritedCallbackGrant.invocation
-      (.finished .called)⟩ := by
+      .finished⟩ := by
   have read : BorrowStep inheritedContext .exclusive root localMode .idle
       (.issue .ordinary (.result inheritedRead)) inheritedReadTree :=
     .writeIdle (fieldOrigin (delivery := .ordinary) ⟨rfl, rfl, rfl, rfl, rfl⟩) trivial

@@ -21,6 +21,8 @@ jobs:
   linux:
     name: Linux SDK and native compatibility
     runs-on: ubuntu-latest
+    env:
+      NEOCOGI_FSI_SDK: '10.0.300'
     steps:
       - uses: actions/checkout@v6
       - name: Install stable quality tools and the supported compiler floor
@@ -45,6 +47,20 @@ jobs:
           auto-config: false
           use-github-cache: false
           use-mathlib-cache: false
+      - name: Install the F# proof SDK
+        if: ${{ !cancelled() }}
+        id: install_fsi
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.NEOCOGI_FSI_SDK }}
+      - name: Run F# ABI constraints
+        if: ${{ !cancelled() && steps.install_fsi.outcome == 'success' }}
+        run: |
+          proof_dir=$(mktemp -d "$RUNNER_TEMP/neocogi-fsi.XXXXXX")
+          cd "$proof_dir"
+          printf '{"sdk":{"version":"%s","rollForward":"disable"}}\n' "$NEOCOGI_FSI_SDK" > global.json
+          test "$(dotnet --version)" = "$NEOCOGI_FSI_SDK"
+          dotnet fsi --warnaserror+ --exec "$GITHUB_WORKSPACE/proof/ABI_V4_CONSTRAINTS.fsx"
       - name: Qualification driver regressions
         if: ${{ !cancelled() }}
         run: cargo test -p xtask --locked

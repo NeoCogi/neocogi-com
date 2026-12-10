@@ -135,18 +135,92 @@ theorem successful_query_retains_original {tables : Wire.InterfaceTables identit
     · exact (Wire.selected_view_keeps_origin _ chosen).2
 
 abbrev DecodeStrong (limit : Nat) (borrow : Shared.SharedBorrow identityAt expected) (values depth : Nat) :=
-  StrongAcquisition limit borrow.pair ((Shared.checkRootBudget values depth).map fun _ => borrow.pair)
+  StrongAcquisition limit borrow.pair ((Shared.spendDecodedValue values depth).map fun _ => borrow.pair)
 
 theorem shared_borrow_retains_original (borrow : Shared.SharedBorrow identityAt expected)
     (decode : DecodeStrong limit borrow values depth before (.ok pair) after) :
     pair = borrow.pair ∧ StepAt limit borrow.pair.objectWord .retainStrong before after := by
   obtain ⟨_, checked, retained⟩ := decode.retained
-  cases h : Shared.checkRootBudget values depth <;> simp [h, Except.map] at checked
+  cases h : Shared.spendDecodedValue values depth <;> simp [h, Except.map] at checked
   exact ⟨checked.symm, retained⟩
 
-abbrev SaveRoot (limit : Nat) (tables : Wire.InterfaceTables identityAt)
-    (root : Shared.SharedBorrow identityAt expected) (facet : Wire.Identity) (values depth : Nat) :=
-  StrongAcquisition limit root.pair (Shared.selectSaveRoot identityAt tables root facet values depth)
+/-- Checked retain requires a source credit of the appropriate kind. A weak
+source may keep an expired control alive. -/
+inductive RetainCredit where
+  | strong
+  | weak
+
+/-- Today's successful count step, shared with the infallible wrappers. -/
+def RetainCredit.action : RetainCredit → Shared.Action
+  | .strong => .retainStrong
+  | .weak => .retainWeak
+
+/-- The caller retains the relevant owner or token throughout the call. -/
+def RetainCredit.held : RetainCredit → Shared.State → Prop
+  | .strong, state => 0 < state.owners
+  | .weak, state => 0 < state.weakOwners
+
+/-- The native limit includes implicit and pending credits. -/
+def RetainCredit.count : RetainCredit → Shared.State → Nat
+  | .strong, state => state.strong
+  | .weak, state => state.weak
+
+/-- A fallible retain changes only its selected count on success. Exhaustion
+publishes no new credit and preserves the entire world. -/
+inductive CheckedRetain (limit key : Nat) (credit : RetainCredit) (before : World) :
+    Except Wire.Error Unit → World → Prop where
+  | retained (held : credit.held (before key)) (step : StepAt limit key credit.action before after) :
+      CheckedRetain limit key credit before (.ok ()) after
+  | exhausted (held : credit.held (before key)) (full : limit ≤ credit.count (before key)) :
+      CheckedRetain limit key credit before (.error .retainExhausted) before
+
+/-- The successful outcome uses exactly the existing framed retain step. -/
+theorem CheckedRetain.retained_step
+    (retain : CheckedRetain limit key credit before (.ok ()) after) :
+    StepAt limit key credit.action before after := by
+  cases retain with | retained _ step => exact step
+
+/-- A refused checked retain keeps every existing credit. -/
+theorem CheckedRetain.refusal_preserves_world
+    (retain : CheckedRetain limit key credit before (.error error) after) :
+    after = before := by cases retain; rfl
+
+/-- The retained owner and the temporary dispatch borrow name the same object.
+The borrow uses the selected persistence table. -/
+structure SaveRootViews where
+  owner : Wire.PresentPair
+  dispatch : Wire.PresentPair
+
+/-- Save retains the original pair before selecting the dispatch view. This
+models the custody substep after any independent registry and format checks. -/
+inductive SaveRoot (limit : Nat) (tables : Wire.InterfaceTables identityAt)
+    (root : Shared.SharedBorrow identityAt Wire.iunknown) (facet : Wire.Identity)
+    (limits : Shared.RootLimits) (before : World) :
+    Except Wire.Error SaveRootViews → World → Prop where
+  | gateRefused (held : 0 < (before root.pair.objectWord).owners)
+      (gate : Shared.checkGraphRoot limits = .error error) :
+      SaveRoot limit tables root facet limits before (.error error) before
+  | exhausted (gate : Shared.checkGraphRoot limits = .ok ())
+      (retain : CheckedRetain limit root.pair.objectWord .strong before (.error error) after) :
+      SaveRoot limit tables root facet limits before (.error error) after
+  | admitted (gate : Shared.checkGraphRoot limits = .ok ())
+      (retain : CheckedRetain limit root.pair.objectWord .strong before (.ok ()) after)
+      (selected : Wire.selectSharedView identityAt tables facet root.pair = .ok dispatch) :
+      SaveRoot limit tables root facet limits before (.ok ⟨root.pair, dispatch⟩) after
+  | lookupRefused (gate : Shared.checkGraphRoot limits = .ok ())
+      (retain : CheckedRetain limit root.pair.objectWord .strong before (.ok ()) held)
+      (selected : Wire.selectSharedView identityAt tables facet root.pair = .error error)
+      (release : StepAt limit root.pair.objectWord .releaseStrong held after) :
+      SaveRoot limit tables root facet limits before (.error error) after
+
+/-- Successful dispatch preserves the object word while retaining the source pair. -/
+theorem SaveRoot.preserves_views {identityAt : Nat → Option Wire.Identity}
+    {tables : Wire.InterfaceTables identityAt}
+    {root : Shared.SharedBorrow identityAt Wire.iunknown} (save : SaveRoot limit tables root facet limits before (.ok views) after) :
+    views.owner = root.pair ∧ views.dispatch.objectWord = root.pair.objectWord ∧
+      identityAt views.dispatch.tableWord = some facet := by
+  cases save with
+  | admitted _ _ selected => exact ⟨rfl, Wire.selected_view_keeps_origin _ selected⟩
 
 /-- A downgrade borrows the strong source; its weaker low-level operation alone
 also allows weak-only anchors and cannot establish this precondition. -/
@@ -167,7 +241,7 @@ def Downgrade.observer {control : Nat} {tables : Wire.InterfaceTables identityAt
 
 /-- Acquire a weak token after the preceding fallible check. A successful
 typed operation borrows a genuine explicit token at this control through
-its check and any retain. Counter exhaustion is outside normal completion. -/
+its check and any retain. The infallible retain is represented only by its successful step. -/
 inductive WeakAcquisition (limit control : Nat) (checked : Except Wire.Error Unit)
     (before : World) : Except Wire.Error Nat → World → Prop where
   /-- Failed preflight leaves the count world untouched. -/
@@ -1047,6 +1121,27 @@ private def weakBorrow : Shared.WeakBorrow tables identity := ⟨7, 10, rfl⟩
 
 private def field : Shared.SharedBorrow implementationIdentityAt identity := ⟨original, rfl⟩
 
+private def saveSource : Shared.SharedBorrow implementationIdentityAt Wire.iunknown :=
+  ⟨⟨7, 19⟩, rfl⟩
+
+example : SaveRoot 2 tables saveSource identity ⟨1, 1, 1, 1⟩ (world 1)
+    (.ok ⟨⟨7, 19⟩, ⟨7, 10⟩⟩) (update (world 1) 7 ((world 2) 7)) :=
+  .admitted rfl (.retained (by change 0 < 1; decide) (StepAt.ofLocal (.retainStrong (by decide) (by decide)))) rfl
+
+example : SaveRoot 2 tables saveSource identity ⟨1, 1, 1, 1⟩ (world 2)
+    (.error .retainExhausted) (world 2) :=
+  .exhausted rfl (.exhausted (by change 0 < 2; decide) (by change 2 ≤ 2; decide))
+
+example : CheckedRetain 2 7 .weak (world 1) (.error .retainExhausted) (world 1) :=
+  .exhausted (by change 0 < 1; decide) (by change 2 ≤ 2; decide)
+
+example : CheckedRetain 1 7 .weak expiredPair (.error .retainExhausted) expiredPair :=
+  .exhausted (by change 0 < 1; decide) (by change 1 ≤ 1; decide)
+
+example : CheckedRetain 2 7 .weak expiredPair (.ok ())
+    (update expiredPair 7 ⟨0, 0, 2, .destroyed⟩) :=
+  .retained (by change 0 < 1; decide) (StepAt.ofLocal (.retainWeak (.inr (by decide)) (by decide)))
+
 /-- All allocations are within the common strong and weak limit. Allocation 7
 has two ordinary owners and an explicit weak in addition to its implicit weak. -/
 private theorem saturated_world_valid (key : Nat) : Shared.Valid 2 (world 2 key) := by
@@ -1062,9 +1157,9 @@ With one credit available, successful decoding spends precisely that last credit
 example : (∀ key, Shared.Valid 2 (world 2 key)) ∧ ((world 2) 7).strong = 2 ∧
     DecodeStrong 2 field 0 1 (world 2) (.error .budgetOutOfRange) (world 2) ∧
     DecodeStrong 2 field 1 0 (world 2) (.error .budgetOutOfRange) (world 2) ∧
-    SaveRoot 2 tables field ⟨2, 3⟩ 0 1 (world 2) (.error .budgetOutOfRange) (world 2) ∧
+    SaveRoot 2 tables saveSource ⟨2, 3⟩ ⟨1, 0, 1, 1⟩ (world 2) (.error .budgetOutOfRange) (world 2) ∧
     DecodeStrong 2 field 1 1 (world 1) (.ok original) (update (world 1) 7 ⟨2, 0, 1, .live⟩) :=
-  ⟨saturated_world_valid, rfl, .reject (by decide) rfl, .reject (by decide) rfl, .reject (by decide) rfl,
+  ⟨saturated_world_valid, rfl, .reject (by decide) rfl, .reject (by decide) rfl, .gateRefused (by decide) rfl,
     .acquire rfl rfl (StepAt.ofLocal (.retainStrong (by decide) (by decide)))⟩
 
 example : ¬ DecodeStrong 4 field 1 1 (world 1) (.ok original) (update (world 1) 8 ⟨2, 0, 1, .live⟩) := by

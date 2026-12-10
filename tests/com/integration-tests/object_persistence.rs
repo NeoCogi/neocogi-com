@@ -329,6 +329,92 @@ fn second_pass_enforces_box_counts_weak_counts_and_owning_paths() {
     }
 }
 
+mod graph_entry_limits {
+    use super::*;
+    use neocogi_com_sdk::{
+        NcCopyFromBufferOffset, NC_E_CLOSED,
+        persistence::{restore_box, save_box},
+        serialization::{Format, IDeserializerAbi, ISerializationFormat, ISerializationFormatAbi, ISerializationFormatVtblFor, ISerializerAbi},
+    };
+
+    /// Records entry into the actual generated format methods without opening sessions.
+    #[derive(Default)]
+    struct Opens {
+        writers: Cell<usize>,
+        readers: Cell<usize>,
+    }
+
+    #[com_object(ISerializationFormat)]
+    struct CountingFormat {
+        opens: Rc<Opens>,
+    }
+
+    impl ISerializationFormat for CountingFormat {
+        fn create_serializer(&self, _: u64, _: u32, _: u32, _: u64) -> Result<ComBox<ISerializerAbi>, NcStatus> {
+            self.opens.writers.set(self.opens.writers.get() + 1);
+            Err(NC_E_CLOSED)
+        }
+
+        fn create_deserializer(&self, _: NcCopyFromBufferOffset<'_, u8>, _: u64, _: u32, _: u32, _: u64) -> Result<ComBox<IDeserializerAbi>, NcStatus> {
+            self.opens.readers.set(self.opens.readers.get() + 1);
+            Err(NC_E_CLOSED)
+        }
+    }
+
+    /// An empty root exercises boxed admission independently of field limits.
+    #[com_object(ownership = exclusive, persist = "nc.tests.GraphEntryBox")]
+    struct InlineRoot {}
+
+    impl IPersistable for InlineRoot {
+        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            self.write_fields(&mut ObjectWriter::new(writer))
+        }
+    }
+
+    impl ReadObject for InlineRoot {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            Self::read_fields(reader)?;
+            Ok(Self {})
+        }
+    }
+
+    #[test]
+    fn each_zero_graph_entry_bound_refuses_before_opening_the_format() {
+        let runtime = neocogi_com_host::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<Value>().unwrap();
+        registry.register_box::<InlineRoot>().unwrap();
+        let shared = ComArc::<IUnknown>::new(Value { data: 11 });
+        let boxed = ComBox::<IUnknown>::new(InlineRoot {});
+        let opens = Rc::new(Opens::default());
+        let graph = GraphLimits::default();
+        let codec = Limits::default();
+        let format = |limits| Format::new(ComArc::new(CountingFormat { opens: Rc::clone(&opens) }), limits);
+
+        for (graph, codec) in [
+            (GraphLimits { types: 0, ..graph }, codec),
+            (GraphLimits { objects: 0, ..graph }, codec),
+            (GraphLimits { object_depth: 0, ..graph }, codec),
+            (graph, Limits { depth: 0, ..codec }),
+        ] {
+            let format = format(codec);
+            assert_eq!(save_arc(&format, &registry, &shared, graph), Err(NC_E_OUT_OF_RANGE));
+            assert_eq!(save_box(&format, &registry, &boxed, graph), Err(NC_E_OUT_OF_RANGE));
+            assert_eq!(restore_arc::<IUnknown>(&format, &registry, &[0], graph).unwrap_err(), NC_E_OUT_OF_RANGE);
+            assert_eq!(restore_box::<IUnknown>(&format, &registry, &[0], graph).unwrap_err(), NC_E_OUT_OF_RANGE);
+            assert_eq!((opens.writers.get(), opens.readers.get()), (0, 0));
+        }
+
+        // Positive bounds reach the format and propagate its independent refusal.
+        let format = format(codec);
+        assert_eq!(save_arc(&format, &registry, &shared, graph), Err(NC_E_CLOSED));
+        assert_eq!(save_box(&format, &registry, &boxed, graph), Err(NC_E_CLOSED));
+        assert_eq!(restore_arc::<IUnknown>(&format, &registry, &[0], graph).unwrap_err(), NC_E_CLOSED);
+        assert_eq!(restore_box::<IUnknown>(&format, &registry, &[0], graph).unwrap_err(), NC_E_CLOSED);
+        assert_eq!((opens.writers.get(), opens.readers.get()), (2, 2));
+    }
+}
+
 mod shared_traversal {
     use super::*;
     use neocogi_com_sdk::{

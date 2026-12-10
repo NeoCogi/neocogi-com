@@ -480,21 +480,29 @@ theorem incomplete_input_cannot_supply_borrow (identityAt : Nat → Option Wire.
     sharedBorrowFromRaw identityAt expected ⟨some word, none⟩ = .error .malformedPair :=
   ⟨rfl, rfl, rfl⟩
 
-/-- Persistence charges the root object and checks its initial depth while
-borrowing the caller's existing owner. -/
-def checkRootBudget (objects depth : Nat) : Except Wire.Error Nat :=
-  match objects, depth with
+/-- The four independent bounds checked before opening a graph codec. -/
+structure RootLimits where
+  types : Nat
+  objects : Nat
+  objectDepth : Nat
+  codecDepth : Nat
+
+/-- Entry checks leave all charges to discovery. -/
+def checkGraphRoot (limits : RootLimits) : Except Wire.Error Unit :=
+  if limits.types = 0 ∨ limits.objects = 0 ∨ limits.objectDepth = 0 ∨ limits.codecDepth = 0
+  then .error .budgetOutOfRange
+  else .ok ()
+
+/-- A decoded shared field spends one value and needs room at its depth. -/
+def spendDecodedValue (values depth : Nat) : Except Wire.Error Nat :=
+  match values, depth with
   | 0, _ | _, 0 => .error .budgetOutOfRange
   | remaining + 1, _ + 1 => .ok remaining
 
-/-- Composes a root budget gate with selection of a signed view for an abstract
-strong acquisition. Graph save retains the original IUnknown owner and borrows
-the persistence view separately. -/
-def selectSaveRoot (identityAt : Nat → Option Wire.Identity) (tables : Wire.InterfaceTables identityAt)
-    (root : SharedBorrow identityAt rootIdentity) (persistence : Wire.Identity)
-    (objects depth : Nat) : Except Wire.Error Wire.PresentPair :=
-  (checkRootBudget objects depth).bind fun _ =>
-    Wire.selectSharedView identityAt tables persistence root.pair
+example : checkGraphRoot ⟨0, 1, 1, 1⟩ = .error .budgetOutOfRange ∧
+    checkGraphRoot ⟨1, 0, 1, 1⟩ = .error .budgetOutOfRange ∧
+    checkGraphRoot ⟨1, 1, 0, 1⟩ = .error .budgetOutOfRange ∧
+    checkGraphRoot ⟨1, 1, 1, 0⟩ = .error .budgetOutOfRange := ⟨rfl, rfl, rfl, rfl⟩
 
 /-- Checking support returns the lookup status and preserves counts. -/
 def checkSupport (state : State) (selection : Except Wire.Error Wire.PresentPair) :
@@ -859,8 +867,8 @@ at the non-unwinding boundary.
 The Rust test below exercises the same `retain` arithmetic used by
 `weak_retain`. Rust uses `isize::MAX`. The Lean example instantiates the bound
 at two, with one explicit weak plus the implicit weak. The failed increment
-leaves those counts unchanged. The real `weak_retain` entry treats exhaustion
-as a fatal error.
+leaves those counts unchanged. Infallible `weak_retain` terminates on exhaustion. The checked
+wrapper returns an explicit refusal while preserving the held token.
 
 ```rust
 let count = AtomicUsize::new(isize::MAX as usize);

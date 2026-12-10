@@ -13,8 +13,8 @@ An implementation grant can identify the allocation separately from that handle.
 to a boxed value must belong to the same tree for the exclusion theorem to apply.
 
 The multi-root operations for a generated invocation are in [BorrowCall](BorrowCall.lean).
-The callback replay relation in this single-tree model retains the checked
-protocol’s sticky duplicate error as a reference for invalid traces.
+The invocation receipt in this single-tree model preserves first-entry authority
+and records when the matching callback borrow ends.
 
 ## Rust correspondence
 
@@ -358,8 +358,8 @@ and lexical worker scope are premises supplied by the implementation. -/
 inductive Event where
   | issue (scope : Scope) (source : BorrowSource)
   | finish (scope : Scope)
-  /-- A callback attempt that supplies no new borrow. -/
-  | noBorrow (invocation : Nat) (slot : SlotId) (wire : Option Wire.PresentPair)
+  /-- A declared optional callback delivers absence without a borrow. -/
+  | absence (invocation : Nat) (slot : SlotId)
   /-- Return from precisely the installed scoped result. -/
   | finishResult (grant : ResultGrant)
 
@@ -514,12 +514,21 @@ theorem BorrowStep.preserves (step : BorrowStep context access place mode before
       cases valid with
       | writing origin permits child => exact .writing origin permits (ih child)
 
-/-- Callback progress survives the end of its borrow, keyed by native call. -/
-abbrev InvocationProgress := Nat → Wire.CallbackProgress
+/-- An invocation spends its first entry on absence or a present borrow. Its
+receipt prevents reissuance after the borrow ends. Native return is modeled in
+`BorrowCall.NormalReturn`. -/
+inductive CallbackReceipt where
+  | notCalled
+  | running
+  | finished
+  deriving DecidableEq
+
+/-- Callback receipts survive the end of their borrow, keyed by native call. -/
+abbrev InvocationProgress := Nat → CallbackReceipt
 
 /-- Record one callback observation without changing any other invocation. -/
 def InvocationProgress.record (progress : InvocationProgress)
-    (invocation : Nat) (next : Wire.CallbackProgress) : InvocationProgress :=
+    (invocation : Nat) (next : CallbackReceipt) : InvocationProgress :=
   fun current => if current = invocation then next else progress current
 
 private theorem InvocationProgress.record_stays_started {progress : InvocationProgress}
@@ -553,33 +562,29 @@ stands for one successful acquisition from the checked native call. The
 caller supplies that event once per invocation, while later reborrows are
 separate events. Only scoped result entry uses the modeled invocation ledger. -/
 def Event.isPlain : Event → Prop
-  | .issue .callback (.result _) | .finishResult _ | .noBorrow .. => False
+  | .issue .callback (.result _) | .finishResult _ | .absence .. => False
   | _ => True
 
-/-- Only the Wire first-entry transition can install a borrow for an ABI result callback.
-Absence and duplicates update the invocation without opening borrows.
-Finishing removes the callback edge and keeps that invocation's history. -/
+/-- A fresh invocation can install one present borrow or deliver declared
+absence. Finishing requires the matching running borrow and spends its receipt. -/
 inductive Step (context : CheckedResults) (access : Access) (place : Place) (mode : Threading) :
     State → Event → State → Prop where
   | plain : BorrowStep context access place mode before event after → event.isPlain →
       Step context access place mode ⟨before, progress⟩ event ⟨after, progress⟩
   | enter : BorrowStep context access place mode before (.issue .callback (.result grant)) after →
       grant.fitsRoot access place mode →
-      Wire.advanceCallback (progress grant.invocation)
-        (.attempt (some grant.pair)) = some .running →
+      progress grant.invocation = .notCalled →
       Step context access place mode ⟨before, progress⟩ (.issue .callback (.result grant))
         ⟨after, progress.record grant.invocation .running⟩
-  | noBorrow : context.invokedSlot invocation = some slot →
+  | absence : context.invokedSlot invocation = some slot →
       context.slots slot = some declaration → declaration.delivery = .callback →
-      Wire.advanceCallback (progress invocation) (.attempt wire) =
-        some next → next ≠ .running →
-      Step context access place mode ⟨borrows, progress⟩ (.noBorrow invocation slot wire)
-        ⟨borrows, progress.record invocation next⟩
+      declaration.optional = true → progress invocation = .notCalled →
+      Step context access place mode ⟨borrows, progress⟩ (.absence invocation slot)
+        ⟨borrows, progress.record invocation .finished⟩
   | finish : BorrowStep context access place mode before (.finishResult grant) after →
-      Wire.advanceCallback (progress grant.invocation) .finish =
-        some next →
+      progress grant.invocation = .running →
       Step context access place mode ⟨before, progress⟩ (.finishResult grant)
-        ⟨after, progress.record grant.invocation next⟩
+        ⟨after, progress.record grant.invocation .finished⟩
 
 /-- Installing a borrow for the callback consumes the invocation’s first entry. -/
 theorem Step.enter_fresh
@@ -587,12 +592,7 @@ theorem Step.enter_fresh
     before.progress grant.invocation = .notCalled := by
   cases step with
   | plain _ impossible => exact False.elim impossible
-  | enter placement root first =>
-      rename_i before after progress
-      by_cases unused : progress grant.invocation = .notCalled
-      · exact unused
-      · rw [Wire.later_delivery_skips_borrow _ unused] at first
-        cases first
+  | enter _ _ first => exact first
 
 /-- Entering the callback marks its invocation as running. -/
 theorem Step.enter_records
@@ -615,21 +615,13 @@ theorem Step.enter_matches_grant
       | ordinary => cases scope
       | callback => exact matched
 
-private theorem advance_stays_started (advanced :
-    Wire.advanceCallback progress event = some next) : next ≠ .notCalled := by
-  intro unused
-  subst next
-  cases progress <;> cases event <;> simp [Wire.advanceCallback] at advanced
-  split at advanced <;> simp_all
-
 /-- Every step retains the fact that a given invocation already started. -/
 theorem Step.started_stays_started (step : Step context access place mode before event after)
     (started : before.progress invocation ≠ .notCalled) : after.progress invocation ≠ .notCalled := by
   cases step with
   | plain => exact started
   | enter => exact InvocationProgress.record_stays_started started (by intro same; cases same)
-  | noBorrow _ _ _ advanced _ | finish _ advanced =>
-      exact InvocationProgress.record_stays_started started (advance_stays_started advanced)
+  | absence | finish => exact InvocationProgress.record_stays_started started (by decide)
 
 /-- The actual independent guard supplies the root's access, place and mode. -/
 theorem Step.independent_issue_root
@@ -644,7 +636,7 @@ theorem Step.preserves (step : Step context access place mode before event after
     (valid : Valid context access place mode before.borrows) : Valid context access place mode after.borrows := by
   cases step with
   | plain placement _ | enter placement _ _ | finish placement _ => exact placement.preserves valid
-  | noBorrow => exact valid
+  | absence => exact valid
 
 /-- Finite traces retain the order of borrow issuance, nested activity and release. -/
 inductive Trace (context : CheckedResults) (access : Access) (place : Place) (mode : Threading) :
@@ -661,7 +653,7 @@ theorem Trace.preserves (trace : Trace context access place mode first events la
   | refl => exact valid
   | next _ step ih => exact step.preserves ih
 
-/-- Returning from a callback, processing a duplicate or touching another
+/-- Returning from a callback or touching another
 invocation never restores this invocation's first-entry authority. -/
 theorem Trace.started_stays_started (trace : Trace context access place mode first events last)
     (started : first.progress invocation ≠ .notCalled) : last.progress invocation ≠ .notCalled := by

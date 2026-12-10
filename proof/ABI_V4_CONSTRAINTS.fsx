@@ -83,7 +83,7 @@ module Wire =
         | WrongIdentity
         | StaleDigest
         | RequiredPairAbsent
-        | CallbackCardinality
+        | RetainExhausted
         | BudgetOutOfRange
 
     let tryIntoPresent raw =
@@ -119,9 +119,10 @@ module Wire =
         | WeakView of nativeint
         | BoxView of PresentPair
 
-    let checkOwnerBorrow identityAt lookup expected = function
+    let checkOwnerBorrow identityAt iunknown lookup expected = function
         | ArcInput raw -> checkRequiredPair identityAt expected raw |> Result.map ArcView
         | WeakInput raw when raw.ControlWord = 0n -> Error RequiredPairAbsent
+        | WeakInput raw when expected = iunknown -> Ok (WeakView raw.ControlWord)
         | WeakInput raw -> lookup raw.ControlWord expected |> Result.map (fun _ -> WeakView raw.ControlWord)
         | BoxInput raw -> checkRequiredPair identityAt expected raw |> Result.map BoxView
 
@@ -253,40 +254,6 @@ module Wire =
     /// The sign-selected factory arm is a raw transfer with required presence.
     let completeNativeFactory identityAt expected status read =
         readResult (classifyNativeStatus status) read (trySharedFromRaw identityAt expected)
-
-    /// Summary of one completed scoped delivery.
-    [<RequireQualifiedAccess>]
-    type Delivery = Absent | Called
-
-    /// One invocation's callback progress. A duplicate remains terminal on return.
-    type CallbackProgress =
-        | NotCalled
-        | Running
-        | Finished of Delivery
-        | Duplicate
-
-    type CallbackEvent =
-        | Attempt of PresentPair option
-        | Finish
-
-    let advanceCallback progress event =
-        match progress, event with
-        | NotCalled, Attempt None -> Some (Finished Delivery.Absent)
-        | NotCalled, Attempt (Some _) -> Some Running
-        | _, Attempt _ -> Some Duplicate
-        | Running, Finish -> Some (Finished Delivery.Called)
-        | Duplicate, Finish -> Some Duplicate
-        | _, Finish -> None
-
-    let replayCallback progress events =
-        events
-        |> List.fold (fun state event -> Option.bind (fun prior -> advanceCallback prior event) state) (Some progress)
-
-    let completeCallback status progress =
-        match status, progress with
-        | Success, Finished delivery -> Ok delivery
-        | Failure code, NotCalled -> Error (Native code)
-        | _ -> Error CallbackCardinality
 
 /// Companion prefix acquisition and group publication from ComProof.Output.
 module Output =
@@ -572,7 +539,7 @@ module Borrow =
     [<RequireQualifiedAccess>]
     type Event =
         | At of Branch list * BorrowEvent
-        | NoBorrow of invocation: uint64 * slot: SlotId * pair: Wire.PresentPair option
+        | Absence of invocation: uint64 * slot: SlotId
 
     let private issueEdge (authority: Authority) = function
         | Request.Reborrow (scope, access) ->
@@ -636,47 +603,41 @@ module Borrow =
             |> Option.map (fun next -> Tree.Writing (target, returned, borrow, next))
         | _ -> None
 
-    /// The callback ledger survives removal of the matching borrow edge.
-    type State = { Borrows: Tree; Progress: Map<uint64, Wire.CallbackProgress> }
+    /// A receipt survives removal of its matching borrow. Native status and
+    /// whole invocation histories belong to BorrowCall.
+    type CallbackReceipt = NotCalled | Running | Finished
+
+    type State = { Borrows: Tree; Progress: Map<uint64, CallbackReceipt> }
 
     let start = { Borrows = Tree.Idle; Progress = Map.empty }
 
     let progress invocation state =
-        state.Progress |> Map.tryFind invocation |> Option.defaultValue Wire.CallbackProgress.NotCalled
+        state.Progress |> Map.tryFind invocation |> Option.defaultValue NotCalled
 
     let private record invocation next state =
         { state with Progress = Map.add invocation next state.Progress }
 
-    // Borrow.Step joins borrow placement to Wire's first-entry and finish
-    // transitions. The ordinary result issue represents one checked call
-    // already acquired by the adapter. Only callbacks use this ledger.
     let advance context authority state = function
         | Event.At (path, (BorrowEvent.Issue (Request.ReturnResult (Delivery.Callback, grant)) as event)) ->
-            if fitsRoot authority grant then
-                match Wire.advanceCallback (progress grant.Invocation state) (Wire.Attempt (Some grant.Pair)) with
-                | Some Wire.Running ->
-                    borrowStep context authority state.Borrows path event
-                    |> Option.map (fun borrows -> record grant.Invocation Wire.Running { state with Borrows = borrows })
-                | _ -> None
+            if fitsRoot authority grant && progress grant.Invocation state = NotCalled then
+                borrowStep context authority state.Borrows path event
+                |> Option.map (fun borrows -> record grant.Invocation Running { state with Borrows = borrows })
             else None
         | Event.At (path, (BorrowEvent.FinishResult grant as event)) ->
-            borrowStep context authority state.Borrows path event
-            |> Option.bind (fun borrows ->
-                Wire.advanceCallback (progress grant.Invocation state)
-                    Wire.CallbackEvent.Finish
-                |> Option.map (fun next -> record grant.Invocation next { state with Borrows = borrows }))
+            if progress grant.Invocation state = Running then
+                borrowStep context authority state.Borrows path event
+                |> Option.map (fun borrows -> record grant.Invocation Finished { state with Borrows = borrows })
+            else None
         | Event.At (path, event) ->
             borrowStep context authority state.Borrows path event
             |> Option.map (fun borrows -> { state with Borrows = borrows })
-        | Event.NoBorrow (invocation, slot, wire) when context.InvokedSlot invocation = Some slot ->
+        | Event.Absence (invocation, slot)
+            when context.InvokedSlot invocation = Some slot && progress invocation state = NotCalled ->
             match context.Slots slot with
-            | Some declared when declared.Delivery = Delivery.Callback ->
-                match Wire.advanceCallback (progress invocation state)
-                          (Wire.Attempt wire) with
-                | Some Wire.CallbackProgress.Running | None -> None
-                | Some next -> Some (record invocation next state)
+            | Some declared when declared.Delivery = Delivery.Callback && declared.Optional ->
+                Some (record invocation Finished state)
             | _ -> None
-        | Event.NoBorrow _ -> None
+        | Event.Absence _ -> None
 
 /// Stable edge identities and receiver/borrow source obligations from BorrowCall.lean.
 module BorrowCall =
@@ -1099,8 +1060,17 @@ module Shared =
         Wire.checkRequiredPair identityAt expected raw
         |> Result.map (fun pair -> { Pair = pair; Identity = expected })
 
-    let checkRootBudget objects depth =
-        if objects = 0I || depth = 0I then Error Wire.BudgetOutOfRange else Ok (objects - 1I)
+    /// Checks the four independent bounds before opening a graph codec.
+    type RootLimits = { Types: bigint; Objects: bigint; ObjectDepth: bigint; CodecDepth: bigint }
+
+    let checkGraphRoot limits =
+        if limits.Types > 0I && limits.Objects > 0I && limits.ObjectDepth > 0I && limits.CodecDepth > 0I
+        then Ok ()
+        else Error Wire.BudgetOutOfRange
+
+    /// Shared field decode spends a logical value and requires available depth.
+    let spendDecodedValue values depth =
+        if values <= 0I || depth <= 0I then Error Wire.BudgetOutOfRange else Ok (values - 1I)
 
     type WeakBorrow =
         private { ControlWord: nativeint; ExactIdentity: Wire.Identity; Header: Wire.InterfaceTables }
@@ -1183,11 +1153,43 @@ module SharedCustody =
         else acquireStrong limit source (fun () -> Wire.selectSharedView tables.Lookup requested source) before
 
     let decode limit (borrowSource: Shared.SharedBorrow) values depth before =
-        acquireStrong limit borrowSource.View (fun () -> Shared.checkRootBudget values depth |> Result.map (fun _ -> borrowSource.View)) before
+        acquireStrong limit borrowSource.View (fun () -> Shared.spendDecodedValue values depth |> Result.map (fun _ -> borrowSource.View)) before
 
-    let saveRoot limit lookup persistence (root: Shared.SharedBorrow) objects depth before =
-        acquireStrong limit root.View (fun () ->
-            Shared.checkRootBudget objects depth |> Result.bind (fun _ -> Wire.selectSharedView lookup persistence root.View)) before
+    type RetainCredit = Strong | Weak
+
+    /// Missing authority has no transition. Checked exhaustion is a refusal
+    /// at the held credit's control and preserves the whole world.
+    let checkedRetain limit credit control (before: World) =
+        match Map.tryFind control before with
+        | None -> None
+        | Some state ->
+            let held, count, action =
+                match credit with
+                | Strong -> state.Owners, state.Strong, Shared.RetainStrong
+                | Weak -> state.WeakOwners, state.Weak, Shared.RetainWeak
+            if held = 0I then None
+            elif count >= limit then Some (Error Wire.RetainExhausted, before)
+            else
+                stepAt limit control (Shared.Ordinary action) before
+                |> Option.map (fun retained -> Ok (), retained.After)
+
+    /// The entered graph retains its IUnknown pair and uses a separate borrowed
+    /// persistence view. Other host admission steps are premises of this model.
+    let saveRoot limit lookup persistence (root: Shared.SharedBorrow) limits before =
+        let source = root.View
+        withOwner source before (fun () ->
+            match Shared.checkGraphRoot limits with
+            | Error error -> Some (Error error, before)
+            | Ok () ->
+                match checkedRetain limit Strong source.ObjectWord before with
+                | Some (Ok (), held) ->
+                    match Wire.selectSharedView lookup persistence source with
+                    | Ok dispatch -> Some (Ok (source, dispatch), held)
+                    | Error error ->
+                        stepAt limit source.ObjectWord (Shared.Ordinary Shared.ReleaseStrong) held
+                        |> Option.map (fun released -> Error error, released.After)
+                | Some (Error error, unchanged) -> Some (Error error, unchanged)
+                | None -> None)
 
     /// WeakAcquisition needs an actual explicit source token for both checked outcomes.
     /// The preflight only runs while that token is held. Expired values can still retain.
@@ -1533,13 +1535,19 @@ module WireExamples =
         let tables = Wire.interfaceTables identityAt iunknown [7n, [15n; 10n]; 8n, [15n]]
         let lookup control expected = tables.Lookup control expected
         check "required Arc borrow preserves a complete exact alternate pair"
-            (Wire.checkOwnerBorrow identityAt lookup identity (Wire.ArcInput (Wire.toRaw alternate)) = Ok (Wire.ArcView alternate))
+            (Wire.checkOwnerBorrow identityAt iunknown lookup identity (Wire.ArcInput (Wire.toRaw alternate)) = Ok (Wire.ArcView alternate))
         check "required box borrow preserves a complete exact alternate pair"
-            (Wire.checkOwnerBorrow identityAt lookup identity (Wire.BoxInput (Wire.toRaw alternate)) = Ok (Wire.BoxView alternate))
+            (Wire.checkOwnerBorrow identityAt iunknown lookup identity (Wire.BoxInput (Wire.toRaw alternate)) = Ok (Wire.BoxView alternate))
         check "required weak borrow checks its exact membership without promotion"
-            (Wire.checkOwnerBorrow identityAt lookup identity (Wire.WeakInput { ControlWord = 7n }) = Ok (Wire.WeakView 7n))
+            (Wire.checkOwnerBorrow identityAt iunknown lookup identity (Wire.WeakInput { ControlWord = 7n }) = Ok (Wire.WeakView 7n))
         check "missing weak borrow supplies no credit"
-            (Wire.checkOwnerBorrow identityAt lookup identity (Wire.WeakInput { ControlWord = 0n }) = Error Wire.RequiredPairAbsent)
+            (Wire.checkOwnerBorrow identityAt iunknown lookup identity (Wire.WeakInput { ControlWord = 0n }) = Error Wire.RequiredPairAbsent)
+        let noLookup _ _ = failwith "root weak admission reached signed lookup"
+        check "admitted weak root control bypasses membership lookup regardless of value liveness"
+            (Wire.checkOwnerBorrow identityAt iunknown noLookup iunknown (Wire.WeakInput { ControlWord = 7n }) = Ok (Wire.WeakView 7n))
+        check "non-root weak admission requires the exact signed catalog"
+            (Wire.checkOwnerBorrow identityAt iunknown lookup stale
+                (Wire.WeakInput { ControlWord = 7n }) = Error Wire.StaleDigest)
         let token = Wire.Shared pair
         let sharedResult = Wire.Accepted (Some (Wire.Owned token))
         check "box keeps its object and uses its implementation's table"
@@ -1653,36 +1661,6 @@ module WireExamples =
         check "shared absence still checks capacity"
             (Output.complete (Wire.completeNativeOwner 1 optional) [countError] = Output.Failure (Output.Error.CountOutOfRange, None))
 
-        // Rust in examples/com-host/src/main.rs (empty caption).
-        //     assert_eq!(ExampleObjectAbi::with_caption(object.as_com_ref(), |_| ()), Ok(None));
-        // F# constraint (Lean Wire.replayCallback). One absent delivery
-        // completes without opening a borrow. A present delivery completes
-        // only after the callback returns.
-        let completeDelivery status events =
-            Wire.replayCallback Wire.NotCalled events
-            |> Option.map (Wire.completeCallback status)
-        let deliver = Wire.Attempt (Some pair)
-        check "first absent delivery completes without running the callback"
-            (completeDelivery Wire.Success [Wire.Attempt None] = Some (Ok Wire.Delivery.Absent))
-        check "present delivery completes after one finish"
-            (completeDelivery Wire.Success [deliver; Wire.Finish] = Some (Ok Wire.Delivery.Called))
-        // Historical checked-protocol control for a reentrant duplicate.
-        //     assert!(matches!(result, Err(NC_E_INVALID_ARG)));
-        //     assert_eq!(calls.get(), 1);
-        //     assert_eq!(drops.get(), 1);
-        // F# constraint (Lean Wire.later_delivery_skips_borrow and
-        // Wire.replay_duplicate). The second Attempt opens no borrow, even
-        // inside a callback. Finish preserves the duplicate error.
-        check "duplicate opens no second borrow and stays terminal on finish"
-            (completeDelivery Wire.Success [deliver; Wire.Attempt (Some alternate); Wire.Finish] =
-              Some (Error Wire.CallbackCardinality))
-        check "missing callback on successful status is a protocol error"
-            (completeDelivery Wire.Success [] = Some (Error Wire.CallbackCardinality))
-        check "native failure before delivery is preserved"
-            (completeDelivery (Wire.Failure 11u) [] = Some (Error (Wire.Native 11u)))
-        check "native failure after absent callback is a protocol error"
-            (completeDelivery (Wire.Failure 11u) [Wire.Attempt None] = Some (Error Wire.CallbackCardinality))
-
 module BorrowExamples =
     open Borrow
 
@@ -1764,8 +1742,8 @@ module BorrowExamples =
     let private refused context authority state event =
         require "Borrow event must be refused." (advance context authority state event |> Option.isNone)
 
-    let private completion grant state =
-        Wire.completeCallback Wire.NativeStatus.Success (progress grant.Invocation state)
+    let private receiptFinished grant state =
+        progress grant.Invocation state = Finished
 
     // Rust with a ComBox owner.
     //     let mut writer = owner.as_com_mut();
@@ -1927,7 +1905,7 @@ module BorrowExamples =
         let joined = advance running (finish workerPath Scope.Worker)
         let callbackFinished = advance joined (finishResult [child; child] grant)
         let idle = advance (advance callbackFinished (finish [child] Scope.Ordinary)) (finish [] Scope.Ordinary)
-        require "Joined worker and guard complete the call." (idle.Borrows = Tree.Idle && completion grant idle = Ok Wire.Delivery.Called)
+        require "Joined worker and guard complete the call." (idle.Borrows = Tree.Idle && receiptFinished grant idle)
 
         refused context authority (project other) (result [child] Delivery.Callback grant)
         refused context authority (project replacement) (result [child] Delivery.Callback grant)
@@ -1975,7 +1953,7 @@ module BorrowExamples =
         refused context authority start (result [] Delivery.Callback { grant with Invocation = 13UL })
         let finishedTwice = advance (advance finished (result [] Delivery.Callback retry)) (finishResult [] retry)
         require "A later invocation has its own first delivery."
-            (completion grant finishedTwice = Ok Wire.Delivery.Called && completion retry finishedTwice = Ok Wire.Delivery.Called)
+            (receiptFinished grant finishedTwice && receiptFinished retry finishedTwice)
 
         let wrongAccess = { authority with Access = Access.Exclusive }
         let sharedPath = accepted context wrongAccess start (reborrow [] Scope.Ordinary Access.Shared)
@@ -1992,28 +1970,13 @@ module BorrowExamples =
         refused generous authority start (result [] Delivery.Callback { grant with Identity = otherIdentity; Pair = pair grant.BorrowSourceObject 42n })
         refused generous authority start (result [] Delivery.Callback { grant with Pair = pair 12n grant.Pair.TableWord })
 
-        // Historical checked-protocol control for a reentrant duplicate.
-        //     assert!(matches!(result, Err(NC_E_INVALID_ARG)));
-        //     assert_eq!(calls.get(), 1);
-        //     assert_eq!(drops.get(), 1);
-        // F# constraint (Lean Borrow.Step.noBorrow and Borrow.Step.finish).
-        // The duplicate opens no borrow and the first borrow stays installed
-        // until its callback returns. After that, the invocation remains failed.
-        let duplicate = advance inCallback (Event.NoBorrow (grant.Invocation, baseSlot, Some grant.Pair))
-        require "A duplicate leaves the original callback's borrow live." (duplicate.Borrows = inCallback.Borrows)
-        let closed = advance duplicate (finishResult [] grant)
-        require "Duplicate survives callback return."
-            (closed.Borrows = Tree.Idle && completion grant closed = Error Wire.Error.CallbackCardinality)
-
-        // Rust's empty caption example returns Ok(None) without running the callback.
-        // F# constraint (Lean Borrow.Step.noBorrow). An absent first delivery
-        // leaves Tree.Idle and consumes the invocation.
-        let absent = advance start (Event.NoBorrow (grant.Invocation, baseSlot, None))
+        // An optional absent delivery consumes first-entry authority without opening a borrow.
+        let absent = advance start (Event.Absence (grant.Invocation, baseSlot))
         require "An absent first delivery opens no borrow."
-            (absent.Borrows = Tree.Idle && completion grant absent = Ok Wire.Delivery.Absent)
+            (absent.Borrows = Tree.Idle && receiptFinished grant absent)
         refused context authority absent entry
-        refused context authority start (Event.NoBorrow (grant.Invocation, unrelatedSlot, None))
-        refused context authority start (Event.NoBorrow (grant.Invocation, baseSlot, Some grant.Pair))
+        refused context authority start (Event.Absence (grant.Invocation, unrelatedSlot))
+        refused context authority inCallback (Event.Absence (grant.Invocation, baseSlot))
 
         // A Shared guard can first select a Local view, then keep that mode
         // through the scoped callback. The worker cannot inherit the guard's Sync.
@@ -2058,7 +2021,7 @@ module BorrowExamples =
         let joined = advance runningWriter (finish [child] Scope.Worker)
         let finished = advance joined (finishResult [] callbackGrant)
         require "Ordinary and callback results release the same receiver after their workers join."
-            (finished.Borrows = Tree.Idle && completion callbackGrant finished = Ok Wire.Delivery.Called)
+            (finished.Borrows = Tree.Idle && receiptFinished callbackGrant finished)
 
     // Rust in exclusive_com.rs (moved_inputs_support_receiver_and_scoped_borrows).
     //     assert_eq!(
@@ -2609,20 +2572,20 @@ module SharedExamples =
         require "shared borrow source rejects half-null shape" (partialBorrow = Error Wire.MalformedPair)
         require "strong decode retains the exact original pair"
             (decode 3I borrowSource 1I 1I before = Some (Ok alternateRoot, retained))
-        // GraphBudget::check_root in crates/host/src/persistence/graph_limits.rs
-        // rejects a zero object or depth limit before graph_save retains an owner.
-        // The abstract selectSaveRoot trace composes a budget gate and a strong
-        // acquisition. The runtime retains IUnknown and separately borrows the
-        // selected persistence projection.
+        let limits = { Types = 1I; Objects = 1I; ObjectDepth = 1I; CodecDepth = 1I }
         let full = Map.add 7n (state 3I 0I 1I Live) world
         require "the saturated allocation and its neighbors satisfy both count bounds"
             (full |> Map.forall (fun _ snapshot -> valid 3I snapshot))
-        let inactive _ _ = failwith "budget refusal reached interface table lookup"
-        for objects, depth in [ 0I, 1I; 1I, 0I ] do
-            require "save refuses a depleted budget even at count capacity"
-                (saveRoot 3I inactive facetAIdentity borrowSource objects depth full = Some (Error Wire.BudgetOutOfRange, full))
+        let inactive _ _ = failwith "entry refusal reached interface table lookup"
+        for zero in [{ limits with Types = 0I }; { limits with Objects = 0I }
+                     { limits with ObjectDepth = 0I }; { limits with CodecDepth = 0I }] do
+            require "all four graph bounds admit before acquisition"
+                (saveRoot 3I inactive facetAIdentity borrowSource zero full = Some (Error Wire.BudgetOutOfRange, full))
+        for values, depth in [0I, 1I; 1I, 0I] do
             require "strong field budget precedes retain even at capacity"
-                (decode 3I borrowSource objects depth full = Some (Error Wire.BudgetOutOfRange, full))
+                (decode 3I borrowSource values depth full = Some (Error Wire.BudgetOutOfRange, full))
+        require "an admitted graph can still refuse at its checked retain ceiling"
+            (saveRoot 3I inactive facetAIdentity borrowSource limits full = Some (Error Wire.RetainExhausted, full))
         let lastCredit = Map.add 7n (state 2I 0I 1I Live) before
         require "a successful field retain spends the last available credit"
             (decode 3I borrowSource 1I 1I lastCredit = Some (Ok alternateRoot, full))
@@ -2634,9 +2597,11 @@ module SharedExamples =
         let pendingOnly = Map.add 7n (state 0I 1I 1I Live) world
         require "a pending promotion alone cannot supply a typed strong borrow source"
             (decode 3I borrowSource 0I 0I pendingOnly = None && (downgrade 3I owner expiredWorld |> Option.isNone))
-        require "save budgets before retaining one active facet"
-            (checkRootBudget 2I 1I = Ok 1I
-             && saveRoot 3I lookup facetAIdentity borrowSource 2I 1I before = Some (Ok (pair 7n 11n), retained))
+        require "save keeps the original owner and borrows a separate signed persistence view"
+            (checkGraphRoot limits = Ok ()
+             && saveRoot 2I lookup facetAIdentity borrowSource limits before = Some (Ok (alternateRoot, pair 7n 11n), retained))
+        require "selection refusal releases the temporarily retained original credit"
+            (saveRoot 3I lookup stale borrowSource limits before = Some (Error Wire.StaleDigest, before))
         let observer, afterDowngrade = downgrade 4I owner before |> some "weak retained"
         require "downgrade retains the original control and signed interface"
             (observer.Control = 7n && observer.Identity = rootIdentity && afterDowngrade = Map.add 7n (state 1I 0I 2I Live) world)
@@ -2697,6 +2662,11 @@ module SharedExamples =
         let decoded = decodeWeak 4I borrowSource (fun () -> Ok ()) expiredWorld
         require "expired weak decode retains only its original control"
             (decoded = Some (Ok 7n, retained) && decoded <> Some (Ok 7n, incorrectLocation))
+        require "live and terminal weak acquisition refuse at capacity without adding a credit"
+            (checkedRetain 2I Weak 7n world = Some (Error Wire.RetainExhausted, world)
+             && checkedRetain 1I Weak 7n expiredWorld = Some (Error Wire.RetainExhausted, expiredWorld))
+        require "terminal weak acquisition can use the last available credit"
+            (checkedRetain 2I Weak 7n expiredWorld = Some (Ok (), retained))
         let refused = decodeWeak 4I borrowSource (fun () -> Error Wire.BudgetOutOfRange) expiredWorld
         require "weak decode budget refusal preserves both allocations"
             (refused = Some (Error Wire.BudgetOutOfRange, expiredWorld))
