@@ -86,7 +86,16 @@ impl GraphBudget {
         charge(&mut self.pending_weaks, self.limits.pending_weaks)
     }
     pub(super) fn value(&mut self) -> Result<(), NcStatus> {
-        charge(&mut self.values, self.codec.values)
+        self.reserve_values(1)
+    }
+
+    /// Charges a fixed number of values before claiming the associated storage.
+    pub(super) fn reserve_values(&mut self, count: usize) -> Result<(), NcStatus> {
+        if count > self.codec.values - self.values {
+            return Err(NC_E_OUT_OF_RANGE);
+        }
+        self.values += count;
+        Ok(())
     }
 
     /// Charges both kinds of stack depth before entering a provider.

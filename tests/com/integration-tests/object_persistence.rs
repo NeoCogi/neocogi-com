@@ -283,3 +283,361 @@ fn second_pass_enforces_box_counts_weak_counts_and_owning_paths() {
         assert_eq!(save_arc(&format, &registry, &root, limits), Err(expected));
     }
 }
+
+mod shared_traversal {
+    use super::*;
+    use neocogi_com_sdk::{
+        ComObject, NC_E_CLOSED,
+        persistence::{restore_box, save_box},
+        serialization::Format,
+    };
+    use std::ptr::NonNull;
+
+    thread_local! {
+        /// Per-worker observations from real generated writer and reader calls.
+        static WRITES: Cell<usize> = const { Cell::new(0) };
+        static READS: Cell<usize> = const { Cell::new(0) };
+        static DROPS: Cell<usize> = const { Cell::new(0) };
+        /// Arms one refusal after a successful writer has recorded its references.
+        static FAIL_AFTER_WRITE: Cell<bool> = const { Cell::new(false) };
+        static PROBE: std::cell::RefCell<Option<allocation_probe::Probe>> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// A direct owning reference adds one object hop and no aggregate.
+    #[com_object(persist = "nc.tests.TraversalLink")]
+    struct Link {
+        child: ComArc<IUnknown>,
+        /// A provider can refuse after successfully writing its own record.
+        #[com_persist(skip)]
+        refuse: Option<NcStatus>,
+    }
+
+    impl IPersistable for Link {
+        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            WRITES.set(WRITES.get() + 1);
+            self.write_fields(&mut ObjectWriter::new(writer))?;
+            if FAIL_AFTER_WRITE.replace(false) {
+                PROBE.with(|probe| *probe.borrow_mut() = Some(allocation_probe::Probe::start(Some(1))));
+            }
+            self.refuse.map_or(Ok(()), Err)
+        }
+    }
+
+    impl ReadObject for Link {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (child,) = Self::read_fields(reader)?;
+            READS.set(READS.get() + 1);
+            Ok(Self { child, refuse: None })
+        }
+    }
+
+    impl Drop for Link {
+        fn drop(&mut self) {
+            DROPS.set(DROPS.get() + 1);
+        }
+    }
+
+    /// The last provider has no further owning references.
+    #[com_object(persist = "nc.tests.TraversalLeaf")]
+    struct Leaf {}
+
+    impl IPersistable for Leaf {
+        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            WRITES.set(WRITES.get() + 1);
+            self.write_fields(&mut ObjectWriter::new(writer))
+        }
+    }
+
+    impl ReadObject for Leaf {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            Self::read_fields(reader)?;
+            READS.set(READS.get() + 1);
+            Ok(Self {})
+        }
+    }
+
+    impl Drop for Leaf {
+        fn drop(&mut self) {
+            DROPS.set(DROPS.get() + 1);
+        }
+    }
+
+    /// An inline root owns its first shared definition through a direct field.
+    #[com_object(ownership = exclusive, persist = "nc.tests.TraversalInlineRoot")]
+    struct InlineRoot {
+        child: ComArc<IUnknown>,
+        #[com_persist(skip)]
+        refuse: Option<NcStatus>,
+    }
+
+    impl IPersistable for InlineRoot {
+        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            WRITES.set(WRITES.get() + 1);
+            self.write_fields(&mut ObjectWriter::new(writer))?;
+            self.refuse.map_or(Ok(()), Err)
+        }
+    }
+
+    impl ReadObject for InlineRoot {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (child,) = Self::read_fields(reader)?;
+            READS.set(READS.get() + 1);
+            Ok(Self { child, refuse: None })
+        }
+    }
+
+    impl Drop for InlineRoot {
+        fn drop(&mut self) {
+            DROPS.set(DROPS.get() + 1);
+        }
+    }
+
+    /// The same allocation is encountered first as weak, then on two owning paths.
+    #[com_object(persist = "nc.tests.TraversalAlias")]
+    struct AliasedRoot {
+        weak: WeakSlot<IUnknown>,
+        direct: ComArc<IUnknown>,
+        inline: ComBox<IUnknown>,
+    }
+
+    impl IPersistable for AliasedRoot {
+        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            WRITES.set(WRITES.get() + 1);
+            self.write_fields(&mut ObjectWriter::new(writer))
+        }
+    }
+
+    impl ReadObject for AliasedRoot {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (weak, direct, inline) = Self::read_fields(reader)?;
+            Ok(Self { weak, direct, inline })
+        }
+    }
+
+    /// Local state lets the fixture add and then safely break a real strong cycle.
+    #[com_object(persist = "nc.tests.TraversalCycle")]
+    struct CyclicRoot {
+        child: ComArc<IUnknown>,
+        #[com_persist(skip)]
+        link: Rc<std::cell::RefCell<Option<ComArc<IUnknown>>>>,
+    }
+
+    impl IPersistable for CyclicRoot {
+        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            let link = self.link.borrow();
+            let child = link.as_ref().unwrap_or(&self.child);
+            ObjectWriter::new(writer).object(1, |writer| writer.field("child", |writer| writer.write_arc(child)))
+        }
+    }
+
+    impl ReadObject for CyclicRoot {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (child,) = Self::read_fields(reader)?;
+            Ok(Self { child, link: Rc::default() })
+        }
+    }
+
+    /// Both stock codecs run the same graph-level admission and callback cases.
+    fn formats() -> [(&'static str, Format); 2] {
+        let limits = Limits::default();
+        [
+            ("NCB", neocogi_com_serialization::ncb::format(limits)),
+            ("JSON", Format::new(neocogi_com_serialization::json::factory(), limits)),
+        ]
+    }
+
+    /// A chain has at least one shared object, which may be the leaf itself.
+    fn chain(depth: usize) -> ComArc<IUnknown> {
+        let mut owner = ComArc::new(Leaf {});
+        for _ in 1..depth {
+            owner = ComArc::new(Link { child: owner, refuse: None });
+        }
+        owner
+    }
+
+    /// Both root slots count toward the same owning depth.
+    enum Root {
+        Shared(ComArc<IUnknown>),
+        Boxed(ComBox<IUnknown>),
+    }
+
+    #[test]
+    fn shared_chains_reach_the_owning_depth_on_a_small_stack() {
+        std::thread::Builder::new()
+            .stack_size(1024 * 1024)
+            .spawn(|| {
+                let runtime = neocogi_com_host::initialize_runtime();
+                let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+                registry.register_arc::<Link>().unwrap();
+                registry.register_arc::<Leaf>().unwrap();
+                registry.register_box::<InlineRoot>().unwrap();
+                let limits = GraphLimits::default();
+
+                for (codec, format) in formats() {
+                    for depth in [48, 49] {
+                        let boxed = ComBox::new(InlineRoot { child: chain(depth - 1), refuse: None });
+                        for root in [Root::Shared(chain(depth)), Root::Boxed(boxed)] {
+                            WRITES.set(0);
+                            READS.set(0);
+                            DROPS.set(0);
+                            let saved = match &root {
+                                Root::Shared(root) => save_arc(&format, &registry, root, limits),
+                                Root::Boxed(root) => save_box(&format, &registry, root, limits),
+                            };
+                            if depth == 48 {
+                                let bytes = saved.expect(codec);
+                                assert_eq!(WRITES.get(), 2 * depth, "{codec} must call each provider once per pass");
+                                // Restore requires every shared child definition to precede its referrers.
+                                match &root {
+                                    Root::Shared(_) => drop(restore_arc::<IUnknown>(&format, &registry, &bytes, limits).expect(codec)),
+                                    Root::Boxed(_) => drop(restore_box::<IUnknown>(&format, &registry, &bytes, limits).expect(codec)),
+                                }
+                                assert_eq!(READS.get(), depth, "{codec}");
+                                assert_eq!(DROPS.get(), depth, "{codec} restored owners");
+                                DROPS.set(0);
+                            } else {
+                                assert_eq!(saved, Err(NC_E_OUT_OF_RANGE), "{codec}");
+                                assert_eq!(WRITES.get(), 48, "{codec} must refuse before calling the 49th provider");
+                            }
+                            drop(root);
+                            assert_eq!(DROPS.get(), depth, "{codec} source owners");
+                        }
+                    }
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
+    fn parent_writer_refusal_precedes_queued_child_refusal() {
+        let runtime = neocogi_com_host::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<Link>().unwrap();
+        registry.register_arc::<Leaf>().unwrap();
+        registry.register_box::<InlineRoot>().unwrap();
+        for (codec, format) in formats() {
+            for (refuse, status, writes) in [(Some(NC_E_CLOSED), NC_E_CLOSED, 1), (None, NC_E_INVALID_ARG, 2)] {
+                WRITES.set(0);
+                DROPS.set(0);
+                let child = ComArc::new(Link {
+                    child: chain(1),
+                    refuse: Some(NC_E_INVALID_ARG),
+                });
+                let root = ComArc::<IUnknown>::new(Link { child, refuse });
+                assert_eq!(save_arc(&format, &registry, &root, GraphLimits::default()), Err(status), "{codec}");
+                // A refusing provider leaves its independently owned children uncalled.
+                assert_eq!(WRITES.get(), writes, "{codec}");
+                drop(root);
+                assert_eq!(DROPS.get(), 3, "{codec} must release all private strong credits");
+            }
+            WRITES.set(0);
+            DROPS.set(0);
+            let child = ComArc::new(Link {
+                child: chain(1),
+                refuse: Some(NC_E_INVALID_ARG),
+            });
+            let root = ComBox::<IUnknown>::new(InlineRoot { child, refuse: Some(NC_E_CLOSED) });
+            assert_eq!(save_box(&format, &registry, &root, GraphLimits::default()), Err(NC_E_CLOSED), "{codec}");
+            assert_eq!(WRITES.get(), 1, "{codec} skips the child queued by the inline writer");
+            drop(root);
+            assert_eq!(DROPS.get(), 3, "{codec} drops the boxed root and queued child");
+        }
+    }
+
+    #[test]
+    fn discovery_allocation_refusal_releases_queued_and_active_owners() {
+        let runtime = neocogi_com_host::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<Link>().unwrap();
+        registry.register_arc::<Leaf>().unwrap();
+        for (codec, format) in formats() {
+            WRITES.set(0);
+            DROPS.set(0);
+            let root = chain(2);
+            FAIL_AFTER_WRITE.set(true);
+            let saved = save_arc(&format, &registry, &root, GraphLimits::default());
+            let report = PROBE.with(|probe| probe.borrow_mut().take()).unwrap().finish();
+            assert_eq!(report.denied, 1, "{codec}");
+            assert_eq!(saved, Err(NC_E_OUT_OF_MEMORY), "{codec}");
+            assert_eq!(WRITES.get(), 2, "{codec} reaches the child and refuses its postorder storage");
+            assert!(save_arc(&format, &registry, &root, GraphLimits::default()).is_ok(), "{codec}");
+            drop(root);
+            assert_eq!(DROPS.get(), 2, "{codec} must release temporary owners from both attempts");
+        }
+    }
+
+    #[test]
+    fn weak_identity_survives_promotion_and_each_completed_alias_checks_its_path() {
+        let runtime = neocogi_com_host::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<Link>().unwrap();
+        registry.register_arc::<Leaf>().unwrap();
+        registry.register_arc::<AliasedRoot>().unwrap();
+        registry.register_box::<InlineRoot>().unwrap();
+        for (codec, format) in formats() {
+            let target = chain(2);
+            let root = ComArc::<IUnknown>::new(AliasedRoot {
+                weak: WeakSlot::try_new(Some(target.try_downgrade().unwrap())).unwrap(),
+                direct: target.try_clone().unwrap(),
+                inline: ComBox::new(InlineRoot {
+                    child: target.try_clone().unwrap(),
+                    refuse: None,
+                }),
+            });
+            let limits = GraphLimits {
+                object_depth: 3,
+                ..GraphLimits::default()
+            };
+            WRITES.set(0);
+            // The direct reference fits and visits the target. The reference
+            // through an inline box needs one more level of owning depth.
+            assert_eq!(save_arc(&format, &registry, &root, limits), Err(NC_E_OUT_OF_RANGE), "{codec}");
+            assert_eq!(WRITES.get(), 4, "{codec} measured the shallow occurrence before rejecting the deeper alias");
+            WRITES.set(0);
+            let limits = GraphLimits { object_depth: 4, ..limits };
+            let bytes = save_arc(&format, &registry, &root, limits).expect(codec);
+            assert_eq!(WRITES.get(), 8, "{codec} visits every definition once per pass");
+            assert_eq!(
+                save_arc(&format, &registry, &root, limits).expect(codec),
+                bytes,
+                "{codec} assigns deterministic IDs"
+            );
+            let owner = restore_arc::<IUnknown>(&format, &registry, &bytes, limits).expect(codec);
+            // SAFETY: These are the genuine allocations from the registered readers.
+            let restored = unsafe { AliasedRoot::borrow_abi_ref(NonNull::new(owner.as_raw().object).unwrap()) }.unwrap();
+            let inline = unsafe { InlineRoot::borrow_abi_ref(NonNull::new(restored.inline.as_raw().object).unwrap()) }.unwrap();
+            let weak = restored.weak.get().unwrap().upgrade().unwrap().unwrap();
+            assert_eq!(inline.child.as_raw(), restored.direct.as_raw());
+            assert_eq!(weak.as_raw(), restored.direct.as_raw());
+
+            let orphan = ComArc::<IUnknown>::new(Leaf {});
+            let incomplete = ComArc::<IUnknown>::new(AliasedRoot {
+                weak: WeakSlot::try_new(Some(orphan.try_downgrade().unwrap())).unwrap(),
+                direct: target.try_clone().unwrap(),
+                inline: ComBox::new(InlineRoot { child: target, refuse: None }),
+            });
+            assert_eq!(save_arc(&format, &registry, &incomplete, limits), Err(NC_E_INVALID_ARG), "{codec} orphan weak");
+        }
+    }
+
+    #[test]
+    fn strong_cycle_is_rejected_and_its_temporary_owner_is_released() {
+        let runtime = neocogi_com_host::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<CyclicRoot>().unwrap();
+        registry.register_arc::<Leaf>().unwrap();
+        for (codec, format) in formats() {
+            let link = Rc::new(std::cell::RefCell::new(None));
+            let root = ComArc::<IUnknown>::new(CyclicRoot { child: chain(1), link: link.clone() });
+            let child = root.try_clone().unwrap();
+            link.replace(Some(child));
+            let life = root.try_downgrade().unwrap();
+            assert_eq!(save_arc(&format, &registry, &root, GraphLimits::default()), Err(NC_E_INVALID_ARG), "{codec}");
+            link.replace(None);
+            drop(root);
+            assert!(life.upgrade().unwrap().is_none(), "{codec} save must release its temporary strong credit");
+        }
+    }
+}

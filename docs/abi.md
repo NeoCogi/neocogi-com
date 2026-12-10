@@ -1408,15 +1408,24 @@ returns `NC_E_OUT_OF_RANGE`. Allocation refusal returns `NC_E_OUT_OF_MEMORY`.
 the exact shared or boxed root borrow, the caller-selected format and the
 caller's graph limits. The context remains shared-borrowed through all
 synchronous graph callbacks. Registration and destruction require exclusive
-access. Counted formats write
-the type GUID table before any object calls. The host discovers strong
-dependencies and assigns allocation IDs during the first object traversal.
-It emits definitions in postorder during the second traversal and requires
-the same owning references in the same order. The host holds shared
-allocations live across both passes. A weak target must have a strong
-definition in the document. The caller supplies a stable view throughout
-both passes, including across reentry. The native sink receives one complete
-document after successful format finish. Any preceding failure skips delivery.
+access. Counted formats write the type GUID table before any object calls.
+The host retains one original `IUnknown` credit per shared definition across
+both traversals. In discovery, it records Arc occurrences from a shared
+definition or boxed root and its inline box writers. The host invokes the
+recorded shared providers after the enclosing writer returns. An inline box
+provider runs synchronously within its owner borrow. A scoped writer reports
+its first failure. A provider's failure can end save before the host invokes
+the shared providers queued during that call.
+
+The host checks a shared definition's wire and callback scopes independently
+of the scopes in which its reference was written. Owning and release paths
+still include the inline boxes and aggregates at each reference. The second
+traversal emits shared definitions in postorder and checks the same ordered
+owning references and paths. A weak target must have a strong definition in
+the document. Object IDs identify allocations within one document. The caller
+supplies a stable view throughout both passes, including across reentry.
+The native sink receives one complete document after successful format finish.
+Any preceding failure skips delivery.
 
 `restore_arc` and `restore_box` take a shared context borrow, the exact
 shared borrow of the caller's selected `ISerializationFormat`, an optional

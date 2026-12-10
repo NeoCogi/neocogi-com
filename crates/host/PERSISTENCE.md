@@ -141,16 +141,33 @@ checks the canonical bytes and saved GUID against a generated Rust class.
 
 ## Object order and ownership
 
-A counted writer traverses live objects twice. During discovery it assigns
-one file ID per shared allocation, follows owning references, and records the
-definition after discovering its dependencies. It retains shared owners for
-the save. A weak-first reference can reserve an ID and a temporary weak
-credit for address stability. A strong definition must be discovered for
-every weak target. Adopted boxes are written inline where encountered. The
-second pass emits definitions from leaves to root and checks the same
-owning references occur in the same order. Callers preserve the saved view
-across both passes and callback reentry. A repeated Arc field references the
-same definition. Owning cycles fail before the sink receives bytes.
+A counted writer traverses live objects twice. During discovery the host uses
+one allocation-address map to index its shared definitions and weak pins. The
+first strong encounter retains one credit for the original `IUnknown` pair.
+Repeated Arc fields refer to the same definition. The host borrows
+`IPersistable` from the retained owner for its writer call. Each discovery
+call for a shared definition or boxed root records Arc occurrences from
+its writer and all its inline box writers. The host visits the recorded
+shared children in depth-first order after the enclosing writer returns.
+An inline box runs its provider synchronously at the field, within its
+owner borrow.
+
+A weak-first reference can reserve a file ID and keep a temporary weak credit
+for address stability without promoting the target. The host releases this pin
+after retaining the same allocation strongly. Every weak target must have a
+strong definition. Owning cycles return `NC_E_INVALID_ARG`. In the second
+pass, the host emits shared definitions after their owning dependencies and
+checks the same ordered Arc occurrences and their ownership and release paths.
+File IDs are deterministic for the same discovery order and identify
+allocations within one document. A different discovery order may assign
+different IDs. Callers preserve the saved view across both passes and
+callback reentry.
+
+The first error recorded by a scoped writer takes precedence over the status
+returned by that provider. When the current provider returns an error after
+queuing a new shared child, save stops before calling that child's provider.
+If a later shared child call fails, save returns that failure. Inline box
+failures propagate through the field operation in the active writer.
 
 Restore admits the full type table before invoking a reader. It constructs
 each shared definition in file order. An Arc field retrieves one strong
@@ -178,14 +195,25 @@ failure.
 
 The caller chooses codec limits for bytes, values, container counts and
 value depth. The graph limits bound type IDs, objects, owning depth,
-references and pending weak assignments. The host additionally caps active
-codec and native callback nesting at 64 levels, object callbacks and owning
-paths at 48 levels, and the combined object and stored aggregate release
-path at 64 levels. These path bounds cover ownership and aggregates in
-the stream. The host checks counts and required framing before
-allocating their storage or passing them into providers. Formats keep
-their own limits and allocation behavior. Unknown type IDs return
-`NC_E_NOT_FOUND`, invalid object references return `NC_E_INVALID_ARG`,
-and exceeded limits return `NC_E_OUT_OF_RANGE`. A refused host
-reservation returns `NC_E_OUT_OF_MEMORY`. A failure reported by a format
-unwinds the private graph and propagates its status.
+references and pending weak assignments. The host caps active codec and
+native callback nesting at 64 levels, simultaneously active object callbacks
+and owning paths at 48 levels, and the combined object and stored aggregate
+release path at 64 levels.
+
+Save checks a shared definition's wire framing at its own position under the
+document and shared-definitions sequence. It charges that framing once per
+pass, including when the shared definition is reached from a boxed root.
+Each shared provider runs within the scopes for its own definition. Inline
+box providers also count against the active scopes of their caller. The
+host tracks owning and release paths through inline boxes and enclosing
+aggregates. Before entering a new shared provider, the host checks that the
+remaining allowance admits at least one more object level and release level.
+It checks a completed child's measured paths against the allowance at each
+reference.
+
+The host checks counts and required framing before allocating their storage
+or passing them into providers. Formats keep their own limits and allocation
+behavior. Unknown type IDs return `NC_E_NOT_FOUND`, invalid object references
+return `NC_E_INVALID_ARG`, and exceeded limits return `NC_E_OUT_OF_RANGE`.
+A refused host reservation returns `NC_E_OUT_OF_MEMORY`. A failure reported
+by a format unwinds the private graph and propagates its status.
