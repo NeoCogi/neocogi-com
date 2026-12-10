@@ -110,9 +110,25 @@ unsafe fn copy_to_out<T: Copy>(items: impl ExactSizeIterator<Item = T>, out: *mu
 
 /// Delivers one synchronous error message through the global debug registry.
 pub(crate) fn emit_error(value_type: u32, status: NcStatus, text: &str) {
+    emit_error_with_identity(value_type, status, text, None);
+}
+
+/// The catalog supplies these identities only for already admitted plugins.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DebugIdentity {
+    pub(crate) plugin: neocogi_com::NcGuid,
+    pub(crate) interface: neocogi_com::NcInterfaceId,
+}
+
+/// Reports known identities without consulting the catalog during a callback.
+pub(crate) fn emit_error_with_identity(value_type: u32, status: NcStatus, text: &str, identity: Option<DebugIdentity>) {
     // Debug dispatch is synchronous, so this borrowed text remains valid for
     // every callback and need not be copied into runtime-owned storage.
-    let message = NcDebugMessage::new(status, NcUtf8View { data: text.as_ptr(), len: text.len() });
+    let mut message = NcDebugMessage::new(status, NcUtf8View { data: text.as_ptr(), len: text.len() });
+    if let Some(identity) = identity {
+        message.plugin_id = identity.plugin;
+        message.interface_id = identity.interface;
+    }
     crate::state::RuntimeState::global().debug().emit(NC_DEBUG_SEVERITY_ERROR, value_type, &message);
 }
 

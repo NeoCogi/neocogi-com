@@ -16,7 +16,7 @@ use crate::loader::PluginLoadErrorKind;
 use crate::state::RuntimeState;
 use std::io::Write;
 
-use super::{emit_error, path_from_utf8};
+use super::{emit_error, emit_error_with_identity, path_from_utf8};
 
 /// Validates and atomically publishes one descriptor, returning its registered view.
 pub(super) unsafe extern "C" fn register_plugin_descriptor(plugin: *const NcPluginDescriptor, out: *mut NcPluginInfo) -> NcStatus {
@@ -92,9 +92,9 @@ pub(super) unsafe extern "C" fn bind_factory_plugin(
             unsafe { out.write(binding) };
             NC_OK
         }
-        Err(status) => {
-            emit_error(NC_DEBUG_TYPE_RUNTIME, status, "interface plugin binding failed");
-            status
+        Err(error) => {
+            emit_error_with_identity(NC_DEBUG_TYPE_RUNTIME, error.status, "interface plugin binding failed", error.identity);
+            error.status
         }
     }
 }

@@ -5,17 +5,34 @@
 
 use neocogi_com::{NC_E_ABI_VERSION, NC_E_NOINTERFACE, NC_E_OUT_OF_RANGE, NcBoundFactory, NcInterfaceId, NcPluginRegistration, NcStatus};
 
-use crate::plugin_registry::PluginRegistry;
+use crate::{
+    api::{DebugIdentity, emit_error_with_identity},
+    plugin_registry::PluginRegistry,
+};
+
+/// A bind refusal and the admitted descriptor that was responsible, if known.
+#[derive(Debug)]
+pub(crate) struct BindError {
+    pub(crate) status: NcStatus,
+    pub(crate) identity: Option<DebugIdentity>,
+}
 
 /// Resolves the signed root contract of an issued ordinal without running implementation code.
-pub(crate) fn resolve_factory(registry: &PluginRegistry, registration: NcPluginRegistration, expected: NcInterfaceId) -> Result<NcBoundFactory, NcStatus> {
-    let registered = registry.plugin_at(registration).ok_or(NC_E_OUT_OF_RANGE)?;
+pub(crate) fn resolve_factory(registry: &PluginRegistry, registration: NcPluginRegistration, expected: NcInterfaceId) -> Result<NcBoundFactory, BindError> {
+    let registered = registry.plugin_at(registration).ok_or(BindError {
+        status: NC_E_OUT_OF_RANGE,
+        identity: None,
+    })?;
     let description = registered.descriptor.get();
+    let identity = Some(DebugIdentity {
+        plugin: description.plugin_id,
+        interface: description.root_factory,
+    });
     if description.root_factory.iid != expected.iid {
-        return Err(NC_E_NOINTERFACE);
+        return Err(BindError { status: NC_E_NOINTERFACE, identity });
     }
     if description.root_factory.abi_signature != expected.abi_signature {
-        return Err(NC_E_ABI_VERSION);
+        return Err(BindError { status: NC_E_ABI_VERSION, identity });
     }
     Ok(NcBoundFactory {
         context: core::ptr::from_ref(description).cast(),
@@ -34,7 +51,15 @@ unsafe extern "C" fn acquire_bound(context: *const core::ffi::c_void) -> neocogi
     let bootstrap = unsafe { descriptor.acquire.unwrap_unchecked() };
     let result = unsafe { bootstrap(&crate::api::HOST_API) };
     if result.status().is_err() {
-        crate::api::emit_error(neocogi_com::NC_DEBUG_TYPE_RUNTIME, result.status(), "interface plugin acquisition failed");
+        emit_error_with_identity(
+            neocogi_com::NC_DEBUG_TYPE_RUNTIME,
+            result.status(),
+            "interface plugin acquisition failed",
+            Some(DebugIdentity {
+                plugin: descriptor.plugin_id,
+                interface: descriptor.root_factory,
+            }),
+        );
     }
     result
 }
@@ -167,12 +192,67 @@ mod tests {
         };
         for signature in [NcAbiDigest::EMPTY, NcAbiDigest::from_static(&DIFFERENT_LAST_BYTE)] {
             let mismatched = NcInterfaceId::new(FACTORY_ID, signature);
-            assert_eq!(resolve_factory(&registry, registration, mismatched).unwrap_err(), NC_E_ABI_VERSION);
+            let error = resolve_factory(&registry, registration, mismatched).unwrap_err();
+            assert_eq!(error.status, NC_E_ABI_VERSION);
+            let identity = error.identity.unwrap();
+            assert_eq!(identity.plugin, DESCRIPTION.plugin_id);
+            assert_eq!(identity.interface, FACTORY_INTERFACE);
         }
         assert_eq!(
-            resolve_factory(&registry, NcPluginRegistration::new(usize::MAX), FACTORY_INTERFACE).unwrap_err(),
+            resolve_factory(&registry, NcPluginRegistration::new(usize::MAX), FACTORY_INTERFACE)
+                .unwrap_err()
+                .status,
             NC_E_OUT_OF_RANGE
         );
         assert_eq!(FACTORY_ACQUISITIONS.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn failed_factory_bootstraps_report_their_distinct_admitted_identities() {
+        use neocogi_com::{NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_TYPE_RUNTIME, NC_E_CLOSED, NcDebugMessage, NcDebugMessengerCreateInfo};
+        thread_local! {
+            static EVENTS: std::cell::RefCell<Vec<(NcGuid, NcInterfaceId)>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        unsafe extern "C" fn fail(_: *const NcHostApi) -> NcFactoryResult {
+            NcFactoryResult::__nc_failure(NC_E_CLOSED)
+        }
+        unsafe extern "C" fn record(_: u32, _: u32, message: *const NcDebugMessage, _: *mut c_void) {
+            // SAFETY: The host lends the entire message for this callback.
+            let message = unsafe { &*message };
+            if message.status == NC_E_CLOSED {
+                // Reentering the catalog would block if a catalog guard remained live.
+                let api = crate::initialize_process().runtime;
+                let _ = unsafe { ((*api).plugin_count)() };
+                EVENTS.with(|events| events.borrow_mut().push((message.plugin_id, message.interface_id)));
+            }
+        }
+        static FIRST: NcPluginDescriptor = NcPluginDescriptor {
+            plugin_id: guid_from_qualified_name("nc.tests.failed-acquisition-first"),
+            qualified_name: NcStaticUtf8::from_static("nc.tests.failed-acquisition-first"),
+            acquire: Some(fail),
+            ..DESCRIPTION
+        };
+        static SECOND: NcPluginDescriptor = NcPluginDescriptor {
+            plugin_id: guid_from_qualified_name("nc.tests.failed-acquisition-second"),
+            qualified_name: NcStaticUtf8::from_static("nc.tests.failed-acquisition-second"),
+            acquire: Some(fail),
+            ..DESCRIPTION
+        };
+        let first = bind_from_host(&FIRST);
+        let second = bind_from_host(&SECOND);
+        let info = NcDebugMessengerCreateInfo {
+            size: core::mem::size_of::<NcDebugMessengerCreateInfo>(),
+            severity_mask: NC_DEBUG_SEVERITY_ERROR,
+            value_type_mask: NC_DEBUG_TYPE_RUNTIME,
+            callback: Some(record),
+            user_data: core::ptr::null_mut(),
+        };
+        let mut handle = 0;
+        let debug = unsafe { &*crate::initialize_process().debug };
+        assert_eq!(unsafe { (debug.create_messenger)(&info, &mut handle) }, neocogi_com::NC_OK);
+        let statuses = [first, second].map(|bound| unsafe { (bound.acquire)(bound.context) }.status());
+        unsafe { (debug.destroy_messenger)(handle) };
+        assert_eq!(statuses, [NC_E_CLOSED; 2]);
+        EVENTS.with(|events| assert_eq!(*events.borrow(), [(FIRST.plugin_id, FACTORY_INTERFACE), (SECOND.plugin_id, FACTORY_INTERFACE)]));
     }
 }
