@@ -314,11 +314,17 @@ fn resolve_ordered_modules(modules: Vec<Module>, limits: crate::specialize::budg
         }
     }
     let mut diagnostics = bind::bind(&mut authored)?;
-    // Stored ownership form is independent of resolving another field's name.
-    // Check the same policy before substitution and after closing arguments so
-    // a missing declaration never hides an unrelated borrowed-field diagnostic.
+    // Check intrinsic bases in templates that may never be closed. Stored field
+    // form is also independent of substitution or lookup of another field's type.
     for entry in &authored {
         for declaration in &entry.module.declarations {
+            if let DeclarationKind::Interface(interface) = &declaration.kind {
+                if !declaration.parameters.is_empty() {
+                    for base in &interface.bases {
+                        collect_diagnostics(&mut diagnostics, validate_intrinsic_base(base));
+                    }
+                }
+            }
             for field in stored_fields(declaration) {
                 collect_diagnostics(&mut diagnostics, validate_field_form(field.ty, &field.context, field.span));
             }
@@ -1219,10 +1225,25 @@ fn repr_range(repr: EnumRepr) -> (i128, i128) {
     }
 }
 
-/// Requires each base or required projection to name an interface.
+/// Explicit inheritance requires an ordinary generated interface declaration.
+/// Check direct uses after binding and substituted uses after specialization.
+fn validate_intrinsic_base(base: &NamedType) -> Result<(), ResolutionError> {
+    if matches!(base.binding, Binding::Intrinsic(_)) {
+        return Err(source_error(
+            "EIDL050",
+            &base.span,
+            format!("intrinsic type {} cannot be an explicit interface base", base.rust_path()),
+            "choose a generated interface or a closed specialization as the base",
+        ));
+    }
+    Ok(())
+}
+
+/// Requires each base or required projection to name a generated interface.
 fn validate_interface_bases(interface: &crate::Interface, entries: &[ModuleEntry], owner: &str) -> Result<(), ResolutionError> {
     let mut identities = HashMap::<(usize, NcGuid), SourceSpan>::new();
     for base in &interface.bases {
+        validate_intrinsic_base(base)?;
         let symbol = resolve_named(base, entries)?;
         if symbol.kind != SymbolKind::Interface {
             return Err(kind_mismatch_error(

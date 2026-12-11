@@ -283,9 +283,13 @@ signatures.
 
 Callable interfaces, including unused templates with explicit IDs, reject the
 nil UUID with `EIDL074` and the reserved `IUnknown`, `INcBytes`, and `INcString`
-IIDs with `EIDL075`.
-Every owned COM object implements `IUnknown`. Nominal
-value IDs follow a separate policy and may still explicitly use nil.
+IIDs with `EIDL075`. A value declaration may explicitly use nil or an intrinsic IID.
+
+Explicit bases name generated interfaces or closed specializations of them.
+`IUnknown`, `INcBytes`, and `INcString` are valid in their supported method input
+and result positions. Using an intrinsic as an explicit base reports `EIDL050`
+at its source occurrence, including when a type argument supplies the base.
+Object construction supplies `IUnknown` implicitly for every owned COM object.
 
 ### Interface borrows and return projections
 
@@ -759,6 +763,11 @@ duplicate overrides are rejected. Deprecated `#[version(N)]` attributes and the
 number in `#[id(N, "UUID")]` are accepted but ignored, with a source-located
 `WIDL001` warning for every occurrence. Their integers never enter semantic
 identity or fingerprints, even when they differ between consumers.
+
+Different authored declarations across one resolved module graph must have
+distinct nominal UUIDs. Reusing a UUID reports `EIDL012`, including when a value
+and an interface claim it in different modules. Separate Rust projections of
+the same bound specialization share its canonical identity.
 
 ### Contract changes
 
@@ -1421,8 +1430,9 @@ comparisons protect agreement with physical projection order.
 Every ordinary generated module publishes a static `IDL_NAMES`. Use
 `value_name(guid)` for a named value's canonical name and `interface(iid)` for a
 callable interface's exact identity and canonical name. The two lookups use
-separate sorted slices, so a value GUID can have the same bytes as an IID. A
-lookup returns `None` when the ID is absent. The tables start from the module's
+separate sorted slices. A value and a reached intrinsic interface can share
+UUID bytes and each remain available through its own lookup. A lookup returns
+`None` when the ID is absent. The tables start from the module's
 local declarations and follow their reflected types, including inherited
 signatures. An interface reference adds the target's identity without loading
 its methods. A plain closed reexport is a public Rust binding and appears in

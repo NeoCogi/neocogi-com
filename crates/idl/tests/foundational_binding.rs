@@ -87,12 +87,38 @@ fn nil_callable_ids_are_rejected_before_specialization_or_generation() {
         assert!(error.to_string().contains("a callable interface ID must not be nil"));
         assert!(error.to_string().contains("proof/nil.ncidl"));
     }
-    // Nominal value identity remains a separate contract from callable IIDs.
+    // A nominal value GUID may be nil.
     resolve_modules(vec![module(
         "proof/nil_value.ncidl",
         "#[id(\"00000000-0000-0000-0000-000000000000\")] struct Value { number:u32 }",
     )])
     .unwrap();
+}
+
+/// An authored value and an authored interface cannot reuse one nominal UUID.
+#[test]
+fn authored_ids_must_be_unique_across_kinds_and_modules() {
+    let id = "9be73186-f123-47bc-8140-4a57825eeb21";
+    let value = format!(r#"#[id("{id}")] struct Value {{ number: u32 }}"#);
+    let callable = format!(r#"#[id("{id}")] interface Callable<T> {{}}"#);
+    for (sources, paths) in [
+        (
+            vec![module("proof/value.ncidl", &format!("{value}\n{callable}"))],
+            ["proof/value.ncidl", "proof/value.ncidl"],
+        ),
+        (
+            vec![module("proof/callable.ncidl", &callable), module("proof/value.ncidl", &value)],
+            ["proof/value.ncidl", "proof/callable.ncidl"],
+        ),
+    ] {
+        let neocogi_idl::ModuleGraphError::Resolution(error) = resolve_modules(sources).unwrap_err() else {
+            panic!("expected semantic diagnostics")
+        };
+        assert_eq!(error.diagnostics.len(), 1);
+        let diagnostic = &error.diagnostics[0];
+        assert_eq!(diagnostic.code, "EIDL012");
+        assert_eq!(diagnostic.labels.iter().map(|label| label.span.path()).collect::<Vec<_>>(), paths);
+    }
 }
 
 /// Intrinsics outside the declaration map own their callable IIDs.
@@ -123,6 +149,40 @@ fn intrinsic_iids_are_reserved_in_the_callable_namespace() {
         let graph = resolve_modules(vec![module("proof/reserved.ncidl", &source)]).unwrap();
         neocogi_idl::generate_rust(&graph, "proof.reserved").unwrap();
     }
+}
+
+/// Report directly named intrinsics and substitutions at the source that supplied them.
+#[test]
+fn intrinsic_explicit_bases_report_the_authored_type() {
+    for name in ["IUnknown", "INcBytes", "INcString", "str"] {
+        for source in [
+            format!("interface Invalid: {name} {{}}"),
+            format!("interface Invalid<T>: {name} {{}}"),
+            format!("interface Generic<T>: T {{}}\ninterface Invalid: Generic<{name}> {{}}"),
+        ] {
+            let path = "proof/intrinsic_base.ncidl";
+            let neocogi_idl::ModuleGraphError::Resolution(error) = resolve_modules(vec![module(path, &source)]).unwrap_err() else {
+                panic!("expected semantic diagnostics")
+            };
+            assert_eq!(error.diagnostics.len(), 1, "{error}");
+            let diagnostic = &error.diagnostics[0];
+            assert_eq!(diagnostic.code, "EIDL050");
+            assert_eq!(diagnostic.message, format!("intrinsic type {name} cannot be an explicit interface base"));
+            let span = &diagnostic.labels[0].span;
+            let line = source.lines().last().unwrap();
+            assert_eq!(span.path(), path);
+            assert_eq!(span.start().line, source.lines().count());
+            assert_eq!(span.start().column, line.find(name).unwrap() + 1);
+            assert_eq!(span.end().column, span.start().column + name.len());
+        }
+    }
+
+    let graph = resolve_modules(vec![module(
+        "proof/closed_base.ncidl",
+        "interface Parent {} interface Generic<T>: T {} interface Child: Generic<Parent> {}",
+    )])
+    .unwrap();
+    neocogi_idl::generate_rust(&graph, "proof.closed_base").unwrap();
 }
 
 /// Builds genuine peers with an unrelated bystander and optional requesting-local
