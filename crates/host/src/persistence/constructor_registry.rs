@@ -219,27 +219,20 @@ unsafe fn validate(type_info: *const NcObjectTypeInfo, alias: NcGuid, constructo
 #[cfg(all(test, not(miri)))]
 mod tests {
     use super::*;
-    use neocogi_com_sdk::{ComArc, NcAbiDigest, NcInterfaceId, SharedBorrow, com_object, __ComBoxedInner, __ComSharedInner};
+    use neocogi_com_sdk::{NcAbiDigest, NcInterfaceId, SharedBorrow, com_object, __ComBoxedInner, __ComSharedInner};
     use neocogi_com_sdk::persistence::{
-        IWeakAssignment, IWeakAssignmentAbi, IWeakAssignmentVtblFor, IPersistable, IObjectWriterAbi, ObjectReader, ReadObject, WeakSlot, read_arc_for,
+        IWeakAssignment, IWeakAssignmentAbi, IWeakAssignmentVtblFor, IPersistable, IObjectWriterAbi, ObjectReader, ReadObject, read_arc_for,
         read_box_for,
     };
 
     #[com_object(persist = "proof.RegistryRoot")]
-    struct Root {
-        owners: Option<Vec<ComArc<IWeakAssignmentAbi>>>,
-        weak: Option<WeakSlot<IUnknown>>,
-    }
+    struct Root {}
 
     #[com_object(IWeakAssignment, persist = "proof.RegisteredShared")]
-    struct ArcChild {
-        value: u16,
-    }
+    struct ArcChild {}
 
     #[com_object(IWeakAssignment, ownership = exclusive, persist = "proof.RegisteredBoxed")]
-    struct BoxChild {
-        value: u16,
-    }
+    struct BoxChild {}
 
     macro_rules! providers {
         ($($ty:ty),*) => {$(

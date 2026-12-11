@@ -374,10 +374,10 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         });
         let bytes = save_arc(&codec, &nested_registry, &legal, GraphLimits::default()).unwrap();
         restore_arc::<IUnknown>(&codec, &nested_registry, &bytes, GraphLimits::default()).unwrap();
-        // At 74 values the fixed document, root reference and root definition
-        // fit. At 112 the first field reference and child definition fit too.
-        // In each case the next required body fails before its writer runs.
-        for (values, writers) in [(74, 0), (112, 1)] {
+        // Discovery charges the root's class before opening its body. Its
+        // child's class is charged only when the root writer supplies the
+        // child. The budgets exercise refusal before the root or the child.
+        for (values, writers) in [(57, 0), (74, 1), (112, 1)] {
             let bounded = Format::new(factory.try_clone().unwrap(), Limits { values, ..Limits::default() });
             WRITES.store(0, Ordering::Relaxed);
             assert_eq!(save_arc(&bounded, &nested_registry, &legal, GraphLimits::default()), Err(NC_E_OUT_OF_RANGE));
