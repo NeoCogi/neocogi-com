@@ -414,18 +414,18 @@ fn generate_interface_metadata<'a>(
     let identity = interface_metadata::identity(nc, declaration_identity);
     let chain = ancestry.iter().map(|row| interface_metadata::identity(nc, row.identity));
     let rust_abi = Literal::string(&public_rust_path(graph, module, &abi_name)?);
-    let methods = method_metadata::descriptions(graph, module, declaration)?;
-    let values = reachable_metadata::definitions(
-        graph,
-        ResolvedDeclaration {
-            module,
-            declaration,
-            identity: declaration_identity,
-        },
-    )?
-    .into_iter()
-    .map(|value| unlinked.member(graph, value))
-    .collect::<Result<Vec<_>, _>>()?;
+    let root = ResolvedDeclaration { module, declaration, identity: declaration_identity };
+    let mut methods = Vec::new();
+    for owner in method_metadata::declaring_interfaces(graph, root)? {
+        let DeclarationKind::Interface(interface) = &owner.declaration.kind else {
+            unreachable!("method metadata walk retains only interfaces");
+        };
+        methods.extend(unlinked.methods(owner, interface.methods.len())?);
+    }
+    let values = reachable_metadata::definitions(graph, root)?
+        .into_iter()
+        .map(|value| unlinked.value(graph, value))
+        .collect::<Result<Vec<_>, _>>()?;
     format_rust(quote! {
         impl #abi {
             /// Callable interface identity, inherited methods and reachable value definitions.
@@ -435,7 +435,7 @@ fn generate_interface_metadata<'a>(
                 chain: &[#(#chain),*],
                 rust_abi: #rust_abi,
                 methods: &[#(#methods),*],
-                values: &[#(self::#values),*],
+                values: &[#(&self::#values),*],
                 names: &self::#names_member,
             };
         }
@@ -979,9 +979,7 @@ fn declaration_origin<'a>(graph: &'a Generation<'_>, declaration: &'a Declaratio
     let key = instance.template.binding.declaration().expect("validated specialization has a bound template");
     &graph.graph.modules()[key.module]
         .source
-        .templates
-        .iter()
-        .find(|template| template.name == key.name)
+        .template(&key.name)
         .expect("validated graph retains the bound template")
         .span
 }

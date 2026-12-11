@@ -177,8 +177,11 @@ frames with their distinct preorder/completion and IID rules. A watchdog-isolate
 thread; token creation, inspection and destruction stay on that thread with
 shallow inline syntax. Reachable-value discovery uses a borrowed request frontier
 and canonical output map; scheduling can scale with sibling width and does not
-claim O(depth) scratch. Names resolve only when visited. Discovery returns the
-actual bound declarations to syntax emission rather than copying their shapes.
+claim O(depth) scratch. Names resolve only when visited. The completed graph
+looks up bound rows in its sorted module and declaration tables. A local
+projection must match the full canonical name in the requesting module.
+Discovery gives the actual bound declarations to syntax emission, which reads
+their shapes directly.
 
 ### Traversal inventory and remaining boundaries
 
@@ -1446,10 +1449,14 @@ can share a GUID and canonical name while referring to different generated
 Rust projections. A standalone `Value::IDL_TYPE` can follow its nested
 definitions. The finite interface descriptions use GUID lookup so an inherited
 interface does not add Rust dependencies for another module's private values.
-Within an output module, interfaces share one unlinked initializer per bound
-value declaration and selected Rust path. Interface lists retain their own
-value order. Source maps associate reflected fields with their defining IDL
-and each interface's list with that interface.
+Within one generated Rust output, each interface stores ordered slices of
+references to static method and value records. Inherited methods share records
+from the same supplying interface projection, and value definitions share records
+when both the bound declaration and selected Rust path match. Each interface
+keeps its own reachable values and method order. Source maps associate reflected
+fields and methods with their defining IDL and each interface's list with that
+interface. Use `methods.iter().copied()` or `values.iter().copied()` to iterate
+over the record references directly.
 
 The SDK can compile a saved class schema from those same definitions. The
 canonical bytes contain a domain prefix, a big-endian definition count and

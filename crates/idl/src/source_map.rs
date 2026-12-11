@@ -72,7 +72,7 @@ pub enum SourceMapKind {
     Implementation,
     /// Free Rust function or helper.
     Function,
-    /// Trait or implementation method, including its generated body.
+    /// Trait or implementation method, including its generated body, or a reflected method row.
     Method,
     /// Named or positional record/variant field.
     Field,

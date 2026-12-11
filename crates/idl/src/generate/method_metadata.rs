@@ -5,20 +5,14 @@ use quote::format_ident;
 use std::collections::HashSet;
 use crate::model::{ParameterPassing, ReturnPassing};
 
-/// Collects methods in base-first DFS completion order, with IID entry dedup.
-/// Each borrowed frame retains its supplying declaration and next base index;
-/// emitting after that frame completes preserves diamond and sibling ordering.
-pub(super) fn descriptions(graph: &Generation<'_>, module: &ResolvedModule, declaration: &Declaration) -> Result<Vec<TokenStream>, GenerateError> {
-    let nc = &graph.support;
-    let root = ResolvedDeclaration {
-        module,
-        declaration,
-        identity: module.declaration(&declaration.name).expect("resolved interface identity"),
-    };
+/// Collects declaring projections in base-first DFS completion order with IID
+/// deduplication on entry. Visiting each interface after its bases preserves
+/// diamond and sibling order, and the selected declaration supplies its rows.
+pub(super) fn declaring_interfaces<'a>(graph: &Generation<'a>, root: ResolvedDeclaration<'a>) -> Result<Vec<ResolvedDeclaration<'a>>, GenerateError> {
     let mut visited = HashSet::new();
     visited.insert(root.identity.id);
     let mut frames = vec![(root, 0usize)];
-    let mut methods = Vec::new();
+    let mut declarations = Vec::new();
     while let Some((value, next_base)) = frames.last_mut() {
         let value = *value;
         let DeclarationKind::Interface(interface) = &value.declaration.kind else {
@@ -33,8 +27,22 @@ pub(super) fn descriptions(graph: &Generation<'_>, module: &ResolvedModule, decl
             continue;
         }
         frames.pop();
-        let declaring_iid = guid_literal(nc, value.identity.id);
-        for (ordinal, method) in interface.methods.iter().enumerate() {
+        if !interface.methods.is_empty() {
+            declarations.push(value);
+        }
+    }
+    Ok(declarations)
+}
+
+/// Emits the supplied interface's own method records in declaration order.
+pub(super) fn descriptions(graph: &Generation<'_>, value: ResolvedDeclaration<'_>, interface: &crate::Interface) -> Result<Vec<TokenStream>, GenerateError> {
+    let nc = &graph.support;
+    let declaring_iid = guid_literal(nc, value.identity.id);
+    interface
+        .methods
+        .iter()
+        .enumerate()
+        .map(|(ordinal, method)| {
             let declaration_ordinal = u32::try_from(ordinal).map_err(|_| GenerateError::new("declared method ordinal exceeds u32"))?;
             let name = Literal::string(&method.name);
             let receiver = match method.receiver {
@@ -55,16 +63,15 @@ pub(super) fn descriptions(graph: &Generation<'_>, module: &ResolvedModule, decl
                 crate::ReturnProjection::Fallible => quote! { #nc::idl_metadata::ReturnProjection::Fallible },
                 crate::ReturnProjection::Direct => quote! { #nc::idl_metadata::ReturnProjection::Direct },
             };
-            methods.push(quote! {
+            Ok(quote! {
                 #nc::idl_metadata::MethodMetadata {
                     name: #name, declaring_iid: #declaring_iid, declaration_ordinal: #declaration_ordinal,
                     receiver: #receiver, parameters: &[#(#parameters),*],
                     returns: #returns, return_projection: #projection,
                 }
-            });
-        }
-    }
-    Ok(methods)
+            })
+        })
+        .collect()
 }
 
 /// Describes each input using its resolved direction and payload.

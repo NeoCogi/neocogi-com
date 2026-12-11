@@ -55,9 +55,13 @@ fn nominal_metadata_collectors_fit_a_small_stack() {
                         }
                     }
                     "methods" => {
-                        let methods = method_metadata::descriptions(&generation, module, declaration).unwrap();
-                        assert_eq!(methods.len(), edges + 1);
-                        for (i, entry) in methods.into_iter().enumerate() {
+                        let root = ResolvedDeclaration { module, declaration, identity: module.declaration("I0").unwrap() };
+                        let owners = method_metadata::declaring_interfaces(&generation, root).unwrap();
+                        assert_eq!(owners.len(), edges + 1);
+                        for (i, owner) in owners.into_iter().enumerate() {
+                            let DeclarationKind::Interface(interface) = &owner.declaration.kind else { panic!("interface owner") };
+                            let methods = method_metadata::descriptions(&generation, owner, interface).unwrap();
+                            let [entry] = methods.try_into().expect("one method per interface");
                             assert_eq!(method_name(entry), format!("m{}", edges - i));
                         }
                     }

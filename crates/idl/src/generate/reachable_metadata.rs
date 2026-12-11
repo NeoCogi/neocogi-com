@@ -125,7 +125,7 @@ fn walk<'a>(
                         }
                     }
                 } else {
-                    let value = graph.graph.local_projection(preferred, &value.identity.qualified_name).unwrap_or(value);
+                    let value = preferred.local_projection(&value.identity.qualified_name).unwrap_or(value);
                     let name = value.identity.qualified_name.as_str();
                     if let Some(previous) = values.get(name) {
                         if previous.identity.id != value.identity.id || previous.identity.abi_signature != value.identity.abi_signature {

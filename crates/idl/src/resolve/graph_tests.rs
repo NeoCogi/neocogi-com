@@ -57,6 +57,23 @@ fn assert_same_identities(first: &ResolvedModules, second: &ResolvedModules) {
     }
 }
 
+/// Completed table lookups honor logical segments and check a projection's full name.
+#[test]
+fn bound_lookup_uses_the_exact_module_and_declaration() {
+    let modules = ["proof_x.ncidl", "proof/x.ncidl", "proof.ncidl"]
+        .map(|path| parse_module(Path::new(path), "struct Zebra { value: u8 } struct Alpha { value: u16 }").unwrap());
+    let graph = resolve_modules(modules.into()).unwrap();
+    for name in ["proof", "proof.x", "proof_x"] {
+        let owner = graph.module(name).unwrap();
+        let canonical = format!("{name}.Zebra");
+        assert_eq!(owner.declaration("Zebra").unwrap().qualified_name, canonical);
+        assert_eq!(owner.local_projection(&canonical).unwrap().declaration.name, "Zebra");
+        assert!(owner.local_projection("other.Zebra").is_none());
+        assert!(owner.declaration("Missing").is_none());
+    }
+    assert!(graph.module("proof.x.").is_none());
+}
+
 /// Canonical v24 digests for a diamond, an unused external edge and a
 /// disconnected component, including canonical ordering when source inputs differ.
 #[test]

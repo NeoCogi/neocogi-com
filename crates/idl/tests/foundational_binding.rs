@@ -190,19 +190,25 @@ fn intrinsic_explicit_bases_report_the_authored_type() {
 /// that projection even though all inherited method types still come from mid.
 fn projection_graph(bystander: bool, local: bool) -> ResolvedModules {
     let mut modules = vec![
-        module("demo/ext.ncidl", "struct Inner<T> { value:T } struct Boxed<T> { nested:Inner<T> }"),
+        module(
+            "demo/ext.ncidl",
+            "struct Inner<T> { value:T } struct Boxed<T> { nested:Inner<T> }
+             interface IGeneric<T> { fn identify(&self) -> Result<T>; }",
+        ),
         module(
             "demo/mid.ncidl",
             r#"
             extern demo.ext;
             interface IBase { fn get(&self) -> Result<demo::ext::Boxed<u32>>; }
             interface Fact { fn value(&self) -> Result<demo::ext::Boxed<u32>>; }
+            interface IGenericRoot: demo::ext::IGeneric<u32> {}
         "#,
         ),
         module(
             "demo/mirror.ncidl",
             "extern demo.ext;
              interface IMirrorBase { fn get(&self) -> Result<demo::ext::Boxed<u32>>; }
+             interface IGenericRoot: demo::ext::IGeneric<u32> {}
              struct OnlyPeer { value: u32 }
              interface IPeer { fn outside(&self) -> Result<OnlyPeer>; }",
         ),
@@ -212,12 +218,16 @@ fn projection_graph(bystander: bool, local: bool) -> ResolvedModules {
                 "extern demo.mid; extern demo.mirror; extern demo.ext;
                  interface IChild: demo::mid::IBase + demo::mid::Fact {}
                  interface IMirror: demo::mirror::IMirrorBase {}
+                 interface IGenericMid: demo::mid::IGenericRoot {}
+                 interface IGenericMirror: demo::mirror::IGenericRoot {}
                  struct Holder { target: ComArc<demo::mirror::IPeer> }
                  interface Materializer { fn keep(&self) -> Result<demo::ext::Boxed<u32>>; }"
             } else {
                 "extern demo.mid; extern demo.mirror;
                  interface IChild: demo::mid::IBase + demo::mid::Fact {}
                  interface IMirror: demo::mirror::IMirrorBase {}
+                 interface IGenericMid: demo::mid::IGenericRoot {}
+                 interface IGenericMirror: demo::mirror::IGenericRoot {}
                  struct Holder { target: ComArc<demo::mirror::IPeer> }"
             },
         ),
@@ -260,7 +270,7 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
             let generated = neocogi_idl::generate::generate_rust_with_paths(&graph, &format!("demo.{module}"), &paths).unwrap();
             assert!(!generated.contains("aaa_other_contracts"));
             if module == "leaf" {
-                let unlinked = generated.lines().filter(|line| line.starts_with("const __nc_idl_type_definition_")).count();
+                let unlinked = generated.lines().filter(|line| line.starts_with("static __nc_idl_type_definition_") && line.contains("_unlinked:")).count();
                 assert_eq!(unlinked, if local { 2 } else { 4 });
             }
             fs::write(project.path().join(format!("src/{module}.rs")), generated).unwrap();
@@ -308,6 +318,10 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
             let child = leaf::IChildAbi::IDL_INTERFACE;
             let mirror = leaf::IMirrorAbi::IDL_INTERFACE;
             assert!(std::ptr::eq(child.names, mirror.names));
+            let mid_method = leaf::IGenericMidAbi::IDL_INTERFACE.methods[0];
+            let mirror_method = leaf::IGenericMirrorAbi::IDL_INTERFACE.methods[0];
+            assert_eq!(mid_method, mirror_method);
+            assert!(!std::ptr::eq(mid_method, mirror_method));
             let peer = mirror::IPeerAbi::IDL_INTERFACE.identity;
             assert_eq!(child.names.interface(peer.iid), Some((peer, "demo.mirror.IPeer")));
             assert_eq!(child.names.value_name(mirror::OnlyPeer::IDL_TYPE.id), None);
@@ -315,11 +329,12 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
             assert_eq!(fields[0].ty, neocogi_com_sdk::idl_metadata::ValueType::Object(peer));
             assert_eq!(child.values.len(), 2);
             assert_eq!(mirror.values.len(), 2);
-            for value in child.values {{
+            for &value in child.values {{
                 assert!(value.rust_type.starts_with("binding_peers::{metadata_owner}::"), "{{}}", value.rust_type);
                 let other = mirror.value(value.id).unwrap();
                 assert!(other.rust_type.starts_with("binding_peers::{mirror_owner}::"), "{{}}", other.rust_type);
                 assert_eq!(value.abi_signature, other.abi_signature);
+                assert_eq!(std::ptr::eq(value, other), {local});
                 assert_eq!(child.names.value_name(value.id), Some(value.qualified_name));
             }}
             assert_eq!(::neocogi_com_sdk::ComArc::<leaf::IChildAbi>::new(Implementation).get().unwrap().nested.value,73);

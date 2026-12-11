@@ -102,13 +102,14 @@ fn source_maps_are_deterministic_and_round_trip() {
     assert_eq!(decoded, first.source_map);
 }
 
-/// A pooled definition maps to its provider's fields and each use maps to its own interface.
+/// Pooled records map to their providers and each use maps to its own interface.
 #[test]
-fn shared_reflection_keeps_supplier_fields_and_requesting_interfaces() {
-    let provider = "struct Record { item: u32 } enum Choice: u8 { Named { key: u32 }, Tuple(Record) }";
+fn shared_reflection_keeps_supplier_origins_and_requesting_interfaces() {
+    let provider = "struct Record { item: u32 } enum Choice: u8 { Named { key: u32 }, Tuple(Record) }
+        interface Base { fn get(&self) -> Result<Choice>; }";
     let requester = "extern proof.provider;
-        interface First { fn get(&self) -> Result<proof::provider::Choice>; }
-        interface Second { fn get(&self) -> Result<proof::provider::Choice>; }";
+        interface First: proof::provider::Base {}
+        interface Second: proof::provider::Base {}";
     let graph = resolve_modules(vec![
         neocogi_idl::parse_module(Path::new("proof/provider.ncidl"), provider).unwrap(),
         neocogi_idl::parse_module(Path::new("proof/requester.ncidl"), requester).unwrap(),
@@ -127,6 +128,12 @@ fn shared_reflection_keeps_supplier_fields_and_requesting_interfaces() {
         assert_eq!(entry.original.range.start, position(provider, idl));
         assert_eq!(map.lookup(entry.generated.start), Some(entry));
     }
+    let mut methods = map.mappings.iter().filter(|entry| entry.kind == SourceMapKind::Method && entry.name.ends_with("_methods::get"));
+    let method = methods.next().expect("unmapped inherited method description");
+    assert!(methods.next().is_none(), "duplicate inherited method metadata");
+    assert_eq!(map.sources[method.original.source].path, "proof/provider.ncidl");
+    assert_eq!(method.original.range.start, position(provider, "get("));
+    assert_eq!(map.lookup(method.generated.start), Some(method));
     let references = generated
         .source
         .lines()
@@ -139,7 +146,7 @@ fn shared_reflection_keeps_supplier_fields_and_requesting_interfaces() {
             entry.original.range.start
         })
         .collect::<Vec<_>>();
-    assert_eq!(references, ["First", "First", "Second", "Second"].map(|owner| position(requester, owner)));
+    assert_eq!(references, ["First", "First", "First", "Second", "Second", "Second"].map(|owner| position(requester, owner)));
 }
 
 /// The audit's wide fan-in retains a linked initializer and one unlinked initializer.
@@ -158,7 +165,7 @@ fn wide_value_reflection_is_emitted_once_per_projection() {
     let graph = resolve_modules(vec![neocogi_idl::parse_module(Path::new("audit/wide.ncidl"), &schema).unwrap()]).unwrap();
     let rust = neocogi_idl::generate_rust(&graph, "audit.wide").unwrap();
     assert_eq!(rust.matches("name: \"field_0\"").count(), 2);
-    assert_eq!(rust.matches("values: &[self::__nc_idl_type_definition_").count(), 32);
+    assert_eq!(rust.matches("values: &[&self::__nc_idl_type_definition_").count(), 32);
     eprintln!("32 roots × 128 fields generate {} Rust bytes", rust.len());
 }
 
@@ -411,7 +418,7 @@ mod metadata_calls {
             // SAFETY: generated physical signatures have immutable static backing.
             assert_eq!(local.abi_signature, unsafe { physical.abi_signature.as_digest().unwrap() });
         }
-        let method: &neocogi_com_sdk::idl_metadata::MethodMetadata = &interface.methods[0];
+        let method: &neocogi_com_sdk::idl_metadata::MethodMetadata = interface.methods[0];
         assert_eq!(method.name, "read");
         assert!(method.parameters.is_empty());
         assert_eq!(method.returns, neocogi_com_sdk::idl_metadata::MethodType::Value(neocogi_com_sdk::idl_metadata::ValueType::Scalar(neocogi_com_sdk::idl_metadata::ScalarType::U32)));

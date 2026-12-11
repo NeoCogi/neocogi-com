@@ -90,11 +90,26 @@ impl ResolvedModule {
 
     /// Returns one resolved declaration by its exact source identifier.
     pub fn declaration(&self, name: &str) -> Option<&DeclarationIdentity> {
-        self.source
-            .declarations
-            .iter()
-            .position(|declaration| declaration.name == name)
-            .map(|index| &self.declarations[index])
+        Some(self.project(name)?.identity)
+    }
+
+    /// Borrows paired rows in the declaration-name order established by expansion.
+    fn project(&self, name: &str) -> Option<ResolvedDeclaration<'_>> {
+        let index = self.source.declaration_index(name)?;
+        Some(ResolvedDeclaration {
+            module: self,
+            declaration: &self.source.declarations[index],
+            identity: &self.declarations[index],
+        })
+    }
+
+    /// Prefers a local Rust projection only when its complete canonical name matches.
+    /// The final name segment is also the concrete declaration name, including for
+    /// specializations whose canonical name uses the template owner's module.
+    pub(crate) fn local_projection(&self, canonical: &str) -> Option<ResolvedDeclaration<'_>> {
+        let (_, name) = canonical.rsplit_once('.')?;
+        let projection = self.project(name)?;
+        (projection.identity.qualified_name == canonical).then_some(projection)
     }
 }
 
@@ -131,8 +146,9 @@ impl ResolvedModules {
 
     /// Returns one module by its exact dotted logical name.
     pub fn module(&self, name: &str) -> Option<&ResolvedModule> {
-        // Logical module names are unique after graph construction.
-        self.modules.iter().find(|module| module.source.name.to_string() == name)
+        // Graph admission sorts unique logical names by their segments.
+        let index = self.modules.binary_search_by(|module| module.source.name.segments().iter().map(String::as_str).cmp(name.split('.'))).ok()?;
+        self.modules.get(index)
     }
 
     /// Selects this graph's exact bound Rust projection. Source spelling and
@@ -145,36 +161,12 @@ impl ResolvedModules {
     /// named types, imports already carry an admitted module/declaration pair;
     /// they need no lexical lookup, global fallback or new retained projection.
     pub(crate) fn resolve_import(&self, import: &crate::Import) -> Option<ResolvedDeclaration<'_>> {
-        let module = self.module(&import.module)?;
-        let index = module.source.declarations.iter().position(|declaration| declaration.name == import.name)?;
-        Some(ResolvedDeclaration {
-            module,
-            declaration: &module.source.declarations[index],
-            identity: module.declarations.get(index)?,
-        })
+        self.module(&import.module)?.project(&import.name)
     }
 
     /// Borrows one concrete declaration and its already-computed canonical identity.
     fn project(&self, key: &DeclarationKey) -> Option<ResolvedDeclaration<'_>> {
-        let module = self.modules.get(key.module)?;
-        let index = module.source.declarations.iter().position(|declaration| declaration.name == key.name)?;
-        Some(ResolvedDeclaration {
-            module,
-            declaration: &module.source.declarations[index],
-            identity: &module.declarations[index],
-        })
-    }
-
-    /// A consumer may expose its own closed projection of a supplied canonical
-    /// type. This explicit local preference never searches unrelated modules.
-    pub(crate) fn local_projection<'a>(&'a self, owner: &ResolvedModule, canonical: &str) -> Option<ResolvedDeclaration<'a>> {
-        let module = self.module(&owner.source.name.to_string())?;
-        let index = module.declarations.iter().position(|identity| identity.qualified_name == canonical)?;
-        Some(ResolvedDeclaration {
-            module,
-            declaration: &module.source.declarations[index],
-            identity: &module.declarations[index],
-        })
+        self.modules.get(key.module)?.project(&key.name)
     }
 }
 
@@ -2420,12 +2412,10 @@ fn encode_free_declaration(
         .declaration()
         .ok_or_else(|| error(Some(&entries[scope.module].name), "free reference is not bound"))?;
     let module = key.module;
-    let declaration = entries[module]
-        .module
-        .declarations
-        .iter()
-        .chain(&entries[module].module.templates)
-        .find(|declaration| declaration.name == key.name)
+    let source = &entries[module].module;
+    let declaration = source
+        .declaration(&key.name)
+        .or_else(|| source.template(&key.name))
         .ok_or_else(|| error(Some(&entries[module].name), "bound free declaration is absent"))?;
     let id = declaration
         .explicit_id

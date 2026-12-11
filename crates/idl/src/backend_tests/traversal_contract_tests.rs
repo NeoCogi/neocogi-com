@@ -55,6 +55,10 @@ fn metadata_diamond_order_and_independent_com_calls() {
                 ("right", producer::RightAbi::IDL_INTERFACE.identity, 1),
                 ("echo", producer::LeafAbi::IDL_INTERFACE.identity, 0),
             ]);
+            assert!(std::ptr::eq(metadata.methods[0], BaseAbi::IDL_INTERFACE.methods[0]));
+            assert!(std::ptr::eq(metadata.methods[2], LeftAbi::IDL_INTERFACE.methods[2]));
+            assert!(std::ptr::eq(metadata.methods[3], RightAbi::IDL_INTERFACE.methods[1]));
+            assert!(!std::ptr::eq(metadata.methods[2], metadata.methods[3]));
             assert_eq!(metadata.values.iter().map(|v|v.qualified_name).collect::<Vec<_>>(), ["proof.order.Alpha","proof.order.Zeta"]);
             assert_eq!(producer::ABI_FINGERPRINT,consumer::ABI_FINGERPRINT);
             let owner=::neocogi_com_sdk::ComArc::<::neocogi_com_sdk::IUnknown>::new(Probe);

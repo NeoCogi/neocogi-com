@@ -307,8 +307,8 @@ pub struct InterfaceIdentity {
 /// A plain reexport appears when a local declaration reaches it. Its defining
 /// module supplies its own metadata independently of that reexport.
 ///
-/// Value GUIDs and IIDs have separate namespaces. Each slice contains one
-/// entry per GUID and is sorted by its canonical UUID bytes.
+/// Each lookup slice contains one entry per GUID and is sorted by canonical
+/// UUID bytes. A value's GUID can match an intrinsic IID in the other slice.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MetadataNames {
     /// Named value declarations and their canonical display names.
@@ -352,10 +352,12 @@ pub struct InterfaceMetadata {
     /// Public Rust path of the generated concrete projection.
     /// Uses the same [`crate::validate_rust_path`] contract as value bindings.
     pub rust_abi: &'static str,
-    /// Base-first method descriptions, with shared ancestors included once.
-    pub methods: &'static [MethodMetadata],
-    /// Finite definitions reachable from this interface chain and method types.
-    pub values: &'static [TypeMetadata],
+    /// Ordered references to base-first method descriptions. Shared ancestors
+    /// appear once, and roots in one output can share a supplier's rows.
+    pub methods: &'static [&'static MethodMetadata],
+    /// Ordered references to finite value definitions reachable from this chain
+    /// and its method types. Each root preserves its selected supplying paths.
+    pub values: &'static [&'static TypeMetadata],
     /// Names of declarations referenced by metadata in this output module.
     pub names: &'static MetadataNames,
 }
@@ -363,6 +365,6 @@ pub struct InterfaceMetadata {
 impl InterfaceMetadata {
     /// Finds the bound value definition selected for this interface's methods.
     pub fn value(&self, id: NcGuid) -> Option<&'static TypeMetadata> {
-        self.values.iter().find(|value| value.id == id)
+        self.values.iter().copied().find(|value| value.id == id)
     }
 }

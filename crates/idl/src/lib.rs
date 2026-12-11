@@ -78,10 +78,23 @@ impl Module {
 
     /// Returns one declaration by its exact source identifier.
     pub fn declaration(&self, name: &str) -> Option<&Declaration> {
-        // Declaration names are unique after parser validation, so the first
-        // match is necessarily the only match.
-        self.declarations.iter().find(|declaration| declaration.name == name)
+        Some(&self.declarations[self.declaration_index(name)?])
     }
+
+    /// Finds the row shared by a declaration and its resolved identity.
+    pub(crate) fn declaration_index(&self, name: &str) -> Option<usize> {
+        declaration_index(&self.declarations, name)
+    }
+
+    /// Borrows one retained open template in declaration-name order.
+    pub(crate) fn template(&self, name: &str) -> Option<&Declaration> {
+        Some(&self.templates[declaration_index(&self.templates, name)?])
+    }
+}
+
+/// Parser assembly and completed specialization both sort declaration names.
+fn declaration_index(declarations: &[Declaration], name: &str) -> Option<usize> {
+    declarations.binary_search_by(|declaration| declaration.name.as_str().cmp(name)).ok()
 }
 
 /// Build-script integration and transitive contract source exchange.

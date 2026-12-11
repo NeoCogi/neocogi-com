@@ -113,11 +113,14 @@ impl Expansion {
     /// Selects a previously bound source declaration, without import/path lookup.
     fn declaration(&self, name: &NamedType) -> Result<(usize, &Declaration), ResolutionError> {
         let key = name.binding.declaration().ok_or_else(|| failure(&name.span, "expected a bound declaration"))?;
-        let declaration = self.originals[key.module]
+        let owner = key.module;
+        let declaration = self.originals[owner]
             .declaration(&key.name)
-            .or_else(|| self.modules[key.module].declaration(&key.name))
+            // Concrete projections can be emitted in a different order from
+            // their final table. Expansion keeps that table append-only.
+            .or_else(|| self.modules[owner].declarations.iter().find(|declaration| declaration.name == key.name))
             .ok_or_else(|| failure(&name.span, "bound declaration is absent"))?;
-        Ok((key.module, declaration))
+        Ok((owner, declaration))
     }
 
     /// Creates concrete references and records template-introduced dependencies.
@@ -327,11 +330,11 @@ impl Expansion {
         if depth > self.budget.limits.instances_depth || self.instances.len() >= self.budget.limits.instances {
             return Err(failure(&name.span, "type specialization exceeds the compiler depth or instance limit"));
         }
-        let source_key = name.binding.declaration().ok_or_else(|| failure(&name.span, "expected a bound declaration"))?;
-        let owner = source_key.module;
+        let key = name.binding.declaration().ok_or_else(|| failure(&name.span, "expected a bound declaration"))?;
+        let owner = key.module;
         let source = self.originals[owner]
-            .declaration(&source_key.name)
-            .or_else(|| self.modules[owner].declaration(&source_key.name))
+            .declaration(&key.name)
+            .or_else(|| self.modules[owner].declarations.iter().find(|declaration| declaration.name == key.name))
             .ok_or_else(|| failure(&name.span, "bound declaration is absent"))?;
         // Prospective normalized height is distinct from active specialization
         // descent. Reject before copying/substituting the source declaration.
@@ -763,12 +766,7 @@ fn named_signature(graph: &crate::ResolvedModules, name: &NamedType, arguments: 
             })
             .ok_or_else(|| failure(&name.span, "generic argument declaration is absent"));
     }
-    let template = module
-        .source
-        .templates
-        .iter()
-        .find(|template| &template.name == local)
-        .ok_or_else(|| failure(&name.span, "declaration template is absent"))?;
+    let template = module.source.template(local).ok_or_else(|| failure(&name.span, "declaration template is absent"))?;
     let id = template
         .explicit_id
         .unwrap_or_else(|| crate::resolve::derive_declaration_id(&module.source.name.qualify(local)));

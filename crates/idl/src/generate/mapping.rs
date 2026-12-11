@@ -72,7 +72,7 @@ pub(super) fn map_header(source: &str, module: &ResolvedModule, map: &mut RustSo
         .iter()
         .map(|import| (origin_label(&import.span), original(&import.span, map)))
         .collect();
-    map_syntax(source, 0, origins, None, Vec::new(), &mut map.mappings)
+    map_syntax(source, 0, origins, None, None, &mut map.mappings)
 }
 
 /// Maps a complete declaration fragment and refines it with nested syntax ranges.
@@ -130,7 +130,7 @@ pub(super) fn map_declaration(
             }
         }
     }
-    map_syntax(source, offset, origins, Some(origin), Vec::new(), &mut map.mappings)
+    map_syntax(source, offset, origins, Some(origin), None, &mut map.mappings)
 }
 
 /// Maps an unlinked definition to its supplier and each reflected field.
@@ -168,7 +168,22 @@ pub(super) fn map_reflected_definition(
         DeclarationKind::BitEnum(_) => {}
         DeclarationKind::Interface(_) => unreachable!("unlinked definitions describe values"),
     }
-    map_syntax(source, offset, BTreeMap::new(), Some(parent), fields, &mut map.mappings)
+    let rows = ReflectedRows { initializer: "FieldMetadata", kind: SourceMapKind::Field, origins: fields.into_iter() };
+    map_syntax(source, offset, BTreeMap::new(), Some(parent), Some(rows), &mut map.mappings)
+}
+
+/// Maps shared method descriptions to the interface and each method that supplied them.
+pub(super) fn map_reflected_methods(
+    source: &str,
+    offset: usize,
+    interface: &crate::Interface,
+    declaration_origin: &SourceSpan,
+    map: &mut RustSourceMap,
+) -> Result<(), GenerateError> {
+    let parent = original(declaration_origin, map);
+    let methods = interface.methods.iter().map(|method| (method.name.clone(), original(&method.span, map))).collect::<Vec<_>>();
+    let rows = ReflectedRows { initializer: "MethodMetadata", kind: SourceMapKind::Method, origins: methods.into_iter() };
+    map_syntax(source, offset, BTreeMap::new(), Some(parent), Some(rows), &mut map.mappings)
 }
 
 /// Parses the exact final layout so doc comments, attributes and wrapping are accounted for.
@@ -177,7 +192,7 @@ fn map_syntax(
     offset: usize,
     origins: BTreeMap<String, SourceMapOrigin>,
     parent: Option<SourceMapOrigin>,
-    reflected_fields: Vec<(String, SourceMapOrigin)>,
+    reflected: Option<ReflectedRows>,
     mappings: &mut Vec<SourceMapping>,
 ) -> Result<(), GenerateError> {
     let syntax = syn::parse_file(source).map_err(|error| GenerateError::new(format!("cannot map generated Rust: {error}")))?;
@@ -186,14 +201,24 @@ fn map_syntax(
         origins,
         parent,
         scope: String::new(),
-        reflected_fields: reflected_fields.into_iter(),
+        reflected,
         mappings,
     };
     mapper.visit_file(&syntax);
-    if mapper.reflected_fields.len() != 0 {
-        return Err(GenerateError::new("generated reflection omits an expected field mapping"));
+    if mapper.reflected.is_some_and(|rows| rows.origins.len() != 0) {
+        return Err(GenerateError::new("generated reflection omits an expected initializer mapping"));
     }
     Ok(())
+}
+
+/// Supplies authored origins in the exact initializer order of one pooled record.
+struct ReflectedRows {
+    /// Rust structure named by each initializer that consumes one origin.
+    initializer: &'static str,
+    /// Source-map category corresponding to the authored member.
+    kind: SourceMapKind,
+    /// Authored names and locations in emitted order.
+    origins: std::vec::IntoIter<(String, SourceMapOrigin)>,
 }
 
 /// Traverses owned syntax with ordinary exclusive access; no shared mutation is needed.
@@ -206,8 +231,8 @@ struct Mapper<'a> {
     parent: Option<SourceMapOrigin>,
     /// Enclosing Rust definition used to distinguish repeated member names.
     scope: String,
-    /// Reflected value fields in initializer order, empty for ordinary syntax.
-    reflected_fields: std::vec::IntoIter<(String, SourceMapOrigin)>,
+    /// Authored origins of pooled initializers, absent for ordinary syntax.
+    reflected: Option<ReflectedRows>,
     /// Result buffer owned by the module generation call.
     mappings: &'a mut Vec<SourceMapping>,
 }
@@ -247,7 +272,7 @@ impl Mapper<'_> {
         self.parent = previous_origin;
     }
 
-    /// Records coordinates for one generated item or reflected field initializer.
+    /// Records coordinates for one generated item or reflected member initializer.
     fn record(&mut self, span: Span, kind: SourceMapKind, name: String, original: SourceMapOrigin) {
         let start = span.start();
         let end = span.end();
@@ -321,12 +346,11 @@ impl<'ast> Visit<'ast> for Mapper<'_> {
         });
     }
 
-    /// An emitted FieldMetadata initializer carries its supplying IDL field's range.
+    /// A pooled field or method initializer carries its supplying IDL member's range.
     fn visit_expr_struct(&mut self, value: &'ast syn::ExprStruct) {
-        if value.path.segments.last().is_some_and(|segment| segment.ident == "FieldMetadata") {
-            if let Some((name, origin)) = self.reflected_fields.next() {
-                self.record(value.span(), SourceMapKind::Field, format!("{}::{name}", self.scope), origin);
-            }
+        let row = self.reflected.as_mut().filter(|rows| value.path.segments.last().is_some_and(|segment| segment.ident == rows.initializer));
+        if let Some((kind, (name, origin))) = row.and_then(|rows| rows.origins.next().map(|origin| (rows.kind, origin))) {
+            self.record(value.span(), kind, format!("{}::{name}", self.scope), origin);
         }
         visit::visit_expr_struct(self, value);
     }
