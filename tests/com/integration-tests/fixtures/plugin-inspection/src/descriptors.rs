@@ -38,6 +38,16 @@ pub static DEPENDENCIES: [NcPluginDependencyDescriptor; 2] = [
 ];
 /// Duplicate identities have valid storage but violate descriptor schema.
 static DUPLICATES: [NcPluginDependencyDescriptor; 2] = [DEPENDENCIES[0], DEPENDENCIES[0]];
+/// Readable, distinct hard dependencies for both count boundary cases.
+static CAPACITY_DEPENDENCIES: [NcPluginDependencyDescriptor; NC_COM_MAX_PLUGIN_DEPENDENCIES + 1] = {
+    let mut rows = [NcPluginDependencyDescriptor { plugin_id: NcGuid::nil() }; NC_COM_MAX_PLUGIN_DEPENDENCIES + 1];
+    let mut index = 0;
+    while index < rows.len() {
+        rows[index].plugin_id = NcGuid::from_fields(index as u32 + 1, 0, 0, [0; 8]);
+        index += 1;
+    }
+    rows
+};
 /// Non-UTF8 is stored in valid readable bytes, never an invalid Rust str.
 static INVALID_TEXT: [u8; 1] = [0xFF];
 /// Common valid metadata; no bootstrap or catalog state is needed to inspect it.
@@ -54,7 +64,7 @@ const BASE: NcPluginDescriptor = NcPluginDescriptor {
 };
 
 /// Valid and malformed descriptors retain complete immutable storage for every reachable field.
-pub static CASES: [NcPluginDescriptor; 10] = [
+pub static CASES: [NcPluginDescriptor; 12] = [
     BASE,
     NcPluginDescriptor {
         dependency_count: 2,
@@ -92,4 +102,14 @@ pub static CASES: [NcPluginDescriptor; 10] = [
         ..BASE
     },
     NcPluginDescriptor { acquire: None, ..BASE },
+    NcPluginDescriptor {
+        dependency_count: NC_COM_MAX_PLUGIN_DEPENDENCIES as u32,
+        dependencies: CAPACITY_DEPENDENCIES.as_ptr(),
+        ..BASE
+    },
+    NcPluginDescriptor {
+        dependency_count: CAPACITY_DEPENDENCIES.len() as u32,
+        dependencies: CAPACITY_DEPENDENCIES.as_ptr(),
+        ..BASE
+    },
 ];

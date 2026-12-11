@@ -136,7 +136,7 @@ pub(crate) use arc::raw;
 #[doc(hidden)]
 pub mod testing;
 pub use runtime_abi::{
-    NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS, NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS,
+    NcPersistenceApi, NcPersistenceContext, NcPersistenceLimits, NC_COM_RUNTIME_MAX_ACTIVE_DEBUG_MESSENGERS, NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS,
     NC_DEBUG_SEVERITY_ALL, NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_SEVERITY_INFO, NC_DEBUG_SEVERITY_WARNING, NC_DEBUG_TYPE_ALL, NC_DEBUG_TYPE_PLUGIN,
     NC_DEBUG_TYPE_RUNTIME, NC_DEBUG_TYPE_VALIDATION, NcDebugApi, NcDebugCallback, NcDebugMessage, NcDebugMessengerCreateInfo,
     NcInspectPluginDescriptorCallback, NcBoundFactory, NcFactoryInfo, NcPluginInfo, NcPluginRegistration, NcPluginApi, NcUtf8View, NcHostApi,
@@ -151,8 +151,8 @@ pub use status::{
 pub use metadata::{ComInterfaceTableEntry, __nc_count_object_interfaces, __nc_object_interface_vtables};
 pub use factory_result::NcFactoryResult;
 pub use plugin_descriptor::{
-    NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NcAcquirePluginFactory, NcPluginDescriptor, NcGetPluginDescriptor, __nc_check_plugin_contract, return_plugin_descriptor,
-    validate_plugin_descriptor,
+    NC_COM_MAX_PLUGIN_DEPENDENCIES, NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NcAcquirePluginFactory, NcPluginDescriptor, NcGetPluginDescriptor,
+    __nc_check_plugin_contract, return_plugin_descriptor, validate_plugin_descriptor,
 };
 
 pub use value_buffer::{EncodedInput, DecodedInput};

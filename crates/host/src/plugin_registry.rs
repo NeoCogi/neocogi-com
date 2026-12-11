@@ -34,14 +34,6 @@ impl PluginRegistry {
         self.plugin_by_id.contains_key(&plugin_id)
     }
 
-    /// Counts distinct dynamic plugins directly from authoritative records.
-    pub(crate) fn dynamic_count(&self) -> usize {
-        self.plugins
-            .iter()
-            .filter(|plugin| matches!(plugin.origin, PluginOrigin::Dynamic { .. }))
-            .count()
-    }
-
     /// Looks up the issued ordinal and its immutable record by plugin GUID.
     pub(crate) fn find(&self, plugin_id: NcGuid) -> Option<(NcPluginRegistration, &RegisteredPlugin)> {
         self.plugin_by_id

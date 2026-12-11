@@ -3,7 +3,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
-use neocogi_com::NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS;
+use neocogi_com_host::NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS;
 
 /// Documents split value arguments; output paths remain literal native values.
 pub(crate) const USAGE: &str = "\
@@ -94,8 +94,8 @@ fn parse_plan(mut args: impl Iterator<Item = OsString>) -> Result<Command, Strin
         } else if arg.to_string_lossy().starts_with('-') {
             return Err(format!("unknown plan option `{}`", arg.to_string_lossy()));
         } else {
-            if libraries.len() == NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS {
-                return Err(format!("plan accepts at most {NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS} library paths"));
+            if libraries.len() == NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS {
+                return Err(format!("plan accepts at most {NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS} library paths"));
             }
             libraries.push(PathBuf::from(arg));
         }
@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn plan_limits_library_paths_before_inspection() {
-        let max = NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS;
+        let max = NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS;
         let args = |count| {
             ["neocogi-inspect", "plan", "--format", "text"]
                 .into_iter()

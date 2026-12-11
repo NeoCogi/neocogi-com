@@ -9,15 +9,18 @@ use core::fmt;
 use std::string::String;
 use std::vec::Vec;
 
-use neocogi_com::{NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS, NcGuid};
+use neocogi_com::NcGuid;
 
 use super::PluginInspection;
+
+/// Maximum number of artifacts in a closed dependency plan, independent of a live host catalog.
+pub const NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS: usize = 1_024;
 
 /// A collection-level error that prevents construction of a complete plugin
 /// load order.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PluginDependencyPlanError {
-    /// The plan exceeds the stock host's maximum number of dynamic plugins.
+    /// The plan exceeds the maximum number of input artifacts.
     TooManyPlugins {
         /// Number of artifacts supplied to the planner.
         count: usize,
@@ -57,7 +60,7 @@ impl fmt::Display for PluginDependencyPlanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TooManyPlugins { count } => {
-                write!(f, "cannot plan {count} plugins (maximum {NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS})")
+                write!(f, "cannot plan {count} plugins (maximum {NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS})")
             }
             Self::IdentityMappingConflict {
                 first_id,
@@ -84,17 +87,17 @@ impl std::error::Error for PluginDependencyPlanError {}
 
 /// Returns input indices in deterministic dependency-first load order.
 ///
-/// At most [`NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS`] input artifacts may be supplied.
+/// At most [`NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS`] input artifacts may be supplied.
 /// The limit is checked before inspecting the supplied identities. This function
 /// only uses existing metadata. All hard dependencies must be in `plugins`.
 /// Conflicting GUID/name mappings, duplicate identities, missing dependencies,
 /// and cycles are rejected. Ready plugins are ordered by GUID field value.
 pub fn plan_plugin_load_order(plugins: &[&PluginInspection]) -> Result<Vec<usize>, PluginDependencyPlanError> {
-    if plugins.len() > NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS {
+    if plugins.len() > NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS {
         return Err(PluginDependencyPlanError::TooManyPlugins { count: plugins.len() });
     }
 
-    let mut indices = [0; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS];
+    let mut indices = [0; NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS];
     let indices = &mut indices[..plugins.len()];
     for (index, slot) in indices.iter_mut().enumerate() {
         *slot = index;
@@ -103,7 +106,7 @@ pub fn plan_plugin_load_order(plugins: &[&PluginInspection]) -> Result<Vec<usize
 
     // Dependency counts, dependents, and ready bits use GUID order. The sorted
     // indices map each GUID rank back to its original position in the input.
-    let mut indegree = [0; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS];
+    let mut indegree = [0; NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS];
     let mut dependents = vec![Vec::new(); plugins.len()];
     let mut ready = ReadyPlugins::new();
     for (rank, &index) in indices.iter().enumerate() {
@@ -201,14 +204,14 @@ const RANKS_PER_WORD: usize = u64::BITS as usize;
 /// Fixed bit set of GUID ranks whose dependencies have all been scheduled.
 struct ReadyPlugins {
     /// One bit per possible rank, from least to greatest GUID.
-    words: [u64; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS.div_ceil(RANKS_PER_WORD)],
+    words: [u64; NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS.div_ceil(RANKS_PER_WORD)],
 }
 
 impl ReadyPlugins {
     /// Creates an empty set.
     fn new() -> Self {
         Self {
-            words: [0; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS.div_ceil(RANKS_PER_WORD)],
+            words: [0; NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS.div_ceil(RANKS_PER_WORD)],
         }
     }
 
@@ -337,7 +340,7 @@ mod tests {
 
     #[test]
     fn plans_at_capacity_and_rejects_the_next_input() {
-        let max = NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS;
+        let max = NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS;
         let mut plugins: Vec<_> = (0..max as u32).rev().map(|id| plugin(id, &[])).collect();
         // The greatest GUID unlocks the lowest GUID, which makes every other
         // plugin ready. Those plugins must then be ordered across all words.

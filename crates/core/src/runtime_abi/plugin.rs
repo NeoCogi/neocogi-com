@@ -9,10 +9,9 @@ use core::ffi::c_void;
 use super::NcUtf8View;
 use crate::{NcPluginDescriptor, NcGuid, NcInterfaceId, NcStatus};
 
-/// Maximum number of distinct dynamically registered plugins in the host.
-/// Repeated loads consume no slot. Static registrations and inspection-only
-/// pinned opens are outside this limit and remain live until process exit.
-pub const NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS: usize = 1_024;
+/// Maximum number of distinct static and dynamic registrations in one host.
+/// Repeated descriptors reuse their registration. Inspection-only opens create no record.
+pub const NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS: usize = 1_024;
 
 /// Receives one validated, unregistered descriptor synchronously.
 /// `plugin` and reachable pointers are borrowed only during this callback and
@@ -72,7 +71,7 @@ pub struct NcPluginInfo {
     /// May be null when `dependency_count` is zero; otherwise readable for exactly
     /// that many records. Registration validates this process-lived array.
     pub dependencies: *const crate::NcPluginDependencyDescriptor,
-    /// Number of plugin dependency GUIDs in `dependencies`.
+    /// Number of plugin dependency GUIDs in `dependencies`, at most [`crate::NC_COM_MAX_PLUGIN_DEPENDENCIES`].
     pub dependency_count: usize,
     /// Raw acquisition registration, usable with the table that issued this view.
     pub registration: NcPluginRegistration,

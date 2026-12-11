@@ -996,9 +996,15 @@ not prove these raw-pointer lifetimes. Dynamic registration pins the exporting
 library. Descriptor copies own neither those allocations nor a library mapping.
 The generated getter returns `NC_E_POINTER` for a null output. For a writable
 slot it writes the immutable descriptor directly. Const checks cover the signed
-root and the values of dependency GUIDs, including aliases, duplicates, nil
-and self dependencies. The receiving loader validates the actual descriptor
-and its origin before registering the image.
+root, dependency count and dependency GUIDs. A descriptor may declare up to
+1,024 hard dependencies in declared order. Validation rejects a greater count
+with `NC_E_OUT_OF_RANGE` before borrowing or scanning the dependency array.
+This rule applies to static registration, dynamic loading and descriptor
+inspection. Dependencies must have distinct, non-nil plugin GUIDs and must
+exclude the declaring plugin's own GUID. The receiving loader validates the
+actual descriptor and its origin before registering the image. The
+[host registration limit](#publication-provenance-and-repeated-loading)
+applies independently.
 
 `NcPluginInfo` is a borrowed view projected from a registered catalog record.
 It includes the registration index and first origin. The SDK's owned `PluginInfo`
@@ -1028,7 +1034,7 @@ lookups to assemble plugin, factory and dependency information. Registration and
 | `version` | Plugin release text, distinct from interface ABI signatures. |
 | `library_path` | First successful dynamic caller path; empty denotes static origin. Provenance, without reopening a file. |
 | `factory.interface` | Exact root factory IID and full ABI signature retained in static or pinned storage. |
-| `dependencies` / `dependency_count` | Original immutable aligned `NcPluginDependencyDescriptor` array in declared order, borrowed directly from the validated descriptor. |
+| `dependencies` / `dependency_count` | Original immutable aligned `NcPluginDependencyDescriptor` array in declared order, borrowed directly from the validated descriptor. At most 1,024 entries. |
 | `registration` | Issuing table's `size_t` index into the append-only catalog, including index zero. Used for acquisition. |
 
 `NcFactoryInfo` contains the exact signed interface identity. That identity
@@ -1111,10 +1117,10 @@ A successful fill is one coherent metadata snapshot; later registration does not
 change it. It does not snapshot live factory objects or their reference counts.
 The Rust `plugins()` wrapper retains the existing bounded count/fill reader:
 65,536 elements, at most eight strictly growing retries after the initial fill,
-and fallible capacity reservation. Dependency copies use the same element bound;
-individual text copies allow at most 1 MiB. Invalid raw scalar/count shapes return
-statuses before allocation or dereferencing those arrays. These are facade
-resource limits, separate from the dynamic-plugin limit.
+and fallible capacity reservation. Dependency copies apply the 1,024-entry
+descriptor bound. Individual text copies allow at most 1 MiB. Invalid raw
+scalar/count shapes return statuses before allocation or dereferencing those
+arrays. The enumeration and text-copy bounds govern the facade's storage.
 
 ## Rust application API
 
@@ -1242,16 +1248,21 @@ catalog idempotency does not suppress native loader calls or initialization.
 Once registered, metadata and factory acquisition do not reopen the origin path,
 so the plugin remains callable after its file is removed.
 
-`NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS` bounds distinct dynamic registrations at
-1,024. Static registrations, repeats and inspection-only opens are excluded. The
-count derives from authoritative records. Inspection-only pins therefore remain
-outside that bound; build tooling inspects in a short-lived process. There is no
-unloading, path discovery, recursive dependency loading or an independently initialized runtime.
+The host accepts at most **1,024 distinct registered plugins in total**, including
+both static and dynamic registrations. Each published catalog record uses one
+slot. A repeat of an admitted descriptor reuses its record even at capacity.
+Inspection-only opens create no record. Hard dependencies must already be registered.
+A new identity with satisfied dependencies fails at capacity with `NC_E_OUT_OF_RANGE`
+under the operation's normal failure policy. A descriptor with
+1,024 dependencies can pass metadata validation, but registering that plugin
+would require 1,025 slots including its dependencies.
 
-The Rust dependency planner uses the same constant to bound all input artifacts
-in one plan. `neocogi-inspect plan` checks the number of paths before opening
-any libraries. A dependency order covers only the selected artifacts. Live
-registration still checks the host's current catalog and remaining capacity.
+The Rust dependency planner also accepts at most 1,024 input artifacts per
+plan. `neocogi-inspect plan` checks the number of paths before opening any
+libraries. A dependency order covers only the selected artifacts. Live
+registration still checks the current catalog and its remaining capacity.
+There is no unloading, path discovery, recursive dependency loading or an
+independently initialized runtime.
 
 ## Unregistered inspection and errors
 

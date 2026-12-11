@@ -7,9 +7,12 @@
 //! constructor frame is present in this ABI.
 
 use crate::{
-    NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_INVALID_ARG, NC_E_POINTER, NC_OK, NcFactoryResult, NcHostApi, NcInterfaceId, NcGuid,
-    NcPluginDependencyDescriptor, NcStaticUtf8, NcStatus, guid_from_qualified_name, validate_qualified_name, validate_version_text,
+    NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_E_ABI_VERSION, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NcFactoryResult, NcHostApi,
+    NcInterfaceId, NcGuid, NcPluginDependencyDescriptor, NcStaticUtf8, NcStatus, guid_from_qualified_name, validate_qualified_name, validate_version_text,
 };
+
+/// Maximum number of hard dependency records in one plugin descriptor.
+pub const NC_COM_MAX_PLUGIN_DEPENDENCIES: usize = 1_024;
 
 /// Stable native getter symbol. Its C signature and the descriptor header
 /// remain readable across native ABI versions.
@@ -65,7 +68,7 @@ pub struct NcPluginDescriptor {
     pub qualified_name: NcStaticUtf8,
     /// Static plugin version text.
     pub plugin_version: NcStaticUtf8,
-    /// Number of hard plugin dependency IDs.
+    /// Number of hard plugin dependency IDs, at most [`NC_COM_MAX_PLUGIN_DEPENDENCIES`].
     pub dependency_count: u32,
     /// Pointer to `dependency_count` distinct dependency records.
     pub dependencies: *const NcPluginDependencyDescriptor,
@@ -81,16 +84,25 @@ pub struct NcPluginDescriptor {
 unsafe impl Sync for NcPluginDescriptor {}
 
 impl NcPluginDescriptor {
-    /// Borrows hard plugin dependencies after checking pointer/count shape.
+    /// Borrows hard plugin dependencies after checking their count and pointer shape.
     ///
     /// # Safety
     ///
-    /// The descriptor and dependency table must remain readable for the
-    /// returned lifetime.
+    /// For a supported nonzero count, a non-null dependency pointer must refer
+    /// to that many aligned, initialized records readable for the returned lifetime.
     pub unsafe fn dependencies<'a>(&self) -> Result<&'a [NcPluginDependencyDescriptor], NcStatus> {
-        // SAFETY: The caller supplies the backing lifetime; the helper checks
-        // null/count shape before constructing a slice.
-        unsafe { descriptor_slice(self.dependencies, self.dependency_count) }
+        if self.dependency_count > NC_COM_MAX_PLUGIN_DEPENDENCIES as u32 {
+            return Err(NC_E_OUT_OF_RANGE);
+        }
+        if self.dependency_count == 0 {
+            return Ok(&[]);
+        }
+        if self.dependencies.is_null() {
+            return Err(NC_E_POINTER);
+        }
+        // SAFETY: The caller supplies the backing lifetime and aligned, readable
+        // storage for the admitted number of records.
+        Ok(unsafe { core::slice::from_raw_parts(self.dependencies, self.dependency_count as usize) })
     }
 }
 
@@ -120,8 +132,9 @@ pub type NcGetPluginDescriptor = unsafe extern "C" fn(out: *mut *const NcPluginD
 ///
 /// `plugin` must be null or supply an aligned, readable leading `u32`. If it
 /// matches [`NC_COM_ABI_MAGIC`], the following `u32` version must be readable
-/// too. For the current version, the complete aligned record, its tables,
-/// strings and any present 32-byte digests must be readable for this call.
+/// too. For the current version, the complete aligned record, its strings,
+/// and any present 32-byte digests must be readable for this call. A non-null
+/// dependency table must be readable when its count lies within the admitted range.
 pub unsafe fn validate_plugin_descriptor(plugin: *const NcPluginDescriptor) -> NcStatus {
     if plugin.is_null() {
         return NC_E_POINTER;
@@ -175,32 +188,81 @@ enum DependencyError {
 }
 
 /// Both generated and dynamically discovered metadata use resolved GUID values.
+/// Sort indices into the admitted table so validation stays allocation-free and
+/// the exported dependency rows remain in declaration order.
 const fn dependency_error(plugin: NcGuid, dependencies: &[NcPluginDependencyDescriptor]) -> Option<DependencyError> {
-    let mut index = 0;
-    while index < dependencies.len() {
-        let id = dependencies[index].plugin_id;
+    let mut order = [0_u16; NC_COM_MAX_PLUGIN_DEPENDENCIES];
+    let mut initialized = 0;
+    let mut invalid_identity = None;
+    while initialized < dependencies.len() {
+        let id = dependencies[initialized].plugin_id;
         if id.is_nil() {
-            return Some(DependencyError::Nil);
+            invalid_identity = Some(DependencyError::Nil);
+            break;
         }
         if id.const_eq(plugin) {
-            return Some(DependencyError::SelfReference);
+            invalid_identity = Some(DependencyError::SelfReference);
+            break;
         }
-        let mut previous = 0;
-        while previous < index {
-            if id.const_eq(dependencies[previous].plugin_id) {
-                return Some(DependencyError::Duplicate);
-            }
-            previous += 1;
-        }
-        index += 1;
+        order[initialized] = initialized as u16;
+        initialized += 1;
     }
-    None
+    // A repeated valid GUID preceding an invalid identity still takes precedence.
+    // Heap sort performs bounded work even when every GUID shares a common prefix.
+    let mut parent = initialized / 2;
+    while parent > 0 {
+        parent -= 1;
+        sift_dependency_index(dependencies, &mut order, parent, initialized);
+    }
+    let mut end = initialized;
+    while end > 1 {
+        let largest = order[0];
+        end -= 1;
+        order[0] = order[end];
+        order[end] = largest;
+        sift_dependency_index(dependencies, &mut order, 0, end);
+        if dependencies[order[0] as usize].plugin_id.const_eq(dependencies[largest as usize].plugin_id) {
+            return Some(DependencyError::Duplicate);
+        }
+    }
+    invalid_identity
+}
+
+/// Orders one parent against its children in the max heap of dependency indices.
+const fn sift_dependency_index(
+    dependencies: &[NcPluginDependencyDescriptor],
+    order: &mut [u16; NC_COM_MAX_PLUGIN_DEPENDENCIES],
+    mut parent: usize,
+    end: usize,
+) {
+    let saved = order[parent];
+    let key = dependency_key(dependencies[saved as usize].plugin_id);
+    while 2 * parent + 1 < end {
+        let mut child = 2 * parent + 1;
+        if child + 1 < end
+            && dependency_key(dependencies[order[child] as usize].plugin_id) < dependency_key(dependencies[order[child + 1] as usize].plugin_id)
+        {
+            child += 1;
+        }
+        if dependency_key(dependencies[order[child] as usize].plugin_id) <= key {
+            break;
+        }
+        order[parent] = order[child];
+        parent = child;
+    }
+    order[parent] = saved;
+}
+
+/// Canonical UUID order is target-independent and distinguishes every GUID.
+const fn dependency_key(id: NcGuid) -> u128 {
+    u128::from_be_bytes(id.to_uuid_bytes())
 }
 
 /// Checks resolved values from a generated descriptor while compiling the implementation.
 #[doc(hidden)]
 pub const fn __nc_check_plugin_contract(plugin: NcGuid, root: NcInterfaceId, dependencies: &[NcPluginDependencyDescriptor]) {
     assert!(!root.iid.is_nil() && !root.abi_signature.is_empty(), "unsigned plugin root");
+    assert!(dependencies.len() <= NC_COM_MAX_PLUGIN_DEPENDENCIES, "too many plugin dependencies");
     match dependency_error(plugin, dependencies) {
         None => (),
         Some(DependencyError::Nil) => panic!("nil plugin dependency"),
@@ -235,24 +297,6 @@ pub unsafe fn return_plugin_descriptor(out: *mut *const NcPluginDescriptor, plug
     NC_OK
 }
 
-/// Constructs a slice from one immutable descriptor pointer/count pair.
-///
-/// # Safety
-///
-/// A non-null `pointer` must address `count` initialized readable values that
-/// remain valid for the returned lifetime.
-unsafe fn descriptor_slice<'a, T>(pointer: *const T, count: u32) -> Result<&'a [T], NcStatus> {
-    if count == 0 {
-        return Ok(&[]);
-    }
-    if pointer.is_null() {
-        return Err(NC_E_POINTER);
-    }
-    // SAFETY: The caller supplies table readability and lifetime; null/count
-    // shape was checked above.
-    Ok(unsafe { core::slice::from_raw_parts(pointer, count as usize) })
-}
-
 #[cfg(test)]
 mod tests {
     use crate::NcAbiDigest;
@@ -280,6 +324,49 @@ mod tests {
         root_factory: FACTORY_ID,
         acquire: Some(acquire_factory),
     };
+
+    /// Generated and raw descriptors accept a complete table at the same limit.
+    #[test]
+    fn admits_the_maximum_dependency_count_and_rejects_the_next_count_before_pointer_checks() {
+        static DEPENDENCIES: [NcPluginDependencyDescriptor; NC_COM_MAX_PLUGIN_DEPENDENCIES] = {
+            let mut rows = [NcPluginDependencyDescriptor { plugin_id: NcGuid::nil() }; NC_COM_MAX_PLUGIN_DEPENDENCIES];
+            let mut index = 0;
+            while index < rows.len() {
+                rows[index].plugin_id = NcGuid::from_fields(1, 0, 0, (index as u64).to_ne_bytes());
+                index += 1;
+            }
+            rows
+        };
+        const _: () = __nc_check_plugin_contract(VALID_PLUGIN.plugin_id, FACTORY_ID, &DEPENDENCIES);
+        let mut plugin = NcPluginDescriptor {
+            dependency_count: DEPENDENCIES.len() as u32,
+            dependencies: DEPENDENCIES.as_ptr(),
+            ..VALID_PLUGIN
+        };
+        // SAFETY: All pointers remain readable, including exactly the complete dependency table.
+        assert_eq!(unsafe { validate_plugin_descriptor(&plugin) }, NC_OK);
+        assert_eq!(unsafe { plugin.dependencies() }.unwrap().len(), NC_COM_MAX_PLUGIN_DEPENDENCIES);
+
+        plugin.dependency_count += 1;
+        plugin.dependencies = ptr::null();
+        // SAFETY: The count and other fields are valid to read. A null table
+        // lets the test distinguish count admission from the pointer check.
+        assert_eq!(unsafe { validate_plugin_descriptor(&plugin) }, NC_E_OUT_OF_RANGE);
+    }
+
+    /// Dependency validation keeps the first invalid row when an input has several defects.
+    #[test]
+    fn dependency_guid_errors_follow_declaration_order() {
+        let row = |plugin_id| NcPluginDependencyDescriptor { plugin_id };
+        let plugin = VALID_PLUGIN.plugin_id;
+        let first = row(NcGuid::from_fields(1, 0, 0, [0; 8]));
+        let second = row(NcGuid::from_fields(2, 0, 0, [0; 8]));
+        let nil = row(NcGuid::nil());
+        let own = row(plugin);
+        assert!(matches!(dependency_error(plugin, &[first, second, first, nil]), Some(DependencyError::Duplicate)));
+        assert!(matches!(dependency_error(plugin, &[first, nil, first, own]), Some(DependencyError::Nil)));
+        assert!(matches!(dependency_error(plugin, &[first, own, first, nil]), Some(DependencyError::SelfReference)));
+    }
 
     /// Confirms valid metadata publishes the exact immutable description.
     #[test]

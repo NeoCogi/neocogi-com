@@ -4,6 +4,9 @@
 //! associated handle mode. The macro emits immutable metadata, a native
 //! result adapter and the optional DLL discovery export.
 
+use std::collections::HashSet;
+
+use neocogi_com::NC_COM_MAX_PLUGIN_DEPENDENCIES;
 use quote::{ToTokens, quote};
 use syn::parse::{Parse, ParseStream};
 use syn::ext::IdentExt;
@@ -11,7 +14,7 @@ use syn::spanned::Spanned;
 use syn::{GenericArgument, Ident, ItemFn, LitStr, Path, PathArguments, Result, ReturnType, Token, Type, bracketed, parenthesized};
 
 use crate::codegen::args::{PluginGuid, parse_guid_arg};
-use crate::codegen::util::{PrivateNames, checked_u32_len, sdk_crate_path, stable_guid, validate_version_literal};
+use crate::codegen::util::{PrivateNames, sdk_crate_path, stable_guid, validate_version_literal};
 
 /// Module-level accessor owned by this procedure; source admission uses Rust identity.
 const ACCESSOR_NAME: &str = "plugin_descriptor";
@@ -100,14 +103,18 @@ fn parse_unique_value<T: Parse>(input: ParseStream<'_>, keyword: Ident, slot: &m
 fn parse_path_list(input: ParseStream<'_>) -> Result<Vec<Path>> {
     let content;
     bracketed!(content in input);
-    Ok(content.parse_terminated(Path::parse_mod_style, Token![,])?.into_iter().collect())
+    let paths = content.parse_terminated(Path::parse_mod_style, Token![,])?;
+    if let Some(extra) = paths.iter().nth(NC_COM_MAX_PLUGIN_DEPENDENCIES) {
+        return Err(syn::Error::new(extra.span(), format!("at most {NC_COM_MAX_PLUGIN_DEPENDENCIES} plugin dependencies are allowed")));
+    }
+    Ok(paths.into_iter().collect())
 }
 
 /// Rejects duplicate path spellings before they become ambiguous static rows.
 fn reject_duplicate_paths(paths: &[Path], subject: &str) -> Result<()> {
-    for (index, path) in paths.iter().enumerate() {
-        let key = path.to_token_stream().to_string();
-        if paths[..index].iter().any(|previous| previous.to_token_stream().to_string() == key) {
+    let mut seen = HashSet::with_capacity(paths.len());
+    for path in paths {
+        if !seen.insert(path.to_token_stream().to_string()) {
             return Err(syn::Error::new(path.span(), format!("duplicate {subject} path")));
         }
     }
@@ -152,8 +159,8 @@ pub fn expand_plugin(args: PluginArgs, input: ItemFn) -> Result<proc_macro2::Tok
     }
     let identity = args.plugin_id.unwrap_or_else(|| PluginGuid::AutoGuid { value: args.name.clone() });
     let plugin_id = stable_guid(identity, &args.name, &nc)?;
-    let dependency_count = checked_u32_len(args.dependencies.len(), args.name.span(), "plugin dependency count")?;
     let dependency_len = args.dependencies.len();
+    let dependency_count = dependency_len as u32;
     let dependencies = args.dependencies.iter().map(|dependency| {
         quote! {
             #nc::NcPluginDependencyDescriptor {
@@ -275,7 +282,7 @@ fn first_type_argument<'a>(ty: &'a Type, expected: &str) -> Result<&'a Type> {
 
 #[cfg(test)]
 mod tests {
-    use super::PluginArgs;
+    use super::{NC_COM_MAX_PLUGIN_DEPENDENCIES, PluginArgs};
 
     /// Repeated plugin dependencies cannot produce ambiguous registration rows.
     #[test]
@@ -287,6 +294,18 @@ mod tests {
         .err()
         .expect("duplicate dependency must fail");
         assert_eq!(error.to_string(), "duplicate plugin dependency path");
+    }
+
+    /// The authoring limit admits a full descriptor and points at the first excess dependency.
+    #[test]
+    fn plugin_dependency_count_is_bounded_before_emission() {
+        let args = |count| {
+            let paths = (0..count).map(|index| format!("DEPENDENCY_{index}")).collect::<Vec<_>>().join(", ");
+            syn::parse_str::<PluginArgs>(&format!(r#"name = "nc.tests.plugin", dependencies = [{paths}]"#))
+        };
+        assert_eq!(args(NC_COM_MAX_PLUGIN_DEPENDENCIES).unwrap().dependencies.len(), NC_COM_MAX_PLUGIN_DEPENDENCIES);
+        let error = args(NC_COM_MAX_PLUGIN_DEPENDENCIES + 1).err().expect("excess dependency must fail");
+        assert_eq!(error.to_string(), format!("at most {NC_COM_MAX_PLUGIN_DEPENDENCIES} plugin dependencies are allowed"));
     }
 }
 

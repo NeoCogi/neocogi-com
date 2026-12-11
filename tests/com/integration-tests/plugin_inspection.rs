@@ -161,6 +161,8 @@ fn inspection_and_registration_share_admission_without_sharing_publication() {
         NC_E_ABI_VERSION,
         NC_E_INVALID_ARG,
         NC_E_INVALID_ARG,
+        NC_OK,
+        NC_E_OUT_OF_RANGE,
     ]
     .into_iter()
     .enumerate()
@@ -196,10 +198,11 @@ fn inspection_and_registration_share_admission_without_sharing_publication() {
             assert_eq!(owned.factory.root_factory_signature, descriptors::SIGNATURE);
             assert_eq!(owned.factory.root_factory_id, descriptors::CASES[case].root_factory.iid);
             assert_eq!(owned.dependencies, dependencies);
-            if case == 1 {
-                assert_eq!(dependencies, descriptors::DEPENDENCIES.map(|dependency| dependency.plugin_id));
-            } else {
-                assert!(dependencies.is_empty());
+            match case {
+                0 => assert!(dependencies.is_empty()),
+                1 => assert_eq!(dependencies, descriptors::DEPENDENCIES.map(|dependency| dependency.plugin_id)),
+                10 => assert_eq!(dependencies.len(), NC_COM_MAX_PLUGIN_DEPENDENCIES),
+                _ => unreachable!("unexpected admitted descriptor case {case}"),
             }
             // On Unix unlink the original before invoking its copied function pointer.
             // Windows pins an open mapping against file deletion; process exit releases it.
@@ -217,7 +220,7 @@ fn inspection_and_registration_share_admission_without_sharing_publication() {
         let registration = unsafe { runtime.register_plugin_descriptor(&descriptors::CASES[case]) }.map(|plugin| plugin.plugin_id());
         assert_eq!(
             registration,
-            if case == 1 {
+            if matches!(case, 1 | 10) {
                 Err(NC_E_NOT_FOUND)
             } else if expected.is_ok() {
                 Ok(descriptors::CASES[case].plugin_id)

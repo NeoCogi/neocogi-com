@@ -72,8 +72,8 @@ saved snapshots compare as compatible.
 `plan` accepts up to 1,024 library paths and checks that limit before opening any
 libraries. It rejects identity conflicts, duplicate plugins, missing hard
 dependencies, and cycles. Successful plans list plugins before dependents in
-deterministic order. A running host checks its remaining dynamic registration
-capacity when loading the selected libraries.
+deterministic order. A running host checks its remaining catalog capacity
+when loading the selected libraries. See the [ABI v4 registration limit](../../docs/abi.md#publication-provenance-and-repeated-loading).
 A cycle error lists all plugin identities blocked by cycles, including plugins
 that depend on them. JSON plans preserve source pathnames as Unicode strings.
 After inspection and dependency validation, a source pathname outside Unicode

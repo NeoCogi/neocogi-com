@@ -5,7 +5,7 @@
 //! the plugin record and its lookup index together. Contract compatibility belongs to typed factory
 //! acquisition and interface transfers, so registration never traverses IDL.
 
-use neocogi_com::{NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NcPluginDescriptor, NcPluginInfo, NcStatus};
+use neocogi_com::{NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NcPluginDescriptor, NcPluginInfo, NcStatus};
 use crate::descriptor::ValidatedPluginDescriptor;
 use crate::inspection::plugin_info;
 
@@ -51,9 +51,8 @@ impl PluginRegistry {
                 Err(NC_E_INVALID_ARG)
             };
         }
-        // A repeated descriptor has already returned above: count only new
-        // dynamic plugins, never load attempts or statically registered plugins.
-        if matches!(plugin.origin, PluginOrigin::Dynamic { .. }) && self.dynamic_count() >= NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS {
+        // Repeats return above. Each new descriptor uses one slot regardless of origin.
+        if self.len() >= NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS {
             return Err(NC_E_OUT_OF_RANGE);
         }
         // Validation derives the ID from the normative name. The existing
@@ -92,9 +91,9 @@ mod tests {
 
     /// Fixed process-lived names model independent loaded plugins without
     /// leaking per-test allocations. Four decimal digits cover the capacity.
-    static CAPACITY_NAMES: [[u8; 30]; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS] = {
-        assert!(NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS <= 10_000);
-        let mut names = [*b"nc.tests.capacity.moduleid0000"; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS];
+    static CAPACITY_NAMES: [[u8; 30]; NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS] = {
+        assert!(NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS <= 10_000);
+        let mut names = [*b"nc.tests.capacity.moduleid0000"; NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS];
         let mut index = 0;
         while index < names.len() {
             let mut number = index;
@@ -113,7 +112,7 @@ mod tests {
     /// contract and leave no intentionally unreachable heap storage for Miri.
     struct CapacityPlugins {
         /// Every pointer refers to CAPACITY_NAMES or the immutable PLUGIN fields.
-        descriptors: [NcPluginDescriptor; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS],
+        descriptors: [NcPluginDescriptor; NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS],
     }
     // SAFETY: this private fixture contains only immutable process-lived views,
     // with no thread-affine owner or destructor. Initialization publishes once.
@@ -125,7 +124,7 @@ mod tests {
         static PLUGINS: std::sync::OnceLock<CapacityPlugins> = std::sync::OnceLock::new();
         &PLUGINS
             .get_or_init(|| {
-                let mut descriptors = [PLUGIN; NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS];
+                let mut descriptors = [PLUGIN; NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS];
                 for (descriptor, name) in descriptors.iter_mut().zip(&CAPACITY_NAMES) {
                     // SAFETY: the template and generated decimal digits are all ASCII.
                     let name = unsafe { core::str::from_utf8_unchecked(name) };
@@ -146,13 +145,12 @@ mod tests {
         assert_eq!(first.registration.index(), 0);
         assert_eq!(unsafe { runtime.register_plugin_descriptor(&PLUGIN) }, Ok(first));
         // The first static origin also survives a later dynamic encounter of
-        // the same descriptor without reserving any dynamic-plugin slot.
+        // the same descriptor without using another slot.
         let repeat = unsafe { prepare_factory_plugin(&PLUGIN, PluginOrigin::Dynamic { path: "later-dynamic-path".into(), constructors: Ok(None) }) }.unwrap();
         assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(repeat), Ok(first));
         let catalog = runtime.read_catalog();
         assert!(catalog.contains_plugin(PLUGIN.plugin_id));
         assert_eq!(catalog.len(), 1);
-        assert_eq!(catalog.dynamic_count(), 0);
         assert!(matches!(catalog.find(PLUGIN.plugin_id).unwrap().1.origin, PluginOrigin::Static));
         assert_eq!(catalog.find(PLUGIN.plugin_id).map(plugin_info), Some(first));
         assert_eq!(catalog.plugins().map(plugin_info).next(), Some(first));
@@ -200,18 +198,20 @@ mod tests {
         unsafe { prepare_factory_plugin(description, PluginOrigin::Dynamic { path: std::path::PathBuf::from(name), constructors: Ok(None) }) }.unwrap()
     }
 
-    /// Capacity bounds distinct dynamic plugins. Repeats preserve their first
-    /// origin even at capacity; static plugins need no dynamic slot. Identity
-    /// conflicts remain errors and every rejected publication leaves the count fixed.
+    /// Static and dynamic registrations share the catalog limit. Repeats
+    /// preserve their first origin and conflicts leave the catalog untouched.
     #[test]
-    fn dynamic_capacity_counts_unique_plugins_and_preserves_first_origin() {
+    fn catalog_capacity_counts_both_origins_and_preserves_first_registration() {
         let runtime = RuntimeState::new();
         let descriptions = capacity_plugins();
         let first = runtime
             .write_catalog()
             .commit_factory_plugin_registration(dynamic_fixture(&descriptions[0]))
             .unwrap();
-        for (index, description) in descriptions.iter().enumerate().skip(1) {
+        // SAFETY: all fixture descriptors and their backing remain process-lived.
+        let first_static = unsafe { runtime.register_plugin_descriptor(&descriptions[1]) }.unwrap();
+        assert_eq!(first_static.registration.index(), 1);
+        for (index, description) in descriptions.iter().enumerate().skip(2) {
             let info = runtime
                 .write_catalog()
                 .commit_factory_plugin_registration(dynamic_fixture(description))
@@ -219,13 +219,13 @@ mod tests {
             assert_eq!(info.registration.index(), index);
         }
         let id = descriptions[0].plugin_id;
-        let description = runtime.read_catalog().find(id).unwrap().1.descriptor.as_ptr();
         // SAFETY: The fixture uses immutable static metadata.
-        let repeat = unsafe { prepare_factory_plugin(description, PluginOrigin::Dynamic { path: "alternate-path".into(), constructors: Ok(None) }) }.unwrap();
+        let repeat = unsafe { prepare_factory_plugin(&descriptions[0], PluginOrigin::Dynamic { path: "alternate-path".into(), constructors: Ok(None) }) }.unwrap();
         assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(repeat), Ok(first));
-        // SAFETY: PLUGIN is immutable static storage.
-        let static_view = unsafe { runtime.register_plugin_descriptor(&PLUGIN) }.unwrap();
-        assert_eq!(static_view.registration.index(), NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS);
+        // SAFETY: all fixture descriptors and their backing remain process-lived.
+        assert_eq!(unsafe { runtime.register_plugin_descriptor(&descriptions[1]) }, Ok(first_static));
+        let repeat = dynamic_fixture(&descriptions[1]);
+        assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(repeat), Ok(first_static));
 
         static OVERFLOW: NcPluginDescriptor = NcPluginDescriptor {
             plugin_id: guid_from_qualified_name("nc.tests.capacity.overflow"),
@@ -240,11 +240,13 @@ mod tests {
         let overflow = dynamic_fixture(&OVERFLOW);
         let overflow_id = overflow.descriptor.id();
         assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(overflow), Err(NC_E_OUT_OF_RANGE));
+        // SAFETY: the overflow descriptor and its backing remain process-lived.
+        assert_eq!(unsafe { runtime.register_plugin_descriptor(&OVERFLOW) }, Err(NC_E_OUT_OF_RANGE));
         let conflict = dynamic_fixture(&CONFLICT);
         assert_eq!(runtime.write_catalog().commit_factory_plugin_registration(conflict), Err(NC_E_INVALID_ARG));
 
         let catalog = runtime.read_catalog();
-        assert_eq!(catalog.dynamic_count(), NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS);
+        assert_eq!(catalog.len(), NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS);
         assert!(!catalog.contains_plugin(overflow_id));
         assert!(matches!(&catalog.find(id).unwrap().1.origin,
             PluginOrigin::Dynamic { path, .. } if path == std::path::Path::new("nc.tests.capacity.moduleid0000")));

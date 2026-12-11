@@ -28,7 +28,7 @@ mod plan;
 
 pub use error::{PluginLoadError, PluginLoadErrorKind};
 pub use inspection::{FactoryInspection, PluginInspection, inspect_plugin_library};
-pub use plan::{PluginDependencyPlanError, plan_plugin_load_order};
+pub use plan::{NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS, PluginDependencyPlanError, plan_plugin_load_order};
 
 /// Open handle for symbol resolution in a process-pinned native mapping.
 /// The platform wrapper never unloads on drop; registration retains metadata,
@@ -110,8 +110,8 @@ impl RuntimeState {
     ///
     /// Returns the registered view after atomically publishing its descriptor and
     /// library provenance. The same descriptor reuses the first registration;
-    /// another descriptor claiming its identity is rejected. Distinct dynamic
-    /// plugins are limited by `NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS`.
+    /// another descriptor claiming its identity is rejected. Static and dynamic
+    /// registrations share [`neocogi_com::NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS`] slots.
     /// Capacity errors reach the public mandatory-load boundary and abort.
     ///
     /// There is intentionally no explicit plugin unload API. Successful loads

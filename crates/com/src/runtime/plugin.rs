@@ -8,8 +8,8 @@ use std::string::String;
 use std::vec::Vec;
 
 use crate::{
-    ComInterface, ComArc, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_POINTER, NC_OK, NcBoundFactory, NcPluginApi, NcPluginDescriptor, NcGuid,
-    NcInterfaceId, NcPluginInfo, NcPluginRegistration, NcStatus,
+    ComInterface, ComArc, IUnknown, NC_COM_MAX_PLUGIN_DEPENDENCIES, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK,
+    NcBoundFactory, NcPluginApi, NcPluginDescriptor, NcGuid, NcInterfaceId, NcPluginInfo, NcPluginRegistration, NcStatus,
 };
 
 use super::{RuntimeHandle, read_utf8_view, read_vec, status_to_result};
@@ -286,7 +286,10 @@ impl RuntimeHandle {
 /// Validates scalar/array shape and copies the runtime's process-lived views.
 /// Pointer readability comes from the admitted host-service contract, not these checks.
 fn owned_plugin_info(info: NcPluginInfo) -> Result<PluginInfo, NcStatus> {
-    let count = super::checked_enumeration_capacity(info.dependency_count)?;
+    let count = info.dependency_count;
+    if count > NC_COM_MAX_PLUGIN_DEPENDENCIES {
+        return Err(NC_E_OUT_OF_RANGE);
+    }
     if count != 0 && info.dependencies.is_null() {
         return Err(NC_E_POINTER);
     }
@@ -333,7 +336,7 @@ mod tests {
         assert!(owned_plugin_info(raw).unwrap().dependencies.is_empty());
         raw.dependency_count = 1;
         assert_eq!(owned_plugin_info(raw), Err(NC_E_POINTER));
-        raw.dependency_count = super::super::NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS + 1;
-        assert_eq!(owned_plugin_info(raw), Err(crate::NC_E_OUT_OF_RANGE));
+        raw.dependency_count = NC_COM_MAX_PLUGIN_DEPENDENCIES + 1;
+        assert_eq!(owned_plugin_info(raw), Err(NC_E_OUT_OF_RANGE));
     }
 }

@@ -72,7 +72,9 @@ impl RuntimeHandle {
     ///
     /// Returns metadata/ABI validation failures, [`crate::NC_E_NOT_FOUND`] for a
     /// missing hard dependency, or [`crate::NC_E_INVALID_ARG`] when a different
-    /// descriptor already claims the plugin identity. No partial record is published.
+    /// descriptor already claims the plugin identity. A new registration at the
+    /// catalog limit returns [`crate::NC_E_OUT_OF_RANGE`]. A repeated descriptor
+    /// reuses its existing registration, including at capacity.
     ///
     /// # Safety
     ///
@@ -104,9 +106,9 @@ impl RuntimeHandle {
     /// Plugin loading calls must not be nested: native loader initialization
     /// and the plugin description entrypoint must not directly or indirectly
     /// call this operation while another load is in progress.
-    /// The runtime retains at most
-    /// [`crate::NC_COM_RUNTIME_MAX_DYNAMIC_PLUGINS`] distinct dynamic plugins; attempting
-    /// another load is also a fatal loading failure.
+    /// The runtime retains at most [`crate::NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS`]
+    /// distinct static and dynamic registrations in total. A load that requires a
+    /// new slot at capacity is also a fatal loading failure.
     ///
     /// Returns access to the registered plugin without a bootstrap call. Inspect
     /// its identity, release version and provenance through [`Self::plugin_info`].

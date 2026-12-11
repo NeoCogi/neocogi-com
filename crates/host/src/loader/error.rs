@@ -81,7 +81,7 @@ impl PluginLoadError {
     }
 
     /// Returns the `NcStatus` associated with descriptor or registration failures,
-    /// including the distinct dynamic-plugin capacity bound.
+    /// including the descriptor dependency and host catalog limits.
     pub fn status(&self) -> Option<NcStatus> {
         self.status
     }

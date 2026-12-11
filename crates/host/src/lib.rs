@@ -12,8 +12,8 @@
 //! the catalog lock. Inspection derives views from the authoritative records.
 //!
 //! Loading returns the issued plugin registration. Catalog inspection reports
-//! plugin identity and origin paths. The host permits 1,024
-//! distinct dynamic plugins and 64 simultaneous debug messengers. Live-load
+//! plugin identity and origin paths. The host permits 1,024 distinct registered
+//! plugins across both origins and 64 simultaneous debug messengers. Live-load
 //! failures diagnose and abort; static registration and debug capacity failures
 //! return statuses. Caller-owned persistence contexts stay outside the catalog.
 //!
@@ -48,7 +48,8 @@ mod plugin_registry;
 mod state;
 
 pub use loader::{
-    FactoryInspection, PluginDependencyPlanError, PluginInspection, PluginLoadError, PluginLoadErrorKind, inspect_plugin_library, plan_plugin_load_order,
+    FactoryInspection, NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS, PluginDependencyPlanError, PluginInspection, PluginLoadError, PluginLoadErrorKind,
+    inspect_plugin_library, plan_plugin_load_order,
 };
 
 /// Initializes this linked host image and returns admitted, copyable service access.

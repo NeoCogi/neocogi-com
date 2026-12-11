@@ -1317,7 +1317,7 @@ Descriptor discovery only provides static metadata and does not acquire a factor
 Ordinary interface methods own parameterized object construction; there are no
 IDL `class` or `factory` roles, constructor registries or erased argument bags.
 
-Hard implementation requirements can be listed as `dependencies = [PLUGIN_ID]`.
+List up to 1,024 hard plugin dependencies as `dependencies = [PLUGIN_ID, ...]`.
 There is no `contracts` list. Plugin descriptor ABI v4 contains the full factory
 identity, bootstrap pointer, plugin metadata, and plugin
 IDs. Its native getter is `nc_get_plugin_descriptor`.
