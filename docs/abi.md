@@ -1426,7 +1426,19 @@ failure recorded by the scoped reader keeps its status.
 the exact shared or boxed root borrow, the caller-selected format and the
 caller's graph limits. The context remains shared-borrowed through all
 synchronous graph callbacks. Registration and destruction require exclusive
-access. Counted formats write the type GUID table before any object calls.
+access.
+
+The declared class schema includes all transitive dependencies of its saved
+fields, even when an optional field is absent. An interface field declares
+its exact signed interface contract. For a live object reached through an
+owning interface field, the host reads the concrete class GUID from the
+allocation's type information and extended `IUnknown` vtable. The document's
+leading type table lists the distinct concrete classes of its saved shared
+definitions and inline boxes, including the root. An unused registered
+implementation of an interface has no effect on the table, saved bytes, type
+count limit or required readers. A weak reference creates no definition or
+class entry.
+
 The host retains one original `IUnknown` credit per shared definition for the
 duration of save. In discovery, it records Arc occurrences from a shared
 definition or boxed root and its inline box writers. The host invokes the
@@ -1442,12 +1454,17 @@ must have a strong definition in the document. Object IDs identify allocations
 within one document. The caller supplies a stable view throughout save,
 including across reentry.
 
-For a counted serializer, a second traversal emits shared definitions in
-postorder and checks the same ordered owning references and paths. When the
-selected serializer accepts the optional
+For a counted serializer, discovery collects the concrete class GUIDs before
+emission writes the sorted type table. A second traversal emits shared
+definitions in postorder and checks the same ordered owning references and
+paths. When the selected serializer accepts the optional
 `ISerializationSequenceAssembly` capability, the host writes providers once
-and orders the codec's completed shared definitions before finishing the graph.
-The saved document has the same structure and restore order.
+and assembles the saved type table and ordered definitions before finishing the
+graph. It gives the codec temporary type indices and supplies their final
+values after sorting the class GUIDs. The codec resolves only integers written
+through the assembly interface. The host supplies the final type table last
+and closes the document sequence with that member first. The saved document
+has the same structure and restore order.
 After successful codec finish and byte length admission, native save initializes
 its writable result slot with the exact boxed `ISerializationOutput` pair.
 The caller owns that result independently of the save borrows and releases it

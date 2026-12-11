@@ -23,7 +23,7 @@ format boundary consists of explicit C-compatible COM calls.
 | Interface | Responsibility | Lifetime |
 | --- | --- | --- |
 | `ISerializationPlugin` | Select `ncb`, `json` or `json-graph`. NCB is always the default. | Shared static or dynamic plugin root |
-| `ISerializationSequenceAssembly` | Optional assembly of a sequence from complete codec-owned values in caller-supplied order | Exclusive projection of the selected serializer session |
+| `ISerializationSequenceAssembly` | Optional assembly of codec-owned values with final ordering and late-bound unsigned integers | Exclusive projection of the selected serializer session |
 | `ISerializationDiagnostics` | Read the first failure and copy its message/path | Borrowed projection of a failed owning session |
 | `ISerializationFormat` | Create bounded document sessions | Shared COM factory; suitable for a plugin root |
 | `ISerializer` | Accept typed scalars, named fields and container operations; finish one document | Exclusive `ComBox` for owned implementations |
@@ -35,6 +35,17 @@ Their arguments are `serialization::Serializer` and `Deserializer`, which hold
 borrowed COM capabilities. Each operation invokes the selected implementation's vtable.
 The application constructs its own Rust values; format implementations never receive
 Rust trait objects, `String`, `Vec`, native field offsets or private object memory.
+
+An assembly session captures complete values with the ordinary serializer
+operations. It can also capture an index through `serialize_deferred_u32`.
+`end_sequence_assembly` takes the permutation of sequence elements and a
+separate array of final integers. Each deferred index selects one integer in
+that array. Ordinary integers retain their original values. An optional
+trailing sibling is collected first and emitted after the sequence. An invalid
+permutation or unresolved index fails the session before it publishes output.
+`end_sequence_with_last_first` closes a counted sequence and moves its last
+supplied member to the front. Graph save uses that operation to place its
+sorted class list before the definitions once all object writers have returned.
 
 Text arguments use the ordinary readable byte-buffer ABI. They must have offset
 zero and valid UTF-8. Names and text are copied or consumed before the call

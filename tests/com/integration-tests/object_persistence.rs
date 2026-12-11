@@ -768,6 +768,42 @@ mod shared_traversal {
     }
 
     #[test]
+    fn registered_but_unused_classes_do_not_change_graph_documents() {
+        let runtime = neocogi_com_host::initialize_runtime();
+        let registry = || {
+            let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+            registry.register_arc::<Leaf>().unwrap();
+            registry.register_box::<InlineRoot>().unwrap();
+            registry.register_arc::<AliasedRoot>().unwrap();
+            registry
+        };
+        let required = registry();
+        let mut extended = registry();
+        extended.register_arc::<super::Value>().unwrap();
+        let leaf = ComArc::<IUnknown>::new(Leaf {});
+        let root = ComArc::<IUnknown>::new(AliasedRoot {
+            weak: WeakSlot::try_new(Some(leaf.try_downgrade().unwrap())).unwrap(),
+            direct: leaf.try_clone().unwrap(),
+            inline: ComBox::new(InlineRoot { child: leaf, refuse: None }),
+        });
+        let limits = GraphLimits { types: 3, ..GraphLimits::default() };
+        for factory in [
+            neocogi_com_serialization::ncb::factory(),
+            neocogi_com_serialization::json::factory(),
+            neocogi_com_serialization::json::graph_factory(),
+        ] {
+            let format = Format::new(factory, Limits::default());
+            let expected = save_arc(&format, &required, &root, limits).unwrap();
+            assert_eq!(save_arc(&format, &extended, &root, limits).unwrap(), expected);
+            restore_arc::<IUnknown>(&format, &required, &expected, limits).unwrap();
+            assert_eq!(
+                save_arc(&format, &extended, &root, GraphLimits { types: 2, ..limits }),
+                Err(NC_E_OUT_OF_RANGE)
+            );
+        }
+    }
+
+    #[test]
     fn graph_json_runs_each_writer_once_and_preserves_counted_wire_order() {
         let runtime = neocogi_com_host::initialize_runtime();
         let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();

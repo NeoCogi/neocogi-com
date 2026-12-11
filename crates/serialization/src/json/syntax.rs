@@ -370,6 +370,7 @@ fn emit(node: &Node, output: &mut Output) -> core::fmt::Result {
         Node::Bool(value) => write!(output, "{value}"),
         Node::Number(Number::Signed(value)) => write!(output, "{value}"),
         Node::Number(Number::Unsigned(value)) => write!(output, "{value}"),
+        Node::DeferredU32(_) => Err(core::fmt::Error),
         // LowerExp is functional numeric formatting, independent of Debug
         // stripping in min-size builds. Its exponent also preserves float syntax
         // and negative zero. Implementation entry already rejected NaN/infinity.

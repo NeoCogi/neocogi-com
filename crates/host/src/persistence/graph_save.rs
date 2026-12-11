@@ -34,10 +34,10 @@ impl Index {
     }
 }
 
-/// Retains the original shared owner and the class index admitted at first sight.
+/// Retains the original shared owner and the class GUID admitted at first sight.
 struct Retained {
     owner: ComArc<IUnknown>,
-    type_index: u32,
+    class: TypeId,
     /// Ordinal at which the codec captured this definition during discovery.
     capture: u32,
 }
@@ -93,9 +93,34 @@ struct Graph {
     shared_count: usize,
     /// Counts independent provider calls, excluding the optional boxed root.
     captured: u32,
+    /// Distinct classes discovered through owning references and their discovery indices.
+    classes: HashMap<TypeId, u32>,
 }
 
 impl Graph {
+    /// Charges a class only once, before reserving it or invoking its writer.
+    fn admit_class(&mut self, class: TypeId, maximum: usize, budget: &mut GraphBudget) -> Result<(), NcStatus> {
+        if self.classes.contains_key(&class) {
+            return Ok(());
+        }
+        if self.classes.len() >= maximum {
+            return Err(NC_E_OUT_OF_RANGE);
+        }
+        budget.reserve_values(TYPE_VALUES)?;
+        self.classes.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+        self.classes.insert(class, self.classes.len() as u32);
+        Ok(())
+    }
+
+    /// Final wire order is independent of callback and registry ordering.
+    fn sorted_classes(&self) -> Result<Vec<TypeId>, NcStatus> {
+        let mut classes = Vec::new();
+        classes.try_reserve_exact(self.classes.len()).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+        classes.extend(self.classes.keys().copied());
+        classes.sort_unstable_by_key(|id| id.guid.to_uuid_bytes());
+        Ok(classes)
+    }
+
     fn insert(&mut self, key: NonNull<c_void>, entry: Entry) -> Result<Index, NcStatus> {
         self.by_address.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
         self.entries.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
@@ -181,17 +206,18 @@ struct Frame {
 enum Phase<'a, 'codec> {
     Discover {
         graph: &'a mut Graph,
-        codec: Option<ComMut<'codec, ISerializerAbi>>,
+        max_classes: usize,
+        codec: Option<&'codec mut ComBox<ISerializerAbi>>,
     },
     Emit {
         graph: &'a Graph,
+        classes: &'a [TypeId],
         codec: ComMut<'codec, ISerializerAbi>,
     },
 }
 
 struct Save<'a, 'codec> {
     registry: &'a ConstructorRegistry,
-    classes: &'a [TypeId],
     phase: Phase<'a, 'codec>,
     budget: GraphBudget,
 }
@@ -205,27 +231,37 @@ impl Save<'_, '_> {
         result
     }
 
-    /// Looks up a current admitted class and its canonical type-table index.
-    fn class(&self, info: &neocogi_com_sdk::lifetime::NcObjectTypeInfo, boxed: bool) -> Result<u32, NcStatus> {
-        // SAFETY: the borrowed live owner retains its extended slot-zero class table.
-        let id = TypeId {
-            guid: unsafe { info.class_table() }.type_id,
-        };
-        let entry = self.registry.current(id, boxed)?;
-        // SAFETY: This writer's owning borrow retains the live class catalog.
-        unsafe { entry.verify_class(info) }?;
-        let index = self
-            .classes
-            .binary_search_by_key(&id.guid.to_uuid_bytes(), |id| id.guid.to_uuid_bytes())
-            .map_err(|_| NC_E_INVALID_ARG)?;
-        Ok(index as u32)
+    /// Validates the live class and charges it during discovery.
+    fn class(&mut self, info: &neocogi_com_sdk::lifetime::NcObjectTypeInfo, boxed: bool) -> Result<TypeId, NcStatus> {
+        let class = validate_class(self.registry, info, boxed)?;
+        if let Phase::Discover { graph, max_classes, .. } = &mut self.phase {
+            graph.admit_class(class, *max_classes, &mut self.budget)?;
+        }
+        Ok(class)
+    }
+
+    /// Counted emission knows the final index. Codec assembly defers it until sorting.
+    fn emit_class_index(&mut self, class: TypeId) -> Result<(), NcStatus> {
+        match &mut self.phase {
+            Phase::Discover { codec: None, .. } => Ok(()),
+            Phase::Discover { graph, codec: Some(codec), .. } => codec
+                .query_mut::<ISerializationSequenceAssemblyAbi>()?
+                .serialize_deferred_u32(graph.classes[&class]),
+            Phase::Emit { classes, codec, .. } => {
+                let index = classes
+                    .binary_search_by_key(&class.guid.to_uuid_bytes(), |id| id.guid.to_uuid_bytes())
+                    .map_err(|_| NC_E_INVALID_ARG)?;
+                codec.serialize_u32(index as u32)
+            }
+        }
     }
 
     /// Runs one checked write operation in the emission codec.
     fn relay(&mut self, write: impl FnOnce(&mut ComMut<'_, ISerializerAbi>) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         match &mut self.phase {
             Phase::Discover { codec: None, .. } => Ok(()),
-            Phase::Discover { codec: Some(codec), .. } | Phase::Emit { codec, .. } => write(codec),
+            Phase::Discover { codec: Some(codec), .. } => write(&mut codec.as_com_mut()),
+            Phase::Emit { codec, .. } => write(codec),
         }
     }
 
@@ -254,17 +290,15 @@ impl Save<'_, '_> {
     }
 
     /// Writes the host-owned portion before calling the definition's provider.
-    fn begin_definition(&mut self, index: Index, type_index: u32) -> Result<(), NcStatus> {
+    fn begin_definition(&mut self, index: Index, class: TypeId) -> Result<(), NcStatus> {
         self.relay(|codec| {
             codec.begin_record(3)?;
             codec.field(text("id"))
         })?;
         self.emit_guid(index.id())?;
-        self.relay(|codec| {
-            codec.field(text("type_index"))?;
-            codec.serialize_u32(type_index)?;
-            codec.field(text("fields"))
-        })
+        self.relay(|codec| codec.field(text("type_index")))?;
+        self.emit_class_index(class)?;
+        self.relay(|codec| codec.field(text("fields")))
     }
 
     /// A separate shared definition always starts in the document's definitions
@@ -299,10 +333,10 @@ impl Save<'_, '_> {
         self.budget.container(count, 0, 0)?;
         self.budget.object()?;
         self.charge_definition()?;
-        let type_index = self.class(source.type_info(), false)?;
+        let class = self.class(source.type_info(), false)?;
         let owner = source.try_retain()?;
         let graph = self.discovery_graph();
-        let entry = Entry::Queued(Retained { owner, type_index, capture: 0 });
+        let entry = Entry::Queued(Retained { owner, class, capture: 0 });
         let index = if let Some(index) = previous {
             // Release the weak pin after the checked strong retain.
             graph.entries[index.0] = entry;
@@ -323,7 +357,7 @@ impl Save<'_, '_> {
         };
         retained.capture = graph.captured;
         graph.captured += 1;
-        self.begin_definition(index, retained.type_index)?;
+        self.begin_definition(index, retained.class)?;
         let source = SharedBorrow::from_arc(&retained.owner);
         let view = source.query_ref::<IPersistableAbi>()?;
         let mut references = Vec::new();
@@ -442,13 +476,13 @@ impl Save<'_, '_> {
         limits: OwningPaths,
         dependencies: &mut Dependencies<'_>,
     ) -> Result<OwningPaths, NcStatus> {
-        let index = self.class(source.type_info(), true)?;
+        let class = self.class(source.type_info(), true)?;
         self.relay(|codec| {
             codec.begin_record(2)?;
-            codec.field(text("type_index"))?;
-            codec.serialize_u32(index)?;
-            codec.field(text("fields"))
+            codec.field(text("type_index"))
         })?;
+        self.emit_class_index(class)?;
+        self.relay(|codec| codec.field(text("fields")))?;
         let paths = self.within_envelope(2, |save| save.body(source.as_com_ref(), depth, limits, dependencies))?;
         self.relay(|codec| codec.end_record())?;
         Ok(paths)
@@ -794,7 +828,27 @@ enum RootPlan {
     Box(Body),
 }
 
-/// Writes the checked type list, discovers object order and emits one completed document.
+/// Checks the reader for the class named by the live allocation's metadata.
+/// Callers obtain the metadata from a live admitted shared or boxed owning borrow.
+fn validate_class(registry: &ConstructorRegistry, info: &neocogi_com_sdk::lifetime::NcObjectTypeInfo, boxed: bool) -> Result<TypeId, NcStatus> {
+    // SAFETY: The owning borrow keeps its extended class table and catalog live.
+    let class = TypeId { guid: unsafe { info.class_table() }.type_id };
+    let entry = registry.current(class, boxed)?;
+    // SAFETY: The same borrow retains every immutable table for comparison.
+    unsafe { entry.verify_class(info) }?;
+    Ok(class)
+}
+
+/// Emits the canonical GUID sequence through the caller-selected codec.
+fn write_classes(mut codec: ComMut<'_, ISerializerAbi>, classes: &[TypeId]) -> Result<(), NcStatus> {
+    codec.begin_sequence(classes.len() as u32)?;
+    for class in classes {
+        class.guid.com_serialize(&mut Serializer::new(codec.as_com_mut()))?;
+    }
+    codec.end_sequence()
+}
+
+/// Discovers the object order and used concrete classes, then publishes one completed document.
 pub(crate) fn save(
     registry: &ConstructorRegistry,
     format: ComRef<'_, ISerializationFormatAbi>,
@@ -808,38 +862,25 @@ pub(crate) fn save(
         SaveRoot::Arc(owner) => (owner.type_info(), false),
         SaveRoot::Box(owner) => (owner.type_info(), true),
     };
-    // SAFETY: the input keeps its genuine extended class table live.
-    let id = TypeId {
-        guid: unsafe { info.class_table() }.type_id,
-    };
-    let entry = registry.current(id, boxed)?;
-    // SAFETY: The root borrow retains the live class catalog through save.
-    unsafe { entry.verify_class(info) }?;
-    let classes = registry.type_table(id, boxed, class_capacity(&discovery_budget)?)?;
-    charge_envelope(&mut discovery_budget, classes.len())?;
+    let class = validate_class(registry, info, boxed)?;
+    let max_classes = class_capacity(&discovery_budget)?;
+    let mut graph = Graph::default();
+    discovery_budget.reserve_values(DOCUMENT_VALUES)?;
+    graph.admit_class(class, max_classes, &mut discovery_budget)?;
     discovery_budget.enter_write_envelope(1)?;
     let mut codec = Format::open_serializer(format, discovery_budget.codec)?;
-    {
-        let mut writer = codec.as_com_mut();
-        writer.begin_sequence(3)?;
-        writer.begin_sequence(classes.len() as u32)?;
-        for class in &classes {
-            class.guid.com_serialize(&mut Serializer::new(writer.as_com_mut()))?;
-        }
-        writer.end_sequence()?;
-    }
+    codec.as_com_mut().begin_sequence(3)?;
     let assembly = match codec.query_mut::<ISerializationSequenceAssemblyAbi>() {
         Ok(mut assembly) => assembly.begin_sequence_assembly(boxed)?,
         Err(NC_E_NOINTERFACE) => false,
         Err(status) => return Err(status),
     };
-    let mut graph = Graph::default();
     let plan = Save {
         registry,
-        classes: &classes,
         phase: Phase::Discover {
             graph: &mut graph,
-            codec: assembly.then(|| codec.as_com_mut()),
+            max_classes,
+            codec: assembly.then_some(&mut codec),
         },
         budget: discovery_budget,
     }
@@ -848,6 +889,7 @@ pub(crate) fn save(
         // Discovery has drained its stack. Any remaining slot is weak-only.
         return Err(NC_E_INVALID_ARG);
     }
+    let classes = graph.sorted_classes()?;
 
     if assembly {
         let mut order = Vec::new();
@@ -858,16 +900,26 @@ pub(crate) fn save(
             };
             order.push(retained.capture);
         }
-        codec
-            .query_mut::<ISerializationSequenceAssemblyAbi>()?
-            .end_sequence_assembly(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, &order))?;
+        let mut indices = Vec::new();
+        indices.try_reserve_exact(classes.len()).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+        indices.resize(classes.len(), 0);
+        for (index, class) in classes.iter().enumerate() {
+            indices[graph.classes[class] as usize] = index as u32;
+        }
+        codec.query_mut::<ISerializationSequenceAssemblyAbi>()?.end_sequence_assembly(
+            NcCopyFromBufferOffset::new(0, &order),
+            NcCopyFromBufferOffset::new(0, &indices),
+        )?;
         if let RootPlan::Arc(index) = plan {
             let mut writer = codec.as_com_mut();
             writer.begin_variant(0, text("ArcRef"))?;
             index.id().0.com_serialize(&mut Serializer::new(writer.as_com_mut()))?;
             writer.end_variant()?;
         }
+        write_classes(codec.as_com_mut(), &classes)?;
+        codec.query_mut::<ISerializationSequenceAssemblyAbi>()?.end_sequence_with_last_first()?;
     } else {
+        write_classes(codec.as_com_mut(), &classes)?;
         emit_counted(
             registry,
             &classes,
@@ -877,8 +929,8 @@ pub(crate) fn save(
             codec.as_com_mut(),
             GraphBudget::new(codec_limits, limits),
         )?;
+        codec.as_com_mut().end_sequence()?;
     }
-    codec.as_com_mut().end_sequence()?;
     codec.as_com_mut().finish()?;
     let output = codec.query::<ISerializationOutputAbi>().map_err(|(status, _)| status)?;
     let len = output.byte_len()?;
@@ -906,8 +958,7 @@ fn emit_counted(
     budget.enter_write_envelope(2)?;
     let mut emission = Save {
         registry,
-        classes,
-        phase: Phase::Emit { graph, codec },
+        phase: Phase::Emit { graph, classes, codec },
         budget,
     };
     // Reserve the fixed root and shared definition frames before any second
@@ -929,7 +980,7 @@ fn emit_counted(
             unreachable!("postorder entry")
         };
         let source = SharedBorrow::from_arc(&retained.owner);
-        emission.begin_definition(index, retained.type_index)?;
+        emission.begin_definition(index, retained.class)?;
         let limits = emission.budget.paths();
         let mut dependencies = Dependencies {
             start: limits,
@@ -987,7 +1038,7 @@ fn class_capacity(budget: &GraphBudget) -> Result<usize, NcStatus> {
     Ok(cap)
 }
 
-/// Charges only the actual fixed envelope after type collection succeeds.
+/// Charges the document envelope and the final class table before counted emission.
 fn charge_envelope(budget: &mut GraphBudget, classes: usize) -> Result<(), NcStatus> {
     let values = classes
         .checked_mul(TYPE_VALUES)

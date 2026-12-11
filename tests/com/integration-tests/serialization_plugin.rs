@@ -97,7 +97,7 @@ fn reject_invalid_assembly(format: &Format) {
     use neocogi_com_sdk::{NC_E_INVALID_ARG, NcCopyFromBufferOffset};
     use neocogi_com_sdk::serialization::{ISerializationOutputAbi, ISerializationSequenceAssemblyAbi};
 
-    for order in [&[0, 0][..], &[0, 2], &[0]] {
+    for (order, deferred) in [(&[0, 0][..], false), (&[0, 2], false), (&[0], false), (&[0, 1], true)] {
         let mut serializer = format.serializer().unwrap();
         assert!(
             serializer
@@ -107,9 +107,16 @@ fn reject_invalid_assembly(format: &Format) {
                 .unwrap()
         );
         serializer.as_com_mut().serialize_u32(100).unwrap();
-        serializer.as_com_mut().serialize_u32(200).unwrap();
+        if deferred {
+            serializer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().serialize_deferred_u32(0).unwrap();
+        } else {
+            serializer.as_com_mut().serialize_u32(200).unwrap();
+        }
         let mut assembly = serializer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap();
-        assert_eq!(assembly.end_sequence_assembly(NcCopyFromBufferOffset::new(0, order)), Err(NC_E_INVALID_ARG));
+        assert_eq!(
+            assembly.end_sequence_assembly(NcCopyFromBufferOffset::new(0, order), NcCopyFromBufferOffset::new(0, &[])),
+            Err(NC_E_INVALID_ARG)
+        );
         assert_eq!(serializer.as_com_mut().finish(), Err(NC_E_INVALID_ARG));
         assert!(serializer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().is_err());
     }

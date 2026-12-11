@@ -236,7 +236,7 @@ impl Writer {
             Node::Null => b"null".len(),
             Node::Bool(true) => b"true".len(),
             Node::Bool(false) => b"false".len(),
-            Node::Number(_) => 1,
+            Node::Number(_) | Node::DeferredU32(_) => 1,
             _ => unreachable!("each caller supplied a fixed scalar"),
         };
         self.charge(&[attachment, bytes])?;
@@ -263,14 +263,20 @@ impl Writer {
         try_push(&mut self.frames, WriteFrame::Ordered { kind, expected, values: Vec::new() })
     }
     /// Completes a sequence or explicit arbitrary-key map, checking its end kind.
-    fn end_ordered(&mut self, expected_kind: Ordered) -> Result<(), NcStatus> {
-        let Some(WriteFrame::Ordered { kind, expected, values }) = self.frames.pop() else {
+    fn end_ordered(&mut self, expected_kind: Ordered, last_first: bool) -> Result<(), NcStatus> {
+        let Some(WriteFrame::Ordered { kind, expected, mut values }) = self.frames.pop() else {
             return Err(NC_E_INVALID_ARG);
         };
         if kind != expected_kind || values.len() != expected {
             return Err(NC_E_INVALID_ARG);
         }
         let node = if kind == Ordered::Sequence {
+            if last_first {
+                if values.is_empty() {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                values.rotate_right(1);
+            }
             Node::Array(values)
         } else {
             let mut values = values.into_iter();
@@ -595,13 +601,28 @@ impl ISerializationSequenceAssembly for JsonSerializer {
         })
     }
 
-    fn end_sequence_assembly(&mut self, order: NcCopyFromBufferOffset<'_, u32>) -> Result<(), NcStatus> {
+    fn serialize_deferred_u32(&mut self, index: u32) -> Result<(), NcStatus> {
+        self.writer.run("serialize_deferred_u32", |writer| {
+            if !writer.frames.iter().any(|frame| matches!(frame, WriteFrame::Assembly { .. })) {
+                return Err(NC_E_INVALID_ARG);
+            }
+            writer.scalar(Node::DeferredU32(index))
+        })
+    }
+
+    fn end_sequence_assembly(&mut self, order: NcCopyFromBufferOffset<'_, u32>, resolved: NcCopyFromBufferOffset<'_, u32>) -> Result<(), NcStatus> {
         self.writer.run("end_sequence_assembly", |writer| {
             let Some(WriteFrame::Assembly { mut values, trailing_first }) = writer.frames.pop() else {
                 return Err(NC_E_INVALID_ARG);
             };
-            if order.offset() != 0 || order.len().checked_add(usize::from(trailing_first)) != Some(values.len()) {
+            if order.offset() != 0 || resolved.offset() != 0 || order.len().checked_add(usize::from(trailing_first)) != Some(values.len()) {
                 return Err(NC_E_INVALID_ARG);
+            }
+            if resolved.len() > writer.budget.limits.elements {
+                return Err(NC_E_OUT_OF_RANGE);
+            }
+            for value in &mut values {
+                resolve_deferred_u32(value, resolved.as_slice(), 1)?;
             }
             let trailing = trailing_first.then(|| values.remove(0));
             permute(&mut values, order.as_slice())?;
@@ -612,6 +633,36 @@ impl ISerializationSequenceAssembly for JsonSerializer {
             Ok(())
         })
     }
+
+    fn end_sequence_with_last_first(&mut self) -> Result<(), NcStatus> {
+        self.writer.run("end_sequence_with_last_first", |writer| writer.end_ordered(Ordered::Sequence, true))
+    }
+}
+
+/// Substitutes only explicitly deferred integers in private, uncommitted codec values.
+/// The final syntax check also bounds nesting, but this walk runs before finish.
+fn resolve_deferred_u32(node: &mut Node, values: &[u32], depth: usize) -> Result<(), NcStatus> {
+    if depth > 128 {
+        return Err(NC_E_OUT_OF_RANGE);
+    }
+    match node {
+        Node::DeferredU32(index) => {
+            let value = *values.get(*index as usize).ok_or(NC_E_INVALID_ARG)?;
+            *node = Node::Number(Number::Unsigned(u64::from(value)));
+        }
+        Node::Array(children) => {
+            for child in children {
+                resolve_deferred_u32(child, values, depth + 1)?;
+            }
+        }
+        Node::Object(fields) => {
+            for child in fields.values_mut() {
+                resolve_deferred_u32(child, values, depth + 1)?;
+            }
+        }
+        Node::Null | Node::Bool(_) | Node::Number(_) | Node::String(_) => {}
+    }
+    Ok(())
 }
 
 /// Validates the entire requested permutation before moving any syntax nodes.
@@ -763,13 +814,13 @@ impl ISerializer for JsonSerializer {
         self.writer.run("begin_sequence", |w| w.ordered(Ordered::Sequence, count))
     }
     fn end_sequence(&mut self) -> Result<(), NcStatus> {
-        self.writer.run("end_sequence", |w| w.end_ordered(Ordered::Sequence))
+        self.writer.run("end_sequence", |w| w.end_ordered(Ordered::Sequence, false))
     }
     fn begin_map(&mut self, count: u32) -> Result<(), NcStatus> {
         self.writer.run("begin_map", |w| w.ordered(Ordered::Map, count))
     }
     fn end_map(&mut self) -> Result<(), NcStatus> {
-        self.writer.run("end_map", |w| w.end_ordered(Ordered::Map))
+        self.writer.run("end_map", |w| w.end_ordered(Ordered::Map, false))
     }
     fn begin_option(&mut self, present: bool) -> Result<(), NcStatus> {
         self.writer.run("begin_option", |w| {

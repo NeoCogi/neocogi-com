@@ -85,13 +85,26 @@ the document and identifies one shared allocation. A boxed value is inline.
 The class schema contract derives the saved type GUID from the class's
 qualified name and canonical field declarations. The canonical bytes include
 scalar kinds, named value GUIDs and their reachable definitions, reference
-ownership, and exact signed interface identities. The host checks the class
-schema and its GUID when admitting native constructor metadata. It walks the
-reachable class types before visiting objects, following owning Arc and box
-field declarations. For an owning interface field it includes every matching
-current class registered under that ownership policy. Weak fields alone add
-no classes. See the [schema definitions](../com/src/persistence/schema.rs)
-and [native admission](src/persistence/constructor_registry.rs).
+ownership, and exact signed interface identities. A declared field type and
+its transitive dependencies are part of the schema even when the value is
+absent. For example, `Option<PanelSettings>` requires `PanelSettings` and
+`Option<ComArc<IWidget>>` requires the signed `IWidget` contract, including
+when those fields hold `None`. The host checks the class schema and GUID when
+admitting native constructor metadata. See the
+[schema definitions](../com/src/persistence/schema.rs) and
+[native admission](src/persistence/constructor_registry.rs).
+
+The type table contains one GUID per concrete class of an object saved in
+the document, including the root and inline boxes. For a live Arc or box
+behind an interface, the host reads the class GUID from the allocation's
+type information, in the extended `IUnknown` vtable at entry zero. It uses
+that GUID to check the exact class registration. For example, when a saved
+`ComArc<IWidget>` points to a `Panel`, include `Panel`. A registered `Button`
+implementation contributes nothing unless an object of that class is also
+saved. Unused registrations do not change document bytes, readers required
+at restore, or the type count charged to the graph limit. Weak fields alone
+add no classes. See the [ABI v4 graph
+contract](../../docs/abi.md#graph-save-and-restore).
 
 The type GUID describes the saved schema. A registry row also requires its
 exact signed interface catalog. During save the live class must match the
@@ -165,7 +178,9 @@ after retaining the same allocation strongly. Every weak target must have a
 strong definition. Owning cycles return `NC_E_INVALID_ARG`. With a counted
 serializer, the second pass emits shared definitions after their owning
 dependencies and checks the same ordered Arc occurrences and their ownership
-and release paths.
+and release paths. Discovery collects concrete class GUIDs for shared
+definitions and inline boxes. Emission writes their sorted type table first
+in the document and uses its indices for those classes.
 File IDs are deterministic for the same discovery order and identify
 allocations within one document. A different discovery order may assign
 different IDs. Callers preserve the saved view throughout save, including
@@ -174,9 +189,11 @@ callback reentry.
 The optional `json-graph` format uses a signed sequence assembly interface
 from the serializer. It writes each provider once during the same host
 discovery walk. The codec owns each completed value in its own storage until
-the host supplies the shared definitions' postorder. An inline boxed root
-assembled first is placed after the shared definitions. The finished document
-has the same structure and restore order as counted JSON.
+the host supplies the shared definitions' postorder and the final values for
+the temporary type indices. The host then writes the sorted class list and
+finishes the document with that list first. An inline boxed root assembled first
+is placed after the shared definitions. The finished document has the same
+structure and restore order as counted JSON.
 
 The first error recorded by a scoped writer takes precedence over the status
 returned by that provider. When the current provider returns an error after

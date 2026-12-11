@@ -12,15 +12,13 @@ use neocogi_com_sdk::persistence::{
     IPersistableAbi, NcArcReadEntry, NcBoxReadEntry, NcPersistenceConstructors, NcReadArc, NcReadBox,
     schema::{MAX_SCHEMA_BYTES, RegisteredSchema},
 };
-use neocogi_com_sdk::{__nc_find_interface, ComInterface, NcAbiDigest, NcInterfaceId};
+use neocogi_com_sdk::{__nc_find_interface, ComInterface};
 
 /// One class's checked registration and its particular load callback.
 #[derive(Clone, Copy)]
 pub(super) struct RegisteredObjectType {
     /// The complete native type information that owns the described class table.
     pub(super) type_info: &'static NcObjectTypeInfo,
-    /// The checked canonical schema of the current class.
-    pub(super) schema: RegisteredSchema<'static>,
     /// The saved GUID installed in newly constructed owners.
     pub(super) current_type: TypeId,
     /// The selected callback and its transfer policy.
@@ -55,37 +53,6 @@ impl ConstructorRegistry {
             return Err(NC_E_INVALID_ARG);
         }
         Ok(entry)
-    }
-
-    /// Collects the file's type table from reachable class declarations, before
-    /// acquiring any provider object or calling a writer.
-    pub(super) fn type_table(&self, root: TypeId, boxed: bool, maximum: usize) -> Result<Vec<TypeId>, NcStatus> {
-        self.current(root, boxed)?;
-        let mut reached = HashSet::new();
-        let mut pending = Vec::new();
-        let mut fields = HashSet::new();
-        add_type(root, maximum, &mut reached, &mut pending)?;
-        let mut next = 0;
-        while let Some(&id) = pending.get(next) {
-            next += 1;
-            self.lookup(id)?.schema.owning_fields(|field| {
-                let key = (field.iid, field.signature, field.boxed);
-                if fields.contains(&key) {
-                    return Ok(());
-                }
-                fields.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
-                fields.insert(key);
-                let target = NcInterfaceId::new(field.iid, NcAbiDigest::from_static(field.signature));
-                for (&candidate, entry) in &self.entries {
-                    if candidate == entry.current_type && entry.matches(field.boxed, &target) {
-                        add_type(candidate, maximum, &mut reached, &mut pending)?;
-                    }
-                }
-                Ok(())
-            })?;
-        }
-        pending.sort_unstable_by_key(|id| id.guid.to_uuid_bytes());
-        Ok(pending)
     }
 
     /// Registers exactly one checked constructor and preserves a prior entry on failure.
@@ -172,31 +139,6 @@ impl RegisteredObjectType {
         }
         Ok(())
     }
-
-    /// Matches a field's declared transfer policy and exact signed interface.
-    fn matches(self, boxed: bool, requested: &NcInterfaceId) -> bool {
-        if matches!(self.constructor, RegisteredFactory::Box(_)) != boxed {
-            return false;
-        }
-        // SAFETY: registration admitted this immutable array and its table identities.
-        let tables = unsafe { slice::from_raw_parts(self.type_info.interfaces, self.type_info.interface_count) };
-        unsafe { __nc_find_interface(tables, requested) }.is_ok()
-    }
-}
-
-/// Charges the type limit and reserves both collections before publishing a new type.
-fn add_type(id: TypeId, maximum: usize, reached: &mut HashSet<TypeId>, pending: &mut Vec<TypeId>) -> Result<(), NcStatus> {
-    if reached.contains(&id) {
-        return Ok(());
-    }
-    if pending.len() >= maximum.min(u32::MAX as usize) {
-        return Err(NC_E_OUT_OF_RANGE);
-    }
-    reached.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
-    pending.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
-    reached.insert(id);
-    pending.push(id);
-    Ok(())
 }
 
 /// Checks native slice shape and extents before borrowing provider-owned storage.
@@ -256,7 +198,7 @@ unsafe fn validate(type_info: *const NcObjectTypeInfo, alias: NcGuid, constructo
     }
     let bytes = unsafe { checked_slice(table.schema, table.schema_len) }?;
     let current_type = TypeId { guid: table.type_id };
-    let schema = RegisteredSchema::validate(bytes, current_type)?;
+    RegisteredSchema::validate(bytes, current_type)?;
     let key = if alias == NC_GUID_NIL {
         current_type
     } else if alias == current_type.guid {
@@ -268,7 +210,6 @@ unsafe fn validate(type_info: *const NcObjectTypeInfo, alias: NcGuid, constructo
         key,
         RegisteredObjectType {
             type_info,
-            schema,
             current_type,
             constructor,
         },
@@ -278,7 +219,7 @@ unsafe fn validate(type_info: *const NcObjectTypeInfo, alias: NcGuid, constructo
 #[cfg(all(test, not(miri)))]
 mod tests {
     use super::*;
-    use neocogi_com_sdk::{ComArc, SharedBorrow, com_object, __ComBoxedInner, __ComSharedInner};
+    use neocogi_com_sdk::{ComArc, NcAbiDigest, NcInterfaceId, SharedBorrow, com_object, __ComBoxedInner, __ComSharedInner};
     use neocogi_com_sdk::persistence::{
         IWeakAssignment, IWeakAssignmentAbi, IWeakAssignmentVtblFor, IPersistable, IObjectWriterAbi, ObjectReader, ReadObject, WeakSlot, read_arc_for,
         read_box_for,
@@ -318,7 +259,7 @@ mod tests {
         ($($ty:ty),*) => {$(
             impl IWeakAssignment for $ty {
                 fn assign(&self, _: SharedBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
-                    panic!("type collection never calls an object")
+                    panic!("registration never calls an object")
                 }
             }
         )*};
@@ -368,51 +309,20 @@ mod tests {
     }
 
     #[test]
-    fn exact_type_walk_ignores_weak_fields_aliases_and_wrong_ownership() {
+    fn a_load_alias_selects_its_reader_but_cannot_admit_a_live_class() {
         let mut registry = ConstructorRegistry::default();
-        let root = Root::com_typeid();
-        let leaf = ArcChild::com_typeid();
-        let old = neocogi_com::guid_from_qualified_name("proof.HistoricalLeaf");
-        // SAFETY: all type tables and callback shims are generated by the exact class declarations.
+        let class = ArcChild::com_typeid();
+        let alias = TypeId { guid: neocogi_com::guid_from_qualified_name("proof.HistoricalLeaf") };
+        // SAFETY: The generated table and reader stay live through both registrations.
         unsafe {
-            registry
-                .register(__ComSharedInner::<Root>::type_info(), NC_GUID_NIL, RegisteredFactory::Arc(read_arc_for::<Root>))
-                .unwrap();
-            registry
-                .register(
-                    __ComSharedInner::<ArcChild>::type_info(),
-                    NC_GUID_NIL,
-                    RegisteredFactory::Arc(read_arc_for::<ArcChild>),
-                )
-                .unwrap();
-            registry
-                .register(__ComSharedInner::<ArcChild>::type_info(), old, RegisteredFactory::Arc(read_arc_for::<ArcChild>))
-                .unwrap();
-            registry
-                .register(
-                    __ComBoxedInner::<BoxChild>::type_info(),
-                    NC_GUID_NIL,
-                    RegisteredFactory::Box(read_box_for::<BoxChild>),
-                )
-                .unwrap();
+            let info = __ComSharedInner::<ArcChild>::type_info();
+            registry.register(info, NC_GUID_NIL, RegisteredFactory::Arc(read_arc_for::<ArcChild>)).unwrap();
+            registry.register(info, alias.guid, RegisteredFactory::Arc(read_arc_for::<ArcChild>)).unwrap();
         }
-        let mut expected = [root, leaf];
-        expected.sort_unstable_by_key(|id| id.guid.to_uuid_bytes());
-        assert_eq!(registry.type_table(root, false, 2).unwrap(), expected);
-        assert_eq!(registry.type_table(root, false, 1), Err(NC_E_OUT_OF_RANGE));
-        assert_eq!(registry.type_table(root, true, 2), Err(NC_E_INVALID_ARG));
-        assert_eq!(registry.type_table(TypeId { guid: old }, false, 2), Err(NC_E_INVALID_ARG));
-        assert_eq!(registry.lookup(TypeId { guid: old }).unwrap().current_type, leaf);
-        let wrong_signature = NcInterfaceId::new(IWeakAssignmentAbi::IID, NcAbiDigest::from_static(&[0; 32]));
-        assert!(!registry.lookup(leaf).unwrap().matches(false, &wrong_signature));
-        let _ = (
-            Root::write_fields,
-            Root::read_fields,
-            ArcChild::write_fields,
-            ArcChild::read_fields,
-            BoxChild::write_fields,
-            BoxChild::read_fields,
-        );
+        assert!(registry.current(class, false).is_ok());
+        assert!(matches!(registry.current(class, true), Err(NC_E_INVALID_ARG)));
+        assert!(matches!(registry.current(alias, false), Err(NC_E_INVALID_ARG)));
+        assert_eq!(registry.lookup(alias).unwrap().current_type, class);
     }
 
     #[test]
