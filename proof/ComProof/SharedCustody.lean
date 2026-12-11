@@ -551,7 +551,7 @@ abbrev TypedTransferStep (call : TypedSharedCall) (commonBacking : Nat → Prop)
 typed owner using the credit and object address from the active slot. -/
 theorem settle_typed_late_output (ready : TypedTransferReady call commonBacking original before)
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
-    (badCheck : Output.acquirePrefix bad = .error error)
+    (badCheck : Output.checkPrefix bad = .error error)
     (prefixes : call.prefixes = earlier ++ bad :: later) :
     ∃ after, call.completion = .failure error (some (.shared original)) ∧
       TypedTransferStep call commonBacking limit original .inFlight before .released after := by
@@ -877,6 +877,161 @@ inductive PromotionTrace (context : WeakContext) (limit : Nat) : PromotionState 
   | nil : PromotionTrace context limit state state
   | append (trace : PromotionTrace context limit start before) (step : PromotionStep context limit before after) :
       PromotionTrace context limit start after
+
+/-- A closed trace begins before any of its invocations have acquired a credit.
+No pending count at any modeled control comes from outside the trace. -/
+structure PromotionState.ClosedStart (state : PromotionState) : Prop where
+  fresh : ∀ key, state.ledger key = .unused
+  noPending : ∀ control, (state.counts control).pending = 0
+
+/-- A finite, duplicate-free witness for the pending entries in the ledger.
+Each pending entry belongs to the active lifetime at its control. The
+aggregate count at that control is exactly the number of these entries. -/
+structure PendingCredits (context : WeakContext) (state : PromotionState)
+    (keys : List PromotionKey) : Prop where
+  unique : keys.Nodup
+  entries : ∀ key, key ∈ keys ↔ ∃ expected, state.ledger key = .pending expected
+  active : ∀ key ∈ keys, context.activeEpoch key.1.control = some key.1.epoch
+  counts : ∀ control, (state.counts control).pending =
+    keys.countP (fun key => key.1.control == control)
+
+/-- The empty witness accounts for every control in the initial snapshot. -/
+theorem PromotionState.ClosedStart.pending_credits (closed : start.ClosedStart) :
+    PendingCredits context start [] := by
+  refine ⟨List.nodup_nil, ?_, by simp, by simpa using closed.noPending⟩
+  intro key
+  simp [closed.fresh key]
+
+/-- A fresh acquisition adds exactly its own key and one credit at its control. -/
+theorem PromotionAcquired.adds_pending_credit
+    (acquired : PromotionAcquired context limit attempt before after)
+    (credits : PendingCredits context before keys) :
+    PendingCredits context after (attempt.key :: keys) := by
+  have fresh : attempt.key ∉ keys := by
+    simp [credits.entries, acquired.fresh]
+  refine ⟨List.nodup_cons.mpr ⟨fresh, credits.unique⟩, ?_, ?_, ?_⟩
+  · intro key
+    by_cases same : key = attempt.key
+    · simp [same, acquired.creates_entry]
+    · simp [List.mem_cons, same, credits.entries, acquired.recorded, recordSlot_other _ _ same]
+  · intro key member
+    rcases List.mem_cons.mp member with rfl | previous
+    · exact acquired.held.2
+    · exact credits.active key previous
+  · intro control
+    by_cases same : control = attempt.control
+    · subst control
+      rw [(Shared.acquisition_adds_pending_owner acquired.step.localStep).1, credits.counts]
+      simp [List.countP_cons, WeakAttempt.key, WeakAttempt.control]
+    · rw [acquired.step.frame control same, credits.counts]
+      have other : attempt.lifetime.control ≠ control := Ne.symm same
+      simp [List.countP_cons, WeakAttempt.key, other]
+
+/-- Both lookup outcomes subtract one pending count at the selected control.
+A rollback may also enter destruction through the existing count step. -/
+private theorem FinishPromotion.pending_delta
+    (finished : FinishPromotion context limit attempt before result after) :
+    (after.counts attempt.control).pending + 1 = (before.counts attempt.control).pending ∧
+      ∀ control, control ≠ attempt.control → after.counts control = before.counts control := by
+  cases finished with
+  | handoff _ _ _ step =>
+    refine ⟨?_, step.frame⟩
+    have localStep := step.localStep
+    generalize before.counts attempt.control = s at localStep ⊢
+    generalize after.counts attempt.control = t at localStep ⊢
+    cases localStep
+    simp
+    omega
+  | rollback _ _ _ step =>
+    refine ⟨?_, step.frame⟩
+    have localStep := step.localStep
+    generalize before.counts attempt.control = s at localStep ⊢
+    generalize after.counts attempt.control = t at localStep ⊢
+    cases localStep
+    simp [Shared.State.closeIfLast]
+    omega
+
+section
+
+-- Use the same decidable equality for erase and its permutation theorem.
+local instance : BEq PromotionKey := instBEqOfDecidableEq
+
+/-- Settlement removes precisely the named pending credit. The terminal
+ledger marker survives for replay checks, even though the credit is gone. -/
+theorem FinishPromotion.consumes_pending_credit
+    (finished : FinishPromotion context limit attempt before result after)
+    (credits : PendingCredits context before keys) :
+    PendingCredits context after (keys.erase attempt.key) := by
+  have member := (credits.entries attempt.key).mpr ⟨_, finished.pending_entry⟩
+  refine ⟨credits.unique.erase _, ?_, ?_, ?_⟩
+  · intro key
+    rw [credits.unique.mem_erase_iff]
+    by_cases same : key = attempt.key
+    · simp [same, finished.settled_entry]
+    · simp [same, credits.entries, finished.frames_entry same]
+  · intro key present
+    exact credits.active key (List.mem_of_mem_erase present)
+  · intro control
+    have count := credits.counts control
+    rw [(List.perm_cons_erase member).countP_eq (fun key => key.1.control == control),
+      List.countP_cons] at count
+    by_cases same : control = attempt.control
+    · subst control
+      simp only [WeakAttempt.key, WeakAttempt.control, beq_self_eq_true, ↓reduceIte] at count
+      exact Nat.add_right_cancel (finished.pending_delta.1.trans count)
+    · rw [finished.pending_delta.2 control same]
+      have other : attempt.lifetime.control ≠ control := Ne.symm same
+      simpa [WeakAttempt.key, other] using count
+
+end
+
+/-- The local ordinary count events leave the pending portion of the header untouched. -/
+private theorem CountDuringPromotion.pending_unchanged
+    (counted : CountDuringPromotion limit allocation action before after) :
+    ∀ other, (after.counts other).pending = (before.counts other).pending := by
+  intro other
+  by_cases same : other = allocation
+  · subst other
+    have localStep := counted.step.localStep
+    have neutral := counted.neutral
+    generalize before.counts allocation = s at localStep ⊢
+    generalize after.counts allocation = t at localStep ⊢
+    cases localStep <;> simp_all [ledgerNeutral, Shared.State.closeIfLast]
+  · rw [counted.step.frame other same]
+
+/-- Ordinary events keep the same pending-credit witness for all allocations. -/
+theorem CountDuringPromotion.preserves_pending_credits
+    (counted : CountDuringPromotion limit allocation action before after)
+    (credits : PendingCredits context before keys) :
+    PendingCredits context after keys :=
+  ⟨credits.unique, by rw [counted.ledgerUnchanged]; exact credits.entries, credits.active,
+    fun other => (counted.pending_unchanged other).trans (credits.counts other)⟩
+
+/-- Each modeled event preserves the equality with finite pending ledger support. -/
+theorem PromotionStep.preserves_pending_credits (step : PromotionStep context limit before after)
+    (credits : ∃ keys, PendingCredits context before keys) :
+    ∃ keys, PendingCredits context after keys := by
+  obtain ⟨keys, accounted⟩ := credits
+  cases step with
+  | acquire acquired => exact ⟨_, acquired.adds_pending_credit accounted⟩
+  | count counted => exact ⟨keys, counted.preserves_pending_credits accounted⟩
+  | finish finished => exact ⟨_, finished.consumes_pending_credit accounted⟩
+
+/-- A suffix can start with in-flight calls when its starting witness accounts
+for all of them in the same active epochs. -/
+theorem PromotionTrace.preserves_pending_credits (trace : PromotionTrace context limit start after)
+    (credits : ∃ keys, PendingCredits context start keys) :
+    ∃ keys, PendingCredits context after keys := by
+  induction trace with
+  | nil => exact credits
+  | append _ step previous => exact step.preserves_pending_credits previous
+
+/-- Every snapshot reached from a closed start conserves the pending count at
+each control and accounts for all credits in that control's active epoch. -/
+theorem PromotionTrace.pending_credits (trace : PromotionTrace context limit start after)
+    (closed : start.ClosedStart) :
+    ∃ keys, PendingCredits context after keys :=
+  trace.preserves_pending_credits ⟨[], closed.pending_credits⟩
 
 private theorem settled_update (previous : ledger key = .settled) :
     recordSlot ledger changed .settled key = .settled := by
@@ -1286,6 +1441,15 @@ private theorem alternate_member : ∃ table, tables.lookup alternate.pair.objec
 private def beforeDowngrade : World := update (world 1) 7 Shared.State.initial
 private def start : PromotionState := ⟨world 1, fun _ => .unused⟩
 
+private theorem start_closed : start.ClosedStart := by
+  refine ⟨fun _ => rfl, ?_⟩
+  intro control
+  change (world 1 control).pending = 0
+  unfold world
+  split
+  · rfl
+  · split <;> rfl
+
 private theorem downgraded : Downgrade 4 alternate.pair beforeDowngrade 7 start.counts :=
   ⟨by decide, rfl, .retainWeak (.inl (by decide)) (by decide),
     fun other different => by
@@ -1358,6 +1522,25 @@ private theorem neighbor_published :
 
 private theorem first_two_acquisitions : PromotionTrace weakContext 4 start onePending :=
   .append (.append .nil (.acquire neighbor_acquired)) (.acquire first_acquired)
+
+/-- The repeated count snapshot has different pending invocations on control
+7. Settling the first call removes exactly its key while the neighbor remains. -/
+example :
+    PendingCredits weakContext onePending [attempt.key, neighbor.key] ∧
+    PendingCredits weakContext firstFinished [secondAttempt.key, neighbor.key] ∧
+    firstFinished.counts = onePending.counts := by
+  have one := first_acquired.adds_pending_credit
+    (neighbor_acquired.adds_pending_credit start_closed.pending_credits)
+  have two := second_acquired.adds_pending_credit one
+  have finished := first_published.consumes_pending_credit
+    (ordinary_released.preserves_pending_credits two)
+  refine ⟨one, finished, ?_⟩
+  funext control
+  by_cases same : control = 7
+  · subst control
+    rfl
+  · rw [first_published.handoff_effect.2.2.2.2 control same,
+      ordinary_released.step.frame control same, second_acquired.step.frame control same]
 
 /-- From an empty ledger and zero pending counts, the neighbor's CAS precedes
 both main calls. Its count and entry survive until its own successful handoff.
@@ -1479,6 +1662,7 @@ private def destroyedAfterRollback : PromotionState :=
 lookup starts destruction while the sole borrowed weak token remains held. -/
 example :
     PromotionTrace weakContext 4 start destroyedAfterRollback ∧
+    (∃ keys, PendingCredits weakContext destroyedAfterRollback keys) ∧
     (∀ next, ¬ StepAt 4 7 .releaseWeak finalRollback.counts next) ∧
     destroyedAfterRollback.counts 8 = start.counts 8 := by
   have acquired : PromotionAcquired weakContext 4 rejectedAttempt start rejectedPending :=
@@ -1489,8 +1673,9 @@ example :
     .rollback ⟨trivial, rfl⟩ rfl rfl (StepAt.ofLocal (.lookupFailed (by decide))) rfl
   have destroyed : CountDuringPromotion 4 7 .finishDestruction finalRollback destroyedAfterRollback :=
     ⟨trivial, StepAt.ofLocal (.finishDestruction rfl), rfl⟩
-  exact ⟨.append (.append (.append (.append .nil (.acquire acquired)) (.count lastOwner)) (.finish finished)) (.count destroyed),
-    fun _ => finished.rollback_retains_weak_anchor rfl rfl, rfl⟩
+  have trace : PromotionTrace weakContext 4 start destroyedAfterRollback :=
+    .append (.append (.append (.append .nil (.acquire acquired)) (.count lastOwner)) (.finish finished)) (.count destroyed)
+  exact ⟨trace, trace.pending_credits start_closed, fun _ => finished.rollback_retains_weak_anchor rfl rfl, rfl⟩
 
 example : ¬ PromotionAcquired weakContext 4 attempt { start with counts := expiredWorld } pending :=
   expired_cannot_acquire rfl

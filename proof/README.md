@@ -40,7 +40,7 @@ dotnet fsi --warnaserror+ --exec proof/ABI_V4_CONSTRAINTS.fsx
 | --- | --- |
 | [Wire](ComProof/Wire.lean) and [Output](ComProof/Output.lean) | Status gating, two-word transport for borrowed references and owners, checked conversion from raw pairs and owner borrows, preservation of a transferred view or its cleanup obligation, and grouped output publication after the first-result and prefix checks |
 | [Borrow](ComProof/Borrow.lean), [call dependencies](ComProof/BorrowCall.lean), [Borrow examples](ComProof/BorrowExamples.lean), and [Boxed](ComProof/Boxed.lean) | Evidence for each declared result and its actual borrow source, the order in which borrowers and workers can enter and finish, an invocation receipt after a scoped edge ends, and transfer or destruction of an idle boxed owner |
-| [Shared](ComProof/Shared.lean) and [Shared custody](ComProof/SharedCustody.lean) | Bounded local counts and terminal expiration, allocation-indexed weak acquisition, signed selection and budget gates, typed and erased result settlement, and one-time promotion completion across interleavings |
+| [Shared](ComProof/Shared.lean) and [Shared custody](ComProof/SharedCustody.lean) | Bounded local counts and terminal expiration, allocation-indexed weak acquisition, signed selection and budget gates, typed and erased result settlement, and pending-credit conservation and one-time promotion completion across interleavings |
 
 The script evaluates wire and output decisions and checks each transition or
 supplied evidence record in the example traces. Lean proves the stated
@@ -57,6 +57,14 @@ pairs before reading interface metadata. The [proof boundary](#proof-boundary)
 lists the Rust obligations, including
 pointer validity and layout, lexical scope, and atomic ordering. The native
 tests exercise the Rust implementation.
+
+The grouped output model assumes each parameter has a distinct, valid,
+exclusively borrowed destination and count storage. On a fitting native success,
+each reported prefix is initialized. Lean and F# check the resulting prefix
+descriptions in parameter order and report all counts on success or the first
+error and any transferred owner's cleanup obligation. Equal descriptions can
+represent separate destinations. Rust uses a consuming guard for each
+destination and its own initialized storage and aliasing rules.
 
 The allocation-indexed [custody model](ComProof/SharedCustody.lean) uses the
 original pair or weak control for each count operation. The [call model](ComProof/BorrowCall.lean)
@@ -95,7 +103,7 @@ point back to the named Lean definitions and theorems.
 | A bound registration compares its signed root once. The host forwards the signed status, including +1, and the exact success credit. Typed acquisition preserves the supplied table. Erased acquisition selects the implementation’s `IUnknown` vtable at index zero on the original allocation. A separate raw importer can reject a complete proposal and release its credit once. | [Shared custody](ComProof/SharedCustody.lean) `bindRoot`, `BoundRoot.acquire`, `bound_factory_returns_implementation_iunknown`, `PublishFactory`, `settle_rejected_factory_transfer`, `SettleAt.no_replay` | [Factory result](../crates/core/src/factory_result.rs), [host acquisition](../crates/host/src/factory_acquisition.rs), [SDK acquisition](../crates/com/src/runtime/plugin.rs) |
 | The weak-owner fixture checks its raw control word and reports its own error. Identity rejection consumes a present transfer at the original control. Generated weak results move the typed owner supplied by the implementation. | [Wire](ComProof/Wire.lean) `tryWeakFromRaw`, `weak_null_has_no_owner`, and `weak_identity_rejection_releases_weak` | [`testing::try_weak_from_raw`](../crates/core/src/testing.rs) and [generated weak fixture](../crates/idl/tests/fixtures/weak_shared.rs) |
 | An explicit raw box import first checks the supplied vtable’s signed identity. The allocation’s interface lookup then selects its own exact table, reports a missing IID, or reports an incompatible digest. Either rejection of a complete box owes one drop at the original pair. | [Wire](ComProof/Wire.lean) `boxed_missing_identity_keeps_cleanup`, `boxed_identity_rejection_keeps_cleanup`, `implementation_table_rejection_keeps_boxed_cleanup`, `try_box_from_raw_preserves_selected_identity` | `ComBox::try_from_raw` in [boxed.rs](../crates/core/src/boxed.rs) |
-| A late buffer error keeps every prefix unpublished and records cleanup for a transferred owner. An inner call with one fresh forwarded output publishes only its checked count. | [Output](ComProof/Output.lean) `acquirePrefix_ok_iff`, `acquirePrefix_first_element_error`, `complete_success_iff`, `complete_first_buffer_error`, `complete_transferred_owner`, `complete_native_owner_error`, `complete_native_owner_first_error`, `complete_native_owner_success`, and `forward_checked_count`. [Wire](ComProof/Wire.lean) models typed owner transfer with `completeNativeOwner` and also models checked raw conversions. | `PreparedOutput::convert_output` and `NcOutputWriter::forward` in [output.rs](../crates/core/src/output.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs). Actual settlement is exercised in [`boxed_return_drops_on_late_output_error`](../tests/com/integration-tests/support/output_completion_fixture.rs), [`unit_calls_and_malformed_storage`](../crates/idl/tests/fixtures/unit_values.rs), [generated borrowed-call cases](../tests/com/integration-tests/borrowed_calls.rs), and [`returned_weak_owner_drops_on_late_output_error`](../crates/idl/tests/fixtures/weak_shared.rs). |
+| A late buffer error keeps every prefix unpublished and records cleanup for a transferred owner. An inner call with one fresh forwarded output publishes only its checked count. | [Output](ComProof/Output.lean) `checkPrefix_ok_iff`, `checkPrefix_first_element_error`, `complete_success_iff`, `complete_first_buffer_error`, `complete_transferred_owner`, `complete_native_owner_error`, `complete_native_owner_first_error`, `complete_native_owner_success`, and `forward_checked_count`. [Wire](ComProof/Wire.lean) models typed owner transfer with `completeNativeOwner` and also models checked raw conversions. | `PreparedOutput::convert_output` and `NcOutputWriter::forward` in [output.rs](../crates/core/src/output.rs), `safe_wrapper_method_body` in [interface.rs](../crates/idl/src/codegen/interface.rs). Actual settlement is exercised in [`boxed_return_drops_on_late_output_error`](../tests/com/integration-tests/support/output_completion_fixture.rs), [`unit_calls_and_malformed_storage`](../crates/idl/tests/fixtures/unit_values.rs), [generated borrowed-call cases](../tests/com/integration-tests/borrowed_calls.rs), and [`returned_weak_owner_drops_on_late_output_error`](../crates/idl/tests/fixtures/weak_shared.rs). |
 | A late failure releases a typed shared result's original credit and frames other allocations. Successful publication preserves counts. The factory checks native status before converting the active result. The raw conversion fixture takes a pair directly. | [Shared custody](ComProof/SharedCustody.lean) `settle_typed_late_output`, `publish_typed_output`, `TransferStep.released_effect`, and `no_repeat_settlement` | [Generated caller](../crates/idl/src/codegen/interface.rs), [borrowed-call fixture](../tests/com/integration-tests/borrowed_calls.rs), and [raw conversion fixtures](../crates/core/src/testing.rs) |
 | Each typed weak upgrade requests the handle’s fixed interface. Two calls on one live observer can publish two independent owners of the same view, even when the counts repeat. Terminal expiration skips lookup. | [Shared custody](ComProof/SharedCustody.lean) `FinishPromotion.from_acquisition`, `FinishPromotion.handoff_effect`, `FinishPromotion.rollback_effect`, `FinishPromotion.no_replay`, `typed_promotion_cannot_reject`, `interleaved_promotions_cannot_replay`, and `downgraded_observer_live_and_expired` | `ComWeak::upgrade` in [weak.rs](../crates/core/src/weak.rs), [promotion and rollback tests](../crates/core/src/lifetime/tests.rs), [alternate-table round trip](../tests/com/integration-tests/interface_wrappers.rs), and [cross-image invocation](../tests/com/integration-tests/plugin_abi_admission.rs) |
 | A generated method can store, drop, or return a moved box. Returning or forwarding the same box preserves both incoming words and removes the sole owner from local cleanup. The caller publishes it after all companion buffers validate, or drops it once on the first error. | [Boxed](ComProof/Boxed.lean) `moved_pairs_settle_once`, `returned_input_leaves_locals`, `returned_input_published`, and `returned_input_released_on_buffer_error` | [Boxed owner](../crates/core/src/boxed.rs) with [stored and forwarded inputs](../tests/com/integration-tests/exclusive_com.rs) and [returned-input success and failure](../tests/com/integration-tests/foundation_values.rs) |
@@ -231,6 +239,20 @@ its rollback belong to the internal selector exercised by the raw tests.
 The ledger proves attribution even when the same
 numeric count state recurs. Each atomic count step frames every other
 allocation. Implementation destructors may independently affect other allocations.
+
+`PromotionTrace.pending_credits` starts with zero pending counts and an unused
+ledger. At every reached snapshot, `PendingCredits` witnesses the finite set of
+pending invocation keys. Each key belongs to the active epoch at its control.
+Each allocation's pending count equals the number of those keys at that
+control. Acquisition inserts its key, either lookup outcome removes that key
+from the witness, and ordinary events preserve the witness. To start a trace
+suffix with in-flight calls, `PromotionTrace.preserves_pending_credits` takes
+that same accounting invariant as a premise in the fixed epoch context.
+Attribution from an earlier CAS still needs a trace in which the specific
+invocation starts unused. The F# examples check conservation after each event
+and reject inconsistent snapshots, including a pending key from a stale
+epoch with the same numeric count.
+
 Rust uses the header's numeric atomics. Native tests check the backing
 lifetime, cleanup and operation across images.
 

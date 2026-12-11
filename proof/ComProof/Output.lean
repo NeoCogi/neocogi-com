@@ -3,10 +3,12 @@ import ComProof.Wire
 /-!
 # Grouped output completion
 
-This model starts after output preparation. The caller has fresh, exclusively
-borrowed destinations. On native success with a count that fits, the reported
-active prefix is initialized. For a converted buffer, the codec supplies a
-checked outcome for each index in that prefix. Identity-wire checks succeed.
+This model starts after output preparation. Each buffer in parameter order
+describes its own valid, exclusively borrowed destination, including any count
+storage. On native success with a count that fits, the reported active prefix
+is initialized. For a converted buffer, the codec supplies a checked outcome
+for each index in that prefix. Identity-wire checks succeed. The model checks
+the group for this call and reports the counts or the first error and cleanup.
 
 The model uses [Wire](Wire.lean) for typed boxed, strong shared, and weak shared
 result transfers. Successful status-only and decoded copied results supply
@@ -21,7 +23,7 @@ owner. Rust and C tests check the actual storage and owner destruction.
 
 [`PreparedOutput::convert_output`](../../crates/core/src/output.rs)
 checks the reported count against capacity before decoding. The proofs
-`acquirePrefix_ok_iff` and `acquirePrefix_agree` describe the validated prefix.
+`checkPrefix_ok_iff` and `checkPrefix_agree` describe the validated prefix.
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs)
 generates the following order for the two-output boxed return. `owned_return`
 is a `MaybeUninit<ComBox<IItemAbi>>`. `words` and `flags` are the exclusive
@@ -73,43 +75,40 @@ private def errorCode : Except ε α → Option ε
   | .ok _ => none
   | .error code => some code
 
-private theorem errorCode_none_iff {answer : Except ε α} :
-    errorCode answer = none ↔ ∃ value, answer = .ok value := by
+private theorem errorCode_none_iff {answer : Except ε Unit} :
+    errorCode answer = none ↔ answer = .ok () := by
   cases answer <;> simp [errorCode]
 
 /-- Check capacity before validating the reported prefix. Stop on its first error. -/
-def acquirePrefix (buffer : Prefix) : Except Error Nat :=
+def checkPrefix (buffer : Prefix) : Except Error Unit :=
   if buffer.written ≤ buffer.capacity then
     match (List.range buffer.written).findSome? (errorCode ∘ buffer.check) with
-    | none => .ok buffer.written
+    | none => .ok ()
     | some code => .error (.element code)
   else .error .countOutOfRange
 
-/-- Successful acquisition checks the entire reported prefix and keeps its count. -/
-theorem acquirePrefix_ok_iff {buffer : Prefix} {count : Nat} :
-    acquirePrefix buffer = .ok count ↔ buffer.Valid ∧ count = buffer.written := by
+/-- A check succeeds exactly when the reported count and every active element are valid. -/
+theorem checkPrefix_ok_iff {buffer : Prefix} :
+    checkPrefix buffer = .ok () ↔ buffer.Valid := by
   have noError : (List.range buffer.written).findSome? (errorCode ∘ buffer.check) = none ↔
       ∀ i, i < buffer.written → buffer.check i = .ok () := by
-    simp only [List.findSome?_eq_none_iff, List.mem_range, Function.comp_apply]
-    apply forall_congr'
-    intro i
-    cases buffer.check i <;> simp [errorCode]
+    simp [List.findSome?_eq_none_iff, Function.comp_apply, errorCode_none_iff]
   by_cases fit : buffer.written ≤ buffer.capacity
-  · simp only [acquirePrefix, if_pos fit, Prefix.Valid, fit, true_and, ← noError]
+  · simp only [checkPrefix, if_pos fit, Prefix.Valid, fit, true_and, ← noError]
     cases (List.range buffer.written).findSome? (errorCode ∘ buffer.check) <;> simp [eq_comm]
-  · simp [acquirePrefix, Prefix.Valid, fit]
+  · simp [checkPrefix, Prefix.Valid, fit]
 
 /-- Bounds are checked before any element can affect the result. -/
-theorem acquirePrefix_over_capacity {buffer : Prefix} (over : buffer.capacity < buffer.written) :
-    acquirePrefix buffer = .error .countOutOfRange := by
-  simp [acquirePrefix, Nat.not_le.mpr over]
+theorem checkPrefix_over_capacity {buffer : Prefix} (over : buffer.capacity < buffer.written) :
+    checkPrefix buffer = .error .countOutOfRange := by
+  simp [checkPrefix, Nat.not_le.mpr over]
 
 /-- In a fitting prefix the earliest invalid index determines the error. -/
-theorem acquirePrefix_first_element_error {buffer : Prefix} {index code : Nat}
+theorem checkPrefix_first_element_error {buffer : Prefix} {index code : Nat}
     (fit : buffer.written ≤ buffer.capacity) (within : index < buffer.written)
     (earlier : ∀ i, i < index → buffer.check i = .ok ())
     (failed : buffer.check index = .error code) :
-    acquirePrefix buffer = .error (.element code) := by
+    checkPrefix buffer = .error (.element code) := by
   obtain ⟨rest, size⟩ := Nat.exists_eq_add_of_le (Nat.succ_le_of_lt within)
   have split : List.range buffer.written =
       List.range index ++ index :: (List.range rest).map (Nat.succ index + ·) := by
@@ -119,69 +118,38 @@ theorem acquirePrefix_first_element_error {buffer : Prefix} {index code : Nat}
     List.findSome?_eq_some_iff.mpr ⟨_, _, _, split,
       by simp [Function.comp_apply, failed, errorCode],
       fun i hi => by simp [Function.comp_apply, earlier i (List.mem_range.mp hi), errorCode]⟩
-  simp [acquirePrefix, fit, first]
+  simp [checkPrefix, fit, first]
 
 /-- With the same bounds, only checks at indices within the reported prefix matter.
 This includes empty prefixes, for which agreement is vacuous. -/
-theorem acquirePrefix_agree {buffer other : Prefix}
+theorem checkPrefix_agree {buffer other : Prefix}
     (capacity : buffer.capacity = other.capacity) (written : buffer.written = other.written)
     (agree : ∀ i, i < buffer.written → buffer.check i = other.check i) :
-    acquirePrefix buffer = acquirePrefix other := by
+    checkPrefix buffer = checkPrefix other := by
   have mapped : (List.range buffer.written).map buffer.check = (List.range buffer.written).map other.check :=
     List.map_congr_left (fun i hi => agree i (List.mem_range.mp hi))
-  simp only [acquirePrefix, ← capacity, ← written, ← List.findSome?_map, mapped]
+  simp only [checkPrefix, ← capacity, ← written, ← List.findSome?_map, mapped]
 
 private def ownerOf : Option Wire.Capability → Option Wire.OwnerToken
   | some (.owned token) => some token
   | _ => none
 
 private def firstBufferError (prefixes : List Prefix) : Option Error :=
-  prefixes.findSome? (errorCode ∘ acquirePrefix)
+  prefixes.findSome? (errorCode ∘ checkPrefix)
 
 private theorem firstBufferError_none_iff {prefixes : List Prefix} :
     firstBufferError prefixes = none ↔ ∀ buffer ∈ prefixes, buffer.Valid := by
-  simp [firstBufferError, errorCode_none_iff, acquirePrefix_ok_iff, Function.comp_apply]
+  simp [firstBufferError, errorCode_none_iff, checkPrefix_ok_iff, Function.comp_apply]
 
-/-- Successful local conversion creates the acquired output stage. A prepared
-prefix supplies storage. Only an acquired guard supplies a published count. -/
-structure AcquiredOutput (buffer : Prefix) where
-  count : Nat
-  checked : acquirePrefix buffer = .ok count
-
-def convertOutput (buffer : Prefix) : Except Error (AcquiredOutput buffer) :=
-  match checked : acquirePrefix buffer with
-  | .error e => .error e
-  | .ok count => .ok ⟨count, checked⟩
-
-def AcquiredOutput.publish (guard : AcquiredOutput buffer) := guard.count
-
-theorem AcquiredOutput.publish_checked (guard : AcquiredOutput buffer) :
-    guard.publish = buffer.written ∧ buffer.Valid :=
-  ⟨(acquirePrefix_ok_iff.mp guard.checked).2, (acquirePrefix_ok_iff.mp guard.checked).1⟩
-
-/-- Grouped evidence acquired before the generator can publish any member.
-Individual prepared and acquired guards are consuming Rust types. Lean's
-ordinary values are reusable; this type states exactly what publication needs. -/
-structure Acquired (buffers : List Prefix) : Prop where
-  ready : ∀ buffer ∈ buffers, Nonempty (AcquiredOutput buffer)
-
-def publish (buffers : List Prefix) (_ : Acquired buffers) : List Nat := buffers.map Prefix.written
-
-/-- Keep acquired results local until every destination passes its check. -/
+/-- Publish counts together after all checks, or return the first error and any
+cleanup obligation for the accepted result. -/
 def complete (checked : Wire.ResultCompletion) (prefixes : List Prefix) : Completion :=
   match checked with
   | .rejected error owner => .failure (.result error) owner
   | .accepted result =>
-      match h : firstBufferError prefixes with
+      match firstBufferError prefixes with
       | some error => .failure error (ownerOf result)
-      | none => .success result (publish prefixes ⟨fun buffer m => ⟨⟨_, acquirePrefix_ok_iff.mpr ⟨firstBufferError_none_iff.mp h buffer m, rfl⟩⟩⟩⟩)
-
-private theorem complete_accepted (result : Option Wire.Capability) (buffers : List Prefix) :
-    complete (.accepted result) buffers = match firstBufferError buffers with
-      | some e => .failure e (ownerOf result)
-      | none => .success result (buffers.map Prefix.written) := by
-  simp only [complete]
-  split <;> simp_all [publish]
+      | none => .success result (prefixes.map Prefix.written)
 
 /-- Publication requires a successful result and a valid prefix for every output buffer.
 The published counts follow the vtable parameter order. -/
@@ -193,7 +161,7 @@ theorem complete_success_iff {checked : Wire.ResultCompletion} {prefixes : List 
   rw [← firstBufferError_none_iff]
   cases checked with
   | rejected => simp [complete]
-  | accepted => rw [complete_accepted]; cases hs : firstBufferError prefixes <;> simp [eq_comm]
+  | accepted => cases hs : firstBufferError prefixes <;> simp [complete, hs, eq_comm]
 
 /-- A rejected declared result preserves its error and cleanup without using any buffer. -/
 theorem complete_rejected_result (error : Wire.Error) (owner : Option Wire.OwnerToken)
@@ -201,7 +169,7 @@ theorem complete_rejected_result (error : Wire.Error) (owner : Option Wire.Owner
     complete (.rejected error owner) prefixes = .failure (.result error) owner := rfl
 
 private theorem firstBufferError_append {earlier : List Prefix} {bad : Prefix} {error : Error}
-    (validEarlier : ∀ buffer ∈ earlier, buffer.Valid) (badCheck : acquirePrefix bad = .error error)
+    (validEarlier : ∀ buffer ∈ earlier, buffer.Valid) (badCheck : checkPrefix bad = .error error)
     (later : List Prefix) :
     firstBufferError (earlier ++ bad :: later) = some error := by
   have early := firstBufferError_none_iff.mpr validEarlier
@@ -213,9 +181,9 @@ of later buffers. The only local cleanup is the returned result, if owned. -/
 theorem complete_first_buffer_error {result : Option Wire.Capability}
     {earlier : List Prefix} {bad : Prefix} {error : Error}
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
-    (badCheck : acquirePrefix bad = .error error) (later : List Prefix) :
+    (badCheck : checkPrefix bad = .error error) (later : List Prefix) :
     complete (.accepted result) (earlier ++ bad :: later) = .failure error (ownerOf result) := by
-  simp [complete_accepted, firstBufferError_append validEarlier badCheck later]
+  simp [complete, firstBufferError_append validEarlier badCheck later]
 
 /-- A negative native status skips the typed owner slot and every buffer. -/
 theorem complete_native_owner_error (slot : Wire.OwnerSlot) (status : Int32)
@@ -240,7 +208,7 @@ theorem complete_native_owner_first_error {slot : Wire.OwnerSlot} {status : Int3
     (selected : slot.select (read ()) = some owner)
     {earlier : List Prefix} {bad : Prefix} {error : Error}
     (validEarlier : ∀ buffer ∈ earlier, buffer.Valid)
-    (badCheck : acquirePrefix bad = .error error) (later : List Prefix) :
+    (badCheck : checkPrefix bad = .error error) (later : List Prefix) :
     complete (Wire.completeNativeOwner slot status read) (earlier ++ bad :: later) =
       .failure error (some (slot.token owner)) := by
   rw [Wire.typed_owner_success_preserves_transfer success selected]
@@ -257,13 +225,13 @@ theorem complete_native_owner_success {slot : Wire.OwnerSlot} {status : Int32}
       .success (some (.owned (slot.token owner))) (prefixes.map Prefix.written) :=
   complete_success_iff.mpr ⟨Wire.typed_owner_success_preserves_transfer success selected, valid, rfl⟩
 
-/-- The acquired owner becomes the caller's result on success or the exact
+/-- The transferred owner becomes the caller's result on success or the exact
     drop obligation on error. -/
 theorem complete_transferred_owner (token : Wire.OwnerToken) (prefixes : List Prefix) :
     match complete (.accepted (some (.owned token))) prefixes with
     | .success result _ => result = some (.owned token)
     | .failure _ release => release = some token := by
-  cases acquired : firstBufferError prefixes <;> simp [complete_accepted, acquired, ownerOf]
+  cases checked : firstBufferError prefixes <;> simp [complete, checked, ownerOf]
 
 /-- The outer writer starts with a private count of zero and provides exactly one
 destination. Inner completion publishes only that destination's checked count. -/
@@ -273,19 +241,14 @@ def forwardedCount : Completion → Nat
 
 /-- Once the inner call has returned a successful result, forwarding publishes exactly the count
 from the single prefix check. It remains zero if that check fails. The bound
-for a published count follows from `acquirePrefix_ok_iff`. -/
+for a published count follows from `checkPrefix_ok_iff`. -/
 theorem forward_checked_count (result : Option Wire.Capability) (buffer : Prefix) :
-    forwardedCount (complete (.accepted result) [buffer]) = (acquirePrefix buffer).toOption.getD 0 := by
-  cases check : acquirePrefix buffer with
-  | error error =>
-      have failed := complete_first_buffer_error (result := result) (earlier := []) (by simp) check []
-      rw [List.nil_append] at failed
-      simp [failed, check, forwardedCount, Except.toOption]
-  | ok count =>
-      obtain ⟨valid, rfl⟩ := acquirePrefix_ok_iff.mp check
-      have accepted : complete (.accepted result) [buffer] = .success result [buffer.written] :=
-        complete_success_iff.mpr ⟨rfl, by simpa using valid, rfl⟩
-      simp [accepted, check, forwardedCount, Except.toOption]
+    forwardedCount (complete (.accepted result) [buffer]) =
+      match checkPrefix buffer with
+      | .ok () => buffer.written
+      | .error _ => 0 := by
+  cases checked : checkPrefix buffer <;>
+    simp [complete, firstBufferError, checked, errorCode, forwardedCount]
 
 /-!
 ## Boxed return and a late conversion error
@@ -328,6 +291,9 @@ private def invalidFlag : Prefix := { shortPrefix with check := fun _ => .error 
 
 example : complete exchangeResult [shortPrefix, shortPrefix] =
     .success (some (.owned (.boxed ⟨11, 20⟩))) [1, 1] := rfl
+
+example : complete exchangeResult [shortPrefix, { shortPrefix with written := 0 }] =
+    .success (some (.owned (.boxed ⟨11, 20⟩))) [1, 0] := rfl
 
 example : complete exchangeResult [shortPrefix, invalidFlag] =
     .failure (.element 1) (some (.boxed ⟨11, 20⟩)) := rfl

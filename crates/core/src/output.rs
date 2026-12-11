@@ -385,7 +385,7 @@ impl<'a, T: ComInlineValue> PreparedOutput<'a, T> {
         &mut self.written
     }
     /// Acquires initialized results privately; no allocation or publication occurs.
-    /// `acquirePrefix_ok_iff` in `proof/ComProof/Output.lean` models the
+    /// `checkPrefix_ok_iff` in `proof/ComProof/Output.lean` models the
     /// count bound and the checks on the reported prefix.
     ///
     /// # Safety

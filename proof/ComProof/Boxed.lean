@@ -196,7 +196,7 @@ theorem returned_input_published (keep : Wire.PresentPair → Bool)
 cleanup obligation in the caller. The implementation has already moved it. -/
 theorem returned_input_released_on_buffer_error (keep : Wire.PresentPair → Bool)
     (valid : ∀ buffer ∈ previous, Output.Prefix.Valid buffer)
-    (failed : Output.acquirePrefix bad = .error error) :
+    (failed : Output.checkPrefix bad = .error error) :
     (settleMoved keep (.returnInput earlier box later)).completeReturn (previous ++ bad :: following) =
       some (.failure error (some (.boxed box))) := by
   exact congrArg some (Output.complete_native_owner_first_error (slot := .boxed) (status := 0)

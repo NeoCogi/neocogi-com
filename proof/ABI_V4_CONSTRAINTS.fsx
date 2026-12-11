@@ -255,7 +255,8 @@ module Wire =
     let completeNativeFactory identityAt expected status read =
         readResult (classifyNativeStatus status) read (trySharedFromRaw identityAt expected)
 
-/// Companion prefix acquisition and group publication from ComProof.Output.
+/// Grouped output checks from ComProof.Output. Each prefix describes its own
+/// valid exclusive destination and an initialized active prefix on fitting success.
 module Output =
     /// Capacity and the implementation's reported length in elements.
     /// The checker supplies the illustrative codec outcome at each index.
@@ -275,9 +276,9 @@ module Output =
         | Failure of error: Error * release: Wire.OwnerToken option
 
     /// Reject a bad count before accessing any elements, then stop at the first error.
-    let acquirePrefix (prefix: Prefix) =
+    let checkPrefix (prefix: Prefix) =
         let rec check index =
-            if index = prefix.Written then Ok prefix.Written
+            if index = prefix.Written then Ok ()
             else
                 match prefix.Check index with
                 | Ok () -> check (index + 1UL)
@@ -285,24 +286,21 @@ module Output =
         if prefix.Written > prefix.Capacity then Error Error.CountOutOfRange
         else check 0UL
 
-    type Acquired = private Acquired of uint64
+    let private firstBufferError =
+        List.tryPick (fun buffer ->
+            match checkPrefix buffer with
+            | Ok () -> None
+            | Error error -> Some error)
 
-    let private acquire buffer = acquirePrefix buffer |> Result.map Acquired
-    let private publish (Acquired count) = count
-
+    /// After the main result passes, check buffers in parameter order before
+    /// returning any count. On the first error preserve the local cleanup obligation.
     let complete checkedResult prefixes =
         match checkedResult with
         | Wire.Rejected (error, owner) -> Failure (Error.Result error, owner)
         | Wire.Accepted result ->
-            let rec acquireAll acquired = function
-                | [] -> Ok (List.rev acquired)
-                | buffer :: rest ->
-                    match acquire buffer with
-                    | Error error -> Error error
-                    | Ok ready -> acquireAll (ready :: acquired) rest
-            match acquireAll [] prefixes with
-            | Ok acquired -> Success (result, List.map publish acquired)
-            | Error error ->
+            match firstBufferError prefixes with
+            | None -> Success (result, List.map (fun buffer -> buffer.Written) prefixes)
+            | Some error ->
                 let owner = match result with Some (Wire.Owned token) -> Some token | _ -> None
                 Failure (error, owner)
 
@@ -1388,6 +1386,28 @@ module SharedCustody =
           ActiveEpoch: Map<nativeint, uint64>
           Lookup: nativeint -> Wire.Identity -> Result<Wire.TableAddress, Wire.Error> }
 
+    /// A closed trace starts with every invocation unused and zero pending
+    /// credits at every control. The finite ledger records only used entries.
+    let closedPromotionStart (snapshot: PromotionState) =
+        Map.isEmpty snapshot.Ledger
+        && Map.forall (fun _ (count: Shared.State) -> count.Pending = 0I) snapshot.Counts
+
+    /// ComProof.SharedCustody.PendingCredits uses a finite witness. Here the
+    /// map has unique keys, so its pending entries directly supply that set.
+    let pendingCreditsConserved context (snapshot: PromotionState) =
+        let pending =
+            snapshot.Ledger
+            |> Map.toList
+            |> List.choose (function ((lifetime, _), Pending _) -> Some lifetime | _ -> None)
+        let countsByControl =
+            pending |> List.countBy (fun lifetime -> lifetime.Control) |> Map.ofList
+        let hasActiveControl lifetime =
+            Map.tryFind lifetime.Control context.ActiveEpoch = Some lifetime.Epoch
+            && Map.containsKey lifetime.Control snapshot.Counts
+        let matches control (count: Shared.State) =
+            count.Pending = bigint (Map.tryFind control countsByControl |> Option.defaultValue 0)
+        List.forall hasActiveControl pending && Map.forall matches snapshot.Counts
+
     let private recordPromotion before attempt slot effect =
         { Counts = effect.After
           Ledger = Map.add (promotionKey attempt) slot before.Ledger }
@@ -1619,6 +1639,7 @@ module WireExamples =
               Check = function 0UL -> Ok () | 1UL -> Error 4u | _ -> unread () }
         let countError : Output.Prefix = { Capacity = 1UL; Written = 2UL; Check = unread }
         let unreachable : Output.Prefix = { good with Check = unread }
+        let empty : Output.Prefix = { good with Written = 0UL; Check = unread }
         let mismatched = Wire.Rejected (Wire.WrongIdentity, Some token)
         check "main result error wins over all output errors"
             (Output.complete mismatched [unreachable; countError] = Output.Failure (Output.Error.Result Wire.WrongIdentity, Some token))
@@ -1631,6 +1652,8 @@ module WireExamples =
             (Output.complete sharedResult [good] |> Output.forwardedCount = 1UL)
         check "a rejected prefix leaves the forwarded count at zero"
             (Output.complete sharedResult [countError] |> Output.forwardedCount = 0UL)
+        check "successful prefixes publish counts in parameter order and skip inactive elements"
+            (Output.complete sharedResult [good; empty] = Output.Success (Some (Wire.Owned token), [1UL; 0UL]))
         // Rust generated methods return ComArc, ComBox, or ComWeak by value.
         // F# constraint (Lean Wire.completeNativeOwner and Output.complete). These slots
         // carry one owner each. Valid outputs publish the owner. A later
@@ -2852,14 +2875,21 @@ module SharedExamples =
               ActiveEpoch = Map.ofList [7n, 0UL; 8n, 0UL]
               Lookup = weak.InterfaceTables.Lookup }
         let start = { Counts = afterDowngrade; Ledger = Map.empty }
+        let conserved = pendingCreditsConserved context
         let acquire attempt before =
             match startPromotion 4I context attempt before with
-            | Some (Acquired after) -> after
+            | Some (Acquired after) ->
+                require "acquisition preserves pending credit conservation" (conserved after)
+                after
             | other -> failwithf "Expected acquisition, got %A" other
         let ordinary control action before =
-            ordinaryDuringPromotion 4I control action before |> some "ledger-neutral count"
+            let after = ordinaryDuringPromotion 4I control action before |> some "ledger-neutral count"
+            require "ordinary events preserve pending credit conservation" (conserved after)
+            after
         let finish attempt before =
-            finishPromotion 4I context attempt before |> some "pending promotion completion"
+            let result, after = finishPromotion 4I context attempt before |> some "pending promotion completion"
+            require "settlement preserves pending credit conservation" (conserved after)
+            result, after
 
         // Rust: let a = weak.upgrade()?.unwrap(); let b = weak.upgrade()?.unwrap();
         // Each call acquires a strong count and selects the same T from the
@@ -2872,12 +2902,22 @@ module SharedExamples =
         require "only one generation at a control may be active in the trace"
             (startPromotion 4I context reused start = None)
         require "every allocation starts with no pending credit and every invocation is fresh"
-            (start.Ledger.IsEmpty && (start.Counts |> Map.forall (fun _ value -> value.Pending = 0I)))
+            (closedPromotionStart start && conserved start)
         let neighborPending = acquire neighbor start
         require "the neighboring invocation acquires its own pending credit first"
             (slotOf neighbor neighborPending = Pending rootIdentity && neighborPending.Counts[8n] = state 1I 1I 1I Live)
         let one = acquire first neighborPending
         let two = acquire second one
+        require "an unaccounted pending count cannot start a closed trace or satisfy conservation"
+            (not (closedPromotionStart { start with Counts = one.Counts })
+             && not (conserved { one with Ledger = Map.empty }))
+        let staleKey = reused.Lifetime, reused.Invocation
+        let firstKey = first.Lifetime, first.Invocation
+        let wrongEpoch = one.Ledger |> Map.remove firstKey |> Map.add staleKey (Pending first.Expected)
+        require "matching counts cannot account for a pending credit in a stale epoch"
+            (not (conserved { one with Ledger = wrongEpoch }))
+        require "a ledger credit at a control absent from the snapshot cannot satisfy conservation"
+            (not (conserved { one with Counts = Map.remove 7n one.Counts }))
         require "two invocations may share one explicit weak anchor"
             (two.Counts[7n].Strong = 3I && two.Counts[7n].WeakOwners = 1I
              && slotOf first two = Pending facetAIdentity && slotOf second two = Pending facetAIdentity)
