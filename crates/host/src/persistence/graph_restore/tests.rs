@@ -411,6 +411,99 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
     }
 }
 
+mod string_scratch {
+    use super::*;
+    use core::mem::MaybeUninit;
+    use neocogi_com_sdk::{NC_OK, NcOutput, __ComSharedInner};
+
+    /// A saved class whose native reader uses fixed scratch for its string field.
+    #[com_object(persist = "proof.ScratchString")]
+    struct ScratchString {
+        value: String,
+    }
+
+    impl IPersistable for ScratchString {
+        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            self.write_fields(&mut ObjectWriter::new(writer))
+        }
+    }
+
+    impl ReadObject for ScratchString {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (value,) = Self::read_fields(reader)?;
+            Ok(Self { value })
+        }
+    }
+
+    /// Constructs the class through its real native reader vtable with fixed storage.
+    /// The host lends a live exact reader and valid output storage for one shared credit.
+    unsafe extern "C" fn read<const CAPACITY: usize>(source: ComRaw<IObjectReaderAbi>, out: *mut NcRawSharedOwner<IUnknown>) -> NcStatus {
+        let result = (|| {
+            // SAFETY: The registered constructor borrows the host's live reader for this call.
+            let mut reader = unsafe { ComMut::try_from_raw(source) }?;
+            if reader.begin_record(1)? != 1 || !reader.field(text("value"))? {
+                return Err(NC_E_INVALID_ARG);
+            }
+            reader.enter_value()?;
+            let len = reader.string_len()? as usize;
+            let mut scratch = [MaybeUninit::uninit(); CAPACITY];
+            let mut published = 0;
+            let copied = reader.copy_string(NcOutput::from_slots(0, &mut scratch, &mut published)?)? as usize;
+            if copied != len || published != len {
+                return Err(NC_E_INVALID_ARG);
+            }
+            // SAFETY: Successful publication identifies the initialized byte prefix.
+            let bytes = unsafe { core::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), published) };
+            let value = core::str::from_utf8(bytes).map_err(|_| NC_E_INVALID_ARG)?.to_owned();
+            reader.leave_value()?;
+            reader.end_record()?;
+            ComArc::<IUnknown>::try_new(ScratchString { value })
+        })();
+        match result {
+            Ok(owner) => {
+                // SAFETY: Success transfers this one credit into the host's writable output slot.
+                unsafe { out.write(owner.into_raw()) };
+                NC_OK
+            }
+            Err(status) => status,
+        }
+    }
+
+    #[test]
+    fn copies_a_short_string_into_scratch_larger_than_the_document_limit() {
+        const SCRATCH: usize = 512;
+        let graph = GraphLimits::default();
+        let mut source = ObjectFactoryRegistry::new(&crate::initialize_runtime()).unwrap();
+        source.register_arc::<ScratchString>().unwrap();
+        let original = ComArc::<IUnknown>::new(ScratchString { value: "ok".into() });
+        let registry = |constructor| {
+            let mut registry = ConstructorRegistry::default();
+            // SAFETY: The class type information and native constructor code remain live and immutable.
+            unsafe { registry.register(__ComSharedInner::<ScratchString>::type_info(), NcGuid::nil(), RegisteredFactory::Arc(constructor)) }.unwrap();
+            registry
+        };
+        let enough = registry(read::<SCRATCH>);
+        let too_small = registry(read::<1>);
+        for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
+            let codec = Format::new(factory.try_clone().unwrap(), Limits::default());
+            let bytes = save_arc(&codec, &source, &original, graph).unwrap();
+            assert!(bytes.len() < SCRATCH);
+            let restore_with = |registry, bytes_limit| {
+                let codec = Limits { bytes: bytes_limit, ..Limits::default() };
+                restore(registry, factory.as_com_ref(), &bytes, None, GraphBudget::new(codec, graph), false)
+            };
+            let RestoredRoot::Arc(owner) = restore_with(&enough, bytes.len()).unwrap() else {
+                panic!("shared class must restore as a shared owner");
+            };
+            // SAFETY: The registered native reader created a ScratchString in this live allocation.
+            let restored = unsafe { ScratchString::borrow_abi_ref(core::ptr::NonNull::new(owner.as_raw().object).unwrap()) }.unwrap();
+            assert_eq!(restored.value, "ok");
+            assert_eq!(restore_with(&too_small, bytes.len()).err(), Some(NC_E_OUT_OF_RANGE));
+            assert_eq!(restore_with(&enough, bytes.len() - 1).err(), Some(NC_E_OUT_OF_RANGE));
+        }
+    }
+}
+
 mod class_catalog {
     use super::*;
     use std::{cell::Cell, ptr};

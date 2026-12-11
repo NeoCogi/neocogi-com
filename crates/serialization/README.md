@@ -55,8 +55,9 @@ its exact failure cursor. The JSON parser/writer has no runtime dependencies
 beyond the SDK and Rust core/alloc libraries.
 Text floats must be finite and preserve their bits, including negative zero.
 
-See the [normative format contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/SERIALIZATION_FORMATS.md)
-for value grammar, limits, ownership and diagnostic semantics.
+The [current checkout's format contract](../../docs/contracts/SERIALIZATION_FORMATS.md)
+covers value grammar, limits, ownership, diagnostics and the optional graph assembly
+interface. Published SDK 0.4.0 uses its [release-tag format contract](https://github.com/NeoCogi/neocogi-com/blob/v0.4.0/docs/contracts/SERIALIZATION_FORMATS.md).
 
 From the SDK checkout, run `cargo xtask stage-serialization ./deploy` to build
 and stage the `nc-serialization` plugin. The min-size Cargo profile uses nightly,

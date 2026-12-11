@@ -429,10 +429,8 @@ impl IDeserializer for Reader<'_, '_, '_> {
     fn copy_string(&mut self, output: NcOutputWriter<'_, u8>) -> Result<u32, NcStatus> {
         self.attempt(|this| {
             this.require_value()?;
-            let expected = output.capacity();
-            if expected as usize > this.restore.budget.codec.bytes {
-                return Err(NC_E_OUT_OF_RANGE);
-            }
+            // The caller already owns the admitted output region. The codec
+            // checks how much of it the string needs and publishes that prefix.
             this.restore.codec.copy_string(output.forward()?)
         })
     }
