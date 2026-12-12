@@ -28,11 +28,20 @@ impl ISerializer for Writer {
             return Err(NC_E_INVALID_ARG);
         }
         self.value = Some(value);
+        self.open = false;
         Ok(())
     }
 
     fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         if self.open && name.as_slice() == b"value" { Ok(()) } else { Err(NC_E_INVALID_ARG) }
+    }
+
+    fn write_record(&mut self, fields: u32) -> Result<(), NcStatus> {
+        if self.open || self.value.is_some() || fields != 1 {
+            return Err(NC_E_INVALID_ARG);
+        }
+        self.open = true;
+        Ok(())
     }
 
     unsupported! {
@@ -48,38 +57,16 @@ impl ISerializer for Writer {
         fn serialize_f32(_: f32);
         fn serialize_f64(_: f64);
         fn serialize_string(_: NcCopyFromBufferOffset<'_, u8>);
-        fn begin_record(_: u32);
-        fn end_record();
-        fn begin_sequence(_: u32);
-        fn end_sequence();
-        fn begin_map(_: u32);
-        fn end_map();
-        fn begin_option(_: bool);
-        fn end_option();
-        fn begin_variant(_: u32, _: NcCopyFromBufferOffset<'_, u8>);
-        fn end_variant();
+        fn write_sequence(_: u32);
+        fn write_map(_: u32);
+        fn write_option(_: bool);
+        fn write_variant(_: u32, _: NcCopyFromBufferOffset<'_, u8>, _: bool);
         fn fail(_: NcStatus, _: NcCopyFromBufferOffset<'_, u8>);
         fn finish();
     }
 }
 
 impl builtin::IObjectWriter for Writer {
-    fn begin_object(&mut self, fields: u32) -> Result<(), NcStatus> {
-        if self.open || fields != 1 {
-            return Err(NC_E_INVALID_ARG);
-        }
-        self.open = true;
-        Ok(())
-    }
-
-    fn end_object(&mut self) -> Result<(), NcStatus> {
-        if !self.open || self.value.is_none() {
-            return Err(NC_E_INVALID_ARG);
-        }
-        self.open = false;
-        Ok(())
-    }
-
     unsupported! {
         fn write_arc(_: SharedBorrow<'_, IUnknown>);
         fn write_weak(_: WeakBorrow<'_, IUnknown>);
@@ -94,10 +81,9 @@ macro_rules! implementation {
 
         impl $api::IPersistable for $name {
             fn write(&self, mut writer: ComMut<'_, $api::IObjectWriterAbi>) -> Result<(), NcStatus> {
-                writer.begin_object(1)?;
+                writer.write_record(1)?;
                 writer.field(NcCopyFromBufferOffset::new(0, b"value"))?;
-                writer.serialize_u16(self.0)?;
-                writer.end_object()
+                writer.serialize_u16(self.0)
             }
         }
     };

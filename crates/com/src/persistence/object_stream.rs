@@ -23,65 +23,87 @@ pub trait ReadObject: Sized {
 /// Opens and writes the field record of one live persistence object.
 pub struct ObjectWriter<'call> {
     interface: ComMut<'call, IObjectWriterAbi>,
+    /// Unwritten children admitted by the current typed scope.
+    remaining: usize,
 }
 
 impl<'call> ObjectWriter<'call> {
     /// Wraps an exact live writer scope supplied by the current call.
     pub fn new(interface: ComMut<'call, IObjectWriterAbi>) -> Self {
-        Self { interface }
+        Self { interface, remaining: 1 }
     }
 
     /// Writes the provider's object body. The host owns its class and object identifiers.
     pub fn object(&mut self, fields: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        let result = (|| {
-            let fields = u32::try_from(fields).map_err(|_| NC_E_OUT_OF_RANGE)?;
-            self.interface.begin_object(fields)?;
-            write(self)?;
-            self.interface.end_object()
-        })();
-        self.finish_operation(result)
+        self.record(fields, write)
+    }
+
+    /// Claims one slot of this scope before issuing a value operation.
+    fn claim(&mut self) -> Result<(), NcStatus> {
+        self.remaining = self.remaining.checked_sub(1).ok_or(NC_E_INVALID_ARG)?;
+        Ok(())
+    }
+
+    /// Preserves the enclosing allowance even when the child body fails.
+    fn children(&mut self, count: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        let parent = core::mem::replace(&mut self.remaining, count);
+        let result = write(self);
+        let remaining = core::mem::replace(&mut self.remaining, parent);
+        result?;
+        if remaining == 0 { Ok(()) } else { Err(NC_E_INVALID_ARG) }
     }
 
     /// Writes a nested value's record inside the current object body.
     pub fn record(&mut self, fields: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         let result = (|| {
-            let fields = u32::try_from(fields).map_err(|_| NC_E_OUT_OF_RANGE)?;
-            self.interface.begin_record(fields)?;
-            write(self)?;
-            self.interface.end_record()
+            let abi_fields = u32::try_from(fields).map_err(|_| NC_E_OUT_OF_RANGE)?;
+            self.claim()?;
+            self.interface.write_record(abi_fields)?;
+            self.children(fields, write)
         })();
         self.finish_operation(result)
     }
 
-    /// Writes one field name and its value within the current record.
+    /// Writes one field name and exactly one value within the record.
     pub fn field(&mut self, name: &str, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        let result = self.interface.field(text(name)).and_then(|()| write(self));
+        let result = (|| {
+            self.claim()?;
+            self.interface.field(text(name))?;
+            self.children(1, write)
+        })();
+        self.finish_operation(result)
+    }
+
+    /// Writes exactly one element from a typed persistence provider.
+    #[doc(hidden)]
+    pub fn element(&mut self, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        let result = self.claim().and_then(|()| self.children(1, write));
         self.finish_operation(result)
     }
 
     /// Writes one ordinary typed value through the scoped format prefix.
     pub fn write_value<T: ComSerialize + ?Sized>(&mut self, value: &T) -> Result<(), NcStatus> {
-        let result = value.com_serialize(&mut Serializer::for_object(self.interface.as_com_mut()));
+        let result = self.claim().and_then(|()| Serializer::for_object(self.interface.as_com_mut()).write(value));
         self.finish_operation(result)
     }
 
     /// Writes an ordered collection and its exact number of elements.
     pub fn sequence(&mut self, count: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         let result = (|| {
-            let count = u32::try_from(count).map_err(|_| NC_E_OUT_OF_RANGE)?;
-            self.interface.begin_sequence(count)?;
-            write(self)?;
-            self.interface.end_sequence()
+            let abi_count = u32::try_from(count).map_err(|_| NC_E_OUT_OF_RANGE)?;
+            self.claim()?;
+            self.interface.write_sequence(abi_count)?;
+            self.children(count, write)
         })();
         self.finish_operation(result)
     }
 
-    /// Writes one named variant and its typed payload.
-    pub fn variant(&mut self, index: u32, name: &str, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+    /// Writes one named variant with the declared payload arity.
+    pub fn variant(&mut self, index: u32, name: &str, has_payload: bool, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         let result = (|| {
-            self.interface.begin_variant(index, text(name))?;
-            write(self)?;
-            self.interface.end_variant()
+            self.claim()?;
+            self.interface.write_variant(index, text(name), has_payload)?;
+            self.children(usize::from(has_payload), write)
         })();
         self.finish_operation(result)
     }
@@ -89,14 +111,14 @@ impl<'call> ObjectWriter<'call> {
     /// Writes a shared reference while retaining the caller's original credit.
     pub fn write_arc<I: ComInterface>(&mut self, owner: &ComArc<I>) -> Result<(), NcStatus> {
         let source = SharedBorrow::from_arc(owner);
-        let result = source.project::<IUnknown>().and_then(|source| self.interface.write_arc(source));
+        let result = self.claim().and_then(|()| source.project::<IUnknown>()).and_then(|source| self.interface.write_arc(source));
         self.finish_operation(result)
     }
 
     /// Writes a weak reference without promoting its target.
     pub fn write_weak<I: ComInterface>(&mut self, owner: &ComWeak<I>) -> Result<(), NcStatus> {
         let source = WeakBorrow::from_weak(owner);
-        let result = source.project::<IUnknown>().and_then(|source| self.interface.write_weak(source));
+        let result = self.claim().and_then(|()| source.project::<IUnknown>()).and_then(|source| self.interface.write_weak(source));
         self.finish_operation(result)
     }
 
@@ -114,7 +136,7 @@ impl<'call> ObjectWriter<'call> {
         IPersistableAbi: __NcSupportedBy<I>,
     {
         let source = BoxBorrow::from_box(owner);
-        let result = source.project::<IPersistableAbi>().and_then(|source| self.interface.write_box(source));
+        let result = self.claim().and_then(|()| source.project::<IPersistableAbi>()).and_then(|source| self.interface.write_box(source));
         self.finish_operation(result)
     }
 
@@ -133,23 +155,24 @@ impl<'call> ObjectWriter<'call> {
 /// Reads exactly one provider's fields under a live scoped object reader.
 pub struct ObjectReader<'call> {
     interface: ComMut<'call, IObjectReaderAbi>,
+    /// A nested typed record disagreed with the codec's admitted count.
+    unread_fields: bool,
 }
 
 impl<'call> ObjectReader<'call> {
     /// Wraps the exact native scope supplied by the constructor caller.
     pub fn new(interface: ComMut<'call, IObjectReaderAbi>) -> Self {
-        Self { interface }
+        Self { interface, unread_fields: false }
     }
 
     /// Reads the exact number of fields declared by a concrete class.
     pub fn record<T>(&mut self, fields: usize, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
         let result = (|| {
             let fields = u32::try_from(fields).map_err(|_| NC_E_OUT_OF_RANGE)?;
-            if self.interface.begin_record(fields)? != fields {
+            if self.interface.read_record(fields)? != fields {
                 return Err(NC_E_INVALID_ARG);
             }
             let value = read(self)?;
-            self.interface.end_record()?;
             Ok(value)
         })();
         self.finish_operation(result)
@@ -170,15 +193,15 @@ impl<'call> ObjectReader<'call> {
     pub fn read_value<T: ComDeserialize>(&mut self) -> Result<T, NcStatus> {
         let mut codec = Deserializer::for_object(self.interface.as_com_mut());
         let result = T::com_deserialize(&mut codec);
+        self.unread_fields |= codec.has_unread_fields();
         self.finish_operation(result)
     }
 
     /// Reads a counted collection with fallible storage and exact element scope.
     pub fn read_vec<T>(&mut self, mut read: impl FnMut(&mut Self) -> Result<T, NcStatus>) -> Result<crate::__alloc::vec::Vec<T>, NcStatus> {
         let result = (|| {
-            let count = self.interface.begin_sequence()? as usize;
+            let count = self.interface.read_sequence()? as usize;
             let values = crate::serialization::collect_sequence(count, || self.with_value(&mut read), || NC_E_OUT_OF_MEMORY)?;
-            self.interface.end_sequence()?;
             Ok(values)
         })();
         self.finish_operation(result)
@@ -187,11 +210,10 @@ impl<'call> ObjectReader<'call> {
     /// Reads a counted sequence with a declared exact arity.
     pub fn fixed_sequence<T>(&mut self, expected: usize, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
         let result = (|| {
-            if self.interface.begin_sequence()? as usize != expected {
+            if self.interface.read_sequence()? as usize != expected {
                 return Err(NC_E_INVALID_ARG);
             }
             let value = read(self)?;
-            self.interface.end_sequence()?;
             Ok(value)
         })();
         self.finish_operation(result)
@@ -203,8 +225,8 @@ impl<'call> ObjectReader<'call> {
     }
 
     /// Selects a variant by its declared wire ordinal and corresponding name.
-    pub fn variant(&mut self, names: &[&str]) -> Result<u32, NcStatus> {
-        let result = Deserializer::for_object(self.interface.as_com_mut()).variant(names);
+    pub fn variant(&mut self, cases: &[(&str, bool)]) -> Result<u32, NcStatus> {
+        let result = Deserializer::for_object(self.interface.as_com_mut()).variant(cases);
         self.finish_operation(result)
     }
 
@@ -212,8 +234,12 @@ impl<'call> ObjectReader<'call> {
     pub fn with_value<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
         let result = (|| {
             self.interface.enter_value()?;
-            let value = read(self)?;
+            let parent = core::mem::take(&mut self.unread_fields);
+            let value = read(self);
+            let unread = core::mem::replace(&mut self.unread_fields, parent);
+            let value = value?;
             self.interface.leave_value()?;
+            if unread { return Err(NC_E_INVALID_ARG); }
             Ok(value)
         })();
         self.finish_operation(result)
@@ -342,11 +368,8 @@ mod tests {
         fn leave_value(&mut self) -> Result<(), NcStatus> {
             Ok(())
         }
-        fn begin_record(&mut self, max: u32) -> Result<u32, NcStatus> {
+        fn read_record(&mut self, max: u32) -> Result<u32, NcStatus> {
             Ok(max)
-        }
-        fn end_record(&mut self) -> Result<(), NcStatus> {
-            Ok(())
         }
         fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<bool, NcStatus> {
             Ok(name.as_slice() == b"gain")
@@ -354,13 +377,10 @@ mod tests {
         fn deserialize_u16(&mut self) -> Result<u16, NcStatus> {
             Ok(self.0)
         }
-        fn begin_sequence(&mut self) -> Result<u32, NcStatus> {
+        fn read_sequence(&mut self) -> Result<u32, NcStatus> {
             Ok(3)
         }
-        fn end_sequence(&mut self) -> Result<(), NcStatus> {
-            Ok(())
-        }
-        fn variant_is(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>) -> Result<bool, NcStatus> {
+        fn variant_is(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, _has_payload: bool) -> Result<bool, NcStatus> {
             match (index, name.as_slice()) {
                 (0, b"None") => Ok(self.0 == 0),
                 (1, b"Some") => Ok(self.0 != 0),
@@ -384,9 +404,8 @@ mod tests {
             fn deserialize_f64() -> f64;
             fn string_len() -> u32;
             fn copy_string(_: NcOutputWriter<'_, u8>) -> u32;
-            fn option_present() -> bool;
-            fn begin_map() -> u32;
-            fn end_map() -> ();
+            fn read_option() -> bool;
+            fn read_map() -> u32;
             fn finish() -> ();
         }
     }

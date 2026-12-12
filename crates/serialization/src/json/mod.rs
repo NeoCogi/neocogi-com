@@ -113,7 +113,7 @@ impl Budget {
         Ok(())
     }
 }
-/// Matching end operations distinguish ordered sequences from key/value maps.
+/// Ordered sequences and key/value maps have distinct JSON representations.
 #[derive(Clone, Copy, PartialEq)]
 enum Ordered {
     Sequence,
@@ -128,13 +128,61 @@ enum WriteFrame {
         selected: Option<String>,
     },
     /// Maps contain exactly twice their pair count in alternating key/value order.
-    Ordered { kind: Ordered, expected: usize, values: Vec<Node> },
+    Ordered {
+        kind: Ordered,
+        expected: usize,
+        values: Vec<Node>,
+        /// A graph document captures its class table last and writes it first.
+        last_first: bool,
+    },
     /// The codec owns complete values while the host determines their final order.
     Assembly { values: Vec<Node>, trailing_first: bool },
-    /// Present options have one child, absent options have none.
-    Option { present: bool, child: Option<Node> },
-    /// Named cases have at most one payload value.
+    /// A present option waits for one complete child.
+    Option { child: Option<Node> },
+    /// A payload case waits for its one complete child.
     Variant { name: String, child: Option<Node> },
+}
+
+impl WriteFrame {
+    /// Counts complete children. Assembly commits through its explicit permutation.
+    fn is_complete(&self) -> bool {
+        match self {
+            Self::Record { expected, fields, selected } => fields.len() == *expected && selected.is_none(),
+            Self::Ordered { expected, values, .. } => values.len() == *expected,
+            Self::Option { child } | Self::Variant { child, .. } => child.is_some(),
+            Self::Assembly { .. } => false,
+        }
+    }
+
+    /// Materializes a counted frame after its last child, or immediately when empty.
+    fn into_node(self) -> Result<Node, NcStatus> {
+        match self {
+            Self::Record { fields, .. } => Ok(Node::Object(fields.finish())),
+            Self::Ordered { kind: Ordered::Sequence, mut values, last_first, .. } => {
+                if last_first {
+                    values.rotate_right(1);
+                }
+                Ok(Node::Array(values))
+            }
+            Self::Ordered { kind: Ordered::Map, expected, values, .. } => {
+                let mut values = values.into_iter();
+                let mut pairs = Vec::new();
+                pairs.try_reserve_exact(expected / 2).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+                while let Some(key) = values.next() {
+                    let value = values.next().ok_or(NC_E_INVALID_ARG)?;
+                    let mut pair = Vec::new();
+                    pair.try_reserve_exact(2).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+                    pair.push(key);
+                    pair.push(value);
+                    pairs.push(Node::Array(pair));
+                }
+                object("$map", Node::Array(pairs))
+            }
+            Self::Option { child } => object("$some", child.expect("completed option has a child")),
+            Self::Variant { name, child } => variant(name, child),
+            Self::Assembly { .. } => unreachable!("assembly completes with its permutation"),
+        }
+    }
 }
 /// Mutable text encoder state; committed bytes are inaccessible until finish.
 struct Writer {
@@ -190,8 +238,8 @@ impl Writer {
         self.frames.len() + 1 - usize::from(self.writing_trailing_sibling)
     }
 
-    /// Admits a value at its destination before spending budget. Variant payload
-    /// punctuation is charged with the payload, since the variant can be empty.
+    /// Admits a value at its destination before spending budget. Payload
+    /// punctuation is charged when admitting the child.
     fn begin_value(&mut self) -> Result<usize, NcStatus> {
         let attachment = match self.frames.last() {
             Some(WriteFrame::Record { expected, fields, selected: Some(_) }) if fields.len() < *expected => 0,
@@ -203,7 +251,7 @@ impl Writer {
                 }
                 usize::from(count > 0) // sequence separator; the parent owns sibling separators
             }
-            Some(WriteFrame::Option { present: true, child: None }) => 0,
+            Some(WriteFrame::Option { child: None }) => 0,
             Some(WriteFrame::Variant { child: None, .. }) => br#","$value":"#.len(),
             None if self.root.is_none() => 0,
             _ => return Err(NC_E_INVALID_ARG),
@@ -211,23 +259,42 @@ impl Writer {
         self.budget.enter(self.next_depth())?;
         Ok(attachment)
     }
-    /// Attaches one complete value to its selected parent, or the sole root.
-    fn store(&mut self, node: Node) -> Result<(), NcStatus> {
-        match self.frames.last_mut() {
-            Some(WriteFrame::Record { expected, fields, selected }) if fields.len() < *expected => {
-                let name = selected.take().ok_or(NC_E_INVALID_ARG)?;
-                fields.insert_unique(name, node)?;
+    /// Attaches one complete value and closes each now-complete ancestor.
+    fn store(&mut self, mut node: Node) -> Result<(), NcStatus> {
+        loop {
+            let Some(frame) = self.frames.last_mut() else {
+                if self.root.is_some() {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                self.root = Some(node);
+                return Ok(());
+            };
+            match frame {
+                WriteFrame::Record { expected, fields, selected } if fields.len() < *expected => {
+                    let name = selected.take().ok_or(NC_E_INVALID_ARG)?;
+                    fields.insert_unique(name, node)?;
+                }
+                WriteFrame::Ordered { expected, values, .. } if values.len() < *expected => try_push(values, node)?,
+                WriteFrame::Assembly { values, .. } => {
+                    try_push(values, node)?;
+                    self.writing_trailing_sibling = false;
+                }
+                WriteFrame::Option { child } | WriteFrame::Variant { child, .. } if child.is_none() => *child = Some(node),
+                _ => return Err(NC_E_INVALID_ARG),
             }
-            Some(WriteFrame::Ordered { expected, values, .. }) if values.len() < *expected => try_push(values, node)?,
-            Some(WriteFrame::Assembly { values, .. }) => {
-                try_push(values, node)?;
-                self.writing_trailing_sibling = false;
+            if !frame.is_complete() {
+                return Ok(());
             }
-            Some(WriteFrame::Option { present: true, child } | WriteFrame::Variant { child, .. }) if child.is_none() => *child = Some(node),
-            None if self.root.is_none() => self.root = Some(node),
-            _ => return Err(NC_E_INVALID_ARG),
+            node = self.frames.pop().expect("completed writer frame").into_node()?;
         }
-        Ok(())
+    }
+    /// Opens an admitted frame only when it has work left.
+    fn open(&mut self, frame: WriteFrame) -> Result<(), NcStatus> {
+        if frame.is_complete() {
+            self.store(frame.into_node()?)
+        } else {
+            try_push(&mut self.frames, frame)
+        }
     }
     /// Scalar operations consume exactly one logical value and no persistent scope.
     fn scalar(&mut self, node: Node) -> Result<(), NcStatus> {
@@ -260,45 +327,22 @@ impl Writer {
         };
         let pairs = count.checked_mul(per_pair).ok_or(NC_E_OUT_OF_RANGE)?;
         self.charge(&[attachment, framing, count.saturating_sub(1), pairs])?;
-        try_push(&mut self.frames, WriteFrame::Ordered { kind, expected, values: Vec::new() })
-    }
-    /// Completes a sequence or explicit arbitrary-key map, checking its end kind.
-    fn end_ordered(&mut self, expected_kind: Ordered, last_first: bool) -> Result<(), NcStatus> {
-        let Some(WriteFrame::Ordered { kind, expected, mut values }) = self.frames.pop() else {
-            return Err(NC_E_INVALID_ARG);
-        };
-        if kind != expected_kind || values.len() != expected {
-            return Err(NC_E_INVALID_ARG);
-        }
-        let node = if kind == Ordered::Sequence {
-            if last_first {
-                if values.is_empty() {
-                    return Err(NC_E_INVALID_ARG);
-                }
-                values.rotate_right(1);
-            }
-            Node::Array(values)
-        } else {
-            let mut values = values.into_iter();
-            let mut pairs = Vec::new();
-            pairs.try_reserve_exact(expected / 2).map_err(|_| NC_E_OUT_OF_MEMORY)?;
-            while let Some(key) = values.next() {
-                let value = values.next().ok_or(NC_E_INVALID_ARG)?;
-                let mut pair = Vec::new();
-                pair.try_reserve_exact(2).map_err(|_| NC_E_OUT_OF_MEMORY)?;
-                pair.push(key);
-                pair.push(value);
-                pairs.push(Node::Array(pair));
-            }
-            object("$map", Node::Array(pairs))?
-        };
-        self.store(node)
+        self.open(WriteFrame::Ordered { kind, expected, values: Vec::new(), last_first: false })
     }
 }
 /// Constructs fixed framing without admitting an application field implicitly.
 fn object(name: &str, value: Node) -> Result<Node, NcStatus> {
     let mut fields = PendingMembers::default();
     fields.insert_unique(copy_text(name)?, value)?;
+    Ok(Node::Object(fields.finish()))
+}
+/// Writes a case name and its optional payload without changing the JSON shape.
+fn variant(name: String, child: Option<Node>) -> Result<Node, NcStatus> {
+    let mut fields = PendingMembers::default();
+    fields.insert_unique(copy_text("$case")?, Node::String(name))?;
+    if let Some(child) = child {
+        fields.insert_unique(copy_text("$value")?, child)?;
+    }
     Ok(Node::Object(fields.finish()))
 }
 /// Validates whole UTF-8 buffer semantics before any implementation copies it.
@@ -313,7 +357,7 @@ fn text(value: NcCopyFromBufferOffset<'_, u8>) -> Result<&str, NcStatus> {
 enum ReadValue {
     /// Typed operations have not yet selected this syntax value.
     Unread(Node),
-    /// A scalar or explicitly closed container has been consumed.
+    /// A scalar has been consumed, or the admitted string has been copied.
     Done,
     /// A validated string waits for one fresh-output copy.
     String(String),
@@ -444,16 +488,20 @@ impl Reader {
         self.values.push(ReadValue::Unread(node));
         Ok(())
     }
-    /// Containers with explicit end methods must reach Done before scope exit.
+    /// Validates complete consumption before retiring the typed scope.
     fn leave(&mut self) -> Result<(), NcStatus> {
-        match self.values.last() {
-            Some(ReadValue::Done | ReadValue::Option(None) | ReadValue::Variant { child: None, matched: true, .. }) => {
-                self.values.pop();
-                self.paths.pop();
-                Ok(())
-            }
-            _ => Err(NC_E_INVALID_ARG),
+        let complete = match self.values.last() {
+            Some(ReadValue::Done | ReadValue::Option(None) | ReadValue::Variant { child: None, matched: true, .. }) => true,
+            Some(ReadValue::Record { fields, selected: None, .. }) => fields.is_empty(),
+            Some(ReadValue::Ordered { values, .. }) => values.is_empty(),
+            _ => false,
+        };
+        if !complete {
+            return Err(NC_E_INVALID_ARG);
         }
+        self.values.pop();
+        self.paths.pop();
+        Ok(())
     }
     /// Checks the scalar's syntax category before converting its declared width.
     fn number(&mut self) -> Result<Number, NcStatus> {
@@ -501,13 +549,6 @@ impl Reader {
         };
         *self.values.last_mut().ok_or(NC_E_INVALID_ARG)? = ReadValue::Ordered { kind, values, index: 0 };
         u32::try_from(count).map_err(|_| NC_E_OUT_OF_RANGE)
-    }
-    /// Requires an empty ordered container and its matching end method.
-    fn end_ordered(&mut self, expected: Ordered) -> Result<(), NcStatus> {
-        match self.take()? {
-            ReadValue::Ordered { kind, values, .. } if kind == expected && values.is_empty() => Ok(()),
-            _ => Err(NC_E_INVALID_ARG),
-        }
     }
 }
 
@@ -577,7 +618,7 @@ impl ISerializationFormat for JsonFormat {
     }
 }
 impl ISerializationSequenceAssembly for JsonSerializer {
-    fn begin_sequence_assembly(&mut self, trailing_first: bool) -> Result<bool, NcStatus> {
+    fn begin_sequence_assembly(&mut self, trailing_first: bool, last_first: bool) -> Result<bool, NcStatus> {
         self.writer.phase.admit()?;
         if !self.sequence_assembly {
             return Ok(false);
@@ -585,16 +626,31 @@ impl ISerializationSequenceAssembly for JsonSerializer {
         self.writer.run("begin_sequence_assembly", |writer| {
             // A trailing sibling is meaningful only as another value in the parent sequence.
             if trailing_first
-                && !matches!(writer.frames.last(), Some(WriteFrame::Ordered { kind: Ordered::Sequence, expected, values }) if expected - values.len() >= 2)
+                && !matches!(writer.frames.last(), Some(WriteFrame::Ordered { kind: Ordered::Sequence, expected, values, .. }) if expected - values.len() >= 2)
             {
                 return Err(NC_E_INVALID_ARG);
             }
             if writer.frames.iter().any(|frame| matches!(frame, WriteFrame::Assembly { .. })) {
                 return Err(NC_E_INVALID_ARG);
             }
+            if last_first
+                && !matches!(writer.frames.as_slice(), [WriteFrame::Ordered {
+                    kind: Ordered::Sequence, expected: 3, values, last_first: false
+                }] if values.is_empty())
+            {
+                return Err(NC_E_INVALID_ARG);
+            }
             let attachment = writer.begin_value()?;
             writer.charge(&[attachment, b"[]".len()])?;
             writer.frames.try_reserve(1).map_err(|_| NC_E_OUT_OF_MEMORY)?;
+            if last_first {
+                // The opted-in document must remember this order before the
+                // last successful child completes its counted parent.
+                let [WriteFrame::Ordered { last_first, .. }] = writer.frames.as_mut_slice() else {
+                    unreachable!("last-first document parent was admitted");
+                };
+                *last_first = true;
+            }
             writer.frames.push(WriteFrame::Assembly { values: Vec::new(), trailing_first });
             writer.writing_trailing_sibling = trailing_first;
             Ok(true)
@@ -632,10 +688,6 @@ impl ISerializationSequenceAssembly for JsonSerializer {
             }
             Ok(())
         })
-    }
-
-    fn end_sequence_with_last_first(&mut self) -> Result<(), NcStatus> {
-        self.writer.run("end_sequence_with_last_first", |writer| writer.end_ordered(Ordered::Sequence, true))
     }
 }
 
@@ -771,20 +823,17 @@ impl ISerializer for JsonSerializer {
             w.store(Node::String(copy_text(value)?))
         })
     }
-    fn begin_record(&mut self, count: u32) -> Result<(), NcStatus> {
-        self.writer.run("begin_record", |w| {
+    fn write_record(&mut self, count: u32) -> Result<(), NcStatus> {
+        self.writer.run("write_record", |w| {
             let attachment = w.begin_value()?;
             let count = count as usize;
             w.budget.collection(count, 1)?;
             w.charge(&[attachment, b"{}".len(), count.saturating_sub(1)])?;
-            try_push(
-                &mut w.frames,
-                WriteFrame::Record {
-                    expected: count,
-                    fields: PendingMembers::default(),
-                    selected: None,
-                },
-            )
+            w.open(WriteFrame::Record {
+                expected: count,
+                fields: PendingMembers::default(),
+                selected: None,
+            })
         })
     }
     fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
@@ -804,58 +853,35 @@ impl ISerializer for JsonSerializer {
             Ok(())
         })
     }
-    fn end_record(&mut self) -> Result<(), NcStatus> {
-        self.writer.run("end_record", |w| match w.frames.pop() {
-            Some(WriteFrame::Record { expected, fields, selected: None }) if fields.len() == expected => w.store(Node::Object(fields.finish())),
-            _ => Err(NC_E_INVALID_ARG),
-        })
+    fn write_sequence(&mut self, count: u32) -> Result<(), NcStatus> {
+        self.writer.run("write_sequence", |w| w.ordered(Ordered::Sequence, count))
     }
-    fn begin_sequence(&mut self, count: u32) -> Result<(), NcStatus> {
-        self.writer.run("begin_sequence", |w| w.ordered(Ordered::Sequence, count))
+    fn write_map(&mut self, count: u32) -> Result<(), NcStatus> {
+        self.writer.run("write_map", |w| w.ordered(Ordered::Map, count))
     }
-    fn end_sequence(&mut self) -> Result<(), NcStatus> {
-        self.writer.run("end_sequence", |w| w.end_ordered(Ordered::Sequence, false))
-    }
-    fn begin_map(&mut self, count: u32) -> Result<(), NcStatus> {
-        self.writer.run("begin_map", |w| w.ordered(Ordered::Map, count))
-    }
-    fn end_map(&mut self) -> Result<(), NcStatus> {
-        self.writer.run("end_map", |w| w.end_ordered(Ordered::Map, false))
-    }
-    fn begin_option(&mut self, present: bool) -> Result<(), NcStatus> {
-        self.writer.run("begin_option", |w| {
+    fn write_option(&mut self, present: bool) -> Result<(), NcStatus> {
+        self.writer.run("write_option", |w| {
             let attachment = w.begin_value()?;
             let framing = if present { br#"{"$some":}"#.len() } else { b"null".len() };
             w.charge(&[attachment, framing])?;
-            try_push(&mut w.frames, WriteFrame::Option { present, child: None })
+            if present {
+                w.open(WriteFrame::Option { child: None })
+            } else {
+                w.store(Node::Null)
+            }
         })
     }
-    fn end_option(&mut self) -> Result<(), NcStatus> {
-        self.writer.run("end_option", |w| match w.frames.pop() {
-            Some(WriteFrame::Option { present: false, child: None }) => w.store(Node::Null),
-            Some(WriteFrame::Option { present: true, child: Some(child) }) => w.store(object("$some", child)?),
-            _ => Err(NC_E_INVALID_ARG),
-        })
-    }
-    fn begin_variant(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
-        self.writer.run("begin_variant", |w| {
+    fn write_variant(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<(), NcStatus> {
+        self.writer.run("write_variant", |w| {
             let name = text(name)?;
             let attachment = w.begin_value()?;
             w.charge(&[attachment, br#"{"$case":""}"#.len(), name.len()])?;
-            try_push(&mut w.frames, WriteFrame::Variant { name: copy_text(name)?, child: None })
-        })
-    }
-    fn end_variant(&mut self) -> Result<(), NcStatus> {
-        self.writer.run("end_variant", |w| {
-            let Some(WriteFrame::Variant { name, child }) = w.frames.pop() else {
-                return Err(NC_E_INVALID_ARG);
-            };
-            let mut fields = PendingMembers::default();
-            fields.insert_unique(copy_text("$case")?, Node::String(name))?;
-            if let Some(child) = child {
-                fields.insert_unique(copy_text("$value")?, child)?;
+            let name = copy_text(name)?;
+            if has_payload {
+                w.open(WriteFrame::Variant { name, child: None })
+            } else {
+                w.store(variant(name, None)?)
             }
-            w.store(Node::Object(fields.finish()))
         })
     }
     fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
@@ -883,7 +909,12 @@ impl IDeserializer for JsonDeserializer {
         self.reader.run("enter_value", Reader::enter)
     }
     fn leave_value(&mut self) -> Result<(), NcStatus> {
-        self.reader.run("leave_value", Reader::leave)
+        let operation = if matches!(self.reader.values.last(), Some(ReadValue::Record { .. })) {
+            "leave_record"
+        } else {
+            "leave_value"
+        };
+        self.reader.run(operation, Reader::leave)
     }
     fn deserialize_unit(&mut self) -> Result<(), NcStatus> {
         self.reader.run("deserialize_unit", |r| match r.unread()? {
@@ -1005,8 +1036,8 @@ impl IDeserializer for JsonDeserializer {
             Ok(value.len() as u32)
         })
     }
-    fn option_present(&mut self) -> Result<bool, NcStatus> {
-        self.reader.run("option_present", |r| {
+    fn read_option(&mut self) -> Result<bool, NcStatus> {
+        self.reader.run("read_option", |r| {
             let child = match r.unread()? {
                 Node::Null => None,
                 Node::Object(mut fields) if fields.len() == 1 => Some(fields.remove("$some").ok_or(NC_E_INVALID_ARG)?),
@@ -1017,8 +1048,8 @@ impl IDeserializer for JsonDeserializer {
             Ok(present)
         })
     }
-    fn begin_record(&mut self, maximum: u32) -> Result<u32, NcStatus> {
-        self.reader.run("begin_record", |r| {
+    fn read_record(&mut self, maximum: u32) -> Result<u32, NcStatus> {
+        self.reader.run("read_record", |r| {
             let Node::Object(fields) = r.unread()? else {
                 return Err(NC_E_INVALID_ARG);
             };
@@ -1046,25 +1077,13 @@ impl IDeserializer for JsonDeserializer {
             }
         })
     }
-    fn end_record(&mut self) -> Result<(), NcStatus> {
-        self.reader.run("end_record", |r| match r.take()? {
-            ReadValue::Record { fields, selected: None, .. } if fields.is_empty() => Ok(()),
-            _ => Err(NC_E_INVALID_ARG),
-        })
+    fn read_sequence(&mut self) -> Result<u32, NcStatus> {
+        self.reader.run("read_sequence", |r| r.ordered(Ordered::Sequence))
     }
-    fn begin_sequence(&mut self) -> Result<u32, NcStatus> {
-        self.reader.run("begin_sequence", |r| r.ordered(Ordered::Sequence))
+    fn read_map(&mut self) -> Result<u32, NcStatus> {
+        self.reader.run("read_map", |r| r.ordered(Ordered::Map))
     }
-    fn end_sequence(&mut self) -> Result<(), NcStatus> {
-        self.reader.run("end_sequence", |r| r.end_ordered(Ordered::Sequence))
-    }
-    fn begin_map(&mut self) -> Result<u32, NcStatus> {
-        self.reader.run("begin_map", |r| r.ordered(Ordered::Map))
-    }
-    fn end_map(&mut self) -> Result<(), NcStatus> {
-        self.reader.run("end_map", |r| r.end_ordered(Ordered::Map))
-    }
-    fn variant_is(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>) -> Result<bool, NcStatus> {
+    fn variant_is(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<bool, NcStatus> {
         self.reader.run("variant_is", |r| {
             let name = text(name)?;
             if matches!(r.values.last(), Some(ReadValue::Unread(_))) {
@@ -1081,9 +1100,15 @@ impl IDeserializer for JsonDeserializer {
                 *r.values.last_mut().ok_or(NC_E_INVALID_ARG)? = ReadValue::Variant { name: case, child, matched: false };
             }
             match r.values.last_mut() {
-                Some(ReadValue::Variant { name: case, matched, .. }) if !*matched => {
-                    *matched = case == name;
-                    Ok(*matched)
+                Some(ReadValue::Variant { name: case, child, matched }) if !*matched => {
+                    if case != name {
+                        return Ok(false);
+                    }
+                    if child.is_some() != has_payload {
+                        return Err(NC_E_INVALID_ARG);
+                    }
+                    *matched = true;
+                    Ok(true)
                 }
                 _ => Err(NC_E_INVALID_ARG),
             }
@@ -1254,11 +1279,11 @@ fn expectation(operation: &str) -> &str {
         "deserialize_f32" => "expected finite f32",
         "deserialize_f64" => "expected finite f64",
         "string_len" => "expected UTF-8 string",
-        "begin_record" => "expected record with declared fields",
-        "end_record" => "unknown or unconsumed record fields",
-        "begin_sequence" => "expected sequence",
-        "begin_map" => "expected map entries",
-        "leave_value" => "incomplete value or unclosed container",
+        "read_record" => "expected record with declared fields",
+        "leave_record" => "unknown or unconsumed record fields",
+        "read_sequence" => "expected sequence",
+        "read_map" => "expected map entries",
+        "leave_value" => "incomplete value",
         "finish" => "incomplete document",
         _ => operation,
     }

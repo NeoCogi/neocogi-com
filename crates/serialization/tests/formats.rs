@@ -152,20 +152,93 @@ fn nonempty_sequence_preflights_its_next_depth() {
                 let mut writer = format.serializer().unwrap();
                 let mut view = writer.as_com_mut();
                 for _ in 1..ceiling {
-                    view.begin_sequence(1).unwrap();
+                    view.write_sequence(1).unwrap();
                 }
                 if count == 0 {
-                    view.begin_sequence(0).unwrap();
-                    for _ in 0..ceiling {
-                        view.end_sequence().unwrap();
-                    }
+                    view.write_sequence(0).unwrap();
                     view.finish().unwrap();
                 } else {
-                    assert_eq!(view.begin_sequence(1), Err(NC_E_OUT_OF_RANGE), "{name} at {depth}");
+                    assert_eq!(view.write_sequence(1), Err(NC_E_OUT_OF_RANGE), "{name} at {depth}");
                     assert_eq!(view.finish(), Err(NC_E_OUT_OF_RANGE), "{name} is terminal");
                 }
             }
         }
+    }
+}
+
+/// A malformed nested writer stops before an extra value can fill a sibling slot.
+#[test]
+fn typed_nested_writers_cannot_fill_their_parents_next_slot() {
+    use neocogi_com_sdk::{NC_E_INVALID_ARG, NcStatus};
+    use neocogi_com_sdk::serialization::Serializer;
+
+    fn two_values(writer: &mut Serializer<'_>) -> Result<(), NcStatus> {
+        writer.write(&7u8)?;
+        writer.write(&8u8)
+    }
+
+    struct Twice;
+    impl ComSerialize for Twice {
+        fn com_serialize(&self, writer: &mut Serializer<'_>) -> Result<(), NcStatus> {
+            two_values(writer)
+        }
+    }
+
+    struct Parent {
+        delegated: bool,
+    }
+    impl ComSerialize for Parent {
+        fn com_serialize(&self, writer: &mut Serializer<'_>) -> Result<(), NcStatus> {
+            writer.sequence(2, |writer| {
+                let overrun = if self.delegated {
+                    writer.write(&Twice)
+                } else {
+                    writer.sequence(1, two_values)
+                };
+                assert_eq!(overrun, Err(NC_E_INVALID_ARG));
+                // The parent still has a slot, but the first failure is terminal.
+                writer.write(&9u8)
+            })
+        }
+    }
+
+    for (name, format) in formats() {
+        for delegated in [false, true] {
+            assert_eq!(format.serialize_status(&Parent { delegated }), Err(NC_E_INVALID_ARG), "{name}");
+        }
+        let nested = [vec![7u8], vec![9u8]];
+        let bytes = format.serialize(&nested).unwrap();
+        assert_eq!(format.deserialize::<[Vec<u8>; 2]>(&bytes).unwrap(), nested);
+    }
+}
+
+/// The last typed child can supply its value, but only the document driver can publish it.
+#[test]
+fn last_typed_child_cannot_finish_the_document() {
+    use neocogi_com_sdk::{NC_E_INVALID_ARG, NcStatus};
+    use neocogi_com_sdk::serialization::{ISerializationOutputAbi, Serializer};
+
+    struct CommitFromChild;
+    impl ComSerialize for CommitFromChild {
+        fn com_serialize(&self, writer: &mut Serializer<'_>) -> Result<(), NcStatus> {
+            writer.serialize(&1u32)
+        }
+    }
+
+    struct Parent;
+    impl ComSerialize for Parent {
+        fn com_serialize(&self, writer: &mut Serializer<'_>) -> Result<(), NcStatus> {
+            writer.sequence(2, |writer| {
+                writer.write(&0u32)?;
+                writer.write(&CommitFromChild)
+            })
+        }
+    }
+
+    for (name, format) in formats() {
+        let mut session = format.serializer().unwrap();
+        assert_eq!(Serializer::new(session.as_com_mut()).serialize(&Parent), Err(NC_E_INVALID_ARG), "{name}");
+        assert!(session.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().is_err(), "{name}");
     }
 }
 
@@ -184,6 +257,10 @@ fn named_formats_validate_syntax_and_schema() {
     for (name, format) in formats().into_iter().filter(|(name, _)| *name != "ncb") {
         let good = br#"{"count":7}"#;
         assert_eq!(format.deserialize::<Defaults>(good).unwrap(), Defaults { first: false, count: 7 });
+        assert_eq!(
+            format.deserialize::<Defaults>(br#"{"first":true}"#).unwrap(),
+            Defaults { first: true, count: 0 }
+        );
         let invalid: Vec<&[u8]> = vec![
             br#"{"count":7,"count":8}"#,
             br#"{"count":7,"extra":0}"#,

@@ -2,13 +2,13 @@
 
 use super::*;
 use core::sync::atomic::{AtomicUsize, Ordering};
-use neocogi_com_sdk::{ComObject, ComSerialize, INcBytesAbi, NC_E_NOT_FOUND, NcBytes, __ComSharedInner, com_object, guid_from_qualified_name};
+use neocogi_com_sdk::{ComObject, INcBytesAbi, NC_E_NOT_FOUND, NcBytes, NcOutputBuffer, __ComSharedInner, com_object, guid_from_qualified_name};
 use neocogi_com_sdk::persistence::{
     GraphLimits, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectFactoryRegistry, ObjectReader, ObjectWriter,
     ReadObject, WeakSlot, read_arc_for, restore_arc,
     restore_arc_with_context, restore_box, save_arc, save_box,
 };
-use neocogi_com_sdk::serialization::{ISerializationFormat, ISerializerAbi, Limits, Serializer};
+use neocogi_com_sdk::serialization::{ISerializationFormat, ISerializationOutputAbi, ISerializerAbi, Limits, Serializer};
 
 static CONSTRUCTIONS: AtomicUsize = AtomicUsize::new(0);
 static DROPS: AtomicUsize = AtomicUsize::new(0);
@@ -88,15 +88,21 @@ macro_rules! persistence_facet {
                             Ok(())
                         }
                         2 => {
-                            writer.begin_object(1)?;
+                            writer.write_record(1)?;
                             writer.field(NcCopyFromBufferOffset::new(1, b"offset"))?;
                             unreachable!("an offset field must fail during discovery")
                         }
                         3 => {
-                            writer.begin_object(1)?;
+                            writer.write_record(1)?;
                             writer.field(text("invalid_case"))?;
-                            writer.begin_variant(0, NcCopyFromBufferOffset::new(0, &[0xff]))?;
+                            writer.write_variant(0, NcCopyFromBufferOffset::new(0, &[0xff]), false)?;
                             unreachable!("an invalid UTF-8 case must fail during discovery")
+                        }
+                        4 => writer.write_record(1),
+                        5 => {
+                            writer.write_record(0)?;
+                            let _ = writer.write_record(0);
+                            Ok(())
                         }
                         _ => self.write_fields(&mut ObjectWriter::new(writer)),
                     }
@@ -170,8 +176,12 @@ struct Document {
     scenario: Scenario,
 }
 
-impl ComSerialize for Document {
-    fn com_serialize(&self, out: &mut Serializer<'_>) -> Result<(), NcStatus> {
+impl Document {
+    fn encode(&self, format: &Format) -> Result<Vec<u8>, NcStatus> {
+        encode_document(format, |out| self.write(out))
+    }
+
+    fn write(&self, out: &mut ComMut<'_, ISerializerAbi>) -> Result<(), NcStatus> {
         let current_leaf = Leaf::com_typeid().guid;
         let leaf = if matches!(self.scenario, Scenario::Alias { .. }) { LEAF_ALIAS } else { current_leaf };
         let root = Root::com_typeid().guid;
@@ -185,71 +195,61 @@ impl ComSerialize for Document {
         }
         types.sort_unstable_by_key(|id| id.to_uuid_bytes());
         let index = |guid: NcGuid| types.iter().position(|&candidate| candidate == guid).unwrap() as u32;
-        out.begin_sequence(3)?;
-        types.com_serialize(out)?;
+        out.write_sequence(3)?;
+        Serializer::new(out.as_com_mut()).write(types.as_slice())?;
         if matches!(self.scenario, Scenario::UnknownType) {
-            out.begin_sequence(0)?;
-            out.end_sequence()?;
-            reference(out, 0, "ArcRef", ROOT_ID)?;
-            return out.end_sequence();
+            out.write_sequence(0)?;
+            return reference(out, 0, "ArcRef", ROOT_ID);
         }
-        out.begin_sequence(2)?;
+        out.write_sequence(2)?;
         let mut definitions: [(NcGuid, NcGuid); 2] = [(LEAF_ID, leaf), (ROOT_ID, root)];
         if matches!(self.scenario, Scenario::ForwardArc) {
             definitions.swap(0, 1);
         }
         for (id, class) in definitions {
-            out.begin_record(3)?;
-            out.field("id")?;
-            id.com_serialize(out)?;
-            out.field("type_index")?;
-            index(class).com_serialize(out)?;
-            out.field("fields")?;
+            out.write_record(3)?;
+            out.field(text("id"))?;
+            Serializer::new(out.as_com_mut()).write(&id)?;
+            out.field(text("type_index"))?;
+            out.serialize_u32(index(class))?;
+            out.field(text("fields"))?;
             if id == LEAF_ID {
-                out.begin_record(1)?;
-                out.field("parent")?;
+                out.write_record(1)?;
+                out.field(text("parent"))?;
                 let id = if matches!(self.scenario, Scenario::MissingWeak) { WRONG_ID } else { ROOT_ID };
                 reference(out, 1, "WeakRef", id)?;
             } else {
-                out.begin_record(3)?;
-                out.field("first")?;
+                out.write_record(3)?;
+                out.field(text("first"))?;
                 reference(out, 0, "ArcRef", LEAF_ID)?;
-                out.field("second")?;
+                out.field(text("second"))?;
                 reference(out, 0, "ArcRef", LEAF_ID)?;
-                out.field("inline")?;
+                out.field(text("inline"))?;
                 inline_box(out, index(boxed), 37)?;
             }
-            out.end_record()?;
-            out.end_record()?;
         }
-        out.end_sequence()?;
         if matches!(self.scenario, Scenario::BoxedRootWithExtra) {
-            inline_box(out, index(boxed), 42)?;
+            inline_box(out, index(boxed), 42)
         } else {
-            reference(out, 0, "ArcRef", ROOT_ID)?;
+            reference(out, 0, "ArcRef", ROOT_ID)
         }
-        out.end_sequence()
     }
 }
 
-fn reference(out: &mut Serializer<'_>, tag: u32, name: &str, target: NcGuid) -> Result<(), NcStatus> {
-    out.begin_variant(tag, name)?;
-    target.com_serialize(out)?;
-    out.end_variant()
+fn reference(out: &mut ComMut<'_, ISerializerAbi>, tag: u32, name: &str, target: NcGuid) -> Result<(), NcStatus> {
+    out.write_variant(tag, text(name), true)?;
+    Serializer::new(out.as_com_mut()).write(&target)
 }
 
-fn inline_box(out: &mut Serializer<'_>, type_index: u32, gain: u16) -> Result<(), NcStatus> {
-    out.begin_variant(2, "InlineBox")?;
-    out.begin_record(2)?;
-    out.field("type_index")?;
-    type_index.com_serialize(out)?;
-    out.field("fields")?;
-    out.begin_record(1)?;
-    out.field("gain")?;
-    gain.com_serialize(out)?;
-    out.end_record()?;
-    out.end_record()?;
-    out.end_variant()
+fn inline_box(out: &mut ComMut<'_, ISerializerAbi>, type_index: u32, gain: u16) -> Result<(), NcStatus> {
+    out.write_variant(2, text("InlineBox"), true)?;
+    out.write_record(2)?;
+    out.field(text("type_index"))?;
+    out.serialize_u32(type_index)?;
+    out.field(text("fields"))?;
+    out.write_record(1)?;
+    out.field(text("gain"))?;
+    out.serialize_u16(gain)
 }
 
 /// A foreign format can accept the caller's limits and open a more permissive session.
@@ -267,27 +267,30 @@ impl ISerializationFormat for UnboundedFormat {
 }
 
 /// An inline boxed root needs no shared definitions.
-struct BoxedDocument;
+fn boxed_document(format: &Format) -> Result<Vec<u8>, NcStatus> {
+    encode_document(format, |out| {
+        out.write_sequence(3)?;
+        Serializer::new(out.as_com_mut()).write(&[Boxed::com_typeid().guid])?;
+        out.write_sequence(0)?;
+        inline_box(out, 0, 42)
+    })
+}
 
-impl ComSerialize for BoxedDocument {
-    fn com_serialize(&self, out: &mut Serializer<'_>) -> Result<(), NcStatus> {
-        out.begin_sequence(3)?;
-        [Boxed::com_typeid().guid].com_serialize(out)?;
-        out.begin_sequence(0)?;
-        out.end_sequence()?;
-        out.begin_variant(2, "InlineBox")?;
-        out.begin_record(2)?;
-        out.field("type_index")?;
-        0u32.com_serialize(out)?;
-        out.field("fields")?;
-        out.begin_record(1)?;
-        out.field("gain")?;
-        42u16.com_serialize(out)?;
-        out.end_record()?;
-        out.end_record()?;
-        out.end_variant()?;
-        out.end_sequence()
+/// Finishes the independent raw format stream and reads its published bytes.
+fn encode_document(
+    format: &Format,
+    write: impl FnOnce(&mut ComMut<'_, ISerializerAbi>) -> Result<(), NcStatus>,
+) -> Result<Vec<u8>, NcStatus> {
+    let mut codec = format.serializer()?;
+    write(&mut codec.as_com_mut())?;
+    codec.as_com_mut().finish()?;
+    let output = codec.query_ref::<ISerializationOutputAbi>()?;
+    let len = output.byte_len()? as usize;
+    let mut bytes = NcOutputBuffer::<u8>::new();
+    if output.copy_to(bytes.output(0, len))? as usize != len || bytes.len() != len {
+        return Err(NC_E_INVALID_ARG);
     }
+    Ok(bytes.into_vec())
 }
 
 #[test]
@@ -326,7 +329,7 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         CONSTRUCTIONS.store(0, Ordering::Relaxed);
         DROPS.store(0, Ordering::Relaxed);
         BOUND_WEAKS_AT_DROP.store(0, Ordering::Relaxed);
-        let good = codec.serialize_status(&Document { scenario: Scenario::Live }).unwrap();
+        let good = Document { scenario: Scenario::Live }.encode(&codec).unwrap();
         let owner = restore_arc_with_context::<IUnknown>(&codec, &registry, &good, Some(&context), GraphLimits::default()).unwrap();
         let allocation = |object: *mut core::ffi::c_void| core::ptr::NonNull::new(object).unwrap();
         // SAFETY: these owners were privately constructed by the exact registered class readers.
@@ -352,9 +355,9 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         WRITE_FAULT.store(0, Ordering::Relaxed);
         assert_eq!(refused, Err(NC_E_OUT_OF_MEMORY));
         assert_eq!(WRITES.load(Ordering::Relaxed), 1);
-        for malformed_name in [2, 3] {
+        for malformed_body in [2, 3, 4, 5] {
             WRITES.store(0, Ordering::Relaxed);
-            WRITE_FAULT.store(malformed_name, Ordering::Relaxed);
+            WRITE_FAULT.store(malformed_body, Ordering::Relaxed);
             let refused = save_arc(&codec, &registry, &owner, GraphLimits::default());
             WRITE_FAULT.store(0, Ordering::Relaxed);
             assert_eq!(refused, Err(NC_E_INVALID_ARG));
@@ -365,7 +368,7 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         assert_eq!(DROPS.load(Ordering::Relaxed), 6);
         assert_eq!(BOUND_WEAKS_AT_DROP.load(Ordering::Relaxed), 2);
 
-        let bytes = codec.serialize_status(&BoxedDocument).unwrap();
+        let bytes = boxed_document(&codec).unwrap();
         let boxed = restore_box::<IUnknown>(&codec, &registry, &bytes, GraphLimits::default()).unwrap();
         assert_eq!(boxed.com_typeid(), Boxed::com_typeid());
         // SAFETY: The registered boxed constructor is the sole producer of this fixture.
@@ -391,7 +394,7 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
 
         CONSTRUCTIONS.store(0, Ordering::Relaxed);
         DROPS.store(0, Ordering::Relaxed);
-        let queued_root = codec.serialize_status(&Document { scenario: Scenario::BoxedRootWithExtra }).unwrap();
+        let queued_root = Document { scenario: Scenario::BoxedRootWithExtra }.encode(&codec).unwrap();
         let limit = GraphLimits { objects: 3, ..GraphLimits::default() };
         assert_eq!(restore_box::<IUnknown>(&codec, &registry, &queued_root, limit).err(), Some(NC_E_OUT_OF_RANGE));
         assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 1);
@@ -404,13 +407,13 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         ] {
             CONSTRUCTIONS.store(0, Ordering::Relaxed);
             DROPS.store(0, Ordering::Relaxed);
-            let bytes = codec.serialize_status(&Document { scenario }).unwrap();
+            let bytes = Document { scenario }.encode(&codec).unwrap();
             assert_eq!(restore_arc::<IUnknown>(&codec, &registry, &bytes, GraphLimits::default()).err(), Some(status));
             assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), created);
             assert_eq!(DROPS.load(Ordering::Relaxed), created);
         }
 
-        let unused = codec.serialize_status(&Document { scenario: Scenario::UnusedType }).unwrap();
+        let unused = Document { scenario: Scenario::UnusedType }.encode(&codec).unwrap();
         CONSTRUCTIONS.store(0, Ordering::Relaxed);
         DROPS.store(0, Ordering::Relaxed);
         BOUND_WEAKS_AT_DROP.store(0, Ordering::Relaxed);
@@ -429,9 +432,9 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         assert_eq!(DROPS.load(Ordering::Relaxed), 3, "rejection releases the private graph");
         assert_eq!(BOUND_WEAKS_AT_DROP.load(Ordering::Relaxed), 0, "rejection precedes weak assignment");
 
-        let alias = codec.serialize_status(&Document { scenario: Scenario::Alias { list_current: false } }).unwrap();
+        let alias = Document { scenario: Scenario::Alias { list_current: false } }.encode(&codec).unwrap();
         restore_arc::<IUnknown>(&codec, &extended, &alias, GraphLimits::default()).unwrap();
-        let surplus = codec.serialize_status(&Document { scenario: Scenario::Alias { list_current: true } }).unwrap();
+        let surplus = Document { scenario: Scenario::Alias { list_current: true } }.encode(&codec).unwrap();
         assert_eq!(
             restore_arc::<IUnknown>(&codec, &extended, &surplus, GraphLimits::default()).err(),
             Some(NC_E_INVALID_ARG),
@@ -471,8 +474,8 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         assert_eq!(save_arc(&codec, &nested_registry, &illegal, GraphLimits::default()), Err(NC_E_OUT_OF_RANGE));
     }
 
-    let good = neocogi_com_serialization::ncb::format(Limits::default())
-        .serialize_status(&Document { scenario: Scenario::Live })
+    let good = Document { scenario: Scenario::Live }
+        .encode(&neocogi_com_serialization::ncb::format(Limits::default()))
         .unwrap();
     CONSTRUCTIONS.store(0, Ordering::Relaxed);
     for limits in [
@@ -496,10 +499,20 @@ mod string_scratch {
     use core::mem::MaybeUninit;
     use neocogi_com_sdk::{NC_OK, NcOutput, __ComSharedInner};
 
+    static EARLY_OWNER_DROPS: AtomicUsize = AtomicUsize::new(0);
+
     /// A saved class whose native reader uses fixed scratch for its string field.
     #[com_object(persist = "proof.ScratchString")]
     struct ScratchString {
         value: String,
+    }
+
+    impl Drop for ScratchString {
+        fn drop(&mut self) {
+            if self.value.is_empty() {
+                EARLY_OWNER_DROPS.fetch_add(1, Ordering::Relaxed);
+            }
+        }
     }
 
     impl IPersistable for ScratchString {
@@ -521,7 +534,15 @@ mod string_scratch {
         let result = (|| {
             // SAFETY: The registered constructor borrows the host's live reader for this call.
             let mut reader = unsafe { ComMut::try_from_raw(source) }?;
-            if reader.begin_record(1)? != 1 || !reader.field(text("value"))? {
+            if reader.read_record(1)? != 1 {
+                return Err(NC_E_INVALID_ARG);
+            }
+            if CAPACITY == 0 {
+                // Exercise a constructor that returns an owner before reading
+                // the record's only field. The host has yet to leave the body.
+                return ComArc::<IUnknown>::try_new(ScratchString { value: String::new() });
+            }
+            if !reader.field(text("value"))? {
                 return Err(NC_E_INVALID_ARG);
             }
             reader.enter_value()?;
@@ -536,7 +557,6 @@ mod string_scratch {
             let bytes = unsafe { core::slice::from_raw_parts(scratch.as_ptr().cast::<u8>(), published) };
             let value = core::str::from_utf8(bytes).map_err(|_| NC_E_INVALID_ARG)?.to_owned();
             reader.leave_value()?;
-            reader.end_record()?;
             ComArc::<IUnknown>::try_new(ScratchString { value })
         })();
         match result {
@@ -564,6 +584,7 @@ mod string_scratch {
         };
         let enough = registry(read::<SCRATCH>);
         let too_small = registry(read::<1>);
+        let incomplete = registry(read::<0>);
         for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
             let codec = Format::new(factory.try_clone().unwrap(), Limits::default());
             let bytes = save_arc(&codec, &source, &original, graph).unwrap();
@@ -580,6 +601,9 @@ mod string_scratch {
             assert_eq!(restored.value, "ok");
             assert_eq!(restore_with(&too_small, bytes.len()).err(), Some(NC_E_OUT_OF_RANGE));
             assert_eq!(restore_with(&enough, bytes.len() - 1).err(), Some(NC_E_OUT_OF_RANGE));
+            EARLY_OWNER_DROPS.store(0, Ordering::Relaxed);
+            assert_eq!(restore_with(&incomplete, bytes.len()).err(), Some(NC_E_INVALID_ARG));
+            assert_eq!(EARLY_OWNER_DROPS.load(Ordering::Relaxed), 1, "the unread body must release the unpublished owner");
         }
     }
 }

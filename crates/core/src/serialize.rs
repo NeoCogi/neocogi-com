@@ -1,8 +1,8 @@
 //! Typed serialization through COM format objects of explicit persistent values.
 //!
 //! Implementations write typed members in declaration order. They never inspect
-//! object memory, pointer fields, or ABI padding. Begin/end operations allow a
-//! bounded writer to stream nested values without an erased intermediate tree.
+//! object memory, pointer fields, or ABI padding. Counted operations let the
+//! writer complete nested values without an erased intermediate tree.
 
 #[cfg(feature = "alloc")]
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
@@ -80,11 +80,12 @@ impl<T: ComSerialize> ComSerialize for Option<T> {
 impl<T: ComSerialize> ComSerialize for [T] {
     /// Streams elements without materializing a second collection.
     fn com_serialize(&self, s: &mut crate::serialization::Serializer<'_>) -> Result<(), crate::NcStatus> {
-        s.begin_sequence(self.len())?;
-        for value in self {
-            value.com_serialize(s)?;
-        }
-        s.end_sequence()
+        s.sequence(self.len(), |s| {
+            for value in self {
+                s.write(value)?;
+            }
+            Ok(())
+        })
     }
 }
 impl<T: ComSerialize, const N: usize> ComSerialize for [T; N] {
@@ -118,11 +119,12 @@ impl<T: ComSerialize + ?Sized> ComSerialize for Box<T> {
 impl<K: ComSerialize + Ord, V: ComSerialize> ComSerialize for BTreeMap<K, V> {
     /// Ordered keys make binary snapshots deterministic.
     fn com_serialize(&self, s: &mut crate::serialization::Serializer<'_>) -> Result<(), crate::NcStatus> {
-        s.begin_map(self.len())?;
-        for (key, value) in self {
-            key.com_serialize(s)?;
-            value.com_serialize(s)?;
-        }
-        s.end_map()
+        s.map(self.len(), |s| {
+            for (key, value) in self {
+                s.write(key)?;
+                s.write(value)?;
+            }
+            Ok(())
+        })
     }
 }

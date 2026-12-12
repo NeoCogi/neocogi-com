@@ -1322,6 +1322,16 @@ nonretainable objects. `ScopedSerializer::borrow_mut` and
 Format/schema failures make a session terminal, and finish
 requires exactly one complete document. ABI rejections do not enter the implementation.
 
+An ordinary write declares the aggregate count or payload arity once. After
+its last child completes successfully, the codec completes the aggregate and
+supplies it as a child of its parent. Typed readers keep one value scope so
+they can finish schema-driven field selection after consuming the last
+encoded field. Leaving that scope checks complete consumption. Document
+`finish()` remains explicit in both directions. One-call graph assembly
+opts into last-member-first ordering before the root sequence completes.
+The assembly operation still receives the permutation and deferred type
+indices separately. See the [format session contract](contracts/SERIALIZATION_FORMATS.md#session-and-container-states).
+
 NCB remains format version 1 and preserves existing bytes. Names are available
 for other formats without adding names to NCB. This supersedes the concrete
 NCB-cursor restriction from 0.1.0 and changes the Rust value-trait API. Discovery

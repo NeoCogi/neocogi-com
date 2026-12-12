@@ -18,33 +18,33 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    214u8, 133u8, 50u8, 60u8, 251u8, 162u8, 4u8, 5u8, 82u8, 176u8, 8u8, 12u8, 34u8,
-    109u8, 46u8, 29u8, 38u8, 163u8, 27u8, 24u8, 74u8, 170u8, 65u8, 231u8, 78u8, 77u8,
-    160u8, 84u8, 64u8, 63u8, 106u8, 186u8,
+    246u8, 162u8, 184u8, 53u8, 29u8, 184u8, 103u8, 152u8, 228u8, 148u8, 235u8, 6u8, 14u8,
+    245u8, 35u8, 209u8, 71u8, 62u8, 8u8, 130u8, 96u8, 61u8, 167u8, 52u8, 30u8, 116u8,
+    49u8, 105u8, 50u8, 179u8, 104u8, 114u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.persistence";
 /// Constructs fields from the current object body in a bounded restore session.
-/// IDL source: `neocogi/com/persistence/objects.ncidl:26:11` (module `neocogi.com.persistence`).
+/// IDL source: `neocogi/com/persistence/objects.ncidl:22:11` (module `neocogi.com.persistence`).
 pub trait IObjectReader: crate::serialization::IDeserializer {
     /// Retrieves an owner of an earlier shared definition.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:28:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:24:8` (module `neocogi.com.persistence`).
     fn read_arc(
         &mut self,
     ) -> ::core::result::Result<crate::ComArc<crate::IUnknown>, crate::NcStatus>;
     /// Constructs and returns an inline exclusive owner.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:30:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:26:8` (module `neocogi.com.persistence`).
     fn read_box(
         &mut self,
     ) -> ::core::result::Result<crate::ComBox<crate::IUnknown>, crate::NcStatus>;
     /// Binds a weak field once all of the shared definitions are available.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:32:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:28:8` (module `neocogi.com.persistence`).
     fn read_weak_into(
         &mut self,
         assignment: crate::SharedBorrow<'_, self::IWeakAssignmentAbi>,
     ) -> ::core::result::Result<(), crate::NcStatus>;
     /// Provides an optional caller-supplied construction capability.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:34:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:30:8` (module `neocogi.com.persistence`).
     fn construction_context(
         &mut self,
     ) -> ::core::result::Result<
@@ -65,7 +65,7 @@ pub struct IObjectReaderVTable {
     /// The implementation constructor must produce this exact associated type.
     pub base: <crate::serialization::IDeserializerAbi as crate::ComInterface>::VTable,
     /// Retrieves an owner of an earlier shared definition.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:28:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:24:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectReader::read_arc`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -87,7 +87,7 @@ pub struct IObjectReaderVTable {
         __nc_out: *mut crate::ComArc<crate::IUnknown>,
     ) -> crate::NcStatus,
     /// Constructs and returns an inline exclusive owner.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:30:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:26:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectReader::read_box`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -109,7 +109,7 @@ pub struct IObjectReaderVTable {
         __nc_out: *mut crate::ComBox<crate::IUnknown>,
     ) -> crate::NcStatus,
     /// Binds a weak field once all of the shared definitions are available.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:32:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:28:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectReader::read_weak_into`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -131,7 +131,7 @@ pub struct IObjectReaderVTable {
         __nc_arg_0: crate::NcRawSharedBorrow<self::IWeakAssignmentAbi>,
     ) -> crate::NcStatus,
     /// Provides an optional caller-supplied construction capability.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:34:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:30:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectReader::construction_context`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -202,7 +202,7 @@ const _: () = {
     };
     impl IObjectReaderWrapper {
         /// Retrieves an owner of an earlier shared definition.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:28:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:24:8` (module `neocogi.com.persistence`).
         ///
         ///Calls [`IObjectReader::read_arc`] through the generated COM ABI vtable.
         ///
@@ -228,7 +228,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_0)
         }
         /// Constructs and returns an inline exclusive owner.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:30:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:26:8` (module `neocogi.com.persistence`).
         ///
         ///Calls [`IObjectReader::read_box`] through the generated COM ABI vtable.
         ///
@@ -254,7 +254,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_1)
         }
         /// Binds a weak field once all of the shared definitions are available.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:32:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:28:8` (module `neocogi.com.persistence`).
         ///
         ///Calls [`IObjectReader::read_weak_into`] through the generated COM ABI vtable.
         ///
@@ -279,7 +279,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_2)
         }
         /// Provides an optional caller-supplied construction capability.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:34:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:30:8` (module `neocogi.com.persistence`).
         ///
         ///Calls [`IObjectReader::construction_context`] through the generated COM ABI vtable.
         ///
@@ -329,7 +329,7 @@ const _: () = {
 impl IObjectReaderAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"N\xEC\xE1\t\xD8_8\xD9[:6\xAD\x0E\x17<s\xBB6@\xD3\x03\x92\x13\xD0\x986?\xAEj\x86\x04T",
+        b"C\x80U\x8F\xE8\xBA0\xF8\xA7/\x9E;\x1B\xD9\xD3\x11\xE5\x85\x17v\x8D\xBE\xFC\xE6\xAFtn\x8B\xBC\xAF\x1C{",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 4usize] = [
@@ -420,37 +420,28 @@ impl IObjectReaderAbi {
 impl IObjectReaderAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        82u8, 234u8, 11u8, 185u8, 56u8, 137u8, 57u8, 42u8, 190u8, 224u8, 194u8, 193u8,
-        218u8, 3u8, 191u8, 49u8, 200u8, 134u8, 252u8, 115u8, 217u8, 16u8, 159u8, 229u8,
-        106u8, 214u8, 152u8, 201u8, 110u8, 57u8, 240u8, 224u8,
+        202u8, 223u8, 38u8, 118u8, 61u8, 228u8, 236u8, 212u8, 197u8, 108u8, 52u8, 166u8,
+        164u8, 141u8, 192u8, 6u8, 13u8, 162u8, 6u8, 35u8, 83u8, 201u8, 81u8, 131u8,
+        189u8, 70u8, 179u8, 190u8, 114u8, 176u8, 2u8, 132u8,
     ];
 }
 /// One call-scoped object body. Inherited value slots use the same exclusive gate.
 /// IDL source: `neocogi/com/persistence/objects.ncidl:12:11` (module `neocogi.com.persistence`).
 pub trait IObjectWriter: crate::serialization::ISerializer {
-    /// Opens the current concrete object's field record.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:14:8` (module `neocogi.com.persistence`).
-    fn begin_object(
-        &mut self,
-        fields: ::core::primitive::u32,
-    ) -> ::core::result::Result<(), crate::NcStatus>;
-    /// Completes the current object's field record.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
-    fn end_object(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
     /// Writes an owning reference to an Arc definition.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:14:8` (module `neocogi.com.persistence`).
     fn write_arc(
         &mut self,
         source: crate::SharedBorrow<'_, crate::IUnknown>,
     ) -> ::core::result::Result<(), crate::NcStatus>;
     /// Writes a weak reference to an Arc definition.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:20:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
     fn write_weak(
         &mut self,
         source: crate::WeakBorrow<'_, crate::IUnknown>,
     ) -> ::core::result::Result<(), crate::NcStatus>;
     /// Writes an inline exclusive object.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:22:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
     fn write_box(
         &mut self,
         source: crate::BoxBorrow<'_, self::IPersistableAbi>,
@@ -468,50 +459,8 @@ pub struct IObjectWriterVTable {
     /// Complete inherited table selected by the checked base marker.
     /// The implementation constructor must produce this exact associated type.
     pub base: <crate::serialization::ISerializerAbi as crate::ComInterface>::VTable,
-    /// Opens the current concrete object's field record.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:14:8` (module `neocogi.com.persistence`).
-    ///Raw COM ABI vtable slot for [`IObjectWriter::begin_object`].
-    ///
-    ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///- `fields` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
-    ///
-    ///On success, no output value is written.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub begin_object: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-    ) -> crate::NcStatus,
-    /// Completes the current object's field record.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
-    ///Raw COM ABI vtable slot for [`IObjectWriter::end_object`].
-    ///
-    ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///
-    ///On success, no output value is written.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub end_object: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-    ) -> crate::NcStatus,
     /// Writes an owning reference to an Arc definition.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:14:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectWriter::write_arc`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -530,10 +479,10 @@ pub struct IObjectWriterVTable {
     )]
     pub write_arc: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_0: crate::NcRawSharedBorrow<crate::IUnknown>,
+        __nc_arg_0: crate::NcRawSharedBorrow<crate::IUnknown>,
     ) -> crate::NcStatus,
     /// Writes a weak reference to an Arc definition.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:20:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectWriter::write_weak`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -552,10 +501,10 @@ pub struct IObjectWriterVTable {
     )]
     pub write_weak: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_1: crate::NcSharedWeakRaw,
+        __nc_arg_0_0: crate::NcSharedWeakRaw,
     ) -> crate::NcStatus,
     /// Writes an inline exclusive object.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:22:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IObjectWriter::write_box`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -574,7 +523,7 @@ pub struct IObjectWriterVTable {
     )]
     pub write_box: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
-        __nc_arg_0_2: crate::NcRawBoxedBorrow<self::IPersistableAbi>,
+        __nc_arg_0_1: crate::NcRawBoxedBorrow<self::IPersistableAbi>,
     ) -> crate::NcStatus,
 }
 unsafe impl crate::ComInterface for IObjectWriterAbi {
@@ -618,61 +567,13 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_arg_0, identity as __nc_arg_0_0, identity as __nc_arg_0_1,
-        identity as __nc_arg_0_2, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_this_1, identity as __nc_status_1,
-        identity as __nc_result_1, identity as __nc_this_2, identity as __nc_status_2,
-        identity as __nc_result_2, identity as __nc_this_3, identity as __nc_status_3,
-        identity as __nc_result_3, identity as __nc_this_4, identity as __nc_status_4,
-        identity as __nc_result_4,
+        identity as __nc_this_0, identity as __nc_status_0, identity as __nc_result_0,
+        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
+        identity as __nc_this_2, identity as __nc_status_2, identity as __nc_result_2,
     };
     impl IObjectWriterWrapper {
-        /// Opens the current concrete object's field record.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:14:8` (module `neocogi.com.persistence`).
-        ///
-        ///Calls [`IObjectWriter::begin_object`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper invokes the status-only raw vtable function.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///- `fields` is passed by value as `:: core :: primitive :: u32`.
-        ///
-        ///On success, returns `()`.
-        pub fn begin_object(
-            &mut self,
-            __nc_arg_0: ::core::primitive::u32,
-        ) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_arg_0 = crate::encode_inline(&__nc_arg_0)?;
-            let __nc_this_0 = self.__nc_pointer.as_raw();
-            let __nc_status_0 = unsafe {
-                ((*__nc_this_0.vtable).begin_object)(__nc_this_0.object, __nc_arg_0)
-            };
-            if __nc_status_0.is_err() {
-                return ::core::result::Result::Err(__nc_status_0);
-            }
-            let __nc_result_0 = ();
-            ::core::result::Result::Ok(__nc_result_0)
-        }
-        /// Completes the current object's field record.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
-        ///
-        ///Calls [`IObjectWriter::end_object`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper invokes the status-only raw vtable function.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `()`.
-        pub fn end_object(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_this_1 = self.__nc_pointer.as_raw();
-            let __nc_status_1 = unsafe {
-                ((*__nc_this_1.vtable).end_object)(__nc_this_1.object)
-            };
-            if __nc_status_1.is_err() {
-                return ::core::result::Result::Err(__nc_status_1);
-            }
-            let __nc_result_1 = ();
-            ::core::result::Result::Ok(__nc_result_1)
-        }
         /// Writes an owning reference to an Arc definition.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:14:8` (module `neocogi.com.persistence`).
         ///
         ///Calls [`IObjectWriter::write_arc`] through the generated COM ABI vtable.
         ///
@@ -683,21 +584,21 @@ const _: () = {
         ///On success, returns `()`.
         pub fn write_arc(
             &mut self,
-            __nc_arg_0_0: crate::SharedBorrow<'_, crate::IUnknown>,
+            __nc_arg_0: crate::SharedBorrow<'_, crate::IUnknown>,
         ) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_this_2 = self.__nc_pointer.as_raw();
-            let __nc_status_2 = unsafe {
-                ((*__nc_this_2.vtable)
-                    .write_arc)(__nc_this_2.object, __nc_arg_0_0.as_raw())
+            let __nc_this_0 = self.__nc_pointer.as_raw();
+            let __nc_status_0 = unsafe {
+                ((*__nc_this_0.vtable)
+                    .write_arc)(__nc_this_0.object, __nc_arg_0.as_raw())
             };
-            if __nc_status_2.is_err() {
-                return ::core::result::Result::Err(__nc_status_2);
+            if __nc_status_0.is_err() {
+                return ::core::result::Result::Err(__nc_status_0);
             }
-            let __nc_result_2 = ();
-            ::core::result::Result::Ok(__nc_result_2)
+            let __nc_result_0 = ();
+            ::core::result::Result::Ok(__nc_result_0)
         }
         /// Writes a weak reference to an Arc definition.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:20:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:16:8` (module `neocogi.com.persistence`).
         ///
         ///Calls [`IObjectWriter::write_weak`] through the generated COM ABI vtable.
         ///
@@ -708,21 +609,21 @@ const _: () = {
         ///On success, returns `()`.
         pub fn write_weak(
             &mut self,
-            __nc_arg_0_1: crate::WeakBorrow<'_, crate::IUnknown>,
+            __nc_arg_0_0: crate::WeakBorrow<'_, crate::IUnknown>,
         ) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_this_3 = self.__nc_pointer.as_raw();
-            let __nc_status_3 = unsafe {
-                ((*__nc_this_3.vtable)
-                    .write_weak)(__nc_this_3.object, __nc_arg_0_1.as_raw())
+            let __nc_this_1 = self.__nc_pointer.as_raw();
+            let __nc_status_1 = unsafe {
+                ((*__nc_this_1.vtable)
+                    .write_weak)(__nc_this_1.object, __nc_arg_0_0.as_raw())
             };
-            if __nc_status_3.is_err() {
-                return ::core::result::Result::Err(__nc_status_3);
+            if __nc_status_1.is_err() {
+                return ::core::result::Result::Err(__nc_status_1);
             }
-            let __nc_result_3 = ();
-            ::core::result::Result::Ok(__nc_result_3)
+            let __nc_result_1 = ();
+            ::core::result::Result::Ok(__nc_result_1)
         }
         /// Writes an inline exclusive object.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:22:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:18:8` (module `neocogi.com.persistence`).
         ///
         ///Calls [`IObjectWriter::write_box`] through the generated COM ABI vtable.
         ///
@@ -733,18 +634,18 @@ const _: () = {
         ///On success, returns `()`.
         pub fn write_box(
             &mut self,
-            __nc_arg_0_2: crate::BoxBorrow<'_, self::IPersistableAbi>,
+            __nc_arg_0_1: crate::BoxBorrow<'_, self::IPersistableAbi>,
         ) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_this_4 = self.__nc_pointer.as_raw();
-            let __nc_status_4 = unsafe {
-                ((*__nc_this_4.vtable)
-                    .write_box)(__nc_this_4.object, __nc_arg_0_2.as_raw())
+            let __nc_this_2 = self.__nc_pointer.as_raw();
+            let __nc_status_2 = unsafe {
+                ((*__nc_this_2.vtable)
+                    .write_box)(__nc_this_2.object, __nc_arg_0_1.as_raw())
             };
-            if __nc_status_4.is_err() {
-                return ::core::result::Result::Err(__nc_status_4);
+            if __nc_status_2.is_err() {
+                return ::core::result::Result::Err(__nc_status_2);
             }
-            let __nc_result_4 = ();
-            ::core::result::Result::Ok(__nc_result_4)
+            let __nc_result_2 = ();
+            ::core::result::Result::Ok(__nc_result_2)
         }
     }
     impl ::core::ops::Deref for IObjectWriterWrapper {
@@ -766,45 +667,10 @@ const _: () = {
 impl IObjectWriterAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x1D\x9E\x1Bd\x8D\xE0n\xEAQ\xB2N\xA8\x87F/\x1B\x0E\x05\xDD\xC5\x98\x0FRK\x05K'f\xD3\x86/`",
+        b"\xE5\x8F\xBCF\xBB\xD8Rm?\xCE\x86\xA7R\x18kA\x9D\xAD\xA1n^\xD5\xD0\x8C\xE9\t:\xB3)\x93\xB4\x06",
     );
     ///Static descriptors for this interface's ABI methods.
-    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 5usize] = [
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("begin_object"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 1u32,
-            params: (&[
-                crate::NcMethodParamDescriptor {
-                    name: crate::NcStaticUtf8::from_static("fields"),
-                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                        crate::NcAbiPassing::Value,
-                    ),
-                    ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_type::<::core::primitive::u32>(),
-                    ),
-                },
-            ] as &'static [crate::NcMethodParamDescriptor])
-                .as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("end_object"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
+    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
         crate::NcMethodDescriptor {
             name: crate::NcStaticUtf8::from_static("write_arc"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
@@ -883,7 +749,7 @@ impl IObjectWriterAbi {
         ),
         abi_signature: Self::ABI_SIGNATURE,
         base: <crate::serialization::ISerializerAbi as crate::ComInterface>::INTERFACE_ID,
-        method_count: 5u32,
+        method_count: 3u32,
         methods: Self::METHOD_DESCRIPTORS.as_ptr(),
     };
     /// Distinct projections in derived-first, declared-parent order.
@@ -896,9 +762,9 @@ impl IObjectWriterAbi {
 impl IObjectWriterAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        112u8, 34u8, 226u8, 147u8, 160u8, 127u8, 183u8, 46u8, 173u8, 250u8, 222u8, 200u8,
-        55u8, 254u8, 196u8, 205u8, 128u8, 0u8, 56u8, 181u8, 105u8, 12u8, 42u8, 212u8,
-        229u8, 147u8, 225u8, 40u8, 11u8, 181u8, 127u8, 34u8,
+        42u8, 172u8, 208u8, 204u8, 19u8, 191u8, 107u8, 204u8, 209u8, 8u8, 248u8, 196u8,
+        96u8, 162u8, 113u8, 181u8, 135u8, 72u8, 67u8, 135u8, 221u8, 191u8, 173u8, 248u8,
+        168u8, 62u8, 249u8, 72u8, 176u8, 36u8, 174u8, 123u8,
     ];
 }
 /// Writes a persistable object's fields through a call-scoped object writer.
@@ -1028,7 +894,7 @@ const _: () = {
 impl IPersistableAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xD2\xB2\x81\0pL\xE0xYh+\xF1\xFD\xF3K\xD4\x88\x91)!\xBA\t!\xB1\x88\xA9f\xA4\x8BNx\0",
+        b"\xEE\xAD\xFB\xD3c\xD6N\xF9\xE5\x17/\xE2\x820y^\xE3\x99I6\x91\xC9\x12\xD7\xB9T\x95\x08\xCC\xA6\x1F\xF1",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 1usize] = [
@@ -1076,16 +942,16 @@ impl IPersistableAbi {
 impl IPersistableAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        211u8, 71u8, 134u8, 106u8, 110u8, 68u8, 248u8, 248u8, 193u8, 12u8, 38u8, 92u8,
-        32u8, 122u8, 76u8, 210u8, 248u8, 49u8, 93u8, 247u8, 172u8, 56u8, 65u8, 93u8,
-        246u8, 47u8, 114u8, 174u8, 186u8, 13u8, 154u8, 229u8,
+        240u8, 97u8, 216u8, 212u8, 225u8, 240u8, 126u8, 184u8, 63u8, 69u8, 41u8, 63u8,
+        170u8, 81u8, 154u8, 241u8, 100u8, 37u8, 139u8, 114u8, 67u8, 61u8, 125u8, 166u8,
+        111u8, 96u8, 56u8, 132u8, 120u8, 161u8, 109u8, 40u8,
     ];
 }
 /// Deferred assignment to an independently retained weak field.
-/// IDL source: `neocogi/com/persistence/objects.ncidl:38:11` (module `neocogi.com.persistence`).
+/// IDL source: `neocogi/com/persistence/objects.ncidl:34:11` (module `neocogi.com.persistence`).
 pub trait IWeakAssignment {
     /// Initializes the field with a weak credit of this completed target.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:40:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:36:8` (module `neocogi.com.persistence`).
     fn assign(
         &self,
         target: crate::SharedBorrow<'_, crate::IUnknown>,
@@ -1104,7 +970,7 @@ pub struct IWeakAssignmentVTable {
     /// Common exact interface identity.
     pub unknown: crate::IUnknownVTable,
     /// Initializes the field with a weak credit of this completed target.
-    /// IDL source: `neocogi/com/persistence/objects.ncidl:40:8` (module `neocogi.com.persistence`).
+    /// IDL source: `neocogi/com/persistence/objects.ncidl:36:8` (module `neocogi.com.persistence`).
     ///Raw COM ABI vtable slot for [`IWeakAssignment::assign`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -1171,7 +1037,7 @@ const _: () = {
     };
     impl IWeakAssignmentWrapper {
         /// Initializes the field with a weak credit of this completed target.
-        /// IDL source: `neocogi/com/persistence/objects.ncidl:40:8` (module `neocogi.com.persistence`).
+        /// IDL source: `neocogi/com/persistence/objects.ncidl:36:8` (module `neocogi.com.persistence`).
         ///
         ///Calls [`IWeakAssignment::assign`] through the generated COM ABI vtable.
         ///
@@ -1199,7 +1065,7 @@ const _: () = {
 impl IWeakAssignmentAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"a\xF4\x1Dh\x8B\x03\x88\x15o?rj\xD0\x1C\x89(\xAF\x17*\x1Elh\x1E\xB9y\x07!\xE8\x17D\x7F:",
+        b"\xBBT\xB6\\\xC8\xF8_\xDB\xF2\xF7^\xB8.\x7F\xD5\xF2m\x8F5\x8A\x18\"\xF3\xA5\tQ\xFF;r\xFF\xEF.",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 1usize] = [
@@ -1247,9 +1113,9 @@ impl IWeakAssignmentAbi {
 impl IWeakAssignmentAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        2u8, 207u8, 52u8, 130u8, 156u8, 59u8, 144u8, 215u8, 202u8, 202u8, 208u8, 110u8,
-        133u8, 97u8, 245u8, 94u8, 219u8, 120u8, 57u8, 41u8, 21u8, 21u8, 182u8, 20u8,
-        116u8, 71u8, 111u8, 131u8, 46u8, 247u8, 73u8, 232u8,
+        15u8, 137u8, 157u8, 218u8, 58u8, 68u8, 197u8, 79u8, 212u8, 8u8, 184u8, 73u8, 8u8,
+        96u8, 1u8, 7u8, 92u8, 8u8, 117u8, 9u8, 252u8, 118u8, 125u8, 222u8, 207u8, 133u8,
+        106u8, 156u8, 90u8, 148u8, 40u8, 182u8,
     ];
 }
 const _: () = {
@@ -1293,14 +1159,14 @@ const _: () = {
     ::core::assert!(
         < crate ::serialization::IDeserializerAbi as crate ::ComInterface >
         ::INTERFACE_ID.abi_signature.__const_eq(crate
-        ::NcAbiDigest::from_static(b"\x14\x14\x94\t\xCAh\x10\x82*\x873\x99\x17\xADm\xB3\xAB4\xA8\x01\x92\r\xF5\x1D5r\xC1\x84\x01\xD3\xDF*")),
+        ::NcAbiDigest::from_static(b"\xF6\xE2{:\x16\xB1\xF3\xFE6D \x1Ck\x9C\x18V\xE8\xBD0\xC0\xE0}\xC9\x82\x97\x9D\xE7\xA9l\x8B|\xCB")),
         "IDL binding mismatch: neocogi.com.serialization.IDeserializer at crate::serialization::IDeserializerAbi"
     );
     ::core::assert!(
         ::core::matches!(crate ::serialization::IDeserializerAbi::__NC_RUST_BINDING,
-        [2u8, 169u8, 52u8, 222u8, 249u8, 23u8, 91u8, 24u8, 171u8, 118u8, 168u8, 110u8,
-        235u8, 83u8, 97u8, 32u8, 223u8, 28u8, 182u8, 109u8, 228u8, 252u8, 28u8, 241u8,
-        159u8, 186u8, 233u8, 200u8, 85u8, 49u8, 46u8, 239u8]),
+        [125u8, 181u8, 18u8, 131u8, 133u8, 166u8, 131u8, 158u8, 65u8, 65u8, 204u8, 65u8,
+        38u8, 171u8, 25u8, 42u8, 59u8, 108u8, 153u8, 149u8, 243u8, 166u8, 143u8, 148u8,
+        231u8, 93u8, 204u8, 92u8, 252u8, 10u8, 155u8, 82u8]),
         "IDL binding mismatch: neocogi.com.serialization.IDeserializer at crate::serialization::IDeserializerAbi"
     );
 };
@@ -1345,14 +1211,14 @@ const _: () = {
     ::core::assert!(
         < crate ::serialization::ISerializerAbi as crate ::ComInterface > ::INTERFACE_ID
         .abi_signature.__const_eq(crate
-        ::NcAbiDigest::from_static(b"\xD7\xCA?\x95\xED\xF9\xEF\xF1\xDE\x18\xA3o\xA39*\x92\x0Ep\xA1\"\t\xF8\x90\x0E\xC5\x1E\xB6\xDEEKp\xFB")),
+        ::NcAbiDigest::from_static(b"\x8BcF\xAD\xC8\xBD\x946\xAA'\x99\xD4r\xB5\x11\xEF\xA6=\xB8d0^\xA7\xC5\xD1,\xBAG\xAF\x9F\xA7\xD0")),
         "IDL binding mismatch: neocogi.com.serialization.ISerializer at crate::serialization::ISerializerAbi"
     );
     ::core::assert!(
-        ::core::matches!(crate ::serialization::ISerializerAbi::__NC_RUST_BINDING, [44u8,
-        245u8, 80u8, 50u8, 213u8, 139u8, 83u8, 246u8, 10u8, 226u8, 234u8, 157u8, 92u8,
-        241u8, 217u8, 245u8, 253u8, 117u8, 46u8, 145u8, 81u8, 46u8, 201u8, 128u8, 107u8,
-        123u8, 110u8, 142u8, 139u8, 207u8, 77u8, 224u8]),
+        ::core::matches!(crate ::serialization::ISerializerAbi::__NC_RUST_BINDING,
+        [247u8, 15u8, 220u8, 29u8, 156u8, 108u8, 18u8, 73u8, 102u8, 154u8, 200u8, 27u8,
+        137u8, 229u8, 113u8, 112u8, 152u8, 114u8, 86u8, 235u8, 181u8, 157u8, 33u8, 208u8,
+        226u8, 119u8, 215u8, 101u8, 94u8, 29u8, 205u8, 47u8]),
         "IDL binding mismatch: neocogi.com.serialization.ISerializer at crate::serialization::ISerializerAbi"
     );
 };

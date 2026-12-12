@@ -50,8 +50,8 @@ fn owning_ncb_probes_one_live_variant_frame() {
     let mut source = format.deserializer(&bytes).unwrap();
     let mut view = source.as_com_mut();
     view.enter_value().unwrap();
-    assert_eq!(view.variant_is(0, NcCopyFromBufferOffset::new(0, b"First")), Ok(false));
-    assert_eq!(view.variant_is(1, NcCopyFromBufferOffset::new(0, b"Second")), Ok(true));
+    assert_eq!(view.variant_is(0, NcCopyFromBufferOffset::new(0, b"First"), false), Ok(false));
+    assert_eq!(view.variant_is(1, NcCopyFromBufferOffset::new(0, b"Second"), true), Ok(true));
     view.enter_value().unwrap();
     assert_eq!(view.deserialize_u8(), Ok(23));
     view.leave_value().unwrap();
@@ -60,7 +60,7 @@ fn owning_ncb_probes_one_live_variant_frame() {
 
     let mut source = format.deserializer(&format.serialize(&Value::First).unwrap()).unwrap();
     assert_eq!(
-        source.as_com_mut().variant_is(0, NcCopyFromBufferOffset::new(0, b"First")),
+        source.as_com_mut().variant_is(0, NcCopyFromBufferOffset::new(0, b"First"), false),
         Err(NC_E_INVALID_ARG)
     );
     let failure = Error::capture(NC_E_INVALID_ARG, &source);
@@ -89,9 +89,9 @@ fn output_is_committed_once_and_session_failures_are_terminal() {
     assert_eq!(full.as_slice(), binary::to_vec(&7u32).unwrap());
     let mut poisoned = NcbSerializer::create(Limits::default()).unwrap();
     let mut capability = poisoned.as_com_mut();
-    capability.begin_sequence(0).unwrap();
-    assert_eq!(capability.end_map(), Err(NC_E_INVALID_ARG));
-    assert_eq!(capability.end_sequence(), Err(NC_E_INVALID_ARG));
+    capability.write_sequence(1).unwrap();
+    assert_eq!(capability.finish(), Err(NC_E_INVALID_ARG));
+    assert_eq!(capability.serialize_u8(3), Err(NC_E_INVALID_ARG));
     assert!(poisoned.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().is_err());
 }
 
@@ -119,38 +119,28 @@ fn source_owns_input_and_checks_raw_outputs_and_terminal_errors() {
     assert_eq!(capability.deserialize_u8(), Err(NC_E_INVALID_ARG));
 }
 
-/// A value scope cannot implicitly replace its source container's explicit end call.
+/// Leaving a source value validates every counted representation, including empty ones.
 #[test]
-fn source_containers_require_matching_end_calls() {
-    let bytes = binary::to_vec(&Vec::<u8>::new()).unwrap();
+fn source_containers_complete_at_value_leave() {
     for shape in ["record", "sequence", "map"] {
-        for close in [false, true] {
-            let mut source = NcbDeserializer::create(bytes.clone(), Limits::default()).unwrap();
+        for count in [0, 1] {
+            // All three positional container forms encode the same count word.
+            let bytes = binary::to_vec(&vec![(); count]).unwrap();
+            let mut source = NcbDeserializer::create(bytes, Limits::default()).unwrap();
             let mut capability = source.as_com_mut();
             capability.enter_value().unwrap();
-            match shape {
-                "record" => {
-                    capability.begin_record(0).unwrap();
-                }
-                "sequence" => {
-                    capability.begin_sequence().unwrap();
-                }
-                "map" => {
-                    capability.begin_map().unwrap();
-                }
+            let encoded = match shape {
+                "record" => capability.read_record(1),
+                "sequence" => capability.read_sequence(),
+                "map" => capability.read_map(),
                 _ => unreachable!(),
-            }
-            if close {
-                match shape {
-                    "record" => capability.end_record().unwrap(),
-                    "sequence" => capability.end_sequence().unwrap(),
-                    "map" => capability.end_map().unwrap(),
-                    _ => unreachable!(),
-                }
+            };
+            assert_eq!(encoded, Ok(count as u32));
+            if count == 0 {
                 capability.leave_value().unwrap();
                 capability.finish().unwrap();
             } else {
-                assert_eq!(capability.leave_value(), Err(NC_E_INVALID_ARG), "unclosed {shape}");
+                assert_eq!(capability.leave_value(), Err(NC_E_INVALID_ARG), "unconsumed {shape}");
                 assert_eq!(capability.finish(), Err(NC_E_INVALID_ARG));
             }
         }
@@ -170,8 +160,6 @@ enum JsonWrite {
     },
     /// All declared fields have been written; finish may encode them.
     Complete(Value),
-    /// A fieldless enum case waiting for its matching end call.
-    Variant(String),
     /// Immutable committed JSON output.
     Finished(Vec<u8>),
     /// No more format operations are allowed.
@@ -190,9 +178,12 @@ impl JsonWriter {
     }
     /// Adds one already typed scalar to its selected named field.
     fn store(&mut self, value: Value) -> Result<(), NcStatus> {
-        if let JsonWrite::Record { fields, selected, .. } = &mut self.state {
+        if let JsonWrite::Record { expected, fields, selected } = &mut self.state {
             if let Some(name) = selected.take() {
                 if fields.insert(name, value).is_none() {
+                    if fields.len() == *expected as usize {
+                        self.state = JsonWrite::Complete(serde_json::to_value(core::mem::take(fields)).unwrap());
+                    }
                     return Ok(());
                 }
             }
@@ -296,18 +287,15 @@ impl ISerializer for JsonWriter {
             Err(_) => self.reject(),
         }
     }
-    fn begin_option(&mut self, _present: ::core::primitive::bool) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+    fn write_option(&mut self, _present: ::core::primitive::bool) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
         self.reject()
     }
-    fn end_option(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
-    }
-    fn begin_record(&mut self, fields: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+    fn write_record(&mut self, fields: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
         if matches!(self.state, JsonWrite::Ready) {
-            self.state = JsonWrite::Record {
-                expected: fields,
-                fields: BTreeMap::new(),
-                selected: None,
+            self.state = if fields == 0 {
+                JsonWrite::Complete(Value::Object(serde_json::Map::new()))
+            } else {
+                JsonWrite::Record { expected: fields, fields: BTreeMap::new(), selected: None }
             };
             Ok(())
         } else {
@@ -327,44 +315,20 @@ impl ISerializer for JsonWriter {
         }
         self.reject()
     }
-    fn end_record(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        let state = std::mem::replace(&mut self.state, JsonWrite::Failed);
-        if let JsonWrite::Record { expected, fields, selected: None } = state {
-            if fields.len() == expected as usize {
-                self.state = JsonWrite::Complete(serde_json::to_value(fields).unwrap());
+    fn write_sequence(&mut self, _length: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject()
+    }
+    fn write_map(&mut self, _pairs: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+        self.reject()
+    }
+    fn write_variant(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<(), NcStatus> {
+        if matches!(self.state, JsonWrite::Ready) && !has_payload {
+            if let Ok(name) = text(name) {
+                self.state = JsonWrite::Complete(Value::String(name.to_owned()));
                 return Ok(());
             }
         }
         self.reject()
-    }
-    fn begin_sequence(&mut self, _length: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
-    }
-    fn end_sequence(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
-    }
-    fn begin_map(&mut self, _pairs: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
-    }
-    fn end_map(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
-    }
-    fn begin_variant(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
-        if matches!(self.state, JsonWrite::Ready) {
-            self.state = JsonWrite::Variant(text(name)?.to_owned());
-            Ok(())
-        } else {
-            self.reject()
-        }
-    }
-    fn end_variant(&mut self) -> Result<(), NcStatus> {
-        let state = std::mem::replace(&mut self.state, JsonWrite::Failed);
-        if let JsonWrite::Variant(name) = state {
-            self.state = JsonWrite::Complete(Value::String(name));
-            Ok(())
-        } else {
-            self.reject()
-        }
     }
     fn fail(
         &mut self,
@@ -398,6 +362,11 @@ impl IDeserializer for JsonReader {
             return self.reject();
         }
         match (&self.state, self.depth) {
+            (JsonRead::Record { fields, selected: None }, 1) if fields.is_empty() => {
+                self.state = JsonRead::Complete;
+                self.depth = 0;
+                Ok(())
+            }
             (JsonRead::Complete, 1) | (JsonRead::Record { selected: None, .. }, 2) => {
                 self.depth -= 1;
                 Ok(())
@@ -471,10 +440,10 @@ impl IDeserializer for JsonReader {
         output.extend_from_slice(value.as_bytes())?;
         Ok(value.len() as u32)
     }
-    fn option_present(&mut self) -> ::core::result::Result<::core::primitive::bool, ::neocogi_com_sdk::NcStatus> {
+    fn read_option(&mut self) -> ::core::result::Result<::core::primitive::bool, ::neocogi_com_sdk::NcStatus> {
         self.reject()
     }
-    fn begin_record(&mut self, maximum: ::core::primitive::u32) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
+    fn read_record(&mut self, maximum: ::core::primitive::u32) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
         let state = std::mem::replace(&mut self.state, JsonRead::Failed);
         if self.depth == 1 {
             if let JsonRead::Ready(fields) = state {
@@ -505,31 +474,19 @@ impl IDeserializer for JsonReader {
         }
         self.reject()
     }
-    fn end_record(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        if let JsonRead::Record { fields, selected: None } = &self.state {
-            if fields.is_empty() && self.depth == 1 {
-                self.state = JsonRead::Complete;
-                return Ok(());
-            }
-        }
+    fn read_sequence(&mut self) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
         self.reject()
     }
-    fn begin_sequence(&mut self) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
+    fn read_map(&mut self) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
         self.reject()
     }
-    fn end_sequence(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
-    }
-    fn begin_map(&mut self) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
-        self.reject()
-    }
-    fn end_map(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        self.reject()
-    }
-    fn variant_is(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>) -> Result<bool, NcStatus> {
+    fn variant_is(&mut self, _index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<bool, NcStatus> {
         if self.depth == 1 {
             if let JsonRead::Variant(selected) = &self.state {
                 if selected == text(name)? {
+                    if has_payload {
+                        return self.reject();
+                    }
                     self.state = JsonRead::Complete;
                     return Ok(true);
                 }

@@ -45,7 +45,7 @@ pub(crate) fn expand_with_path(input: DeriveInput, nc: &syn::Path) -> Result<Tok
                     quote! { &self.#member }
                 })
                 .collect::<Vec<_>>();
-            fields(&data.fields, &values, nc, &serializer)
+            fields(&data.fields, &values, &serializer)
         }
         Data::Enum(data) => {
             if options.default {
@@ -78,14 +78,16 @@ pub(crate) fn expand_with_path(input: DeriveInput, nc: &syn::Path) -> Result<Tok
                     Fields::Unit => quote! {},
                     Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
                         let field = &values[0];
-                        quote! { #nc::ComSerialize::com_serialize(#field, #serializer)?; }
+                        quote! { #serializer.write(#field)?; }
                     }
-                    _ => fields(&variant.fields, &values, nc, &serializer),
+                    _ => fields(&variant.fields, &values, &serializer),
                 };
+                let has_payload = !matches!(variant.fields, Fields::Unit);
                 arms.push(quote! { #pattern => {
-                    #serializer.begin_variant(#index, #variant_name)?;
-                    #payload
-                    #serializer.end_variant()?;
+                    #serializer.variant(#index, #variant_name, #has_payload, |#serializer| {
+                        #payload
+                        ::core::result::Result::Ok(())
+                    })?;
                 } });
             }
             quote! { match self { #(#arms),* } }
@@ -108,21 +110,25 @@ pub(crate) fn expand_with_path(input: DeriveInput, nc: &syn::Path) -> Result<Tok
 }
 
 /// Named formats receive authored field names; positional formats may ignore them.
-fn fields(fields: &Fields, values: &[TokenStream], nc: &syn::Path, serializer: &syn::Ident) -> TokenStream {
+fn fields(fields: &Fields, values: &[TokenStream], serializer: &syn::Ident) -> TokenStream {
     let len = values.len();
     match fields {
         Fields::Unit => quote! { #serializer.serialize_unit()?; },
         Fields::Named(named) => {
             let writes = named.named.iter().zip(values).map(|(field, value)| {
                 let name = field.ident.as_ref().expect("named field").unraw().to_string();
-                quote! { #serializer.field(#name)?; #nc::ComSerialize::com_serialize(#value, #serializer)?; }
+                quote! { #serializer.write_field(#name, #value)?; }
             });
-            quote! { #serializer.begin_record(#len)?; #(#writes)* #serializer.end_record()?; }
+            quote! { #serializer.record(#len, |#serializer| {
+                #(#writes)*
+                ::core::result::Result::Ok(())
+            })?; }
         }
         Fields::Unnamed(_) => quote! {
-            #serializer.begin_sequence(#len)?;
-            #(#nc::ComSerialize::com_serialize(#values, #serializer)?;)*
-            #serializer.end_sequence()?;
+            #serializer.sequence(#len, |#serializer| {
+                #(#serializer.write(#values)?;)*
+                ::core::result::Result::Ok(())
+            })?;
         },
     }
 }

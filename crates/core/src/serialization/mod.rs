@@ -72,12 +72,18 @@ impl core::ops::DerefMut for SerializerView<'_> {
 pub struct Serializer<'a> {
     /// Caller-retained or scoped implementation; no Rust implementation layout crosses COM.
     interface: SerializerView<'a>,
+    /// Children which this Rust scope may still write, including its root value.
+    remaining: usize,
+    /// A typed body may write children but cannot commit the document.
+    in_body: bool,
 }
 impl<'a> Serializer<'a> {
     /// Borrows a format object. The caller retains it until this facade is dropped.
     pub fn new(interface: ComMut<'a, ISerializerAbi>) -> Self {
         Self {
             interface: SerializerView::Format(interface),
+            remaining: 1,
+            in_body: false,
         }
     }
 
@@ -86,6 +92,8 @@ impl<'a> Serializer<'a> {
     pub fn for_object(interface: ComMut<'a, crate::persistence::IObjectWriterAbi>) -> Self {
         Self {
             interface: SerializerView::Object(interface),
+            remaining: 1,
+            in_body: false,
         }
     }
     /// Writes one root and commits the session only after its complete success.
@@ -94,11 +102,14 @@ impl<'a> Serializer<'a> {
     }
     /// Writes one root for the SDK's owning document driver.
     ///
-    /// With reporting disabled, the driver must discard its exclusive session
-    /// on error. Explicit error reporting by the value still works as usual.
+    /// Typed child scopes latch their failures. The owning driver may omit
+    /// the additional root-level report when it discards the failed session.
     #[doc(hidden)]
     pub fn write_root<T: ComSerialize + ?Sized>(&mut self, value: &T, report_failure: bool) -> Result<(), NcStatus> {
-        if let Err(status) = value.com_serialize(self) {
+        if self.in_body {
+            return Err(self.error("document finish inside a typed value"));
+        }
+        if let Err(status) = self.write(value) {
             return Err(if report_failure {
                 self.fail(status, "invalid persistent value")
             } else {
@@ -126,36 +137,92 @@ impl<'a> Serializer<'a> {
     fn count(&mut self, count: usize) -> Result<u32, NcStatus> {
         u32::try_from(count).map_err(|_| self.fail(NC_E_OUT_OF_RANGE, "length exceeds u32"))
     }
+    /// Writes exactly one typed value. A nested provider cannot fill a sibling slot.
+    pub fn write<T: ComSerialize + ?Sized>(&mut self, value: &T) -> Result<(), NcStatus> {
+        self.claim()?;
+        self.children(1, |writer| value.com_serialize(writer))
+    }
+
+    /// Starts one child within this typed scope before relaying its first operation.
+    fn claim(&mut self) -> Result<(), NcStatus> {
+        self.remaining = self.remaining.checked_sub(1).ok_or_else(|| self.error("unexpected child value"))?;
+        Ok(())
+    }
+
+    /// Lends the same codec under a local bound, isolating this body from its parent.
+    fn children(
+        &mut self,
+        count: usize,
+        write: impl FnOnce(&mut Self) -> Result<(), NcStatus>,
+    ) -> Result<(), NcStatus> {
+        let parent = core::mem::replace(&mut self.remaining, count);
+        let parent_body = core::mem::replace(&mut self.in_body, true);
+        let result = write(self);
+        self.in_body = parent_body;
+        let unread = core::mem::replace(&mut self.remaining, parent);
+        result.map_err(|status| self.fail(status, "invalid persistent value"))?;
+        if unread != 0 {
+            return Err(self.error("incomplete value"));
+        }
+        Ok(())
+    }
+
     /// Streams optional presence and its statically typed child.
     pub fn serialize_option<T: ComSerialize>(&mut self, value: Option<&T>) -> Result<(), NcStatus> {
-        self.interface.begin_option(value.is_some())?;
+        self.claim()?;
+        self.interface.write_option(value.is_some())?;
         if let Some(value) = value {
-            value.com_serialize(self)?;
+            self.children(1, |writer| value.com_serialize(writer))?;
         }
-        self.interface.end_option()
+        Ok(())
     }
+
     /// Pointer-sized unsigned values have a portable u64 schema.
     pub fn serialize_usize(&mut self, value: usize) -> Result<(), NcStatus> {
-        self.interface.serialize_u64(value as u64)
+        self.serialize_u64(value as u64)
     }
+
     /// Pointer-sized signed values have a portable i64 schema.
     pub fn serialize_isize(&mut self, value: isize) -> Result<(), NcStatus> {
-        self.interface.serialize_i64(value as i64)
+        self.serialize_i64(value as i64)
     }
-    /// Opens a named record; fields must be identified before their values.
-    pub fn begin_record(&mut self, count: usize) -> Result<(), NcStatus> {
-        let count = self.count(count)?;
-        self.interface.begin_record(count)
+
+    /// Writes exactly the declared record fields through a bounded closure.
+    pub fn record(&mut self, count: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        let abi_count = self.count(count)?;
+        self.claim()?;
+        self.interface.write_record(abi_count)?;
+        self.children(count, write)
     }
-    /// Opens an ordered collection with its complete count.
-    pub fn begin_sequence(&mut self, count: usize) -> Result<(), NcStatus> {
-        let count = self.count(count)?;
-        self.interface.begin_sequence(count)
+
+    /// Writes exactly the declared number of ordered children.
+    pub fn sequence(&mut self, count: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        let abi_count = self.count(count)?;
+        self.claim()?;
+        self.interface.write_sequence(abi_count)?;
+        self.children(count, write)
     }
-    /// Opens a map whose typed keys and values alternate.
-    pub fn begin_map(&mut self, count: usize) -> Result<(), NcStatus> {
-        let count = self.count(count)?;
-        self.interface.begin_map(count)
+
+    /// Writes exactly the declared pairs as alternating keys and values.
+    pub fn map(&mut self, count: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        let abi_count = self.count(count)?;
+        let children = count.checked_mul(2).ok_or_else(|| self.fail(NC_E_OUT_OF_RANGE, "collection element limit"))?;
+        self.claim()?;
+        self.interface.write_map(abi_count)?;
+        self.children(children, write)
+    }
+
+    /// Writes one enum tag and, when declared, exactly one typed payload.
+    pub fn variant(
+        &mut self,
+        index: u32,
+        name: &str,
+        has_payload: bool,
+        write: impl FnOnce(&mut Self) -> Result<(), NcStatus>,
+    ) -> Result<(), NcStatus> {
+        self.claim()?;
+        self.interface.write_variant(index, text(name), has_payload)?;
+        self.children(usize::from(has_payload), write)
     }
 }
 
@@ -189,6 +256,8 @@ impl core::ops::DerefMut for DeserializerView<'_> {
 pub struct Deserializer<'a> {
     /// Format-owned cursor and lifetime, retained by the caller or enclosing scope.
     interface: DeserializerView<'a>,
+    /// Tracks a record whose caller did not account for all admitted fields.
+    unread_fields: bool,
     /// Caller-side caps also bound allocation requests from foreign implementations.
     limits: Limits,
 }
@@ -201,6 +270,7 @@ impl<'a> Deserializer<'a> {
     pub fn with_limits(interface: ComMut<'a, IDeserializerAbi>, limits: Limits) -> Self {
         Self {
             interface: DeserializerView::Format(interface),
+            unread_fields: false,
             limits,
         }
     }
@@ -217,6 +287,7 @@ impl<'a> Deserializer<'a> {
         };
         Self {
             interface: DeserializerView::Object(interface),
+            unread_fields: false,
             limits,
         }
     }
@@ -238,8 +309,12 @@ impl<'a> Deserializer<'a> {
     /// Opens a scope for an aggregate enum payload without erasing its type.
     pub fn value<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
         self.enter_value()?;
-        let value = read(self).map_err(|status| self.fail(status, "invalid persistent value"))?;
+        let parent = core::mem::take(&mut self.unread_fields);
+        let value = read(self);
+        let unread = core::mem::replace(&mut self.unread_fields, parent);
+        let value = value.map_err(|status| self.fail(status, "invalid persistent value"))?;
         self.leave_value()?;
+        self.check_record_consumed(unread)?;
         Ok(value)
     }
     /// Opens a value scope, also used by the iterative persistence reader.
@@ -275,45 +350,41 @@ impl<'a> Deserializer<'a> {
     /// Opens a record whose fields may be supplied in a format-specific order.
     pub fn record<T>(&mut self, maximum: usize, read: impl FnOnce(&mut RecordFieldReader<'_, 'a>) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
         let maximum = u32::try_from(maximum).map_err(|_| self.fail(NC_E_OUT_OF_RANGE, "length exceeds u32"))?;
-        let count = self.interface.begin_record(maximum)?;
+        let count = self.interface.read_record(maximum)?;
         let count = self.count(count)?;
         if count > maximum as usize {
             return Err(self.error("unknown record fields"));
         }
         let mut fields = RecordFieldReader { reader: self, remaining: count };
         let value = read(&mut fields)?;
-        fields.reader.interface.end_record()?;
-        if fields.remaining != 0 {
-            // An implementation that completed the record must agree with its advertised count.
-            return Err(fields.error("unconsumed record fields"));
-        }
+        fields.reader.unread_fields |= fields.remaining != 0;
         Ok(value)
+    }
+    /// Returns a typed record's additional consumption check to its object reader.
+    #[doc(hidden)]
+    pub fn has_unread_fields(&self) -> bool {
+        self.unread_fields
+    }
+    /// Reports a record count disagreement after the codec accepts its scope.
+    fn check_record_consumed(&mut self, unread: bool) -> Result<(), NcStatus> {
+        if unread { Err(self.error("unconsumed record fields")) } else { Ok(()) }
     }
     /// Opens an ordered, counted collection and requires complete consumption.
     pub fn sequence<T>(&mut self, read: impl FnOnce(&mut SequenceReader<'_, 'a>) -> Result<T, NcStatus>) -> Result<T, NcStatus> {
-        let count = self.begin_sequence()?;
+        let count = self.interface.read_sequence()?;
+        let count = self.count(count)?;
         let mut sequence = SequenceReader { reader: self, remaining: count };
         let value = read(&mut sequence)?;
         if sequence.remaining != 0 {
             return Err(sequence.error("unconsumed sequence elements"));
         }
-        sequence.reader.end_sequence()?;
         Ok(value)
     }
-    /// Opens a sequence and admits its count before allocating or reading elements.
-    pub(crate) fn begin_sequence(&mut self) -> Result<usize, NcStatus> {
-        let count = self.interface.begin_sequence()?;
-        self.count(count)
-    }
-    /// Closes a sequence after the caller has consumed its full admitted count.
-    pub(crate) fn end_sequence(&mut self) -> Result<(), NcStatus> {
-        self.interface.end_sequence()
-    }
     /// Maps authored case names and ordinals to this source's selected payload.
-    pub fn variant(&mut self, names: &[&str]) -> Result<u32, NcStatus> {
-        for (index, name) in names.iter().enumerate() {
+    pub fn variant(&mut self, cases: &[(&str, bool)]) -> Result<u32, NcStatus> {
+        for (index, &(name, has_payload)) in cases.iter().enumerate() {
             let index = u32::try_from(index).map_err(|_| self.fail(NC_E_OUT_OF_RANGE, "length exceeds u32"))?;
-            if self.interface.variant_is(index, text(name))? {
+            if self.interface.variant_is(index, text(name), has_payload)? {
                 return Ok(index);
             }
         }
@@ -331,7 +402,7 @@ impl<'a> Deserializer<'a> {
     }
     /// Distinguishes absence from a present unit/default value.
     pub fn deserialize_option<T: ComDeserialize>(&mut self) -> Result<Option<T>, NcStatus> {
-        if self.interface.option_present()? { self.read().map(Some) } else { Ok(None) }
+        if self.interface.read_option()? { self.read().map(Some) } else { Ok(None) }
     }
     /// Acquires validated UTF-8 through fresh output storage, never a foreign String.
     #[cfg(feature = "alloc")]
@@ -350,7 +421,7 @@ impl<'a> Deserializer<'a> {
     /// Constructs a bounded typed map, rejecting duplicate decoded keys.
     #[cfg(feature = "alloc")]
     pub fn map<K: ComDeserialize + Ord, V: ComDeserialize>(&mut self) -> Result<alloc::collections::BTreeMap<K, V>, NcStatus> {
-        let count = self.interface.begin_map()?;
+        let count = self.interface.read_map()?;
         let count = self.count(count)?;
         let mut result = alloc::collections::BTreeMap::new();
         for _ in 0..count {
@@ -360,7 +431,6 @@ impl<'a> Deserializer<'a> {
                 return Err(self.error("duplicate map key"));
             }
         }
-        self.interface.end_map()?;
         Ok(result)
     }
 }
@@ -458,79 +528,76 @@ impl SequenceReader<'_, '_> {
 impl Serializer<'_> {
     /// Writes a unit through the COM implementation.
     pub fn serialize_unit(&mut self) -> Result<(), NcStatus> {
+        self.claim()?;
         self.interface.serialize_unit()
     }
     /// Writes one typed bool through the COM implementation.
     pub fn serialize_bool(&mut self, value: bool) -> Result<(), NcStatus> {
+        self.claim()?;
         self.interface.serialize_bool(value)
     }
     /// Writes one typed u8 through the COM implementation.
     pub fn serialize_u8(&mut self, value: u8) -> Result<(), NcStatus> {
+        self.claim()?;
         self.interface.serialize_u8(value)
     }
     /// Writes one typed u16 through the COM implementation.
     pub fn serialize_u16(&mut self, value: u16) -> Result<(), NcStatus> {
+        self.claim()?;
         self.interface.serialize_u16(value)
     }
     /// Writes one typed u32 through the COM implementation.
     pub fn serialize_u32(&mut self, value: u32) -> Result<(), NcStatus> {
+        self.claim()?;
         self.interface.serialize_u32(value)
     }
     /// Writes one typed u64 through the COM implementation.
     pub fn serialize_u64(&mut self, value: u64) -> Result<(), NcStatus> {
+        self.claim()?;
         self.interface.serialize_u64(value)
     }
     /// Writes one typed i8 through the COM implementation.
     pub fn serialize_i8(&mut self, value: i8) -> Result<(), NcStatus> {
+        self.claim()?;
         self.interface.serialize_i8(value)
     }
     /// Writes one typed i16 through the COM implementation.
     pub fn serialize_i16(&mut self, value: i16) -> Result<(), NcStatus> {
+        self.claim()?;
         self.interface.serialize_i16(value)
     }
     /// Writes one typed i32 through the COM implementation.
     pub fn serialize_i32(&mut self, value: i32) -> Result<(), NcStatus> {
+        self.claim()?;
         self.interface.serialize_i32(value)
     }
     /// Writes one typed i64 through the COM implementation.
     pub fn serialize_i64(&mut self, value: i64) -> Result<(), NcStatus> {
+        self.claim()?;
         self.interface.serialize_i64(value)
     }
     /// Writes one typed f32 through the COM implementation.
     pub fn serialize_f32(&mut self, value: f32) -> Result<(), NcStatus> {
+        self.claim()?;
         self.interface.serialize_f32(value)
     }
     /// Writes one typed f64 through the COM implementation.
     pub fn serialize_f64(&mut self, value: f64) -> Result<(), NcStatus> {
+        self.claim()?;
         self.interface.serialize_f64(value)
     }
     /// Forwards the format-neutral serialize_string operation.
     pub fn serialize_string(&mut self, value: &str) -> Result<(), NcStatus> {
+        self.claim()?;
         self.interface.serialize_string(text(value))
     }
-    /// Forwards the format-neutral field operation.
-    pub fn field(&mut self, name: &str) -> Result<(), NcStatus> {
-        self.interface.field(text(name))
-    }
-    /// Forwards the format-neutral end_record operation.
-    pub fn end_record(&mut self) -> Result<(), NcStatus> {
-        self.interface.end_record()
-    }
-    /// Forwards the format-neutral end_sequence operation.
-    pub fn end_sequence(&mut self) -> Result<(), NcStatus> {
-        self.interface.end_sequence()
-    }
-    /// Forwards the format-neutral end_map operation.
-    pub fn end_map(&mut self) -> Result<(), NcStatus> {
-        self.interface.end_map()
-    }
-    /// Forwards the format-neutral begin_variant operation.
-    pub fn begin_variant(&mut self, index: u32, name: &str) -> Result<(), NcStatus> {
-        self.interface.begin_variant(index, text(name))
-    }
-    /// Forwards the format-neutral end_variant operation.
-    pub fn end_variant(&mut self) -> Result<(), NcStatus> {
-        self.interface.end_variant()
+    /// Selects and writes one typed member in the current record.
+    pub fn write_field<T: ComSerialize + ?Sized>(&mut self, name: &str, value: &T) -> Result<(), NcStatus> {
+        if self.remaining == 0 {
+            return Err(self.error("unexpected child value"));
+        }
+        self.interface.field(text(name))?;
+        self.write(value)
     }
 }
 impl Deserializer<'_> {

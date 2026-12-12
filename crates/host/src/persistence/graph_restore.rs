@@ -6,7 +6,7 @@ use neocogi_com_sdk::{
     NcOutputWriter, NcRawSharedOwner, NcStatus, SharedBorrow, TypeId,
 };
 use neocogi_com_sdk::persistence::{IObjectReader, IObjectReaderAbi, IWeakAssignmentAbi, ScopedObjectReader};
-use neocogi_com_sdk::serialization::{Deserializer, Format, IDeserializer, IDeserializerAbi, ISerializationFormatAbi, scope::ScopedComObject};
+use neocogi_com_sdk::serialization::{Format, IDeserializer, IDeserializerAbi, ISerializationFormatAbi, scope::ScopedComObject};
 use super::ObjectId;
 use super::constructor_registry::{ConstructorRegistry, RegisteredFactory, RegisteredObjectType};
 use super::graph_paths::{MAX_ACTIVE_DEPTH, OwningFrame, OwningPaths};
@@ -65,21 +65,29 @@ impl Restore<'_, '_> {
     /// Reads a counted UUID without leaving the host's value and depth accounting.
     fn guid(&mut self) -> Result<NcGuid, NcStatus> {
         self.budget.container(16, 1, 1)?;
-        if self.codec.begin_sequence()? != 16 {
+        if self.codec.read_sequence()? != 16 {
             return Err(NC_E_INVALID_ARG);
         }
         let mut bytes = [0; 16];
         for byte in &mut bytes {
             *byte = self.read(|reader| reader.codec.deserialize_u8())?;
         }
-        self.codec.end_sequence()?;
         Ok(NcGuid::from_uuid_bytes(bytes))
+    }
+
+    /// Graph references have a required payload in every declared case.
+    fn select_reference(&mut self, index: u32) -> Result<(), NcStatus> {
+        let name = REFERENCE_NAMES[index as usize];
+        if !self.codec.variant_is(index, text(name), true)? {
+            return Err(NC_E_INVALID_ARG);
+        }
+        Ok(())
     }
 
     /// Reads one fixed-arity envelope record under the host's codec limits.
     fn record(&mut self, fields: u32) -> Result<(), NcStatus> {
         self.budget.container(fields as usize, 1, 1)?;
-        if self.codec.begin_record(fields)? != fields {
+        if self.codec.read_record(fields)? != fields {
             return Err(NC_E_INVALID_ARG);
         }
         Ok(())
@@ -105,7 +113,7 @@ impl Restore<'_, '_> {
 
     /// Decodes the sorted allowed class table before running any constructor.
     fn read_types(&mut self, registry: &ConstructorRegistry) -> Result<(), NcStatus> {
-        let count = self.codec.begin_sequence()? as usize;
+        let count = self.codec.read_sequence()? as usize;
         self.budget.container(count, 17, 2)?;
         if count == 0 || count > self.budget.limits.types {
             return Err(NC_E_OUT_OF_RANGE);
@@ -121,12 +129,12 @@ impl Restore<'_, '_> {
             self.admitted.push(AdmittedType { reader: registry.lookup(TypeId { guid })?, used: false });
             previous = Some(bytes);
         }
-        self.codec.end_sequence()
+        Ok(())
     }
 
     /// Constructs every shared object in order, while its decoded children are private.
     fn definitions(&mut self, root_boxed: bool) -> Result<Option<ObjectId>, NcStatus> {
-        let count = self.codec.begin_sequence()? as usize;
+        let count = self.codec.read_sequence()? as usize;
         self.budget.container(count, 20, 3)?;
         let known = count.checked_add(usize::from(root_boxed)).ok_or(NC_E_OUT_OF_RANGE)?;
         self.budget.reserve_objects(known)?;
@@ -137,7 +145,6 @@ impl Restore<'_, '_> {
         for _ in 0..count {
             last = Some(self.read(Self::definition)?);
         }
-        self.codec.end_sequence()?;
         Ok(last)
     }
 
@@ -159,7 +166,6 @@ impl Restore<'_, '_> {
         if !self.allocations.insert(SharedBorrow::from_arc(&owner).allocation_key()) {
             return Err(NC_E_INVALID_ARG);
         }
-        self.codec.end_record()?;
         self.arcs.insert(id, LoadedArc { owner, paths, used: false });
         Ok(id)
     }
@@ -176,7 +182,6 @@ impl Restore<'_, '_> {
         let RestoredRoot::Box(owner) = root else {
             unreachable!("checked constructor policy")
         };
-        self.codec.end_record()?;
         Ok((owner, paths))
     }
 
@@ -189,7 +194,7 @@ impl Restore<'_, '_> {
             paths,
             aggregate_depth: 0,
             value_depth: 0,
-            variants: [false; MAX_ACTIVE_DEPTH],
+            aggregates: [false; MAX_ACTIVE_DEPTH],
             body: Body::Start,
             failure: None,
         });
@@ -198,13 +203,13 @@ impl Restore<'_, '_> {
             // SAFETY: This temporary exact scope and its writable result are owned by this call.
             unsafe { call(entry, reader.as_raw()) }
         };
-        let Reader { restore, body, paths, failure, .. } = scoped.into_inner();
+        let Reader { restore, body, paths, failure, aggregate_depth, value_depth, .. } = scoped.into_inner();
         restore.budget.leave_provider();
         if let Some(status) = failure {
             return Err(status);
         }
         let root = root?;
-        if body != Body::Ended {
+        if body != Body::Active || aggregate_depth != 0 || value_depth != 0 {
             return Err(NC_E_INVALID_ARG);
         }
         Ok((root, paths.finish()))
@@ -213,24 +218,23 @@ impl Restore<'_, '_> {
     /// Reconstitutes a root reference or box and binds weak fields after codec acceptance.
     fn finish(mut self, boxed: bool, last: Option<ObjectId>) -> Result<RestoredRoot, NcStatus> {
         let root = self.read(|reader| {
-            let case = Deserializer::with_limits(reader.codec.as_com_mut(), reader.budget.codec).variant(REFERENCE_NAMES)?;
-            match (case, boxed) {
-                (0, false) => reader.read(|reader| {
-                    let id = ObjectId(reader.guid()?);
-                    if last != Some(id) {
-                        return Err(NC_E_INVALID_ARG);
-                    }
-                    reader.budget.reference()?;
-                    let entry = reader.arcs.get_mut(&id).ok_or(NC_E_INVALID_ARG)?;
-                    let owner = entry.owner.try_clone()?;
-                    entry.used = true;
-                    Ok(RestoredRoot::Arc(owner))
-                }),
-                (2, true) => reader.read(|reader| reader.inline_box(reader.budget.paths(), false).map(|(owner, _)| RestoredRoot::Box(owner))),
-                _ => Err(NC_E_INVALID_ARG),
+            if boxed {
+                reader.select_reference(2)?;
+                return reader.read(|reader| reader.inline_box(reader.budget.paths(), false).map(|(owner, _)| RestoredRoot::Box(owner)));
             }
+            reader.select_reference(0)?;
+            reader.read(|reader| {
+                let id = ObjectId(reader.guid()?);
+                if last != Some(id) {
+                    return Err(NC_E_INVALID_ARG);
+                }
+                reader.budget.reference()?;
+                let entry = reader.arcs.get_mut(&id).ok_or(NC_E_INVALID_ARG)?;
+                let owner = entry.owner.try_clone()?;
+                entry.used = true;
+                Ok(RestoredRoot::Arc(owner))
+            })
         })?;
-        self.codec.end_sequence()?;
         self.codec.leave_value()?;
         self.budget.leave_value();
         self.codec.finish()?;
@@ -302,7 +306,7 @@ pub(crate) fn restore(
     restore.budget.enter_value()?;
     restore.codec.enter_value()?;
     restore.budget.container(3, 1, 1)?;
-    if restore.codec.begin_sequence()? != 3 {
+    if restore.codec.read_sequence()? != 3 {
         return Err(NC_E_INVALID_ARG);
     }
     restore.read(|reader| reader.read_types(registry))?;
@@ -315,7 +319,6 @@ pub(crate) fn restore(
 enum Body {
     Start,
     Active,
-    Ended,
 }
 
 /// Native provider view over one private object and its currently admitted paths.
@@ -324,7 +327,8 @@ struct Reader<'r, 'codec, 'context> {
     paths: OwningFrame,
     aggregate_depth: usize,
     value_depth: usize,
-    variants: [bool; MAX_ACTIVE_DEPTH],
+    /// True while one entered child scope contains a selected aggregate.
+    aggregates: [bool; MAX_ACTIVE_DEPTH],
     body: Body,
     failure: Option<NcStatus>,
 }
@@ -342,16 +346,15 @@ impl Reader<'_, '_, '_> {
         })
     }
 
-    /// Charges nested aggregate depth and checks the modeled release path.
-    fn open(&mut self) -> Result<(), NcStatus> {
-        self.aggregate_depth = self.aggregate_depth.checked_add(1).ok_or(NC_E_OUT_OF_RANGE)?;
+    /// Charges release depth while the nested aggregate's value is entered.
+    fn enter_aggregate(&mut self) -> Result<(), NcStatus> {
+        let slot = &mut self.aggregates[self.value_depth - 1];
+        if *slot {
+            return Err(NC_E_INVALID_ARG);
+        }
+        *slot = true;
+        self.aggregate_depth += 1;
         self.paths.aggregates(self.aggregate_depth)
-    }
-
-    /// Closes a nested aggregate. The selected codec checks its structural kind.
-    fn close(&mut self) -> Result<(), NcStatus> {
-        self.aggregate_depth = self.aggregate_depth.checked_sub(1).ok_or(NC_E_INVALID_ARG)?;
-        Ok(())
     }
 
     /// Verifies a scalar or owning value is on an entered field or element.
@@ -363,22 +366,9 @@ impl Reader<'_, '_, '_> {
         }
     }
 
-    /// A selected variant keeps its aggregate level until its value scope closes.
-    fn enter_variant(&mut self) -> Result<(), NcStatus> {
-        let slot = &mut self.variants[self.value_depth - 1];
-        if *slot {
-            return Err(NC_E_INVALID_ARG);
-        }
-        *slot = true;
-        self.open()
-    }
-
     /// Reads the format variant used for an owning or weak reference.
     fn reference(&mut self, expected: u32) -> Result<ObjectId, NcStatus> {
-        let tag = Deserializer::with_limits(self.restore.codec.as_com_mut(), self.restore.budget.codec).variant(REFERENCE_NAMES)?;
-        if tag != expected {
-            return Err(NC_E_INVALID_ARG);
-        }
+        self.restore.select_reference(expected)?;
         let id = ObjectId(self.restore.read(Restore::guid)?);
         if id.0 == NcGuid::nil() {
             return Err(NC_E_INVALID_ARG);
@@ -419,8 +409,8 @@ impl IDeserializer for Reader<'_, '_, '_> {
             this.require_value()?;
             this.restore.codec.leave_value()?;
             this.value_depth -= 1;
-            if core::mem::take(&mut this.variants[this.value_depth]) {
-                this.close()?;
+            if core::mem::take(&mut this.aggregates[this.value_depth]) {
+                this.aggregate_depth -= 1;
             }
             this.restore.budget.leave_value();
             Ok(())
@@ -444,16 +434,16 @@ impl IDeserializer for Reader<'_, '_, '_> {
             this.restore.codec.copy_string(output.forward()?)
         })
     }
-    fn begin_record(&mut self, maximum: u32) -> Result<u32, NcStatus> {
+    fn read_record(&mut self, maximum: u32) -> Result<u32, NcStatus> {
         self.attempt(|this| {
             let root = this.body == Body::Start;
             if root {
                 this.body = Body::Active;
             } else {
                 this.require_value()?;
-                this.open()?;
+                this.enter_aggregate()?;
             }
-            let count = this.restore.codec.begin_record(maximum)?;
+            let count = this.restore.codec.read_record(maximum)?;
             this.restore.budget.container(count as usize, 1, 1)?;
             if count > maximum {
                 return Err(NC_E_INVALID_ARG);
@@ -469,69 +459,40 @@ impl IDeserializer for Reader<'_, '_, '_> {
             this.restore.codec.field(name)
         })
     }
-    fn end_record(&mut self) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            if this.body != Body::Active {
-                return Err(NC_E_INVALID_ARG);
-            }
-            this.restore.codec.end_record()?;
-            if this.aggregate_depth == 0 {
-                if this.value_depth != 0 {
-                    return Err(NC_E_INVALID_ARG);
-                }
-                this.body = Body::Ended;
-            } else {
-                this.close()?;
-            }
-            Ok(())
-        })
-    }
-    fn begin_sequence(&mut self) -> Result<u32, NcStatus> {
+    fn read_sequence(&mut self) -> Result<u32, NcStatus> {
         self.attempt(|this| {
             this.require_value()?;
-            this.open()?;
-            let count = this.restore.codec.begin_sequence()?;
+            this.enter_aggregate()?;
+            let count = this.restore.codec.read_sequence()?;
             this.restore.budget.container(count as usize, 1, 1)?;
             Ok(count)
         })
     }
-    fn end_sequence(&mut self) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            this.restore.codec.end_sequence()?;
-            this.close()
-        })
-    }
-    fn begin_map(&mut self) -> Result<u32, NcStatus> {
+    fn read_map(&mut self) -> Result<u32, NcStatus> {
         self.attempt(|this| {
             this.require_value()?;
-            this.open()?;
-            let count = this.restore.codec.begin_map()?;
+            this.enter_aggregate()?;
+            let count = this.restore.codec.read_map()?;
             this.restore.budget.container(count as usize, 2, 1)?;
             Ok(count)
         })
     }
-    fn end_map(&mut self) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            this.restore.codec.end_map()?;
-            this.close()
-        })
-    }
-    fn variant_is(&mut self, ordinal: u32, name: NcCopyFromBufferOffset<'_, u8>) -> Result<bool, NcStatus> {
+    fn variant_is(&mut self, ordinal: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<bool, NcStatus> {
         self.attempt(|this| {
             this.require_value()?;
-            let matched = this.restore.codec.variant_is(ordinal, name)?;
+            let matched = this.restore.codec.variant_is(ordinal, name, has_payload)?;
             if matched {
-                this.enter_variant()?;
+                this.enter_aggregate()?;
             }
             Ok(matched)
         })
     }
-    fn option_present(&mut self) -> Result<bool, NcStatus> {
+    fn read_option(&mut self) -> Result<bool, NcStatus> {
         self.attempt(|this| {
             this.require_value()?;
-            let present = this.restore.codec.option_present()?;
+            let present = this.restore.codec.read_option()?;
             if present {
-                this.enter_variant()?;
+                this.enter_aggregate()?;
             }
             Ok(present)
         })
@@ -561,10 +522,7 @@ impl IObjectReader for Reader<'_, '_, '_> {
         self.attempt(|this| {
             this.require_value()?;
             let limits = this.paths.for_child(this.aggregate_depth)?;
-            let tag = Deserializer::with_limits(this.restore.codec.as_com_mut(), this.restore.budget.codec).variant(REFERENCE_NAMES)?;
-            if tag != 2 {
-                return Err(NC_E_INVALID_ARG);
-            }
+            this.restore.select_reference(2)?;
             let (owner, paths) = this.restore.read(|restore| restore.inline_box(limits, true))?;
             this.paths.include_child(this.aggregate_depth, paths)?;
             Ok(owner)

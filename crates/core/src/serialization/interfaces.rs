@@ -10,9 +10,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    54u8, 185u8, 34u8, 224u8, 237u8, 17u8, 227u8, 5u8, 26u8, 87u8, 215u8, 198u8, 69u8,
-    42u8, 34u8, 36u8, 116u8, 49u8, 40u8, 248u8, 236u8, 216u8, 165u8, 77u8, 250u8, 245u8,
-    138u8, 2u8, 160u8, 40u8, 245u8, 174u8,
+    100u8, 100u8, 236u8, 121u8, 243u8, 46u8, 41u8, 29u8, 189u8, 7u8, 129u8, 164u8, 74u8,
+    196u8, 232u8, 217u8, 63u8, 206u8, 152u8, 142u8, 201u8, 221u8, 42u8, 162u8, 246u8,
+    86u8, 202u8, 192u8, 246u8, 247u8, 186u8, 244u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.serialization";
@@ -23,25 +23,25 @@ pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.serialization";
     ::core::cmp::PartialEq
 )]
 /// Copied status, source coordinates and UTF-8 lengths for one failed operation.
-/// IDL source: `neocogi/com/serialization/formats.ncidl:158:8` (module `neocogi.com.serialization`).
+/// IDL source: `neocogi/com/serialization/formats.ncidl:142:8` (module `neocogi.com.serialization`).
 pub struct DiagnosticInfo {
     /// Original failed operation's status, independent of the metadata call.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:160:5` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:144:5` (module `neocogi.com.serialization`).
     pub status: crate::NcStatus,
     /// Zero-based byte cursor/offset, or u64::MAX when unavailable.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:162:5` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:146:5` (module `neocogi.com.serialization`).
     pub byte_offset: ::core::primitive::u64,
     /// One-based source line, or zero when unavailable.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:164:5` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:148:5` (module `neocogi.com.serialization`).
     pub line: ::core::primitive::u32,
     /// One-based source column, or zero when unavailable.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:166:5` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:150:5` (module `neocogi.com.serialization`).
     pub column: ::core::primitive::u32,
     /// Diagnostic message's UTF-8 byte length.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:168:5` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:152:5` (module `neocogi.com.serialization`).
     pub message_len: ::core::primitive::u64,
     /// Logical field/index path's UTF-8 byte length.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:170:5` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:154:5` (module `neocogi.com.serialization`).
     pub path_len: ::core::primitive::u64,
 }
 const _: () = {
@@ -576,7 +576,7 @@ const _: () = {
     }
     impl crate::ComValueType for DiagnosticInfo {
         const VALUE_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-            b"^\xF51\x18\xAA\xB8\x1F3.\x1B8z\th\x0B\x95\xE8W\x8F\xCEXC=\x83\xEF\xDC\xB0\xB1'\x9C\xA4\xF6",
+            b"\xE8\xD4x8\x97\xA8\xB5\xD1\x85\x03B\x88\xEC\x86\x7F\xECf\x8Fmt\xA3\xBE\x03\x10\xB2U\xF2\xFA\xB1zA\xD3",
         );
     }
     unsafe impl crate::ComInlineValue for DiagnosticInfo {}
@@ -634,20 +634,19 @@ const _: () = {
             &self,
             __nc_serializer: &mut crate::serialization::Serializer<'_>,
         ) -> ::core::result::Result<(), crate::NcStatus> {
-            __nc_serializer.begin_record(6usize)?;
-            __nc_serializer.field("status")?;
-            crate::ComSerialize::com_serialize(&self.status, __nc_serializer)?;
-            __nc_serializer.field("byte_offset")?;
-            crate::ComSerialize::com_serialize(&self.byte_offset, __nc_serializer)?;
-            __nc_serializer.field("line")?;
-            crate::ComSerialize::com_serialize(&self.line, __nc_serializer)?;
-            __nc_serializer.field("column")?;
-            crate::ComSerialize::com_serialize(&self.column, __nc_serializer)?;
-            __nc_serializer.field("message_len")?;
-            crate::ComSerialize::com_serialize(&self.message_len, __nc_serializer)?;
-            __nc_serializer.field("path_len")?;
-            crate::ComSerialize::com_serialize(&self.path_len, __nc_serializer)?;
-            __nc_serializer.end_record()?;
+            __nc_serializer
+                .record(
+                    6usize,
+                    |__nc_serializer| {
+                        __nc_serializer.write_field("status", &self.status)?;
+                        __nc_serializer.write_field("byte_offset", &self.byte_offset)?;
+                        __nc_serializer.write_field("line", &self.line)?;
+                        __nc_serializer.write_field("column", &self.column)?;
+                        __nc_serializer.write_field("message_len", &self.message_len)?;
+                        __nc_serializer.write_field("path_len", &self.path_len)?;
+                        ::core::result::Result::Ok(())
+                    },
+                )?;
             ::core::result::Result::Ok(())
         }
     }
@@ -655,142 +654,135 @@ const _: () = {
 impl DiagnosticInfo {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        71u8, 146u8, 76u8, 224u8, 202u8, 191u8, 34u8, 121u8, 146u8, 234u8, 99u8, 12u8,
-        166u8, 67u8, 24u8, 162u8, 195u8, 144u8, 7u8, 19u8, 88u8, 50u8, 155u8, 7u8, 132u8,
-        138u8, 82u8, 15u8, 73u8, 104u8, 180u8, 135u8,
+        137u8, 242u8, 39u8, 25u8, 251u8, 122u8, 140u8, 18u8, 243u8, 141u8, 132u8, 190u8,
+        28u8, 199u8, 219u8, 158u8, 150u8, 79u8, 26u8, 192u8, 196u8, 39u8, 189u8, 202u8,
+        0u8, 51u8, 143u8, 111u8, 101u8, 189u8, 120u8, 79u8,
     ];
 }
 /// A mutable typed source; each value scope constructs one caller-owned value.
-/// IDL source: `neocogi/com/serialization/formats.ncidl:59:11` (module `neocogi.com.serialization`).
+/// IDL source: `neocogi/com/serialization/formats.ncidl:49:11` (module `neocogi.com.serialization`).
 pub trait IDeserializer {
     /// Opens one typed value, charging nesting and construction limits.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:51:8` (module `neocogi.com.serialization`).
     fn enter_value(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
-    /// Completes the current typed value after its children have been consumed.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:63:8` (module `neocogi.com.serialization`).
+    /// Validates complete consumption, including the children of a selected container.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:53:8` (module `neocogi.com.serialization`).
     fn leave_value(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
     /// Reads a unit value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:65:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:55:8` (module `neocogi.com.serialization`).
     fn deserialize_unit(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
     /// Acquires one validated bool value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:67:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:57:8` (module `neocogi.com.serialization`).
     fn deserialize_bool(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::bool, crate::NcStatus>;
     /// Acquires one validated u8 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:69:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:59:8` (module `neocogi.com.serialization`).
     fn deserialize_u8(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::u8, crate::NcStatus>;
     /// Acquires one validated u16 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:71:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
     fn deserialize_u16(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::u16, crate::NcStatus>;
     /// Acquires one validated u32 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:73:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:63:8` (module `neocogi.com.serialization`).
     fn deserialize_u32(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus>;
     /// Acquires one validated u64 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:75:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:65:8` (module `neocogi.com.serialization`).
     fn deserialize_u64(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::u64, crate::NcStatus>;
     /// Acquires one validated i8 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:77:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:67:8` (module `neocogi.com.serialization`).
     fn deserialize_i8(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::i8, crate::NcStatus>;
     /// Acquires one validated i16 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:79:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:69:8` (module `neocogi.com.serialization`).
     fn deserialize_i16(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::i16, crate::NcStatus>;
     /// Acquires one validated i32 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:81:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:71:8` (module `neocogi.com.serialization`).
     fn deserialize_i32(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::i32, crate::NcStatus>;
     /// Acquires one validated i64 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:83:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:73:8` (module `neocogi.com.serialization`).
     fn deserialize_i64(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::i64, crate::NcStatus>;
     /// Acquires one validated f32 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:85:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:75:8` (module `neocogi.com.serialization`).
     fn deserialize_f32(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::f32, crate::NcStatus>;
     /// Acquires one validated f64 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:87:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:77:8` (module `neocogi.com.serialization`).
     fn deserialize_f64(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::f64, crate::NcStatus>;
     /// Admits a complete UTF-8 string and reports its byte length before allocation.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:89:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:79:8` (module `neocogi.com.serialization`).
     fn string_len(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus>;
     /// Copies exactly the admitted string into fresh caller-owned output.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:91:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:81:8` (module `neocogi.com.serialization`).
     fn copy_string(
         &mut self,
         output: crate::NcOutputWriter<'_, ::core::primitive::u8>,
     ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus>;
     /// Reads optional presence; a present child follows within this value scope.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:93:8` (module `neocogi.com.serialization`).
-    fn option_present(
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:83:8` (module `neocogi.com.serialization`).
+    fn read_option(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::bool, crate::NcStatus>;
     /// Opens a record and rejects more than maximum fields.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:95:8` (module `neocogi.com.serialization`).
-    fn begin_record(
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:85:8` (module `neocogi.com.serialization`).
+    fn read_record(
         &mut self,
         maximum: ::core::primitive::u32,
     ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus>;
     /// Selects a named field in schema order; false means genuinely absent.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:97:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:87:8` (module `neocogi.com.serialization`).
     fn field(
         &mut self,
         name: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
     ) -> ::core::result::Result<::core::primitive::bool, crate::NcStatus>;
-    /// Completes the record, rejecting unconsumed or unknown fields.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:99:8` (module `neocogi.com.serialization`).
-    fn end_record(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
     /// Opens an ordered collection and reports its bounded element count.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:101:8` (module `neocogi.com.serialization`).
-    fn begin_sequence(
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:89:8` (module `neocogi.com.serialization`).
+    fn read_sequence(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus>;
-    /// Completes the collection, rejecting unconsumed elements.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:103:8` (module `neocogi.com.serialization`).
-    fn end_sequence(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
     /// Opens a map and reports its bounded pair count.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:105:8` (module `neocogi.com.serialization`).
-    fn begin_map(
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:91:8` (module `neocogi.com.serialization`).
+    fn read_map(
         &mut self,
     ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus>;
-    /// Completes the map.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:107:8` (module `neocogi.com.serialization`).
-    fn end_map(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
-    /// Probes cases in declaration order; a match selects the following payload.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:109:8` (module `neocogi.com.serialization`).
+    /// Tests one declared case by ordinal and name. A match selects its declared payload.
+    /// A nonmatch leaves the payload unselected.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:94:8` (module `neocogi.com.serialization`).
     fn variant_is(
         &mut self,
         index: ::core::primitive::u32,
         name: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
+        has_payload: ::core::primitive::bool,
     ) -> ::core::result::Result<::core::primitive::bool, crate::NcStatus>;
     /// Records a failure reported by the typed caller and returns its status.
     /// A failed session returns its first stored status.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:112:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:97:8` (module `neocogi.com.serialization`).
     fn fail(
         &mut self,
         status: crate::NcStatus,
         message: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
     ) -> ::core::result::Result<(), crate::NcStatus>;
     /// Requires a complete root with no trailing input and closes the session.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:114:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:99:8` (module `neocogi.com.serialization`).
     fn finish(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
 }
 ///Interface marker for [`IDeserializer`]; handles carry its object/table pair.
@@ -805,7 +797,7 @@ pub struct IDeserializerVTable {
     /// Common exact interface identity.
     pub unknown: crate::IUnknownVTable,
     /// Opens one typed value, charging nesting and construction limits.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:51:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::enter_value`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -824,8 +816,8 @@ pub struct IDeserializerVTable {
     pub enter_value: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
     ) -> crate::NcStatus,
-    /// Completes the current typed value after its children have been consumed.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:63:8` (module `neocogi.com.serialization`).
+    /// Validates complete consumption, including the children of a selected container.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:53:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::leave_value`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -845,7 +837,7 @@ pub struct IDeserializerVTable {
         __nc_this: *mut ::core::ffi::c_void,
     ) -> crate::NcStatus,
     /// Reads a unit value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:65:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:55:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_unit`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -865,7 +857,7 @@ pub struct IDeserializerVTable {
         __nc_this: *mut ::core::ffi::c_void,
     ) -> crate::NcStatus,
     /// Acquires one validated bool value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:67:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:57:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_bool`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -887,7 +879,7 @@ pub struct IDeserializerVTable {
         __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Acquires one validated u8 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:69:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:59:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_u8`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -909,7 +901,7 @@ pub struct IDeserializerVTable {
         __nc_out: *mut <::core::primitive::u8 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Acquires one validated u16 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:71:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_u16`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -931,7 +923,7 @@ pub struct IDeserializerVTable {
         __nc_out: *mut <::core::primitive::u16 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Acquires one validated u32 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:73:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:63:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_u32`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -953,7 +945,7 @@ pub struct IDeserializerVTable {
         __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Acquires one validated u64 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:75:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:65:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_u64`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -975,7 +967,7 @@ pub struct IDeserializerVTable {
         __nc_out: *mut <::core::primitive::u64 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Acquires one validated i8 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:77:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:67:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_i8`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -997,7 +989,7 @@ pub struct IDeserializerVTable {
         __nc_out: *mut <::core::primitive::i8 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Acquires one validated i16 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:79:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:69:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_i16`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -1019,7 +1011,7 @@ pub struct IDeserializerVTable {
         __nc_out: *mut <::core::primitive::i16 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Acquires one validated i32 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:81:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:71:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_i32`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -1041,7 +1033,7 @@ pub struct IDeserializerVTable {
         __nc_out: *mut <::core::primitive::i32 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Acquires one validated i64 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:83:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:73:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_i64`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -1063,7 +1055,7 @@ pub struct IDeserializerVTable {
         __nc_out: *mut <::core::primitive::i64 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Acquires one validated f32 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:85:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:75:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_f32`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -1085,7 +1077,7 @@ pub struct IDeserializerVTable {
         __nc_out: *mut <::core::primitive::f32 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Acquires one validated f64 value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:87:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:77:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::deserialize_f64`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -1107,7 +1099,7 @@ pub struct IDeserializerVTable {
         __nc_out: *mut <::core::primitive::f64 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Admits a complete UTF-8 string and reports its byte length before allocation.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:89:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:79:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::string_len`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -1129,7 +1121,7 @@ pub struct IDeserializerVTable {
         __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Copies exactly the admitted string into fresh caller-owned output.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:91:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:81:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::copy_string`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -1156,8 +1148,8 @@ pub struct IDeserializerVTable {
         __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Reads optional presence; a present child follows within this value scope.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:93:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`IDeserializer::option_present`].
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:83:8` (module `neocogi.com.serialization`).
+    ///Raw COM ABI vtable slot for [`IDeserializer::read_option`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
     ///
@@ -1173,13 +1165,13 @@ pub struct IDeserializerVTable {
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
     )]
-    pub option_present: unsafe extern "C" fn(
+    pub read_option: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Opens a record and rejects more than maximum fields.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:95:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`IDeserializer::begin_record`].
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:85:8` (module `neocogi.com.serialization`).
+    ///Raw COM ABI vtable slot for [`IDeserializer::read_record`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
     ///
@@ -1196,13 +1188,13 @@ pub struct IDeserializerVTable {
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
     )]
-    pub begin_record: unsafe extern "C" fn(
+    pub read_record: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Selects a named field in schema order; false means genuinely absent.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:97:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:87:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::field`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -1227,29 +1219,9 @@ pub struct IDeserializerVTable {
         __nc_arg_0_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
         __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
-    /// Completes the record, rejecting unconsumed or unknown fields.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:99:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`IDeserializer::end_record`].
-    ///
-    ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///
-    ///On success, no output value is written.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub end_record: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-    ) -> crate::NcStatus,
     /// Opens an ordered collection and reports its bounded element count.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:101:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`IDeserializer::begin_sequence`].
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:89:8` (module `neocogi.com.serialization`).
+    ///Raw COM ABI vtable slot for [`IDeserializer::read_sequence`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
     ///
@@ -1265,33 +1237,13 @@ pub struct IDeserializerVTable {
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
     )]
-    pub begin_sequence: unsafe extern "C" fn(
+    pub read_sequence: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-    ) -> crate::NcStatus,
-    /// Completes the collection, rejecting unconsumed elements.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:103:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`IDeserializer::end_sequence`].
-    ///
-    ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///
-    ///On success, no output value is written.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub end_sequence: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
     ) -> crate::NcStatus,
     /// Opens a map and reports its bounded pair count.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:105:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`IDeserializer::begin_map`].
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:91:8` (module `neocogi.com.serialization`).
+    ///Raw COM ABI vtable slot for [`IDeserializer::read_map`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
     ///
@@ -1307,32 +1259,13 @@ pub struct IDeserializerVTable {
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
     )]
-    pub begin_map: unsafe extern "C" fn(
+    pub read_map: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
-    /// Completes the map.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:107:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`IDeserializer::end_map`].
-    ///
-    ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///
-    ///On success, no output value is written.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub end_map: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-    ) -> crate::NcStatus,
-    /// Probes cases in declaration order; a match selects the following payload.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:109:8` (module `neocogi.com.serialization`).
+    /// Tests one declared case by ordinal and name. A match selects its declared payload.
+    /// A nonmatch leaves the payload unselected.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:94:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::variant_is`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -1345,6 +1278,7 @@ pub struct IDeserializerVTable {
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
+    ///- `has_payload` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
     ///
     ///On success, `out` receives `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -1357,11 +1291,12 @@ pub struct IDeserializerVTable {
         __nc_arg_1_offset: ::core::primitive::u64,
         __nc_arg_1_len: ::core::primitive::u64,
         __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
+        __nc_arg_2: <::core::primitive::bool as crate::ComValue>::AbiRepr,
         __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Records a failure reported by the typed caller and returns its status.
     /// A failed session returns its first stored status.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:112:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:97:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::fail`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -1387,7 +1322,7 @@ pub struct IDeserializerVTable {
         __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Requires a complete root with no trailing input and closes the session.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:114:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:99:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`IDeserializer::finish`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -1448,45 +1383,42 @@ const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
         identity as __nc_arg_0, identity as __nc_arg_0_0, identity as __nc_arg_0_1,
-        identity as __nc_arg_0_2, identity as __nc_arg_1, identity as __nc_arg_0_3,
-        identity as __nc_arg_1_0, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_this_1, identity as __nc_status_1,
-        identity as __nc_result_1, identity as __nc_this_2, identity as __nc_status_2,
-        identity as __nc_result_2, identity as __nc_this_3, identity as __nc_status_3,
-        identity as __nc_result_3, identity as __nc_out_3, identity as __nc_this_4,
-        identity as __nc_status_4, identity as __nc_result_4, identity as __nc_out_4,
-        identity as __nc_this_5, identity as __nc_status_5, identity as __nc_result_5,
-        identity as __nc_out_5, identity as __nc_this_6, identity as __nc_status_6,
-        identity as __nc_result_6, identity as __nc_out_6, identity as __nc_this_7,
-        identity as __nc_status_7, identity as __nc_result_7, identity as __nc_out_7,
-        identity as __nc_this_8, identity as __nc_status_8, identity as __nc_result_8,
-        identity as __nc_out_8, identity as __nc_this_9, identity as __nc_status_9,
-        identity as __nc_result_9, identity as __nc_out_9, identity as __nc_this_10,
-        identity as __nc_status_10, identity as __nc_result_10, identity as __nc_out_10,
-        identity as __nc_this_11, identity as __nc_status_11, identity as __nc_result_11,
-        identity as __nc_out_11, identity as __nc_this_12, identity as __nc_status_12,
-        identity as __nc_result_12, identity as __nc_out_12, identity as __nc_this_13,
-        identity as __nc_status_13, identity as __nc_result_13, identity as __nc_out_13,
-        identity as __nc_this_14, identity as __nc_status_14, identity as __nc_result_14,
-        identity as __nc_out_14, identity as __nc_this_15, identity as __nc_status_15,
-        identity as __nc_result_15, identity as __nc_out_15, identity as __nc_this_16,
-        identity as __nc_status_16, identity as __nc_result_16, identity as __nc_out_16,
-        identity as __nc_this_17, identity as __nc_status_17, identity as __nc_result_17,
-        identity as __nc_out_17, identity as __nc_this_18, identity as __nc_status_18,
-        identity as __nc_result_18, identity as __nc_out_18, identity as __nc_this_19,
-        identity as __nc_status_19, identity as __nc_result_19, identity as __nc_this_20,
-        identity as __nc_status_20, identity as __nc_result_20, identity as __nc_out_20,
-        identity as __nc_this_21, identity as __nc_status_21, identity as __nc_result_21,
+        identity as __nc_arg_0_2, identity as __nc_arg_1, identity as __nc_arg_2,
+        identity as __nc_arg_0_3, identity as __nc_arg_1_0, identity as __nc_this_0,
+        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_this_1,
+        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_this_2,
+        identity as __nc_status_2, identity as __nc_result_2, identity as __nc_this_3,
+        identity as __nc_status_3, identity as __nc_result_3, identity as __nc_out_3,
+        identity as __nc_this_4, identity as __nc_status_4, identity as __nc_result_4,
+        identity as __nc_out_4, identity as __nc_this_5, identity as __nc_status_5,
+        identity as __nc_result_5, identity as __nc_out_5, identity as __nc_this_6,
+        identity as __nc_status_6, identity as __nc_result_6, identity as __nc_out_6,
+        identity as __nc_this_7, identity as __nc_status_7, identity as __nc_result_7,
+        identity as __nc_out_7, identity as __nc_this_8, identity as __nc_status_8,
+        identity as __nc_result_8, identity as __nc_out_8, identity as __nc_this_9,
+        identity as __nc_status_9, identity as __nc_result_9, identity as __nc_out_9,
+        identity as __nc_this_10, identity as __nc_status_10, identity as __nc_result_10,
+        identity as __nc_out_10, identity as __nc_this_11, identity as __nc_status_11,
+        identity as __nc_result_11, identity as __nc_out_11, identity as __nc_this_12,
+        identity as __nc_status_12, identity as __nc_result_12, identity as __nc_out_12,
+        identity as __nc_this_13, identity as __nc_status_13, identity as __nc_result_13,
+        identity as __nc_out_13, identity as __nc_this_14, identity as __nc_status_14,
+        identity as __nc_result_14, identity as __nc_out_14, identity as __nc_this_15,
+        identity as __nc_status_15, identity as __nc_result_15, identity as __nc_out_15,
+        identity as __nc_this_16, identity as __nc_status_16, identity as __nc_result_16,
+        identity as __nc_out_16, identity as __nc_this_17, identity as __nc_status_17,
+        identity as __nc_result_17, identity as __nc_out_17, identity as __nc_this_18,
+        identity as __nc_status_18, identity as __nc_result_18, identity as __nc_out_18,
+        identity as __nc_this_19, identity as __nc_status_19, identity as __nc_result_19,
+        identity as __nc_out_19, identity as __nc_this_20, identity as __nc_status_20,
+        identity as __nc_result_20, identity as __nc_out_20, identity as __nc_this_21,
+        identity as __nc_status_21, identity as __nc_result_21, identity as __nc_out_21,
         identity as __nc_this_22, identity as __nc_status_22, identity as __nc_result_22,
-        identity as __nc_out_22, identity as __nc_this_23, identity as __nc_status_23,
-        identity as __nc_result_23, identity as __nc_this_24, identity as __nc_status_24,
-        identity as __nc_result_24, identity as __nc_out_24, identity as __nc_this_25,
-        identity as __nc_status_25, identity as __nc_result_25, identity as __nc_this_26,
-        identity as __nc_status_26, identity as __nc_result_26,
+        identity as __nc_this_23, identity as __nc_status_23, identity as __nc_result_23,
     };
     impl IDeserializerWrapper {
         /// Opens one typed value, charging nesting and construction limits.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:51:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::enter_value`] through the generated COM ABI vtable.
         ///
@@ -1505,8 +1437,8 @@ const _: () = {
             let __nc_result_0 = ();
             ::core::result::Result::Ok(__nc_result_0)
         }
-        /// Completes the current typed value after its children have been consumed.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:63:8` (module `neocogi.com.serialization`).
+        /// Validates complete consumption, including the children of a selected container.
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:53:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::leave_value`] through the generated COM ABI vtable.
         ///
@@ -1526,7 +1458,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_1)
         }
         /// Reads a unit value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:65:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:55:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::deserialize_unit`] through the generated COM ABI vtable.
         ///
@@ -1548,7 +1480,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_2)
         }
         /// Acquires one validated bool value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:67:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:57:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::deserialize_bool`] through the generated COM ABI vtable.
         ///
@@ -1578,7 +1510,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_3)
         }
         /// Acquires one validated u8 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:69:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:59:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::deserialize_u8`] through the generated COM ABI vtable.
         ///
@@ -1608,7 +1540,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_4)
         }
         /// Acquires one validated u16 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:71:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::deserialize_u16`] through the generated COM ABI vtable.
         ///
@@ -1638,7 +1570,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_5)
         }
         /// Acquires one validated u32 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:73:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:63:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::deserialize_u32`] through the generated COM ABI vtable.
         ///
@@ -1668,7 +1600,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_6)
         }
         /// Acquires one validated u64 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:75:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:65:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::deserialize_u64`] through the generated COM ABI vtable.
         ///
@@ -1698,7 +1630,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_7)
         }
         /// Acquires one validated i8 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:77:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:67:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::deserialize_i8`] through the generated COM ABI vtable.
         ///
@@ -1728,7 +1660,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_8)
         }
         /// Acquires one validated i16 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:79:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:69:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::deserialize_i16`] through the generated COM ABI vtable.
         ///
@@ -1758,7 +1690,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_9)
         }
         /// Acquires one validated i32 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:81:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:71:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::deserialize_i32`] through the generated COM ABI vtable.
         ///
@@ -1788,7 +1720,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_10)
         }
         /// Acquires one validated i64 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:83:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:73:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::deserialize_i64`] through the generated COM ABI vtable.
         ///
@@ -1818,7 +1750,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_11)
         }
         /// Acquires one validated f32 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:85:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:75:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::deserialize_f32`] through the generated COM ABI vtable.
         ///
@@ -1848,7 +1780,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_12)
         }
         /// Acquires one validated f64 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:87:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:77:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::deserialize_f64`] through the generated COM ABI vtable.
         ///
@@ -1878,7 +1810,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_13)
         }
         /// Admits a complete UTF-8 string and reports its byte length before allocation.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:89:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:79:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::string_len`] through the generated COM ABI vtable.
         ///
@@ -1908,7 +1840,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_14)
         }
         /// Copies exactly the admitted string into fresh caller-owned output.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:91:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:81:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::copy_string`] through the generated COM ABI vtable.
         ///
@@ -1950,15 +1882,15 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_15)
         }
         /// Reads optional presence; a present child follows within this value scope.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:93:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:83:8` (module `neocogi.com.serialization`).
         ///
-        ///Calls [`IDeserializer::option_present`] through the generated COM ABI vtable.
+        ///Calls [`IDeserializer::read_option`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: bool` from the ABI out slot.
-        pub fn option_present(
+        pub fn read_option(
             &mut self,
         ) -> ::core::result::Result<::core::primitive::bool, crate::NcStatus> {
             let mut __nc_out_16 = ::core::mem::MaybeUninit::<
@@ -1967,7 +1899,7 @@ const _: () = {
             let __nc_this_16 = self.__nc_pointer.as_raw();
             let __nc_status_16 = unsafe {
                 ((*__nc_this_16.vtable)
-                    .option_present)(__nc_this_16.object, __nc_out_16.as_mut_ptr())
+                    .read_option)(__nc_this_16.object, __nc_out_16.as_mut_ptr())
             };
             if __nc_status_16.is_err() {
                 return ::core::result::Result::Err(__nc_status_16);
@@ -1980,16 +1912,16 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_16)
         }
         /// Opens a record and rejects more than maximum fields.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:95:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:85:8` (module `neocogi.com.serialization`).
         ///
-        ///Calls [`IDeserializer::begin_record`] through the generated COM ABI vtable.
+        ///Calls [`IDeserializer::read_record`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `maximum` is passed by value as `:: core :: primitive :: u32`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
-        pub fn begin_record(
+        pub fn read_record(
             &mut self,
             __nc_arg_0_0: ::core::primitive::u32,
         ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus> {
@@ -2000,7 +1932,7 @@ const _: () = {
             let __nc_this_17 = self.__nc_pointer.as_raw();
             let __nc_status_17 = unsafe {
                 ((*__nc_this_17.vtable)
-                    .begin_record)(
+                    .read_record)(
                     __nc_this_17.object,
                     __nc_arg_0_0,
                     __nc_out_17.as_mut_ptr(),
@@ -2017,7 +1949,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_17)
         }
         /// Selects a named field in schema order; false means genuinely absent.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:97:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:87:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::field`] through the generated COM ABI vtable.
         ///
@@ -2055,36 +1987,46 @@ const _: () = {
             })?;
             ::core::result::Result::Ok(__nc_result_18)
         }
-        /// Completes the record, rejecting unconsumed or unknown fields.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:99:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`IDeserializer::end_record`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper invokes the status-only raw vtable function.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `()`.
-        pub fn end_record(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_this_19 = self.__nc_pointer.as_raw();
-            let __nc_status_19 = unsafe {
-                ((*__nc_this_19.vtable).end_record)(__nc_this_19.object)
-            };
-            if __nc_status_19.is_err() {
-                return ::core::result::Result::Err(__nc_status_19);
-            }
-            let __nc_result_19 = ();
-            ::core::result::Result::Ok(__nc_result_19)
-        }
         /// Opens an ordered collection and reports its bounded element count.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:101:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:89:8` (module `neocogi.com.serialization`).
         ///
-        ///Calls [`IDeserializer::begin_sequence`] through the generated COM ABI vtable.
+        ///Calls [`IDeserializer::read_sequence`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///
         ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
-        pub fn begin_sequence(
+        pub fn read_sequence(
+            &mut self,
+        ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus> {
+            let mut __nc_out_19 = ::core::mem::MaybeUninit::<
+                <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            >::uninit();
+            let __nc_this_19 = self.__nc_pointer.as_raw();
+            let __nc_status_19 = unsafe {
+                ((*__nc_this_19.vtable)
+                    .read_sequence)(__nc_this_19.object, __nc_out_19.as_mut_ptr())
+            };
+            if __nc_status_19.is_err() {
+                return ::core::result::Result::Err(__nc_status_19);
+            }
+            let __nc_result_19 = (unsafe {
+                crate::decode_inline::<
+                    ::core::primitive::u32,
+                >(__nc_out_19.assume_init_ref())
+            })?;
+            ::core::result::Result::Ok(__nc_result_19)
+        }
+        /// Opens a map and reports its bounded pair count.
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:91:8` (module `neocogi.com.serialization`).
+        ///
+        ///Calls [`IDeserializer::read_map`] through the generated COM ABI vtable.
+        ///
+        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///
+        ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
+        pub fn read_map(
             &mut self,
         ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus> {
             let mut __nc_out_20 = ::core::mem::MaybeUninit::<
@@ -2093,7 +2035,7 @@ const _: () = {
             let __nc_this_20 = self.__nc_pointer.as_raw();
             let __nc_status_20 = unsafe {
                 ((*__nc_this_20.vtable)
-                    .begin_sequence)(__nc_this_20.object, __nc_out_20.as_mut_ptr())
+                    .read_map)(__nc_this_20.object, __nc_out_20.as_mut_ptr())
             };
             if __nc_status_20.is_err() {
                 return ::core::result::Result::Err(__nc_status_20);
@@ -2105,78 +2047,9 @@ const _: () = {
             })?;
             ::core::result::Result::Ok(__nc_result_20)
         }
-        /// Completes the collection, rejecting unconsumed elements.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:103:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`IDeserializer::end_sequence`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper invokes the status-only raw vtable function.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `()`.
-        pub fn end_sequence(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_this_21 = self.__nc_pointer.as_raw();
-            let __nc_status_21 = unsafe {
-                ((*__nc_this_21.vtable).end_sequence)(__nc_this_21.object)
-            };
-            if __nc_status_21.is_err() {
-                return ::core::result::Result::Err(__nc_status_21);
-            }
-            let __nc_result_21 = ();
-            ::core::result::Result::Ok(__nc_result_21)
-        }
-        /// Opens a map and reports its bounded pair count.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:105:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`IDeserializer::begin_map`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `:: core :: primitive :: u32` from the ABI out slot.
-        pub fn begin_map(
-            &mut self,
-        ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus> {
-            let mut __nc_out_22 = ::core::mem::MaybeUninit::<
-                <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            >::uninit();
-            let __nc_this_22 = self.__nc_pointer.as_raw();
-            let __nc_status_22 = unsafe {
-                ((*__nc_this_22.vtable)
-                    .begin_map)(__nc_this_22.object, __nc_out_22.as_mut_ptr())
-            };
-            if __nc_status_22.is_err() {
-                return ::core::result::Result::Err(__nc_status_22);
-            }
-            let __nc_result_22 = (unsafe {
-                crate::decode_inline::<
-                    ::core::primitive::u32,
-                >(__nc_out_22.assume_init_ref())
-            })?;
-            ::core::result::Result::Ok(__nc_result_22)
-        }
-        /// Completes the map.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:107:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`IDeserializer::end_map`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper invokes the status-only raw vtable function.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `()`.
-        pub fn end_map(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_this_23 = self.__nc_pointer.as_raw();
-            let __nc_status_23 = unsafe {
-                ((*__nc_this_23.vtable).end_map)(__nc_this_23.object)
-            };
-            if __nc_status_23.is_err() {
-                return ::core::result::Result::Err(__nc_status_23);
-            }
-            let __nc_result_23 = ();
-            ::core::result::Result::Ok(__nc_result_23)
-        }
-        /// Probes cases in declaration order; a match selects the following payload.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:109:8` (module `neocogi.com.serialization`).
+        /// Tests one declared case by ordinal and name. A match selects its declared payload.
+        /// A nonmatch leaves the payload unselected.
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:94:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::variant_is`] through the generated COM ABI vtable.
         ///
@@ -2184,43 +2057,47 @@ const _: () = {
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `index` is passed by value as `:: core :: primitive :: u32`.
         ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
+        ///- `has_payload` is passed by value as `:: core :: primitive :: bool`.
         ///
         ///On success, returns `:: core :: primitive :: bool` from the ABI out slot.
         pub fn variant_is(
             &mut self,
             __nc_arg_0_2: ::core::primitive::u32,
             __nc_arg_1: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
+            __nc_arg_2: ::core::primitive::bool,
         ) -> ::core::result::Result<::core::primitive::bool, crate::NcStatus> {
             let __nc_arg_0_2 = crate::encode_inline(&__nc_arg_0_2)?;
             let __nc_arg_1 = crate::EncodedInput::new(__nc_arg_1)?;
-            let mut __nc_out_24 = ::core::mem::MaybeUninit::<
+            let __nc_arg_2 = crate::encode_inline(&__nc_arg_2)?;
+            let mut __nc_out_21 = ::core::mem::MaybeUninit::<
                 <::core::primitive::bool as crate::ComValue>::AbiRepr,
             >::uninit();
-            let __nc_this_24 = self.__nc_pointer.as_raw();
-            let __nc_status_24 = unsafe {
-                ((*__nc_this_24.vtable)
+            let __nc_this_21 = self.__nc_pointer.as_raw();
+            let __nc_status_21 = unsafe {
+                ((*__nc_this_21.vtable)
                     .variant_is)(
-                    __nc_this_24.object,
+                    __nc_this_21.object,
                     __nc_arg_0_2,
                     __nc_arg_1.offset(),
                     __nc_arg_1.len(),
                     __nc_arg_1.as_ptr(),
-                    __nc_out_24.as_mut_ptr(),
+                    __nc_arg_2,
+                    __nc_out_21.as_mut_ptr(),
                 )
             };
-            if __nc_status_24.is_err() {
-                return ::core::result::Result::Err(__nc_status_24);
+            if __nc_status_21.is_err() {
+                return ::core::result::Result::Err(__nc_status_21);
             }
-            let __nc_result_24 = (unsafe {
+            let __nc_result_21 = (unsafe {
                 crate::decode_inline::<
                     ::core::primitive::bool,
-                >(__nc_out_24.assume_init_ref())
+                >(__nc_out_21.assume_init_ref())
             })?;
-            ::core::result::Result::Ok(__nc_result_24)
+            ::core::result::Result::Ok(__nc_result_21)
         }
         /// Records a failure reported by the typed caller and returns its status.
         /// A failed session returns its first stored status.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:112:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:97:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::fail`] through the generated COM ABI vtable.
         ///
@@ -2237,25 +2114,25 @@ const _: () = {
         ) -> ::core::result::Result<(), crate::NcStatus> {
             let __nc_arg_0_3 = crate::encode_inline(&__nc_arg_0_3)?;
             let __nc_arg_1_0 = crate::EncodedInput::new(__nc_arg_1_0)?;
-            let __nc_this_25 = self.__nc_pointer.as_raw();
-            let __nc_status_25 = unsafe {
-                ((*__nc_this_25.vtable)
+            let __nc_this_22 = self.__nc_pointer.as_raw();
+            let __nc_status_22 = unsafe {
+                ((*__nc_this_22.vtable)
                     .fail)(
-                    __nc_this_25.object,
+                    __nc_this_22.object,
                     __nc_arg_0_3,
                     __nc_arg_1_0.offset(),
                     __nc_arg_1_0.len(),
                     __nc_arg_1_0.as_ptr(),
                 )
             };
-            if __nc_status_25.is_err() {
-                return ::core::result::Result::Err(__nc_status_25);
+            if __nc_status_22.is_err() {
+                return ::core::result::Result::Err(__nc_status_22);
             }
-            let __nc_result_25 = ();
-            ::core::result::Result::Ok(__nc_result_25)
+            let __nc_result_22 = ();
+            ::core::result::Result::Ok(__nc_result_22)
         }
         /// Requires a complete root with no trailing input and closes the session.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:114:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:99:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`IDeserializer::finish`] through the generated COM ABI vtable.
         ///
@@ -2264,25 +2141,25 @@ const _: () = {
         ///
         ///On success, returns `()`.
         pub fn finish(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_this_26 = self.__nc_pointer.as_raw();
-            let __nc_status_26 = unsafe {
-                ((*__nc_this_26.vtable).finish)(__nc_this_26.object)
+            let __nc_this_23 = self.__nc_pointer.as_raw();
+            let __nc_status_23 = unsafe {
+                ((*__nc_this_23.vtable).finish)(__nc_this_23.object)
             };
-            if __nc_status_26.is_err() {
-                return ::core::result::Result::Err(__nc_status_26);
+            if __nc_status_23.is_err() {
+                return ::core::result::Result::Err(__nc_status_23);
             }
-            let __nc_result_26 = ();
-            ::core::result::Result::Ok(__nc_result_26)
+            let __nc_result_23 = ();
+            ::core::result::Result::Ok(__nc_result_23)
         }
     }
 };
 impl IDeserializerAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x14\x14\x94\t\xCAh\x10\x82*\x873\x99\x17\xADm\xB3\xAB4\xA8\x01\x92\r\xF5\x1D5r\xC1\x84\x01\xD3\xDF*",
+        b"\xF6\xE2{:\x16\xB1\xF3\xFE6D \x1Ck\x9C\x18V\xE8\xBD0\xC0\xE0}\xC9\x82\x97\x9D\xE7\xA9l\x8B|\xCB",
     );
     ///Static descriptors for this interface's ABI methods.
-    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 27usize] = [
+    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 24usize] = [
         crate::NcMethodDescriptor {
             name: crate::NcStaticUtf8::from_static("enter_value"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
@@ -2513,7 +2390,7 @@ impl IDeserializerAbi {
             },
         },
         crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("option_present"),
+            name: crate::NcStaticUtf8::from_static("read_option"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
             param_count: 0u32,
             params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
@@ -2527,7 +2404,7 @@ impl IDeserializerAbi {
             },
         },
         crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("begin_record"),
+            name: crate::NcStaticUtf8::from_static("read_record"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
             param_count: 1u32,
             params: (&[
@@ -2577,19 +2454,7 @@ impl IDeserializerAbi {
             },
         },
         crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("end_record"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("begin_sequence"),
+            name: crate::NcStaticUtf8::from_static("read_sequence"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
             param_count: 0u32,
             params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
@@ -2603,19 +2468,7 @@ impl IDeserializerAbi {
             },
         },
         crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("end_sequence"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("begin_map"),
+            name: crate::NcStaticUtf8::from_static("read_map"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
             param_count: 0u32,
             params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
@@ -2626,24 +2479,12 @@ impl IDeserializerAbi {
                 ty: crate::NcAbiTypeDescriptor::from_abi_type(
                     crate::__nc_abi_type::<::core::primitive::u32>(),
                 ),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("end_map"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
             },
         },
         crate::NcMethodDescriptor {
             name: crate::NcStaticUtf8::from_static("variant_is"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 2u32,
+            param_count: 3u32,
             params: (&[
                 crate::NcMethodParamDescriptor {
                     name: crate::NcStaticUtf8::from_static("index"),
@@ -2661,6 +2502,15 @@ impl IDeserializerAbi {
                     ),
                     ty: crate::NcAbiTypeDescriptor::from_abi_type(
                         crate::__nc_abi_plain_type::<::core::primitive::u8>(),
+                    ),
+                },
+                crate::NcMethodParamDescriptor {
+                    name: crate::NcStaticUtf8::from_static("has_payload"),
+                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                        crate::NcAbiPassing::Value,
+                    ),
+                    ty: crate::NcAbiTypeDescriptor::from_abi_type(
+                        crate::__nc_abi_type::<::core::primitive::bool>(),
                     ),
                 },
             ] as &'static [crate::NcMethodParamDescriptor])
@@ -2727,7 +2577,7 @@ impl IDeserializerAbi {
         ),
         abi_signature: Self::ABI_SIGNATURE,
         base: crate::NcInterfaceId::NONE,
-        method_count: 27u32,
+        method_count: 24u32,
         methods: Self::METHOD_DESCRIPTORS.as_ptr(),
     };
     /// Distinct projections in derived-first, declared-parent order.
@@ -2739,25 +2589,25 @@ impl IDeserializerAbi {
 impl IDeserializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        2u8, 169u8, 52u8, 222u8, 249u8, 23u8, 91u8, 24u8, 171u8, 118u8, 168u8, 110u8,
-        235u8, 83u8, 97u8, 32u8, 223u8, 28u8, 182u8, 109u8, 228u8, 252u8, 28u8, 241u8,
-        159u8, 186u8, 233u8, 200u8, 85u8, 49u8, 46u8, 239u8,
+        125u8, 181u8, 18u8, 131u8, 133u8, 166u8, 131u8, 158u8, 65u8, 65u8, 204u8, 65u8,
+        38u8, 171u8, 25u8, 42u8, 59u8, 108u8, 153u8, 149u8, 243u8, 166u8, 143u8, 148u8,
+        231u8, 93u8, 204u8, 92u8, 252u8, 10u8, 155u8, 82u8,
     ];
 }
 /// Immutable first-failure details on an owning serializer/deserializer session.
-/// IDL source: `neocogi/com/serialization/formats.ncidl:174:11` (module `neocogi.com.serialization`).
+/// IDL source: `neocogi/com/serialization/formats.ncidl:158:11` (module `neocogi.com.serialization`).
 pub trait ISerializationDiagnostics {
     /// Copies the first failure's status, coordinates and both text lengths.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:176:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:160:8` (module `neocogi.com.serialization`).
     fn metadata(&self) -> ::core::result::Result<self::DiagnosticInfo, crate::NcStatus>;
     /// Copies the complete message to fresh output; short capacity writes no prefix.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:178:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:162:8` (module `neocogi.com.serialization`).
     fn copy_message(
         &self,
         output: crate::NcOutputWriter<'_, ::core::primitive::u8>,
     ) -> ::core::result::Result<::core::primitive::u32, crate::NcStatus>;
     /// Copies the complete logical path, rooted at $, into fresh output.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:180:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:164:8` (module `neocogi.com.serialization`).
     fn copy_path(
         &self,
         output: crate::NcOutputWriter<'_, ::core::primitive::u8>,
@@ -2776,7 +2626,7 @@ pub struct ISerializationDiagnosticsVTable {
     /// Common exact interface identity.
     pub unknown: crate::IUnknownVTable,
     /// Copies the first failure's status, coordinates and both text lengths.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:176:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:160:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::metadata`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -2798,7 +2648,7 @@ pub struct ISerializationDiagnosticsVTable {
         __nc_out: *mut <self::DiagnosticInfo as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Copies the complete message to fresh output; short capacity writes no prefix.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:178:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:162:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::copy_message`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -2825,7 +2675,7 @@ pub struct ISerializationDiagnosticsVTable {
         __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Copies the complete logical path, rooted at $, into fresh output.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:180:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:164:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationDiagnostics::copy_path`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -2905,7 +2755,7 @@ const _: () = {
     };
     impl ISerializationDiagnosticsWrapper {
         /// Copies the first failure's status, coordinates and both text lengths.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:176:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:160:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationDiagnostics::metadata`] through the generated COM ABI vtable.
         ///
@@ -2935,7 +2785,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_0)
         }
         /// Copies the complete message to fresh output; short capacity writes no prefix.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:178:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:162:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationDiagnostics::copy_message`] through the generated COM ABI vtable.
         ///
@@ -2977,7 +2827,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_1)
         }
         /// Copies the complete logical path, rooted at $, into fresh output.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:180:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:164:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationDiagnostics::copy_path`] through the generated COM ABI vtable.
         ///
@@ -3023,7 +2873,7 @@ const _: () = {
 impl ISerializationDiagnosticsAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xDEM\x17\xD3?\xCBh\x17[\xBF<w~\x7F4\xC2@P(\xBB\x1EP\xD0\x04\xD79\x88.\xD3P\xDFc",
+        b"\xFA\xAA\xBE\xCE\xCA\x87\xC5,\xAEU\xABx:5\xD1\xE0\x91\x0E\xE4\x84\xF2\x15\x85\xCCei\x01\x9E\xF7fbG",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
@@ -3112,16 +2962,16 @@ impl ISerializationDiagnosticsAbi {
 impl ISerializationDiagnosticsAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        12u8, 160u8, 66u8, 191u8, 132u8, 205u8, 244u8, 225u8, 255u8, 186u8, 103u8, 43u8,
-        197u8, 71u8, 75u8, 4u8, 233u8, 134u8, 140u8, 214u8, 61u8, 118u8, 110u8, 253u8,
-        198u8, 99u8, 20u8, 31u8, 245u8, 175u8, 123u8, 20u8,
+        127u8, 57u8, 239u8, 146u8, 250u8, 149u8, 17u8, 82u8, 55u8, 158u8, 144u8, 41u8,
+        162u8, 39u8, 11u8, 195u8, 22u8, 65u8, 231u8, 190u8, 139u8, 91u8, 211u8, 225u8,
+        177u8, 55u8, 47u8, 146u8, 161u8, 117u8, 199u8, 216u8,
     ];
 }
 /// A format plugin's shared root; each document receives its own exclusive session.
-/// IDL source: `neocogi/com/serialization/formats.ncidl:142:11` (module `neocogi.com.serialization`).
+/// IDL source: `neocogi/com/serialization/formats.ncidl:126:11` (module `neocogi.com.serialization`).
 pub trait ISerializationFormat {
     /// Creates a bounded serializer with format-owned output storage.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:144:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:128:8` (module `neocogi.com.serialization`).
     fn create_serializer(
         &self,
         max_bytes: ::core::primitive::u64,
@@ -3130,7 +2980,7 @@ pub trait ISerializationFormat {
         max_values: ::core::primitive::u64,
     ) -> ::core::result::Result<crate::ComBox<self::ISerializerAbi>, crate::NcStatus>;
     /// Copies the complete borrowed document into a new bounded source session.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:146:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:130:8` (module `neocogi.com.serialization`).
     fn create_deserializer(
         &self,
         input: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
@@ -3153,7 +3003,7 @@ pub struct ISerializationFormatVTable {
     /// Common exact interface identity.
     pub unknown: crate::IUnknownVTable,
     /// Creates a bounded serializer with format-owned output storage.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:144:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:128:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationFormat::create_serializer`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -3183,7 +3033,7 @@ pub struct ISerializationFormatVTable {
         __nc_out: *mut crate::ComBox<self::ISerializerAbi>,
     ) -> crate::NcStatus,
     /// Copies the complete borrowed document into a new bounded source session.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:146:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:130:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationFormat::create_deserializer`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -3270,7 +3120,7 @@ const _: () = {
     };
     impl ISerializationFormatWrapper {
         /// Creates a bounded serializer with format-owned output storage.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:144:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:128:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationFormat::create_serializer`] through the generated COM ABI vtable.
         ///
@@ -3318,7 +3168,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_0)
         }
         /// Copies the complete borrowed document into a new bounded source session.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:146:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:130:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationFormat::create_deserializer`] through the generated COM ABI vtable.
         ///
@@ -3376,7 +3226,7 @@ const _: () = {
 impl ISerializationFormatAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"f\xA5\xA4\0\x83nc\xEC\xA1n\xEA\xF4\xE7h\x88\xC3\xC7\xBDvC\xF4\xABQ=\x99\xCFJ\xC2\x9C\xB0\x18\x01",
+        b"EX\x12W\xDB\x0B\x91\xC9ouL\xF4\xDD\x1E\xDFy\x7F\xF6`\xD4\xA1\xBEW\x12\xC9\x9C\xAAz\xC7G]?",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3514,21 +3364,21 @@ impl ISerializationFormatAbi {
 impl ISerializationFormatAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        228u8, 254u8, 67u8, 151u8, 112u8, 33u8, 24u8, 197u8, 174u8, 125u8, 35u8, 16u8,
-        32u8, 94u8, 8u8, 231u8, 99u8, 169u8, 243u8, 89u8, 196u8, 254u8, 32u8, 74u8,
-        146u8, 125u8, 255u8, 105u8, 135u8, 49u8, 111u8, 78u8,
+        65u8, 116u8, 153u8, 47u8, 186u8, 121u8, 94u8, 246u8, 221u8, 47u8, 93u8, 195u8,
+        242u8, 84u8, 252u8, 8u8, 82u8, 124u8, 223u8, 99u8, 151u8, 206u8, 219u8, 149u8,
+        231u8, 171u8, 180u8, 146u8, 118u8, 171u8, 180u8, 44u8,
     ];
 }
 /// Byte output of a completed serializer, independent of its document format.
-/// IDL source: `neocogi/com/serialization/formats.ncidl:118:11` (module `neocogi.com.serialization`).
+/// IDL source: `neocogi/com/serialization/formats.ncidl:103:11` (module `neocogi.com.serialization`).
 pub trait ISerializationOutput {
     /// Reports the complete document length after successful finish.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:120:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:105:8` (module `neocogi.com.serialization`).
     fn byte_len(
         &self,
     ) -> ::core::result::Result<::core::primitive::u64, crate::NcStatus>;
     /// Copies the complete document; insufficient capacity publishes no prefix.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:122:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:107:8` (module `neocogi.com.serialization`).
     fn copy_to(
         &self,
         output: crate::NcOutputWriter<'_, ::core::primitive::u8>,
@@ -3547,7 +3397,7 @@ pub struct ISerializationOutputVTable {
     /// Common exact interface identity.
     pub unknown: crate::IUnknownVTable,
     /// Reports the complete document length after successful finish.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:120:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:105:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationOutput::byte_len`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -3569,7 +3419,7 @@ pub struct ISerializationOutputVTable {
         __nc_out: *mut <::core::primitive::u64 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Copies the complete document; insufficient capacity publishes no prefix.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:122:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:107:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationOutput::copy_to`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -3646,7 +3496,7 @@ const _: () = {
     };
     impl ISerializationOutputWrapper {
         /// Reports the complete document length after successful finish.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:120:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:105:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationOutput::byte_len`] through the generated COM ABI vtable.
         ///
@@ -3676,7 +3526,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_0)
         }
         /// Copies the complete document; insufficient capacity publishes no prefix.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:122:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:107:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationOutput::copy_to`] through the generated COM ABI vtable.
         ///
@@ -3722,7 +3572,7 @@ const _: () = {
 impl ISerializationOutputAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xCF\xCCS\xA4\x7F\xEB\xBD\xD7M\x8E,y(\xA8\xA2\xB2\xB43\xCC*:QM5\x84{\xB8\xE4W\xEF\x8B\x0C",
+        b"Z\x02]\xFD\x93\x1B\xF1v\xEB&\x9A\xE4Cg\x1D6\x84}\xC2G\x9E\xDBO:\xB0\x80\xF2O\x90\x86N\xCA",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3786,16 +3636,16 @@ impl ISerializationOutputAbi {
 impl ISerializationOutputAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        60u8, 216u8, 26u8, 231u8, 77u8, 243u8, 147u8, 15u8, 36u8, 17u8, 44u8, 49u8,
-        103u8, 174u8, 123u8, 240u8, 212u8, 145u8, 12u8, 128u8, 29u8, 37u8, 68u8, 68u8,
-        118u8, 5u8, 192u8, 68u8, 79u8, 255u8, 75u8, 180u8,
+        217u8, 63u8, 55u8, 171u8, 224u8, 11u8, 193u8, 141u8, 7u8, 4u8, 27u8, 64u8, 24u8,
+        49u8, 41u8, 36u8, 14u8, 228u8, 104u8, 98u8, 68u8, 102u8, 99u8, 51u8, 60u8, 45u8,
+        178u8, 219u8, 47u8, 221u8, 36u8, 217u8,
     ];
 }
 /// One serialization plugin bundles its enabled codecs, with NCB always available.
-/// IDL source: `neocogi/com/serialization/formats.ncidl:150:11` (module `neocogi.com.serialization`).
+/// IDL source: `neocogi/com/serialization/formats.ncidl:134:11` (module `neocogi.com.serialization`).
 pub trait ISerializationPlugin {
     /// Returns the unconditional default NCB format factory.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:152:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
     fn default_format(
         &self,
     ) -> ::core::result::Result<
@@ -3803,7 +3653,7 @@ pub trait ISerializationPlugin {
         crate::NcStatus,
     >;
     /// Selects ncb, json or json-graph; disabled and unknown names return NC_E_NOINTERFACE.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:154:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:138:8` (module `neocogi.com.serialization`).
     fn format(
         &self,
         name: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
@@ -3825,7 +3675,7 @@ pub struct ISerializationPluginVTable {
     /// Common exact interface identity.
     pub unknown: crate::IUnknownVTable,
     /// Returns the unconditional default NCB format factory.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:152:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationPlugin::default_format`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -3847,7 +3697,7 @@ pub struct ISerializationPluginVTable {
         __nc_out: *mut crate::ComArc<self::ISerializationFormatAbi>,
     ) -> crate::NcStatus,
     /// Selects ncb, json or json-graph; disabled and unknown names return NC_E_NOINTERFACE.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:154:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:138:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationPlugin::format`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -3923,7 +3773,7 @@ const _: () = {
     };
     impl ISerializationPluginWrapper {
         /// Returns the unconditional default NCB format factory.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:152:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationPlugin::default_format`] through the generated COM ABI vtable.
         ///
@@ -3952,7 +3802,7 @@ const _: () = {
             ::core::result::Result::Ok(__nc_result_0)
         }
         /// Selects ncb, json or json-graph; disabled and unknown names return NC_E_NOINTERFACE.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:154:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:138:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationPlugin::format`] through the generated COM ABI vtable.
         ///
@@ -3994,7 +3844,7 @@ const _: () = {
 impl ISerializationPluginAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"Q\xF7y\xD8\xD8\xBE\xD5r\xD4\xEB\xBB\x92&\x80uN~\xD0w\x9B \xFC\x9BF\x13'\xA2\x91\xC2K\xEE\xCA",
+        b"\xC8\x05\"\x19\xE7'\xD4;\xAAs\xF3\xBB\xB11\xEE\x98\x1D\xCE\xEE\x9E\x16\xF6o\xD6\x82\xFB\xE0(\xC0\xB3x\xC3",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -4058,24 +3908,26 @@ impl ISerializationPluginAbi {
 impl ISerializationPluginAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        52u8, 179u8, 119u8, 179u8, 85u8, 37u8, 199u8, 201u8, 135u8, 102u8, 205u8, 240u8,
-        162u8, 82u8, 69u8, 96u8, 102u8, 207u8, 117u8, 237u8, 141u8, 102u8, 191u8, 173u8,
-        131u8, 22u8, 47u8, 114u8, 204u8, 77u8, 215u8, 137u8,
+        132u8, 205u8, 200u8, 203u8, 216u8, 105u8, 87u8, 40u8, 190u8, 198u8, 104u8, 35u8,
+        196u8, 170u8, 200u8, 150u8, 54u8, 198u8, 32u8, 77u8, 199u8, 221u8, 127u8, 59u8,
+        7u8, 128u8, 43u8, 127u8, 213u8, 213u8, 93u8, 155u8,
     ];
 }
 /// An optional serializer capability for producing values before their sequence order is known.
-/// IDL source: `neocogi/com/serialization/formats.ncidl:126:11` (module `neocogi.com.serialization`).
+/// IDL source: `neocogi/com/serialization/formats.ncidl:111:11` (module `neocogi.com.serialization`).
 pub trait ISerializationSequenceAssembly {
-    /// Starts one sequence in the current document. A false result leaves the writer unchanged.
+    /// Starts a sequence of captured values. A false result leaves the writer unchanged.
+    /// If last_first is true, the pristine three-member root moves its last completed member to the front.
     /// If trailing_first is true, the first completed value becomes the sibling after the sequence.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:129:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:115:8` (module `neocogi.com.serialization`).
     fn begin_sequence_assembly(
         &mut self,
         trailing_first: ::core::primitive::bool,
+        last_first: ::core::primitive::bool,
     ) -> ::core::result::Result<::core::primitive::bool, crate::NcStatus>;
     /// Writes a u32 at the selected value position, to be resolved from the supplied table.
     /// Only available inside an assembly, including its trailing sibling.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:132:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:118:8` (module `neocogi.com.serialization`).
     fn serialize_deferred_u32(
         &mut self,
         index: ::core::primitive::u32,
@@ -4083,16 +3935,11 @@ pub trait ISerializationSequenceAssembly {
     /// Finishes with a permutation of the completed sequence value indices, starting at zero.
     /// The trailing sibling, if present, is excluded from indices and placed after the sequence.
     /// Each deferred u32 must name an entry in values. Ordinary u32 values are unchanged.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:122:8` (module `neocogi.com.serialization`).
     fn end_sequence_assembly(
         &mut self,
         order: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u32>,
         values: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u32>,
-    ) -> ::core::result::Result<(), crate::NcStatus>;
-    /// Closes a nonempty counted sequence with its last supplied member moved to the front.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:138:8` (module `neocogi.com.serialization`).
-    fn end_sequence_with_last_first(
-        &mut self,
     ) -> ::core::result::Result<(), crate::NcStatus>;
 }
 ///Interface marker for [`ISerializationSequenceAssembly`]; handles carry its object/table pair.
@@ -4107,9 +3954,10 @@ for ISerializationSequenceAssemblyAbi {}
 pub struct ISerializationSequenceAssemblyVTable {
     /// Common exact interface identity.
     pub unknown: crate::IUnknownVTable,
-    /// Starts one sequence in the current document. A false result leaves the writer unchanged.
+    /// Starts a sequence of captured values. A false result leaves the writer unchanged.
+    /// If last_first is true, the pristine three-member root moves its last completed member to the front.
     /// If trailing_first is true, the first completed value becomes the sibling after the sequence.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:129:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:115:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationSequenceAssembly::begin_sequence_assembly`].
     ///
     ///Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful.
@@ -4121,6 +3969,7 @@ pub struct ISerializationSequenceAssemblyVTable {
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///`out` must be valid writable storage that satisfies the call's aliasing rules.
     ///- `trailing_first` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
+    ///- `last_first` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
     ///
     ///On success, `out` receives `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr`.
     #[allow(
@@ -4130,11 +3979,12 @@ pub struct ISerializationSequenceAssemblyVTable {
     pub begin_sequence_assembly: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0: <::core::primitive::bool as crate::ComValue>::AbiRepr,
+        __nc_arg_1: <::core::primitive::bool as crate::ComValue>::AbiRepr,
         __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Writes a u32 at the selected value position, to be resolved from the supplied table.
     /// Only available inside an assembly, including its trailing sibling.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:132:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:118:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationSequenceAssembly::serialize_deferred_u32`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -4158,7 +4008,7 @@ pub struct ISerializationSequenceAssemblyVTable {
     /// Finishes with a permutation of the completed sequence value indices, starting at zero.
     /// The trailing sibling, if present, is excluded from indices and placed after the sequence.
     /// Each deferred u32 must name an entry in values. Ordinary u32 values are unchanged.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:122:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializationSequenceAssembly::end_sequence_assembly`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -4181,29 +4031,9 @@ pub struct ISerializationSequenceAssemblyVTable {
         __nc_arg_0_1_offset: ::core::primitive::u64,
         __nc_arg_0_1_len: ::core::primitive::u64,
         __nc_arg_0_1_ptr: *const <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-        __nc_arg_1_offset: ::core::primitive::u64,
-        __nc_arg_1_len: ::core::primitive::u64,
-        __nc_arg_1_ptr: *const <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-    ) -> crate::NcStatus,
-    /// Closes a nonempty counted sequence with its last supplied member moved to the front.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:138:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializationSequenceAssembly::end_sequence_with_last_first`].
-    ///
-    ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///
-    ///On success, no output value is written.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub end_sequence_with_last_first: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
+        __nc_arg_1_0_offset: ::core::primitive::u64,
+        __nc_arg_1_0_len: ::core::primitive::u64,
+        __nc_arg_1_0_ptr: *const <::core::primitive::u32 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
 }
 unsafe impl crate::ComInterface for ISerializationSequenceAssemblyAbi {
@@ -4252,30 +4082,33 @@ unsafe impl crate::ComRustInterface for ISerializationSequenceAssemblyAbi {
 const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
-        identity as __nc_arg_0, identity as __nc_arg_0_0, identity as __nc_arg_0_1,
-        identity as __nc_arg_1, identity as __nc_this_0, identity as __nc_status_0,
-        identity as __nc_result_0, identity as __nc_out_0, identity as __nc_this_1,
-        identity as __nc_status_1, identity as __nc_result_1, identity as __nc_this_2,
-        identity as __nc_status_2, identity as __nc_result_2, identity as __nc_this_3,
-        identity as __nc_status_3, identity as __nc_result_3,
+        identity as __nc_arg_0, identity as __nc_arg_1, identity as __nc_arg_0_0,
+        identity as __nc_arg_0_1, identity as __nc_arg_1_0, identity as __nc_this_0,
+        identity as __nc_status_0, identity as __nc_result_0, identity as __nc_out_0,
+        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
+        identity as __nc_this_2, identity as __nc_status_2, identity as __nc_result_2,
     };
     impl ISerializationSequenceAssemblyWrapper {
-        /// Starts one sequence in the current document. A false result leaves the writer unchanged.
+        /// Starts a sequence of captured values. A false result leaves the writer unchanged.
+        /// If last_first is true, the pristine three-member root moves its last completed member to the front.
         /// If trailing_first is true, the first completed value becomes the sibling after the sequence.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:129:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:115:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationSequenceAssembly::begin_sequence_assembly`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `trailing_first` is passed by value as `:: core :: primitive :: bool`.
+        ///- `last_first` is passed by value as `:: core :: primitive :: bool`.
         ///
         ///On success, returns `:: core :: primitive :: bool` from the ABI out slot.
         pub fn begin_sequence_assembly(
             &mut self,
             __nc_arg_0: ::core::primitive::bool,
+            __nc_arg_1: ::core::primitive::bool,
         ) -> ::core::result::Result<::core::primitive::bool, crate::NcStatus> {
             let __nc_arg_0 = crate::encode_inline(&__nc_arg_0)?;
+            let __nc_arg_1 = crate::encode_inline(&__nc_arg_1)?;
             let mut __nc_out_0 = ::core::mem::MaybeUninit::<
                 <::core::primitive::bool as crate::ComValue>::AbiRepr,
             >::uninit();
@@ -4285,6 +4118,7 @@ const _: () = {
                     .begin_sequence_assembly)(
                     __nc_this_0.object,
                     __nc_arg_0,
+                    __nc_arg_1,
                     __nc_out_0.as_mut_ptr(),
                 )
             };
@@ -4300,7 +4134,7 @@ const _: () = {
         }
         /// Writes a u32 at the selected value position, to be resolved from the supplied table.
         /// Only available inside an assembly, including its trailing sibling.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:132:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:118:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationSequenceAssembly::serialize_deferred_u32`] through the generated COM ABI vtable.
         ///
@@ -4328,7 +4162,7 @@ const _: () = {
         /// Finishes with a permutation of the completed sequence value indices, starting at zero.
         /// The trailing sibling, if present, is excluded from indices and placed after the sequence.
         /// Each deferred u32 must name an entry in values. Ordinary u32 values are unchanged.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:122:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializationSequenceAssembly::end_sequence_assembly`] through the generated COM ABI vtable.
         ///
@@ -4341,10 +4175,10 @@ const _: () = {
         pub fn end_sequence_assembly(
             &mut self,
             __nc_arg_0_1: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u32>,
-            __nc_arg_1: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u32>,
+            __nc_arg_1_0: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u32>,
         ) -> ::core::result::Result<(), crate::NcStatus> {
             let __nc_arg_0_1 = crate::EncodedInput::new(__nc_arg_0_1)?;
-            let __nc_arg_1 = crate::EncodedInput::new(__nc_arg_1)?;
+            let __nc_arg_1_0 = crate::EncodedInput::new(__nc_arg_1_0)?;
             let __nc_this_2 = self.__nc_pointer.as_raw();
             let __nc_status_2 = unsafe {
                 ((*__nc_this_2.vtable)
@@ -4353,9 +4187,9 @@ const _: () = {
                     __nc_arg_0_1.offset(),
                     __nc_arg_0_1.len(),
                     __nc_arg_0_1.as_ptr(),
-                    __nc_arg_1.offset(),
-                    __nc_arg_1.len(),
-                    __nc_arg_1.as_ptr(),
+                    __nc_arg_1_0.offset(),
+                    __nc_arg_1_0.len(),
+                    __nc_arg_1_0.as_ptr(),
                 )
             };
             if __nc_status_2.is_err() {
@@ -4364,44 +4198,31 @@ const _: () = {
             let __nc_result_2 = ();
             ::core::result::Result::Ok(__nc_result_2)
         }
-        /// Closes a nonempty counted sequence with its last supplied member moved to the front.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:138:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializationSequenceAssembly::end_sequence_with_last_first`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper invokes the status-only raw vtable function.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `()`.
-        pub fn end_sequence_with_last_first(
-            &mut self,
-        ) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_this_3 = self.__nc_pointer.as_raw();
-            let __nc_status_3 = unsafe {
-                ((*__nc_this_3.vtable).end_sequence_with_last_first)(__nc_this_3.object)
-            };
-            if __nc_status_3.is_err() {
-                return ::core::result::Result::Err(__nc_status_3);
-            }
-            let __nc_result_3 = ();
-            ::core::result::Result::Ok(__nc_result_3)
-        }
     }
 };
 impl ISerializationSequenceAssemblyAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b".<2p'\t\x85\x13w\x13\xD4\x93CCOS\xCF\xE7T\xF5e!~\x97vRC\x8A\ta\xB7i",
+        b"\xDBsw\xDA\xE3\x10S\xFF\xC1\xB9\x90a?\x10\x9DvT\xB0\xA0Q\xE8E\x11\x8F\xE9\xAB\x19\xF8\x91\xF1\"~",
     );
     ///Static descriptors for this interface's ABI methods.
-    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 4usize] = [
+    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
         crate::NcMethodDescriptor {
             name: crate::NcStaticUtf8::from_static("begin_sequence_assembly"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 1u32,
+            param_count: 2u32,
             params: (&[
                 crate::NcMethodParamDescriptor {
                     name: crate::NcStaticUtf8::from_static("trailing_first"),
+                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                        crate::NcAbiPassing::Value,
+                    ),
+                    ty: crate::NcAbiTypeDescriptor::from_abi_type(
+                        crate::__nc_abi_type::<::core::primitive::bool>(),
+                    ),
+                },
+                crate::NcMethodParamDescriptor {
+                    name: crate::NcStaticUtf8::from_static("last_first"),
                     passing: crate::NcAbiPassingDescriptor::from_abi_passing(
                         crate::NcAbiPassing::Value,
                     ),
@@ -4475,18 +4296,6 @@ impl ISerializationSequenceAssemblyAbi {
                 ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
             },
         },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("end_sequence_with_last_first"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
     ];
     ///Static ABI descriptor for this interface.
     pub const INTERFACE_DESCRIPTOR: crate::NcInterfaceDescriptor = crate::NcInterfaceDescriptor {
@@ -4496,7 +4305,7 @@ impl ISerializationSequenceAssemblyAbi {
         ),
         abi_signature: Self::ABI_SIGNATURE,
         base: crate::NcInterfaceId::NONE,
-        method_count: 4u32,
+        method_count: 3u32,
         methods: Self::METHOD_DESCRIPTORS.as_ptr(),
     };
     /// Distinct projections in derived-first, declared-parent order.
@@ -4508,9 +4317,9 @@ impl ISerializationSequenceAssemblyAbi {
 impl ISerializationSequenceAssemblyAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        149u8, 65u8, 156u8, 88u8, 128u8, 100u8, 48u8, 89u8, 68u8, 222u8, 38u8, 7u8, 9u8,
-        51u8, 250u8, 114u8, 243u8, 12u8, 13u8, 182u8, 68u8, 214u8, 163u8, 28u8, 21u8,
-        132u8, 217u8, 31u8, 160u8, 88u8, 215u8, 146u8,
+        161u8, 183u8, 161u8, 245u8, 135u8, 236u8, 64u8, 192u8, 92u8, 104u8, 76u8, 155u8,
+        7u8, 41u8, 184u8, 0u8, 29u8, 72u8, 199u8, 112u8, 167u8, 63u8, 204u8, 93u8, 138u8,
+        198u8, 126u8, 117u8, 25u8, 144u8, 248u8, 209u8,
     ];
 }
 /// A mutable format session. Failures poison it; finish commits one complete document.
@@ -4591,68 +4400,54 @@ pub trait ISerializer {
         &mut self,
         value: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
     ) -> ::core::result::Result<(), crate::NcStatus>;
-    /// Opens optional presence; the present child follows before end_option.
+    /// Opens optional presence; the present child completes the option.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:30:8` (module `neocogi.com.serialization`).
-    fn begin_option(
+    fn write_option(
         &mut self,
         present: ::core::primitive::bool,
     ) -> ::core::result::Result<(), crate::NcStatus>;
-    /// Completes the optional value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:32:8` (module `neocogi.com.serialization`).
-    fn end_option(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
     /// Opens a named record containing exactly fields members.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:34:8` (module `neocogi.com.serialization`).
-    fn begin_record(
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:32:8` (module `neocogi.com.serialization`).
+    fn write_record(
         &mut self,
         fields: ::core::primitive::u32,
     ) -> ::core::result::Result<(), crate::NcStatus>;
     /// Selects the next named field before writing its typed value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:36:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:34:8` (module `neocogi.com.serialization`).
     fn field(
         &mut self,
         name: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
     ) -> ::core::result::Result<(), crate::NcStatus>;
-    /// Completes the record.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:38:8` (module `neocogi.com.serialization`).
-    fn end_record(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
     /// Opens a counted sequence. A nonempty sequence requires room for an immediate element in the writer's depth limit.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:40:8` (module `neocogi.com.serialization`).
-    fn begin_sequence(
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:36:8` (module `neocogi.com.serialization`).
+    fn write_sequence(
         &mut self,
         length: ::core::primitive::u32,
     ) -> ::core::result::Result<(), crate::NcStatus>;
-    /// Completes the collection.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:42:8` (module `neocogi.com.serialization`).
-    fn end_sequence(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
     /// Opens a map; keys and values alternate for exactly pairs entries.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:44:8` (module `neocogi.com.serialization`).
-    fn begin_map(
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:38:8` (module `neocogi.com.serialization`).
+    fn write_map(
         &mut self,
         pairs: ::core::primitive::u32,
     ) -> ::core::result::Result<(), crate::NcStatus>;
-    /// Completes the map.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:46:8` (module `neocogi.com.serialization`).
-    fn end_map(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
-    /// Opens a case identified by both declaration ordinal and authored name.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:48:8` (module `neocogi.com.serialization`).
-    fn begin_variant(
+    /// Writes a case identified by ordinal and name. A present payload completes the case.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:40:8` (module `neocogi.com.serialization`).
+    fn write_variant(
         &mut self,
         index: ::core::primitive::u32,
         name: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
+        has_payload: ::core::primitive::bool,
     ) -> ::core::result::Result<(), crate::NcStatus>;
-    /// Completes the selected case and its optional payload.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:50:8` (module `neocogi.com.serialization`).
-    fn end_variant(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
     /// Records a failure reported by the typed caller and returns its status.
     /// A failed session returns its first stored status.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:53:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:43:8` (module `neocogi.com.serialization`).
     fn fail(
         &mut self,
         status: crate::NcStatus,
         message: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
     ) -> ::core::result::Result<(), crate::NcStatus>;
     /// Commits a complete document; repeated finish and further writes fail.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:55:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:45:8` (module `neocogi.com.serialization`).
     fn finish(&mut self) -> ::core::result::Result<(), crate::NcStatus>;
 }
 ///Interface marker for [`ISerializer`]; handles carry its object/table pair.
@@ -4952,9 +4747,9 @@ pub struct ISerializerVTable {
         __nc_arg_0_10_len: ::core::primitive::u64,
         __nc_arg_0_10_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
-    /// Opens optional presence; the present child follows before end_option.
+    /// Opens optional presence; the present child completes the option.
     /// IDL source: `neocogi/com/serialization/formats.ncidl:30:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializer::begin_option`].
+    ///Raw COM ABI vtable slot for [`ISerializer::write_option`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
     ///
@@ -4970,33 +4765,13 @@ pub struct ISerializerVTable {
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
     )]
-    pub begin_option: unsafe extern "C" fn(
+    pub write_option: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_11: <::core::primitive::bool as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
-    /// Completes the optional value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:32:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializer::end_option`].
-    ///
-    ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///
-    ///On success, no output value is written.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub end_option: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-    ) -> crate::NcStatus,
     /// Opens a named record containing exactly fields members.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:34:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializer::begin_record`].
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:32:8` (module `neocogi.com.serialization`).
+    ///Raw COM ABI vtable slot for [`ISerializer::write_record`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
     ///
@@ -5012,12 +4787,12 @@ pub struct ISerializerVTable {
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
     )]
-    pub begin_record: unsafe extern "C" fn(
+    pub write_record: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_12: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Selects the next named field before writing its typed value.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:36:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:34:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::field`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -5040,29 +4815,9 @@ pub struct ISerializerVTable {
         __nc_arg_0_13_len: ::core::primitive::u64,
         __nc_arg_0_13_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
-    /// Completes the record.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:38:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializer::end_record`].
-    ///
-    ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///
-    ///On success, no output value is written.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub end_record: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-    ) -> crate::NcStatus,
     /// Opens a counted sequence. A nonempty sequence requires room for an immediate element in the writer's depth limit.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:40:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializer::begin_sequence`].
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:36:8` (module `neocogi.com.serialization`).
+    ///Raw COM ABI vtable slot for [`ISerializer::write_sequence`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
     ///
@@ -5078,33 +4833,13 @@ pub struct ISerializerVTable {
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
     )]
-    pub begin_sequence: unsafe extern "C" fn(
+    pub write_sequence: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_14: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
-    /// Completes the collection.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:42:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializer::end_sequence`].
-    ///
-    ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///
-    ///On success, no output value is written.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub end_sequence: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-    ) -> crate::NcStatus,
     /// Opens a map; keys and values alternate for exactly pairs entries.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:44:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializer::begin_map`].
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:38:8` (module `neocogi.com.serialization`).
+    ///Raw COM ABI vtable slot for [`ISerializer::write_map`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
     ///
@@ -5120,33 +4855,13 @@ pub struct ISerializerVTable {
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
     )]
-    pub begin_map: unsafe extern "C" fn(
+    pub write_map: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_15: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
-    /// Completes the map.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:46:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializer::end_map`].
-    ///
-    ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///
-    ///On success, no output value is written.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub end_map: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
-    ) -> crate::NcStatus,
-    /// Opens a case identified by both declaration ordinal and authored name.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:48:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializer::begin_variant`].
+    /// Writes a case identified by ordinal and name. A present payload completes the case.
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:40:8` (module `neocogi.com.serialization`).
+    ///Raw COM ABI vtable slot for [`ISerializer::write_variant`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
     ///
@@ -5157,42 +4872,24 @@ pub struct ISerializerVTable {
     ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
     ///- `index` uses ABI storage `< :: core :: primitive :: u32 as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: u32`. Passed by value.
     ///- `name` uses ABI storage `* const < :: core :: primitive :: u8 as crate :: ComValue > :: AbiRepr` for `crate :: NcCopyFromBufferOffset < '_ , :: core :: primitive :: u8 >`. Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer.
+    ///- `has_payload` uses ABI storage `< :: core :: primitive :: bool as crate :: ComValue > :: AbiRepr` for `:: core :: primitive :: bool`. Passed by value.
     ///
     ///On success, no output value is written.
     #[allow(
         clippy::type_complexity,
         reason = "Raw vtable slots retain the exact flattened IDL ABI."
     )]
-    pub begin_variant: unsafe extern "C" fn(
+    pub write_variant: unsafe extern "C" fn(
         __nc_this: *mut ::core::ffi::c_void,
         __nc_arg_0_16: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         __nc_arg_1_offset: ::core::primitive::u64,
         __nc_arg_1_len: ::core::primitive::u64,
         __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
-    ) -> crate::NcStatus,
-    /// Completes the selected case and its optional payload.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:50:8` (module `neocogi.com.serialization`).
-    ///Raw COM ABI vtable slot for [`ISerializer::end_variant`].
-    ///
-    ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
-    ///
-    ///# Safety
-    ///
-    ///`this` must be the live allocation address paired with this table.
-    ///The caller must have exclusive target access across all projections for the call.
-    ///The receiver and its arguments must jointly obey their borrowing and threading rules, including any outstanding borrows of those targets.
-    ///
-    ///On success, no output value is written.
-    #[allow(
-        clippy::type_complexity,
-        reason = "Raw vtable slots retain the exact flattened IDL ABI."
-    )]
-    pub end_variant: unsafe extern "C" fn(
-        __nc_this: *mut ::core::ffi::c_void,
+        __nc_arg_2: <::core::primitive::bool as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Records a failure reported by the typed caller and returns its status.
     /// A failed session returns its first stored status.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:53:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:43:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::fail`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -5218,7 +4915,7 @@ pub struct ISerializerVTable {
         __nc_arg_1_0_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
     ) -> crate::NcStatus,
     /// Commits a complete document; repeated finish and further writes fail.
-    /// IDL source: `neocogi/com/serialization/formats.ncidl:55:8` (module `neocogi.com.serialization`).
+    /// IDL source: `neocogi/com/serialization/formats.ncidl:45:8` (module `neocogi.com.serialization`).
     ///Raw COM ABI vtable slot for [`ISerializer::finish`].
     ///
     ///Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer.
@@ -5284,33 +4981,29 @@ const _: () = {
         identity as __nc_arg_0_8, identity as __nc_arg_0_9, identity as __nc_arg_0_10,
         identity as __nc_arg_0_11, identity as __nc_arg_0_12, identity as __nc_arg_0_13,
         identity as __nc_arg_0_14, identity as __nc_arg_0_15, identity as __nc_arg_0_16,
-        identity as __nc_arg_1, identity as __nc_arg_0_17, identity as __nc_arg_1_0,
-        identity as __nc_this_0, identity as __nc_status_0, identity as __nc_result_0,
-        identity as __nc_this_1, identity as __nc_status_1, identity as __nc_result_1,
-        identity as __nc_this_2, identity as __nc_status_2, identity as __nc_result_2,
-        identity as __nc_this_3, identity as __nc_status_3, identity as __nc_result_3,
-        identity as __nc_this_4, identity as __nc_status_4, identity as __nc_result_4,
-        identity as __nc_this_5, identity as __nc_status_5, identity as __nc_result_5,
-        identity as __nc_this_6, identity as __nc_status_6, identity as __nc_result_6,
-        identity as __nc_this_7, identity as __nc_status_7, identity as __nc_result_7,
-        identity as __nc_this_8, identity as __nc_status_8, identity as __nc_result_8,
-        identity as __nc_this_9, identity as __nc_status_9, identity as __nc_result_9,
-        identity as __nc_this_10, identity as __nc_status_10, identity as __nc_result_10,
-        identity as __nc_this_11, identity as __nc_status_11, identity as __nc_result_11,
-        identity as __nc_this_12, identity as __nc_status_12, identity as __nc_result_12,
-        identity as __nc_this_13, identity as __nc_status_13, identity as __nc_result_13,
-        identity as __nc_this_14, identity as __nc_status_14, identity as __nc_result_14,
-        identity as __nc_this_15, identity as __nc_status_15, identity as __nc_result_15,
-        identity as __nc_this_16, identity as __nc_status_16, identity as __nc_result_16,
-        identity as __nc_this_17, identity as __nc_status_17, identity as __nc_result_17,
-        identity as __nc_this_18, identity as __nc_status_18, identity as __nc_result_18,
-        identity as __nc_this_19, identity as __nc_status_19, identity as __nc_result_19,
-        identity as __nc_this_20, identity as __nc_status_20, identity as __nc_result_20,
-        identity as __nc_this_21, identity as __nc_status_21, identity as __nc_result_21,
-        identity as __nc_this_22, identity as __nc_status_22, identity as __nc_result_22,
-        identity as __nc_this_23, identity as __nc_status_23, identity as __nc_result_23,
-        identity as __nc_this_24, identity as __nc_status_24, identity as __nc_result_24,
-        identity as __nc_this_25, identity as __nc_status_25, identity as __nc_result_25,
+        identity as __nc_arg_1, identity as __nc_arg_2, identity as __nc_arg_0_17,
+        identity as __nc_arg_1_0, identity as __nc_this_0, identity as __nc_status_0,
+        identity as __nc_result_0, identity as __nc_this_1, identity as __nc_status_1,
+        identity as __nc_result_1, identity as __nc_this_2, identity as __nc_status_2,
+        identity as __nc_result_2, identity as __nc_this_3, identity as __nc_status_3,
+        identity as __nc_result_3, identity as __nc_this_4, identity as __nc_status_4,
+        identity as __nc_result_4, identity as __nc_this_5, identity as __nc_status_5,
+        identity as __nc_result_5, identity as __nc_this_6, identity as __nc_status_6,
+        identity as __nc_result_6, identity as __nc_this_7, identity as __nc_status_7,
+        identity as __nc_result_7, identity as __nc_this_8, identity as __nc_status_8,
+        identity as __nc_result_8, identity as __nc_this_9, identity as __nc_status_9,
+        identity as __nc_result_9, identity as __nc_this_10, identity as __nc_status_10,
+        identity as __nc_result_10, identity as __nc_this_11, identity as __nc_status_11,
+        identity as __nc_result_11, identity as __nc_this_12, identity as __nc_status_12,
+        identity as __nc_result_12, identity as __nc_this_13, identity as __nc_status_13,
+        identity as __nc_result_13, identity as __nc_this_14, identity as __nc_status_14,
+        identity as __nc_result_14, identity as __nc_this_15, identity as __nc_status_15,
+        identity as __nc_result_15, identity as __nc_this_16, identity as __nc_status_16,
+        identity as __nc_result_16, identity as __nc_this_17, identity as __nc_status_17,
+        identity as __nc_result_17, identity as __nc_this_18, identity as __nc_status_18,
+        identity as __nc_result_18, identity as __nc_this_19, identity as __nc_status_19,
+        identity as __nc_result_19, identity as __nc_this_20, identity as __nc_status_20,
+        identity as __nc_result_20,
     };
     impl ISerializerWrapper {
         /// Writes a unit value.
@@ -5639,24 +5332,24 @@ const _: () = {
             let __nc_result_12 = ();
             ::core::result::Result::Ok(__nc_result_12)
         }
-        /// Opens optional presence; the present child follows before end_option.
+        /// Opens optional presence; the present child completes the option.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:30:8` (module `neocogi.com.serialization`).
         ///
-        ///Calls [`ISerializer::begin_option`] through the generated COM ABI vtable.
+        ///Calls [`ISerializer::write_option`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
         ///- `present` is passed by value as `:: core :: primitive :: bool`.
         ///
         ///On success, returns `()`.
-        pub fn begin_option(
+        pub fn write_option(
             &mut self,
             __nc_arg_0_11: ::core::primitive::bool,
         ) -> ::core::result::Result<(), crate::NcStatus> {
             let __nc_arg_0_11 = crate::encode_inline(&__nc_arg_0_11)?;
             let __nc_this_13 = self.__nc_pointer.as_raw();
             let __nc_status_13 = unsafe {
-                ((*__nc_this_13.vtable).begin_option)(__nc_this_13.object, __nc_arg_0_11)
+                ((*__nc_this_13.vtable).write_option)(__nc_this_13.object, __nc_arg_0_11)
             };
             if __nc_status_13.is_err() {
                 return ::core::result::Result::Err(__nc_status_13);
@@ -5664,19 +5357,24 @@ const _: () = {
             let __nc_result_13 = ();
             ::core::result::Result::Ok(__nc_result_13)
         }
-        /// Completes the optional value.
+        /// Opens a named record containing exactly fields members.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:32:8` (module `neocogi.com.serialization`).
         ///
-        ///Calls [`ISerializer::end_option`] through the generated COM ABI vtable.
+        ///Calls [`ISerializer::write_record`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///- `fields` is passed by value as `:: core :: primitive :: u32`.
         ///
         ///On success, returns `()`.
-        pub fn end_option(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
+        pub fn write_record(
+            &mut self,
+            __nc_arg_0_12: ::core::primitive::u32,
+        ) -> ::core::result::Result<(), crate::NcStatus> {
+            let __nc_arg_0_12 = crate::encode_inline(&__nc_arg_0_12)?;
             let __nc_this_14 = self.__nc_pointer.as_raw();
             let __nc_status_14 = unsafe {
-                ((*__nc_this_14.vtable).end_option)(__nc_this_14.object)
+                ((*__nc_this_14.vtable).write_record)(__nc_this_14.object, __nc_arg_0_12)
             };
             if __nc_status_14.is_err() {
                 return ::core::result::Result::Err(__nc_status_14);
@@ -5684,33 +5382,8 @@ const _: () = {
             let __nc_result_14 = ();
             ::core::result::Result::Ok(__nc_result_14)
         }
-        /// Opens a named record containing exactly fields members.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:34:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializer::begin_record`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper invokes the status-only raw vtable function.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///- `fields` is passed by value as `:: core :: primitive :: u32`.
-        ///
-        ///On success, returns `()`.
-        pub fn begin_record(
-            &mut self,
-            __nc_arg_0_12: ::core::primitive::u32,
-        ) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_arg_0_12 = crate::encode_inline(&__nc_arg_0_12)?;
-            let __nc_this_15 = self.__nc_pointer.as_raw();
-            let __nc_status_15 = unsafe {
-                ((*__nc_this_15.vtable).begin_record)(__nc_this_15.object, __nc_arg_0_12)
-            };
-            if __nc_status_15.is_err() {
-                return ::core::result::Result::Err(__nc_status_15);
-            }
-            let __nc_result_15 = ();
-            ::core::result::Result::Ok(__nc_result_15)
-        }
         /// Selects the next named field before writing its typed value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:36:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:34:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializer::field`] through the generated COM ABI vtable.
         ///
@@ -5724,15 +5397,41 @@ const _: () = {
             __nc_arg_0_13: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
         ) -> ::core::result::Result<(), crate::NcStatus> {
             let __nc_arg_0_13 = crate::EncodedInput::new(__nc_arg_0_13)?;
-            let __nc_this_16 = self.__nc_pointer.as_raw();
-            let __nc_status_16 = unsafe {
-                ((*__nc_this_16.vtable)
+            let __nc_this_15 = self.__nc_pointer.as_raw();
+            let __nc_status_15 = unsafe {
+                ((*__nc_this_15.vtable)
                     .field)(
-                    __nc_this_16.object,
+                    __nc_this_15.object,
                     __nc_arg_0_13.offset(),
                     __nc_arg_0_13.len(),
                     __nc_arg_0_13.as_ptr(),
                 )
+            };
+            if __nc_status_15.is_err() {
+                return ::core::result::Result::Err(__nc_status_15);
+            }
+            let __nc_result_15 = ();
+            ::core::result::Result::Ok(__nc_result_15)
+        }
+        /// Opens a counted sequence. A nonempty sequence requires room for an immediate element in the writer's depth limit.
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:36:8` (module `neocogi.com.serialization`).
+        ///
+        ///Calls [`ISerializer::write_sequence`] through the generated COM ABI vtable.
+        ///
+        ///This safe wrapper invokes the status-only raw vtable function.
+        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///- `length` is passed by value as `:: core :: primitive :: u32`.
+        ///
+        ///On success, returns `()`.
+        pub fn write_sequence(
+            &mut self,
+            __nc_arg_0_14: ::core::primitive::u32,
+        ) -> ::core::result::Result<(), crate::NcStatus> {
+            let __nc_arg_0_14 = crate::encode_inline(&__nc_arg_0_14)?;
+            let __nc_this_16 = self.__nc_pointer.as_raw();
+            let __nc_status_16 = unsafe {
+                ((*__nc_this_16.vtable)
+                    .write_sequence)(__nc_this_16.object, __nc_arg_0_14)
             };
             if __nc_status_16.is_err() {
                 return ::core::result::Result::Err(__nc_status_16);
@@ -5740,19 +5439,24 @@ const _: () = {
             let __nc_result_16 = ();
             ::core::result::Result::Ok(__nc_result_16)
         }
-        /// Completes the record.
+        /// Opens a map; keys and values alternate for exactly pairs entries.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:38:8` (module `neocogi.com.serialization`).
         ///
-        ///Calls [`ISerializer::end_record`] through the generated COM ABI vtable.
+        ///Calls [`ISerializer::write_map`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
+        ///- `pairs` is passed by value as `:: core :: primitive :: u32`.
         ///
         ///On success, returns `()`.
-        pub fn end_record(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
+        pub fn write_map(
+            &mut self,
+            __nc_arg_0_15: ::core::primitive::u32,
+        ) -> ::core::result::Result<(), crate::NcStatus> {
+            let __nc_arg_0_15 = crate::encode_inline(&__nc_arg_0_15)?;
             let __nc_this_17 = self.__nc_pointer.as_raw();
             let __nc_status_17 = unsafe {
-                ((*__nc_this_17.vtable).end_record)(__nc_this_17.object)
+                ((*__nc_this_17.vtable).write_map)(__nc_this_17.object, __nc_arg_0_15)
             };
             if __nc_status_17.is_err() {
                 return ::core::result::Result::Err(__nc_status_17);
@@ -5760,25 +5464,38 @@ const _: () = {
             let __nc_result_17 = ();
             ::core::result::Result::Ok(__nc_result_17)
         }
-        /// Opens a counted sequence. A nonempty sequence requires room for an immediate element in the writer's depth limit.
+        /// Writes a case identified by ordinal and name. A present payload completes the case.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:40:8` (module `neocogi.com.serialization`).
         ///
-        ///Calls [`ISerializer::begin_sequence`] through the generated COM ABI vtable.
+        ///Calls [`ISerializer::write_variant`] through the generated COM ABI vtable.
         ///
         ///This safe wrapper invokes the status-only raw vtable function.
         ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///- `length` is passed by value as `:: core :: primitive :: u32`.
+        ///- `index` is passed by value as `:: core :: primitive :: u32`.
+        ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
+        ///- `has_payload` is passed by value as `:: core :: primitive :: bool`.
         ///
         ///On success, returns `()`.
-        pub fn begin_sequence(
+        pub fn write_variant(
             &mut self,
-            __nc_arg_0_14: ::core::primitive::u32,
+            __nc_arg_0_16: ::core::primitive::u32,
+            __nc_arg_1: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
+            __nc_arg_2: ::core::primitive::bool,
         ) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_arg_0_14 = crate::encode_inline(&__nc_arg_0_14)?;
+            let __nc_arg_0_16 = crate::encode_inline(&__nc_arg_0_16)?;
+            let __nc_arg_1 = crate::EncodedInput::new(__nc_arg_1)?;
+            let __nc_arg_2 = crate::encode_inline(&__nc_arg_2)?;
             let __nc_this_18 = self.__nc_pointer.as_raw();
             let __nc_status_18 = unsafe {
                 ((*__nc_this_18.vtable)
-                    .begin_sequence)(__nc_this_18.object, __nc_arg_0_14)
+                    .write_variant)(
+                    __nc_this_18.object,
+                    __nc_arg_0_16,
+                    __nc_arg_1.offset(),
+                    __nc_arg_1.len(),
+                    __nc_arg_1.as_ptr(),
+                    __nc_arg_2,
+                )
             };
             if __nc_status_18.is_err() {
                 return ::core::result::Result::Err(__nc_status_18);
@@ -5786,129 +5503,9 @@ const _: () = {
             let __nc_result_18 = ();
             ::core::result::Result::Ok(__nc_result_18)
         }
-        /// Completes the collection.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:42:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializer::end_sequence`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper invokes the status-only raw vtable function.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `()`.
-        pub fn end_sequence(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_this_19 = self.__nc_pointer.as_raw();
-            let __nc_status_19 = unsafe {
-                ((*__nc_this_19.vtable).end_sequence)(__nc_this_19.object)
-            };
-            if __nc_status_19.is_err() {
-                return ::core::result::Result::Err(__nc_status_19);
-            }
-            let __nc_result_19 = ();
-            ::core::result::Result::Ok(__nc_result_19)
-        }
-        /// Opens a map; keys and values alternate for exactly pairs entries.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:44:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializer::begin_map`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper invokes the status-only raw vtable function.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///- `pairs` is passed by value as `:: core :: primitive :: u32`.
-        ///
-        ///On success, returns `()`.
-        pub fn begin_map(
-            &mut self,
-            __nc_arg_0_15: ::core::primitive::u32,
-        ) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_arg_0_15 = crate::encode_inline(&__nc_arg_0_15)?;
-            let __nc_this_20 = self.__nc_pointer.as_raw();
-            let __nc_status_20 = unsafe {
-                ((*__nc_this_20.vtable).begin_map)(__nc_this_20.object, __nc_arg_0_15)
-            };
-            if __nc_status_20.is_err() {
-                return ::core::result::Result::Err(__nc_status_20);
-            }
-            let __nc_result_20 = ();
-            ::core::result::Result::Ok(__nc_result_20)
-        }
-        /// Completes the map.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:46:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializer::end_map`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper invokes the status-only raw vtable function.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `()`.
-        pub fn end_map(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_this_21 = self.__nc_pointer.as_raw();
-            let __nc_status_21 = unsafe {
-                ((*__nc_this_21.vtable).end_map)(__nc_this_21.object)
-            };
-            if __nc_status_21.is_err() {
-                return ::core::result::Result::Err(__nc_status_21);
-            }
-            let __nc_result_21 = ();
-            ::core::result::Result::Ok(__nc_result_21)
-        }
-        /// Opens a case identified by both declaration ordinal and authored name.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:48:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializer::begin_variant`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper invokes the status-only raw vtable function.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///- `index` is passed by value as `:: core :: primitive :: u32`.
-        ///- `name` is passed as a safe readable `:: core :: primitive :: u8` buffer plus offset.
-        ///
-        ///On success, returns `()`.
-        pub fn begin_variant(
-            &mut self,
-            __nc_arg_0_16: ::core::primitive::u32,
-            __nc_arg_1: crate::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
-        ) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_arg_0_16 = crate::encode_inline(&__nc_arg_0_16)?;
-            let __nc_arg_1 = crate::EncodedInput::new(__nc_arg_1)?;
-            let __nc_this_22 = self.__nc_pointer.as_raw();
-            let __nc_status_22 = unsafe {
-                ((*__nc_this_22.vtable)
-                    .begin_variant)(
-                    __nc_this_22.object,
-                    __nc_arg_0_16,
-                    __nc_arg_1.offset(),
-                    __nc_arg_1.len(),
-                    __nc_arg_1.as_ptr(),
-                )
-            };
-            if __nc_status_22.is_err() {
-                return ::core::result::Result::Err(__nc_status_22);
-            }
-            let __nc_result_22 = ();
-            ::core::result::Result::Ok(__nc_result_22)
-        }
-        /// Completes the selected case and its optional payload.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:50:8` (module `neocogi.com.serialization`).
-        ///
-        ///Calls [`ISerializer::end_variant`] through the generated COM ABI vtable.
-        ///
-        ///This safe wrapper invokes the status-only raw vtable function.
-        ///Errors in call preparation, dispatch or output completion remain visible. Generated Rust thunks normalize non-negative `Result::Err` values to `NC_E_INVALID_ARG`.
-        ///
-        ///On success, returns `()`.
-        pub fn end_variant(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_this_23 = self.__nc_pointer.as_raw();
-            let __nc_status_23 = unsafe {
-                ((*__nc_this_23.vtable).end_variant)(__nc_this_23.object)
-            };
-            if __nc_status_23.is_err() {
-                return ::core::result::Result::Err(__nc_status_23);
-            }
-            let __nc_result_23 = ();
-            ::core::result::Result::Ok(__nc_result_23)
-        }
         /// Records a failure reported by the typed caller and returns its status.
         /// A failed session returns its first stored status.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:53:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:43:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializer::fail`] through the generated COM ABI vtable.
         ///
@@ -5925,25 +5522,25 @@ const _: () = {
         ) -> ::core::result::Result<(), crate::NcStatus> {
             let __nc_arg_0_17 = crate::encode_inline(&__nc_arg_0_17)?;
             let __nc_arg_1_0 = crate::EncodedInput::new(__nc_arg_1_0)?;
-            let __nc_this_24 = self.__nc_pointer.as_raw();
-            let __nc_status_24 = unsafe {
-                ((*__nc_this_24.vtable)
+            let __nc_this_19 = self.__nc_pointer.as_raw();
+            let __nc_status_19 = unsafe {
+                ((*__nc_this_19.vtable)
                     .fail)(
-                    __nc_this_24.object,
+                    __nc_this_19.object,
                     __nc_arg_0_17,
                     __nc_arg_1_0.offset(),
                     __nc_arg_1_0.len(),
                     __nc_arg_1_0.as_ptr(),
                 )
             };
-            if __nc_status_24.is_err() {
-                return ::core::result::Result::Err(__nc_status_24);
+            if __nc_status_19.is_err() {
+                return ::core::result::Result::Err(__nc_status_19);
             }
-            let __nc_result_24 = ();
-            ::core::result::Result::Ok(__nc_result_24)
+            let __nc_result_19 = ();
+            ::core::result::Result::Ok(__nc_result_19)
         }
         /// Commits a complete document; repeated finish and further writes fail.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:55:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:45:8` (module `neocogi.com.serialization`).
         ///
         ///Calls [`ISerializer::finish`] through the generated COM ABI vtable.
         ///
@@ -5952,25 +5549,25 @@ const _: () = {
         ///
         ///On success, returns `()`.
         pub fn finish(&mut self) -> ::core::result::Result<(), crate::NcStatus> {
-            let __nc_this_25 = self.__nc_pointer.as_raw();
-            let __nc_status_25 = unsafe {
-                ((*__nc_this_25.vtable).finish)(__nc_this_25.object)
+            let __nc_this_20 = self.__nc_pointer.as_raw();
+            let __nc_status_20 = unsafe {
+                ((*__nc_this_20.vtable).finish)(__nc_this_20.object)
             };
-            if __nc_status_25.is_err() {
-                return ::core::result::Result::Err(__nc_status_25);
+            if __nc_status_20.is_err() {
+                return ::core::result::Result::Err(__nc_status_20);
             }
-            let __nc_result_25 = ();
-            ::core::result::Result::Ok(__nc_result_25)
+            let __nc_result_20 = ();
+            ::core::result::Result::Ok(__nc_result_20)
         }
     }
 };
 impl ISerializerAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xD7\xCA?\x95\xED\xF9\xEF\xF1\xDE\x18\xA3o\xA39*\x92\x0Ep\xA1\"\t\xF8\x90\x0E\xC5\x1E\xB6\xDEEKp\xFB",
+        b"\x8BcF\xAD\xC8\xBD\x946\xAA'\x99\xD4r\xB5\x11\xEF\xA6=\xB8d0^\xA7\xC5\xD1,\xBAG\xAF\x9F\xA7\xD0",
     );
     ///Static descriptors for this interface's ABI methods.
-    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 26usize] = [
+    pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 21usize] = [
         crate::NcMethodDescriptor {
             name: crate::NcStaticUtf8::from_static("serialize_unit"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
@@ -6260,7 +5857,7 @@ impl ISerializerAbi {
             },
         },
         crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("begin_option"),
+            name: crate::NcStaticUtf8::from_static("write_option"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
             param_count: 1u32,
             params: (&[
@@ -6283,19 +5880,7 @@ impl ISerializerAbi {
             },
         },
         crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("end_option"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("begin_record"),
+            name: crate::NcStaticUtf8::from_static("write_record"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
             param_count: 1u32,
             params: (&[
@@ -6341,19 +5926,7 @@ impl ISerializerAbi {
             },
         },
         crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("end_record"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("begin_sequence"),
+            name: crate::NcStaticUtf8::from_static("write_sequence"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
             param_count: 1u32,
             params: (&[
@@ -6376,19 +5949,7 @@ impl ISerializerAbi {
             },
         },
         crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("end_sequence"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("begin_map"),
+            name: crate::NcStaticUtf8::from_static("write_map"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
             param_count: 1u32,
             params: (&[
@@ -6411,21 +5972,9 @@ impl ISerializerAbi {
             },
         },
         crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("end_map"),
+            name: crate::NcStaticUtf8::from_static("write_variant"),
             receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("begin_variant"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 2u32,
+            param_count: 3u32,
             params: (&[
                 crate::NcMethodParamDescriptor {
                     name: crate::NcStaticUtf8::from_static("index"),
@@ -6445,20 +5994,17 @@ impl ISerializerAbi {
                         crate::__nc_abi_plain_type::<::core::primitive::u8>(),
                     ),
                 },
+                crate::NcMethodParamDescriptor {
+                    name: crate::NcStaticUtf8::from_static("has_payload"),
+                    passing: crate::NcAbiPassingDescriptor::from_abi_passing(
+                        crate::NcAbiPassing::Value,
+                    ),
+                    ty: crate::NcAbiTypeDescriptor::from_abi_type(
+                        crate::__nc_abi_type::<::core::primitive::bool>(),
+                    ),
+                },
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
-            returns: crate::NcMethodReturnDescriptor {
-                passing: crate::NcAbiPassingDescriptor::from_abi_passing(
-                    crate::NcAbiPassing::Void,
-                ),
-                ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::Void),
-            },
-        },
-        crate::NcMethodDescriptor {
-            name: crate::NcStaticUtf8::from_static("end_variant"),
-            receiver: crate::NC_ABI_RECEIVER_MUTABLE,
-            param_count: 0u32,
-            params: (&[] as &'static [crate::NcMethodParamDescriptor]).as_ptr(),
             returns: crate::NcMethodReturnDescriptor {
                 passing: crate::NcAbiPassingDescriptor::from_abi_passing(
                     crate::NcAbiPassing::Void,
@@ -6519,7 +6065,7 @@ impl ISerializerAbi {
         ),
         abi_signature: Self::ABI_SIGNATURE,
         base: crate::NcInterfaceId::NONE,
-        method_count: 26u32,
+        method_count: 21u32,
         methods: Self::METHOD_DESCRIPTORS.as_ptr(),
     };
     /// Distinct projections in derived-first, declared-parent order.
@@ -6531,8 +6077,8 @@ impl ISerializerAbi {
 impl ISerializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        44u8, 245u8, 80u8, 50u8, 213u8, 139u8, 83u8, 246u8, 10u8, 226u8, 234u8, 157u8,
-        92u8, 241u8, 217u8, 245u8, 253u8, 117u8, 46u8, 145u8, 81u8, 46u8, 201u8, 128u8,
-        107u8, 123u8, 110u8, 142u8, 139u8, 207u8, 77u8, 224u8,
+        247u8, 15u8, 220u8, 29u8, 156u8, 108u8, 18u8, 73u8, 102u8, 154u8, 200u8, 27u8,
+        137u8, 229u8, 113u8, 112u8, 152u8, 114u8, 86u8, 235u8, 181u8, 157u8, 33u8, 208u8,
+        226u8, 119u8, 215u8, 101u8, 94u8, 29u8, 205u8, 47u8,
     ];
 }

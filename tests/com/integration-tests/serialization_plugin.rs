@@ -103,7 +103,7 @@ fn reject_invalid_assembly(format: &Format) {
             serializer
                 .query_mut::<ISerializationSequenceAssemblyAbi>()
                 .unwrap()
-                .begin_sequence_assembly(false)
+                .begin_sequence_assembly(false, false)
                 .unwrap()
         );
         serializer.as_com_mut().serialize_u32(100).unwrap();

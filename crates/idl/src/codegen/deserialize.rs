@@ -129,7 +129,11 @@ pub fn expand_enum(ident: &Ident, data: &syn::DataEnum, nc: &Path) -> Result<Tok
     let mut names = PrivateNames::new(quote! { #ident #variants #nc });
     let reader = names.binding("__nc_reader");
     let field_reader = names.binding("__nc_fields");
-    let variant_names = data.variants.iter().map(|variant| variant.ident.unraw().to_string()).collect::<Vec<_>>();
+    let variant_cases = data.variants.iter().map(|variant| {
+        let name = variant.ident.unraw().to_string();
+        let has_payload = !matches!(variant.fields, Fields::Unit);
+        quote! { (#name, #has_payload) }
+    });
     let arms = data
         .variants
         .iter()
@@ -161,7 +165,7 @@ pub fn expand_enum(ident: &Ident, data: &syn::DataEnum, nc: &Path) -> Result<Tok
         &reader,
         &names,
         quote! {
-            match #reader.variant(&[#(#variant_names),*])? {
+            match #reader.variant(&[#(#variant_cases),*])? {
                 #(#arms,)*
                 _ => ::core::result::Result::Err(#reader.error("unknown enum variant")),
             }

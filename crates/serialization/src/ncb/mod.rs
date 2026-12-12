@@ -256,25 +256,11 @@ impl Encoder<'_> {
         self.budget.enter(self.offset, self.protocol.open_depth())?;
         self.protocol.enter(self.offset)
     }
-    /// Ends a previously opened schema value, including an empty container.
-    fn leave(&mut self) -> Result<(), Failure> {
-        self.protocol.leave().map_err(|message| self.error(message))
-    }
-    /// Runs a leaf or option value within one budget scope.
-    /// Any error aborts serialization; the caller discards the incomplete output
-    /// rather than attempting to continue through unfinished child containers.
-    fn value(&mut self, write: impl FnOnce(&mut Self) -> Result<(), Failure>) -> Result<(), Failure> {
-        self.enter()?;
-        let result = write(self);
-        self.leave()?;
-        result
-    }
     /// Encodes one scalar without counting its individual representation bytes.
     fn scalar(&mut self, bytes: &[u8]) -> Result<(), Failure> {
-        self.value(|writer| {
-            writer.scalar_shape()?;
-            writer.write(bytes)
-        })
+        self.enter()?;
+        self.scalar_shape()?;
+        self.write(bytes)
     }
     /// Writes a count as framing after the shared collection preflight succeeds.
     fn count(&mut self, len: usize, values_per_entry: usize) -> Result<(), Failure> {
@@ -334,40 +320,12 @@ impl Encoder<'_> {
     }
     /// Strings use a byte count, independent of the collection-element limit.
     fn serialize_string(&mut self, value: &str) -> Result<(), Failure> {
-        self.value(|writer| {
-            writer.scalar_shape()?;
-            let len = u32::try_from(value.len()).map_err(|_| writer.error("string exceeds u32"))?;
-            // The byte length is format framing, not another schema value.
-            writer.write(&len.to_le_bytes())?;
-            writer.write(value.as_bytes())
-        })
-    }
-    /// Collections carry their element count.
-    fn begin_sequence(&mut self, len: usize) -> Result<(), Failure> {
         self.enter()?;
-        self.count(len, 1)
-    }
-    /// Finishes a collection.
-    fn end_sequence(&mut self) -> Result<(), Failure> {
-        self.leave()
-    }
-    /// Maps carry their pair count.
-    fn begin_map(&mut self, len: usize) -> Result<(), Failure> {
-        self.enter()?;
-        self.count(len, 2)
-    }
-    /// Finishes a map.
-    fn end_map(&mut self) -> Result<(), Failure> {
-        self.leave()
-    }
-    /// Ordinals belong to the persistent schema, not to Rust enum memory layout.
-    fn begin_variant(&mut self, index: u32) -> Result<(), Failure> {
-        self.enter()?;
-        self.write(&index.to_le_bytes())
-    }
-    /// Finishes a variant's payload.
-    fn end_variant(&mut self) -> Result<(), Failure> {
-        self.leave()
+        self.scalar_shape()?;
+        let len = u32::try_from(value.len()).map_err(|_| self.error("string exceeds u32"))?;
+        // The byte length is format framing, independent of schema values.
+        self.write(&len.to_le_bytes())?;
+        self.write(value.as_bytes())
     }
 }
 

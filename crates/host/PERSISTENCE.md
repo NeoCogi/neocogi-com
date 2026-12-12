@@ -172,6 +172,11 @@ shared children in depth-first order after the enclosing writer returns.
 An inline box runs its provider synchronously at the field, within its
 owner borrow.
 
+A provider writes one counted body record. Each aggregate completes when its
+last child succeeds, and an empty aggregate completes when declared. Counted
+discovery applies those rules through the host's writer scope. The provider
+must complete its body before returning success.
+
 A weak-first reference can reserve a file ID and keep a temporary weak credit
 for address stability without promoting the target. The host releases this pin
 after retaining the same allocation strongly. Every weak target must have a
@@ -190,7 +195,8 @@ The optional `json-graph` format uses a signed sequence assembly interface
 from the serializer. It writes each provider once during the same host
 discovery walk. The codec owns each completed value in its own storage until
 the host supplies the shared definitions' postorder and the final values for
-the temporary type indices. The host keeps each completed body's path depths
+the temporary type indices. The assembly negotiation also selects the order
+of the outer sequence before any captured value. The host keeps each completed body's path depths
 and releases its recorded Arc occurrences after folding the child paths.
 The host then writes the sorted class list and finishes the document with that
 list first. An inline boxed root assembled first
@@ -211,7 +217,9 @@ Every shared definition must be used by an owning field or the root; a
 shared root selects the last definition. Rust and native constructors
 preserve the decoded owning fields and keep the restored graph and its
 weak assignments private until the host returns success. The decoded
-owning fields establish the strong links between restored objects.
+owning fields establish the strong links between restored objects. The host
+leaves the already-entered body value after the constructor returns. The codec
+rejects an unconsumed field at that boundary while the owner is still private.
 The host checks the raw output's shape and exact interface before checking the
 adopted owner's class identity and signed catalog. Backing and cleanup follow
 the constructor's declared ownership contract. A `WeakSlot<I>` is empty

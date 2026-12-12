@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use core::{ffi::c_void, ptr::NonNull};
 use neocogi_com_sdk::{
-    BoxBorrow, ComArc, ComBox, ComMut, ComRef, ComSerialize, ComWeak, IUnknown, NC_E_NOINTERFACE, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE,
+    BoxBorrow, ComArc, ComBox, ComMut, ComRef, ComWeak, IUnknown, NC_E_NOINTERFACE, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE,
     NcCopyFromBufferOffset, NcGuid, NcStatus, SharedBorrow, TypeId, WeakBorrow,
 };
 use neocogi_com_sdk::persistence::{GraphLimits, IObjectWriter, IPersistableAbi, ScopedObjectWriter};
@@ -298,7 +298,7 @@ impl Save<'_, '_> {
 
     /// Emits a previously charged GUID through the format's ordinary array operations.
     fn emit_guid(&mut self, id: ObjectId) -> Result<(), NcStatus> {
-        self.relay(|codec| id.0.com_serialize(&mut Serializer::new(codec.as_com_mut())))
+        self.relay(|codec| Serializer::new(codec.as_com_mut()).write(&id.0))
     }
 
     /// Checks logical wire nesting independently of active provider depth.
@@ -309,7 +309,7 @@ impl Save<'_, '_> {
     /// Writes the host-owned portion before calling the definition's provider.
     fn begin_definition(&mut self, index: Index, class: TypeId) -> Result<(), NcStatus> {
         self.relay(|codec| {
-            codec.begin_record(3)?;
+            codec.write_record(3)?;
             codec.field(text("id"))
         })?;
         self.emit_guid(index.id())?;
@@ -383,7 +383,6 @@ impl Save<'_, '_> {
             references: References::Record(&mut references),
         };
         let paths = self.within_envelope(2, |save| save.body(view, 3, limits, &mut dependencies))?;
-        self.relay(|codec| codec.end_record())?;
         Ok(Frame {
             owner: FrameOwner::Shared { index, retained },
             limits,
@@ -417,9 +416,8 @@ impl Save<'_, '_> {
                     start: limits,
                     references: References::Record(&mut references),
                 };
-                self.relay(|codec| codec.begin_variant(2, text("InlineBox")))?;
+                self.relay(|codec| codec.write_variant(2, text("InlineBox"), true))?;
                 let paths = self.boxed(root.project()?, 3, limits, &mut dependencies)?;
-                self.relay(|codec| codec.end_variant())?;
                 Frame {
                     owner: FrameOwner::BoxRoot,
                     limits,
@@ -497,14 +495,12 @@ impl Save<'_, '_> {
     ) -> Result<OwningPaths, NcStatus> {
         let class = self.class(source.type_info(), true)?;
         self.relay(|codec| {
-            codec.begin_record(2)?;
+            codec.write_record(2)?;
             codec.field(text("type_index"))
         })?;
         self.emit_class_index(class)?;
         self.relay(|codec| codec.field(text("fields")))?;
-        let paths = self.within_envelope(2, |save| save.body(source.as_com_ref(), depth, limits, dependencies))?;
-        self.relay(|codec| codec.end_record())?;
-        Ok(paths)
+        self.within_envelope(2, |save| save.body(source.as_com_ref(), depth, limits, dependencies))
     }
 
     /// Calls a provider with a fresh nonretainable writer and charges its active body.
@@ -546,10 +542,7 @@ impl Save<'_, '_> {
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Kind {
     Record,
-    Sequence,
-    Map,
-    Option,
-    Variant,
+    Ordered,
 }
 
 #[derive(Clone, Copy)]
@@ -624,30 +617,45 @@ impl Writer<'_, '_, '_, '_> {
         })
     }
 
-    fn open(&mut self, kind: Kind, count: u64) -> Result<(), NcStatus> {
-        let child_required = count != 0 && kind != Kind::Variant;
-        self.save.depth(self.base + self.shape.depth + 1 + usize::from(child_required))?;
+    /// Opens a body or nested aggregate, then closes it immediately if empty.
+    fn aggregate(
+        &mut self,
+        kind: Kind,
+        count: u64,
+        write: impl FnOnce(&mut Self) -> Result<(), NcStatus>,
+    ) -> Result<(), NcStatus> {
+        // The first record is the object's body. A nested value reserves a
+        // parent slot, and the parent stays open during the child operation.
+        if self.shape.depth != 0 || self.shape.finished || kind != Kind::Record {
+            self.shape.value()?;
+        }
+        self.save.depth(self.base + self.shape.depth + 1 + usize::from(count != 0))?;
         self.save.budget.enter_write_level()?;
         self.shape.stack[self.shape.depth] = Container { kind, left: count, ready: false };
         self.shape.depth += 1;
-        self.enclosing.aggregates(self.shape.depth - 1)
-    }
-
-    fn close(&mut self, kind: Kind) -> Result<(), NcStatus> {
-        let container = self.shape.parent()?;
-        if container.kind != kind || container.ready || (container.left != 0 && kind != Kind::Variant) {
-            return Err(NC_E_INVALID_ARG);
-        }
-        self.shape.depth -= 1;
-        self.save.budget.leave_write_level();
+        self.enclosing.aggregates(self.shape.depth - 1)?;
+        write(self)?;
+        self.complete_value();
         Ok(())
     }
 
-    fn value(&mut self) -> Result<(), NcStatus> {
+    /// Retires exhausted ancestors only after their final child succeeds.
+    fn complete_value(&mut self) {
+        while self.shape.depth != 0 && self.shape.stack[self.shape.depth - 1].left == 0 {
+            self.shape.depth -= 1;
+            self.save.budget.leave_write_level();
+        }
+        self.shape.finished = self.shape.depth == 0;
+    }
+
+    /// Charges one provider field or element and completes it after dispatch.
+    fn value(&mut self, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         self.shape.value()?;
         self.save.depth(self.base + self.shape.depth + 1)?;
         self.save.budget.enter_write_level()?;
         self.save.budget.leave_write_level();
+        write(self)?;
+        self.complete_value();
         Ok(())
     }
 
@@ -663,28 +671,15 @@ impl Writer<'_, '_, '_, '_> {
     }
 
     fn reference(&mut self, index: u32, name: &str, id: ObjectId) -> Result<(), NcStatus> {
-        self.save.relay(|codec| codec.begin_variant(index, text(name)))?;
-        self.save.emit_guid(id)?;
-        self.save.relay(|codec| codec.end_variant())
+        self.save.relay(|codec| codec.write_variant(index, text(name), true))?;
+        self.save.emit_guid(id)
     }
 }
 
 macro_rules! scalar_writer {
     ($($method:ident ($($arg:ident : $ty:ty),*)),* $(,)?) => {$ (
         fn $method(&mut self, $($arg: $ty),*) -> Result<(), NcStatus> {
-            self.attempt(|this| { this.value()?; this.save.relay(|codec| codec.$method($($arg),*)) })
-        }
-    )*};
-}
-
-macro_rules! end_container {
-    ($($method:ident => $kind:ident),* $(,)?) => {$ (
-        fn $method(&mut self) -> Result<(), NcStatus> {
-            self.attempt(|this| {
-                if this.shape.depth <= 1 { return Err(NC_E_INVALID_ARG); }
-                this.close(Kind::$kind)?;
-                this.save.relay(|codec| codec.$method())
-            })
+            self.attempt(|this| this.value(|this| this.save.relay(|codec| codec.$method($($arg),*))))
         }
     )*};
 }
@@ -704,13 +699,11 @@ impl ISerializer for Writer<'_, '_, '_, '_> {
         serialize_f32(value: f32),
         serialize_f64(value: f64)
     );
-    end_container!(end_record => Record, end_sequence => Sequence, end_map => Map, end_option => Option, end_variant => Variant);
 
     fn serialize_string(&mut self, value: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         self.attempt(|this| {
             Self::checked_text(value, Some(this.save.budget.codec.bytes))?;
-            this.value()?;
-            this.save.relay(|codec| codec.serialize_string(value))
+            this.value(|this| this.save.relay(|codec| codec.serialize_string(value)))
         })
     }
     fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
@@ -720,43 +713,39 @@ impl ISerializer for Writer<'_, '_, '_, '_> {
             this.save.relay(|codec| codec.field(name))
         })
     }
-    fn begin_record(&mut self, fields: u32) -> Result<(), NcStatus> {
+    fn write_record(&mut self, fields: u32) -> Result<(), NcStatus> {
         self.attempt(|this| {
-            this.shape.value()?;
-            this.open(Kind::Record, fields.into())?;
-            this.save.budget.container(fields as usize, 1, 1)?;
-            this.save.relay(|codec| codec.begin_record(fields))
+            this.aggregate(Kind::Record, fields.into(), |this| {
+                this.save.budget.container(fields as usize, 1, 1)?;
+                this.save.relay(|codec| codec.write_record(fields))
+            })
         })
     }
-    fn begin_sequence(&mut self, length: u32) -> Result<(), NcStatus> {
+    fn write_sequence(&mut self, length: u32) -> Result<(), NcStatus> {
         self.attempt(|this| {
-            this.shape.value()?;
-            this.open(Kind::Sequence, length.into())?;
-            this.save.budget.container(length as usize, 1, 1)?;
-            this.save.relay(|codec| codec.begin_sequence(length))
+            this.aggregate(Kind::Ordered, length.into(), |this| {
+                this.save.budget.container(length as usize, 1, 1)?;
+                this.save.relay(|codec| codec.write_sequence(length))
+            })
         })
     }
-    fn begin_map(&mut self, pairs: u32) -> Result<(), NcStatus> {
+    fn write_map(&mut self, pairs: u32) -> Result<(), NcStatus> {
         self.attempt(|this| {
-            this.shape.value()?;
-            this.open(Kind::Map, u64::from(pairs) * 2)?;
-            this.save.budget.container(pairs as usize, 2, 1)?;
-            this.save.relay(|codec| codec.begin_map(pairs))
+            this.aggregate(Kind::Ordered, u64::from(pairs) * 2, |this| {
+                this.save.budget.container(pairs as usize, 2, 1)?;
+                this.save.relay(|codec| codec.write_map(pairs))
+            })
         })
     }
-    fn begin_option(&mut self, present: bool) -> Result<(), NcStatus> {
+    fn write_option(&mut self, present: bool) -> Result<(), NcStatus> {
         self.attempt(|this| {
-            this.shape.value()?;
-            this.open(Kind::Option, u64::from(present))?;
-            this.save.relay(|codec| codec.begin_option(present))
+            this.aggregate(Kind::Ordered, u64::from(present), |this| this.save.relay(|codec| codec.write_option(present)))
         })
     }
-    fn begin_variant(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
+    fn write_variant(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<(), NcStatus> {
         self.attempt(|this| {
             Self::checked_text(name, None)?;
-            this.shape.value()?;
-            this.open(Kind::Variant, 1)?;
-            this.save.relay(|codec| codec.begin_variant(index, name))
+            this.aggregate(Kind::Ordered, u64::from(has_payload), |this| this.save.relay(|codec| codec.write_variant(index, name, has_payload)))
         })
     }
     fn fail(&mut self, status: NcStatus, _: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
@@ -768,29 +757,8 @@ impl ISerializer for Writer<'_, '_, '_, '_> {
 }
 
 impl IObjectWriter for Writer<'_, '_, '_, '_> {
-    fn begin_object(&mut self, fields: u32) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            if this.shape.depth != 0 || this.shape.finished {
-                return Err(NC_E_INVALID_ARG);
-            }
-            this.open(Kind::Record, fields.into())?;
-            this.save.budget.container(fields as usize, 1, 1)?;
-            this.save.relay(|codec| codec.begin_record(fields))
-        })
-    }
-    fn end_object(&mut self) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            if this.shape.depth != 1 {
-                return Err(NC_E_INVALID_ARG);
-            }
-            this.close(Kind::Record)?;
-            this.shape.finished = true;
-            this.save.relay(|codec| codec.end_record())
-        })
-    }
     fn write_arc(&mut self, source: SharedBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            this.value()?;
+        self.attempt(|this| this.value(|this| {
             this.save.budget.reference()?;
             this.save.charge_guid(this.base + this.shape.depth + 2, 1)?;
             let aggregate_depth = this.shape.depth - 1;
@@ -811,30 +779,27 @@ impl IObjectWriter for Writer<'_, '_, '_, '_> {
                     this.reference(0, "ArcRef", index.id())
                 }
             }
-        })
+        }))
     }
     fn write_weak(&mut self, source: WeakBorrow<'_, IUnknown>) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            this.value()?;
+        self.attempt(|this| this.value(|this| {
             this.save.budget.reference()?;
             this.save.budget.weak()?;
             this.save.charge_guid(this.base + this.shape.depth + 2, 1)?;
             let index = this.save.weak(source)?;
             this.reference(1, "WeakRef", index.id())
-        })
+        }))
     }
     fn write_box(&mut self, source: BoxBorrow<'_, IPersistableAbi>) -> Result<(), NcStatus> {
-        self.attempt(|this| {
-            this.value()?;
+        self.attempt(|this| this.value(|this| {
             let limits = this.enclosing.for_child(this.shape.depth - 1)?;
             this.save.budget.object()?;
             let depth = this.base + this.shape.depth + 2;
             this.save.charge_box(depth)?;
-            this.save.relay(|codec| codec.begin_variant(2, text("InlineBox")))?;
+            this.save.relay(|codec| codec.write_variant(2, text("InlineBox"), true))?;
             let paths = this.save.boxed(source, depth, limits, this.dependencies)?;
-            this.enclosing.include_child(this.shape.depth - 1, paths)?;
-            this.save.relay(|codec| codec.end_variant())
-        })
+            this.enclosing.include_child(this.shape.depth - 1, paths)
+        }))
     }
 }
 
@@ -861,11 +826,11 @@ fn validate_class(registry: &ConstructorRegistry, info: &neocogi_com_sdk::lifeti
 
 /// Emits the canonical GUID sequence through the caller-selected codec.
 fn write_classes(mut codec: ComMut<'_, ISerializerAbi>, classes: &[TypeId]) -> Result<(), NcStatus> {
-    codec.begin_sequence(classes.len() as u32)?;
+    codec.write_sequence(classes.len() as u32)?;
     for class in classes {
-        class.guid.com_serialize(&mut Serializer::new(codec.as_com_mut()))?;
+        Serializer::new(codec.as_com_mut()).write(&class.guid)?;
     }
-    codec.end_sequence()
+    Ok(())
 }
 
 /// Discovers the object order and used concrete classes, then publishes one completed document.
@@ -889,9 +854,9 @@ pub(crate) fn save(
     graph.admit_class(class, max_classes, &mut discovery_budget)?;
     discovery_budget.enter_write_envelope(1)?;
     let mut codec = Format::open_serializer(format, discovery_budget.codec)?;
-    codec.as_com_mut().begin_sequence(3)?;
+    codec.as_com_mut().write_sequence(3)?;
     let assembly = match codec.query_mut::<ISerializationSequenceAssemblyAbi>() {
-        Ok(mut assembly) => assembly.begin_sequence_assembly(boxed)?,
+        Ok(mut assembly) => assembly.begin_sequence_assembly(boxed, true)?,
         Err(NC_E_NOINTERFACE) => false,
         Err(status) => return Err(status),
     };
@@ -932,12 +897,10 @@ pub(crate) fn save(
         )?;
         if let RootPlan::Arc(index) = plan {
             let mut writer = codec.as_com_mut();
-            writer.begin_variant(0, text("ArcRef"))?;
-            index.id().0.com_serialize(&mut Serializer::new(writer.as_com_mut()))?;
-            writer.end_variant()?;
+            writer.write_variant(0, text("ArcRef"), true)?;
+            Serializer::new(writer.as_com_mut()).write(&index.id().0)?;
         }
         write_classes(codec.as_com_mut(), &classes)?;
-        codec.query_mut::<ISerializationSequenceAssemblyAbi>()?.end_sequence_with_last_first()?;
     } else {
         write_classes(codec.as_com_mut(), &classes)?;
         emit_counted(
@@ -949,7 +912,6 @@ pub(crate) fn save(
             codec.as_com_mut(),
             GraphBudget::new(codec_limits, limits),
         )?;
-        codec.as_com_mut().end_sequence()?;
     }
     codec.as_com_mut().finish()?;
     let output = codec.query::<ISerializationOutputAbi>().map_err(|(status, _)| status)?;
@@ -994,7 +956,7 @@ fn emit_counted(
     for _ in &graph.order {
         emission.charge_definition()?;
     }
-    emission.relay(|codec| codec.begin_sequence(graph.order.len() as u32))?;
+    emission.relay(|codec| codec.write_sequence(graph.order.len() as u32))?;
     for &index in &graph.order {
         let Entry::Complete { retained, body } = &graph.entries[index.0] else {
             unreachable!("postorder entry")
@@ -1012,17 +974,15 @@ fn emit_counted(
         if paths != body.paths {
             return Err(NC_E_INVALID_ARG);
         }
-        emission.relay(|codec| codec.end_record())?;
     }
-    emission.relay(|codec| codec.end_sequence())?;
     emission.budget.leave_write_envelope(1);
     match (root, plan) {
         (SaveRoot::Arc(_), RootPlan::Arc(index)) => {
-            emission.relay(|codec| codec.begin_variant(0, text("ArcRef")))?;
+            emission.relay(|codec| codec.write_variant(0, text("ArcRef"), true))?;
             emission.emit_guid(index.id())?;
         }
         (SaveRoot::Box(source), RootPlan::Box(body)) => {
-            emission.relay(|codec| codec.begin_variant(2, text("InlineBox")))?;
+            emission.relay(|codec| codec.write_variant(2, text("InlineBox"), true))?;
             let limits = emission.budget.paths();
             let mut dependencies = Dependencies {
                 start: limits,
@@ -1036,7 +996,7 @@ fn emit_counted(
         }
         _ => unreachable!("the declared root policy remains fixed"),
     }
-    emission.relay(|codec| codec.end_variant())
+    Ok(())
 }
 
 /// The document array, type array and definitions array are each one value.

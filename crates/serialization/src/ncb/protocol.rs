@@ -23,20 +23,6 @@ impl Phase {
         }
     }
 }
-/// Matching begin/end operations are part of the session contract.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Container {
-    /// Named fields precede their values.
-    Record,
-    /// An exact number of ordered elements follows.
-    Sequence,
-    /// Exactly twice the pair count follows as keys and values.
-    Map,
-    /// A present option contains exactly one child; absence contains none.
-    Option,
-    /// A case has at most one typed payload value.
-    Variant,
-}
 /// Structural state for one currently open value.
 #[derive(Clone, Copy)]
 enum Value {
@@ -51,9 +37,7 @@ enum Value {
     /// Named fields must each be selected before acquiring their value.
     Record { remaining: usize, selected: bool },
     /// Sequence elements, map keys/values or an optional child remain.
-    Ordered { kind: Container, remaining: usize },
-    /// Enum cases have zero or one payload value.
-    Variant { children: usize },
+    Ordered { remaining: usize },
 }
 /// Finite structural stack shared by writing and reading, without heap allocation.
 /// The protocol permits at most 128 nested values even if a caller supplies a larger limit.
@@ -101,7 +85,6 @@ impl Protocol {
                     *selected = false;
                 }
                 Value::Ordered { remaining, .. } if *remaining > 0 => *remaining -= 1,
-                Value::Variant { children } if *children == 0 => *children = 1,
                 _ => return Err(Failure::invalid(offset, "unexpected child value")),
             }
         }
@@ -115,13 +98,10 @@ impl Protocol {
         self.depth -= 1;
         Ok(())
     }
-    /// Source records, sequences and maps must close explicitly before leaving
-    /// their typed scope. Options and cases have no separate source end method.
-    fn leave_source(&mut self) -> Result<(), &'static str> {
-        self.complete()?;
-        match self.values.get(self.depth.wrapping_sub(1)) {
-            Some(Value::Done | Value::Variant { .. } | Value::Ordered { kind: Container::Option, remaining: 0 }) => self.leave(),
-            _ => Err("unclosed container"),
+    /// Retires complete writes from the child back through any complete ancestors.
+    fn complete_writes(&mut self) {
+        while self.depth != 0 && self.complete().is_ok() {
+            self.depth -= 1;
         }
     }
     /// Returns the active frame before any representation-specific operation.
@@ -164,32 +144,12 @@ impl Protocol {
     /// Validates that all children required by the current representation were read/written.
     fn complete(&self) -> Result<(), &'static str> {
         match self.values.get(self.depth.wrapping_sub(1)) {
-            Some(Value::Done | Value::Variant { .. }) => Ok(()),
+            Some(Value::Done) => Ok(()),
             Some(Value::Record { remaining: 0, selected: false } | Value::Ordered { remaining: 0, .. }) => Ok(()),
             Some(Value::Record { .. }) => Err("unconsumed record fields"),
             Some(Value::Ordered { .. }) => Err("unconsumed sequence elements"),
             _ => Err("incomplete value"),
         }
-    }
-    /// Closes a container before its enclosing typed value scope is left.
-    fn check_container(&self, expected: Container) -> Result<(), &'static str> {
-        let actual = match self.values.get(self.depth.wrapping_sub(1)) {
-            Some(Value::Record { .. }) => Container::Record,
-            Some(Value::Ordered { kind, .. }) => *kind,
-            Some(Value::Variant { .. }) => Container::Variant,
-            _ => return Err("no active container"),
-        };
-        if actual != expected {
-            return Err("mismatched container end");
-        }
-        Ok(())
-    }
-    /// Completes a specifically matched container before its typed scope ends.
-    fn end(&mut self, expected: Container) -> Result<(), &'static str> {
-        self.check_container(expected)?;
-        self.complete()?;
-        self.values[self.depth - 1] = Value::Done;
-        Ok(())
     }
     /// Checks the sole root and balanced scopes at the document commit boundary.
     fn finish(&self) -> Result<(), &'static str> {
@@ -244,10 +204,16 @@ impl Encoder<'_> {
             Phase::Failed(error) => return Err(error.status),
             Phase::Finished => return Err(NC_E_INVALID_ARG),
         }
-        operation(self).map_err(|error| {
-            self.phase = Phase::Failed(error);
-            error.status
-        })
+        match operation(self) {
+            Ok(value) => {
+                self.protocol.complete_writes();
+                Ok(value)
+            }
+            Err(error) => {
+                self.phase = Phase::Failed(error);
+                Err(error.status)
+            }
+        }
     }
     /// Sets the newly opened container's exact semantic representation.
     fn shape(&mut self, value: Value) -> Result<(), Failure> {
@@ -425,25 +391,17 @@ impl ISerializer for Encoder<'_> {
             writer.serialize_string(value)
         })
     }
-    fn begin_option(&mut self, present: bool) -> Result<(), NcStatus> {
+    fn write_option(&mut self, present: bool) -> Result<(), NcStatus> {
         self.run(|writer| {
             writer.enter()?;
-            writer.shape(Value::Ordered {
-                kind: Container::Option,
-                remaining: usize::from(present),
-            })?;
+            writer.shape(Value::Ordered { remaining: usize::from(present) })?;
             writer.write(&[u8::from(present)])
         })
     }
-    fn end_option(&mut self) -> Result<(), NcStatus> {
+    fn write_record(&mut self, count: u32) -> Result<(), NcStatus> {
         self.run(|writer| {
-            writer.protocol.check_container(Container::Option).map_err(|message| writer.error(message))?;
-            writer.leave()
-        })
-    }
-    fn begin_record(&mut self, count: u32) -> Result<(), NcStatus> {
-        self.run(|writer| {
-            writer.begin_sequence(count as usize)?;
+            writer.enter()?;
+            writer.count(count as usize, 1)?;
             writer.shape(Value::Record {
                 remaining: count as usize,
                 selected: false,
@@ -459,13 +417,7 @@ impl ISerializer for Encoder<'_> {
             Ok(())
         })
     }
-    fn end_record(&mut self) -> Result<(), NcStatus> {
-        self.run(|writer| {
-            writer.protocol.check_container(Container::Record).map_err(|message| writer.error(message))?;
-            writer.end_sequence()
-        })
-    }
-    fn begin_sequence(&mut self, count: u32) -> Result<(), NcStatus> {
+    fn write_sequence(&mut self, count: u32) -> Result<(), NcStatus> {
         self.run(|writer| {
             writer.enter()?;
             if count != 0 {
@@ -475,44 +427,23 @@ impl ISerializer for Encoder<'_> {
                 }
             }
             writer.count(count as usize, 1)?;
-            writer.shape(Value::Ordered {
-                kind: Container::Sequence,
-                remaining: count as usize,
-            })
+            writer.shape(Value::Ordered { remaining: count as usize })
         })
     }
-    fn end_sequence(&mut self) -> Result<(), NcStatus> {
+    fn write_map(&mut self, count: u32) -> Result<(), NcStatus> {
         self.run(|writer| {
-            writer.protocol.check_container(Container::Sequence).map_err(|message| writer.error(message))?;
-            writer.end_sequence()
+            writer.enter()?;
+            writer.count(count as usize, 2)?;
+            let remaining = (count as usize).checked_mul(2).ok_or_else(|| writer.error("collection count overflow"))?;
+            writer.shape(Value::Ordered { remaining })
         })
     }
-    fn begin_map(&mut self, count: u32) -> Result<(), NcStatus> {
-        self.run(|writer| {
-            writer.begin_map(count as usize)?;
-            writer.shape(Value::Ordered {
-                kind: Container::Map,
-                remaining: (count as usize).checked_mul(2).ok_or_else(|| writer.error("collection count overflow"))?,
-            })
-        })
-    }
-    fn end_map(&mut self) -> Result<(), NcStatus> {
-        self.run(|writer| {
-            writer.protocol.check_container(Container::Map).map_err(|message| writer.error(message))?;
-            writer.end_map()
-        })
-    }
-    fn begin_variant(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
+    fn write_variant(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<(), NcStatus> {
         self.run(|writer| {
             read_text(name).map_err(|message| writer.error(message))?;
-            writer.begin_variant(index)?;
-            writer.shape(Value::Variant { children: 0 })
-        })
-    }
-    fn end_variant(&mut self) -> Result<(), NcStatus> {
-        self.run(|writer| {
-            writer.protocol.check_container(Container::Variant).map_err(|message| writer.error(message))?;
-            writer.end_variant()
+            writer.enter()?;
+            writer.write(&index.to_le_bytes())?;
+            writer.shape(Value::Ordered { remaining: usize::from(has_payload) })
         })
     }
     fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
@@ -532,7 +463,7 @@ impl IDeserializer for Decoder<'_> {
         })
     }
     fn leave_value(&mut self) -> Result<(), NcStatus> {
-        self.run(|reader| reader.protocol.leave_source().map_err(|message| reader.error(message)))
+        self.run(|reader| reader.protocol.leave().map_err(|message| reader.error(message)))
     }
     fn deserialize_unit(&mut self) -> Result<(), NcStatus> {
         self.read_scalar(Self::deserialize_unit)
@@ -601,19 +532,13 @@ impl IDeserializer for Decoder<'_> {
             Ok(len)
         })
     }
-    fn option_present(&mut self) -> Result<bool, NcStatus> {
+    fn read_option(&mut self) -> Result<bool, NcStatus> {
         self.read_value(|reader| {
             let present = reader.deserialize_bool()?;
-            Ok((
-                Value::Ordered {
-                    kind: Container::Option,
-                    remaining: usize::from(present),
-                },
-                present,
-            ))
+            Ok((Value::Ordered { remaining: usize::from(present) }, present))
         })
     }
-    fn begin_record(&mut self, maximum: u32) -> Result<u32, NcStatus> {
+    fn read_record(&mut self, maximum: u32) -> Result<u32, NcStatus> {
         self.read_value(|reader| {
             let count = reader.count(1)?;
             if count > maximum as usize {
@@ -628,35 +553,20 @@ impl IDeserializer for Decoder<'_> {
             reader.protocol.field().map_err(|message| reader.error(message))
         })
     }
-    fn end_record(&mut self) -> Result<(), NcStatus> {
-        self.run(|reader| reader.protocol.end(Container::Record).map_err(|message| reader.error(message)))
-    }
-    fn begin_sequence(&mut self) -> Result<u32, NcStatus> {
+    fn read_sequence(&mut self) -> Result<u32, NcStatus> {
         self.read_value(|reader| {
             let count = reader.count(1)?;
-            Ok((
-                Value::Ordered {
-                    kind: Container::Sequence,
-                    remaining: count,
-                },
-                count as u32,
-            ))
+            Ok((Value::Ordered { remaining: count }, count as u32))
         })
     }
-    fn end_sequence(&mut self) -> Result<(), NcStatus> {
-        self.run(|reader| reader.protocol.end(Container::Sequence).map_err(|message| reader.error(message)))
-    }
-    fn begin_map(&mut self) -> Result<u32, NcStatus> {
+    fn read_map(&mut self) -> Result<u32, NcStatus> {
         self.read_value(|reader| {
             let count = reader.count(2)?;
             let remaining = count.checked_mul(2).ok_or_else(|| reader.error("collection count overflow"))?;
-            Ok((Value::Ordered { kind: Container::Map, remaining }, count as u32))
+            Ok((Value::Ordered { remaining }, count as u32))
         })
     }
-    fn end_map(&mut self) -> Result<(), NcStatus> {
-        self.run(|reader| reader.protocol.end(Container::Map).map_err(|message| reader.error(message)))
-    }
-    fn variant_is(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>) -> Result<bool, NcStatus> {
+    fn variant_is(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<bool, NcStatus> {
         self.run(|reader| {
             read_text(name).map_err(|message| reader.error(message))?;
             let ordinal = match reader.protocol.current().map_err(|message| reader.error(message))? {
@@ -666,7 +576,7 @@ impl IDeserializer for Decoder<'_> {
             };
             let matched = ordinal == index;
             reader.protocol.set_current(if matched {
-                Value::Variant { children: 0 }
+                Value::Ordered { remaining: usize::from(has_payload) }
             } else {
                 Value::VariantProbe(ordinal)
             });
@@ -716,12 +626,12 @@ mod tests {
         type Call = fn(&mut neocogi_com_sdk::ComMut<'_, neocogi_com_sdk::serialization::IDeserializerAbi>) -> Result<(), NcStatus>;
         let calls: [Call; 7] = [
             |view| view.deserialize_u8().map(|_| ()),
-            |view| view.option_present().map(|_| ()),
-            |view| view.begin_record(1).map(|_| ()),
-            |view| view.begin_sequence().map(|_| ()),
-            |view| view.begin_map().map(|_| ()),
+            |view| view.read_option().map(|_| ()),
+            |view| view.read_record(1).map(|_| ()),
+            |view| view.read_sequence().map(|_| ()),
+            |view| view.read_map().map(|_| ()),
             |view| view.string_len().map(|_| ()),
-            |view| view.variant_is(0, NcCopyFromBufferOffset::new(0, b"First")).map(|_| ()),
+            |view| view.variant_is(0, NcCopyFromBufferOffset::new(0, b"First"), true).map(|_| ()),
         ];
         for (entered, position, reason) in [(false, 4, "no active value"), (true, 5, "value already consumed")] {
             for call in calls {
@@ -740,12 +650,12 @@ mod tests {
         // In a valid phase, malformed/truncated framing still reports its own error.
         let reader = decode_scoped(b"NCB\x01", |mut view| {
             view.enter_value().unwrap();
-            assert_eq!(view.begin_sequence(), Err(NC_E_INVALID_ARG));
+            assert_eq!(view.read_sequence(), Err(NC_E_INVALID_ARG));
         });
         assert_eq!(reader.last_error().unwrap().message, "truncated value");
         let reader = decode_scoped(b"NCB\x01\x01\0\x01\0", |mut view| {
             view.enter_value().unwrap();
-            assert_eq!(view.begin_sequence(), Err(NC_E_OUT_OF_RANGE));
+            assert_eq!(view.read_sequence(), Err(NC_E_OUT_OF_RANGE));
         });
         assert_eq!(reader.last_error().unwrap().message, "collection or value limit");
     }
@@ -758,8 +668,8 @@ mod tests {
         let second = NcCopyFromBufferOffset::new(0, b"Second");
         let reader = decode_scoped(b"NCB\x01\x01\0\0\0\x17", |mut view| {
             view.enter_value().unwrap();
-            assert_eq!(view.variant_is(0, first), Ok(false));
-            assert_eq!(view.variant_is(1, second), Ok(true));
+            assert_eq!(view.variant_is(0, first, true), Ok(false));
+            assert_eq!(view.variant_is(1, second, true), Ok(true));
             view.enter_value().unwrap();
             assert_eq!(view.deserialize_u8(), Ok(23));
             view.leave_value().unwrap();
@@ -771,9 +681,9 @@ mod tests {
         for probe_matches in [false, true] {
             let reader = decode_scoped(b"NCB\x01\x01\0\0\0", |mut view| {
                 view.enter_value().unwrap();
-                assert_eq!(view.variant_is(u32::from(probe_matches), second), Ok(probe_matches));
+                assert_eq!(view.variant_is(u32::from(probe_matches), second, true), Ok(probe_matches));
                 if probe_matches {
-                    assert_eq!(view.variant_is(0, first), Err(NC_E_INVALID_ARG));
+                    assert_eq!(view.variant_is(0, first, true), Err(NC_E_INVALID_ARG));
                 } else {
                     assert_eq!(view.leave_value(), Err(NC_E_INVALID_ARG));
                 }
@@ -827,7 +737,7 @@ mod tests {
         let reader = decode_scoped(bytes, |mut view| {
             view.enter_value().unwrap();
             assert_eq!(view.string_len(), Ok(2));
-            assert_eq!(view.begin_map(), Err(NC_E_INVALID_ARG));
+            assert_eq!(view.read_map(), Err(NC_E_INVALID_ARG));
         });
         assert_eq!(reader.offset, bytes.len());
         assert_eq!(reader.last_error().unwrap().message, "value already consumed");

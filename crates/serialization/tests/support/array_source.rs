@@ -9,14 +9,14 @@ pub(super) enum Stage {
     None,
     /// Fail before returning the collection count.
     Begin,
-    /// Fail after all sequence children exist.
-    End,
+    /// Fail at the sequence's value leave, after all children exist.
+    SequenceLeave,
     /// Fail when leaving the complete root, not individual children.
     Leave,
     /// Fail after successful root acquisition.
     Finish,
     /// Report an inconsistent count and fail completion with a distinct status.
-    RecordEndFailure,
+    RecordLeaveFailure,
     /// Report an inconsistent count and allow completion and failure requests.
     RecordRemainder,
 }
@@ -26,7 +26,7 @@ impl Stage {
         match self {
             Self::None | Self::RecordRemainder => NC_E_INVALID_ARG,
             Self::Begin => NC_E_BUSY,
-            Self::End | Self::RecordEndFailure => NC_E_CLOSED,
+            Self::SequenceLeave | Self::RecordLeaveFailure => NC_E_CLOSED,
             Self::Leave => NC_E_NOT_FOUND,
             Self::Finish => NC_E_OUT_OF_RANGE,
         }
@@ -40,6 +40,8 @@ pub(super) struct FaultSource {
     stage: Stage,
     /// Value nesting identifies root leave without failing child completion.
     depth: usize,
+    /// Depth of the sequence selected for the completion fault.
+    sequence_depth: Option<usize>,
     /// Successful unit acquisitions; inspect after recovering the scoped implementation.
     pub(super) units: usize,
     /// Completion and failure calls for the record controls, in order.
@@ -54,6 +56,7 @@ impl FaultSource {
             inner: neocogi_com_serialization::ncb::NcbDeserializer::create(bytes, Limits::default()).unwrap(),
             stage,
             depth: 0,
+            sequence_depth: None,
             units: 0,
             record_calls: Vec::new(),
             failed: None,
@@ -68,7 +71,7 @@ impl FaultSource {
     }
     /// Whether the record count deliberately disagrees with the real implementation.
     fn wrong_record_count(&self) -> bool {
-        matches!(self.stage, Stage::RecordEndFailure | Stage::RecordRemainder)
+        matches!(self.stage, Stage::RecordLeaveFailure | Stage::RecordRemainder)
     }
     /// Records the selected boundary failure once.
     fn inject(&mut self, stage: Stage) -> Result<(), NcStatus> {
@@ -96,8 +99,12 @@ impl IDeserializer for FaultSource {
             self.record_calls.push("leave_value");
         }
         self.admit()?;
+        if self.sequence_depth == Some(self.depth) {
+            self.inject(Stage::SequenceLeave)?;
+        }
         if self.depth == 1 {
             self.inject(Stage::Leave)?;
+            self.inject(Stage::RecordLeaveFailure)?;
         }
         self.inner.leave_value()?;
         self.depth -= 1;
@@ -176,14 +183,14 @@ impl IDeserializer for FaultSource {
         self.inner.copy_string(output.forward()?)
     }
     /// Delegates to the real NCB session after failure admission.
-    fn option_present(&mut self) -> Result<bool, NcStatus> {
+    fn read_option(&mut self) -> Result<bool, NcStatus> {
         self.admit()?;
-        self.inner.option_present()
+        self.inner.read_option()
     }
     /// Delegates to the real NCB session after failure admission.
-    fn begin_record(&mut self, maximum: u32) -> Result<u32, NcStatus> {
+    fn read_record(&mut self, maximum: u32) -> Result<u32, NcStatus> {
         self.admit()?;
-        let count = self.inner.begin_record(maximum)?;
+        let count = self.inner.read_record(maximum)?;
         if self.wrong_record_count() {
             assert_eq!(count, 0);
             return Ok(1);
@@ -196,38 +203,23 @@ impl IDeserializer for FaultSource {
         self.inner.field(name)
     }
     /// Delegates to the real NCB session after failure admission.
-    fn end_record(&mut self) -> Result<(), NcStatus> {
-        self.admit()?;
-        self.inner.end_record()?;
-        if self.wrong_record_count() {
-            self.record_calls.push("end_record");
-        }
-        self.inject(Stage::RecordEndFailure)
-    }
-    /// Delegates to the real NCB session after failure admission.
-    fn begin_sequence(&mut self) -> Result<u32, NcStatus> {
+    fn read_sequence(&mut self) -> Result<u32, NcStatus> {
         self.inject(Stage::Begin)?;
-        self.inner.begin_sequence()
+        let count = self.inner.read_sequence()?;
+        if self.stage == Stage::SequenceLeave {
+            self.sequence_depth = Some(self.depth);
+        }
+        Ok(count)
     }
     /// Delegates to the real NCB session after failure admission.
-    fn end_sequence(&mut self) -> Result<(), NcStatus> {
-        self.inject(Stage::End)?;
-        self.inner.end_sequence()
-    }
-    /// Delegates to the real NCB session after failure admission.
-    fn begin_map(&mut self) -> Result<u32, NcStatus> {
+    fn read_map(&mut self) -> Result<u32, NcStatus> {
         self.admit()?;
-        self.inner.begin_map()
+        self.inner.read_map()
     }
     /// Delegates to the real NCB session after failure admission.
-    fn end_map(&mut self) -> Result<(), NcStatus> {
+    fn variant_is(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>, has_payload: bool) -> Result<bool, NcStatus> {
         self.admit()?;
-        self.inner.end_map()
-    }
-    /// Delegates to the real NCB session after failure admission.
-    fn variant_is(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>) -> Result<bool, NcStatus> {
-        self.admit()?;
-        self.inner.variant_is(index, name)
+        self.inner.variant_is(index, name, has_payload)
     }
     /// Delegates to the real NCB session after failure admission.
     fn fail(&mut self, status: NcStatus, message: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
@@ -238,7 +230,7 @@ impl IDeserializer for FaultSource {
                 _ => "unexpected failure",
             });
             return match self.stage {
-                Stage::RecordEndFailure => Err(NC_E_BUSY),
+                Stage::RecordLeaveFailure => Err(NC_E_BUSY),
                 _ => Ok(()),
             };
         }

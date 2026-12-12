@@ -106,53 +106,34 @@ impl ISerializer for NcbSerializer {
     ) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
         <binary::Encoder as ISerializer>::serialize_string(&mut self.encoder, value)
     }
-    /// Delegates begin_option to the canonical NCB format state.
-    fn begin_option(&mut self, present: ::core::primitive::bool) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        <binary::Encoder as ISerializer>::begin_option(&mut self.encoder, present)
+    /// Delegates write_option to the canonical NCB format state.
+    fn write_option(&mut self, present: ::core::primitive::bool) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+        <binary::Encoder as ISerializer>::write_option(&mut self.encoder, present)
     }
-    /// Delegates end_option to the canonical NCB format state.
-    fn end_option(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        <binary::Encoder as ISerializer>::end_option(&mut self.encoder)
-    }
-    /// Delegates begin_record to the canonical NCB format state.
-    fn begin_record(&mut self, fields: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        <binary::Encoder as ISerializer>::begin_record(&mut self.encoder, fields)
+    /// Delegates write_record to the canonical NCB format state.
+    fn write_record(&mut self, fields: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+        <binary::Encoder as ISerializer>::write_record(&mut self.encoder, fields)
     }
     /// Delegates field to the canonical NCB format state.
     fn field(&mut self, name: ::neocogi_com_sdk::NcCopyFromBufferOffset<'_, ::core::primitive::u8>) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
         <binary::Encoder as ISerializer>::field(&mut self.encoder, name)
     }
-    /// Delegates end_record to the canonical NCB format state.
-    fn end_record(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        <binary::Encoder as ISerializer>::end_record(&mut self.encoder)
+    /// Delegates write_sequence to the canonical NCB format state.
+    fn write_sequence(&mut self, length: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+        <binary::Encoder as ISerializer>::write_sequence(&mut self.encoder, length)
     }
-    /// Delegates begin_sequence to the canonical NCB format state.
-    fn begin_sequence(&mut self, length: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        <binary::Encoder as ISerializer>::begin_sequence(&mut self.encoder, length)
+    /// Delegates write_map to the canonical NCB format state.
+    fn write_map(&mut self, pairs: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
+        <binary::Encoder as ISerializer>::write_map(&mut self.encoder, pairs)
     }
-    /// Delegates end_sequence to the canonical NCB format state.
-    fn end_sequence(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        <binary::Encoder as ISerializer>::end_sequence(&mut self.encoder)
-    }
-    /// Delegates begin_map to the canonical NCB format state.
-    fn begin_map(&mut self, pairs: ::core::primitive::u32) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        <binary::Encoder as ISerializer>::begin_map(&mut self.encoder, pairs)
-    }
-    /// Delegates end_map to the canonical NCB format state.
-    fn end_map(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        <binary::Encoder as ISerializer>::end_map(&mut self.encoder)
-    }
-    /// Delegates begin_variant to the canonical NCB format state.
-    fn begin_variant(
+    /// Delegates write_variant to the canonical NCB format state.
+    fn write_variant(
         &mut self,
         index: ::core::primitive::u32,
         name: ::neocogi_com_sdk::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
+        has_payload: bool,
     ) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        <binary::Encoder as ISerializer>::begin_variant(&mut self.encoder, index, name)
-    }
-    /// Delegates end_variant to the canonical NCB format state.
-    fn end_variant(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        <binary::Encoder as ISerializer>::end_variant(&mut self.encoder)
+        <binary::Encoder as ISerializer>::write_variant(&mut self.encoder, index, name, has_payload)
     }
     /// Delegates fail to the canonical NCB format state.
     fn fail(
@@ -236,13 +217,13 @@ impl IDeserializer for NcbDeserializer {
     ) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
         <binary::Decoder as IDeserializer>::copy_string(self.source.decoder()?, output)
     }
-    /// Delegates option_present to the canonical NCB format state.
-    fn option_present(&mut self) -> ::core::result::Result<::core::primitive::bool, ::neocogi_com_sdk::NcStatus> {
-        <binary::Decoder as IDeserializer>::option_present(self.source.decoder()?)
+    /// Delegates read_option to the canonical NCB format state.
+    fn read_option(&mut self) -> ::core::result::Result<::core::primitive::bool, ::neocogi_com_sdk::NcStatus> {
+        <binary::Decoder as IDeserializer>::read_option(self.source.decoder()?)
     }
-    /// Delegates begin_record to the canonical NCB format state.
-    fn begin_record(&mut self, maximum: ::core::primitive::u32) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
-        <binary::Decoder as IDeserializer>::begin_record(self.source.decoder()?, maximum)
+    /// Delegates read_record to the canonical NCB format state.
+    fn read_record(&mut self, maximum: ::core::primitive::u32) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
+        <binary::Decoder as IDeserializer>::read_record(self.source.decoder()?, maximum)
     }
     /// Delegates field to the canonical NCB format state.
     fn field(
@@ -251,33 +232,22 @@ impl IDeserializer for NcbDeserializer {
     ) -> ::core::result::Result<::core::primitive::bool, ::neocogi_com_sdk::NcStatus> {
         <binary::Decoder as IDeserializer>::field(self.source.decoder()?, name)
     }
-    /// Delegates end_record to the canonical NCB format state.
-    fn end_record(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        <binary::Decoder as IDeserializer>::end_record(self.source.decoder()?)
+    /// Delegates read_sequence to the canonical NCB format state.
+    fn read_sequence(&mut self) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
+        <binary::Decoder as IDeserializer>::read_sequence(self.source.decoder()?)
     }
-    /// Delegates begin_sequence to the canonical NCB format state.
-    fn begin_sequence(&mut self) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
-        <binary::Decoder as IDeserializer>::begin_sequence(self.source.decoder()?)
-    }
-    /// Delegates end_sequence to the canonical NCB format state.
-    fn end_sequence(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        <binary::Decoder as IDeserializer>::end_sequence(self.source.decoder()?)
-    }
-    /// Delegates begin_map to the canonical NCB format state.
-    fn begin_map(&mut self) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
-        <binary::Decoder as IDeserializer>::begin_map(self.source.decoder()?)
-    }
-    /// Delegates end_map to the canonical NCB format state.
-    fn end_map(&mut self) -> ::core::result::Result<(), ::neocogi_com_sdk::NcStatus> {
-        <binary::Decoder as IDeserializer>::end_map(self.source.decoder()?)
+    /// Delegates read_map to the canonical NCB format state.
+    fn read_map(&mut self) -> ::core::result::Result<::core::primitive::u32, ::neocogi_com_sdk::NcStatus> {
+        <binary::Decoder as IDeserializer>::read_map(self.source.decoder()?)
     }
     /// Delegates variant_is to the canonical NCB format state.
     fn variant_is(
         &mut self,
         index: ::core::primitive::u32,
         name: ::neocogi_com_sdk::NcCopyFromBufferOffset<'_, ::core::primitive::u8>,
+        has_payload: bool,
     ) -> ::core::result::Result<::core::primitive::bool, ::neocogi_com_sdk::NcStatus> {
-        <binary::Decoder as IDeserializer>::variant_is(self.source.decoder()?, index, name)
+        <binary::Decoder as IDeserializer>::variant_is(self.source.decoder()?, index, name, has_payload)
     }
     /// Delegates fail to the canonical NCB format state.
     fn fail(

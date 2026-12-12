@@ -43,9 +43,10 @@ separate array of final integers. Each deferred index selects one integer in
 that array. Ordinary integers retain their original values. An optional
 trailing sibling is collected first and emitted after the sequence. An invalid
 permutation or unresolved index fails the session before it publishes output.
-`end_sequence_with_last_first` closes a counted sequence and moves its last
-supplied member to the front. Graph save uses that operation to place its
-sorted class list before the definitions once all object writers have returned.
+Graph save opts the pristine three-member root into last-member-first
+completion when it starts sequence assembly. The completed root places the
+sorted class table before the definitions and root object. Without this
+option, the enclosing sequence retains its ordinary caller order.
 
 Text arguments use the ordinary readable byte-buffer ABI. They must have offset
 zero and valid UTF-8. Names and text are copied or consumed before the call
@@ -72,14 +73,21 @@ session on failure. ABI validation rejects malformed arguments before implementa
 entry; such rejected calls do not consume the document. A call with exclusive
 access cannot be reentered on the same session while its borrow remains live.
 
-Serialization names the next record field before writing its value. Every
-sequence emits its declared element count. Maps alternate typed keys and values
-for the declared pair count. A present option has one child and absence has none.
-A case has zero or one typed payload; tuple or record payloads form their own
-child container. Matching begin/end kinds and complete child counts are required.
+Serialization names the next record field before writing its value. The
+`write_record`, `write_sequence` and `write_map` calls declare exact counts.
+Maps alternate typed keys and values. An option declares its presence, and
+a variant declares its ordinal, name and payload arity. Each aggregate
+completes as soon as its last child completes. A zero-child value completes
+at its declaration. A completed nested aggregate supplies one child to its
+parent. The typed Rust facade also checks exactly one value per delegated
+write, so an excess operation cannot spill into an enclosing slot. For
+`[[1, 2], [3]]`, the codec receives three sequence declarations and three
+scalar writes before document finish.
 
-Deserialization opens a typed value scope before constructing it and closes that
-scope only after its selected representation is consumed. Record constructors
+Deserialization enters a typed value before constructing it and validates
+complete consumption when it leaves. The `read_record`, `read_sequence`
+and `read_map` calls admit counts before typed allocation. All selected
+containers complete at the existing value-leave boundary. Record constructors
 request declared field names; an implementation may look up those names independently
 of encoded order. False means genuine absence, never malformed or truncated
 input. Completion rejects unknown or unconsumed fields. Required fields fail on
@@ -92,8 +100,9 @@ variant admits further probes of the same tag until selection. A pending
 string admits its one output copy. Neither state can complete or admit a child
 while pending. A failure still ends the session and retains its first diagnostic.
 
-Payload cases are probed by both declaration ordinal and authored name. NCB uses
-the ordinal; named formats can use the name. Numeric IDL enums and flags retain
+Payload cases are probed by declaration ordinal and authored name and declare
+whether a payload follows. NCB takes that shape from the matched declaration
+without adding a wire byte. JSON checks the actual payload member. Numeric IDL enums and flags retain
 their declared raw integer representation. Decoded maps reject duplicate keys.
 A format that cannot represent a value must return an error; successful encoding
 must preserve that value's semantics.
@@ -105,7 +114,7 @@ actual element layout and one initialized-prefix count, with no per-element
 completion tag or allocator requirement. On error or ordinary Rust unwinding,
 only completed elements are destroyed; a child owns its own unfinished fields.
 Once all elements exist, ordinary array ownership takes over. A later sequence
-end, value leave or document finish error drops that completed value normally.
+value leave or document finish error drops that completed value normally.
 
 This bounds avoidable construction metadata, not total native stack usage.
 Returned arrays, containing records, element temporaries and alignment can still
@@ -297,12 +306,12 @@ The format is selected at runtime; the same value implementations work with a
 different factory. Callers can also use the interfaces and typed facades directly
 for document sessions and output-copy control.
 
-Handwritten value codecs now accept `Serializer`/`Deserializer` and return
-`NcStatus`. Named records pair `begin_record`/`end_record` and select each `field`
-before its value; tuples retain ordered sequence operations. A decoder is called
-inside an existing value scope: use `read` for each child and delegate directly
-for a transparent scalar wrapper. Anonymous aggregate enum payloads open one
-additional `value` scope. These rules keep encoder and decoder budgets symmetric.
+Handwritten value codecs accept `Serializer` or `Deserializer` and return
+`NcStatus`. A writer uses `record` with `write_field`, or `sequence` with
+`write` for each element. Each method verifies completion of the supplied
+body. A decoder runs inside a value scope and uses `read` for each child.
+A transparent scalar wrapper delegates in the current scope, and an
+anonymous aggregate enum payload gets its own scope.
 
 Application values and persisted object fields use the same format interfaces.
 A persistence call supplies an explicit `Format` and a caller-owned registry
@@ -313,8 +322,7 @@ interfaces control the encoding. See the
 [graph document and constructor contract](../../crates/host/PERSISTENCE.md).
 
 Published `0.3.0` uses ABI v2 discovery. This branch uses unreleased ABI v4, documented in the [development ABI
-specification](../abi.md). The format interfaces and NCB format version 1
-are unchanged by the lifetime-policy split.
+specification](../abi.md). NCB documents continue to use format version 1.
 
 ## Verification
 

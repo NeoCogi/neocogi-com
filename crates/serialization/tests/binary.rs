@@ -142,18 +142,15 @@ fn owning_ncb_admits_exact_protocol_ceiling_and_rejects_the_next_frame() {
     let mut writer = format.serializer().unwrap();
     let mut sink = writer.as_com_mut();
     for _ in 0..127 {
-        sink.begin_option(true).unwrap();
+        sink.write_option(true).unwrap();
     }
     sink.serialize_unit().unwrap();
-    for _ in 0..127 {
-        sink.end_option().unwrap();
-    }
     sink.finish().unwrap();
 
     let mut writer = format.serializer().unwrap();
     let mut sink = writer.as_com_mut();
     for _ in 0..128 {
-        sink.begin_option(true).unwrap();
+        sink.write_option(true).unwrap();
     }
     assert_eq!(sink.serialize_unit(), Err(NC_E_OUT_OF_RANGE));
     assert_eq!(sink.finish(), Err(NC_E_OUT_OF_RANGE));
@@ -165,7 +162,7 @@ fn owning_ncb_admits_exact_protocol_ceiling_and_rejects_the_next_frame() {
         let mut view = source.as_com_mut();
         for _ in 0..present {
             view.enter_value().unwrap();
-            assert_eq!(view.option_present(), Ok(true));
+            assert_eq!(view.read_option(), Ok(true));
         }
         if present == 128 {
             assert_eq!(view.enter_value(), Err(NC_E_OUT_OF_RANGE));

@@ -222,7 +222,8 @@ fn enum_body(
         let index = u32::try_from(index).map_err(|_| GenerateError::new("enum ordinal exceeds u32"))?;
         let case = rust_ident(&variant.name)?;
         let case_name = Literal::string(&variant.name);
-        names.push(case_name.clone());
+        let has_payload = !matches!(variant.fields, VariantFields::Unit);
+        names.push(quote! { (#case_name, #has_payload) });
         let (shape, pattern, write, read) = match &variant.fields {
             VariantFields::Unit => (
                 quote! { #case },
@@ -254,7 +255,7 @@ fn enum_body(
                 let count = fields.len();
                 let bindings = scope.members(count);
                 let direct_writes = fields.iter().zip(&bindings).map(|(ty, binding)| {
-                    quote! { <#ty as #nc::persistence::PersistField>::write_field(#binding, #writer)?; }
+                    quote! { #writer.element(|#writer| <#ty as #nc::persistence::PersistField>::write_field(#binding, #writer))?; }
                 });
                 let reads = fields
                     .iter()
@@ -277,7 +278,7 @@ fn enum_body(
         };
         let docs = origin_docs(&variant.docs, &variant.span);
         cases.push(quote! { #docs #shape });
-        writes.push(quote! { #pattern => #writer.variant(#index, #case_name, |#writer| { #write }) });
+        writes.push(quote! { #pattern => #writer.variant(#index, #case_name, #has_payload, |#writer| { #write }) });
         reads.push(quote! { #index => #read });
     }
     Ok((

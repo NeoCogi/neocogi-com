@@ -10,7 +10,7 @@ static __nc_idl_type_definition_DiagnosticInfo: crate::idl_metadata::TypeMetadat
         22781u16,
         [164u8, 116u8, 34u8, 49u8, 32u8, 129u8, 155u8, 0u8],
     ),
-    abi_signature: b"^\xF51\x18\xAA\xB8\x1F3.\x1B8z\th\x0B\x95\xE8W\x8F\xCEXC=\x83\xEF\xDC\xB0\xB1'\x9C\xA4\xF6",
+    abi_signature: b"\xE8\xD4x8\x97\xA8\xB5\xD1\x85\x03B\x88\xEC\x86\x7F\xECf\x8Fmt\xA3\xBE\x03\x10\xB2U\xF2\xFA\xB1zA\xD3",
     qualified_name: "neocogi.com.serialization.DiagnosticInfo",
     rust_type: "neocogi_com_sdk::serialization::DiagnosticInfo",
     shape: crate::idl_metadata::TypeShape::Struct(
@@ -122,7 +122,7 @@ const _: () = {
         identity as __nc_arg_0_1_values, identity as __nc_arg_0_2,
         identity as __nc_arg_1, identity as __nc_arg_1_offset,
         identity as __nc_arg_1_len, identity as __nc_arg_1_ptr,
-        identity as __nc_arg_1_values, identity as __nc_arg_0_3,
+        identity as __nc_arg_1_values, identity as __nc_arg_2, identity as __nc_arg_0_3,
         identity as __nc_arg_1_0, identity as __nc_arg_1_0_offset,
         identity as __nc_arg_1_0_len, identity as __nc_arg_1_0_ptr,
         identity as __nc_arg_1_0_values, identity as __nc_this, identity as __nc_status,
@@ -177,21 +177,18 @@ const _: () = {
                 deserialize_f64: Self::deserialize_f64_thunk,
                 string_len: Self::string_len_thunk,
                 copy_string: Self::copy_string_thunk,
-                option_present: Self::option_present_thunk,
-                begin_record: Self::begin_record_thunk,
+                read_option: Self::read_option_thunk,
+                read_record: Self::read_record_thunk,
                 field: Self::field_thunk,
-                end_record: Self::end_record_thunk,
-                begin_sequence: Self::begin_sequence_thunk,
-                end_sequence: Self::end_sequence_thunk,
-                begin_map: Self::begin_map_thunk,
-                end_map: Self::end_map_thunk,
+                read_sequence: Self::read_sequence_thunk,
+                read_map: Self::read_map_thunk,
                 variant_is: Self::variant_is_thunk,
                 fail: Self::fail_thunk,
                 finish: Self::finish_thunk,
             }
         }
         /// Opens one typed value, charging nesting and construction limits.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:51:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -226,8 +223,8 @@ const _: () = {
                 ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
             }
         }
-        /// Completes the current typed value after its children have been consumed.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:63:8` (module `neocogi.com.serialization`).
+        /// Validates complete consumption, including the children of a selected container.
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:53:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -263,7 +260,7 @@ const _: () = {
             }
         }
         /// Reads a unit value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:65:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:55:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -299,7 +296,7 @@ const _: () = {
             }
         }
         /// Acquires one validated bool value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:67:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:57:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -347,7 +344,7 @@ const _: () = {
             }
         }
         /// Acquires one validated u8 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:69:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:59:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -395,7 +392,7 @@ const _: () = {
             }
         }
         /// Acquires one validated u16 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:71:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:61:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -443,7 +440,7 @@ const _: () = {
             }
         }
         /// Acquires one validated u32 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:73:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:63:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -491,7 +488,7 @@ const _: () = {
             }
         }
         /// Acquires one validated u64 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:75:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:65:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -539,7 +536,7 @@ const _: () = {
             }
         }
         /// Acquires one validated i8 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:77:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:67:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -587,7 +584,7 @@ const _: () = {
             }
         }
         /// Acquires one validated i16 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:79:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:69:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -635,7 +632,7 @@ const _: () = {
             }
         }
         /// Acquires one validated i32 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:81:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:71:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -683,7 +680,7 @@ const _: () = {
             }
         }
         /// Acquires one validated i64 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:83:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:73:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -731,7 +728,7 @@ const _: () = {
             }
         }
         /// Acquires one validated f32 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:85:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:75:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -779,7 +776,7 @@ const _: () = {
             }
         }
         /// Acquires one validated f64 value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:87:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:77:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -827,7 +824,7 @@ const _: () = {
             }
         }
         /// Admits a complete UTF-8 string and reports its byte length before allocation.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:89:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:79:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -875,7 +872,7 @@ const _: () = {
             }
         }
         /// Copies exactly the admitted string into fresh caller-owned output.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:91:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:81:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -950,7 +947,7 @@ const _: () = {
             }
         }
         /// Reads optional presence; a present child follows within this value scope.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:93:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:83:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -963,7 +960,7 @@ const _: () = {
         /// Required pointers are present, with absent owner-borrow inputs rejected
         /// by the slot's checked import before it accesses backing.
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn option_present_thunk(
+        unsafe extern "C" fn read_option_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
@@ -978,7 +975,7 @@ const _: () = {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcImplementation as IDeserializer>::option_present(
+            let __nc_result = <__NcImplementation as IDeserializer>::read_option(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -998,7 +995,7 @@ const _: () = {
             }
         }
         /// Opens a record and rejects more than maximum fields.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:95:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:85:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -1011,7 +1008,7 @@ const _: () = {
         /// Required pointers are present, with absent owner-borrow inputs rejected
         /// by the slot's checked import before it accesses backing.
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn begin_record_thunk(
+        unsafe extern "C" fn read_record_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_0: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
@@ -1035,7 +1032,7 @@ const _: () = {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcImplementation as IDeserializer>::begin_record(
+            let __nc_result = <__NcImplementation as IDeserializer>::read_record(
                 __nc_dispatch_value,
                 __nc_arg_0_0,
             );
@@ -1056,7 +1053,7 @@ const _: () = {
             }
         }
         /// Selects a named field in schema order; false means genuinely absent.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:97:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:87:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -1121,44 +1118,8 @@ const _: () = {
                 ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
             }
         }
-        /// Completes the record, rejecting unconsumed or unknown fields.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:99:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// The implementation keeps the borrow valid through scoped delivery.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live implementation storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Non-null pointers are aligned and valid for their declared storage.
-        /// Required pointers are present, with absent owner-borrow inputs rejected
-        /// by the slot's checked import before it accesses backing.
-        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn end_record_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-        ) -> crate::NcStatus {
-            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_dispatch_value = match unsafe {
-                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
-                    __nc_this,
-                )
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
-                }
-            };
-            let __nc_result = <__NcImplementation as IDeserializer>::end_record(
-                __nc_dispatch_value,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(()) => crate::NC_OK,
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
         /// Opens an ordered collection and reports its bounded element count.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:101:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:89:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -1171,7 +1132,7 @@ const _: () = {
         /// Required pointers are present, with absent owner-borrow inputs rejected
         /// by the slot's checked import before it accesses backing.
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn begin_sequence_thunk(
+        unsafe extern "C" fn read_sequence_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
@@ -1186,7 +1147,7 @@ const _: () = {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcImplementation as IDeserializer>::begin_sequence(
+            let __nc_result = <__NcImplementation as IDeserializer>::read_sequence(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -1202,47 +1163,11 @@ const _: () = {
                     }
                     crate::NC_OK
                 }
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
-        /// Completes the collection, rejecting unconsumed elements.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:103:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// The implementation keeps the borrow valid through scoped delivery.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live implementation storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Non-null pointers are aligned and valid for their declared storage.
-        /// Required pointers are present, with absent owner-borrow inputs rejected
-        /// by the slot's checked import before it accesses backing.
-        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn end_sequence_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-        ) -> crate::NcStatus {
-            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_dispatch_value = match unsafe {
-                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
-                    __nc_this,
-                )
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
-                }
-            };
-            let __nc_result = <__NcImplementation as IDeserializer>::end_sequence(
-                __nc_dispatch_value,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(()) => crate::NC_OK,
                 ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
             }
         }
         /// Opens a map and reports its bounded pair count.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:105:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:91:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -1255,7 +1180,7 @@ const _: () = {
         /// Required pointers are present, with absent owner-borrow inputs rejected
         /// by the slot's checked import before it accesses backing.
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn begin_map_thunk(
+        unsafe extern "C" fn read_map_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_out: *mut <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
@@ -1270,7 +1195,7 @@ const _: () = {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcImplementation as IDeserializer>::begin_map(
+            let __nc_result = <__NcImplementation as IDeserializer>::read_map(
                 __nc_dispatch_value,
             );
             match __nc_result {
@@ -1289,44 +1214,9 @@ const _: () = {
                 ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
             }
         }
-        /// Completes the map.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:107:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// The implementation keeps the borrow valid through scoped delivery.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live implementation storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Non-null pointers are aligned and valid for their declared storage.
-        /// Required pointers are present, with absent owner-borrow inputs rejected
-        /// by the slot's checked import before it accesses backing.
-        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn end_map_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-        ) -> crate::NcStatus {
-            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_dispatch_value = match unsafe {
-                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
-                    __nc_this,
-                )
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
-                }
-            };
-            let __nc_result = <__NcImplementation as IDeserializer>::end_map(
-                __nc_dispatch_value,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(()) => crate::NC_OK,
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
-        /// Probes cases in declaration order; a match selects the following payload.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:109:8` (module `neocogi.com.serialization`).
+        /// Tests one declared case by ordinal and name. A match selects its declared payload.
+        /// A nonmatch leaves the payload unselected.
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:94:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -1345,6 +1235,7 @@ const _: () = {
             __nc_arg_1_offset: ::core::primitive::u64,
             __nc_arg_1_len: ::core::primitive::u64,
             __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
+            __nc_arg_2: <::core::primitive::bool as crate::ComValue>::AbiRepr,
             __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
@@ -1370,6 +1261,14 @@ const _: () = {
                 __nc_arg_1_offset,
                 __nc_arg_1_values.as_slice(),
             );
+            let __nc_arg_2 = match unsafe {
+                crate::decode_inline::<::core::primitive::bool>(&__nc_arg_2)
+            } {
+                ::core::result::Result::Ok(__nc_value) => __nc_value,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
+            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -1384,6 +1283,7 @@ const _: () = {
                 __nc_dispatch_value,
                 __nc_arg_0_2,
                 __nc_arg_1,
+                __nc_arg_2,
             );
             match __nc_result {
                 ::core::result::Result::Ok(__nc_value) => {
@@ -1403,7 +1303,7 @@ const _: () = {
         }
         /// Records a failure reported by the typed caller and returns its status.
         /// A failed session returns its first stored status.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:112:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:97:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -1467,7 +1367,7 @@ const _: () = {
             }
         }
         /// Requires a complete root with no trailing input and closes the session.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:114:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:99:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -1560,7 +1460,7 @@ const _: () = {
             }
         }
         /// Copies the first failure's status, coordinates and both text lengths.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:176:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:160:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -1606,7 +1506,7 @@ const _: () = {
             }
         }
         /// Copies the complete message to fresh output; short capacity writes no prefix.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:178:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:162:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -1679,7 +1579,7 @@ const _: () = {
             }
         }
         /// Copies the complete logical path, rooted at $, into fresh output.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:180:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:164:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -1807,7 +1707,7 @@ const _: () = {
             }
         }
         /// Creates a bounded serializer with format-owned output storage.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:144:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:128:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -1887,7 +1787,7 @@ const _: () = {
             }
         }
         /// Copies the complete borrowed document into a new bounded source session.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:146:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:130:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -2038,7 +1938,7 @@ const _: () = {
             }
         }
         /// Reports the complete document length after successful finish.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:120:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:105:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -2084,7 +1984,7 @@ const _: () = {
             }
         }
         /// Copies the complete document; insufficient capacity publishes no prefix.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:122:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:107:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -2209,7 +2109,7 @@ const _: () = {
             }
         }
         /// Returns the unconditional default NCB format factory.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:152:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -2249,7 +2149,7 @@ const _: () = {
             }
         }
         /// Selects ncb, json or json-graph; disabled and unknown names return NC_E_NOINTERFACE.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:154:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:138:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -2317,13 +2217,13 @@ pub struct ISerializationSequenceAssemblyVtblFor<__NcImplementation>(
 const _: () = {
     #[allow(unused_imports)]
     use ::core::convert::{
-        identity as __nc_dispatch_value, identity as __nc_arg_0,
+        identity as __nc_dispatch_value, identity as __nc_arg_0, identity as __nc_arg_1,
         identity as __nc_arg_0_0, identity as __nc_arg_0_1,
         identity as __nc_arg_0_1_offset, identity as __nc_arg_0_1_len,
         identity as __nc_arg_0_1_ptr, identity as __nc_arg_0_1_values,
-        identity as __nc_arg_1, identity as __nc_arg_1_offset,
-        identity as __nc_arg_1_len, identity as __nc_arg_1_ptr,
-        identity as __nc_arg_1_values, identity as __nc_this, identity as __nc_status,
+        identity as __nc_arg_1_0, identity as __nc_arg_1_0_offset,
+        identity as __nc_arg_1_0_len, identity as __nc_arg_1_0_ptr,
+        identity as __nc_arg_1_0_values, identity as __nc_this, identity as __nc_status,
         identity as __nc_value, identity as __nc_raw, identity as __nc_result,
         identity as __nc_values, identity as __nc_out, identity as __nc_identity,
     };
@@ -2361,12 +2261,12 @@ const _: () = {
                 begin_sequence_assembly: Self::begin_sequence_assembly_thunk,
                 serialize_deferred_u32: Self::serialize_deferred_u32_thunk,
                 end_sequence_assembly: Self::end_sequence_assembly_thunk,
-                end_sequence_with_last_first: Self::end_sequence_with_last_first_thunk,
             }
         }
-        /// Starts one sequence in the current document. A false result leaves the writer unchanged.
+        /// Starts a sequence of captured values. A false result leaves the writer unchanged.
+        /// If last_first is true, the pristine three-member root moves its last completed member to the front.
         /// If trailing_first is true, the first completed value becomes the sibling after the sequence.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:129:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:115:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -2382,11 +2282,20 @@ const _: () = {
         unsafe extern "C" fn begin_sequence_assembly_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0: <::core::primitive::bool as crate::ComValue>::AbiRepr,
+            __nc_arg_1: <::core::primitive::bool as crate::ComValue>::AbiRepr,
             __nc_out: *mut <::core::primitive::bool as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_arg_0 = match unsafe {
                 crate::decode_inline::<::core::primitive::bool>(&__nc_arg_0)
+            } {
+                ::core::result::Result::Ok(__nc_value) => __nc_value,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
+            };
+            let __nc_arg_1 = match unsafe {
+                crate::decode_inline::<::core::primitive::bool>(&__nc_arg_1)
             } {
                 ::core::result::Result::Ok(__nc_value) => __nc_value,
                 ::core::result::Result::Err(__nc_status) => {
@@ -2406,6 +2315,7 @@ const _: () = {
             let __nc_result = <__NcImplementation as ISerializationSequenceAssembly>::begin_sequence_assembly(
                 __nc_dispatch_value,
                 __nc_arg_0,
+                __nc_arg_1,
             );
             match __nc_result {
                 ::core::result::Result::Ok(__nc_value) => {
@@ -2425,7 +2335,7 @@ const _: () = {
         }
         /// Writes a u32 at the selected value position, to be resolved from the supplied table.
         /// Only available inside an assembly, including its trailing sibling.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:132:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:118:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -2473,7 +2383,7 @@ const _: () = {
         /// Finishes with a permutation of the completed sequence value indices, starting at zero.
         /// The trailing sibling, if present, is excluded from indices and placed after the sequence.
         /// Each deferred u32 must name an entry in values. Ordinary u32 values are unchanged.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:136:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:122:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -2491,9 +2401,9 @@ const _: () = {
             __nc_arg_0_1_offset: ::core::primitive::u64,
             __nc_arg_0_1_len: ::core::primitive::u64,
             __nc_arg_0_1_ptr: *const <::core::primitive::u32 as crate::ComValue>::AbiRepr,
-            __nc_arg_1_offset: ::core::primitive::u64,
-            __nc_arg_1_len: ::core::primitive::u64,
-            __nc_arg_1_ptr: *const <::core::primitive::u32 as crate::ComValue>::AbiRepr,
+            __nc_arg_1_0_offset: ::core::primitive::u64,
+            __nc_arg_1_0_len: ::core::primitive::u64,
+            __nc_arg_1_0_ptr: *const <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_arg_0_1_values = match unsafe {
@@ -2510,19 +2420,19 @@ const _: () = {
                 __nc_arg_0_1_offset,
                 __nc_arg_0_1_values.as_slice(),
             );
-            let __nc_arg_1_values = match unsafe {
+            let __nc_arg_1_0_values = match unsafe {
                 crate::DecodedInput::<
                     ::core::primitive::u32,
-                >::from_call(__nc_arg_1_ptr, __nc_arg_1_len)
+                >::from_call(__nc_arg_1_0_ptr, __nc_arg_1_0_len)
             } {
                 ::core::result::Result::Ok(__nc_values) => __nc_values,
                 ::core::result::Result::Err(__nc_status) => {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_arg_1 = crate::NcCopyFromBufferOffset::new(
-                __nc_arg_1_offset,
-                __nc_arg_1_values.as_slice(),
+            let __nc_arg_1_0 = crate::NcCopyFromBufferOffset::new(
+                __nc_arg_1_0_offset,
+                __nc_arg_1_0_values.as_slice(),
             );
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
@@ -2537,43 +2447,7 @@ const _: () = {
             let __nc_result = <__NcImplementation as ISerializationSequenceAssembly>::end_sequence_assembly(
                 __nc_dispatch_value,
                 __nc_arg_0_1,
-                __nc_arg_1,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(()) => crate::NC_OK,
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
-        /// Closes a nonempty counted sequence with its last supplied member moved to the front.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:138:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// The implementation keeps the borrow valid through scoped delivery.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live implementation storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Non-null pointers are aligned and valid for their declared storage.
-        /// Required pointers are present, with absent owner-borrow inputs rejected
-        /// by the slot's checked import before it accesses backing.
-        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn end_sequence_with_last_first_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-        ) -> crate::NcStatus {
-            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_dispatch_value = match unsafe {
-                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
-                    __nc_this,
-                )
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
-                }
-            };
-            let __nc_result = <__NcImplementation as ISerializationSequenceAssembly>::end_sequence_with_last_first(
-                __nc_dispatch_value,
+                __nc_arg_1_0,
             );
             match __nc_result {
                 ::core::result::Result::Ok(()) => crate::NC_OK,
@@ -2604,7 +2478,7 @@ const _: () = {
         identity as __nc_arg_0_14, identity as __nc_arg_0_15, identity as __nc_arg_0_16,
         identity as __nc_arg_1, identity as __nc_arg_1_offset,
         identity as __nc_arg_1_len, identity as __nc_arg_1_ptr,
-        identity as __nc_arg_1_values, identity as __nc_arg_0_17,
+        identity as __nc_arg_1_values, identity as __nc_arg_2, identity as __nc_arg_0_17,
         identity as __nc_arg_1_0, identity as __nc_arg_1_0_offset,
         identity as __nc_arg_1_0_len, identity as __nc_arg_1_0_ptr,
         identity as __nc_arg_1_0_values, identity as __nc_this, identity as __nc_status,
@@ -2655,17 +2529,12 @@ const _: () = {
                 serialize_f32: Self::serialize_f32_thunk,
                 serialize_f64: Self::serialize_f64_thunk,
                 serialize_string: Self::serialize_string_thunk,
-                begin_option: Self::begin_option_thunk,
-                end_option: Self::end_option_thunk,
-                begin_record: Self::begin_record_thunk,
+                write_option: Self::write_option_thunk,
+                write_record: Self::write_record_thunk,
                 field: Self::field_thunk,
-                end_record: Self::end_record_thunk,
-                begin_sequence: Self::begin_sequence_thunk,
-                end_sequence: Self::end_sequence_thunk,
-                begin_map: Self::begin_map_thunk,
-                end_map: Self::end_map_thunk,
-                begin_variant: Self::begin_variant_thunk,
-                end_variant: Self::end_variant_thunk,
+                write_sequence: Self::write_sequence_thunk,
+                write_map: Self::write_map_thunk,
+                write_variant: Self::write_variant_thunk,
                 fail: Self::fail_thunk,
                 finish: Self::finish_thunk,
             }
@@ -3266,7 +3135,7 @@ const _: () = {
                 ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
             }
         }
-        /// Opens optional presence; the present child follows before end_option.
+        /// Opens optional presence; the present child completes the option.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:30:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
@@ -3280,7 +3149,7 @@ const _: () = {
         /// Required pointers are present, with absent owner-borrow inputs rejected
         /// by the slot's checked import before it accesses backing.
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn begin_option_thunk(
+        unsafe extern "C" fn write_option_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_11: <::core::primitive::bool as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
@@ -3303,7 +3172,7 @@ const _: () = {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcImplementation as ISerializer>::begin_option(
+            let __nc_result = <__NcImplementation as ISerializer>::write_option(
                 __nc_dispatch_value,
                 __nc_arg_0_11,
             );
@@ -3312,7 +3181,7 @@ const _: () = {
                 ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
             }
         }
-        /// Completes the optional value.
+        /// Opens a named record containing exactly fields members.
         /// IDL source: `neocogi/com/serialization/formats.ncidl:32:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
@@ -3326,43 +3195,7 @@ const _: () = {
         /// Required pointers are present, with absent owner-borrow inputs rejected
         /// by the slot's checked import before it accesses backing.
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn end_option_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-        ) -> crate::NcStatus {
-            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_dispatch_value = match unsafe {
-                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
-                    __nc_this,
-                )
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
-                }
-            };
-            let __nc_result = <__NcImplementation as ISerializer>::end_option(
-                __nc_dispatch_value,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(()) => crate::NC_OK,
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
-        /// Opens a named record containing exactly fields members.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:34:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// The implementation keeps the borrow valid through scoped delivery.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live implementation storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Non-null pointers are aligned and valid for their declared storage.
-        /// Required pointers are present, with absent owner-borrow inputs rejected
-        /// by the slot's checked import before it accesses backing.
-        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn begin_record_thunk(
+        unsafe extern "C" fn write_record_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_12: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
@@ -3385,7 +3218,7 @@ const _: () = {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcImplementation as ISerializer>::begin_record(
+            let __nc_result = <__NcImplementation as ISerializer>::write_record(
                 __nc_dispatch_value,
                 __nc_arg_0_12,
             );
@@ -3395,7 +3228,7 @@ const _: () = {
             }
         }
         /// Selects the next named field before writing its typed value.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:36:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:34:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -3448,44 +3281,8 @@ const _: () = {
                 ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
             }
         }
-        /// Completes the record.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:38:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// The implementation keeps the borrow valid through scoped delivery.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live implementation storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Non-null pointers are aligned and valid for their declared storage.
-        /// Required pointers are present, with absent owner-borrow inputs rejected
-        /// by the slot's checked import before it accesses backing.
-        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn end_record_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-        ) -> crate::NcStatus {
-            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_dispatch_value = match unsafe {
-                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
-                    __nc_this,
-                )
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
-                }
-            };
-            let __nc_result = <__NcImplementation as ISerializer>::end_record(
-                __nc_dispatch_value,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(()) => crate::NC_OK,
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
         /// Opens a counted sequence. A nonempty sequence requires room for an immediate element in the writer's depth limit.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:40:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:36:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -3498,7 +3295,7 @@ const _: () = {
         /// Required pointers are present, with absent owner-borrow inputs rejected
         /// by the slot's checked import before it accesses backing.
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn begin_sequence_thunk(
+        unsafe extern "C" fn write_sequence_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_14: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
@@ -3521,7 +3318,7 @@ const _: () = {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcImplementation as ISerializer>::begin_sequence(
+            let __nc_result = <__NcImplementation as ISerializer>::write_sequence(
                 __nc_dispatch_value,
                 __nc_arg_0_14,
             );
@@ -3530,44 +3327,8 @@ const _: () = {
                 ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
             }
         }
-        /// Completes the collection.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:42:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// The implementation keeps the borrow valid through scoped delivery.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live implementation storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Non-null pointers are aligned and valid for their declared storage.
-        /// Required pointers are present, with absent owner-borrow inputs rejected
-        /// by the slot's checked import before it accesses backing.
-        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn end_sequence_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-        ) -> crate::NcStatus {
-            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_dispatch_value = match unsafe {
-                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
-                    __nc_this,
-                )
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
-                }
-            };
-            let __nc_result = <__NcImplementation as ISerializer>::end_sequence(
-                __nc_dispatch_value,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(()) => crate::NC_OK,
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
         /// Opens a map; keys and values alternate for exactly pairs entries.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:44:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:38:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -3580,7 +3341,7 @@ const _: () = {
         /// Required pointers are present, with absent owner-borrow inputs rejected
         /// by the slot's checked import before it accesses backing.
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn begin_map_thunk(
+        unsafe extern "C" fn write_map_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_15: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
@@ -3603,7 +3364,7 @@ const _: () = {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcImplementation as ISerializer>::begin_map(
+            let __nc_result = <__NcImplementation as ISerializer>::write_map(
                 __nc_dispatch_value,
                 __nc_arg_0_15,
             );
@@ -3612,8 +3373,8 @@ const _: () = {
                 ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
             }
         }
-        /// Completes the map.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:46:8` (module `neocogi.com.serialization`).
+        /// Writes a case identified by ordinal and name. A present payload completes the case.
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:40:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -3626,48 +3387,13 @@ const _: () = {
         /// Required pointers are present, with absent owner-borrow inputs rejected
         /// by the slot's checked import before it accesses backing.
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn end_map_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-        ) -> crate::NcStatus {
-            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_dispatch_value = match unsafe {
-                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
-                    __nc_this,
-                )
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
-                }
-            };
-            let __nc_result = <__NcImplementation as ISerializer>::end_map(
-                __nc_dispatch_value,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(()) => crate::NC_OK,
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
-        /// Opens a case identified by both declaration ordinal and authored name.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:48:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// The implementation keeps the borrow valid through scoped delivery.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live implementation storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Non-null pointers are aligned and valid for their declared storage.
-        /// Required pointers are present, with absent owner-borrow inputs rejected
-        /// by the slot's checked import before it accesses backing.
-        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn begin_variant_thunk(
+        unsafe extern "C" fn write_variant_thunk(
             __nc_this: *mut ::core::ffi::c_void,
             __nc_arg_0_16: <::core::primitive::u32 as crate::ComValue>::AbiRepr,
             __nc_arg_1_offset: ::core::primitive::u64,
             __nc_arg_1_len: ::core::primitive::u64,
             __nc_arg_1_ptr: *const <::core::primitive::u8 as crate::ComValue>::AbiRepr,
+            __nc_arg_2: <::core::primitive::bool as crate::ComValue>::AbiRepr,
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let __nc_arg_0_16 = match unsafe {
@@ -3692,6 +3418,14 @@ const _: () = {
                 __nc_arg_1_offset,
                 __nc_arg_1_values.as_slice(),
             );
+            let __nc_arg_2 = match unsafe {
+                crate::decode_inline::<::core::primitive::bool>(&__nc_arg_2)
+            } {
+                ::core::result::Result::Ok(__nc_value) => __nc_value,
+                ::core::result::Result::Err(__nc_status) => {
+                    return __nc_status.normalize_error();
+                }
+            };
             let __nc_dispatch_value = match unsafe {
                 <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
                     __nc_this,
@@ -3702,46 +3436,11 @@ const _: () = {
                     return __nc_status.normalize_error();
                 }
             };
-            let __nc_result = <__NcImplementation as ISerializer>::begin_variant(
+            let __nc_result = <__NcImplementation as ISerializer>::write_variant(
                 __nc_dispatch_value,
                 __nc_arg_0_16,
                 __nc_arg_1,
-            );
-            match __nc_result {
-                ::core::result::Result::Ok(()) => crate::NC_OK,
-                ::core::result::Result::Err(__nc_status) => __nc_status.normalize_error(),
-            }
-        }
-        /// Completes the selected case and its optional payload.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:50:8` (module `neocogi.com.serialization`).
-        /// Validates arguments and dispatches through the caller's live target borrow.
-        /// Ordinary borrowed results retain the caller's receiver lifetime.
-        /// The implementation keeps the borrow valid through scoped delivery.
-        ///
-        /// # Safety
-        /// The interface belongs to the exact live implementation storage. The
-        /// receiver and every input must jointly satisfy their declared
-        /// lifetime and aliasing contracts through the call and any returned reference.
-        /// Non-null pointers are aligned and valid for their declared storage.
-        /// Required pointers are present, with absent owner-borrow inputs rejected
-        /// by the slot's checked import before it accesses backing.
-        /// Each by-value boxed argument transfers a unique owner with its exact live method table.
-        unsafe extern "C" fn end_variant_thunk(
-            __nc_this: *mut ::core::ffi::c_void,
-        ) -> crate::NcStatus {
-            let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
-            let __nc_dispatch_value = match unsafe {
-                <__NcImplementation as crate::ComExclusiveObject>::borrow_abi_mut(
-                    __nc_this,
-                )
-            } {
-                ::core::result::Result::Ok(__nc_value) => __nc_value,
-                ::core::result::Result::Err(__nc_status) => {
-                    return __nc_status.normalize_error();
-                }
-            };
-            let __nc_result = <__NcImplementation as ISerializer>::end_variant(
-                __nc_dispatch_value,
+                __nc_arg_2,
             );
             match __nc_result {
                 ::core::result::Result::Ok(()) => crate::NC_OK,
@@ -3750,7 +3449,7 @@ const _: () = {
         }
         /// Records a failure reported by the typed caller and returns its status.
         /// A failed session returns its first stored status.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:53:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:43:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.
@@ -3814,7 +3513,7 @@ const _: () = {
             }
         }
         /// Commits a complete document; repeated finish and further writes fail.
-        /// IDL source: `neocogi/com/serialization/formats.ncidl:55:8` (module `neocogi.com.serialization`).
+        /// IDL source: `neocogi/com/serialization/formats.ncidl:45:8` (module `neocogi.com.serialization`).
         /// Validates arguments and dispatches through the caller's live target borrow.
         /// Ordinary borrowed results retain the caller's receiver lifetime.
         /// The implementation keeps the borrow valid through scoped delivery.

@@ -10,10 +10,6 @@ interface IPersistable {
 
 /// One call-scoped object body. Inherited value slots use the same exclusive gate.
 interface IObjectWriter: ISerializer {
-    /// Opens the current concrete object's field record.
-    fn begin_object(&mut self, fields: u32) -> Result<()>;
-    /// Completes the current object's field record.
-    fn end_object(&mut self) -> Result<()>;
     /// Writes an owning reference to an Arc definition.
     fn write_arc(&mut self, source: &ComArc<IUnknown>) -> Result<()>;
     /// Writes a weak reference to an Arc definition.

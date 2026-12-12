@@ -29,6 +29,15 @@ impl ISerializer for Writer<'_> {
         Ok(())
     }
 
+    fn write_record(&mut self, _: u32) -> Result<(), NcStatus> {
+        let native = self.native.get();
+        // SAFETY: the test's raw view is this exact live scope. The inherited
+        // scalar entry must attempt the same exclusive gate before accessing state.
+        let status = unsafe { ((*native.vtable).base.serialize_u8)(native.object, 99) };
+        assert_eq!(status, NC_E_BUSY);
+        Ok(())
+    }
+
     unused_slots! {
         fn serialize_unit();
         fn serialize_bool(_: bool);
@@ -42,34 +51,18 @@ impl ISerializer for Writer<'_> {
         fn serialize_f32(_: f32);
         fn serialize_f64(_: f64);
         fn serialize_string(_: NcCopyFromBufferOffset<'_, u8>);
-        fn begin_option(_: bool);
-        fn end_option();
-        fn begin_record(_: u32);
+        fn write_option(_: bool);
         fn field(_: NcCopyFromBufferOffset<'_, u8>);
-        fn end_record();
-        fn begin_sequence(_: u32);
-        fn end_sequence();
-        fn begin_map(_: u32);
-        fn end_map();
-        fn begin_variant(_: u32, _: NcCopyFromBufferOffset<'_, u8>);
-        fn end_variant();
+        fn write_sequence(_: u32);
+        fn write_map(_: u32);
+        fn write_variant(_: u32, _: NcCopyFromBufferOffset<'_, u8>, _: bool);
         fn fail(_: NcStatus, _: NcCopyFromBufferOffset<'_, u8>);
         fn finish();
     }
 }
 
 impl IObjectWriter for Writer<'_> {
-    fn begin_object(&mut self, _: u32) -> Result<(), NcStatus> {
-        let native = self.native.get();
-        // SAFETY: the test's raw view is this exact live scope. The inherited
-        // entry must attempt the same exclusive gate before accessing state.
-        let status = unsafe { ((*native.vtable).base.serialize_u8)(native.object, 99) };
-        assert_eq!(status, NC_E_BUSY);
-        Ok(())
-    }
-
     unused_slots! {
-        fn end_object();
         fn write_arc(_: SharedBorrow<'_, IUnknown>);
         fn write_weak(_: WeakBorrow<'_, IUnknown>);
         fn write_box(_: BoxBorrow<'_, IPersistableAbi>);
@@ -89,7 +82,7 @@ fn object_scope_base_slots_use_the_outer_identity_and_same_gate() {
     let id = unsafe { *(*view.vtable).base.unknown.interface_id };
     assert_eq!(id, IObjectWriterAbi::INTERFACE_ID);
     assert_eq!(writer.serialize_u8(7), Ok(()));
-    assert_eq!(writer.begin_object(1), Ok(()));
+    assert_eq!(writer.write_record(1), Ok(()));
     assert_eq!(value.get(), 7);
     // SAFETY: the outer call returned and released the same exclusive gate.
     assert_eq!(unsafe { ((*view.vtable).base.serialize_u8)(view.object, 11) }, NC_OK);

@@ -89,7 +89,7 @@ fn wrong_array_count_rejects_before_any_child_acquisition() {
 
 #[test]
 fn completed_array_and_record_drop_owners_on_each_late_failure() {
-    for stage in [Stage::Begin, Stage::End, Stage::Leave, Stage::Finish] {
+    for stage in [Stage::Begin, Stage::SequenceLeave, Stage::Leave, Stage::Finish] {
         OWNERS.with(|owners| owners.set((0, 0)));
         let (result, source) = decode::<[Acquired; 3]>(ncb::to_vec(&[(); 3]).unwrap(), stage);
         assert!(matches!(result, Err(status) if status == stage.status()));
@@ -113,7 +113,7 @@ fn completed_array_and_record_drop_owners_on_each_late_failure() {
 
 #[test]
 fn empty_arrays_still_execute_implementation_completion_and_begin_errors_win() {
-    for stage in [Stage::Begin, Stage::End, Stage::Leave, Stage::Finish] {
+    for stage in [Stage::Begin, Stage::SequenceLeave, Stage::Leave, Stage::Finish] {
         let (result, source) = decode::<[Acquired; 0]>(ncb::to_vec(&[(); 0]).unwrap(), stage);
         assert!(matches!(result, Err(status) if status == stage.status()));
         assert_eq!(source.units, 0);
@@ -138,14 +138,23 @@ fn implementation_record_completion_precedes_the_facade_count_check() {
     struct Empty {}
     let bytes = ncb::to_vec(&Empty {}).unwrap();
     assert_eq!(ncb::from_slice::<Settings>(&bytes).unwrap(), Settings::default());
+    #[derive(ComSerialize)]
+    struct Prefix {
+        enabled: bool,
+    }
+    let prefix = ncb::to_vec(&Prefix { enabled: true }).unwrap();
+    assert_eq!(
+        ncb::from_slice::<Settings>(&prefix).unwrap(),
+        Settings { enabled: true, count: 0 }
+    );
 
-    let (result, source) = decode::<Settings>(bytes.clone(), Stage::RecordEndFailure);
-    assert_eq!(result, Err(Stage::RecordEndFailure.status()));
-    assert_eq!(source.record_calls, ["end_record", "generic failure"]);
+    let (result, source) = decode::<Settings>(bytes.clone(), Stage::RecordLeaveFailure);
+    assert_eq!(result, Err(Stage::RecordLeaveFailure.status()));
+    assert_eq!(source.record_calls, ["leave_value"]);
 
     let (result, source) = decode::<Settings>(bytes, Stage::RecordRemainder);
     assert_eq!(result, Err(NC_E_INVALID_ARG));
-    assert_eq!(source.record_calls, ["end_record", "remainder failure", "generic failure"]);
+    assert_eq!(source.record_calls, ["leave_value", "remainder failure"]);
 
     // A real positional implementation also rejects a record with unconsumed children.
     struct Skipped;
@@ -244,7 +253,7 @@ fn json_container_errors_keep_real_paths_and_child_entry_keeps_attempted_index()
     assert_eq!(duplicate.path, "$");
     let mut source = format.deserializer(b"[]").unwrap();
     source.as_com_mut().enter_value().unwrap();
-    assert_eq!(source.as_com_mut().begin_sequence().unwrap(), 0);
+    assert_eq!(source.as_com_mut().read_sequence().unwrap(), 0);
     let status = source.as_com_mut().enter_value().unwrap_err();
     let error = Error::capture(status, &source);
     assert_eq!(error.path, "$[0]");
@@ -253,7 +262,7 @@ fn json_container_errors_keep_real_paths_and_child_entry_keeps_attempted_index()
     // Schema failure after field selection keeps that field's real name.
     let mut source = format.deserializer(br#"{"items":[]}"#).unwrap();
     source.as_com_mut().enter_value().unwrap();
-    assert_eq!(source.as_com_mut().begin_record(1).unwrap(), 1);
+    assert_eq!(source.as_com_mut().read_record(1).unwrap(), 1);
     assert!(source.as_com_mut().field(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"items")).unwrap());
     let status = source
         .as_com_mut()

@@ -67,13 +67,13 @@ impl<T: PersistField> PersistField for Option<T> {
 
     fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
         match self {
-            None => writer.variant(0, "None", |_| Ok(())),
-            Some(value) => writer.variant(1, "Some", |writer| value.write_field(writer)),
+            None => writer.variant(0, "None", false, |_| Ok(())),
+            Some(value) => writer.variant(1, "Some", true, |writer| value.write_field(writer)),
         }
     }
 
     fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-        if reader.variant(&["None", "Some"])? == 0 {
+        if reader.variant(&[("None", false), ("Some", true)])? == 0 {
             Ok(None)
         } else {
             reader.with_value(T::read_field).map(Some)
@@ -124,7 +124,7 @@ impl<T: Copy + PersistField> PersistField for Cell<T> {
 fn write_sequence<T: PersistField>(values: &[T], writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
     writer.sequence(values.len(), |writer| {
         for value in values {
-            value.write_field(writer)?;
+            writer.element(|writer| value.write_field(writer))?;
         }
         Ok(())
     })

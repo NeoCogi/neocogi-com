@@ -1,7 +1,7 @@
 //! Strict custom JSON grammar, Unicode, numeric precision and error coordinates.
 #![cfg(feature = "json")]
 use neocogi_com_sdk::{ComBox, NcCopyFromBufferOffset, NcOutputBuffer, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
-use neocogi_com_sdk::serialization::{Error, Format, Limits, ISerializationDiagnosticsAbi, ISerializationOutputAbi, ISerializerAbi};
+use neocogi_com_sdk::serialization::{Error, Format, Limits, ISerializationDiagnosticsAbi, ISerializationOutputAbi, ISerializationSequenceAssemblyAbi, ISerializerAbi};
 
 #[path = "support/json_numbers.rs"]
 mod json_numbers;
@@ -175,56 +175,55 @@ fn utf8(value: &str) -> NcCopyFromBufferOffset<'_, u8> {
 #[test]
 fn json_writer_rejects_impossible_destinations_before_charging_budget() {
     let cases: [(usize, usize, &str, WriteValue); 11] = [
-        (1, 2, "begin_record", |w| {
-            w.begin_sequence(0)?;
-            w.end_sequence()?;
-            w.begin_record(0)
+        (1, 2, "write_record", |w| {
+            w.write_sequence(0)?;
+            w.write_record(0)
         }),
-        (1, 4, "begin_option", |w| {
-            w.begin_option(false)?;
-            w.begin_option(true)
+        (1, 4, "write_option", |w| {
+            w.write_option(false)?;
+            w.write_option(true)
         }),
         (2, 6, "serialize_bool", |w| {
-            w.begin_option(false)?;
+            w.write_option(false)?;
             w.serialize_bool(true)
         }),
         (2, 11, "serialize_bool", |w| {
-            w.begin_option(true)?;
+            w.write_option(true)?;
             w.serialize_u8(0)?;
             w.serialize_bool(true)
         }),
-        (2, 3, "begin_option", |w| {
-            w.begin_sequence(1)?;
+        (2, 3, "write_option", |w| {
+            w.write_sequence(1)?;
             w.serialize_u8(0)?;
-            w.begin_option(false)
+            w.write_option(false)
         }),
-        (3, 16, "begin_sequence", |w| {
-            w.begin_map(1)?;
+        (3, 16, "write_sequence", |w| {
+            w.write_map(1)?;
             w.serialize_u8(0)?;
             w.serialize_u8(0)?;
-            w.begin_sequence(0)
+            w.write_sequence(0)
         }),
-        (2, 2, "begin_variant", |w| {
-            w.begin_record(1)?;
-            w.begin_variant(0, utf8("case"))
+        (2, 2, "write_variant", |w| {
+            w.write_record(1)?;
+            w.write_variant(0, utf8("case"), false)
         }),
         (3, 11, "field", |w| {
-            w.begin_record(2)?;
+            w.write_record(2)?;
             w.field(utf8("a"))?;
             w.serialize_bool(true)?;
             w.field(utf8("a"))
         }),
         (2, 6, "field", |w| {
-            w.begin_record(1)?;
+            w.write_record(1)?;
             w.field(utf8("a"))?;
             w.field(utf8("b"))
         }),
         (1, 2, "field", |w| {
-            w.begin_record(0)?;
+            w.write_record(0)?;
             w.field(utf8("a"))
         }),
         (2, 23, "serialize_string", |w| {
-            w.begin_variant(0, utf8(""))?;
+            w.write_variant(0, utf8(""), true)?;
             w.serialize_u8(0)?;
             w.serialize_string(utf8("extra"))
         }),
@@ -251,7 +250,7 @@ fn json_writer_rejects_malformed_inputs_before_charging_budget() {
     };
     let cases: [WriteValue; 4] = [
         |w| w.serialize_string(NcCopyFromBufferOffset::new(0, b"\xff")),
-        |w| w.begin_variant(0, NcCopyFromBufferOffset::new(1, b"name")),
+        |w| w.write_variant(0, NcCopyFromBufferOffset::new(1, b"name"), false),
         |w| w.serialize_f32(f32::NAN),
         |w| w.serialize_f64(f64::INFINITY),
     ];
@@ -267,13 +266,13 @@ fn json_writer_rejects_malformed_inputs_before_charging_budget() {
 #[test]
 fn json_writer_admits_mandatory_bytes_before_staging() {
     let openings: [(usize, WriteValue); 6] = [
-        (2, |w| w.begin_sequence(2)),
-        (2, |w| w.begin_record(2)),
-        (17, |w| w.begin_map(2)),
-        (9, |w| w.begin_option(true)),
-        (12, |w| w.begin_variant(0, utf8("A"))),
+        (2, |w| w.write_sequence(2)),
+        (2, |w| w.write_record(2)),
+        (17, |w| w.write_map(2)),
+        (9, |w| w.write_option(true)),
+        (12, |w| w.write_variant(0, utf8("A"), false)),
         (5, |w| {
-            w.begin_record(1)?;
+            w.write_record(1)?;
             w.field(utf8("a"))
         }),
     ];
@@ -288,48 +287,35 @@ fn json_writer_admits_mandatory_bytes_before_staging() {
         ("false", |w| w.serialize_bool(false)),
         ("0", |w| w.serialize_u8(0)),
         (r#""é""#, |w| w.serialize_string(utf8("é"))),
-        ("[]", |w| {
-            w.begin_sequence(0)?;
-            w.end_sequence()
-        }),
+        ("[]", |w| w.write_sequence(0)),
         ("[1,2]", |w| {
-            w.begin_sequence(2)?;
+            w.write_sequence(2)?;
             w.serialize_u8(1)?;
-            w.serialize_u8(2)?;
-            w.end_sequence()
+            w.serialize_u8(2)
         }),
         (r#"{"a":1,"b":2}"#, |w| {
-            w.begin_record(2)?;
+            w.write_record(2)?;
             w.field(utf8("a"))?;
             w.serialize_u8(1)?;
             w.field(utf8("b"))?;
-            w.serialize_u8(2)?;
-            w.end_record()
+            w.serialize_u8(2)
         }),
         (r#"{"$map":[[1,2],[3,4]]}"#, |w| {
-            w.begin_map(2)?;
+            w.write_map(2)?;
             for n in 1..=4 {
                 w.serialize_u8(n)?;
             }
-            w.end_map()
+            Ok(())
         }),
-        ("null", |w| {
-            w.begin_option(false)?;
-            w.end_option()
-        }),
+        ("null", |w| w.write_option(false)),
         (r#"{"$some":1}"#, |w| {
-            w.begin_option(true)?;
-            w.serialize_u8(1)?;
-            w.end_option()
+            w.write_option(true)?;
+            w.serialize_u8(1)
         }),
-        (r#"{"$case":"A"}"#, |w| {
-            w.begin_variant(0, utf8("A"))?;
-            w.end_variant()
-        }),
+        (r#"{"$case":"A"}"#, |w| w.write_variant(0, utf8("A"), false)),
         (r#"{"$case":"A","$value":1}"#, |w| {
-            w.begin_variant(0, utf8("A"))?;
-            w.serialize_u8(1)?;
-            w.end_variant()
+            w.write_variant(0, utf8("A"), true)?;
+            w.serialize_u8(1)
         }),
     ];
     for (expected, write) in cases {
@@ -411,7 +397,7 @@ fn logical_paths_quote_ambiguous_literal_field_names() {
             let mut source = bounded.deserializer(if present { document.as_bytes() } else { b"{}" }).unwrap();
             let mut view = source.as_com_mut();
             view.enter_value().unwrap();
-            assert_eq!(view.begin_record(1), Ok(u32::from(present)));
+            assert_eq!(view.read_record(1), Ok(u32::from(present)));
             assert_eq!(view.field(key), Ok(present));
             let error = if present {
                 view.enter_value().unwrap_err()
@@ -424,5 +410,160 @@ fn logical_paths_quote_ambiguous_literal_field_names() {
             assert_eq!(source.finish(), Err(error));
             assert_eq!(Error::capture(error, &source), first);
         }
+    }
+}
+
+/// Collects the complete bytes published by a successful document finish.
+fn finish(mut writer: ComBox<ISerializerAbi>) -> Vec<u8> {
+    writer.finish().unwrap();
+    let output = writer.query_ref::<ISerializationOutputAbi>().unwrap();
+    let len = output.byte_len().unwrap() as usize;
+    let mut buffer = NcOutputBuffer::new();
+    assert_eq!(output.copy_to(buffer.output(0, len)).unwrap() as usize, len);
+    buffer.into_vec()
+}
+
+#[test]
+fn counted_children_complete_each_ordinary_parent() {
+    let mut writer = format().serializer().unwrap();
+    writer.write_sequence(5).unwrap();
+    writer.write_sequence(0).unwrap();
+    writer.write_record(1).unwrap();
+    writer.field(utf8("empty")).unwrap();
+    writer.write_map(0).unwrap();
+    writer.write_option(false).unwrap();
+    writer.write_variant(0, utf8("Unit"), false).unwrap();
+    writer.write_variant(1, utf8("Payload"), true).unwrap();
+    writer.write_option(true).unwrap();
+    writer.serialize_u32(9).unwrap();
+    assert_eq!(finish(writer), br#"[[],{"empty":{"$map":[]}},null,{"$case":"Unit"},{"$case":"Payload","$value":{"$some":9}}]"#);
+}
+
+#[test]
+fn incomplete_map_and_excess_root_value_poison_the_writer() {
+    let format = format();
+    let mut writer = format.serializer().unwrap();
+    writer.write_map(1).unwrap();
+    writer.serialize_u32(1).unwrap();
+    assert_eq!(writer.finish(), Err(NC_E_INVALID_ARG));
+    assert_eq!(writer.serialize_u32(2), Err(NC_E_INVALID_ARG));
+    assert!(writer.query_ref::<ISerializationOutputAbi>().unwrap().byte_len().is_err());
+
+    let mut writer = format.serializer().unwrap();
+    writer.write_record(0).unwrap();
+    assert_eq!(writer.serialize_unit(), Err(NC_E_INVALID_ARG));
+    assert_eq!(writer.finish(), Err(NC_E_INVALID_ARG));
+}
+
+#[test]
+fn typed_record_can_probe_absence_after_its_last_child() {
+    let format = format();
+    let mut reader = format.deserializer(br#"{"present":{"$case":"Payload","$value":[]}}"#).unwrap();
+    reader.enter_value().unwrap();
+    assert_eq!(reader.read_record(2), Ok(1));
+    assert_eq!(reader.field(utf8("present")), Ok(true));
+    reader.enter_value().unwrap();
+    assert_eq!(reader.variant_is(0, utf8("Unit"), false), Ok(false));
+    assert_eq!(reader.variant_is(1, utf8("Payload"), true), Ok(true));
+    reader.enter_value().unwrap();
+    assert_eq!(reader.read_sequence(), Ok(0));
+    reader.leave_value().unwrap();
+    reader.leave_value().unwrap();
+    assert_eq!(reader.field(utf8("missing_default")), Ok(false));
+    reader.leave_value().unwrap();
+    reader.finish().unwrap();
+}
+
+#[test]
+fn selected_record_fields_and_pending_strings_require_consumption() {
+    let format = format();
+    let mut reader = format.deserializer(br#"{"kept":1}"#).unwrap();
+    reader.enter_value().unwrap();
+    assert_eq!(reader.read_record(1), Ok(1));
+    assert_eq!(reader.field(utf8("kept")), Ok(true));
+    assert_eq!(reader.leave_value(), Err(NC_E_INVALID_ARG));
+    assert_eq!(reader.finish(), Err(NC_E_INVALID_ARG));
+
+    let mut reader = format.deserializer(br#""text""#).unwrap();
+    reader.enter_value().unwrap();
+    assert_eq!(reader.string_len(), Ok(4));
+    assert_eq!(reader.leave_value(), Err(NC_E_INVALID_ARG));
+    let mut buffer = NcOutputBuffer::new();
+    assert_eq!(reader.copy_string(buffer.output(0, 4)), Err(NC_E_INVALID_ARG));
+    assert!(buffer.is_empty());
+}
+
+#[test]
+fn matching_cases_require_the_declared_payload_arity() {
+    let format = format();
+    for (input, has_payload) in [
+        (&br#"{"$case":"Case"}"#[..], true),
+        (&br#"{"$case":"Case","$value":null}"#[..], false),
+    ] {
+        let mut reader = format.deserializer(input).unwrap();
+        reader.enter_value().unwrap();
+        assert_eq!(reader.variant_is(1, utf8("Case"), has_payload), Err(NC_E_INVALID_ARG));
+        assert_eq!(reader.leave_value(), Err(NC_E_INVALID_ARG));
+    }
+}
+
+#[test]
+fn only_accepted_graph_assembly_rotates_the_pristine_document_sequence() {
+    let mut counted = format().serializer().unwrap();
+    counted.write_sequence(3).unwrap();
+    assert_eq!(counted.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().begin_sequence_assembly(false, true), Ok(false));
+    for value in [10, 20, 30] {
+        counted.serialize_u32(value).unwrap();
+    }
+    assert_eq!(finish(counted), b"[10,20,30]");
+
+    let format = Format::new(neocogi_com_serialization::json::graph_factory(), Limits::default());
+    for (nested, trailing_first, last_first, expected) in [
+        (false, false, true, b"[10,[30,40],20]".as_slice()),
+        (false, true, true, b"[10,[30,40],20]".as_slice()),
+        (false, false, false, b"[[30,40],20,10]".as_slice()),
+        (true, false, false, b"[[[30,40],20,10]]".as_slice()),
+    ] {
+        let mut writer = format.serializer().unwrap();
+        if nested {
+            writer.write_sequence(1).unwrap();
+        }
+        writer.write_sequence(3).unwrap();
+        assert_eq!(
+            writer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().begin_sequence_assembly(trailing_first, last_first),
+            Ok(true)
+        );
+        if trailing_first {
+            writer.serialize_u32(20).unwrap();
+        }
+        writer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().serialize_deferred_u32(0).unwrap();
+        writer.serialize_u32(30).unwrap();
+        writer
+            .query_mut::<ISerializationSequenceAssemblyAbi>()
+            .unwrap()
+            .end_sequence_assembly(NcCopyFromBufferOffset::new(0, &[1, 0]), NcCopyFromBufferOffset::new(0, &[40]))
+            .unwrap();
+        if !trailing_first {
+            writer.serialize_u32(20).unwrap();
+        }
+        writer.serialize_u32(10).unwrap();
+        assert_eq!(finish(writer), expected);
+    }
+}
+
+#[test]
+fn last_first_assembly_requires_an_unstarted_three_member_document() {
+    let format = Format::new(neocogi_com_serialization::json::graph_factory(), Limits::default());
+    for (count, write_first) in [(2, false), (3, true)] {
+        let mut writer = format.serializer().unwrap();
+        writer.write_sequence(count).unwrap();
+        if write_first {
+            writer.serialize_unit().unwrap();
+        }
+        assert_eq!(
+            writer.query_mut::<ISerializationSequenceAssemblyAbi>().unwrap().begin_sequence_assembly(false, true),
+            Err(NC_E_INVALID_ARG)
+        );
+        assert_eq!(writer.finish(), Err(NC_E_INVALID_ARG));
     }
 }

@@ -305,7 +305,7 @@ fn json_opens_a_parsed_sequence_without_replacing_its_storage() {
     let mut reader = factory.create_deserializer(NcCopyFromBufferOffset::new(0, b"[1,2,3]"), 128, 16, 8, 32).unwrap();
     reader.enter_value().unwrap();
     let probe = Probe::start(Some(0));
-    let count = reader.begin_sequence();
+    let count = reader.read_sequence();
     let report = probe.finish();
     assert_eq!(count, Ok(3));
     assert_eq!(report.attempts, 0);
@@ -324,11 +324,11 @@ fn json_recovers_from_allocation_refusal_during_document_traversal() {
         let text = |name: &'static str| neocogi_com_sdk::NcCopyFromBufferOffset::new(0, name.as_bytes());
         let mut reader = format.deserializer(bytes)?;
         reader.enter_value()?;
-        if reader.begin_record(2)? != 2 || !reader.field(text("z"))? {
+        if reader.read_record(2)? != 2 || !reader.field(text("z"))? {
             return Err(NC_E_INVALID_ARG);
         }
         reader.enter_value()?;
-        if reader.begin_map()? != 1 {
+        if reader.read_map()? != 1 {
             return Err(NC_E_INVALID_ARG);
         }
         reader.enter_value()?;
@@ -344,34 +344,31 @@ fn json_recovers_from_allocation_refusal_during_document_traversal() {
         }
         reader.leave_value()?;
         reader.enter_value()?;
-        if !reader.variant_is(0, text("Ready"))? {
+        if !reader.variant_is(0, text("Ready"), true)? {
             return Err(NC_E_INVALID_ARG);
         }
         reader.enter_value()?;
-        if !reader.option_present()? {
+        if !reader.read_option()? {
             return Err(NC_E_INVALID_ARG);
         }
         reader.enter_value()?;
-        if reader.begin_sequence()? != 1 {
+        if reader.read_sequence()? != 1 {
             return Err(NC_E_INVALID_ARG);
         }
         reader.enter_value()?;
         let mapped = reader.deserialize_u16()?;
         reader.leave_value()?;
-        reader.end_sequence()?;
         reader.leave_value()?; // sequence
         reader.leave_value()?; // option
         reader.leave_value()?; // variant
-        reader.end_map()?;
-        reader.leave_value()?;
+        reader.leave_value()?; // map
         if !reader.field(text("a"))? {
             return Err(NC_E_INVALID_ARG);
         }
         reader.enter_value()?;
         let scalar = reader.deserialize_u16()?;
         reader.leave_value()?;
-        reader.end_record()?;
-        reader.leave_value()?;
+        reader.leave_value()?; // record
         reader.finish()?;
         Ok((mapped, scalar))
     }
@@ -416,7 +413,7 @@ fn json_recovers_from_allocation_refusal_during_document_traversal() {
     // A present name is kept in the parent members, even while its value is consumed.
     let mut reader = format.deserializer(br#"{"a.b":7}"#).unwrap();
     reader.enter_value().unwrap();
-    reader.begin_record(1).unwrap();
+    reader.read_record(1).unwrap();
     let probe = Probe::start(Some(0));
     let selected = reader.field(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"a.b"));
     assert_eq!(probe.finish().attempts, 0);
@@ -430,7 +427,7 @@ fn json_recovers_from_allocation_refusal_during_document_traversal() {
     assert_eq!(path.into_vec(), br#"$["a.b"]"#);
 
     let mut writer = format.serializer().unwrap();
-    writer.begin_record(2).unwrap();
+    writer.write_record(2).unwrap();
     let key = neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"x");
     writer.field(key).unwrap();
     writer.serialize_u16(7).unwrap();
@@ -442,7 +439,7 @@ fn json_recovers_from_allocation_refusal_during_document_traversal() {
 
     let mut reader = format.deserializer(br#"{"a.b":7}"#).unwrap();
     reader.enter_value().unwrap();
-    reader.begin_record(1).unwrap();
+    reader.read_record(1).unwrap();
     assert!(reader.field(neocogi_com_sdk::NcCopyFromBufferOffset::new(0, b"a.b")).unwrap());
     reader.enter_value().unwrap();
     let mut path = NcOutputBuffer::from_vec(Vec::with_capacity(24));
