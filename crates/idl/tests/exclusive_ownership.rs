@@ -36,6 +36,7 @@ fn invalid_exclusive_positions_fail_in_the_resolver() {
         "struct Holder<T> { inner: T } struct Value { holder: Holder<ComBox<IValue>> } interface Bad { fn take(&mut self, values: &mut [Value]) -> Result<()>; }",
         "interface Bad { fn take(&self, owner: ComBox<u32>) -> Result<()>; }",
         "interface Bad { fn get(&self) -> Result<ComBox<ComBox<IValue>>>; }",
+        "interface Bad { fn get(&self) -> Result<Option<ComBox<IValue>>>; }",
         "interface Bad { fn get(&self) -> Result<WeakComBox<IValue>>; }",
         "struct Bad { observer: WeakComBox<IValue> }",
     ] {

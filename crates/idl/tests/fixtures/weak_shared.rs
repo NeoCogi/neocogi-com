@@ -106,6 +106,32 @@ mod tests {
         })
     }
 
+    /// Verifies all admitted out-slot types and their signed passing modes.
+    #[test]
+    fn owned_result_slots_match_their_signed_descriptors() {
+        use std::ffi::c_void;
+
+        fn check_slot_types(table: &OwnersVTable) {
+            let _: unsafe extern "C" fn(*mut c_void, *mut ComArc<SharedAbi>) -> NcStatus = table.shared;
+            let _: unsafe extern "C" fn(*mut c_void, *mut NcRawSharedOwner<SharedAbi>) -> NcStatus = table.optional;
+            let _: unsafe extern "C" fn(*mut c_void, *mut ComBox<SharedAbi>) -> NcStatus = table.boxed;
+            let _: unsafe extern "C" fn(*mut c_void, *mut ComWeak<SharedAbi>) -> NcStatus = table.weak;
+        }
+        let _ = check_slot_types as fn(&OwnersVTable);
+        let tags = [
+            NC_ABI_PASSING_COM_ARC_OUT,
+            NC_ABI_PASSING_OPTIONAL_COM_ARC_OUT,
+            NC_ABI_PASSING_COM_BOX_OUT,
+            NC_ABI_PASSING_COM_WEAK_OUT,
+        ];
+        assert_eq!(OwnersAbi::METHOD_DESCRIPTORS.len(), tags.len());
+        for (method, tag) in OwnersAbi::METHOD_DESCRIPTORS.iter().zip(tags) {
+            assert_eq!(method.returns.passing.tag, tag);
+            assert_eq!(method.returns.passing.threading, NC_ABI_THREADING_THREAD_SAFE);
+            assert_eq!(method.returns.ty.interface, SharedAbi::INTERFACE_ID);
+        }
+    }
+
     /// Weak results and recursively borrowed fields work before and after final release.
     #[test]
     fn live_and_expired_tokens_round_trip_without_retaining_the_producer() {

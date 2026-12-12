@@ -325,7 +325,7 @@ fn resolve_ordered_modules(modules: Vec<Module>, limits: crate::specialize::budg
     if !diagnostics.is_empty() {
         return Err(ResolutionError { diagnostics });
     }
-    let modules = crate::specialize::expand(authored.into_iter().map(|entry| entry.module).collect(), limits)?;
+    let modules = crate::specialize::expand(authored.into_iter().map(|entry| (entry.module, entry.local_symbols)).collect(), limits)?;
     let mut entries = build_entries(modules)?;
     connect_externals_and_imports(&mut entries)?;
     let admitted = admit_canonical_origins(&entries)?;
@@ -493,8 +493,25 @@ pub(crate) struct Symbol {
     id: NcGuid,
     /// Declaration category relevant to ABI position rules.
     kind: SymbolKind,
-    /// Authored arity used only by the lexical binding phase.
+    /// Authored arity used by binding and open template lookup.
     parameters: usize,
+}
+
+impl Symbol {
+    /// Nominal identity before specialization moves the authored declaration.
+    pub(crate) fn nominal_id(self) -> NcGuid {
+        self.id
+    }
+
+    /// Whether this bound declaration supplies an interface contract.
+    pub(crate) fn is_interface(self) -> bool {
+        self.kind == SymbolKind::Interface
+    }
+
+    /// Whether this authored name identifies an open template.
+    pub(crate) fn is_template(self) -> bool {
+        self.parameters != 0
+    }
 }
 
 /// Coarse declaration categories used by the type validator.

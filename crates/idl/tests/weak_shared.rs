@@ -50,6 +50,7 @@ fn invalid_weak_positions_and_targets_are_rejected() {
         "interface Bad { fn take(&self, value: ComWeak<IValue>) -> Result<()>; }",
         "interface Bad { fn take(&self, value: &[ComWeak<IValue>]) -> Result<()>; }",
         "interface Bad { fn get(&self) -> Result<Vec<ComWeak<IValue>>>; }",
+        "interface Bad { fn get(&self) -> Result<Option<ComWeak<IValue>>>; }",
         "struct ComWeak { value: u32 }",
         "#[persistence(default)] struct Bad { value: ComWeak<IValue> }",
         "struct Record { value: ComWeak<IValue> } interface Bad { fn take(&self, value: Record) -> Result<()>; }",
@@ -82,6 +83,12 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
         struct SavedNode { event: SavedWeak, children: Vec<SavedNode>, count: Option<u32> }
         struct SharedReferences { owner: ComArc<Shared>, observer: ComWeak<Shared> }
         struct SharedTree { leaves: Vec<SharedReferences> }
+        interface Owners {
+            fn shared(&self) -> Result<ComArc<Shared>>;
+            fn optional(&self) -> Result<Option<ComArc<Shared>>>;
+            fn boxed(&self) -> Result<ComBox<Shared>>;
+            fn weak(&self) -> Result<ComWeak<Shared>>;
+        }
         interface Store {
             fn get(&self) -> Result<ComWeak<Counter>>;
             fn take_with_flags(&mut self, flags: &mut [bool]) -> Result<ComWeak<Counter>>;
@@ -134,6 +141,7 @@ fn generated_weak_values_and_results_preserve_lifetime_and_validation() {
     );
     let execution = String::from_utf8(result.stdout).unwrap();
     for test in [
+        "owned_result_slots_match_their_signed_descriptors",
         "live_and_expired_tokens_round_trip_without_retaining_the_producer",
         "saved_weak_fields_preserve_the_bound_idl_value",
         "shared_threading_survives_idl_lowering",

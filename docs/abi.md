@@ -125,7 +125,7 @@ pointers before callers read successful outputs. Empty buffer data may be null.
 Count/capacity limits, checked copied values, guard failures and status remain
 observable in typed calls.
 
-A generated slot for a borrowed handle carries an existing typed contract. Its producer
+A generated ordinary method borrow carries an existing typed `ComRaw<I>` pair. Its producer
 supplies the exact view and the lifetime and access declared by the slot.
 The receiving side uses those words directly. Checked raw imports check both
 initialized words before reading either pointee.
@@ -147,13 +147,6 @@ null identity pointer returns `NC_E_POINTER`, a wrong IID returns
 Trusted first-base dispatch can use a physical prefix of a table that
 advertises the derived interface's identity.
 
-A required typed slot can only carry both non-null words of its exact
-interface. An existing typed owner already supplies this pair. A raw import
-must establish the exact interface before invoking such a slot. Either missing word
-returns `NC_E_POINTER` at that import. The typed call uses the existing
-owner or borrow directly. Persistence inputs and shared value fields use
-this contract.
-
 Unsafe Rust adoption of an already verified pair follows the caller's proof.
 `ComArc::from_raw`, `ComBox::from_raw`, and
 `ComRef::from_raw` use both words directly. These entry points require a
@@ -161,16 +154,19 @@ complete exact pair before the call.
 
 ### Directional interface slots
 
-`&ComArc<I>`, `&ComWeak<I>`, and `&ComBox<I>` are distinct required
-input slots. Their passing tags are `0x18`, `0x19`, and `0x1a`. Shared and
-boxed owner borrows carry the two-word object and exact callable table.
-The weak owner borrow carries a shared control pointer and resolves the
-declared marker from the immutable interface catalog. The producer keeps
-the original owner or weak credit live through the call. The exact supplied
-Arc dispatch table, its metadata and code stay live through any owner
-retained from the borrow. Borrowing
-transfers no credit. The Rust provider receives a call-scoped
-`SharedBorrow`, `WeakBorrow`, or `BoxBorrow` with the matching authority.
+These required owner borrows enter the generated receiver through checked imports.
+
+| Declaration and tag | Native slot | Receiving check |
+| --- | --- | --- |
+| `&ComArc<I>`, `0x18` | `NcRawSharedBorrow<I>` | Both words are present. The supplied callable table has the exact signed identity and remains the selected view. |
+| `&ComWeak<I>`, `0x19` | `NcSharedWeakRaw` | The control pointer is present. Its immutable catalog contains the declared signed identity, with the universal `IUnknown` marker admitted directly. Expired credits are valid. |
+| `&ComBox<I>`, `0x1a` | `NcRawBoxedBorrow<I>` | Both words are present. The supplied callable table has the exact signed identity and remains the selected view. |
+
+The producer supplies genuine backing of the declared ownership kind and
+keeps its owner or weak credit live through the call. The supplied Arc dispatch
+table, metadata and code stay live through any owner retained from the borrow.
+The receiver borrows that credit without acquiring another and gives the Rust
+provider a call-scoped `SharedBorrow`, `WeakBorrow`, or `BoxBorrow`.
 A `BoxBorrow` allows shared target access and can come only from a boxed
 owner. A `ComRef` supplies shared method access and can also come from
 shared ownership or a scoped stack adapter.
@@ -203,14 +199,12 @@ On checked rejection, a complete genuine transfer releases its original
 credit. A typed transfer preserves the accepted table, including an alternate
 table with the same exact identity.
 
-A borrow of a typed shared owner carries `NcSharedBorrow` as a two-word C
-record with both fields present. `ComArc::as_raw_shared_borrow` and
-`NcRawSharedOwner::as_raw_shared_borrow` expose the same pair as an
-`NcRawSharedBorrow`. Creating or copying this raw record leaves the strong
-count unchanged. The producer keeps the original shared owner live while the
-record is used. A checked raw adapter verifies the pair before using it as a
-typed shared field. Decoding the field acquires one independent strong reference
-to the original pair. A plain method borrow supplies access for dispatch.
+`ComArc::as_raw_shared_borrow` and `NcRawSharedOwner::as_raw_shared_borrow`
+expose the pair as an `NcRawSharedBorrow` without incrementing the strong count.
+The producer keeps the owner live during the borrow. Typed aggregate fields
+carry already admitted `NcSharedBorrow` and `NcSharedWeakBorrow` representations.
+Field decoding to an owner acquires an independent credit from the admitted
+pair or weak control pointer.
 
 A shared or mutable input provides a live object/table pair for the call. A
 mutable pair grants exclusive access to the target across all its projections.
@@ -1115,9 +1109,10 @@ of records, projects every field and releases the guard before returning.
 
 A successful fill is one coherent metadata snapshot; later registration does not
 change it. It does not snapshot live factory objects or their reference counts.
-The Rust `plugins()` wrapper retains the existing bounded count/fill reader:
-65,536 elements, at most eight strictly growing retries after the initial fill,
-and fallible capacity reservation. Dependency copies apply the 1,024-entry
+The Rust `plugins()` wrapper sizes its fallible reservation from the count,
+up to the shared 1,024-registration limit. A short fill reports the next
+required capacity. The wrapper makes at most eight strictly growing retries
+after the initial fill. Dependency copies apply the 1,024-entry
 descriptor bound. Individual text copies allow at most 1 MiB. Invalid raw
 scalar/count shapes return statuses before allocation or dereferencing those
 arrays. The enumeration and text-copy bounds govern the facade's storage.
@@ -1263,6 +1258,13 @@ libraries. A dependency order covers only the selected artifacts. Live
 registration still checks the current catalog and its remaining capacity.
 There is no unloading, path discovery, recursive dependency loading or an
 independently initialized runtime.
+
+`plan_plugin_load_order` accepts caller-built plugin descriptions. It uses
+each distinct dependency plugin GUID once per input plugin. For example, a
+plugin whose dependency list is `[A, A, C]` has the prerequisites `A` and `C`.
+Every distinct prerequisite must appear among the selected artifacts. The
+1,024-artifact planner limit applies to the input plugins. Native descriptor
+admission applies its own [declared-row validation](#plugin-descriptor-and-registered-information).
 
 ## Unregistered inspection and errors
 
@@ -1501,9 +1503,13 @@ raw owner and stays untouched on failure.
 The graph limits extend the codec and object limits with saved type count,
 reference occurrence count and pending weak assignment count. Graph restore
 reads exactly three document members in order, the canonical type GUID list,
-the shared definitions and the root. It verifies the whole type list before
-running a constructor. Each shared definition can acquire only earlier
-definitions, and a shared root selects the last definition. The reader
+the shared definitions and the root. The type list must contain exactly the
+concrete classes used by the shared definitions and inline boxes, including
+the root. The registry may contain additional classes. Restore resolves a
+registered reader for every listed GUID before running any constructor.
+It checks that every listed GUID was used before assigning deferred weak
+references or returning the root. Each shared definition can acquire only
+earlier definitions, and a shared root selects the last definition. The reader
 constructs a boxed field at its location. Each provider preserves the decoded
 owning fields, keeps the restored graph and its weak assignments private,
 and creates strong links between restored objects through the declared fields.

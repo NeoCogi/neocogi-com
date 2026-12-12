@@ -5,7 +5,7 @@
 //! value. Logical domain closure is deliberately independent of this protocol.
 use core::{marker::PhantomData, ptr::NonNull};
 use crate::lifetime::NcSharedLifetimeState;
-use crate::{__NcSupportedBy, ComInterface, ComArc, IUnknown, NcStatus};
+use crate::{__NcSupportedBy, ComInterface, ComArc, IUnknown, NcStatus, WeakBorrow};
 
 /// A nullable pointer to a shared lifetime header.
 ///
@@ -173,17 +173,11 @@ impl<T: ComInterface + ?Sized> ComWeak<T> {
     where
         U: ComInterface + __NcSupportedBy<T>,
     {
-        if !const { T::INTERFACE_ID.const_eq(U::INTERFACE_ID) || U::INTERFACE_ID.const_eq(IUnknown::INTERFACE_ID) } {
-            // SAFETY: this observer retains the common shared header and class tables.
-            unsafe { self.control.as_ref().try_cast(&U::INTERFACE_ID) }?;
-        }
-        // SAFETY: This token retains the control and establishes membership for
-        // its own interface and IUnknown. Other identities were found above.
+        WeakBorrow::from_weak(self).project::<U>()?;
+        // SAFETY: This token retains the original control. Selection established
+        // its exact U membership without changing the control.
         unsafe { self.control.as_ref().weak_retain() };
-        Ok(ComWeak {
-            control: self.control,
-            marker: PhantomData,
-        })
+        Ok(unsafe { ComWeak::from_present_owned(self.control) })
     }
 
     /// Acquires a weak credit or returns `NC_E_OUT_OF_RANGE` on exhaustion.

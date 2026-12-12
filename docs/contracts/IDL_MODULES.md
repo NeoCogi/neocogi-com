@@ -208,7 +208,7 @@ later codec limit is not such a bound. The current owner/check inventory is:
 | Core COM value conversion | Shared ValueBudget charged before descent; exact/max-cost preflight proofs retain active validation and typed partial owners | Existing value/buffer/recursive consumer tests; defaults depth64, 8MiB, 1M values; permissive custom budgets remain caller policy |
 | NCB protocol | Fixed128 open values checked on entry, in addition to configured limits | Existing fixed-buffer and format tests; no compiler graph state or allocation added |
 | JSON | Logical entry bounded before another frame; parser syntax budget before child parse; writer completed syntax checked before byte emission | Existing numeric/path/format tests; writer tagged framing may temporarily exceed syntax128 but is bounded by logical depth and fixed framing overhead |
-| Host persistence | Save computes the type GUID table from class metadata before invoking object writers. Restore validates the table before postorder construction and assigns weak fields after codec acceptance. | Safe Rust and native C graph tests cover the scoped call contracts and resource limits. |
+| Host persistence | Save discovers concrete classes while traversing live objects. Restore admits the recorded type table before constructors. See the [graph persistence contract](../../crates/host/PERSISTENCE.md). | Safe Rust and native C graph tests cover the scoped call contracts and resource limits. |
 | Host dependency planner and runtime query | Iterative dependency ordering; flat distinct contract sets and compact tables | Existing planner/query tests; no runtime schema retention or shared compiler graph |
 | Generated application values, implementation callbacks, trusted tool source-tree copying | Ordinary application ownership/caller policy and trusted fixture traversal | No universal arbitrary-depth destructor/callback/filesystem guarantee is implied |
 
@@ -1287,14 +1287,14 @@ new strong interface owner while the allocation is live.
 
 For example, a contract can return `Result<ComWeak<Service>>`, or borrow a
 record containing `observer: ComWeak<Service>`. Nested records, arrays,
-sequences, options and closed generic fields preserve weak ownership. Acquisition
-checks presence and exact interface on producer-guaranteed shared backing without
-promotion, so expired
-observers remain valid transported values. Calling their target requires a
-successful `upgrade`. Direct weak inputs, copied weak aggregate parameters/results,
-and implicit persistence of weak references are unsupported. Borrow a named
-record to transfer weak facts. Structural metadata distinguishes `WeakObject`
-from the strong `Object` case.
+sequences, options and closed generic fields preserve weak ownership. An expired
+weak token remains a valid result or aggregate field. Calling its target requires
+a successful `upgrade`. A required `&ComWeak<Service>` input checks the control
+and signed marker, then borrows the credit, including after expiration.
+Borrow a named record to pass several fields with already admitted weak
+representations. Weak inputs by value, copied weak aggregate parameters and
+results, and implicit persistence of weak references are unsupported.
+Structural metadata distinguishes `WeakObject` from the strong `Object` case.
 
 `#[com_object(Interface)]` implements any closed interface contract using private
 Rust fields. Shared implementations use `ComArc::new(initialized_value)`. Implementations marked
@@ -1513,10 +1513,13 @@ on build flags must be skipped so the saved field list stays stable.
 
 The host's persistence context admits current classes and explicit load aliases
 through the same receiver-free constructor table. Static provider imports
-check every entry before publishing the batch. During type collection, the
-host follows the shared and boxed field types to registered implementations
-whose signed interface and ownership match. It sorts the resulting GUIDs in
-canonical UUID byte order. Weak fields and historical aliases add no types.
+check every entry before publishing the batch. The declared schema includes
+the signed interface of an optional owning field, even when its value is
+absent. A present owner contributes its actual concrete class to the saved
+table. Unused registered classes, weak fields and historical aliases add no
+types. The completed document places the sorted table first. See the
+[graph persistence contract](../../crates/host/PERSISTENCE.md) for callback
+order and the counted and one-call format paths.
 
 For example, a tool reading `fn set_value(&mut self, value: u32)` finds a mutable
 method with a `Value(Scalar(ScalarType::U32))` parameter and a unit result. It can

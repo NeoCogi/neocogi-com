@@ -2,7 +2,7 @@
 use quote::{quote, ToTokens};
 use syn::spanned::Spanned;
 use syn::Ident;
-use crate::codegen::model::{AbiMethod, AbiArg, AbiArgKind, AbiReceiver, AbiReturn, AbiReturnKind, InterfaceBorrow, InterfaceOwnership};
+use crate::codegen::model::{AbiMethod, AbiArg, AbiArgKind, AbiReceiver, AbiReturn, AbiReturnKind, InterfaceBorrow, OwnerReturnKind};
 
 /// Backend-created prose is evaluated here; consumers receive only literal text.
 /// Authored documentation/provenance attributes are retained separately by callers.
@@ -22,7 +22,7 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
         AbiReturnKind::Void => quote! {
             #[doc = "Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer."]
         },
-        AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful."]
         },
     };
@@ -35,7 +35,7 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
             #[doc = "The callback must be non-null and accept the caller's context. Delivery is synchronous on the calling thread. The callback must finish all uses of the borrowed interface before returning and must never unwind."]
         },
         AbiReturnKind::Void => quote! {},
-        AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "`out` must be valid writable storage that satisfies the call's aliasing rules."]
         },
     };
@@ -107,11 +107,11 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
 
 /// Describes the existing result token category without reconstructing its wire.
 /// Both raw and safe methods promise the same ownership with different type spelling.
-fn returned_ownership(ownership: InterfaceOwnership) -> &'static str {
-    match ownership {
-        InterfaceOwnership::Shared => "The caller receives one shared owner and releases it when finished.",
-        InterfaceOwnership::Exclusive => "The caller receives the sole exclusive owner; interface queries cannot duplicate it.",
-        InterfaceOwnership::WeakShared => "The caller receives one shared weak control token; promotion is required before accessing the value.",
+fn returned_ownership(owner: OwnerReturnKind) -> &'static str {
+    match owner {
+        OwnerReturnKind::Arc | OwnerReturnKind::OptionalArc => "The caller receives one shared owner and releases it when finished.",
+        OwnerReturnKind::Box => "The caller receives the sole exclusive owner; interface queries cannot duplicate it.",
+        OwnerReturnKind::Weak => "The caller receives one shared weak control token; promotion is required before accessing the value.",
     }
 }
 
@@ -153,13 +153,13 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
                 ok.rust_ty.span(),
             )]
         }
-        AbiReturnKind::ComArc { ownership, optional, .. } => {
+        AbiReturnKind::Owned { owner, .. } => {
             let physical = ok.abi_ty.to_token_stream();
             let native = ok.rust_ty.to_token_stream();
-            let contract = if *optional {
+            let contract = if matches!(owner, OwnerReturnKind::OptionalArc) {
                 "Two non-null pointers transfer one shared owner of the exact interface. Two null pointers denote absence and still complete companion outputs."
             } else {
-                returned_ownership(*ownership)
+                returned_ownership(*owner)
             };
             vec![literal_doc(
                 format!("On success, `out` receives `{physical}` for `{native}`. {contract}"),
@@ -183,7 +183,7 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
         AbiReturnKind::Void => quote! {
             #[doc = "This safe wrapper invokes the status-only raw vtable function."]
         },
-        AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful."]
         },
     };
@@ -195,7 +195,7 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
         crate::ReturnProjection::Direct if matches!(method.ok.kind, AbiReturnKind::Void) => quote! {
             #[doc = "This method returns unit and discards errors from call preparation, dispatch or output completion."]
         },
-        crate::ReturnProjection::Direct if matches!(method.ok.kind, AbiReturnKind::ComArc { optional: true, .. }) => quote! {
+        crate::ReturnProjection::Direct if matches!(method.ok.kind, AbiReturnKind::Owned { owner: OwnerReturnKind::OptionalArc, .. }) => quote! {
             #[doc = "Successful absence or an error in call preparation, dispatch or output completion produces `None`."]
         },
         crate::ReturnProjection::Direct => quote! {
@@ -311,12 +311,12 @@ fn safe_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
                 ok.rust_ty.span(),
             )]
         }
-        AbiReturnKind::ComArc { ownership, optional, .. } => {
+        AbiReturnKind::Owned { owner, .. } => {
             let rust_ty = &ok.rust_ty;
-            let contract = if *optional {
+            let contract = if matches!(owner, OwnerReturnKind::OptionalArc) {
                 "A present result carries one shared owner."
             } else {
-                returned_ownership(*ownership)
+                returned_ownership(*owner)
             };
             vec![literal_doc(
                 format!("On success, returns `{rust_ty}`. {contract}", rust_ty = rust_ty.to_token_stream()),

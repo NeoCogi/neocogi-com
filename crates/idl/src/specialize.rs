@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use crate::binding::{Binding, DeclarationKey, SemanticOrigin, semantic_origin_named};
 use crate::model::{ParameterPassing, ReturnPassing};
-use crate::resolve::ContractDigests;
+use crate::resolve::{ContractDigests, Symbol};
 
 pub(crate) mod budget;
 mod height;
@@ -19,27 +19,41 @@ use neocogi_com::{NcGuid, guid_from_name, guid_from_qualified_name};
 use crate::{IdlType, Declaration, DeclarationKind, Diagnostic, ExternalModule, Module, NamedType, ResolutionError, SourceSpan, Specialization, VariantFields};
 
 /// Expands one admitted batch with one private compiler allowance.
-pub(crate) fn expand(modules: Vec<Module>, limits: Limits) -> Result<Vec<Module>, ResolutionError> {
-    // This immutable copy is authored source, not manufactured expansion.
-    let originals = modules.clone();
+pub(crate) fn expand(bound: Vec<(Module, HashMap<String, Symbol>)>, limits: Limits) -> Result<Vec<Module>, ResolutionError> {
+    let mut modules = Vec::with_capacity(bound.len());
+    let mut authored = Vec::with_capacity(bound.len());
+    let mut work = Vec::with_capacity(bound.len());
+    for (mut module, symbols) in bound {
+        let first_template = module.templates.len();
+        let declarations = std::mem::take(&mut module.declarations);
+        let mut items = Vec::with_capacity(declarations.len());
+        for declaration in declarations {
+            if declaration.parameters.is_empty() {
+                items.push(AuthoredWork::Ordinary(declaration));
+            } else {
+                items.push(AuthoredWork::Template(module.templates.len()));
+                module.templates.push(declaration);
+            }
+        }
+        authored.push(AuthoredModule { symbols, first_template });
+        modules.push(module);
+        work.push(items);
+    }
+
     let mut expansion = Expansion {
-        originals,
+        authored,
         modules,
         instances: HashMap::new(),
         budget: Budget::new(limits),
     };
-    for index in 0..expansion.modules.len() {
-        let declarations = std::mem::take(&mut expansion.modules[index].declarations);
-        for mut declaration in declarations {
-            match &declaration.kind {
-                _ if is_template(&declaration) => {
-                    // Lexical ownership is already bound. Open parameters stay
-                    // positional; substitution never resolves a source spelling.
-                    normalize_declaration(&mut declaration)?;
-                    expansion.validate_scoped_template_methods(&declaration)?;
-                    expansion.modules[index].templates.push(declaration);
+    for (index, items) in work.into_iter().enumerate() {
+        for item in items {
+            match item {
+                AuthoredWork::Template(row) => {
+                    let template = &expansion.modules[index].templates[row];
+                    expansion.validate_scoped_template_methods(template)?;
                 }
-                _ => {
+                AuthoredWork::Ordinary(mut declaration) => {
                     normalize_declaration(&mut declaration)?;
                     expansion.lower_declaration(index, &mut declaration, 0, Descent::default(), false)?;
                     expansion.modules[index].declarations.push(declaration);
@@ -50,25 +64,49 @@ pub(crate) fn expand(modules: Vec<Module>, limits: Limits) -> Result<Vec<Module>
     // Template names do not denote runtime interfaces. Closed references have
     // already become local declarations, so their source imports are consumed.
     for index in 0..expansion.modules.len() {
-        let originals = &expansion.originals;
-        expansion.modules[index].imports.retain(|import| {
-            !originals
+        let mut imports = std::mem::take(&mut expansion.modules[index].imports);
+        imports.retain(|import| {
+            !expansion
+                .modules
                 .iter()
-                .find(|module| module.name.to_string() == import.module)
-                .and_then(|owner| owner.declaration(&import.name))
-                .is_some_and(is_template)
+                .position(|module| module.name.to_string() == import.module)
+                .and_then(|owner| expansion.authored[owner].symbols.get(&import.name).copied())
+                .is_some_and(Symbol::is_template)
         });
-        expansion.modules[index].declarations.sort_by(|left, right| left.name.cmp(&right.name));
-        expansion.modules[index].templates.sort_by(|left, right| left.name.cmp(&right.name));
-        expansion.modules[index].externals.sort_by(|left, right| left.module.cmp(&right.module));
+        let module = &mut expansion.modules[index];
+        module.imports = imports;
+        // Generated copies spend their allowance against the raw authored
+        // shape. Normalize the retained bodies once those copies are done.
+        for template in &mut module.templates[expansion.authored[index].first_template..] {
+            normalize_declaration(template)?;
+        }
+        module.declarations.sort_by(|left, right| left.name.cmp(&right.name));
+        module.templates.sort_by(|left, right| left.name.cmp(&right.name));
+        module.externals.sort_by(|left, right| left.module.cmp(&right.module));
     }
     Ok(expansion.modules)
 }
 
-/// Mutable compiler worklist; source declarations remain immutable during substitution.
+/// Visits authored declarations in their original diagnostic order.
+enum AuthoredWork {
+    /// Body to normalize, lower and move into the concrete output.
+    Ordinary(Declaration),
+    /// Row of a newly bound raw template kept available for generated copies.
+    Template(usize),
+}
+
+/// Bound lookup data remains available after declaration bodies move.
+struct AuthoredModule {
+    /// Name-to-symbol bindings from resolution, including authored identities.
+    symbols: HashMap<String, Symbol>,
+    /// Start of this resolution's templates, after any already retained ones.
+    first_template: usize,
+}
+
+/// Mutable compiler worklist; raw templates stay immutable during substitution.
 struct Expansion {
-    /// Immutable bound source declarations; lexical lookup has already finished.
-    originals: Vec<Module>,
+    /// Authored names, identities and template ranges by bound module index.
+    authored: Vec<AuthoredModule>,
     /// Concrete modules accumulated for ordinary ABI validation.
     modules: Vec<Module>,
     /// One local projection per canonical specialization, including active recursion.
@@ -96,11 +134,17 @@ impl Expansion {
             return Ok(());
         };
         let is_parameter = |ty: &IdlType| matches!(ty, IdlType::Named(name) if matches!(name.binding, Binding::Parameter { .. }));
+        // The eventual normalization turns a borrow of an unsized slice into
+        // a buffer. It cannot be an interface loan even in an open template.
+        let is_loan = |ty: &IdlType| matches!(
+            ty, IdlType::Borrowed(target) | IdlType::BorrowedMut(target)
+                if !matches!(target.as_ref(), IdlType::UnsizedSlice(_))
+        );
         for method in interface.methods.iter().filter(|method| method.is_scoped()) {
             let possible = is_parameter(&method.output)
                 || matches!(&method.output, IdlType::Named(name)
                 if self.standard_option_payload(name).is_some_and(|payload| {
-                    is_parameter(payload) || matches!(payload, IdlType::Borrowed(_) | IdlType::BorrowedMut(_))
+                    is_parameter(payload) || is_loan(payload)
                 }));
             if !possible {
                 let context = format!("{}::{} result", declaration.name, method.name);
@@ -110,17 +154,24 @@ impl Expansion {
         Ok(())
     }
 
-    /// Selects a previously bound source declaration, without import/path lookup.
-    fn declaration(&self, name: &NamedType) -> Result<(usize, &Declaration), ResolutionError> {
+    /// Reads the identity and interface kind of a bound declaration.
+    fn declaration_facts(&self, name: &NamedType) -> Result<(NcGuid, bool), ResolutionError> {
         let key = name.binding.declaration().ok_or_else(|| failure(&name.span, "expected a bound declaration"))?;
-        let owner = key.module;
-        let declaration = self.originals[owner]
-            .declaration(&key.name)
-            // Concrete projections can be emitted in a different order from
-            // their final table. Expansion keeps that table append-only.
-            .or_else(|| self.modules[owner].declarations.iter().find(|declaration| declaration.name == key.name))
+        if let Some(symbol) = self.authored[key.module].symbols.get(&key.name) {
+            return Ok((symbol.nominal_id(), symbol.is_interface()));
+        }
+        // Generated projections can be emitted in a different order from their
+        // final table. Look up their bound key in the append-only output.
+        let module = &self.modules[key.module];
+        let declaration = module
+            .declarations
+            .iter()
+            .find(|declaration| declaration.name == key.name)
             .ok_or_else(|| failure(&name.span, "bound declaration is absent"))?;
-        Ok((owner, declaration))
+        let id = declaration
+            .explicit_id
+            .unwrap_or_else(|| crate::resolve::derive_declaration_id(&module.name.qualify(&declaration.name)));
+        Ok((id, matches!(declaration.kind, DeclarationKind::Interface(_))))
     }
 
     /// Creates concrete references and records template-introduced dependencies.
@@ -216,7 +267,7 @@ impl Expansion {
         let Binding::Application { template, .. } = &named.binding else {
             return None;
         };
-        if !crate::standard::is_optional_declaration(&self.originals[template.module].name, &template.name) {
+        if !crate::standard::is_optional_declaration(&self.modules[template.module].name, &template.name) {
             return None;
         }
         let [payload] = named.arguments.as_slice() else {
@@ -239,7 +290,7 @@ impl Expansion {
 
     /// Identifies the interface contract selected for a borrowed target.
     fn is_interface_target(&self, name: &NamedType) -> Result<bool, ResolutionError> {
-        Ok(!name.is_str() && (crate::resolve::builtin_object(name).is_some() || matches!(self.declaration(name)?.1.kind, DeclarationKind::Interface(_))))
+        Ok(!name.is_str() && (crate::resolve::builtin_object(name).is_some() || self.declaration_facts(name)?.1))
     }
 
     /// Explains the method slot spelling before an argument application becomes a stored enum.
@@ -332,19 +383,20 @@ impl Expansion {
         }
         let key = name.binding.declaration().ok_or_else(|| failure(&name.span, "expected a bound declaration"))?;
         let owner = key.module;
-        let source = self.originals[owner]
-            .declaration(&key.name)
-            .or_else(|| self.modules[owner].declarations.iter().find(|declaration| declaration.name == key.name))
+        let module = &self.modules[owner];
+        // Binding selects a freshly authored template. A re-resolved module
+        // can also carry older retained templates that do not supply bindings.
+        let templates = &module.templates[self.authored[owner].first_template..];
+        let template = crate::declaration_index(templates, &key.name)
             .ok_or_else(|| failure(&name.span, "bound declaration is absent"))?;
+        let source = &templates[template];
         // Prospective normalized height is distinct from active specialization
         // descent. Reject before copying/substituting the source declaration.
         self.budget.admit_substitution(source, &name.arguments, at.child(), &name.span)?;
         let mut declaration = self.budget.copy_declaration(source, at.child(), &name.span)?;
-        self.budget.allocate(
-            self.originals[owner].name.segments().iter().map(String::len).sum::<usize>() + self.originals[owner].name.segments().len() - 1,
-            &name.span,
-        )?;
-        let module_name = self.originals[owner].name.to_string();
+        let segments = module.name.segments();
+        self.budget.allocate(segments.iter().map(String::len).sum::<usize>() + segments.len() - 1, &name.span)?;
+        let module_name = module.name.to_string();
         // Mangle the closed nominal type identity, not its display spelling.
         // The UUID suffix cannot be demangled; generation documents the full
         // template and argument spelling beside the resulting Rust declaration.
@@ -361,7 +413,7 @@ impl Expansion {
         }
         let suffix = identity.to_uuid_bytes().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
         let local = format!("{}Instance{suffix}", declaration.name);
-        if self.originals[target].declaration(&local).is_some() {
+        if self.authored[target].symbols.contains_key(&local) {
             return Err(failure(&name.span, "generated specialization name collides with an authored declaration"));
         }
         let key = DeclarationKey { module: target, name: local.clone() };
@@ -476,11 +528,7 @@ impl Expansion {
         if name.is_str() {
             return Ok(guid_from_qualified_name("neocogi.idl.str"));
         }
-        let (owner, declaration) = self.declaration(name)?;
-        let module = &self.originals[owner];
-        let id = declaration
-            .explicit_id
-            .unwrap_or_else(|| crate::resolve::derive_declaration_id(&module.name.qualify(&declaration.name)));
+        let (id, _) = self.declaration_facts(name)?;
         if arguments.is_empty() {
             return Ok(id);
         }
@@ -573,11 +621,6 @@ fn substitute_declaration(
     span: &SourceSpan,
 ) -> Result<(), ResolutionError> {
     visit_types(declaration, &mut |ty| substitute_type(ty, substitutions, Some(budget), at, Some(span)))
-}
-
-/// Identifies reusable declarations before their parameters are substituted.
-fn is_template(declaration: &Declaration) -> bool {
-    !declaration.parameters.is_empty()
 }
 
 /// Shares declaration traversal between discovery and mutation without cloning

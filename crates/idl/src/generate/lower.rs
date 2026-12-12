@@ -5,7 +5,7 @@ use crate::{
     Parameter,
     model::{OwnerBorrowKind, ParameterPassing, ReturnPassing},
 };
-use crate::codegen::model::{AbiArg, AbiArgKind, AbiMethod, AbiReceiver, AbiReturn, AbiReturnKind, InterfaceBorrow, InterfaceOwnership};
+use crate::codegen::model::{AbiArg, AbiArgKind, AbiMethod, AbiReceiver, AbiReturn, AbiReturnKind, InterfaceBorrow, OwnerReturnKind};
 use syn::parse::Parser;
 
 /// Lowers source methods once; traits, wrappers, thunks and metadata share this plan.
@@ -171,7 +171,7 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
     let passing = method
         .return_passing()
         .ok_or_else(|| GenerateError::new("result slot lacks its resolved passing rule"))?;
-    let (ownership, wrapper, optional) = match passing {
+    let owner = match passing {
         ReturnPassing::Unit => {
             return Ok(AbiReturn {
                 rust_ty: syn::parse_quote!(()),
@@ -188,9 +188,10 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
                 kind: AbiReturnKind::Plain,
             });
         }
-        ReturnPassing::SharedOwner { optional } => (InterfaceOwnership::Shared, quote! { ComArc }, optional),
-        ReturnPassing::BoxOwner => (InterfaceOwnership::Exclusive, quote! { ComBox }, false),
-        ReturnPassing::SharedObserver => (InterfaceOwnership::WeakShared, quote! { ComWeak }, false),
+        ReturnPassing::SharedOwner { optional: false } => OwnerReturnKind::Arc,
+        ReturnPassing::SharedOwner { optional: true } => OwnerReturnKind::OptionalArc,
+        ReturnPassing::BoxOwner => OwnerReturnKind::Box,
+        ReturnPassing::SharedObserver => OwnerReturnKind::Weak,
         ReturnPassing::BorrowedResult { mutable, .. } | ReturnPassing::ScopedBorrow { mutable } => {
             let interface_ty = object(graph, module, ty)?;
             let nc = &graph.support;
@@ -223,25 +224,25 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
     };
     let interface = object(graph, module, ty)?;
     let nc = &graph.support;
-    let owner = quote! { #nc::#wrapper<#interface> };
-    let rust_ty = if optional {
-        quote! { ::core::option::Option<#owner> }
-    } else {
-        owner.clone()
+    let wrapper = match owner {
+        OwnerReturnKind::Arc | OwnerReturnKind::OptionalArc => quote! { ComArc },
+        OwnerReturnKind::Box => quote! { ComBox },
+        OwnerReturnKind::Weak => quote! { ComWeak },
     };
     // Required slots transfer the typed owner. Optional shared ownership
     // reserves the two-null raw owner record for absence.
-    let abi_ty = if optional {
-        syn::parse_quote!(#nc::NcRawSharedOwner<#interface>)
+    let owned_ty = quote! { #nc::#wrapper<#interface> };
+    let (rust_ty, abi_ty) = if matches!(owner, OwnerReturnKind::OptionalArc) {
+        (rust_type(quote! { ::core::option::Option<#owned_ty> })?, syn::parse_quote!(#nc::NcRawSharedOwner<#interface>))
     } else {
-        rust_type(owner)?
+        let owned_ty = rust_type(owned_ty)?;
+        (owned_ty.clone(), owned_ty)
     };
     Ok(AbiReturn {
-        rust_ty: rust_type(rust_ty)?,
+        rust_ty,
         abi_ty,
-        kind: AbiReturnKind::ComArc {
-            optional,
-            ownership,
+        kind: AbiReturnKind::Owned {
+            owner,
             interface_ty: Box::new(interface),
         },
     })

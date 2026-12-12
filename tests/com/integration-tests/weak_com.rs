@@ -218,20 +218,41 @@ fn absent_weak_tokens_are_rejected_without_accessing_their_pointers() {
     );
 }
 
-/// Generated weak selection preserves exact revision errors without acquiring owners.
+/// Both weak query paths keep the same signed selection after strong expiration.
 #[test]
-fn weak_queries_check_exact_interface_revision() {
+fn weak_queries_check_exact_interface_revision_after_expiration() {
+    use neocogi_com_sdk::{NC_E_ABI_VERSION, NC_E_NOINTERFACE, WeakBorrow};
+
     let drops = Arc::new(AtomicUsize::new(0));
-    let owner = ComArc::<IUnknown>::new(Value {
+    let owner = ComArc::<IDerivedAbi>::new(Value {
         drops: drops.clone(),
         closed: Cell::new(false),
         _origin: Rc::default(),
     });
     let weak = owner.downgrade();
-    assert_eq!(weak.query::<WrongRevision>().unwrap_err(), neocogi_com_sdk::NC_E_ABI_VERSION);
     drop(owner);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
-    assert!(weak.upgrade().unwrap().is_none());
+
+    let borrow = WeakBorrow::from_weak(&weak);
+    assert!(weak.same_object(&weak.query::<IDerivedAbi>().unwrap()));
+    assert!(weak.same_object(&borrow.try_query::<IDerivedAbi>().unwrap()));
+    assert!(weak.same_object(&weak.query::<IUnknown>().unwrap()));
+    assert!(weak.same_object(&borrow.try_query::<IUnknown>().unwrap()));
+    let base = weak.query::<IValueAbi>().unwrap();
+    assert!(base.same_object(&borrow.try_query::<IValueAbi>().unwrap()));
+    assert!(base.upgrade().unwrap().is_none());
+    assert_eq!(weak.query::<WrongRevision>().err(), Some(NC_E_ABI_VERSION));
+    assert_eq!(borrow.try_query::<WrongRevision>().err(), Some(NC_E_ABI_VERSION));
+
+    let unrelated = ComArc::<ISharedAbi>::new(SharedValue {
+        published: AtomicU32::new(0),
+        drops: drops.clone(),
+    });
+    let weak = unrelated.downgrade();
+    drop(unrelated);
+    let borrow = WeakBorrow::from_weak(&weak);
+    assert_eq!(weak.query::<IValueAbi>().err(), Some(NC_E_NOINTERFACE));
+    assert_eq!(borrow.try_query::<IValueAbi>().err(), Some(NC_E_NOINTERFACE));
 }
 
 /// A factory rejection after identity connection drops initialized state and

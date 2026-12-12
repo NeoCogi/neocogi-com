@@ -32,10 +32,12 @@ be stored in a named value borrowed during a call, but cannot be returned throug
 a copied output slot whose temporary text storage dies when the call returns.
 
 `ComWeak<I>` can be nested in `Option`, vectors, arrays and generic values.
-Such aggregates are borrowed during calls; they are neither copied buffer
-values nor implicitly persistent. Direct weak method inputs are unsupported:
-borrow a named record containing the weak handle. An expired shared weak token
-is still a valid field/result, and promotion returns `None`.
+Borrow a named record to pass such an aggregate during a call. A required
+`&ComWeak<I>` input also borrows an existing weak credit directly. The thunk
+checks its shared control pointer and declared signed interface. By-value weak
+method inputs, copied weak aggregates and implicit weak persistence are
+unsupported. An expired weak token remains valid in a borrow, field or result.
+Its promotion returns `None`.
 
 ## Option is library source
 

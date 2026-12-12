@@ -164,6 +164,48 @@ fn semantic_budget_covers_bases_and_borrowed_slice_substitutions() {
     }
 }
 
+/// The copied body still includes both authored borrow and unsized-slice nodes.
+/// That source cost applies even if the template precedes its first user.
+#[test]
+fn authored_slice_template_copy_uses_raw_descent() {
+    for template in ["ABuffer", "ZBuffer"] {
+        let text = format!(
+            "interface {template}<T> {{ fn put(&self, values: &[u8]) -> Result<()>; }}
+             interface Main: {template}<u8> {{}}"
+        );
+        let mut module = source("proof/budget.ncidl", &text);
+        let buffer = module.declarations.iter_mut().find(|item| item.name == template).unwrap();
+        let crate::DeclarationKind::Interface(buffer) = &mut buffer.kind else {
+            panic!("expected a buffer interface");
+        };
+        // The parser folds this spelling early. Exercise the internal
+        // normalization path by restoring the admitted small raw shape.
+        buffer.methods[0].parameters[0].ty = crate::IdlType::Borrowed(Box::new(
+            crate::IdlType::UnsizedSlice(Box::new(crate::IdlType::Scalar(crate::ScalarType::U8))),
+        ));
+        let resolve = |descent| crate::resolve::resolve_with_limits(vec![module.clone()], Limits { descent, ..Limits::default() });
+        let error = resolve(4).unwrap_err();
+        assert!(error.to_string().contains("compiler nesting limit"), "{error}");
+        let graph = resolve(5).unwrap();
+        let retained = &graph.module("proof.budget").unwrap().source.templates()[0];
+        let crate::DeclarationKind::Interface(retained) = &retained.kind else {
+            panic!("expected the retained interface template");
+        };
+        assert!(matches!(retained.methods[0].parameters[0].ty, crate::IdlType::Slice(_)));
+    }
+}
+
+/// A public resolved source retains its existing templates when used as input.
+#[test]
+fn reresolving_source_preserves_retained_templates() {
+    let graph = resolve("/// Retained template.\ninterface Buffer<T> { fn put(&self, values: &[u8]) -> Result<()>; }", Limits::default()).unwrap();
+    let original = graph.module("proof.budget").unwrap();
+    let rerun = crate::resolve_modules(vec![original.source.clone()]).unwrap();
+    let resolved = rerun.module("proof.budget").unwrap();
+    assert_eq!(resolved.source.templates(), original.source.templates());
+    assert_eq!(resolved.abi_fingerprint, original.abi_fingerprint);
+}
+
 /// Finite duplicate/phantom constructors proceed through exact origins,
 /// signatures and qualified borrowed documentation, not just expansion alone.
 #[test]

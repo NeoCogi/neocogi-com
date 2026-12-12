@@ -250,12 +250,13 @@ borrow an object as `&I`; direct `ComArc<I>` inputs are rejected because the IDL
 does not define ownership transfer for that position. Records containing object
 references may be borrowed as `&Record` and recursively acquired by the receiver.
 
-`ComWeak<I>` names shared weak ownership in fields and method results. Its
-target follows the same closed-contract and threading rules as `ComArc<I>`.
-Fields may nest through arrays, sequences, options and generic values; pass such
-records by reference. Direct weak inputs and copied weak values are rejected.
-Acquisition validates the exact interface and retains only weak bookkeeping,
-including when the implementation has already expired. Weak fields have no
+`ComWeak<I>` names shared weak ownership. Its target follows the same
+closed-contract and threading rules as `ComArc<I>`. Use `&ComWeak<I>` for a
+required checked owner borrow and `Result<ComWeak<I>>` to return a weak credit.
+Borrowed records can carry weak fields nested through arrays, sequences, options
+and generic values. Decoding such a field retains one weak credit from its
+already admitted wire value. Both kinds of borrow can carry an expired token.
+By-value weak inputs and copied weak values are rejected. Weak fields have no
 implicit persistence codec and retain their ownership in design metadata.
 
 Core capabilities `IUnknown`, `INcBytes`, and `INcString` need no imported module.

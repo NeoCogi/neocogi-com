@@ -134,25 +134,25 @@ pub enum AbiReturnKind {
         mutable: bool,
     },
     /// Owned interface reference transferred through an output pointer.
-    ComArc {
-        /// Whether success can initialize a two-null owner record for absence.
-        optional: bool,
-        /// Distinguishes shared owners, unique owners, and weak control tokens.
-        ownership: InterfaceOwnership,
+    Owned {
+        /// Selects the output representation and the transferred credit.
+        owner: OwnerReturnKind,
         /// Generated ABI interface type transferred to the caller.
         interface_ty: Box<Type>,
     },
 }
 
-/// Lifetime token transferred by an object-valued method result.
+/// Admitted native output slots for object-valued method results.
 #[derive(Clone, Copy)]
-pub enum InterfaceOwnership {
-    /// Another shared owner whose lifetime ends with Release.
-    Shared,
-    /// The one exclusive owner; queries cannot duplicate this token.
-    Exclusive,
-    /// One shared weak header token; promotion is required before value access.
-    WeakShared,
+pub enum OwnerReturnKind {
+    /// One required typed shared owner.
+    Arc,
+    /// A raw shared-owner pair with two-null absence.
+    OptionalArc,
+    /// The required typed exclusive owner.
+    Box,
+    /// One required typed shared weak token.
+    Weak,
 }
 
 /// Supplying entry in one direct parent's already-deduplicated projection order.

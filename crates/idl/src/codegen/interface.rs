@@ -14,7 +14,7 @@ use crate::Threading;
 use crate::codegen::threading_descriptor;
 mod scoped_result;
 
-use crate::codegen::model::{AbiArgKind, AbiMethod, AbiReceiver, AbiReturnKind, InterfaceBorrow, InterfacePlan};
+use crate::codegen::model::{AbiArgKind, AbiMethod, AbiReceiver, AbiReturnKind, InterfaceBorrow, InterfacePlan, OwnerReturnKind};
 use crate::codegen::util::{checked_u32_len, guid_tokens, private_ident, PrivateNames, interface_companion_ident};
 
 /// Physical public prefix selected by the interface's ordered base list.
@@ -295,7 +295,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         let abi_args = method.args.iter().flat_map(raw_vtable_arg_params);
         let out_param = match &method.ok.kind {
             AbiReturnKind::Void => quote! {},
-            AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedResult { .. } => {
+            AbiReturnKind::Plain | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => {
                 let ret = &method.ok.abi_ty;
                 quote! { #output_local: *mut #ret, }
             }
@@ -426,7 +426,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         let arg_names = method.args.iter().map(|arg| &arg.binding);
         let out_param = match &method.ok.kind {
             AbiReturnKind::Void => quote! {},
-            AbiReturnKind::Plain | AbiReturnKind::ComArc { .. } | AbiReturnKind::BorrowedResult { .. } => {
+            AbiReturnKind::Plain | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => {
                 let ret = &method.ok.abi_ty;
                 quote! { #output_local: *mut #ret, }
             }
@@ -468,11 +468,10 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                     }
                 }
             },
-            AbiReturnKind::ComArc { optional, .. } => {
-                let owner = if *optional {
-                    quote! { #value_local.map(#nc::ComArc::into_raw).unwrap_or_default() }
-                } else {
-                    quote! { #value_local }
+            AbiReturnKind::Owned { owner, .. } => {
+                let owner = match owner {
+                    OwnerReturnKind::OptionalArc => quote! { #value_local.map(#nc::ComArc::into_raw).unwrap_or_default() },
+                    OwnerReturnKind::Arc | OwnerReturnKind::Box | OwnerReturnKind::Weak => quote! { #value_local },
                 };
                 quote! {
                     ::core::result::Result::Ok(#value_local) => {
@@ -880,12 +879,12 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                 AbiReturnKind::Plain => quote! {
                     (unsafe { #nc::decode_inline::<#rust_ret>(#output_local.assume_init_ref()) })?
                 },
-                AbiReturnKind::ComArc { optional: true, .. } => quote! {
+                AbiReturnKind::Owned { owner: OwnerReturnKind::OptionalArc, .. } => quote! {
                     // SAFETY: Success supplies an exact transferred shared
                     // owner or the two-null absence record.
                     unsafe { #nc::ComArc::from_optional_raw(#output_local.assume_init()) }
                 },
-                AbiReturnKind::ComArc { optional: false, .. } => quote! {
+                AbiReturnKind::Owned { owner: OwnerReturnKind::Arc | OwnerReturnKind::Box | OwnerReturnKind::Weak, .. } => quote! {
                     unsafe { #output_local.assume_init() }
                 },
                 AbiReturnKind::BorrowedResult { interface_ty, mutable, optional } => {
@@ -945,7 +944,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
             let return_clause = (!matches!(method.ok.kind, AbiReturnKind::Void)).then(|| quote! { -> #rust_ret });
             let project = match method.ok.kind {
                 AbiReturnKind::Void => quote! { let _ = #result_local; },
-                AbiReturnKind::ComArc { optional: true, .. } => quote! { #result_local.ok().flatten() },
+                AbiReturnKind::Owned { owner: OwnerReturnKind::OptionalArc, .. } => quote! { #result_local.ok().flatten() },
                 AbiReturnKind::Plain | AbiReturnKind::BorrowedResult { .. } => quote! {
                     #result_local.unwrap_or_else(|status| {
                         ::core::panic!(::core::concat!("COM method ", ::core::stringify!(#method_ident), " failed during preparation, dispatch or completion: {:?}"), status)
@@ -1103,13 +1102,13 @@ fn return_passing_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2:
         AbiReturnKind::Plain => quote! {
             #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::Out)
         },
-        AbiReturnKind::ComArc { interface_ty, ownership, optional, .. } => {
+        AbiReturnKind::Owned { interface_ty, owner } => {
             let mode = threading_mode_expr(nc, interface_ty);
-            let passing = match ownership {
-                crate::codegen::model::InterfaceOwnership::Shared if *optional => quote! { OptionalComArcOut },
-                crate::codegen::model::InterfaceOwnership::Shared => quote! { ComArcOut },
-                crate::codegen::model::InterfaceOwnership::Exclusive => quote! { ComBoxOut },
-                crate::codegen::model::InterfaceOwnership::WeakShared => quote! { ComWeakOut },
+            let passing = match owner {
+                OwnerReturnKind::Arc => quote! { ComArcOut },
+                OwnerReturnKind::OptionalArc => quote! { OptionalComArcOut },
+                OwnerReturnKind::Box => quote! { ComBoxOut },
+                OwnerReturnKind::Weak => quote! { ComWeakOut },
             };
             quote! {
                 #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing {
@@ -1132,7 +1131,7 @@ fn return_type_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::To
                 #nc::NcAbiTypeDescriptor::from_abi_type(#nc::__nc_abi_type::<#ty>())
             }
         }
-        AbiReturnKind::ComArc { interface_ty, .. } | AbiReturnKind::ScopedBorrow { interface_ty, .. } | AbiReturnKind::BorrowedResult { interface_ty, .. } => {
+        AbiReturnKind::Owned { interface_ty, .. } | AbiReturnKind::ScopedBorrow { interface_ty, .. } | AbiReturnKind::BorrowedResult { interface_ty, .. } => {
             let interface_ty = interface_ty.as_ref();
             quote! {
                 #nc::NcAbiTypeDescriptor::from_interface(
