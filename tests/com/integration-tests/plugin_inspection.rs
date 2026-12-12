@@ -63,6 +63,108 @@ fn build_native_case(case: usize, directory: &Path, named_export_target: Option<
     path
 }
 
+/// Exercises the real loader at capacity in fresh catalogs, including its fatal boundary.
+#[test]
+fn required_native_loads_share_the_static_catalog_limit() {
+    const MODE: &str = "NC_COM_TEST_CATALOG_CAPACITY";
+    const FIRST: &str = "NC_COM_TEST_CAPACITY_FIRST_LIBRARY";
+    const NEXT: &str = "NC_COM_TEST_CAPACITY_NEXT_LIBRARY";
+    const RETURNED_EXIT_CODE: i32 = 97;
+    if let Some(mode) = std::env::var_os(MODE) {
+        let runtime = crate::host_runtime();
+        assert!(runtime.plugins().unwrap().is_empty());
+        for ordinal in 0..NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS - 1 {
+            let name = Box::leak(format!("nc.tests.native_capacity.plugin{ordinal}").into_boxed_str());
+            let description = Box::leak(Box::new(NcPluginDescriptor {
+                plugin_id: guid_from_qualified_name(name),
+                qualified_name: NcStaticUtf8::from_static(name),
+                ..descriptors::CASES[0]
+            }));
+            // SAFETY: this subprocess keeps the descriptor, text and bootstrap live until exit.
+            unsafe { runtime.register_plugin_descriptor(description) }.unwrap();
+        }
+        let first = PathBuf::from(std::env::var_os(FIRST).unwrap());
+        let admitted = load_capacity_fixture(&first);
+        assert_eq!(admitted.registration.index(), NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS - 1);
+        assert_eq!(runtime.plugins().unwrap().len(), NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS);
+        if mode == "repeat" {
+            // The same path opens the same descriptor, even with every catalog slot used.
+            let repeated = load_capacity_fixture(&first);
+            assert_eq!(repeated.registration, admitted.registration);
+            assert_eq!(repeated.plugin_id, admitted.plugin_id);
+            let info = runtime.plugin_info(admitted.plugin_id).unwrap().unwrap();
+            assert_eq!(info.origin, PluginOrigin::Dynamic { path: first });
+            assert_eq!(runtime.plugins().unwrap().len(), NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS);
+            return;
+        }
+
+        assert_eq!(mode, "overflow");
+        let info = NcDebugMessengerCreateInfo {
+            size: core::mem::size_of::<NcDebugMessengerCreateInfo>(),
+            severity_mask: NC_DEBUG_SEVERITY_ERROR,
+            value_type_mask: NC_DEBUG_TYPE_PLUGIN,
+            callback: Some(observe_capacity_failure),
+            user_data: core::ptr::null_mut(),
+        };
+        // SAFETY: the static observer and its ignored context remain valid through the load.
+        let _observer = unsafe { runtime.debug().create_messenger(&info) }.unwrap();
+        let next = PathBuf::from(std::env::var_os(NEXT).unwrap());
+        // SAFETY: the parent built and staged this trusted dependency-free plugin.
+        unsafe { runtime.load_plugin_library(next) };
+        std::process::exit(RETURNED_EXIT_CODE);
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let first = build_case(0, directory.path());
+    let next = build_case(descriptors::CASES.len() - 1, directory.path());
+    for mode in ["repeat", "overflow"] {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "required_native_loads_share_the_static_catalog_limit", "--nocapture"])
+            .env(MODE, mode)
+            .env(FIRST, &first)
+            .env(NEXT, &next)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if mode == "repeat" {
+            assert!(output.status.success(), "{stdout}\n{stderr}");
+        } else {
+            assert!(!output.status.success(), "{stdout}\n{stderr}");
+            assert_ne!(output.status.code(), Some(RETURNED_EXIT_CODE), "{stdout}\n{stderr}");
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::ExitStatusExt;
+                assert_eq!(output.status.signal(), Some(6), "{stdout}\n{stderr}");
+            }
+            assert!(stdout.contains(&format!("capacity-error {}", NC_E_OUT_OF_RANGE.code())), "{stdout}\n{stderr}");
+            assert!(stderr.contains(&*next.to_string_lossy()), "{stderr}");
+        }
+    }
+}
+
+/// Calls the same public native entry as the Rust loader and captures its returned ordinal.
+fn load_capacity_fixture(path: &Path) -> NcPluginInfo {
+    let text = path.to_str().unwrap();
+    let host = neocogi_com_host::initialize_process();
+    let mut out = core::mem::MaybeUninit::uninit();
+    // SAFETY: the host bundle is process-lived, the path names a trusted fixture, and out is writable.
+    let status = unsafe { ((*host.runtime).load_plugin_library_utf8)(text.as_ptr(), text.len(), out.as_mut_ptr()) };
+    assert_eq!(status, NC_OK);
+    // SAFETY: success initialized the complete plugin view.
+    unsafe { out.assume_init() }
+}
+
+/// Reports the exact native capacity status independently of the fatal console message.
+unsafe extern "C" fn observe_capacity_failure(_: u32, _: u32, message: *const NcDebugMessage, _: *mut core::ffi::c_void) {
+    use std::io::Write;
+    // SAFETY: the admitted observer receives a live message throughout the callback.
+    let status = unsafe { (*message).status };
+    let mut stdout = std::io::stdout().lock();
+    let _ = writeln!(stdout, "capacity-error {}", status.code());
+    let _ = stdout.flush();
+}
+
 /// Runs each native constructor admission against a fresh process catalog.
 #[test]
 fn imports_constructors_only_from_the_registered_native_source() {

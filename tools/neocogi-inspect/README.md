@@ -68,6 +68,8 @@ Live inspection validates the fixed native header and
 `diff --compat` compares saved contract metadata. During ABI WIP, rebuild hosts,
 plugins, and generated consumers from the same source revision even when the
 saved snapshots compare as compatible.
+Saved snapshots can describe historical descriptors under their original
+admission rules. Use live inspection to check current native admission.
 
 `plan` accepts up to 1,024 library paths and checks that limit before opening any
 libraries. It rejects identity conflicts, duplicate plugins, missing hard

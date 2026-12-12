@@ -13,7 +13,7 @@ use std::vec::Vec;
 
 use crate::{
     NC_E_INSUFFICIENT_BUFFER, NC_E_INVALID_ARG, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK, NcDebugApi, NcPluginDescriptor, NcPluginApi,
-    NcStatus, NcUtf8View, RuntimeHandle,
+    NcPluginInfo, NcStatus, NcUtf8View, RuntimeHandle, NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS,
 };
 
 mod diagnostics;
@@ -24,10 +24,8 @@ pub use plugin::{BoundRoot, FactoryInfo, PluginInfo, PluginOrigin, RegisteredPlu
 
 /// Maximum number of elements copied by one Rust runtime-facade enumeration.
 ///
-/// The raw C count/fill ABI remains caller-controlled. This host-side limit
-/// prevents an incompatible or broken runtime table from turning a reported
-/// count directly into an unbounded Rust allocation.
-pub const NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS: usize = 65_536;
+/// The Rust allocation is bounded by the maximum size of the host catalog.
+pub const NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS: usize = NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS;
 
 /// Maximum number of retries after the initial runtime enumeration fill call.
 ///
@@ -185,7 +183,10 @@ fn status_to_result(status: NcStatus) -> Result<(), NcStatus> {
 ///
 /// Append-only registry growth is retried only while the required capacity
 /// grows strictly and remains within the facade's resource policy.
-fn read_vec<T: Copy>(count: impl Fn() -> usize, fill: impl Fn(*mut T, usize, *mut usize) -> NcStatus) -> Result<Vec<T>, NcStatus> {
+fn read_plugin_infos(
+    count: impl FnOnce() -> usize,
+    fill: impl Fn(*mut NcPluginInfo, usize, *mut usize) -> NcStatus,
+) -> Result<Vec<NcPluginInfo>, NcStatus> {
     // Registry state is append-only and may grow after `count`. Retry only when
     // the required capacity makes strict progress, and never expose partially
     // initialized vectors.
@@ -199,13 +200,11 @@ fn read_vec<T: Copy>(count: impl Fn() -> usize, fill: impl Fn(*mut T, usize, *mu
             if retries == NC_COM_RUNTIME_MAX_ENUMERATION_RETRIES {
                 return Err(NC_E_INSUFFICIENT_BUFFER);
             }
-            // Re-read the count as well as trusting out_len so progress remains
-            // monotonic if another registration races this retry.
-            let required = out_len.max(count());
-            if required <= capacity {
+            // The short fill reports the snapshot size without writing records.
+            if out_len <= capacity {
                 return Err(NC_E_INSUFFICIENT_BUFFER);
             }
-            capacity = checked_enumeration_capacity(required)?;
+            capacity = checked_enumeration_capacity(out_len)?;
             retries += 1;
             continue;
         }
@@ -263,20 +262,34 @@ fn read_utf8_view(view: NcUtf8View) -> Result<String, NcStatus> {
 mod tests {
     use std::cell::Cell;
 
-    use super::{NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS, NC_COM_RUNTIME_MAX_ENUMERATION_RETRIES, NC_COM_RUNTIME_MAX_INSPECTION_TEXT_BYTES, read_utf8_view, read_vec};
-    use crate::{NC_E_INSUFFICIENT_BUFFER, NC_E_OUT_OF_RANGE, NC_OK, NcStatus, NcUtf8View};
+    use super::{NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS, NC_COM_RUNTIME_MAX_ENUMERATION_RETRIES, NC_COM_RUNTIME_MAX_INSPECTION_TEXT_BYTES, read_utf8_view, read_plugin_infos};
+    use crate::{IUNKNOWN_INTERFACE_ID, NC_E_INSUFFICIENT_BUFFER, NC_E_OUT_OF_RANGE, NC_OK, NcFactoryInfo, NcGuid, NcPluginInfo, NcPluginRegistration, NcStatus, NcUtf8View};
+
+    fn plugin_info(index: usize) -> NcPluginInfo {
+        let empty = NcUtf8View { data: core::ptr::null(), len: 0 };
+        NcPluginInfo {
+            plugin_id: NcGuid::nil(),
+            qualified_name: empty,
+            version: empty,
+            library_path: empty,
+            factory: NcFactoryInfo { interface: IUNKNOWN_INTERFACE_ID },
+            dependencies: core::ptr::null(),
+            dependency_count: 0,
+            registration: NcPluginRegistration::new(index),
+        }
+    }
 
     #[test]
     fn runtime_facade_resource_policy_values_are_stable() {
-        assert_eq!(NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS, 65_536);
+        assert_eq!(NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS, crate::NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS);
         assert_eq!(NC_COM_RUNTIME_MAX_ENUMERATION_RETRIES, 8);
         assert_eq!(NC_COM_RUNTIME_MAX_INSPECTION_TEXT_BYTES, 1024 * 1024);
     }
 
     #[test]
-    fn read_vec_rejects_counts_above_the_host_limit_before_fill() {
+    fn plugin_snapshot_rejects_counts_above_the_host_limit_before_fill() {
         let fill_calls = Cell::new(0);
-        let result = read_vec::<u32>(
+        let result = read_plugin_infos(
             || NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS + 1,
             |_, _, _| {
                 fill_calls.set(fill_calls.get() + 1);
@@ -289,13 +302,13 @@ mod tests {
     }
 
     #[test]
-    fn read_vec_rejects_insufficient_buffer_without_capacity_progress() {
+    fn plugin_snapshot_rejects_insufficient_buffer_without_capacity_progress() {
         let fill_calls = Cell::new(0);
-        let result = read_vec::<u32>(
+        let result = read_plugin_infos(
             || 2,
             |_, capacity, out_len| {
                 fill_calls.set(fill_calls.get() + 1);
-                // SAFETY: `read_vec` supplies one writable length slot.
+                // SAFETY: the helper supplies one writable length slot.
                 unsafe { *out_len = capacity };
                 NC_E_INSUFFICIENT_BUFFER
             },
@@ -306,15 +319,15 @@ mod tests {
     }
 
     #[test]
-    fn read_vec_retries_legitimate_registry_growth() {
+    fn plugin_snapshot_retries_legitimate_registry_growth() {
         let fill_calls = Cell::new(0);
-        let result = read_vec::<u32>(
+        let result = read_plugin_infos(
             || 1,
             |out, capacity, out_len| {
                 let call = fill_calls.get();
                 fill_calls.set(call + 1);
                 if call == 0 {
-                    // SAFETY: `read_vec` supplies one writable length slot.
+                    // SAFETY: the helper supplies one writable length slot.
                     unsafe { *out_len = 2 };
                     return NC_E_INSUFFICIENT_BUFFER;
                 }
@@ -322,26 +335,26 @@ mod tests {
                 // SAFETY: The retried vector has capacity for these two values,
                 // and `out_len` is a writable length slot.
                 unsafe {
-                    out.write(10);
-                    out.add(1).write(20);
+                    out.write(plugin_info(10));
+                    out.add(1).write(plugin_info(20));
                     *out_len = 2;
                 }
                 NC_OK
             },
         );
 
-        assert_eq!(result.unwrap(), vec![10, 20]);
+        assert_eq!(result.unwrap(), vec![plugin_info(10), plugin_info(20)]);
         assert_eq!(fill_calls.get(), 2);
     }
 
     #[test]
-    fn read_vec_stops_chasing_a_continuously_growing_registry() {
+    fn plugin_snapshot_stops_chasing_a_continuously_growing_registry() {
         let fill_calls = Cell::new(0);
-        let result = read_vec::<u32>(
+        let result = read_plugin_infos(
             || 1,
             |_, capacity, out_len| {
                 fill_calls.set(fill_calls.get() + 1);
-                // SAFETY: `read_vec` supplies one writable length slot.
+                // SAFETY: the helper supplies one writable length slot.
                 unsafe { *out_len = capacity + 1 };
                 NC_E_INSUFFICIENT_BUFFER
             },
@@ -362,10 +375,48 @@ mod tests {
     }
 
     #[test]
-    fn read_vec_propagates_fill_errors() {
+    fn plugin_snapshot_propagates_fill_errors() {
         const TEST_ERROR: NcStatus = NcStatus::from_code(-42);
-        let result = read_vec::<u32>(|| 0, |_, _, _| TEST_ERROR);
+        let result = read_plugin_infos(|| 0, |_, _, _| TEST_ERROR);
 
         assert_eq!(result.unwrap_err(), TEST_ERROR);
+    }
+
+    #[test]
+    fn plugin_snapshot_accepts_empty_and_full_catalogs() {
+        for expected in [0, NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS] {
+            let result = read_plugin_infos(
+                || expected,
+                |out, capacity, out_len| {
+                    assert_eq!(capacity, expected);
+                    // SAFETY: the helper provides capacity records and a writable length.
+                    unsafe {
+                        for index in 0..capacity {
+                            out.add(index).write(plugin_info(index));
+                        }
+                        *out_len = capacity;
+                    }
+                    NC_OK
+                },
+            ).unwrap();
+            assert_eq!(result.len(), expected);
+            assert!(result.iter().enumerate().all(|(index, row)| row.registration.index() == index));
+        }
+    }
+
+    #[test]
+    fn plugin_snapshot_checks_the_length_on_short_and_successful_fills() {
+        for (status, expected) in [
+            (NC_E_INSUFFICIENT_BUFFER, NC_E_OUT_OF_RANGE),
+            (NC_OK, NC_E_INSUFFICIENT_BUFFER),
+        ] {
+            let result = read_plugin_infos(|| 0, |_, capacity, out_len| {
+                assert_eq!(capacity, 0);
+                // SAFETY: the helper supplies one writable length slot.
+                unsafe { *out_len = NC_COM_RUNTIME_MAX_ENUMERATION_ITEMS + 1 };
+                status
+            });
+            assert_eq!(result.unwrap_err(), expected);
+        }
     }
 }

@@ -12,7 +12,7 @@ use crate::{
     NcBoundFactory, NcPluginApi, NcPluginDescriptor, NcGuid, NcInterfaceId, NcPluginInfo, NcPluginRegistration, NcStatus,
 };
 
-use super::{RuntimeHandle, read_utf8_view, read_vec, status_to_result};
+use super::{RuntimeHandle, read_plugin_infos, read_utf8_view, status_to_result};
 
 /// Owned inspection metadata for one registered plugin.
 ///
@@ -258,7 +258,7 @@ impl RuntimeHandle {
     /// preceding count is retried within the facade's allocation/retry bounds.
     pub fn plugins(&self) -> Result<Vec<PluginInfo>, NcStatus> {
         let api = self.runtime_api();
-        let records = read_vec(
+        let records = read_plugin_infos(
             || unsafe { (api.plugin_count)() },
             |out, capacity, out_len| unsafe { (api.plugin_infos)(out, capacity, out_len) },
         )?;

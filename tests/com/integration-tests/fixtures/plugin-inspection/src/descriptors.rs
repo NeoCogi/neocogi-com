@@ -64,7 +64,7 @@ const BASE: NcPluginDescriptor = NcPluginDescriptor {
 };
 
 /// Valid and malformed descriptors retain complete immutable storage for every reachable field.
-pub static CASES: [NcPluginDescriptor; 12] = [
+pub static CASES: [NcPluginDescriptor; 13] = [
     BASE,
     NcPluginDescriptor {
         dependency_count: 2,
@@ -110,6 +110,12 @@ pub static CASES: [NcPluginDescriptor; 12] = [
     NcPluginDescriptor {
         dependency_count: CAPACITY_DEPENDENCIES.len() as u32,
         dependencies: CAPACITY_DEPENDENCIES.as_ptr(),
+        ..BASE
+    },
+    // Distinct valid plugin for the full-catalog native loading test.
+    NcPluginDescriptor {
+        plugin_id: guid_from_qualified_name("nc.tests.inspection.capacity_overflow"),
+        qualified_name: NcStaticUtf8::from_static("nc.tests.inspection.capacity_overflow"),
         ..BASE
     },
 ];

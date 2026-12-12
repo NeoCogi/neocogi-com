@@ -89,7 +89,8 @@ impl std::error::Error for PluginDependencyPlanError {}
 ///
 /// At most [`NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS`] input artifacts may be supplied.
 /// The limit is checked before inspecting the supplied identities. This function
-/// only uses existing metadata. All hard dependencies must be in `plugins`.
+/// accepts caller-built descriptions. Each dependency GUID counts once per
+/// plugin, and every distinct dependency must be in `plugins`.
 /// Conflicting GUID/name mappings, duplicate identities, missing dependencies,
 /// and cycles are rejected. Ready plugins are ordered by GUID field value.
 pub fn plan_plugin_load_order(plugins: &[&PluginInspection]) -> Result<Vec<usize>, PluginDependencyPlanError> {
@@ -108,19 +109,9 @@ pub fn plan_plugin_load_order(plugins: &[&PluginInspection]) -> Result<Vec<usize
     // indices map each GUID rank back to its original position in the input.
     let mut indegree = [0; NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS];
     let mut dependents = vec![Vec::new(); plugins.len()];
-    let mut ready = ReadyPlugins::new();
-    for (rank, &index) in indices.iter().enumerate() {
-        let plugin = plugins[index];
-        for dependency_id in &plugin.dependencies {
-            let Ok(dependency_rank) = indices.binary_search_by_key(&guid_key(*dependency_id), |&index| guid_key(plugins[index].plugin_id)) else {
-                return Err(PluginDependencyPlanError::MissingDependency {
-                    plugin_id: plugin.plugin_id,
-                    dependency_id: *dependency_id,
-                });
-            };
-            dependents[dependency_rank].push(rank);
-        }
-        indegree[rank] = plugin.dependencies.len();
+    let mut ready = PluginRanks::new();
+    for rank in 0..indices.len() {
+        indegree[rank] = record_dependencies(plugins, indices, rank, &mut dependents)?;
         if indegree[rank] == 0 {
             ready.insert(rank);
         }
@@ -148,6 +139,28 @@ pub fn plan_plugin_load_order(plugins: &[&PluginInspection]) -> Result<Vec<usize
     }
 
     Ok(ordered)
+}
+
+/// Records one reverse dependency per GUID and returns this plugin's indegree.
+fn record_dependencies(
+    plugins: &[&PluginInspection],
+    indices: &[usize],
+    rank: usize,
+    dependents: &mut [Vec<usize>],
+) -> Result<usize, PluginDependencyPlanError> {
+    let plugin = plugins[indices[rank]];
+    let mut seen = PluginRanks::new();
+    let mut count = 0;
+    for &dependency_id in &plugin.dependencies {
+        let dependency_rank = indices
+            .binary_search_by_key(&guid_key(dependency_id), |&index| guid_key(plugins[index].plugin_id))
+            .map_err(|_| PluginDependencyPlanError::MissingDependency { plugin_id: plugin.plugin_id, dependency_id })?;
+        if seen.insert(dependency_rank) {
+            dependents[dependency_rank].push(rank);
+            count += 1;
+        }
+    }
+    Ok(count)
 }
 
 /// Sorts the input permutation first by name, then by GUID for graph lookup.
@@ -201,13 +214,13 @@ fn sort_and_validate_identities(plugins: &[&PluginInspection], indices: &mut [us
 /// Number of consecutive GUID ranks stored per ready-set word.
 const RANKS_PER_WORD: usize = u64::BITS as usize;
 
-/// Fixed bit set of GUID ranks whose dependencies have all been scheduled.
-struct ReadyPlugins {
+/// Fixed bit set for the selected plugins, indexed by GUID order.
+struct PluginRanks {
     /// One bit per possible rank, from least to greatest GUID.
     words: [u64; NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS.div_ceil(RANKS_PER_WORD)],
 }
 
-impl ReadyPlugins {
+impl PluginRanks {
     /// Creates an empty set.
     fn new() -> Self {
         Self {
@@ -215,9 +228,13 @@ impl ReadyPlugins {
         }
     }
 
-    /// Marks a plugin with no remaining dependencies ready to schedule.
-    fn insert(&mut self, rank: usize) {
-        self.words[rank / RANKS_PER_WORD] |= 1 << (rank % RANKS_PER_WORD);
+    /// Inserts a rank and reports whether it was absent.
+    fn insert(&mut self, rank: usize) -> bool {
+        let word = &mut self.words[rank / RANKS_PER_WORD];
+        let mask = 1 << (rank % RANKS_PER_WORD);
+        let fresh = *word & mask == 0;
+        *word |= mask;
+        fresh
     }
 
     /// Removes the ready plugin with the smallest GUID.
@@ -264,6 +281,19 @@ mod tests {
     }
 
     #[test]
+    fn repeated_prerequisites_use_one_dependent_entry() {
+        let dependency = plugin(1, &[]);
+        for copies in [1, 2, NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS + 1] {
+            let dependent = plugin(2, &vec![1; copies]);
+            let plugins = [&dependent, &dependency];
+            let mut dependents = [Vec::new(), Vec::new()];
+            assert_eq!(record_dependencies(&plugins, &[1, 0], 1, &mut dependents), Ok(1));
+            assert_eq!(dependents, [vec![1], vec![]]);
+            assert_eq!(plan_plugin_load_order(&plugins), Ok(vec![1, 0]));
+        }
+    }
+
+    #[test]
     fn rejects_missing_dependencies() {
         assert_eq!(
             plan_plugin_load_order(&[&plugin(2, &[1, 7]), &plugin(1, &[6, 5])]),
@@ -286,7 +316,7 @@ mod tests {
     /// Remainder includes a downstream dependent, while an independent plugin was ordered.
     #[test]
     fn reports_plugins_blocked_by_cycles() {
-        let plugins = [plugin(3, &[1]), plugin(2, &[1]), plugin(4, &[]), plugin(1, &[2])];
+        let plugins = [plugin(3, &[1, 1]), plugin(2, &[1]), plugin(4, &[]), plugin(1, &[2, 2])];
         let error = plan_plugin_load_order(&plugins.each_ref()).unwrap_err();
         let blocked = [guid(1), guid(2), guid(3)];
         assert_eq!(error, PluginDependencyPlanError::DependencyCycle { plugin_ids: blocked.to_vec() });
