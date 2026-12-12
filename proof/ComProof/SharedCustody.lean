@@ -191,36 +191,110 @@ structure SaveRootViews where
   owner : Wire.PresentPair
   dispatch : Wire.PresentPair
 
-/-- Save retains the original pair before selecting the dispatch view. This
-models the custody substep after any independent registry and format checks. -/
-inductive SaveRoot (limit : Nat) (tables : Wire.InterfaceTables identityAt)
-    (root : Shared.SharedBorrow identityAt Wire.iunknown) (facet : Wire.Identity)
+/-- Constructor registration admits the host's fixed signed IPersistable
+member. The symbolic key indexes the registered class's catalog. -/
+structure PersistenceClass (identityAt : Nat → Option Wire.Identity) where
+  catalog : Wire.InterfaceTables identityAt
+  key : Nat
+  persistable : Wire.Identity
+  registered : ∃ table, catalog.lookup key persistable = .ok table
+
+/-- The signed part of live class verification. Equivalent catalogs can have
+different table addresses. Class GUID and schema admission are separate premises. -/
+def PersistenceClass.matches (registration : PersistenceClass identityAt)
+    (live : Wire.InterfaceTables identityAt) (object : Nat) : Prop :=
+  ∀ iid, (registration.catalog.entry registration.key iid).map (·.digest) =
+    (live.entry object iid).map (·.digest)
+
+/-- The live allocation supplies the registered persistence member even when
+its table lives at a different address from the registration's table. -/
+theorem PersistenceClass.select (registration : PersistenceClass identityAt)
+    (live : Wire.InterfaceTables identityAt) (source : Wire.PresentPair)
+    (matched : registration.matches live source.objectWord) :
+    ∃ dispatch, Wire.selectSharedView identityAt live registration.persistable source = .ok dispatch := by
+  obtain ⟨_, required⟩ := registration.registered
+  have signed := matched registration.persistable.iid
+  cases registeredEntry : registration.catalog.entry registration.key registration.persistable.iid with
+  | none => simp [Wire.InterfaceTables.lookup, registeredEntry] at required
+  | some expected =>
+    cases liveEntry : live.entry source.objectWord registration.persistable.iid with
+    | none => simp [registeredEntry, liveEntry] at signed
+    | some actual =>
+      have digests : expected.digest = actual.digest := by
+        simpa [registeredEntry, liveEntry] using signed
+      have exactDigest : expected.digest = registration.persistable.digest := by
+        by_cases sameDigest : expected.digest = registration.persistable.digest
+        · exact sameDigest
+        · simp [Wire.InterfaceTables.lookup, registeredEntry, sameDigest] at required
+      exact ⟨{ source with tableWord := actual.table },
+        by simp [Wire.selectSharedView, Wire.InterfaceTables.lookup, liveEntry, ← digests, exactDigest, Except.map]⟩
+
+/-- Shared discovery first checks its entry limits and verifies the registered
+class against the live catalog. A missing or stale persistence member refuses
+before retain. Further graph, class and format admission are premises of custody.
+The later dispatch uses the admitted member without another ownership credit. -/
+inductive SaveRoot (limit : Nat) (registration : PersistenceClass identityAt)
+    (live : Wire.InterfaceTables identityAt) (root : Shared.SharedBorrow identityAt Wire.iunknown)
     (limits : Shared.RootLimits) (before : World) :
     Except Wire.Error SaveRootViews → World → Prop where
   | gateRefused (held : 0 < (before root.pair.objectWord).owners)
       (gate : Shared.checkGraphRoot limits = .error error) :
-      SaveRoot limit tables root facet limits before (.error error) before
+      SaveRoot limit registration live root limits before (.error error) before
+  | classRefused (held : 0 < (before root.pair.objectWord).owners)
+      (gate : Shared.checkGraphRoot limits = .ok ())
+      (missingMember : Wire.selectSharedView identityAt live registration.persistable root.pair = .error error) :
+      SaveRoot limit registration live root limits before (.error error) before
   | exhausted (gate : Shared.checkGraphRoot limits = .ok ())
+      (matched : registration.matches live root.pair.objectWord)
       (retain : CheckedRetain limit root.pair.objectWord .strong before (.error error) after) :
-      SaveRoot limit tables root facet limits before (.error error) after
+      SaveRoot limit registration live root limits before (.error error) after
   | admitted (gate : Shared.checkGraphRoot limits = .ok ())
+      (matched : registration.matches live root.pair.objectWord)
       (retain : CheckedRetain limit root.pair.objectWord .strong before (.ok ()) after)
-      (selected : Wire.selectSharedView identityAt tables facet root.pair = .ok dispatch) :
-      SaveRoot limit tables root facet limits before (.ok ⟨root.pair, dispatch⟩) after
-  | lookupRefused (gate : Shared.checkGraphRoot limits = .ok ())
-      (retain : CheckedRetain limit root.pair.objectWord .strong before (.ok ()) held)
-      (selected : Wire.selectSharedView identityAt tables facet root.pair = .error error)
-      (release : StepAt limit root.pair.objectWord .releaseStrong held after) :
-      SaveRoot limit tables root facet limits before (.error error) after
+      (selected : Wire.selectSharedView identityAt live registration.persistable root.pair = .ok dispatch) :
+      SaveRoot limit registration live root limits before (.ok ⟨root.pair, dispatch⟩) after
 
-/-- Successful dispatch preserves the object word while retaining the source pair. -/
+/-- A successful retain after class admission always has a dispatch view. -/
+theorem SaveRoot.of_retain {registration : PersistenceClass identityAt}
+    {live : Wire.InterfaceTables identityAt}
+    {root : Shared.SharedBorrow identityAt Wire.iunknown}
+    (gate : Shared.checkGraphRoot limits = .ok ()) (matched : registration.matches live root.pair.objectWord)
+    (retain : CheckedRetain limit root.pair.objectWord .strong before (.ok ()) after) :
+    ∃ dispatch, SaveRoot limit registration live root limits before (.ok ⟨root.pair, dispatch⟩) after := by
+  obtain ⟨dispatch, selected⟩ := registration.select live root.pair matched
+  exact ⟨dispatch, .admitted gate matched retain selected⟩
+
+/-- Successful dispatch preserves the source pair and uses the same object
+with the registered signature. One framed count step accounts for the retain. -/
 theorem SaveRoot.preserves_views {identityAt : Nat → Option Wire.Identity}
-    {tables : Wire.InterfaceTables identityAt}
-    {root : Shared.SharedBorrow identityAt Wire.iunknown} (save : SaveRoot limit tables root facet limits before (.ok views) after) :
+    {registration : PersistenceClass identityAt}
+    {live : Wire.InterfaceTables identityAt}
+    {root : Shared.SharedBorrow identityAt Wire.iunknown}
+    (save : SaveRoot limit registration live root limits before (.ok views) after) :
     views.owner = root.pair ∧ views.dispatch.objectWord = root.pair.objectWord ∧
-      identityAt views.dispatch.tableWord = some facet := by
+      identityAt views.dispatch.tableWord = some registration.persistable ∧
+      StepAt limit root.pair.objectWord .retainStrong before after := by
   cases save with
-  | admitted _ _ selected => exact ⟨rfl, Wire.selected_view_keeps_origin _ selected⟩
+  | admitted _ _ retain selected =>
+    have exactView := Wire.selected_view_keeps_origin _ selected
+    exact ⟨rfl, exactView.1, exactView.2, retain.retained_step⟩
+
+/-- Discovery acquires exactly one strong credit at the source and leaves its
+weak count and every other allocation unchanged. -/
+theorem SaveRoot.retain_counts (save : SaveRoot limit registration live root limits before (.ok views) after) :
+    (after root.pair.objectWord).strong = (before root.pair.objectWord).strong + 1 ∧
+      (after root.pair.objectWord).weak = (before root.pair.objectWord).weak ∧
+      ∀ other, other ≠ root.pair.objectWord → after other = before other := by
+  have retain := save.preserves_views.2.2.2
+  exact ⟨retain.retain_counts.1, retain.retain_counts.2, retain.frame⟩
+
+/-- Gate refusal, persistence-member refusal and checked count exhaustion keep
+the entire count world unchanged. -/
+theorem SaveRoot.refusal_preserves_world (save : SaveRoot limit registration live root limits before (.error error) after) :
+    after = before := by
+  cases save with
+  | gateRefused | classRefused => rfl
+  | exhausted _ _ retain => exact retain.refusal_preserves_world
 
 /-- A downgrade borrows the strong source; its weaker low-level operation alone
 also allows weak-only anchors and cannot establish this precondition. -/
@@ -1259,6 +1333,7 @@ private def implementationIdentityAt (table : Nat) : Option Wire.Identity :=
   | 9 | 19 => some Wire.iunknown
   | 10 | 20 => some identity
   | 11 => some ⟨2, 3⟩
+  | 21 => some ⟨1, 3⟩
   | _ => none
 
 private def tables : Wire.InterfaceTables implementationIdentityAt where
@@ -1279,13 +1354,50 @@ private def field : Shared.SharedBorrow implementationIdentityAt identity := ⟨
 private def saveSource : Shared.SharedBorrow implementationIdentityAt Wire.iunknown :=
   ⟨⟨7, 19⟩, rfl⟩
 
-example : SaveRoot 2 tables saveSource identity ⟨1, 1, 1, 1⟩ (world 1)
-    (.ok ⟨⟨7, 19⟩, ⟨7, 10⟩⟩) (update (world 1) 7 ((world 2) 7)) :=
-  .admitted rfl (.retained (by change 0 < 1; decide) (StepAt.ofLocal (.retainStrong (by decide) (by decide)))) rfl
+/-- The registered view comes from a different address than the live writer. -/
+private def saveClass : PersistenceClass implementationIdentityAt where
+  catalog := { tables with facets := fun object iid =>
+    match iid with
+    | 1 => if object = 7 then some ⟨2, 20, rfl⟩ else tables.facets object 1
+    | other => tables.facets object other }
+  key := 7
+  persistable := identity
+  registered := ⟨20, rfl⟩
 
-example : SaveRoot 2 tables saveSource identity ⟨1, 1, 1, 1⟩ (world 2)
+private theorem save_class_matches : saveClass.matches tables 7 := by
+  intro iid
+  cases iid with
+  | zero => rfl
+  | succ iid => cases iid <;> rfl
+
+private def saveLimits : Shared.RootLimits := ⟨1, 1, 1, 4⟩
+
+example : SaveRoot 2 saveClass tables saveSource saveLimits (world 1)
+    (.ok ⟨⟨7, 19⟩, ⟨7, 10⟩⟩) (update (world 1) 7 ((world 2) 7)) :=
+  .admitted rfl save_class_matches
+    (.retained (by change 0 < 1; decide) (StepAt.ofLocal (.retainStrong (by decide) (by decide)))) rfl
+
+example : SaveRoot 2 saveClass tables saveSource saveLimits (world 2)
     (.error .retainExhausted) (world 2) :=
-  .exhausted rfl (.exhausted (by change 0 < 2; decide) (by change 2 ≤ 2; decide))
+  .exhausted rfl save_class_matches (.exhausted (by change 0 < 2; decide) (by change 2 ≤ 2; decide))
+
+private def stalePersistence : Wire.InterfaceTables implementationIdentityAt :=
+  { tables with facets := fun object iid =>
+    match iid with
+    | 1 => some ⟨3, 21, rfl⟩
+    | other => tables.facets object other }
+
+example : SaveRoot 2 saveClass stalePersistence saveSource saveLimits (world 2)
+    (.error .staleDigest) (world 2) :=
+  .classRefused (by decide) rfl rfl
+
+example : SaveRoot 2 saveClass { tables with facets := fun _ _ => none } saveSource saveLimits (world 1)
+    (.error .wrongIdentity) (world 1) :=
+  .classRefused (by decide) rfl rfl
+
+/-- A nonzero codec depth passes the entry gate even if native class framing
+will refuse it. This example exercises the gate alone. -/
+example : Shared.checkGraphRoot ⟨1, 1, 1, 1⟩ = .ok () := rfl
 
 example : CheckedRetain 2 7 .weak (world 1) (.error .retainExhausted) (world 1) :=
   .exhausted (by change 0 < 1; decide) (by change 2 ≤ 2; decide)
@@ -1312,7 +1424,7 @@ With one credit available, successful decoding spends precisely that last credit
 example : (∀ key, Shared.Valid 2 (world 2 key)) ∧ ((world 2) 7).strong = 2 ∧
     DecodeStrong 2 field 0 1 (world 2) (.error .budgetOutOfRange) (world 2) ∧
     DecodeStrong 2 field 1 0 (world 2) (.error .budgetOutOfRange) (world 2) ∧
-    SaveRoot 2 tables saveSource ⟨2, 3⟩ ⟨1, 0, 1, 1⟩ (world 2) (.error .budgetOutOfRange) (world 2) ∧
+    SaveRoot 2 saveClass stalePersistence saveSource ⟨1, 0, 1, 4⟩ (world 2) (.error .budgetOutOfRange) (world 2) ∧
     DecodeStrong 2 field 1 1 (world 1) (.ok original) (update (world 1) 7 ⟨2, 0, 1, .live⟩) :=
   ⟨saturated_world_valid, rfl, .reject (by decide) rfl, .reject (by decide) rfl, .gateRefused (by decide) rfl,
     .acquire rfl rfl (StepAt.ofLocal (.retainStrong (by decide) (by decide)))⟩

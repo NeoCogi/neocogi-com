@@ -97,7 +97,7 @@ point back to the named Lean definitions and theorems.
 | A thunk passes a present receiver address to storage recovery. An implementation can still reject a conflicting borrow. | [Wire](ComProof/Wire.lean) `present_receiver_passes_original_address` | [Generated thunk](../crates/idl/src/codegen/interface.rs), [boxed storage](../crates/com/src/object/storage.rs), and [scoped gate](../crates/core/src/serialization/scope.rs) |
 | A fixture raw weak borrow source check establishes the exact control or returns an error. Successful typed decode and expired query return one weak credit on the original control, with no strong count change. Budget or lookup rejection leaves every count unchanged. | [Shared](ComProof/Shared.lean) `weakBorrowFromRaw`, and [Shared custody](ComProof/SharedCustody.lean) `DecodeWeak`, `QueryWeak`, `QueryWeak.exact_identity`, `WeakAcquisition.acquired_effect`, `WeakAcquisition.rejected_effect`, and `expired_weak_query_preserves_control` | [`testing::weak_borrow_from_raw`](../crates/core/src/testing.rs), `ComWeak::query` in [weak.rs](../crates/core/src/weak.rs), weak decoding in [value.rs](../crates/core/src/value.rs), and [`expired_query_retains_a_second_weak_owner`](../crates/core/src/lifetime/tests.rs) |
 | The explicit `try_into_raw_owner` and `check_raw` factory helpers check status, both words and exact identity. The shared-owner fixture checks its raw pair directly. Complete rejection releases the transferred credit at its original allocation. Converting a raw borrow source returns the original exact pair or an error. A shared field decoder and the unsafe clone entry acquire one credit from the established pair. | [Wire](ComProof/Wire.lean) `trySharedFromRaw`, `malformed_shared_has_no_custody`, `rejected_shared_releases_original` and [Shared](ComProof/Shared.lean) `shared_borrow_from_raw_preserves_words`, `incomplete_input_cannot_supply_borrow`, and [Shared custody](ComProof/SharedCustody.lean) `shared_borrow_retains_original` | `NcFactoryResult` in [factory_result.rs](../crates/core/src/factory_result.rs), `testing::{try_shared_from_raw, shared_borrow_from_raw, clone_shared_from_raw}` in [testing.rs](../crates/core/src/testing.rs) and shared `ComValue::decode_value` in [value.rs](../crates/core/src/value.rs) |
-| The four graph entry bounds are checked without consuming a value or object. Successful discovery retains the original IUnknown pair and separately borrows the exact persistence view. | [Shared](ComProof/Shared.lean) `checkGraphRoot` and [Shared custody](ComProof/SharedCustody.lean) `SaveRoot.preserves_views` | [Graph entry bounds](../crates/host/src/persistence/graph_limits.rs) and [save traversal](../crates/host/src/persistence/graph_save.rs) |
+| Shared save checks the four nonzero entry bounds before discovery. The registered exact persistence member and live signed catalog establish dispatch on the same allocation. Successful discovery retains the original IUnknown pair once. Gate, persistence-member and retain refusal preserve counts. | [Shared](ComProof/Shared.lean) `checkGraphRoot` and [Shared custody](ComProof/SharedCustody.lean) `PersistenceClass.select`, `SaveRoot.of_retain`, `SaveRoot.preserves_views`, `SaveRoot.refusal_preserves_world` | [Graph entry bounds](../crates/host/src/persistence/graph_limits.rs), [constructor and live catalog admission](../crates/host/src/persistence/constructor_registry.rs), and [save traversal](../crates/host/src/persistence/graph_save.rs) |
 | A checked strong or weak retain may refuse at its count limit despite a genuine source credit. Refusal leaves the count world unchanged. A held weak token can retain expired storage. | [Shared custody](ComProof/SharedCustody.lean) `CheckedRetain.refusal_preserves_world` and [Shared](ComProof/Shared.lean) `Step` | [Checked borrow retention](../crates/core/src/owner_borrow.rs), [lifetime operations and allocator boundary](../crates/core/src/lifetime.rs), and [checked counter tests](../crates/core/src/lifetime/tests.rs) |
 | A generated owner borrow admits a complete exact Arc or Box pair or a present weak control. Exact IUnknown weak inputs use slot zero. A signed non-root weak input uses the catalog. Import acquires no credit. | [Wire](ComProof/Wire.lean) `checkOwnerBorrow` and `root_weak_owner_borrow` | [Owner borrow importers](../crates/core/src/owner_borrow.rs), [generated caller cases](../tests/com/integration-tests/borrowed_calls.rs), and [native C cases](../tests/com/integration-tests/fixtures/native-c-abi/native/caller.c) |
 | A bound registration compares its signed root once. The host forwards the signed status, including +1, and the exact success credit. Typed acquisition preserves the supplied table. Erased acquisition selects the implementation’s `IUnknown` vtable at index zero on the original allocation. A separate raw importer can reject a complete proposal and release its credit once. | [Shared custody](ComProof/SharedCustody.lean) `bindRoot`, `BoundRoot.acquire`, `bound_factory_returns_implementation_iunknown`, `PublishFactory`, `settle_rejected_factory_transfer`, `SettleAt.no_replay` | [Factory result](../crates/core/src/factory_result.rs), [host acquisition](../crates/host/src/factory_acquisition.rs), [SDK acquisition](../crates/com/src/runtime/plugin.rs) |
@@ -139,6 +139,11 @@ including the inherited callback through an exclusive first base.
 [BorrowCall](ComProof/BorrowCall.lean) models the invocation using stable live
 edge identities. Beginning a call reserves the receiver and separately reborrows
 each present interface argument with the access declared for that parameter.
+Immediate access dependencies leave a source with its declared access, shared
+access, or no access, according to whether it has zero claims, shared readers,
+or one writer. The preservation proof follows these dependencies through call
+entry, argument release, nested callbacks, and return. A lifetime-only edge
+keeps its source live without reserving access.
 An absent optional argument creates no edge. Returning from the method ends its
 borrow of each argument’s source, even when the callback receives an unrelated
 field. Generated Rust methods take `ComMut<'_, I>` by value. Passing a named
@@ -223,7 +228,15 @@ implicit weak decrement. Rust borrows the actual weak token until
 `ComWeak::upgrade(&self)` returns.
 
 `SharedCustody.lean` applies count transitions at original object and control
-addresses. A checked shared transfer starts with a credit declared for that
+addresses. The save custody proof begins with the fixed signed persistence
+member admitted at registration. The live-class catalog check lets dispatch
+use the live table, even when the registered table has another address. The
+four nonzero graph entry bounds establish only the initial gate. Native
+class framing additionally requires codec depth of at least four and admits
+element and value allowances. The proof treats those checks and format
+opening as premises of the retain step.
+
+A checked shared transfer starts with a credit declared for that
 invocation and counted on the genuine shared header at the original address.
 For promotion, a proof-only ledger keys the credit by the allocation lifetime
 and the invocation ID. The CAS records the requested identity in a fresh entry.

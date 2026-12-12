@@ -696,15 +696,26 @@ module BorrowCall =
         frame.Edges |> Map.values |> Seq.exists (fun edge -> edge.Depends |> List.exists (fun (parent, _) -> parent = key))
 
     let private permits held taken = taken = Access.Shared || held = Access.Exclusive
+
+    // Lifetime-only edges are omitted by uses. Even a malformed list with
+    // both kinds of reservation refuses further access in either order.
+    let private accessAfterUses declared = function
+        | [] -> Some declared
+        | uses when List.contains Access.Exclusive uses -> None
+        | _ -> Some Access.Shared
+
     let private available frame edge taken =
-        let borrow: Borrow.Borrow = { Scope = Scope.Ordinary; Mode = edge.View.Mode; Source = Source.Reborrow }
-        let tree =
-            uses edge.Key frame
-            |> List.foldBack (fun access older ->
-                match access with
-                | Access.Exclusive -> Tree.Writing (edge.View.Place, access, borrow, Tree.Idle)
-                | Access.Shared -> Tree.Reading (edge.View.Place, borrow, Tree.Idle, older)) <| Tree.Idle
-        borrowSourceAccess edge.View.Access tree |> Option.exists (fun current -> permits current taken)
+        accessAfterUses edge.View.Access (uses edge.Key frame)
+        |> Option.exists (fun current -> permits current taken)
+
+    /// Each source has one writer or any number of readers.
+    let validReservations frame =
+        frame.Edges |> Map.values |> Seq.collect _.Depends
+        |> Seq.choose (fun (key, access) -> Option.map (fun _ -> key) access)
+        |> Seq.distinct
+        |> Seq.forall (fun key ->
+            let children = uses key frame
+            children = [Access.Exclusive] || List.forall ((=) Access.Shared) children)
 
     let private install frame view origin parents =
         let edge = { Key = frame.Next; View = view; Origin = origin; Depends = parents }
@@ -1171,23 +1182,28 @@ module SharedCustody =
                 stepAt limit control (Shared.Ordinary action) before
                 |> Option.map (fun retained -> Ok (), retained.After)
 
-    /// The entered graph retains its IUnknown pair and uses a separate borrowed
-    /// persistence view. Other host admission steps are premises of this model.
-    let saveRoot limit lookup persistence (root: Shared.SharedBorrow) limits before =
+    /// The host's fixed signed IPersistable member admitted from registration.
+    type PersistenceClass = private PersistenceClass of Wire.Identity
+
+    let persistenceClass (registered: Wire.InterfaceTables) registeredKey persistence =
+        registered.Lookup registeredKey persistence |> Result.map (fun _ -> PersistenceClass persistence)
+
+    /// The relevant live facet is verified before the checked retain. Class
+    /// identity, the other signed facets and format framing have their own checks.
+    let saveRoot limit (PersistenceClass persistence) (live: Wire.InterfaceTables) (root: Shared.SharedBorrow) limits before =
         let source = root.View
-        withOwner source before (fun () ->
-            match Shared.checkGraphRoot limits with
-            | Error error -> Some (Error error, before)
-            | Ok () ->
-                match checkedRetain limit Strong source.ObjectWord before with
-                | Some (Ok (), held) ->
-                    match Wire.selectSharedView lookup persistence source with
-                    | Ok dispatch -> Some (Ok (source, dispatch), held)
-                    | Error error ->
-                        stepAt limit source.ObjectWord (Shared.Ordinary Shared.ReleaseStrong) held
-                        |> Option.map (fun released -> Error error, released.After)
-                | Some (Error error, unchanged) -> Some (Error error, unchanged)
-                | None -> None)
+        if root.Signed <> live.IUnknownIdentity then None
+        else
+            withOwner source before (fun () ->
+                match Shared.checkGraphRoot limits with
+                | Error error -> Some (Error error, before)
+                | Ok () ->
+                    match Wire.selectSharedView live.Lookup persistence source with
+                    | Error error -> Some (Error error, before)
+                    | Ok dispatch ->
+                        checkedRetain limit Strong source.ObjectWord before
+                        |> Option.map (fun (retained, after) ->
+                            (retained |> Result.map (fun () -> source, dispatch)), after))
 
     /// WeakAcquisition needs an actual explicit source token for both checked outcomes.
     /// The preflight only runs while that token is held. Expired values can still retain.
@@ -2080,6 +2096,30 @@ module BorrowExamples =
             { Edges = [owner 0UL Access.Exclusive; owner 1UL Access.Exclusive; owner 2UL Access.Shared]
                       |> List.map (fun edge -> edge.Key, edge) |> Map.ofList
               Next = 3UL; Issued = Set.empty; Delivered = Set.empty }
+        let withReservations accesses =
+            accesses |> List.mapi (fun index access ->
+                let edge = owner (3UL + uint64 index) Access.Shared
+                { edge with Origin = BorrowCall.Reborrow Scope.Ordinary; Depends = [(0UL, access)] })
+            |> List.fold (fun (frame: BorrowCall.Frame) edge -> { frame with Edges = Map.add edge.Key edge frame.Edges }) baseFrame
+            |> fun frame -> { frame with Next = 3UL + uint64 (List.length accesses) }
+        let canBorrow access frame =
+            BorrowCall.reborrow 0UL Scope.Ordinary access frame |> Option.isSome
+        let lifetimeOnly = withReservations [None]
+        require "a lifetime-only edge blocks finish without spending source access"
+            (canBorrow Access.Exclusive lifetimeOnly && BorrowCall.finish 0UL BorrowCall.Owner lifetimeOnly = None)
+        let sharedSiblings = withReservations [Some Access.Shared; Some Access.Shared]
+        require "shared siblings preserve only shared access"
+            (BorrowCall.validReservations sharedSiblings && canBorrow Access.Shared sharedSiblings
+             && not (canBorrow Access.Exclusive sharedSiblings))
+        let soleWriter = withReservations [Some Access.Exclusive]
+        require "a sole writer suspends all access but is a lawful reservation"
+            (BorrowCall.validReservations soleWriter && not (canBorrow Access.Shared soleWriter)
+             && not (canBorrow Access.Exclusive soleWriter))
+        for reservations in [[Access.Shared; Access.Exclusive]; [Access.Exclusive; Access.Shared]; [Access.Exclusive; Access.Exclusive]] do
+            let frame = reservations |> List.map Some |> withReservations
+            require "any malformed writer combination suspends all access in either order"
+                (not (BorrowCall.validReservations frame)
+                 && not (canBorrow Access.Shared frame) && not (canBorrow Access.Exclusive frame))
         let make invocation receiver borrowSource receiverAccess taken returned (target: BorrowCall.View) delivery (frame: BorrowCall.Frame) =
             let slot = { DeclaringInterface = 4UL; Ordinal = invocation }
             let recv = frame.Edges[receiver].View
@@ -2101,7 +2141,10 @@ module BorrowExamples =
             context, selected
         let openCall (ctx, selected: BorrowCall.Selection) frame =
             let call, reserved = BorrowCall.beginCall ctx selected.Grant.Invocation frame |> Option.get
-            call, BorrowCall.deliver ctx call reserved |> Option.get
+            let delivered = BorrowCall.deliver ctx call reserved |> Option.get
+            require "call entry and delivery preserve direct reservation validity"
+                (BorrowCall.validReservations reserved && BorrowCall.validReservations delivered)
+            call, delivered
         let present body = BorrowCall.Present ([], body, [])
         let absence = BorrowCall.Absence ([], [])
         let readView key =
@@ -2130,7 +2173,8 @@ module BorrowExamples =
         require "the result cannot end before its joined worker" (BorrowCall.finish 4UL result worker = None)
         let released = worker |> BorrowCall.finish 5UL (BorrowCall.Reborrow Scope.Worker) |> Option.bind (BorrowCall.finish 4UL result)
                        |> Option.bind (BorrowCall.returnFrom ordinary) |> Option.get
-        require "ordinary last use releases its mutable receiver" (Option.isSome (BorrowCall.finish 0UL BorrowCall.Owner released))
+        require "ordinary last use releases its mutable receiver and preserves valid reservations"
+            (BorrowCall.validReservations released && Option.isSome (BorrowCall.finish 0UL BorrowCall.Owner released))
 
         let child = { baseFrame.Edges[0UL].View with Place = descend (root 0UL) [0UL]; Object = 51n }
         let _, carrying = openCall (make 1UL 0UL 0UL Access.Exclusive Access.Exclusive Access.Exclusive child Delivery.Ordinary baseFrame) baseFrame
@@ -2484,6 +2528,7 @@ module SharedExamples =
         | 10n | 13n -> Some rootIdentity
         | 11n | 14n -> Some facetAIdentity
         | 12n -> Some facetBIdentity
+        | 15n -> Some (identity facetAIdentity.Iid 5uy)
         | _ -> None
 
     let private knownControl control = control = 7n || control = 8n
@@ -2595,20 +2640,12 @@ module SharedExamples =
         require "shared borrow source rejects half-null shape" (partialBorrow = Error Wire.MalformedPair)
         require "strong decode retains the exact original pair"
             (decode 3I borrowSource 1I 1I before = Some (Ok alternateRoot, retained))
-        let limits = { Types = 1I; Objects = 1I; ObjectDepth = 1I; CodecDepth = 1I }
         let full = Map.add 7n (state 3I 0I 1I Live) world
         require "the saturated allocation and its neighbors satisfy both count bounds"
             (full |> Map.forall (fun _ snapshot -> valid 3I snapshot))
-        let inactive _ _ = failwith "entry refusal reached interface table lookup"
-        for zero in [{ limits with Types = 0I }; { limits with Objects = 0I }
-                     { limits with ObjectDepth = 0I }; { limits with CodecDepth = 0I }] do
-            require "all four graph bounds admit before acquisition"
-                (saveRoot 3I inactive facetAIdentity borrowSource zero full = Some (Error Wire.BudgetOutOfRange, full))
         for values, depth in [0I, 1I; 1I, 0I] do
             require "strong field budget precedes retain even at capacity"
                 (decode 3I borrowSource values depth full = Some (Error Wire.BudgetOutOfRange, full))
-        require "an admitted graph can still refuse at its checked retain ceiling"
-            (saveRoot 3I inactive facetAIdentity borrowSource limits full = Some (Error Wire.RetainExhausted, full))
         let lastCredit = Map.add 7n (state 2I 0I 1I Live) before
         require "a successful field retain spends the last available credit"
             (decode 3I borrowSource 1I 1I lastCredit = Some (Ok alternateRoot, full))
@@ -2620,11 +2657,6 @@ module SharedExamples =
         let pendingOnly = Map.add 7n (state 0I 1I 1I Live) world
         require "a pending promotion alone cannot supply a typed strong borrow source"
             (decode 3I borrowSource 0I 0I pendingOnly = None && (downgrade 3I owner expiredWorld |> Option.isNone))
-        require "save keeps the original owner and borrows a separate signed persistence view"
-            (checkGraphRoot limits = Ok ()
-             && saveRoot 2I lookup facetAIdentity borrowSource limits before = Some (Ok (alternateRoot, pair 7n 11n), retained))
-        require "selection refusal releases the temporarily retained original credit"
-            (saveRoot 3I lookup stale borrowSource limits before = Some (Error Wire.StaleDigest, before))
         let observer, afterDowngrade = downgrade 4I owner before |> some "weak retained"
         require "downgrade retains the original control and signed interface"
             (observer.Control = 7n && observer.Identity = rootIdentity && afterDowngrade = Map.add 7n (state 1I 0I 2I Live) world)
@@ -2649,6 +2681,35 @@ module SharedExamples =
         require "two facets share one owner domain"
             (selectedA = pair 7n 11n && selectedB = pair 7n 12n && two[7n].Strong = 3I
              && one[8n] = world[8n] && two[8n] = world[8n] && droppedB.After = world)
+
+    // The registered signed member is at table 14. Live discovery on object 7
+    // retains its original IUnknown pair and borrows the equivalent table 11.
+    let private checkSaveRoot () =
+        let persistence = facetAIdentity
+        let registered = Wire.interfaceTables identityAt rootIdentity [(90n, [13n; 14n; 12n])]
+        let registration = persistenceClass registered 90n persistence |> ok
+        let missing = Wire.interfaceTables identityAt rootIdentity [(7n, [10n; 12n])]
+        let staleLive = Wire.interfaceTables identityAt rootIdentity [(7n, [10n; 15n; 12n])]
+        let root = sharedBorrowFromRaw identityAt rootIdentity (Wire.toRaw alternateRoot) |> ok
+        let limits = { Types = 1I; Objects = 1I; ObjectDepth = 1I; CodecDepth = 4I }
+        let full = Map.add 7n (state 2I 0I 1I Live) world
+        let save = saveRoot 2I registration
+        require "registration requires the fixed exact persistence member"
+            (persistenceClass missing 7n persistence = Error Wire.WrongIdentity)
+        require "the entry gate alone passes a depth too small for native class framing"
+            (checkGraphRoot { limits with CodecDepth = 1I } = Ok ())
+        for zero in [{ limits with Types = 0I }; { limits with Objects = 0I }
+                     { limits with ObjectDepth = 0I }; { limits with CodecDepth = 0I }] do
+            require "all four entry bounds precede catalog selection and acquisition"
+                (save staleLive root zero full = Some (Error Wire.BudgetOutOfRange, full))
+        for before in [world; full] do
+            require "missing or stale live persistence membership refuses before retention"
+                (save missing root limits before = Some (Error Wire.WrongIdentity, before)
+                 && save staleLive root limits before = Some (Error Wire.StaleDigest, before))
+        require "an admitted live class can still exhaust the checked retain"
+            (save tables root limits full = Some (Error Wire.RetainExhausted, full))
+        require "save keeps the exact owner pair and uses the live persistence table"
+            (save tables root limits world = Some (Ok (alternateRoot, pair 7n 11n), full))
 
     let private checkWeak () =
         // Rust with one live ComArc.
@@ -3003,6 +3064,7 @@ module SharedExamples =
     let run () =
         checkLocal ()
         checkStrongSelection ()
+        checkSaveRoot ()
         checkWeak ()
         checkFactory ()
         checkTypedOutput ()

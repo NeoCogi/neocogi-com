@@ -4,8 +4,8 @@ import ComProof.Borrow
 # Receiver reservations and live borrow sources
 
 A call can borrow the receiver and a separate source. Each live edge has a
-stable name until it ends. The local reader/writer tree supplies the remaining
-access at each edge. Rust supplies the initial live roots, valid field
+stable name until it ends. Immediate reservations determine the access still
+available through an edge. Rust supplies the initial live roots, valid field
 projections, compatible physical aliasing for separately borrowed roots, and lexical worker
 joins. Separate shared handles may designate the same allocation.
 The edge and invocation identifiers are proof data.
@@ -48,6 +48,9 @@ structure Frame where
 
 def Frame.find (f : Frame) (key : Nat) : Option Edge := f.edges.find? (·.key == key)
 
+private theorem Frame.find_key {f : Frame} {edge : Edge} (found : f.find key = some edge) : edge.key = key :=
+  beq_iff_eq.mp (List.find?_some (p := fun edge : Edge => edge.key == key) found)
+
 /-- Receiver and argument reservations, local reborrows, and results held
 privately by a Rust implementation belong to that invocation. -/
 def Edge.implementationCall (edge : Edge) : Option Nat :=
@@ -69,28 +72,111 @@ private def borrowOrigin (actor : Option Nat) (scope : Scope) : Origin :=
   | some id => .implementationBorrow id scope
   | none => .reborrow scope
 
-def Frame.uses (f : Frame) (key : Nat) : List Access :=
-  f.edges.flatMap fun e => e.depends.filterMap fun (parent, access) => if parent == key then access else none
+private def Edge.uses (edge : Edge) (key : Nat) : List Access :=
+  edge.depends.filterMap fun (parent, access) => if parent == key then access else none
+
+/-- The actual access reservations on a source. Lifetime-only dependencies
+are still visible to `hasDependent`. -/
+def Frame.uses (f : Frame) (key : Nat) : List Access := f.edges.flatMap (·.uses key)
 
 def Frame.hasDependent (f : Frame) (key : Nat) : Bool :=
   f.edges.any fun e => e.depends.any fun dep => dep.1 == key
 
-/-- The local borrow tree under one live edge. Immediate reborrows determine which
-access the borrow source can still take. Their descendants keep them live. -/
-def reservations (v : View) : List Access → Tree
-  | [] => .idle
-  | .exclusive :: _ => .writing v.place .exclusive ⟨.ordinary, v.mode, .reborrow⟩ .idle
-  | .shared :: tail => .reading v.place ⟨.ordinary, v.mode, .reborrow⟩ .idle (reservations v tail)
+/-- Exclusive reservations suspend all source access. Readers still permit
+shared access. Empty reservation lists use the original access. -/
+def accessAfterUses (original : Access) (uses : List Access) : Option Access :=
+  if uses.any (· == .exclusive) then none
+  else if uses.isEmpty then some original
+  else some .shared
+
+/-- Direct reservations consist of a sole writer or any number of readers. -/
+def ValidUses (uses : List Access) : Prop :=
+  uses = [.exclusive] ∨ ∀ a ∈ uses, a = .shared
+
+/-- Every borrow source in the frame follows the same reservation rule. -/
+def Frame.validReservations (f : Frame) : Prop := ∀ key, ValidUses (f.uses key)
 
 def permitsAccess (held taken : Access) : Bool := taken == .shared || held == .exclusive
 
 def Frame.available (f : Frame) (edge : Edge) (taken : Access) : Bool :=
-  match borrowSourceAccess edge.view.access (reservations edge.view (f.uses edge.key)) with
-  | none => false
-  | some access => permitsAccess access taken
+  (accessAfterUses edge.view.access (f.uses edge.key)).any (permitsAccess · taken)
 
-def Frame.install (f : Frame) (view : View) (origin : Origin) (dependencies : List (Nat × Option Access)) : Frame :=
+/-- Install an edge after its source access has been checked. -/
+private def Frame.install (f : Frame) (view : View) (origin : Origin) (dependencies : List (Nat × Option Access)) : Frame :=
   { f with next := f.next + 1, edges := ⟨f.next, view, origin, dependencies⟩ :: f.edges }
+
+/-- The shared-only nonempty case has the same remaining access as the
+reader branch of the single-tree model. -/
+theorem accessAfterUses_readers {original : Access} {a : Access} {uses : List Access}
+    (readers : ∀ reader ∈ a :: uses, reader = .shared) :
+    accessAfterUses original (a :: uses) = some .shared := by
+  have noWriter : (a :: uses).any (· == .exclusive) = false := List.any_eq_false.mpr fun reader member => by
+    simp [readers reader member]
+  simp [accessAfterUses, noWriter]
+
+private theorem exclusive_available {original : Access} {uses : List Access}
+    (allowed : (accessAfterUses original uses).any (permitsAccess · .exclusive) = true) :
+    uses = [] ∧ original = .exclusive := by
+  cases uses with
+  | nil => cases original <;> simp_all [accessAfterUses, permitsAccess, Option.any]
+  | cons a uses =>
+    unfold accessAfterUses at allowed
+    split at allowed <;> simp [permitsAccess, Option.any] at allowed
+
+private theorem ValidUses.prepend {original taken : Access}
+    (valid : ValidUses uses)
+    (allowed : (accessAfterUses original uses).any (permitsAccess · taken) = true) :
+    ValidUses (taken :: uses) := by
+  cases taken with
+  | exclusive => exact .inl (by rw [(exclusive_available allowed).1])
+  | shared =>
+    rcases valid with writer | readers
+    · simp [writer, accessAfterUses, Option.any] at allowed
+    · exact .inr (by simpa using readers)
+
+private theorem ValidUses.sublist (valid : ValidUses uses) (subset : List.Sublist remaining uses) :
+    ValidUses remaining := by
+  rcases valid with writer | readers
+  · subst uses
+    cases remaining with
+    | nil => exact .inr (by simp)
+    | cons a remaining =>
+      have same : a = .exclusive := by simpa using subset.subset List.mem_cons_self
+      have empty : remaining = [] := by
+        have length := subset.length_le
+        simp at length
+        exact length
+      exact .inl (by simp [same, empty])
+  · exact .inr (fun a member => readers a (subset.subset member))
+
+private theorem Frame.install_preserves {f : Frame} {source : Edge}
+    (valid : f.validReservations) (allowed : f.available source taken = true)
+    (single : ∀ key, (Edge.mk f.next view origin dependencies).uses key =
+      if key = source.key then [taken] else []) :
+    (f.install view origin dependencies).validReservations := by
+  intro key
+  simp only [Frame.install, Frame.uses, List.flatMap_cons, single]
+  split
+  · rename_i same
+    subst key
+    exact (valid source.key).prepend allowed
+  · exact valid key
+
+private theorem Frame.install_borrow_preserves {f : Frame} {source : Edge}
+    (valid : f.validReservations) (allowed : f.available source taken = true) :
+    (f.install view origin [(source.key, some taken)]).validReservations := by
+  apply Frame.install_preserves valid allowed
+  intro key
+  by_cases same : key = source.key <;> simp [Edge.uses, same, Ne.symm]
+
+private theorem guard_passed {condition : Bool} {next : Option α}
+    (step : (do guard condition; next) = some after) :
+    condition = true ∧ next = some after := by
+  cases condition with
+  | false =>
+    change (none : Option α) = some after at step
+    contradiction
+  | true => exact ⟨rfl, by simpa [guard, Option.bind_eq_bind] using step⟩
 
 /-- A scope ends only when every dependent edge, including a joined worker, has ended. -/
 def Frame.finish (f : Frame) (key : Nat) (origin : Origin) : Option Frame := do
@@ -107,12 +193,51 @@ theorem finish_needs_no_dependents (done : Frame.finish f key origin = some afte
   · simp [dependent, guard] at done
     contradiction
 
+private theorem uses_filter_sublist (edges : List Edge) (keep : Edge → Bool) (key : Nat) :
+    List.Sublist ((edges.filter keep).flatMap (·.uses key)) (edges.flatMap (·.uses key)) := by
+  induction edges with
+  | nil => exact .slnil
+  | cons edge rest ih =>
+    by_cases kept : keep edge
+    · simp only [List.filter_cons, kept, if_true, List.flatMap_cons]
+      exact (List.Sublist.refl _).append ih
+    · simp only [List.filter_cons, kept, if_false, List.flatMap_cons]
+      exact ih.trans (List.sublist_append_right _ _)
+
+/-- Ending a leaf removes some immediate reservations and cannot create one. -/
+theorem Frame.finish_preserves (done : Frame.finish f key origin = some after)
+    (valid : f.validReservations) : after.validReservations := by
+  unfold Frame.finish at done
+  cases found : f.find key with
+  | none => simp [found, Option.bind_eq_bind] at done
+  | some edge =>
+    simp only [found, Option.bind_eq_bind, Option.some_bind] at done
+    have same := Option.some.inj (guard_passed done).2
+    subst after
+    exact fun parent => (valid parent).sublist (uses_filter_sublist _ _ parent)
+
 /-- Reborrow a borrow source visible to the acting Rust scope, checking access and
 signed worker permissions. -/
 def Frame.reborrow (f : Frame) (key : Nat) (scope : Scope) (taken : Access) (actor : Option Nat := none) : Option Frame := do
   let source ← f.find key
   guard (source.visibleTo actor && f.available source taken && (scope != .worker || canSend source.view.mode taken))
   return f.install { source.view with access := taken } (borrowOrigin actor scope) [(key, some taken)]
+
+/-- A successful reborrow preserves the reader/writer rule on each source. -/
+theorem Frame.reborrow_preserves {f : Frame}
+    (step : f.reborrow key scope taken actor = some after) (valid : f.validReservations) :
+    after.validReservations := by
+  unfold Frame.reborrow at step
+  cases found : f.find key with
+  | none => simp [found, Option.bind_eq_bind] at step
+  | some source =>
+    simp only [found, Option.bind_eq_bind, Option.some_bind] at step
+    obtain ⟨allowed, done⟩ := guard_passed step
+    simp only [Bool.and_eq_true] at allowed
+    have same := Option.some.inj done
+    subst after
+    rw [← Frame.find_key found]
+    exact Frame.install_borrow_preserves valid allowed.1.2
 
 /-- Rust spelling chosen by the invoking binding for the same signed native slot. -/
 inductive Projection where
@@ -180,6 +305,35 @@ private def reserveArguments (actor : Option Nat) (call : Nat) (frame : Frame) :
       return ((key, frame.next) :: rest, after)
   | _, _ => none
 
+private theorem reserveArguments_preserves
+    (step : reserveArguments actor call f parameters sources = some (reserved, after))
+    (valid : f.validReservations) : after.validReservations := by
+  induction parameters generalizing f sources reserved after with
+  | nil =>
+    cases sources with
+    | nil =>
+      simp only [reserveArguments, Option.some.injEq, Prod.mk.injEq] at step
+      exact step.2 ▸ valid
+    | cons => simp [reserveArguments] at step
+  | cons param ps ih =>
+    cases sources with
+    | nil => simp [reserveArguments] at step
+    | cons selection sources =>
+      cases selection with
+      | none =>
+        simp only [reserveArguments, Option.bind_eq_bind] at step
+        exact ih (guard_passed step).2 valid
+      | some key =>
+        simp only [reserveArguments, Option.bind_eq_bind] at step
+        obtain ⟨source, found, step⟩ := Option.bind_eq_some.mp step
+        obtain ⟨allowed, step⟩ := guard_passed step
+        simp only [Bool.and_eq_true] at allowed
+        obtain ⟨⟨_, _⟩, tail, done⟩ := Option.bind_eq_some.mp step
+        obtain rfl := (Prod.mk.inj (Option.some.inj done)).2
+        have nextValid := Frame.install_borrow_preserves (view := { source.view with access := param.access })
+          (origin := .argument call) valid allowed.2
+        exact ih tail (by simpa only [Frame.find_key found] using nextValid)
+
 /-- The execution rule supplies the invoking scope. Parameter reservation uses
 the same scope for every source and issues a fresh invocation only on success. -/
 private def beginCallFrom (actor : Option Nat) (context : Context) (f : Frame) (call : Nat) : Option (Call × Frame) := do
@@ -200,6 +354,24 @@ private def beginCallFrom (actor : Option Nat) (context : Context) (f : Frame) (
 /-- Entry from the top-level Rust caller, which holds no implementation's private edges. -/
 def beginCall (context : Context) (f : Frame) (call : Nat) := beginCallFrom none context f call
 
+private theorem beginCallFrom_preserves
+    (step : beginCallFrom actor context f invocation = some (call, after))
+    (valid : f.validReservations) : after.validReservations := by
+  simp only [beginCallFrom, Option.bind_eq_bind] at step
+  obtain ⟨_, _, step⟩ := Option.bind_eq_some.mp step
+  obtain ⟨receiver, _, step⟩ := Option.bind_eq_some.mp step
+  obtain ⟨allowed, step⟩ := guard_passed step
+  simp only [Bool.and_eq_true] at allowed
+  obtain ⟨⟨_, _⟩, arguments, done⟩ := Option.bind_eq_some.mp step
+  obtain rfl := (Prod.mk.inj (Option.some.inj done)).2
+  have reserved := reserveArguments_preserves arguments (Frame.install_borrow_preserves valid allowed.2)
+  exact reserved
+
+private def resultSource (f : Frame) (call : Call) (reserved : Edge) : Option Edge :=
+  let s := call.selection
+  if s.receiver == s.borrowSource then some reserved
+  else f.find ((call.arguments.lookup s.borrowSource).getD s.borrowSource)
+
 /-- The result borrows the actual implementation borrow source and keeps the caller reservation alive.
 If they are the same original edge, project through the reservation exactly once. -/
 def installResult (context : Context) (call : Call) (f : Frame) : Option Frame := do
@@ -208,20 +380,17 @@ def installResult (context : Context) (call : Call) (f : Frame) : Option Frame :
   guard (context.selected g.invocation == some s && !f.delivered.contains g.invocation)
   let reserved ← f.find call.reservation
   guard (reserved.origin == .reservation g.invocation)
-  let sharedEdge := s.receiver == s.borrowSource
-  let source ← if sharedEdge then some reserved else f.find ((call.arguments.lookup s.borrowSource).getD s.borrowSource)
+  let source ← resultSource f call reserved
   -- A signed grant also needs the source in the supplying implementation's scope.
   guard (source.visibleTo (some g.invocation) && source.view.access == g.borrowSourceAccess && source.view.mode == g.borrowSourceMode &&
     f.available source s.taken && permitsAccess s.taken g.access)
-  let samePlace := source.view.place == g.borrowSource
-  if samePlace then
-    guard (source.view.object == g.borrowSourceObject &&
-      (!g.mode.send || source.view.mode.send) && (!g.mode.sync || source.view.mode.sync))
-  else
-    guard (source.view.place.rootId == g.borrowSource.rootId &&
+  guard (if source.view.place == g.borrowSource then
+      source.view.object == g.borrowSourceObject &&
+        (!g.mode.send || source.view.mode.send) && (!g.mode.sync || source.view.mode.sync)
+    else source.view.place.rootId == g.borrowSource.rootId &&
       source.view.place.fields.isPrefixOf g.borrowSource.fields &&
       context.fieldAt source g.borrowSource == some g.borrowSourceObject)
-  let deps := if sharedEdge then [(reserved.key, some s.taken)]
+  let deps := if s.receiver == s.borrowSource then [(reserved.key, some s.taken)]
     else [(reserved.key, none), (source.key, some s.taken)]
   let result := f.install ⟨g.borrowSource, g.borrowSourceObject, g.mode, g.access⟩ (.result g s.delivery call.invokedBy) deps
   return { result with delivered := g.invocation :: f.delivered }
@@ -231,6 +400,31 @@ slot. A dependent native reader can only provide through that actual source. -/
 structure Deliver (context : Context) (call : Call) (before after : Frame) : Prop where
   signed : context.results.MatchesGrant call.selection.grant call.selection.delivery
   step : installResult context call before = some after
+
+private theorem installResult_preserves (step : installResult context call f = some after)
+    (valid : f.validReservations) : after.validReservations := by
+  simp only [installResult, Option.bind_eq_bind] at step
+  obtain ⟨_, step⟩ := guard_passed step
+  obtain ⟨receiver, _, step⟩ := Option.bind_eq_some.mp step
+  obtain ⟨_, step⟩ := guard_passed step
+  obtain ⟨source, selected, step⟩ := Option.bind_eq_some.mp step
+  obtain ⟨allowed, step⟩ := guard_passed step
+  simp only [Bool.and_eq_true] at allowed
+  obtain ⟨_, done⟩ := guard_passed step
+  obtain rfl := Option.some.inj done
+  apply Frame.install_preserves valid allowed.1.2
+  intro key
+  by_cases sameSource : call.selection.receiver == call.selection.borrowSource
+  · have same : receiver = source := Option.some.inj (by simpa only [resultSource, sameSource, if_true] using selected)
+    subst source
+    by_cases sameKey : key = receiver.key <;> simp [sameSource, Edge.uses, sameKey, Ne.symm]
+  · by_cases sameKey : key = source.key <;> simp [sameSource, Edge.uses, sameKey, Ne.symm]
+
+/-- A delivered result adds one checked access dependency. Its separate
+receiver dependency, when present, only keeps the receiver live. -/
+theorem Deliver.preserves_reservations (delivery : Deliver context call before after)
+    (valid : before.validReservations) : after.validReservations :=
+  installResult_preserves delivery.step valid
 
 /-- Owner move/drop and callback return use the same leaf rule with their
 own origin; a result or its worker prevents either dependency from ending. -/
@@ -260,6 +454,35 @@ def endOrdinary (f : Frame) (key : Nat) (actor : Option Nat := none) : Option Fr
   let (receiver, _) :: _ := edge.depends | none
   let closed ← f.finish key edge.origin
   closed.finish receiver (.reservation grant.invocation)
+
+private theorem releaseArguments_preserves (step : releaseArguments f call = some after)
+    (valid : f.validReservations) : after.validReservations := by
+  simp only [releaseArguments] at step
+  generalize call.arguments = arguments at step
+  induction arguments generalizing f with
+  | nil => simpa using Option.some.inj step ▸ valid
+  | cons argument arguments ih =>
+    simp only [List.foldlM_cons, Option.bind_eq_bind] at step
+    obtain ⟨next, finished, rest⟩ := Option.bind_eq_some.mp step
+    exact ih (Frame.finish_preserves finished valid) rest
+
+private theorem returnFrom_preserves (step : returnFrom f call = some after)
+    (valid : f.validReservations) : after.validReservations := by
+  simp only [returnFrom, endReceiver, Option.bind_eq_bind] at step
+  obtain ⟨_, arguments, step⟩ := Option.bind_eq_some.mp step
+  obtain ⟨_, receiver, step⟩ := Option.bind_eq_some.mp step
+  obtain rfl := Option.some.inj (guard_passed step).2
+  exact Frame.finish_preserves receiver (releaseArguments_preserves arguments valid)
+
+private theorem endOrdinary_preserves (step : endOrdinary f key actor = some after)
+    (valid : f.validReservations) : after.validReservations := by
+  simp only [endOrdinary, Option.bind_eq_bind] at step
+  obtain ⟨edge, _, step⟩ := Option.bind_eq_some.mp step
+  split at step <;> try contradiction
+  obtain ⟨_, step⟩ := guard_passed step
+  split at step <;> try contradiction
+  obtain ⟨_, finished, receiver⟩ := Option.bind_eq_some.mp step
+  exact Frame.finish_preserves receiver (Frame.finish_preserves finished valid)
 
 /-- Observation by the invoking Rust binding after an ordinary native slot
 returns without a borrow. Failure retains its native status code. -/
@@ -353,6 +576,41 @@ inductive NormalReturn (context : Context) : List Call → Call → Frame → Li
       NormalReturn context pending call f [some call.selection.grant.pair] .success after
 end
 
+/-- A native return preserves immediate reservation validity through Rust
+steps, result forwarding and callback completion. The three traces are proved
+together because they can execute inside each other. -/
+theorem NormalReturn.preserves_reservations
+    (returned : NormalReturn context pending call before events status after) :
+    before.validReservations → after.validReservations :=
+  NormalReturn.rec
+    (motive_1 := fun _ f after _ => f.validReservations → after.validReservations)
+    (motive_2 := fun _ _ _ f after _ => f.validReservations → after.validReservations)
+    (motive_3 := fun _ _ f _ _ after _ => f.validReservations → after.validReservations)
+    (done := fun valid => valid)
+    (reborrow := fun step _ rest valid => rest (Frame.reborrow_preserves step valid))
+    (finish := fun step _ rest valid => rest (Frame.finish_preserves step valid))
+    (ordinaryPresent := fun began _ entered released _ rest valid =>
+      rest (releaseArguments_preserves released (entered.preserves_reservations (beginCallFrom_preserves began valid))))
+    (endOrdinary := fun ended _ rest valid => rest (endOrdinary_preserves ended valid))
+    (ordinaryEmpty := fun began _ _ ended _ rest valid =>
+      rest (returnFrom_preserves ended (beginCallFrom_preserves began valid)))
+    (caughtDirectError := fun began _ _ _ ended _ rest valid =>
+      rest (returnFrom_preserves ended (beginCallFrom_preserves began valid)))
+    (nested := fun began _ _ run rest valid => rest (run (beginCallFrom_preserves began valid)))
+    (user := fun _ run => run)
+    (give := fun _ _ entered _ closed run valid =>
+      Frame.finish_preserves closed (run (entered.preserves_reservations valid)))
+    (refuse := fun _ _ _ ended run valid => returnFrom_preserves ended (run valid))
+    (absent := fun _ _ _ _ _ ended prepare run valid => returnFrom_preserves ended (run (prepare valid)))
+    (present := fun _ _ entered _ closed _ ended prepare callback run valid =>
+      let live := entered.preserves_reservations (prepare valid)
+      let finished := Frame.finish_preserves closed (callback live)
+      returnFrom_preserves ended (run finished))
+    (forward := fun _ _ began _ _ ended prepare inner run valid =>
+      let reserved := beginCallFrom_preserves began (prepare valid)
+      returnFrom_preserves ended (run (inner reserved)))
+    returned
+
 /-- Forwarding preserves both pair words, even when another table has the same signed identity. -/
 theorem Resume.forwarded_pair (ran : Resume context (outer :: pending) inner key before after) :
     outer.selection.grant.pair = inner.selection.grant.pair := by
@@ -365,6 +623,13 @@ structure Completed (context : Context) (invocation : Nat) (before : Frame)
     (events : List (Option Wire.PresentPair)) (status : Wire.NativeStatus) (after : Frame) : Prop where
   execution : ∃ call reserved, beginCall context before invocation = some (call, reserved) ∧
     NormalReturn context [] call reserved events status after
+
+/-- Beginning and completing a generated call preserves the reader/writer
+rule on all live sources. -/
+theorem Completed.preserves_reservations (completed : Completed context invocation before events status after)
+    (valid : before.validReservations) : after.validReservations := by
+  obtain ⟨_, _, began, returned⟩ := completed.execution
+  exact returned.preserves_reservations (beginCallFrom_preserves began valid)
 
 theorem normal_return_delivery (completed : NormalReturn context pending call f events status after) :
     match status with | .success => events.length = 1 | .failure _ => events = [] := by
@@ -379,6 +644,26 @@ private def both : Threading := ⟨true, true⟩
 private def root (key : Nat) (access : Access) : Edge :=
   ⟨key, ⟨Place.root key, key + 10, both, access⟩, .owner, []⟩
 private def start : Frame := ⟨[root 0 .exclusive, root 1 .exclusive, root 2 .shared], 3, [], []⟩
+
+private theorem start_valid : start.validReservations := by
+  intro key
+  exact .inr (by simp [start, root, Frame.uses, Edge.uses])
+
+example : accessAfterUses .exclusive [] = some .exclusive ∧
+    accessAfterUses .exclusive [.shared, .shared] = some .shared ∧
+    accessAfterUses .exclusive [.exclusive] = none := ⟨rfl, rfl, rfl⟩
+
+example : accessAfterUses .exclusive [.shared, .exclusive] = none ∧
+    accessAfterUses .exclusive [.exclusive, .shared] = none ∧
+    accessAfterUses .exclusive [.exclusive, .exclusive] = none := ⟨rfl, rfl, rfl⟩
+
+example :
+    let kept := start.install (root 0 .shared).view (.reborrow .ordinary) [(0, none)]
+    kept.available (root 0 .exclusive) .exclusive = true ∧ (moveOwner kept 0).isNone := ⟨rfl, rfl⟩
+
+example (completed : Completed context invocation start events status after) :
+    after.validReservations :=
+  completed.preserves_reservations start_valid
 
 private def signature : Wire.Identity := ⟨4, 9⟩
 private def make (call receiver borrowSource : Nat) (recvAccess take returned : Access)
