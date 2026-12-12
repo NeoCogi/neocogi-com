@@ -190,8 +190,10 @@ The optional `json-graph` format uses a signed sequence assembly interface
 from the serializer. It writes each provider once during the same host
 discovery walk. The codec owns each completed value in its own storage until
 the host supplies the shared definitions' postorder and the final values for
-the temporary type indices. The host then writes the sorted class list and
-finishes the document with that list first. An inline boxed root assembled first
+the temporary type indices. The host keeps each completed body's path depths
+and releases its recorded Arc occurrences after folding the child paths.
+The host then writes the sorted class list and finishes the document with that
+list first. An inline boxed root assembled first
 is placed after the shared definitions. The finished document has the same
 structure and restore order as counted JSON.
 
@@ -201,7 +203,8 @@ queuing a new shared child, save stops before calling that child's provider.
 If a later shared child call fails, save returns that failure. Inline box
 failures propagate through the field operation in the active writer.
 
-Restore admits the full type table before invoking a reader. It constructs
+Restore requires a registered reader for every type table row before invoking
+any reader. The registry may contain additional classes. Restore constructs
 each shared definition in file order. An Arc field retrieves one strong
 credit for an earlier definition and a box is constructed at its field.
 Every shared definition must be used by an owning field or the root; a
@@ -212,8 +215,11 @@ owning fields establish the strong links between restored objects.
 The host checks the raw output's shape and exact interface before checking the
 adopted owner's class identity and signed catalog. Backing and cleanup follow
 the constructor's declared ownership contract. A `WeakSlot<I>` is empty
-during construction. The reader registers it for assignment to the decoded ID
-after the codec accepts the document. An optional Local COM capability passed through
+during construction. The reader queues the slot for assignment to its decoded
+target. Before assigning weak fields or publishing the root, the host checks
+that the codec accepted the document and that every type table row was used
+by a shared definition or inline box, including the root. An optional Local COM
+capability passed through
 `restore_arc_with_context` or `restore_box_with_context` allows all readers
 to acquire the same application service.
 
@@ -229,7 +235,10 @@ failure.
 ## Resource limits
 
 The caller chooses codec limits for bytes, values, container counts and
-value depth. The graph limits bound type IDs, objects, owning depth,
+value depth. The byte limit applies to the complete encoded document.
+The host validates field and variant names as text. The codec accounts for
+their encoded bytes when its format writes those names.
+The graph limits bound type IDs, objects, owning depth,
 references and pending weak assignments. The host caps active codec and
 native callback nesting at 64 levels, simultaneously active object callbacks
 and owning paths at 48 levels, and the combined object and stored aggregate
@@ -248,7 +257,8 @@ reference.
 
 The host checks counts and required framing before allocating their storage
 or passing them into providers. Formats keep their own limits and allocation
-behavior. Unknown type IDs return `NC_E_NOT_FOUND`, invalid object references
-return `NC_E_INVALID_ARG`, and exceeded limits return `NC_E_OUT_OF_RANGE`.
+behavior. Unknown type IDs return `NC_E_NOT_FOUND`. Unused type rows and
+invalid object references return `NC_E_INVALID_ARG`. Exceeded limits return
+`NC_E_OUT_OF_RANGE`.
 A refused host reservation returns `NC_E_OUT_OF_MEMORY`. A failure reported
 by a format unwinds the private graph and propagates its status.

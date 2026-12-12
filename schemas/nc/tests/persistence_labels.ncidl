@@ -1,0 +1,4 @@
+/// A case name larger than its containing binary persistence document.
+enum LongCase: u32 {
+    ExtendedCalibrationVariantNameThatTheCountedBinaryFormatValidatesAsUtf8BeforeEncodingOnlyTheOrdinalAndIsLongerThanTheCompleteBinaryPersistenceDocumentForThisFixture(u16),
+}

@@ -75,13 +75,30 @@ struct Body {
     references: Vec<ArcReference>,
 }
 
+impl Body {
+    /// Keeps occurrences after the final path fold only for a counted replay.
+    fn complete(self, counted: bool) -> CompletedBody {
+        CompletedBody {
+            paths: self.paths,
+            replay: counted.then_some(self.references),
+        }
+    }
+}
+
+/// A postorder body whose measured paths are available to later parents.
+struct CompletedBody {
+    paths: OwningPaths,
+    /// Present for counted emission, including a body with zero occurrences.
+    replay: Option<Vec<ArcReference>>,
+}
+
 /// A weak pin keeps the address stable until a strong credit is acquired.
 /// During a visit the host frame holds the strong credit instead of the entry.
 enum Entry {
     WeakOnly { _pin: ComWeak<IUnknown> },
     Queued(Retained),
     Visiting,
-    Complete { retained: Retained, body: Body },
+    Complete { retained: Retained, body: CompletedBody },
 }
 
 /// The only allocation lookup in save. The same slot supplies custody and file ID.
@@ -378,6 +395,7 @@ impl Save<'_, '_> {
     /// Completes the root and shared definitions in postorder without nesting
     /// independently owned provider calls. The stack contains only returned writers.
     fn discover(&mut self, root: &SaveRoot<'_>) -> Result<RootPlan, NcStatus> {
+        let counted = matches!(&self.phase, Phase::Discover { codec: None, .. });
         let limits = self.budget.paths();
         let mut stack = Vec::new();
         let frame = match root {
@@ -415,6 +433,7 @@ impl Save<'_, '_> {
             let frame = stack.last_mut().expect("discovery has a root frame");
             let Some(reference) = frame.body.references.get(frame.next).copied() else {
                 let Frame { owner, body, .. } = stack.pop().expect("finishing an active frame");
+                let body = body.complete(counted);
                 match owner {
                     FrameOwner::BoxRoot => return Ok(RootPlan::Box(body)),
                     FrameOwner::Shared { index, retained } => {
@@ -632,11 +651,12 @@ impl Writer<'_, '_, '_, '_> {
         Ok(())
     }
 
-    fn checked_text(&self, value: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
+    /// Validates a text argument. Only string values have a host byte bound.
+    fn checked_text(value: NcCopyFromBufferOffset<'_, u8>, max_bytes: Option<usize>) -> Result<(), NcStatus> {
         if value.offset() != 0 {
             return Err(NC_E_INVALID_ARG);
         }
-        if value.as_slice().len() > self.save.budget.codec.bytes {
+        if max_bytes.is_some_and(|maximum| value.as_slice().len() > maximum) {
             return Err(NC_E_OUT_OF_RANGE);
         }
         core::str::from_utf8(value.as_slice()).map(|_| ()).map_err(|_| NC_E_INVALID_ARG)
@@ -688,14 +708,14 @@ impl ISerializer for Writer<'_, '_, '_, '_> {
 
     fn serialize_string(&mut self, value: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         self.attempt(|this| {
-            this.checked_text(value)?;
+            Self::checked_text(value, Some(this.save.budget.codec.bytes))?;
             this.value()?;
             this.save.relay(|codec| codec.serialize_string(value))
         })
     }
     fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         self.attempt(|this| {
-            this.checked_text(name)?;
+            Self::checked_text(name, None)?;
             this.shape.field()?;
             this.save.relay(|codec| codec.field(name))
         })
@@ -733,7 +753,7 @@ impl ISerializer for Writer<'_, '_, '_, '_> {
     }
     fn begin_variant(&mut self, index: u32, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
         self.attempt(|this| {
-            this.checked_text(name)?;
+            Self::checked_text(name, None)?;
             this.shape.value()?;
             this.open(Kind::Variant, 1)?;
             this.save.relay(|codec| codec.begin_variant(index, name))
@@ -825,7 +845,7 @@ fn text(value: &str) -> NcCopyFromBufferOffset<'_, u8> {
 /// Root information carried from discovery into the counted write.
 enum RootPlan {
     Arc(Index),
-    Box(Body),
+    Box(CompletedBody),
 }
 
 /// Checks the reader for the class named by the live allocation's metadata.
@@ -984,7 +1004,7 @@ fn emit_counted(
         let limits = emission.budget.paths();
         let mut dependencies = Dependencies {
             start: limits,
-            references: References::Check(&body.references),
+            references: References::Check(body.replay.as_deref().expect("counted body keeps its references")),
         };
         let view = source.query_ref::<IPersistableAbi>()?;
         let paths = emission.within_envelope(1, |save| save.body(view, 3, limits, &mut dependencies))?;
@@ -1006,7 +1026,7 @@ fn emit_counted(
             let limits = emission.budget.paths();
             let mut dependencies = Dependencies {
                 start: limits,
-                references: References::Check(&body.references),
+                references: References::Check(body.replay.as_deref().expect("counted boxed root keeps its references")),
             };
             let measured = emission.boxed(source, 3, limits, &mut dependencies)?;
             dependencies.finish()?;
@@ -1045,4 +1065,29 @@ fn charge_envelope(budget: &mut GraphBudget, classes: usize) -> Result<(), NcSta
         .and_then(|n| n.checked_add(DOCUMENT_VALUES))
         .ok_or(NC_E_OUT_OF_RANGE)?;
     budget.reserve_values(values)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completed_bodies_keep_path_depths_and_only_counted_bodies_keep_replay() {
+        let paths = OwningPaths { objects: 3, release: 5 };
+        let reference = ArcReference {
+            target: Index(1),
+            prefix: OwningPaths { objects: 1, release: 2 },
+        };
+        for counted in [false, true] {
+            let completed = Body { paths, references: vec![reference; 16] }.complete(counted);
+            assert!(completed.paths == paths);
+            if counted {
+                assert!(completed.replay.as_deref().is_some_and(|references| references == [reference; 16]));
+            } else {
+                assert!(completed.replay.is_none());
+            }
+        }
+        let empty = Body { paths, references: Vec::new() }.complete(true);
+        assert!(empty.replay.as_deref().is_some_and(|references| references.is_empty()));
+    }
 }

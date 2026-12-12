@@ -2,20 +2,24 @@
 
 use super::*;
 use core::sync::atomic::{AtomicUsize, Ordering};
-use neocogi_com_sdk::{ComObject, ComSerialize, INcBytesAbi, NC_E_NOT_FOUND, NcBytes, com_object};
+use neocogi_com_sdk::{ComObject, ComSerialize, INcBytesAbi, NC_E_NOT_FOUND, NcBytes, __ComSharedInner, com_object, guid_from_qualified_name};
 use neocogi_com_sdk::persistence::{
-    GraphLimits, IObjectWriterAbi, IPersistable, ObjectFactoryRegistry, ObjectReader, ObjectWriter, ReadObject, WeakSlot, restore_arc,
+    GraphLimits, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectFactoryRegistry, ObjectReader, ObjectWriter,
+    ReadObject, WeakSlot, read_arc_for, restore_arc,
     restore_arc_with_context, restore_box, save_arc, save_box,
 };
 use neocogi_com_sdk::serialization::{ISerializationFormat, ISerializerAbi, Limits, Serializer};
 
 static CONSTRUCTIONS: AtomicUsize = AtomicUsize::new(0);
 static DROPS: AtomicUsize = AtomicUsize::new(0);
+/// Observes weak assignment at destruction without exporting a private field.
+static BOUND_WEAKS_AT_DROP: AtomicUsize = AtomicUsize::new(0);
 static WRITES: AtomicUsize = AtomicUsize::new(0);
 static WRITE_FAULT: AtomicUsize = AtomicUsize::new(0);
 const LEAF_ID: NcGuid = NcGuid::from_fields(1, 0, 0, [0; 8]);
 const ROOT_ID: NcGuid = NcGuid::from_fields(2, 0, 0, [0; 8]);
 const WRONG_ID: NcGuid = NcGuid::from_fields(3, 0, 0, [0; 8]);
+const LEAF_ALIAS: NcGuid = guid_from_qualified_name("proof.GraphLeaf.old");
 
 #[com_object(persist = "proof.GraphLeaf")]
 struct Leaf {
@@ -74,7 +78,7 @@ fn nested_arc(owner: ComArc<IUnknown>) -> NestedArc {
 }
 
 macro_rules! persistence_facet {
-    ($($ty:ty),*) => {$(
+    ($($ty:ty $(=> $inspect_drop:expr)?),*) => {$(
         impl IPersistable for $ty {
                 fn write(&self, mut writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
                     WRITES.fetch_add(1, Ordering::Relaxed);
@@ -88,16 +92,32 @@ macro_rules! persistence_facet {
                             writer.field(NcCopyFromBufferOffset::new(1, b"offset"))?;
                             unreachable!("an offset field must fail during discovery")
                         }
+                        3 => {
+                            writer.begin_object(1)?;
+                            writer.field(text("invalid_case"))?;
+                            writer.begin_variant(0, NcCopyFromBufferOffset::new(0, &[0xff]))?;
+                            unreachable!("an invalid UTF-8 case must fail during discovery")
+                        }
                         _ => self.write_fields(&mut ObjectWriter::new(writer)),
                     }
                 }
         }
         impl Drop for $ty {
-            fn drop(&mut self) { DROPS.fetch_add(1, Ordering::Relaxed); }
+            fn drop(&mut self) {
+                DROPS.fetch_add(1, Ordering::Relaxed);
+                $(($inspect_drop)(self);)?
+            }
         }
     )*};
 }
-persistence_facet!(Leaf, Root, Boxed, EmptyLeaf, NestedRoot);
+persistence_facet!(
+    Leaf => |leaf: &Leaf| {
+        if leaf.parent.get().is_some() {
+            BOUND_WEAKS_AT_DROP.fetch_add(1, Ordering::Relaxed);
+        }
+    },
+    Root, Boxed, EmptyLeaf, NestedRoot
+);
 
 impl ReadObject for Leaf {
     fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
@@ -138,6 +158,8 @@ impl ReadObject for NestedRoot {
 enum Scenario {
     Live,
     UnknownType,
+    UnusedType,
+    Alias { list_current: bool },
     ForwardArc,
     MissingWeak,
     BoxedRootWithExtra,
@@ -150,14 +172,17 @@ struct Document {
 
 impl ComSerialize for Document {
     fn com_serialize(&self, out: &mut Serializer<'_>) -> Result<(), NcStatus> {
-        let leaf = Leaf::com_typeid().guid;
+        let current_leaf = Leaf::com_typeid().guid;
+        let leaf = if matches!(self.scenario, Scenario::Alias { .. }) { LEAF_ALIAS } else { current_leaf };
         let root = Root::com_typeid().guid;
         let boxed = Boxed::com_typeid().guid;
-        let mut types = if matches!(self.scenario, Scenario::UnknownType) {
-            [leaf, root, WRONG_ID]
-        } else {
-            [leaf, root, boxed]
-        };
+        let mut types = vec![leaf, root, boxed];
+        match self.scenario {
+            Scenario::UnknownType => types[2] = WRONG_ID,
+            Scenario::UnusedType => types.push(EmptyLeaf::com_typeid().guid),
+            Scenario::Alias { list_current: true } => types.push(current_leaf),
+            _ => {}
+        }
         types.sort_unstable_by_key(|id| id.to_uuid_bytes());
         let index = |guid: NcGuid| types.iter().position(|&candidate| candidate == guid).unwrap() as u32;
         out.begin_sequence(3)?;
@@ -267,10 +292,32 @@ impl ComSerialize for BoxedDocument {
 
 #[test]
 fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() {
-    let mut registry = ObjectFactoryRegistry::new(&crate::initialize_runtime()).unwrap();
-    registry.register_arc::<Root>().unwrap();
-    registry.register_arc::<Leaf>().unwrap();
-    registry.register_box::<Boxed>().unwrap();
+    let create_registry = || {
+        let mut registry = ObjectFactoryRegistry::new(&crate::initialize_runtime()).unwrap();
+        registry.register_arc::<Root>().unwrap();
+        registry.register_arc::<Leaf>().unwrap();
+        registry.register_box::<Boxed>().unwrap();
+        registry
+    };
+    let registry = create_registry();
+    let mut extended = create_registry();
+    extended.register_arc::<EmptyLeaf>().unwrap();
+    let alias = NcArcReadEntry {
+        type_info: __ComSharedInner::<Leaf>::type_info(),
+        saved_alias: LEAF_ALIAS,
+        read: Some(read_arc_for::<Leaf>),
+    };
+    let provider = NcPersistenceConstructors {
+        size: core::mem::size_of::<NcPersistenceConstructors>(),
+        plugin_id: guid_from_qualified_name("proof.GraphLeaf.provider"),
+        arcs: &alias,
+        arc_count: 1,
+        boxes: core::ptr::null(),
+        box_count: 0,
+    };
+    // SAFETY: the alias row is live through import. It names the same linked
+    // reader and the exact same class type information as the current row.
+    unsafe { extended.import_static(&provider) }.unwrap();
     let context = NcBytes::from_slice(b"reader service").into_interface::<IUnknown>().unwrap();
     for codec in [
         neocogi_com_serialization::ncb::format(Limits::default()),
@@ -278,6 +325,7 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
     ] {
         CONSTRUCTIONS.store(0, Ordering::Relaxed);
         DROPS.store(0, Ordering::Relaxed);
+        BOUND_WEAKS_AT_DROP.store(0, Ordering::Relaxed);
         let good = codec.serialize_status(&Document { scenario: Scenario::Live }).unwrap();
         let owner = restore_arc_with_context::<IUnknown>(&codec, &registry, &good, Some(&context), GraphLimits::default()).unwrap();
         let allocation = |object: *mut core::ffi::c_void| core::ptr::NonNull::new(object).unwrap();
@@ -304,14 +352,18 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         WRITE_FAULT.store(0, Ordering::Relaxed);
         assert_eq!(refused, Err(NC_E_OUT_OF_MEMORY));
         assert_eq!(WRITES.load(Ordering::Relaxed), 1);
-        WRITE_FAULT.store(2, Ordering::Relaxed);
-        let refused_offset = save_arc(&codec, &registry, &owner, GraphLimits::default());
-        WRITE_FAULT.store(0, Ordering::Relaxed);
-        assert_eq!(refused_offset, Err(NC_E_INVALID_ARG));
-        assert_eq!(WRITES.load(Ordering::Relaxed), 2);
+        for malformed_name in [2, 3] {
+            WRITES.store(0, Ordering::Relaxed);
+            WRITE_FAULT.store(malformed_name, Ordering::Relaxed);
+            let refused = save_arc(&codec, &registry, &owner, GraphLimits::default());
+            WRITE_FAULT.store(0, Ordering::Relaxed);
+            assert_eq!(refused, Err(NC_E_INVALID_ARG));
+            assert_eq!(WRITES.load(Ordering::Relaxed), 1);
+        }
         drop(owner);
         assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 6);
         assert_eq!(DROPS.load(Ordering::Relaxed), 6);
+        assert_eq!(BOUND_WEAKS_AT_DROP.load(Ordering::Relaxed), 2);
 
         let bytes = codec.serialize_status(&BoxedDocument).unwrap();
         let boxed = restore_box::<IUnknown>(&codec, &registry, &bytes, GraphLimits::default()).unwrap();
@@ -357,6 +409,34 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
             assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), created);
             assert_eq!(DROPS.load(Ordering::Relaxed), created);
         }
+
+        let unused = codec.serialize_status(&Document { scenario: Scenario::UnusedType }).unwrap();
+        CONSTRUCTIONS.store(0, Ordering::Relaxed);
+        DROPS.store(0, Ordering::Relaxed);
+        BOUND_WEAKS_AT_DROP.store(0, Ordering::Relaxed);
+        assert_eq!(
+            restore_arc::<IUnknown>(&codec, &registry, &unused, GraphLimits::default()).err(),
+            Some(NC_E_NOT_FOUND)
+        );
+        assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 0, "the entire table must be admitted before construction");
+        assert_eq!(DROPS.load(Ordering::Relaxed), 0);
+
+        assert_eq!(
+            restore_arc::<IUnknown>(&codec, &extended, &unused, GraphLimits::default()).err(),
+            Some(NC_E_INVALID_ARG)
+        );
+        assert_eq!(CONSTRUCTIONS.load(Ordering::Relaxed), 3, "unused rows are detected after construction");
+        assert_eq!(DROPS.load(Ordering::Relaxed), 3, "rejection releases the private graph");
+        assert_eq!(BOUND_WEAKS_AT_DROP.load(Ordering::Relaxed), 0, "rejection precedes weak assignment");
+
+        let alias = codec.serialize_status(&Document { scenario: Scenario::Alias { list_current: false } }).unwrap();
+        restore_arc::<IUnknown>(&codec, &extended, &alias, GraphLimits::default()).unwrap();
+        let surplus = codec.serialize_status(&Document { scenario: Scenario::Alias { list_current: true } }).unwrap();
+        assert_eq!(
+            restore_arc::<IUnknown>(&codec, &extended, &surplus, GraphLimits::default()).err(),
+            Some(NC_E_INVALID_ARG),
+            "using an alias does not mark the current GUID's row"
+        );
     }
 
     // Previsit the shared owner shallowly. A deep reference still needs a

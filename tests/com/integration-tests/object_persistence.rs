@@ -34,6 +34,106 @@ impl ReadObject for Value {
     }
 }
 
+mod encoded_names {
+    use super::*;
+    use neocogi_com_sdk::serialization::Format;
+
+    #[allow(unused_imports, unused_macros)]
+    mod test_contracts {
+        include!(concat!(env!("OUT_DIR"), "/test_contracts.rs"));
+    }
+    extern crate self as fixture_persistence_labels;
+    test_contracts::persistence_labels!();
+
+    /// Exercises the generated record-field selector independently of enum cases.
+    #[com_object(persist = "nc.tests.PersistenceLongField")]
+    struct LongField {
+        calibration_field_whose_name_is_longer_than_the_complete_binary_persistence_document_and_is_only_encoded_in_the_text_format: u16,
+    }
+
+    impl IPersistable for LongField {
+        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            self.write_fields(&mut ObjectWriter::new(writer))
+        }
+    }
+
+    impl ReadObject for LongField {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (calibration_field_whose_name_is_longer_than_the_complete_binary_persistence_document_and_is_only_encoded_in_the_text_format,) =
+                Self::read_fields(reader)?;
+            Ok(Self {
+                calibration_field_whose_name_is_longer_than_the_complete_binary_persistence_document_and_is_only_encoded_in_the_text_format,
+            })
+        }
+    }
+
+    /// Its short field name isolates the generated variant selector.
+    #[com_object(persist = "nc.tests.PersistenceLongCase")]
+    struct CaseValue {
+        data: LongCase,
+    }
+
+    impl IPersistable for CaseValue {
+        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            self.write_fields(&mut ObjectWriter::new(writer))
+        }
+    }
+
+    impl ReadObject for CaseValue {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (data,) = Self::read_fields(reader)?;
+            Ok(Self { data })
+        }
+    }
+
+    #[test]
+    fn counted_binary_and_both_json_writers_admit_the_exact_encoded_size() {
+        let runtime = neocogi_com_host::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<LongField>().unwrap();
+        registry.register_arc::<CaseValue>().unwrap();
+        let field = ComArc::<IUnknown>::new(LongField {
+            calibration_field_whose_name_is_longer_than_the_complete_binary_persistence_document_and_is_only_encoded_in_the_text_format: 42,
+        });
+        let case = ComArc::<IUnknown>::new(CaseValue {
+            data: LongCase::ExtendedCalibrationVariantNameThatTheCountedBinaryFormatValidatesAsUtf8BeforeEncodingOnlyTheOrdinalAndIsLongerThanTheCompleteBinaryPersistenceDocumentForThisFixture(17),
+        });
+        let graph = GraphLimits::default();
+        for (label, owner) in [
+            (
+                "calibration_field_whose_name_is_longer_than_the_complete_binary_persistence_document_and_is_only_encoded_in_the_text_format",
+                &field,
+            ),
+            (
+                "ExtendedCalibrationVariantNameThatTheCountedBinaryFormatValidatesAsUtf8BeforeEncodingOnlyTheOrdinalAndIsLongerThanTheCompleteBinaryPersistenceDocumentForThisFixture",
+                &case,
+            ),
+        ] {
+            for (writes_names, factory) in [
+                (false, neocogi_com_serialization::ncb::factory()),
+                (true, neocogi_com_serialization::json::factory()),
+                (true, neocogi_com_serialization::json::graph_factory()),
+            ] {
+                let format = Format::new(factory.try_clone().unwrap(), Limits::default());
+                let expected = save_arc(&format, &registry, owner, graph).unwrap();
+                if writes_names {
+                    assert!(expected.windows(label.len()).any(|bytes| bytes == label.as_bytes()), "{label}");
+                } else {
+                    assert!(label.len() > expected.len(), "{label}");
+                }
+                let exact = Limits { bytes: expected.len(), ..Limits::default() };
+                let format = Format::new(factory.try_clone().unwrap(), exact);
+                assert_eq!(save_arc(&format, &registry, owner, graph).unwrap(), expected);
+                let restored = restore_arc::<IUnknown>(&format, &registry, &expected, graph).unwrap();
+                assert_eq!(save_arc(&format, &registry, &restored, graph).unwrap(), expected);
+
+                let format = Format::new(factory, Limits { bytes: exact.bytes - 1, ..exact });
+                assert_eq!(save_arc(&format, &registry, owner, graph), Err(NC_E_OUT_OF_RANGE));
+            }
+        }
+    }
+}
+
 #[test]
 fn registries_keep_constructor_admission_local() {
     let runtime = neocogi_com_host::initialize_runtime();
@@ -796,6 +896,7 @@ mod shared_traversal {
             let expected = save_arc(&format, &required, &root, limits).unwrap();
             assert_eq!(save_arc(&format, &extended, &root, limits).unwrap(), expected);
             restore_arc::<IUnknown>(&format, &required, &expected, limits).unwrap();
+            restore_arc::<IUnknown>(&format, &extended, &expected, limits).unwrap();
             assert_eq!(
                 save_arc(&format, &extended, &root, GraphLimits { types: 2, ..limits }),
                 Err(NC_E_OUT_OF_RANGE)

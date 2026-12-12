@@ -28,6 +28,12 @@ struct LoadedArc {
     used: bool,
 }
 
+/// An admitted reader and its use at this particular file type-table index.
+struct AdmittedType {
+    reader: RegisteredObjectType,
+    used: bool,
+}
+
 /// A weak field's retained assignment, deferred until all constructors finish.
 struct PendingWeak {
     target: ObjectId,
@@ -37,7 +43,7 @@ struct PendingWeak {
 /// State owned by one private restoration call.
 struct Restore<'a, 'context> {
     codec: ComMut<'a, IDeserializerAbi>,
-    admitted: Vec<RegisteredObjectType>,
+    admitted: Vec<AdmittedType>,
     arcs: HashMap<ObjectId, LoadedArc>,
     allocations: HashSet<core::ptr::NonNull<core::ffi::c_void>>,
     pending: Vec<PendingWeak>,
@@ -46,13 +52,14 @@ struct Restore<'a, 'context> {
 }
 
 impl Restore<'_, '_> {
-    /// Reads a selected exact type table entry with the requested ownership contract.
-    fn constructor(&self, index: u32, boxed: bool) -> Result<RegisteredObjectType, NcStatus> {
-        let entry = *self.admitted.get(index as usize).ok_or(NC_E_INVALID_ARG)?;
-        if matches!(entry.constructor, RegisteredFactory::Box(_)) != boxed {
+    /// Records use of a file row and selects its reader for the declared ownership.
+    fn constructor(&mut self, index: u32, boxed: bool) -> Result<RegisteredObjectType, NcStatus> {
+        let row = self.admitted.get_mut(index as usize).ok_or(NC_E_INVALID_ARG)?;
+        if matches!(row.reader.constructor, RegisteredFactory::Box(_)) != boxed {
             return Err(NC_E_INVALID_ARG);
         }
-        Ok(entry)
+        row.used = true;
+        Ok(row.reader)
     }
 
     /// Reads a counted UUID without leaving the host's value and depth accounting.
@@ -111,7 +118,7 @@ impl Restore<'_, '_> {
             if guid == NcGuid::nil() || previous.is_some_and(|previous| previous >= bytes) {
                 return Err(NC_E_INVALID_ARG);
             }
-            self.admitted.push(registry.lookup(TypeId { guid })?);
+            self.admitted.push(AdmittedType { reader: registry.lookup(TypeId { guid })?, used: false });
             previous = Some(bytes);
         }
         self.codec.end_sequence()
@@ -227,7 +234,10 @@ impl Restore<'_, '_> {
         self.codec.leave_value()?;
         self.budget.leave_value();
         self.codec.finish()?;
-        if self.arcs.values().any(|entry| !entry.used) || self.pending.iter().any(|pending| !self.arcs.contains_key(&pending.target)) {
+        if self.admitted.iter().any(|entry| !entry.used)
+            || self.arcs.values().any(|entry| !entry.used)
+            || self.pending.iter().any(|pending| !self.arcs.contains_key(&pending.target))
+        {
             return Err(NC_E_INVALID_ARG);
         }
         for pending in self.pending {
