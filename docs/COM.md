@@ -351,8 +351,8 @@ shared storage and take the needed field access inside the implementation. Use
   `Result<(), NcStatus>`. An authored `T` return uses `Result<T, NcStatus>`
   in Rust.
 - `fn count(&self) -> u32` uses an ordinary result slot on success. A scoped
-  getter gives a `ComRef` or `ComMut` to a synchronous Rust callback.
-  Successful absence leaves the Rust callback uncalled.
+  getter gives an `Option<ComRef<…>>` or `Option<ComMut<…>>` to a synchronous
+  Rust callback. The callback receives `None` on successful absence.
 - Copied records and payload enums use generated checked wire layouts.
 - Variable-size values use call-scoped checked views that the receiver acquires;
   shared byte/string services can also cross as explicit COM owners.

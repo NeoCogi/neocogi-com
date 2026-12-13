@@ -1,4 +1,4 @@
-//! One Rust callback for a synchronous optional interface borrow.
+//! Synchronous delivery of a tagged interface borrow to a Rust callback.
 
 use core::{ffi::c_void, marker::PhantomData, ptr};
 
@@ -55,16 +55,16 @@ pub fn __nc_scoped_implementation(run: impl for<'id> FnOnce(__NcScopedCall<'id>)
     run(__NcScopedCall(PhantomData)).status
 }
 
-/// Invokes a scoped getter and returns the Rust callback's output for a present pair.
+/// Invokes a scoped getter and returns the Rust callback's result.
 ///
-/// The callback runs once for a valid present pair. The native status and the
+/// The callback runs once on a valid delivery, including absence. The native status and the
 /// callback's return value remain independent. The borrow cannot escape the callback.
 ///
 /// ```compile_fail
 /// use neocogi_com::{ComRef, IUnknown, NC_OK, NcStatus, __nc_with_scoped_result};
 ///
-/// fn escape() -> Result<Option<ComRef<'static, IUnknown>>, NcStatus> {
-///     unsafe { __nc_with_scoped_result::<IUnknown, _>(|borrow| borrow, |_, _| NC_OK) }
+/// fn escape() -> Result<ComRef<'static, IUnknown>, NcStatus> {
+///     unsafe { __nc_with_scoped_result::<IUnknown, _>(|borrow| borrow.unwrap(), |_, _| NC_OK) }
 /// }
 /// ```
 ///
@@ -82,9 +82,9 @@ pub fn __nc_scoped_implementation(run: impl for<'id> FnOnce(__NcScopedCall<'id>)
 /// ABI callback, context and borrows must not be used after their respective scopes.
 #[doc(hidden)]
 pub unsafe fn __nc_with_scoped_result<I, R>(
-    callback: impl for<'borrow> FnOnce(ComRef<'borrow, I>) -> R,
+    callback: impl for<'borrow> FnOnce(Option<ComRef<'borrow, I>>) -> R,
     invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
-) -> Result<Option<R>, NcStatus>
+) -> Result<R, NcStatus>
 where
     I: ComInterface,
 {
@@ -102,9 +102,9 @@ where
 /// exclusive target reborrow until the callback returns.
 #[doc(hidden)]
 pub unsafe fn __nc_with_scoped_mut_result<I, R>(
-    callback: impl for<'borrow> FnOnce(ComMut<'borrow, I>) -> R,
+    callback: impl for<'borrow> FnOnce(Option<ComMut<'borrow, I>>) -> R,
     invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
-) -> Result<Option<R>, NcStatus>
+) -> Result<R, NcStatus>
 where
     I: ComInterface,
 {
@@ -113,34 +113,33 @@ where
     run_callback(state, abi_callback, invoke)
 }
 
-/// The native status controls publication. The two owned options also handle
-/// a local Rust invoker unwinding before or after a native call. Neither
-/// missing-delivery nor duplicate-delivery checks run on normal return.
+/// A negative native status wins over any result. A successful status needs
+/// one checked delivery before the callback result can leave this frame.
 fn run_callback<I: ComInterface, F, R>(
     mut state: CallbackState<F, R>,
     abi_callback: NcScopedResultCallback<I>,
     invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
-) -> Result<Option<R>, NcStatus> {
+) -> Result<R, NcStatus> {
     let status = invoke(ptr::from_mut(&mut state).cast(), abi_callback);
-    if status.is_err() { Err(status) } else { state.result }
+    if status.is_err() { Err(status) } else { state.result.unwrap_or(Err(crate::NC_E_INVALID_ARG)) }
 }
 
-/// Both Rust types stay in this caller's stack frame. Absence leaves the unused
-/// closure here until native return. Present delivery moves it out and stores R.
+/// Both Rust types stay in this caller's stack frame. Each valid delivery
+/// consumes the closure and stores its result.
 struct CallbackState<F, R> {
     callback: Option<F>,
-    result: Result<Option<R>, NcStatus>,
+    result: Option<Result<R, NcStatus>>,
 }
 
 impl<F, R> CallbackState<F, R> {
     fn new(callback: F) -> Self {
-        Self { callback: Some(callback), result: Ok(None) }
+        Self { callback: Some(callback), result: None }
     }
 
     /// Selects the ABI entry point for a shared borrow and this Rust callback type.
     fn shared_callback<I: ComInterface>(&self) -> NcScopedResultCallback<I>
     where
-        F: for<'borrow> FnOnce(ComRef<'borrow, I>) -> R,
+        F: for<'borrow> FnOnce(Option<ComRef<'borrow, I>>) -> R,
     {
         Self::receive::<I>
     }
@@ -148,7 +147,7 @@ impl<F, R> CallbackState<F, R> {
     /// Selects the ABI entry point for an exclusive borrow and this Rust callback type.
     fn mutable_callback<I: ComInterface>(&self) -> NcScopedResultCallback<I>
     where
-        F: for<'borrow> FnOnce(ComMut<'borrow, I>) -> R,
+        F: for<'borrow> FnOnce(Option<ComMut<'borrow, I>>) -> R,
     {
         Self::receive_mut::<I>
     }
@@ -162,7 +161,7 @@ impl<F, R> CallbackState<F, R> {
     unsafe extern "C" fn receive<I>(context: *mut c_void, raw: ValueOption<ComRaw<I>>)
     where
         I: ComInterface,
-        F: for<'borrow> FnOnce(ComRef<'borrow, I>) -> R,
+        F: for<'borrow> FnOnce(Option<ComRef<'borrow, I>>) -> R,
     {
         // SAFETY: The invocation supplies this exact state for one synchronous call.
         let state = unsafe { &mut *context.cast::<Self>() };
@@ -177,7 +176,7 @@ impl<F, R> CallbackState<F, R> {
     unsafe extern "C" fn receive_mut<I>(context: *mut c_void, raw: ValueOption<ComRaw<I>>)
     where
         I: ComInterface,
-        F: for<'borrow> FnOnce(ComMut<'borrow, I>) -> R,
+        F: for<'borrow> FnOnce(Option<ComMut<'borrow, I>>) -> R,
     {
         // SAFETY: The synchronous caller supplied this exact context.
         let state = unsafe { &mut *context.cast::<Self>() };
@@ -187,11 +186,11 @@ impl<F, R> CallbackState<F, R> {
 
     /// # Safety
     /// This is the sole synchronous delivery for this context.
-    unsafe fn deliver<L>(&mut self, borrow: Result<Option<L>, NcStatus>)
+    unsafe fn deliver<L>(&mut self, borrow: Result<L, NcStatus>)
     where
         F: FnOnce(L) -> R,
     {
-        self.result = borrow.map(|borrow| borrow.map(|borrow| {
+        self.result = Some(borrow.map(|borrow| {
             // SAFETY: only this invocation's sole ABI delivery can consume the closure.
             let callback = unsafe { self.callback.take().unwrap_unchecked() };
             callback(borrow)

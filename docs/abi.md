@@ -243,8 +243,8 @@ mutable receiver still retains that mutable receiver borrow. The successful
 implementation provides the exact required pair or the tagged optional borrow. Borrowed results
 transfer no ownership.
 
-An explicitly scoped result gives a Rust `FnOnce` callback a `ComRef` or
-`ComMut` for the duration of that callback. The implementation keeps the owner
+An explicitly scoped result gives a Rust `FnOnce` callback the complete
+`Option<ComRef<…>>` or `Option<ComMut<…>>` for that callback's duration. The implementation keeps the owner
 or field guard that the result borrows live until the ABI callback returns. The
 native method takes an opaque context pointer and
 `void (*callback)(void *context, NcOptionalInterface borrowed)`. The
@@ -252,8 +252,8 @@ second argument is a tagged value with the same C layout as an optional
 interface borrow.
 It passes the tagged borrow by value. On the invoking thread, the implementation
 calls the ABI callback once on success, including for absence, and zero times
-on error. The Rust wrapper
-runs the Rust callback only for a present borrow. The generated implementation
+on error. The Rust callback receives either `None` or the live borrow and
+returns its own result within the call's `Result<R, NcStatus>`. The generated implementation
 instantiates its generic continuation with a private completion value scoped
 to that invocation. Only its single-use continuation can return that value. The borrow cannot escape the callback, and any workers using it must
 join before it returns. Neither callback may unwind across the ABI.

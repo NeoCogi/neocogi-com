@@ -610,9 +610,9 @@ mod callable_slots {
         let observed = INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 0, |borrow| {
             assert_eq!(alias.invalidate(), Err(NC_E_BUSY));
             assert_eq!(alias.stable(0).unwrap().unwrap().value(), Ok(42));
-            borrow.value().unwrap()
+            borrow.unwrap().value().unwrap()
         });
-        assert_eq!(observed, Ok(Some(42)));
+        assert_eq!(observed, Ok(42));
         alias.invalidate().unwrap();
         assert!(receiver.find(0).unwrap().is_none());
     }
@@ -856,12 +856,15 @@ mod callable_slots {
 
         assert_eq!(receiver.find(0).unwrap().map(|owner| owner.value()), None);
         assert!(receiver.read(None).is_ok());
-        fn unexpected_callback(_: ComRef<'_, INativeValueAbi>) {
-            panic!("a delivery without a present borrow must skip the Rust callback");
+        fn unexpected_callback(_: Option<ComRef<'_, INativeValueAbi>>) {
+            panic!("invalid native delivery must skip the Rust callback");
         }
         assert_eq!(
-            INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 0, unexpected_callback),
-            Ok(None::<()>)
+            INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 0, |view| {
+                assert!(view.is_none());
+                receiver.read(None)
+            }),
+            Ok(Ok(-1))
         );
         assert_eq!(
             INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 2, unexpected_callback),
@@ -872,8 +875,8 @@ mod callable_slots {
             Err(neocogi_com_sdk::NC_E_INVALID_TAG),
         );
         assert_eq!(
-            INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 7, |borrow| borrow.value()),
-            Ok(Some(Ok(42)))
+            INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 7, |borrow| borrow.unwrap().value()),
+            Ok(Ok(42))
         );
     }
 }

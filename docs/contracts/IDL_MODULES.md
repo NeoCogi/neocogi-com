@@ -317,9 +317,11 @@ the authored access of receivers, including inherited methods.
 A `#[scoped]` method lets a caller use a borrowed value in a synchronous
 Rust callback. The implementation calls a lifetime-generic `FnOnce` while the value
 and any guard are live. The declaring marker's `with_...` helper accepts
-the appropriate receiver borrow and passes the `ComRef` or `ComMut` to the
-caller's callback. First-base prefix witnesses preserve the original physical
-view. The callback's return value cannot contain the borrow it receives.
+the appropriate receiver borrow and passes the entire `Option<ComRef<…>>`
+or `Option<ComMut<…>>` to the caller's callback, including `None`. If that
+callback returns `R`, the helper returns `Result<R, NcStatus>`. First-base
+prefix witnesses preserve the original physical view. The callback's return
+value cannot contain the borrow it receives.
 Open interface templates check the outer result shape even when unused.
 A bound template parameter can supply the result or the payload of the
 bundled `Option` after substitution. The closed method checks the resulting

@@ -89,7 +89,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             input: super::ComBox<super::boxed::IValueAbi>,
         ) {
             let _ = super::boxed::IContainerAbi::with_visit_input(implementation.as_com_ref(), input, |borrow| {
-                std::thread::scope(|inner| inner.spawn(move || borrow.value()).join().unwrap())
+                std::thread::scope(|inner| inner.spawn(move || borrow.unwrap().value()).join().unwrap())
             });
         }
         fn valid_swap(a: &mut super::ComArc<IDerivedAbi>, b: &mut super::ComArc<IDerivedAbi>) { std::mem::swap(a,b); }
@@ -97,7 +97,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             let read = borrow.child_read().unwrap().unwrap();
             let _ = read.value();
             let _ = borrow.reset();
-            let _ = super::boxed::IExclusiveChildAbi::with_child_visit(borrow.as_com_mut(), |mut child| child.set(3));
+            let _ = super::boxed::IExclusiveChildAbi::with_child_visit(borrow.as_com_mut(), |child| child.unwrap().set(3));
             let _ = borrow.child_read();
         }
         fn shared<T: ?Sized+Send+Sync>() {}
@@ -108,7 +108,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     // Both calls release their reservation at return. Only the explicit reborrow preserves the named ComMut.
     let reborrow = r#"
         fn reuse(relay: super::ComRef<'_, super::boxed::IMutableRelayAbi>, mut input: super::ComMut<'_, super::boxed::IValueAbi>) {
-            let _ = super::boxed::IMutableRelayAbi::with_relay_mut(relay, input.as_com_mut(), |view| view.value());
+            let _ = super::boxed::IMutableRelayAbi::with_relay_mut(relay, input.as_com_mut(), |view| view.unwrap().value());
             let _ = input.value();
         }
     "#;
@@ -393,7 +393,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         ) {
             std::thread::scope(|outer| {
                 let _ = super::boxed::IContainerAbi::with_visit_input(implementation.as_com_ref(), input, |borrow| {
-                    outer.spawn(move || borrow.value()).join().unwrap()
+                    outer.spawn(move || borrow.unwrap().value()).join().unwrap()
                 });
             });
         }
@@ -401,7 +401,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     );
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        !output.status.success() && error.contains("error[E0521]") && error.contains("outer.spawn(move || borrow.value())"),
+        !output.status.success() && error.contains("error[E0521]") && error.contains("outer.spawn(move || borrow.unwrap().value())"),
         "{error}"
     );
 
@@ -411,8 +411,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
         r#"
         fn escape(implementation: &super::ComArc<super::boxed::IGuardedCellAbi>) {
             std::thread::scope(|scope| {
-                let _ = super::boxed::IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |mut borrow| {
-                    scope.spawn(move || borrow.set(7)).join().unwrap()
+                let _ = super::boxed::IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| {
+                    scope.spawn(move || borrow.unwrap().set(7)).join().unwrap()
                 });
             });
         }
@@ -420,7 +420,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     );
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        !output.status.success() && error.contains("error[E0521]") && error.contains("scope.spawn(move || borrow.set(7))"),
+        !output.status.success() && error.contains("error[E0521]") && error.contains("scope.spawn(move || borrow.unwrap().set(7))"),
         "{error}"
     );
 
@@ -532,7 +532,7 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
     let escaped = check(
         r#"
         fn escape<'a>(inspector: &'a super::ComArc<super::boxed::IContainerInspectorAbi>, input: &mut super::ComBox<super::boxed::IValueAbi>) -> super::ComRef<'a, super::boxed::IValueAbi> {
-            super::boxed::IContainerInspectorAbi::with_inspect_container(inspector.as_com_ref(), input.as_com_mut(), |container| container.child().unwrap().unwrap()).unwrap().unwrap()
+            super::boxed::IContainerInspectorAbi::with_inspect_container(inspector.as_com_ref(), input.as_com_mut(), |container| container.unwrap().child().unwrap().unwrap()).unwrap()
         }
     "#,
     );

@@ -46,7 +46,7 @@ fn main(runtime: RuntimeHandle) {
     let object = factory
         .create(Extent { width: 20, height: 10 }, NcValueRef::new(&binding).unwrap())
         .expect("typed object construction");
-    assert_eq!(ExampleObjectAbi::with_caption(object.as_com_ref(), |_| ()), Ok(None));
+    assert_eq!(ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| assert!(caption.is_none())), Ok(()));
     let first = NcString::from_utf8_str("initial caption");
     let second = NcString::from_utf8_str("replacement caption");
     object.set_caption(Some(first.as_com_ref())).unwrap();
@@ -56,15 +56,15 @@ fn main(runtime: RuntimeHandle) {
         // caption while the callback holds a shared borrow of the field.
         assert_eq!(alias.set_caption(Some(second.as_com_ref())), Err(NC_E_BUSY));
         assert_eq!(alias.extent(), Ok(Extent { width: 20, height: 10 }));
-        caption.to_string().unwrap()
+        caption.unwrap().to_string().unwrap()
     })
     .unwrap();
-    assert_eq!(caption.as_deref(), Some("initial caption"));
+    assert_eq!(caption, "initial caption");
     alias.set_caption(Some(second.as_com_ref())).unwrap();
-    let caption = ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| caption.to_string().unwrap()).unwrap();
-    assert_eq!(caption.as_deref(), Some("replacement caption"));
+    let caption = ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| caption.unwrap().to_string().unwrap()).unwrap();
+    assert_eq!(caption, "replacement caption");
     alias.set_caption(None).unwrap();
-    assert_eq!(ExampleObjectAbi::with_caption(object.as_com_ref(), |_| ()), Ok(None));
+    assert_eq!(ExampleObjectAbi::with_caption(object.as_com_ref(), |caption| assert!(caption.is_none())), Ok(()));
     // Exercise optional-owner absence and grouped publication across the loaded image.
     let mut has_area = neocogi_com_sdk::NcOutputBuffer::new();
     let mut orientation = neocogi_com_sdk::NcOutputBuffer::new();

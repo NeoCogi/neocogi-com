@@ -89,11 +89,11 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
             )
         }
     };
-    let return_ty = quote! { ::core::result::Result<::core::option::Option<#result>, #nc::NcStatus> };
-    let status_doc = "Returns Ok(None) for successful absence and Err for a failure in preparation, dispatch or callback completion.";
+    let return_ty = quote! { ::core::result::Result<#result, #nc::NcStatus> };
+    let status_doc = "Returns the callback result on success and an error on failed preparation, dispatch or delivery.";
     Some(quote! {
         #(#docs)*
-        /// Invokes the Rust callback once when the implementation supplies a borrowed interface.
+        /// Invokes the Rust callback once with the optional borrow, including absence.
         /// The implementation keeps the result's owner or guard alive through the entire callback.
         /// The callback's return value is independent of that borrow.
         #[doc = #status_doc]
@@ -108,7 +108,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         pub fn #helper<#result>(
             #source: #nc::#source_handle<'_, impl #nc::__NcScopedPrefix<#iid, Base = Self>>,
             #(#arguments,)*
-            #callback: impl for<#borrow> ::core::ops::FnOnce(#nc::#output_handle<#borrow, #interface_ty>) -> #result,
+            #callback: impl for<#borrow> ::core::ops::FnOnce(::core::option::Option<#nc::#output_handle<#borrow, #interface_ty>>) -> #result,
         ) -> #return_ty {
             #checked
         }

@@ -156,9 +156,9 @@ fn scoped_preparation_failure_settles_the_moved_owner_locally() {
     let (receiver, calls) = receiver();
     let ([first, second], drops) = items();
     let visits = AtomicUsize::new(0);
-    let visit = |borrow: ComRef<'_, IItemAbi>| {
+    let visit = |borrow: Option<ComRef<'_, IItemAbi>>| {
         visits.fetch_add(1, SeqCst);
-        borrow.value().unwrap()
+        borrow.unwrap().value().unwrap()
     };
     let flags = NcCopyFromBufferOffset::new(0, &[true]);
     let probe = Probe::start(Some(0));
@@ -168,7 +168,7 @@ fn scoped_preparation_failure_settles_the_moved_owner_locally() {
     assert_eq!(calls.load(SeqCst), 0);
     assert_eq!(visits.load(SeqCst), 0);
     assert_eq!(drops.load(SeqCst), 1);
-    assert_eq!(ICompleteAbi::with_visit_input(receiver.as_com_ref(), second, flags, visit), Ok(Some(42)));
+    assert_eq!(ICompleteAbi::with_visit_input(receiver.as_com_ref(), second, flags, visit), Ok(42));
     assert_eq!(calls.load(SeqCst), 1);
     assert_eq!(visits.load(SeqCst), 1);
     assert_eq!(drops.load(SeqCst), 2);

@@ -824,7 +824,8 @@ module BorrowCall =
             after.Edges |> Map.values |> Seq.forall (fun edge -> implementationCall edge <> actor))
 
     /// A normal generated return carries the receipt of its invoking continuation.
-    /// The trace counts ABI delivery of absence even when no user closure runs.
+    /// The trace tracks ABI delivery of absence without granting a new borrow.
+    /// Native C tests exercise Rust callback reentry through a captured receiver.
     type Receipt = private Receipt of Call * int32 * Wire.PresentPair option list * Frame
 
     /// Observation by the Rust binding once an ordinary slot returns without a borrow.

@@ -530,9 +530,9 @@ impl IObjectReaderAbi {
 impl IObjectReaderAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        86u8, 141u8, 225u8, 155u8, 31u8, 51u8, 217u8, 50u8, 43u8, 243u8, 247u8, 95u8,
-        4u8, 42u8, 0u8, 21u8, 246u8, 203u8, 50u8, 72u8, 90u8, 133u8, 117u8, 136u8, 182u8,
-        161u8, 68u8, 75u8, 203u8, 115u8, 136u8, 229u8,
+        241u8, 8u8, 215u8, 192u8, 34u8, 230u8, 220u8, 143u8, 27u8, 151u8, 32u8, 241u8,
+        22u8, 133u8, 149u8, 87u8, 58u8, 126u8, 239u8, 195u8, 190u8, 109u8, 124u8, 205u8,
+        132u8, 67u8, 164u8, 77u8, 137u8, 5u8, 216u8, 50u8,
     ];
 }
 /// One call-scoped object body. Inherited value slots use the same exclusive gate.
@@ -872,9 +872,9 @@ impl IObjectWriterAbi {
 impl IObjectWriterAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        22u8, 83u8, 186u8, 91u8, 181u8, 129u8, 185u8, 242u8, 33u8, 133u8, 77u8, 31u8,
-        180u8, 69u8, 126u8, 156u8, 133u8, 17u8, 191u8, 223u8, 221u8, 46u8, 196u8, 40u8,
-        152u8, 223u8, 96u8, 71u8, 89u8, 80u8, 195u8, 7u8,
+        149u8, 110u8, 105u8, 123u8, 206u8, 213u8, 121u8, 82u8, 222u8, 41u8, 248u8, 142u8,
+        12u8, 217u8, 251u8, 223u8, 245u8, 123u8, 211u8, 7u8, 58u8, 79u8, 46u8, 28u8,
+        179u8, 106u8, 9u8, 26u8, 4u8, 65u8, 226u8, 104u8,
     ];
 }
 /// Writes a persistable object's fields through a call-scoped object writer.
@@ -1052,9 +1052,9 @@ impl IPersistableAbi {
 impl IPersistableAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        1u8, 153u8, 173u8, 130u8, 66u8, 186u8, 35u8, 169u8, 39u8, 182u8, 52u8, 6u8, 43u8,
-        254u8, 194u8, 42u8, 48u8, 191u8, 49u8, 18u8, 223u8, 72u8, 59u8, 242u8, 163u8,
-        169u8, 108u8, 25u8, 59u8, 57u8, 122u8, 22u8,
+        73u8, 108u8, 20u8, 156u8, 76u8, 17u8, 24u8, 124u8, 189u8, 34u8, 135u8, 101u8,
+        235u8, 84u8, 3u8, 183u8, 166u8, 52u8, 52u8, 140u8, 89u8, 151u8, 248u8, 239u8,
+        209u8, 178u8, 174u8, 118u8, 211u8, 107u8, 148u8, 187u8,
     ];
 }
 /// Deferred assignment to an independently retained weak field.
@@ -1223,9 +1223,9 @@ impl IWeakAssignmentAbi {
 impl IWeakAssignmentAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        71u8, 218u8, 179u8, 102u8, 239u8, 142u8, 61u8, 205u8, 183u8, 13u8, 118u8, 46u8,
-        120u8, 101u8, 190u8, 29u8, 17u8, 181u8, 153u8, 88u8, 225u8, 135u8, 176u8, 11u8,
-        182u8, 201u8, 137u8, 162u8, 50u8, 132u8, 245u8, 76u8,
+        166u8, 34u8, 118u8, 63u8, 239u8, 42u8, 90u8, 112u8, 108u8, 71u8, 242u8, 146u8,
+        89u8, 134u8, 52u8, 59u8, 85u8, 103u8, 49u8, 36u8, 26u8, 88u8, 99u8, 244u8, 208u8,
+        202u8, 10u8, 22u8, 242u8, 188u8, 99u8, 207u8,
     ];
 }
 /// An ordinary tagged optional value. T follows the same ownership and layout
@@ -1283,9 +1283,9 @@ const _: () = {
     );
     ::core::assert!(
         ::core::matches!(crate ::serialization::IDeserializerAbi::__NC_RUST_BINDING,
-        [15u8, 224u8, 158u8, 255u8, 221u8, 18u8, 194u8, 79u8, 183u8, 162u8, 150u8, 3u8,
-        213u8, 115u8, 87u8, 48u8, 161u8, 185u8, 220u8, 140u8, 147u8, 100u8, 71u8, 100u8,
-        254u8, 186u8, 113u8, 133u8, 122u8, 22u8, 175u8, 134u8]),
+        [223u8, 244u8, 40u8, 138u8, 179u8, 229u8, 209u8, 7u8, 242u8, 5u8, 241u8, 187u8,
+        160u8, 79u8, 200u8, 99u8, 201u8, 155u8, 125u8, 70u8, 58u8, 211u8, 65u8, 29u8,
+        188u8, 132u8, 177u8, 86u8, 91u8, 251u8, 239u8, 53u8]),
         "IDL binding mismatch: neocogi.com.serialization.IDeserializer at crate::serialization::IDeserializerAbi"
     );
 };
@@ -1335,9 +1335,9 @@ const _: () = {
     );
     ::core::assert!(
         ::core::matches!(crate ::serialization::ISerializerAbi::__NC_RUST_BINDING,
-        [222u8, 121u8, 138u8, 14u8, 116u8, 160u8, 41u8, 105u8, 247u8, 200u8, 210u8,
-        189u8, 246u8, 4u8, 100u8, 106u8, 162u8, 225u8, 128u8, 139u8, 178u8, 101u8, 144u8,
-        87u8, 110u8, 217u8, 23u8, 198u8, 145u8, 251u8, 152u8, 150u8]),
+        [174u8, 27u8, 127u8, 210u8, 73u8, 65u8, 6u8, 65u8, 128u8, 16u8, 204u8, 4u8, 69u8,
+        26u8, 146u8, 248u8, 85u8, 42u8, 39u8, 218u8, 4u8, 206u8, 24u8, 254u8, 37u8, 90u8,
+        132u8, 213u8, 13u8, 98u8, 208u8, 106u8]),
         "IDL binding mismatch: neocogi.com.serialization.ISerializer at crate::serialization::ISerializerAbi"
     );
 };

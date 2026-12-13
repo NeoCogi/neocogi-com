@@ -2167,7 +2167,7 @@ fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, 
     }
     let native = digest(&encoder.bytes);
     let mut binding = CanonicalEncoder::new();
-    binding.bytes(b"neocogi-idl:module-rust-binding:v2\0");
+    binding.bytes(b"neocogi-idl:module-rust-binding:v3\0");
     binding.bytes(&native);
     binding.u32(u32_len(dependencies.len(), &entry.name, "dependency count")?);
     for (_, dependency) in dependencies {

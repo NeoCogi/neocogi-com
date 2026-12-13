@@ -26,7 +26,7 @@ fn deliver(scoped_object: Option<&scope::ScopedComObject<u8>>, status: NcStatus,
         __nc_with_scoped_result::<IUnknown, _>(
             |borrow| {
                 calls.set(calls.get() + 1);
-                borrow.as_raw()
+                borrow.map(|borrow| borrow.as_raw())
             },
             |context, abi_callback| {
                 abi_callback(context, ValueOption::from_option(raw));
@@ -43,7 +43,7 @@ fn present_and_absent_deliveries_are_distinct() {
     let calls = Cell::new(0);
     assert_eq!(deliver(Some(&scoped_object), NcStatus::from_code(1), &calls), Ok(Some(view(&scoped_object))));
     assert_eq!(deliver(None, NC_OK, &calls), Ok(None));
-    assert_eq!(calls.get(), 1);
+    assert_eq!(calls.get(), 2);
 }
 
 /// The exclusive callback borrows the exact present pair and supports absence.
@@ -58,7 +58,7 @@ fn exclusive_callback_preserves_the_optional_pair() {
     // synchronous callback; the returned words are only compared.
     let present = unsafe {
         __nc_with_scoped_mut_result::<IUnknown, _>(
-            |mut borrow| borrow.as_com_mut().as_raw(),
+            |borrow| borrow.map(|mut borrow| borrow.as_com_mut().as_raw()),
             |context, abi_callback| {
                 abi_callback(context, ValueOption::from_option(Some(raw)));
                 NC_OK
@@ -69,14 +69,14 @@ fn exclusive_callback_preserves_the_optional_pair() {
     // SAFETY: The stand-in delivers canonical absence on the invoking thread.
     let absent = unsafe {
         __nc_with_scoped_mut_result::<IUnknown, ()>(
-            |_| panic!("unexpected callback entry"),
+            |borrow| assert!(borrow.is_none()),
             |context, abi_callback| {
                 abi_callback(context, ValueOption::from_option(None));
                 NC_OK
             },
         )
     };
-    assert_eq!(absent, Ok(None));
+    assert_eq!(absent, Ok(()));
 }
 
 /// An invalid tag or malformed present pair reaches the caller as an error.
@@ -106,17 +106,19 @@ fn invalid_delivered_borrow_never_calls_rust_closure() {
 #[test]
 fn callback_result_is_independent_of_native_status() {
     let scoped_object = scope::ScopedComObject::new(31u8);
-    // SAFETY: The callback uses a live exact scoped pair on the invoking thread.
-    let result = unsafe {
-        __nc_with_scoped_result::<IUnknown, _>(
-            |_| Err::<(), _>(NC_E_BUSY),
-            |context, abi_callback| {
-                abi_callback(context, ValueOption::from_option(Some(view(&scoped_object))));
-                NC_OK
-            },
-        )
-    };
-    assert_eq!(result, Ok(Some(Err(NC_E_BUSY))));
+    for raw in [None, Some(view(&scoped_object))] {
+        // SAFETY: the invoking thread delivers one valid tagged borrow.
+        let result = unsafe {
+            __nc_with_scoped_result::<IUnknown, _>(
+                |_| Err::<(), _>(NC_E_BUSY),
+                |context, abi_callback| {
+                    abi_callback(context, ValueOption::from_option(raw));
+                    NC_OK
+                },
+            )
+        };
+        assert_eq!(result, Ok(Err(NC_E_BUSY)));
+    }
 }
 
 /// Counts destruction while checking native code has released its borrowed state.
@@ -134,32 +136,27 @@ impl Drop for DropProbe<'_> {
     }
 }
 
-/// The caller keeps the unused closure until normal native return, including
-/// success with absence and failure before delivery.
+/// A failed native call never enters the Rust closure. The closure remains
+/// owned by the caller until the native call returns.
 #[test]
 fn unused_callback_drops_after_native_return() {
-    for status in [NC_OK, NC_E_BUSY] {
-        let in_call = Cell::new(false);
-        let drops = Cell::new(0);
-        let probe = DropProbe { in_call: &in_call, drops: &drops };
-        // SAFETY: success delivers absence exactly once and failure has no delivery.
-        let result = unsafe {
-            __nc_with_scoped_result::<IUnknown, ()>(
-                move |_| drop(probe),
-                |context, abi_callback| {
-                    in_call.set(true);
-                    if status.is_ok() {
-                        abi_callback(context, ValueOption::from_option(None));
-                    }
-                    assert_eq!(drops.get(), 0);
-                    in_call.set(false);
-                    status
-                },
-            )
-        };
-        assert_eq!(result, if status.is_ok() { Ok(None) } else { Err(status) });
-        assert_eq!(drops.get(), 1);
-    }
+    let in_call = Cell::new(false);
+    let drops = Cell::new(0);
+    let probe = DropProbe { in_call: &in_call, drops: &drops };
+    // SAFETY: the invocation returns failure without delivering an argument.
+    let result = unsafe {
+        __nc_with_scoped_result::<IUnknown, ()>(
+            move |_| drop(probe),
+            |_, _| {
+                in_call.set(true);
+                assert_eq!(drops.get(), 0);
+                in_call.set(false);
+                NC_E_BUSY
+            },
+        )
+    };
+    assert_eq!(result, Err(NC_E_BUSY));
+    assert_eq!(drops.get(), 1);
 }
 
 /// Nested calls have independent caller-owned output and opaque implementation
@@ -194,7 +191,7 @@ fn nested_calls_keep_independent_results() {
             },
         )
     };
-    assert!(matches!(result, Ok(Some(Ok(Some(_))))));
+    assert!(matches!(result, Ok(Ok(_))));
     drop(result);
     assert_eq!(drops.get(), 1);
 }

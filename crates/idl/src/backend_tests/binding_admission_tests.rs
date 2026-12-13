@@ -594,24 +594,24 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
             let derived = implementation.query::<DerivedAbi>().unwrap();
             let base = derived.query::<BaseAbi>().unwrap();
             let writer = derived.clone();
-            assert_eq!(BaseAbi::with_tooltip(base.as_com_ref(), true, |tip| tip.value()), Ok(Some(Ok(23))));
+            assert_eq!(BaseAbi::with_tooltip(base.as_com_ref(), true, |tip| tip.unwrap().value()), Ok(Ok(23)));
 
             let source = derived.as_com_ref();
 
             assert_eq!(BaseAbi::with_tooltip(source, true, |tip| {
                 assert_eq!(source.with_tooltip(), Ok(47));
                 assert_eq!(writer.update(), Err(NC_E_BUSY));
-                tip.value()
-            }), Ok(Some(Ok(23))));
+                tip.unwrap().value()
+            }), Ok(Ok(23)));
             assert_eq!(writer.update(), Ok(()));
-            assert_eq!(BaseAbi::with_tooltip(source, false, |_| panic!("unexpected delivery")), Ok(None::<()>));
-            assert_eq!(BaseAbi::with_checked(source, 0, |_| panic!("unexpected checked delivery")), Ok(None::<()>));
-            assert_eq!(BaseAbi::with_checked(source, 1, |tip| tip.value()), Ok(Some(Ok(23))));
-            assert_eq!(BaseAbi::with_checked(source, 2, |_| panic!("unexpected failed delivery")), Err::<Option<()>, _>(NC_E_CLOSED));
+            assert_eq!(BaseAbi::with_tooltip(source, false, |tip| assert!(tip.is_none())), Ok(()));
+            assert_eq!(BaseAbi::with_checked(source, 0, |tip| assert!(tip.is_none())), Ok(()));
+            assert_eq!(BaseAbi::with_checked(source, 1, |tip| tip.unwrap().value()), Ok(Ok(23)));
+            assert_eq!(BaseAbi::with_checked(source, 2, |_| panic!("unexpected failed delivery")), Err::<(), _>(NC_E_CLOSED));
 
             binding_implementation::with_writer(&tip, || {
-                assert_eq!(BaseAbi::with_tooltip(source, true, |_| panic!("busy delivery")), Err::<Option<()>, _>(NC_E_BUSY));
-                assert_eq!(BaseAbi::with_checked(source, 1, |_| panic!("busy checked delivery")), Err::<Option<()>, _>(NC_E_BUSY));
+                assert_eq!(BaseAbi::with_tooltip(source, true, |_| panic!("busy delivery")), Err::<(), _>(NC_E_BUSY));
+                assert_eq!(BaseAbi::with_checked(source, 1, |_| panic!("busy checked delivery")), Err::<(), _>(NC_E_BUSY));
             });
         }
 
@@ -622,6 +622,7 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
             let (implementation, tip) = binding_implementation::local();
             let source = implementation.query::<BaseAbi>().unwrap();
             let receipt = BaseAbi::with_tooltip(source.as_com_ref(), true, |direct| {
+                let direct = direct.unwrap();
                 let checked = tip.borrow();
                 assert_eq!(direct.as_raw(), checked.as_raw().cast::<value::LoanAbi>());
                 assert!(matches!(checked.get(), Err(NC_E_BUSY)));
@@ -629,7 +630,7 @@ fn scoped_marker_requires_a_live_first_base_borrow_and_a_callback() {
                 assert_eq!(direct.value(), Ok(25));
                 73
             });
-            assert_eq!(receipt, Ok(Some(73)));
+            assert_eq!(receipt, Ok(73));
         }
         "#,
     );

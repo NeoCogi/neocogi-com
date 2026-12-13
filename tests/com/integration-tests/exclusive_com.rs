@@ -284,10 +284,11 @@ fn derived_mutable_borrow_uses_inherited_ordinary_and_scoped_results() {
     derived.reset().unwrap();
     assert_eq!(derived.child_read().unwrap().unwrap().value(), Ok(0));
 
-    let written = IExclusiveChildAbi::with_child_visit(derived.as_com_mut(), |mut child| {
+    let written = IExclusiveChildAbi::with_child_visit(derived.as_com_mut(), |child| {
+        let mut child = child.unwrap();
         std::thread::scope(|scope| scope.spawn(move || child.set(73)).join().unwrap())
     });
-    assert_eq!(written, Ok(Some(Ok(()))));
+    assert_eq!(written, Ok(Ok(())));
     assert_eq!(derived.child_read().unwrap().unwrap().value(), Ok(73));
     derived.reset().unwrap();
     assert_eq!(derived.child_read().unwrap().unwrap().value(), Ok(0));
@@ -327,10 +328,11 @@ fn moved_inputs_support_receiver_and_scoped_borrows() {
     let child = ComBox::<IValueAbi>::new(local);
     assert_eq!(
         IContainerAbi::with_visit_input(container.as_com_ref(), child, |borrow| {
+            let borrow = borrow.unwrap();
             assert_eq!(local_drops.load(Ordering::SeqCst), 0);
             borrow.value().unwrap()
         }),
-        Ok(Some(42))
+        Ok(42)
     );
     assert_eq!(local_drops.load(Ordering::SeqCst), 1);
     drop(container);
@@ -800,7 +802,7 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
     let implementation = ::neocogi_com_sdk::ComArc::<IGuardedCellAbi>::new(GuardedCell {
         state: RefCell::new(GuardedState { child: None }),
     });
-    assert_eq!(IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |_| ()), Ok(None));
+    assert_eq!(IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| assert!(borrow.is_none())), Ok(()));
 
     let first = value();
     let drops = first.drops.clone();
@@ -817,7 +819,8 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
     let second = value();
     let rejected_drops = second.drops.clone();
     let second = ComBox::<ITransferCellAbi>::new(second);
-    IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |mut borrow| {
+    IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| {
+        let mut borrow = borrow.unwrap();
         assert_eq!(std::thread::current().id(), initiator);
         assert_eq!(borrow.as_raw(), first);
         assert_eq!(borrow.value(), Ok(43));
@@ -830,11 +833,10 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
         });
         assert_eq!(borrow.value(), Ok(84));
     })
-    .unwrap()
     .unwrap();
     assert_eq!(
-        IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| borrow.value()),
-        Ok(Some(Ok(84)))
+        IGuardedCellAbi::with_child_mut(implementation.as_com_ref(), |borrow| borrow.unwrap().value()),
+        Ok(Ok(84))
     );
     assert_eq!(drops.load(Ordering::SeqCst), 0);
     let replacement = value();
@@ -877,6 +879,7 @@ fn local_receiver_returns_a_borrow_of_an_independently_owned_facet() {
     let raw_local = local.as_raw();
     assert_eq!(
         ISameAllocationBorrowAbi::with_shared_view(local.as_com_ref(), |borrow| {
+            let borrow = borrow.unwrap();
             assert_eq!(std::thread::current().id(), invoking_thread);
             let raw_borrow = borrow.as_raw();
             assert_eq!(raw_borrow, exact_shared);
@@ -892,7 +895,7 @@ fn local_receiver_returns_a_borrow_of_an_independently_owned_facet() {
                     .unwrap()
             })
         }),
-        Ok(Some(42)),
+        Ok(42),
     );
 
     let retained_owner = owner_slot.lock().unwrap().take().unwrap();
@@ -960,13 +963,12 @@ struct ForwardingRelay(ComArc<ISharedRelayAbi>);
 
 impl ISharedRelay for ForwardingRelay {
     fn relay_read<R>(&self, input: ComRef<'_, IValueAbi>, deliver: impl for<'b> FnOnce(Result<Option<ComRef<'b, IValueAbi>>, NcStatus>) -> R) -> R {
-        // A present result consumes the outer continuation inside the inner callback.
-        // On absence or failure the inner wrapper skips its callback and leaves it available.
+        // An inner success delivers its optional borrow while the source is live.
+        // A failure leaves the outer continuation available to report status.
         let mut deliver = Some(deliver);
-        let result = ISharedRelayAbi::with_relay_read(self.0.as_com_ref(), input, |view| deliver.take().unwrap()(Ok(Some(view))));
+        let result = ISharedRelayAbi::with_relay_read(self.0.as_com_ref(), input, |view| deliver.take().unwrap()(Ok(view)));
         match result {
-            Ok(Some(receipt)) => receipt,
-            Ok(None) => deliver.unwrap()(Ok(None)),
+            Ok(receipt) => receipt,
             Err(status) => deliver.unwrap()(Err(status)),
         }
     }
@@ -979,11 +981,12 @@ fn implementation_forwards_its_argument_and_delivers_while_the_inner_callback_is
     let outer = ComArc::<ISharedRelayAbi>::new(ForwardingRelay(inner));
     let input = copied_value_owner(value());
     let result = ISharedRelayAbi::with_relay_read(outer.as_com_ref(), input.as_com_ref(), |view| {
+        let view = view.unwrap();
         assert!(delivery.try_borrow_mut().is_err());
         assert_eq!(view.as_raw(), input.as_raw());
         view.value().unwrap()
     });
-    assert_eq!(result, Ok(Some(42)));
+    assert_eq!(result, Ok(42));
     assert!(delivery.try_borrow_mut().is_ok());
 }
 
@@ -1000,7 +1003,7 @@ struct RefusingRelay {
 impl ISharedRelay for RefusingRelay {
     fn relay_read<R>(&self, input: ComRef<'_, IValueAbi>, deliver: impl for<'b> FnOnce(Result<Option<ComRef<'b, IValueAbi>>, NcStatus>) -> R) -> R {
         if let Some(inner) = &self.inner {
-            let _ = ISharedRelayAbi::with_relay_read(inner.as_com_ref(), input, |view| self.observed.set(view.value().ok()));
+            let _ = ISharedRelayAbi::with_relay_read(inner.as_com_ref(), input, |view| self.observed.set(view.and_then(|view| view.value().ok())));
         } else {
             self.observed.set(input.value().ok());
         }
@@ -1010,7 +1013,7 @@ impl ISharedRelay for RefusingRelay {
 
 #[test]
 fn scoped_refusal_keeps_inner_execution_and_releases_the_argument() {
-    /// Counts native deliveries, including absence, which does not run the Rust closure.
+    /// Counts native deliveries, including absence.
     unsafe extern "C" fn count_delivery(context: *mut c_void, _: neocogi_com_sdk::ValueOption<neocogi_com_sdk::ComRaw<IValueAbi>>) {
         // SAFETY: Both calls supply exclusive access to the counter for this callback.
         unsafe { *context.cast::<usize>() += 1 };
@@ -1065,10 +1068,11 @@ fn scoped_implementation_delivers_an_ordinary_getter_result() {
     let relay = ComArc::<ISharedRelayAbi>::new(OrdinaryGetterRelay(ComBox::new(Container { child: Some(child) })));
     for _ in 0..2 {
         let result = ISharedRelayAbi::with_relay_read(relay.as_com_ref(), input.as_com_ref(), |view| {
+            let view = view.unwrap();
             assert_eq!(view.as_raw(), expected);
             view.value()
         });
-        assert_eq!(result, Ok(Some(Ok(42))));
+        assert_eq!(result, Ok(Ok(42)));
     }
 }
 
@@ -1079,22 +1083,25 @@ fn relay_preserves_live_ordinary_scoped_and_worker_ancestry() {
     let mut child = parent.child_mut().unwrap().unwrap();
     let object = child.as_raw().object;
     assert_eq!(
-        IMutableRelayAbi::with_relay_mut(relay.as_com_ref(), child.as_com_mut(), |mut inner| {
+        IMutableRelayAbi::with_relay_mut(relay.as_com_ref(), child.as_com_mut(), |inner| {
+            let mut inner = inner.unwrap();
             assert_eq!(inner.as_raw().object, object);
             inner.set(55).unwrap();
         }),
-        Ok(Some(()))
+        Ok(())
     );
     assert_eq!(child.value(), Ok(55));
 
     let mut parent = ComBox::<IDerivedExclusiveChildAbi>::new(DerivedExclusiveChild { child: ComBox::new(value()) });
     let origin = std::thread::current().id();
-    let result = IExclusiveChildAbi::with_child_visit(parent.as_com_mut(), |mut outer| {
+    let result = IExclusiveChildAbi::with_child_visit(parent.as_com_mut(), |outer| {
+        let mut outer = outer.unwrap();
         assert_eq!(
-            IMutableRelayAbi::with_relay_mut(relay.as_com_ref(), outer.as_com_mut(), |mut inner| {
+            IMutableRelayAbi::with_relay_mut(relay.as_com_ref(), outer.as_com_mut(), |inner| {
+                let mut inner = inner.unwrap();
                 inner.set(61).unwrap();
             }),
-            Ok(Some(()))
+            Ok(())
         );
         assert_eq!(outer.value(), Ok(61));
 
@@ -1106,11 +1113,12 @@ fn relay_preserves_live_ordinary_scoped_and_worker_ancestry() {
                     assert_ne!(worker_id, origin);
                     let worker_relay = ComArc::<IMutableRelayAbi>::new(Relay::default());
                     assert_eq!(
-                        IMutableRelayAbi::with_relay_mut(worker_relay.as_com_ref(), worker, |mut inner| {
+                        IMutableRelayAbi::with_relay_mut(worker_relay.as_com_ref(), worker, |inner| {
+                            let mut inner = inner.unwrap();
                             assert_eq!(std::thread::current().id(), worker_id);
                             inner.set(73).unwrap();
                         }),
-                        Ok(Some(()))
+                        Ok(())
                     );
                 })
                 .join()
@@ -1118,7 +1126,7 @@ fn relay_preserves_live_ordinary_scoped_and_worker_ancestry() {
         });
         assert_eq!(outer.value(), Ok(73));
     });
-    assert_eq!(result, Ok(Some(())));
+    assert_eq!(result, Ok(()));
     assert_eq!(parent.child_read().unwrap().unwrap().value(), Ok(73));
 }
 
@@ -1149,10 +1157,11 @@ fn scoped_borrow_from_receiver_sibling() {
     assert_ne!(receiver.unwrap().as_raw().object, child.unwrap().as_raw().object);
     assert_eq!(
         ISharedRelayAbi::with_relay_read(receiver.unwrap(), child.unwrap(), |inner| {
+            let inner = inner.unwrap();
             assert_eq!(inner.as_raw(), child.unwrap().as_raw());
             inner.value().unwrap()
         }),
-        Ok(Some(42))
+        Ok(42)
     );
 }
 
@@ -1235,12 +1244,13 @@ fn shared_guard_projection_overlaps_whole_guard_reader() {
         signal: signal.clone(),
     });
     let result = ISameAllocationBorrowAbi::with_shared_view(receiver.as_com_ref(), |child| {
+        let child = child.unwrap();
         signal.wait();
         let actual = child.value().unwrap();
         signal.wait();
         actual
     });
-    assert_eq!(result, Ok(Some(42)));
+    assert_eq!(result, Ok(42));
 }
 
 /// Keeps the container independent of the mutable argument supplied by its caller.
@@ -1274,26 +1284,27 @@ fn scoped_argument_and_nested_ordinary_getter_use_their_actual_borrows() {
     let container_address = container.as_raw().object;
     let inspector = ComArc::<IContainerInspectorAbi>::new(ContainerInspector(container));
     let answer = IContainerInspectorAbi::with_inspect_container(inspector.as_com_ref(), input.as_com_mut(), |view| {
+        let view = view.unwrap();
         assert_eq!(view.as_raw().object, container_address);
         let child = view.child().unwrap();
         assert_ne!(child.unwrap().as_raw().object, container_address);
         assert_eq!(child.unwrap().as_raw().object, child_address);
         child.unwrap().value()
     });
-    assert_eq!(answer, Ok(Some(Ok(42))));
+    assert_eq!(answer, Ok(Ok(42)));
     assert_eq!(
-        IContainerInspectorAbi::with_inspect_input(inspector.as_com_ref(), Some(input.as_com_mut()), |view| view.value()),
-        Ok(Some(Ok(42)))
+        IContainerInspectorAbi::with_inspect_input(inspector.as_com_ref(), Some(input.as_com_mut()), |view| view.unwrap().value()),
+        Ok(Ok(42))
     );
 
     assert_eq!(
-        IContainerInspectorAbi::with_inspect_input(inspector.as_com_ref(), None, |view| view.value()),
-        Ok(None)
+        IContainerInspectorAbi::with_inspect_input(inspector.as_com_ref(), None, |view| assert!(view.is_none())),
+        Ok(())
     );
     let empty = ComArc::<IContainerInspectorAbi>::new(ContainerInspector(ComBox::new(Container { child: None })));
     assert_eq!(
-        IContainerInspectorAbi::with_inspect_container(empty.as_com_ref(), input.as_com_mut(), |view| view.child().unwrap().is_none()),
-        Ok(Some(true))
+        IContainerInspectorAbi::with_inspect_container(empty.as_com_ref(), input.as_com_mut(), |view| view.unwrap().child().unwrap().is_none()),
+        Ok(true)
     );
     assert_eq!(input.set(73), Ok(()));
 }

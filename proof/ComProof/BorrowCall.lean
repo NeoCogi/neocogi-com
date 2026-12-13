@@ -1006,7 +1006,8 @@ example : ∃ after, Completed relayContext 30 start [] (.failure 11) after ∧
     rfl, rfl, rfl, rfl⟩
 
 /-- The implementation can read the inner method's result both before and after
-delivering absence. Neither read enters the absent outer user closure. -/
+delivering absence. This absent trace tracks only ABI delivery and grants
+no borrow to the outer callback. Native C tests exercise its captured receiver. -/
 example : ∃ after, Completed relayContext 30 start [none] .success after ∧
     after.edges = start.edges ∧ after.issued = [32, 31, 30] ∧ after.delivered = [32, 31] := by
   exact ⟨_, ⟨forwardCall, forwardReserved, rfl, .absent rfl rfl readInnerRelay (by decide)

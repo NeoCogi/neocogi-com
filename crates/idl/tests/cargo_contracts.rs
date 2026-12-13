@@ -333,7 +333,7 @@ impl Client for Controller {{
     let controller = ::neocogi_com_sdk::ComArc::<ClientAbi>::new(Controller {{ source: source.clone() }});
     assert_eq!(controller.read(source.as_com_ref(), 2).unwrap(), Fixed {{ count: 42 }});
     assert_eq!(controller.common(), Ok(11));
-    assert_eq!(CommonAbi::with_observe(controller.as_com_ref(), |source| source.read().unwrap().count), Ok(Some(40)));
+    assert_eq!(CommonAbi::with_observe(controller.as_com_ref(), |source| source.unwrap().read().unwrap().count), Ok(40));
     assert_eq!(controller.query::<TailAbi>().unwrap().tail(), Ok(29));
     assert_eq!(controller.query::<BranchAbi>().unwrap().common(), Ok(11));
     assert_eq!(ClientAbi::INTERFACE_CHAIN[3..].iter().map(|row| row.interface_id).collect::<Vec<_>>(), [
