@@ -78,7 +78,10 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         let closed = methods(module.declaration_model("ICatalog").unwrap());
         assert_eq!(closed.iter().map(Method::return_passing).collect::<Vec<_>>(), expected.map(Some));
         assert!(closed[4].is_scoped());
-        assert!(matches!(closed[1].output, IdlType::Borrowed(_)));
+        let IdlType::Named(output) = &closed[1].output else { panic!("optional result must keep its bound enum") };
+        assert!(matches!(output.arguments.as_slice(), [IdlType::Borrowed(_)]));
+        let IdlType::Named(input) = &closed[1].parameters[0].ty else { panic!("optional input must keep its bound enum") };
+        assert!(matches!(input.arguments.as_slice(), [IdlType::Borrowed(_)]));
         assert_eq!(
             closed
                 .iter()

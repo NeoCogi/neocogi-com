@@ -118,9 +118,9 @@ fn walk<'a>(
                         work.push(Work::Base { module: value.module, name });
                     }
                     for method in interface.methods.iter().rev() {
-                        work.push(Work::Type { module: value.module, ty: &method.output });
+                        work.push(Work::Type { module: value.module, ty: method.call_result_type() });
                         for parameter in method.parameters.iter().rev() {
-                            work.push(Work::Type { module: value.module, ty: &parameter.ty });
+                            work.push(Work::Type { module: value.module, ty: parameter.call_type() });
                         }
                     }
                 } else {

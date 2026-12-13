@@ -840,7 +840,17 @@ fn validate_module(
     let mut diagnostics = Vec::new();
     for declaration in &entry.module.declarations {
         for field in stored_fields(declaration) {
-            collect_diagnostics(&mut diagnostics, validate_field_type(field.ty, entries, &field.context, field.span));
+            let span = declaration.specialization.as_ref().map_or(field.span, |_| &declaration.span);
+            if let Err(error) = validate_field_type(field.ty, entries, &field.context, span) {
+                diagnostics.extend(error.diagnostics.into_iter().map(|mut diagnostic| {
+                    if let Some(instance) = &declaration.specialization {
+                        let name = crate::type_display::application(instance, None, true);
+                        diagnostic.message = diagnostic.message.replacen(&declaration.name, &name, 1);
+                        diagnostic = diagnostic.secondary(field.span, "field declared here");
+                    }
+                    diagnostic
+                }));
+            }
         }
         match &declaration.kind {
             DeclarationKind::Struct(record) => {

@@ -288,41 +288,36 @@ fn imported_writable_buffer_admission_identifies_the_template_and_request() {
     assert_eq!(interface.methods[0].parameters[0].passing(), Some(ParameterPassing::OutputBuffer));
 }
 
-/// A retained generic argument cannot carry the bundled optional borrow wrapper.
+/// A generic value specialization follows the same field ownership checks
+/// whether the enum comes from the prelude or the application.
 #[test]
-fn wrapped_generic_borrows_report_the_argument_using_bound_option_identity() {
+fn wrapped_generic_borrows_require_owned_value_fields() {
     for (import, argument) in [
         ("", "ComArc<ILookup<Option<&INcString>>>"),
         ("use neocogi.lang::Option;", "Phantom<Option<&ILoan>>"),
         ("use neocogi.lang::Option;", "Phantom<Option<&mut ILoan>>"),
         ("", "Phantom<Vec<neocogi::lang::Option<&ILoan>>>"),
+        ("", "Phantom<Option<&str>>"),
+        ("", "Phantom<Option<&mut str>>"),
+        ("enum Option<T> { Empty, Some(T) }", "Phantom<Option<&ILoan>>"),
     ] {
         let source = format!(
             "{import}\ninterface ILoan {{}}\ninterface ILookup<T> {{ fn get(&self) -> T; }}
              struct Phantom<T> {{ n: u32 }}\nstruct Use {{ value: {argument} }}"
         );
         let ModuleGraphError::Resolution(error) = resolve(&source).unwrap_err() else {
-            panic!("expected a resolution diagnostic: {source}");
+            panic!("expected an ownership diagnostic: {source}");
         };
-        let [diagnostic] = error.diagnostics.as_slice() else {
-            panic!("expected one argument diagnostic: {error}");
-        };
-        assert_eq!(diagnostic.code, "EIDL102", "{error}");
+        let diagnostic = error.diagnostics.iter().find(|diagnostic| diagnostic.message.contains("requires an owned field"))
+            .unwrap_or_else(|| panic!("{source}: {error}"));
         assert_eq!(diagnostic.labels[0].span.path(), "proof/loans.ncidl");
         assert_eq!(diagnostic.labels[0].span.start().line, 5);
-        assert!(error.to_string().contains("specialize T with &I"), "{error}");
-    }
-    for argument in ["Option<&str>", "Option<&mut str>"] {
-        let source = format!("interface ILoan {{}} struct Phantom<T> {{ n: u32 }} struct Use {{ field: Phantom<{argument}> }}");
-        let error = resolve(&source).unwrap_err().to_string();
-        assert!(!error.contains("EIDL102"), "{error}");
+        assert_eq!(diagnostic.labels.last().unwrap().message, "field declared here");
+        assert!(!diagnostic.message.contains("OptionInstance"), "{diagnostic:?}");
     }
     let boxed = "interface ILoan {} struct Phantom<T> { n: u32 }
         struct Use { field: Phantom<Option<ComBox<ILoan>>> }";
     assert!(resolve(boxed).is_ok());
-    let shadowed = "interface ILoan {} enum Option<T> { Empty, Some(T) }
-        struct Phantom<T> { n: u32 } struct Use { field: Phantom<Option<&ILoan>> }";
-    assert!(!resolve(shadowed).unwrap_err().to_string().contains("EIDL102"));
 }
 
 /// Imported templates still resolve the bundled option after transitive substitution.
@@ -408,7 +403,7 @@ fn invalid_scoped_forms_reject_before_generation() {
         "struct Store { value: Option<&INcString> }",
     ] {
         let error = resolve(source).expect_err(source).to_string();
-        assert!(!error.contains("EIDL099") && !error.contains("EIDL102"), "{source}: {error}");
+        assert!(!error.contains("EIDL099"), "{source}: {error}");
     }
 }
 

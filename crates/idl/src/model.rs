@@ -295,11 +295,29 @@ impl Parameter {
         self.passing
     }
 
-    /// Provides the type's runtime operand without interpreting its passing.
+    /// The source type selected for the native argument, including its ownership
+    /// constructor. The optional pair admits the single payload type.
+    pub(crate) fn call_type(&self) -> &IdlType {
+        if self.uses_optional_pair() { self.ty.single_type_argument() } else { &self.ty }
+    }
+
+    /// Updates the selected type's bound references during specialization.
+    pub(crate) fn call_type_mut(&mut self) -> &mut IdlType {
+        if self.uses_optional_pair() { self.ty.single_type_argument_mut() } else { &mut self.ty }
+    }
+
+    fn uses_optional_pair(&self) -> bool {
+        matches!(
+            self.passing(),
+            Some(ParameterPassing::SharedBorrow { optional: true } | ParameterPassing::MutableBorrow { optional: true })
+        )
+    }
+
+    /// Resolves a borrowed or owned argument to the type carried by the slot.
     pub(crate) fn payload(&self) -> &IdlType {
         match self.passing() {
-            Some(ParameterPassing::OwnerBorrow(_)) => self.ty.call_payload().call_payload(),
-            _ => self.ty.call_payload(),
+            Some(ParameterPassing::OwnerBorrow(_)) => self.call_type().call_payload().call_payload(),
+            _ => self.call_type().call_payload(),
         }
     }
 }
@@ -317,9 +335,29 @@ impl Method {
         self.return_passing
     }
 
-    /// Provides the type's runtime operand without interpreting its passing.
+    /// The source type selected for the native result. The optional pair
+    /// admits the single payload type within the declared enum.
+    pub(crate) fn call_result_type(&self) -> &IdlType {
+        if self.uses_optional_pair() { self.output.single_type_argument() } else { &self.output }
+    }
+
+    /// Updates the selected result type's bound references during specialization.
+    pub(crate) fn call_result_type_mut(&mut self) -> &mut IdlType {
+        if self.uses_optional_pair() { self.output.single_type_argument_mut() } else { &mut self.output }
+    }
+
+    fn uses_optional_pair(&self) -> bool {
+        matches!(
+            self.return_passing(),
+            Some(ReturnPassing::SharedOwner { optional: true }
+                | ReturnPassing::BorrowedResult { optional: true, .. }
+                | ReturnPassing::ScopedBorrow { .. })
+        )
+    }
+
+    /// Resolves a borrowed or owned result to the type carried by the slot.
     pub(crate) fn return_payload(&self) -> &IdlType {
-        self.output.call_payload()
+        self.call_result_type().call_payload()
     }
 }
 
@@ -526,6 +564,18 @@ pub struct Specialization {
 }
 
 impl IdlType {
+    /// The payload argument of a verified optional interface slot.
+    fn single_type_argument(&self) -> &Self {
+        let Self::Named(name) = self else { unreachable!("optional slot is a named application") };
+        &name.arguments[0]
+    }
+
+    /// Mutable access to the same argument while selecting its closed declaration.
+    fn single_type_argument_mut(&mut self) -> &mut Self {
+        let Self::Named(name) = self else { unreachable!("optional slot is a named application") };
+        &mut name.arguments[0]
+    }
+
     /// Peels the unary constructors that carry an operand in callable positions.
     fn call_payload(&self) -> &Self {
         match self {

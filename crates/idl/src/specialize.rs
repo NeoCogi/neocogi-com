@@ -133,10 +133,9 @@ impl Expansion {
         );
         for method in interface.methods.iter().filter(|method| method.is_scoped()) {
             let possible = is_parameter(&method.output)
-                || matches!(&method.output, IdlType::Named(name)
-                if self.standard_option_payload(name).is_some_and(|payload| {
+                || self.standard_option_payload(&method.output).is_some_and(|payload| {
                     is_parameter(payload) || is_loan(payload)
-                }));
+                });
             if !possible {
                 let context = format!("{}::{} result", declaration.name, method.name);
                 return Err(crate::resolve::scoped_result_shape_error(method, &context));
@@ -211,36 +210,49 @@ impl Expansion {
     /// Lowers substituted roots. Authored nongeneric normalization is outside the quota.
     fn lower_declaration(&mut self, target: usize, declaration: &mut Declaration, depth: usize, at: Descent, generated: bool) -> Result<(), ResolutionError> {
         let span = std::mem::replace(&mut declaration.span, SourceSpan::placeholder());
-        let result = self
-            .classify_methods(declaration)
-            .and_then(|()| visit_types(declaration, &mut |ty| self.lower_type(target, ty, depth, at, generated, &span)));
+        self.classify_methods(declaration)?;
+        let mut lower = |ty: &mut IdlType| self.lower_type(target, ty, depth, at, generated, &span);
+        if let DeclarationKind::Interface(interface) = &mut declaration.kind {
+            for base in &mut interface.bases {
+                visit_named(base, &mut lower)?;
+            }
+            for method in &mut interface.methods {
+                for parameter in &mut method.parameters {
+                    lower(parameter.call_type_mut())?;
+                }
+                lower(method.call_result_type_mut())?;
+            }
+        } else {
+            visit_types(declaration, &mut lower)?;
+        }
         declaration.span = span;
-        result
+        Ok(())
     }
 
-    /// Normalizes closed callable roots after substitution and before ordinary
-    /// enum instantiation. Storage, arguments to templates, and open expressions
-    /// continue through the regular value-specialization path.
+    /// Selects closed passing rules while retaining the bound method types.
     fn classify_methods(&self, declaration: &mut Declaration) -> Result<(), ResolutionError> {
         let DeclarationKind::Interface(interface) = &mut declaration.kind else {
             return Ok(());
         };
         for method in &mut interface.methods {
             for parameter in &mut method.parameters {
-                let optional = self.strip_standard_option(&mut parameter.ty, |ty| matches!(ty, IdlType::Borrowed(_) | IdlType::BorrowedMut(_)));
-                parameter.passing = self.parameter_passing(&parameter.ty, optional)?;
+                let payload = self.standard_option_payload(&parameter.ty)
+                    .filter(|ty| matches!(ty, IdlType::Borrowed(_) | IdlType::BorrowedMut(_)));
+                parameter.passing = self.parameter_passing(payload.unwrap_or(&parameter.ty), payload.is_some())?;
             }
-            let optional = self.strip_standard_option(&mut method.output, |ty| {
+            let payload = self.standard_option_payload(&method.output).filter(|ty| {
                 matches!(ty, IdlType::Borrowed(_) | IdlType::BorrowedMut(_) | IdlType::ComArc(_))
             });
-            method.return_passing = match &method.output {
+            let optional = payload.is_some();
+            let ty = payload.unwrap_or(&method.output);
+            method.return_passing = match ty {
                 IdlType::Unit => Some(ReturnPassing::Unit),
                 IdlType::Scalar(_) | IdlType::Named(_) | IdlType::Array { .. } => Some(ReturnPassing::Copied),
                 IdlType::ComArc(_) => Some(ReturnPassing::SharedOwner { optional }),
                 IdlType::ComBox(_) => Some(ReturnPassing::BoxOwner),
                 IdlType::ComWeak(_) => Some(ReturnPassing::SharedObserver),
                 IdlType::Borrowed(_) | IdlType::BorrowedMut(_) => {
-                    let mutable = matches!(method.output, IdlType::BorrowedMut(_));
+                    let mutable = matches!(ty, IdlType::BorrowedMut(_));
                     Some(if method.is_scoped() && optional {
                         ReturnPassing::ScopedBorrow { mutable }
                     } else {
@@ -254,7 +266,8 @@ impl Expansion {
     }
 
     /// Reads the payload of the bundled Option application chosen by binding.
-    fn standard_option_payload<'a>(&self, named: &'a NamedType) -> Option<&'a IdlType> {
+    fn standard_option_payload<'a>(&self, ty: &'a IdlType) -> Option<&'a IdlType> {
+        let IdlType::Named(named) = ty else { return None };
         let Binding::Application { template, .. } = &named.binding else {
             return None;
         };
@@ -267,42 +280,9 @@ impl Expansion {
         Some(payload)
     }
 
-    /// Moves the admitted standard Option payload without cloning any subtree.
-    fn strip_standard_option(&self, ty: &mut IdlType, accepts: impl FnOnce(&IdlType) -> bool) -> bool {
-        let IdlType::Named(named) = ty else {
-            return false;
-        };
-        if !self.standard_option_payload(named).is_some_and(accepts) {
-            return false;
-        }
-        *ty = named.arguments.pop().expect("a verified standard Option payload");
-        true
-    }
-
     /// Identifies the interface contract selected for a borrowed target.
     fn is_interface_target(&self, name: &NamedType) -> Result<bool, ResolutionError> {
         Ok(!name.is_str() && (crate::resolve::builtin_object(name).is_some() || self.declaration_facts(name)?.1))
-    }
-
-    /// Explains the method slot spelling before an argument application becomes a stored enum.
-    fn reject_optional_borrow_argument(&self, name: &NamedType) -> Result<(), ResolutionError> {
-        let Some(IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = self.standard_option_payload(name) else {
-            return Ok(());
-        };
-        let IdlType::Named(target) = target.as_ref() else {
-            return Ok(());
-        };
-        if !self.is_interface_target(target)? {
-            return Ok(());
-        }
-        Err(ResolutionError {
-            diagnostics: vec![
-                Diagnostic::new("EIDL102", "an optional interface borrow cannot be used as a generic value argument")
-                    .primary(&name.span, "optional borrow wrapped here")
-                    .note("put the bundled Option<T> at the method input or result root and specialize T with &I or &mut I")
-                    .note("use Option<ComArc<I>> when the value needs to store an owned interface reference"),
-            ],
-        })
     }
 
     /// Selects the semantic input from its bound source owner. Closed validation
@@ -440,7 +420,6 @@ impl Expansion {
         match ty {
             IdlType::Named(name) => {
                 if matches!(name.binding, Binding::Application { .. }) {
-                    self.reject_optional_borrow_argument(name)?;
                     let request = self.budget.copy_named(name, at.child(), span)?;
                     let closed = self.instantiate(target, request, depth + 1, at.child())?;
                     self.budget.key(closed.binding.projection().expect("materialized argument"), span)?;
