@@ -37,10 +37,11 @@ neocogi-inspect diff old.nccom.json new.nccom.json --compat
 ```
 
 Pass values to `--output` / `-o` and `--format` / `-f` as separate arguments.
-Named output uses the supplied native path and requires readable input files
-with native filesystem identities. Relative input and output paths resolve
-before inspection begins. On Unix this makes a bare input name select the
-file in the current directory when a named report is requested.
+`dump` and `plan` resolve their explicit library paths against the invocation
+directory before inspecting any library. A bare name selects a file in that
+directory for both stdout and `--output`. A named destination uses the
+supplied native path and requires readable input files with native filesystem
+identities. Relative destination paths resolve before inspection begins.
 
 The inspector rejects an output that identifies an input file, a final
 symbolic link, a read-only file, or an unsupported special file. It stages
@@ -77,7 +78,8 @@ dependencies, and cycles. Successful plans list plugins before dependents in
 deterministic order. A running host checks its remaining catalog capacity
 when loading the selected libraries. See the [ABI v4 registration limit](../../docs/abi.md#publication-provenance-and-repeated-loading).
 A cycle error lists all plugin identities blocked by cycles, including plugins
-that depend on them. JSON plans preserve source pathnames as Unicode strings.
+that depend on them. JSON plans preserve the supplied source path spellings as
+Unicode strings for diagnostics.
 After inspection and dependency validation, a source pathname outside Unicode
 returns an error before stdout or the output file is written. Native `check`,
 `dump`, and `plan --format text` remain available for those source names. Output

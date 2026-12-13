@@ -561,7 +561,11 @@ fn prepare_calculator_workspace(root: &Path) -> tempfile::TempDir {
         "[workspace]\nresolver='3'\nmembers=['host','plugin']\n[patch.crates-io]\n         neocogi-com-sdk={{path={:?}}}\nneocogi-com-host={{path={:?}}}\nneocogi-idl={{path={:?}}}\n",
         crates.join("com"), crates.join("host"), crates.join("idl"),
     )).unwrap();
-    let targets = checkout.join("target");
+    let targets = std::env::var_os("CARGO_TARGET_DIR")
+        .map(std::path::absolute)
+        .transpose()
+        .unwrap()
+        .unwrap_or_else(|| checkout.join("target"));
     std::fs::create_dir_all(&targets).unwrap();
     tempfile::Builder::new().prefix("inspect-calculator-").tempdir_in(targets).unwrap()
 }
@@ -589,6 +593,56 @@ fn calculator_host_artifact(output: &Output) -> PathBuf {
         .filter(|item| item["reason"] == "compiler-artifact" && item["target"]["name"] == "getting-started-host")
         .find_map(|item| item["executable"].as_str().map(PathBuf::from))
         .expect("Cargo reports the calculator host executable")
+}
+
+/// Exercises both report destinations with two valid plugins that have the same
+/// filename and different identities.
+#[cfg(target_os = "linux")]
+fn assert_bare_library_selection(inspector: &Path, local: &Path, alternate: &Path, directory: &Path) {
+    use neocogi_com::guid_from_qualified_name;
+
+    let search = directory.join("search");
+    std::fs::create_dir(&search).unwrap();
+    let filename = "libinspect-selection.so";
+    std::fs::copy(local, directory.join(filename)).unwrap();
+    std::fs::copy(alternate, search.join(filename)).unwrap();
+    let expected = guid_from_qualified_name("nc.tests.plan.a").to_string();
+    let alternate_id = guid_from_qualified_name("nc.tests.plan.independent").to_string();
+
+    let inspect = |command: &str, input: &Path, destination: Option<&Path>| {
+        let mut child = Command::new(inspector);
+        child.current_dir(directory).env("LD_LIBRARY_PATH", &search).arg(command).arg(input);
+        if let Some(destination) = destination {
+            child.arg("--output").arg(destination);
+        }
+        let output = child.output().unwrap();
+        assert_success(command, &output);
+        let bytes = match destination {
+            Some(destination) => {
+                assert!(output.stdout.is_empty());
+                std::fs::read(directory.join(destination)).unwrap()
+            }
+            None => output.stdout,
+        };
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+    };
+
+    assert_eq!(inspect("dump", &search.join(filename), None)["plugin"]["id"], alternate_id);
+    for command in ["dump", "plan"] {
+        let stdout = inspect(command, Path::new(filename), None);
+        let named = inspect(command, Path::new(filename), Some(Path::new("selected-report.json")));
+        assert_eq!(stdout, named, "{command} selects the same plugin for both destinations");
+        match command {
+            "dump" => assert_eq!(stdout["plugin"]["id"], expected),
+            "plan" => {
+                for entries in ["plugins", "load_order"] {
+                    assert_eq!(stdout[entries][0]["id"], expected);
+                    assert_eq!(stdout[entries][0]["path"], filename);
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
 }
 
 /// Inspect the actual native artifacts. A downstream plugin is blocked, and
@@ -656,10 +710,10 @@ fn native_plan_reports_the_blocked_plugin_remainder() {
     let library = shared_artifact(&result, "getting_started_plugin");
     let acyclic = root.join(format!("acyclic{}", std::env::consts::DLL_SUFFIX));
     std::fs::copy(library, &acyclic).unwrap();
-    let result = Command::new(inspector)
+    let result = Command::new(&inspector)
         .arg("plan")
         .arg(&paths[2])
-        .arg(acyclic)
+        .arg(&acyclic)
         .args(["--format", "json"])
         .output()
         .unwrap();
@@ -669,6 +723,8 @@ fn native_plan_reports_the_blocked_plugin_remainder() {
     assert_eq!(order.len(), 2);
     assert_eq!(order[0]["name"], "nc.tests.plan.a");
     assert_eq!(order[1]["name"], "nc.tests.plan.c");
+    #[cfg(target_os = "linux")]
+    assert_bare_library_selection(&inspector, &acyclic, &paths[3], root);
 }
 
 /// A threading edit changes the signed root digest at the same IID. The host

@@ -18,20 +18,13 @@ impl ReportOutput {
     /// The stream destination has no input file identity requirement.
     pub(crate) const STDOUT: Self = Self(None);
 
-    /// Captures input identities for a named report before opening native images.
+    /// Captures input identities from the already qualified inspection paths
+    /// for a named report before opening native images.
     pub(crate) fn for_inspection<'a>(output: Option<PathBuf>, inputs: impl IntoIterator<Item = &'a Path>) -> io::Result<Self> {
         let Some(path) = output else { return Ok(Self::STDOUT) };
         let path = std::path::absolute(path)?;
         let inputs = inputs.into_iter().map(InputFile::open).collect::<io::Result<_>>()?;
         Ok(Self(Some(NamedOutput { path, inputs })))
-    }
-
-    /// For named reports, returns the explicit path used to open the input at this index.
-    pub(crate) fn inspection_path<'a>(&'a self, index: usize, original: &'a Path) -> &'a Path {
-        match &self.0 {
-            Some(output) => &output.inputs[index].path,
-            None => original,
-        }
     }
 
     /// Writes a complete rendering to the selected file or stdout stream.
@@ -68,8 +61,6 @@ impl NamedOutput {
 
 /// Identity of one explicit input while its open descriptor is held.
 struct InputFile {
-    /// Absolute native path, shared by identity lookup and image selection.
-    path: PathBuf,
     /// Prevents the operating system from recycling this file identity during inspection.
     _open: File,
     /// Comparison key shared with destination admission.
@@ -80,19 +71,17 @@ impl InputFile {
     /// Opens a regular input in read mode and obtains its filesystem identity.
     fn open(path: &Path) -> io::Result<Self> {
         let open = || -> io::Result<Self> {
-            // A bare Unix name must select this file, rather than ask dlopen to search.
-            let path = std::path::absolute(path)?;
             let mut options = File::options();
             options.read(true);
             #[cfg(unix)]
             options.custom_flags(libc::O_NONBLOCK);
-            let file = options.open(&path)?;
+            let file = options.open(path)?;
             let metadata = file.metadata()?;
             if !metadata.is_file() {
                 return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected a regular input file"));
             }
             let identity = FileIdentity::read(&file, &metadata)?;
-            Ok(Self { path, _open: file, identity })
+            Ok(Self { _open: file, identity })
         };
         open().map_err(|error| io::Error::new(error.kind(), format!("cannot identify input {}: {error}", path.display())))
     }
@@ -369,10 +358,9 @@ mod tests {
     }
 
     #[test]
-    fn a_named_report_inspects_the_qualified_input_path() {
-        let input = Path::new("Cargo.toml");
-        let output = ReportOutput::for_inspection(Some(PathBuf::from("report")), [input]).unwrap();
-        assert_eq!(output.inspection_path(0, input), std::path::absolute(input).unwrap());
-        assert_eq!(ReportOutput::STDOUT.inspection_path(0, input), input);
+    fn stdout_does_not_open_files_for_identity_checks() {
+        let directory = tempfile::tempdir().unwrap();
+        let missing = directory.path().join("missing");
+        assert!(ReportOutput::for_inspection(None, [missing.as_path()]).is_ok());
     }
 }

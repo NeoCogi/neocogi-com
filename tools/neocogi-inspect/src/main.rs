@@ -10,7 +10,7 @@
 use std::{
     fs,
     io::{self, Write as _},
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -65,10 +65,11 @@ fn run() -> Result<ExitCode, CliError> {
     match command {
         Command::Help => ReportOutput::STDOUT.publish(USAGE)?,
         Command::Dump { library, format, output } => {
-            let output = ReportOutput::for_inspection(output, [library.as_path()])?;
+            let selected = std::path::absolute(library)?;
+            let output = ReportOutput::for_inspection(output, [selected.as_path()])?;
             // SAFETY: The user explicitly asks the inspector to load this
             // shared library. The runtime reads only neocogi-com-sdk descriptor metadata.
-            let inspection = unsafe { inspect_plugin_library(output.inspection_path(0, &library)) }.map_err(CliError::Inspect)?;
+            let inspection = unsafe { inspect_plugin_library(&selected) }.map_err(CliError::Inspect)?;
             let rendered = match format {
                 OutputFormat::Json => render_json(&inspection).map_err(CliError::Json)?,
                 OutputFormat::Text => render_text(&inspection),
@@ -88,13 +89,17 @@ fn run() -> Result<ExitCode, CliError> {
             ReportOutput::STDOUT.publish(&rendered)?;
         }
         Command::Plan { libraries, format, output } => {
-            let output = ReportOutput::for_inspection(output, libraries.iter().map(|library| library.as_path()))?;
+            // A native initializer can change the working directory. Resolve
+            // every input before opening any library, and retain the argument
+            // spellings for the report.
+            let selected = libraries.iter().map(std::path::absolute).collect::<io::Result<Vec<_>>>()?;
+            let output = ReportOutput::for_inspection(output, selected.iter().map(PathBuf::as_path))?;
             let mut artifacts = Vec::with_capacity(libraries.len());
             let mut errors = Vec::new();
-            for (index, library) in libraries.into_iter().enumerate() {
+            for (library, selected) in libraries.into_iter().zip(selected) {
                 // SAFETY: Each user-selected trusted artifact is inspected
                 // independently and never registered or recursively loaded.
-                match unsafe { inspect_plugin_library(output.inspection_path(index, &library)) } {
+                match unsafe { inspect_plugin_library(&selected) } {
                     Ok(inspection) => artifacts.push((library, inspection)),
                     Err(error) => errors.push(error.to_string()),
                 }
