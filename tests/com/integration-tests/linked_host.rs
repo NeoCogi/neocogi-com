@@ -2,7 +2,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
     time::{Duration, Instant},
 };
 use serde_json::Value;
@@ -63,8 +63,35 @@ fn linked_host_keeps_nested_plugins_on_one_registry() {
     let a = deploy(&artifact(&built, "linked_host_a"), deployment.path());
     let b = deploy(&artifact(&built, "linked_host_b"), deployment.path());
 
-    let mut child = Command::new(app)
-        .args([b, a])
+    for existing in [false, true] {
+        let mut command = Command::new(&app);
+        command.args([&b, &a]);
+        if existing {
+            command.arg("existing");
+        }
+        let output = run_child(command);
+        assert!(
+            output.status.success(),
+            "application failed: {}\n{}",
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "one host: nested value=42; plugins=3");
+    }
+    let mut missing = Command::new(&app);
+    missing.args([&b, &a]).arg("missing");
+    let output = run_child(missing);
+    assert!(!output.status.success());
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::process::ExitStatusExt::signal(&output.status), Some(6));
+    let status = neocogi_com_sdk::NC_E_NOT_FOUND.code();
+    assert!(String::from_utf8_lossy(&output.stdout).contains(&format!("load error {status} with 0 registrations")));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("requires missing plugin"));
+}
+
+/// Times out if a synchronous catalog observer or factory blocks on publication.
+fn run_child(mut command: Command) -> Output {
+    let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -79,12 +106,5 @@ fn linked_host_keeps_nested_plugins_on_one_registry() {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let output = child.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "application failed: {}\n{}",
-        String::from_utf8_lossy(&output.stderr),
-        String::from_utf8_lossy(&output.stdout)
-    );
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "one host: nested value=42; plugins=3");
+    child.wait_with_output().unwrap()
 }

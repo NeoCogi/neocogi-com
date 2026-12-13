@@ -5,10 +5,14 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use neocogi_com_sdk::{NC_E_CLOSED, NC_E_INVALID_ARG, NC_E_POINTER, NC_OK, NcGuid, NcPluginInfo, PluginOrigin, guid_from_qualified_name};
+use neocogi_com_sdk::{
+    NC_DEBUG_SEVERITY_ERROR, NC_DEBUG_TYPE_PLUGIN, NC_E_CLOSED, NC_E_INVALID_ARG, NC_E_POINTER, NC_OK, NcDebugMessage, NcDebugMessengerCreateInfo,
+    NcGuid, NcPluginInfo, PluginOrigin, guid_from_qualified_name,
+};
 
 /// Carries the parent's distinct native files into the fatal-conflict subprocess.
 const CONFLICT_PATHS: &str = "NC_COM_PROVENANCE_CONFLICT_PATHS";
+const CONFLICT_BATCH: &str = "NC_COM_PROVENANCE_CONFLICT_BATCH";
 
 /// Loads through the facade and raw plugin table, preserves the first path and
 /// issued ordinal, and invokes retained code after removing the original file.
@@ -22,15 +26,21 @@ fn native_plugin_origin_is_atomic_idempotent_and_process_pinned() {
 
     // Distinct copied mappings expose different descriptor addresses despite
     // identical metadata. The fatal load must fail at identity publication.
-    let child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "conflicting_plugin_child", "--nocapture"])
-        .env(CONFLICT_PATHS, std::env::join_paths([&first, &second]).unwrap())
-        .output()
-        .unwrap();
-    assert_eq!(child.status.signal(), Some(6), "{}", String::from_utf8_lossy(&child.stderr));
-    let stderr = String::from_utf8_lossy(&child.stderr);
-    assert!(stderr.contains("Registration"), "{stderr}");
-    assert!(stderr.contains("NC_E_INVALID_ARG"), "{stderr}");
+    for batch in [false, true] {
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "conflicting_plugin_child", "--nocapture"])
+            .env(CONFLICT_PATHS, std::env::join_paths([&first, &second]).unwrap())
+            .env(CONFLICT_BATCH, if batch { "batch" } else { "single" })
+            .output()
+            .unwrap();
+        assert_eq!(child.status.signal(), Some(6), "{}", String::from_utf8_lossy(&child.stderr));
+        let stderr = String::from_utf8_lossy(&child.stderr);
+        assert!(stderr.contains("Registration"), "{stderr}");
+        assert!(stderr.contains("NC_E_INVALID_ARG"), "{stderr}");
+        let expected_count = usize::from(!batch);
+        let stdout = String::from_utf8_lossy(&child.stdout);
+        assert!(stdout.contains(&format!("observed {expected_count} registrations")), "{stdout}");
+    }
     std::fs::remove_file(second).unwrap();
 
     let runtime = crate::host_runtime();
@@ -105,18 +115,43 @@ fn conflicting_plugin_child() {
         return;
     };
     let runtime = crate::host_runtime();
-    for path in std::env::split_paths(&paths) {
+    let observer = NcDebugMessengerCreateInfo {
+        size: core::mem::size_of::<NcDebugMessengerCreateInfo>(),
+        severity_mask: NC_DEBUG_SEVERITY_ERROR,
+        value_type_mask: NC_DEBUG_TYPE_PLUGIN,
+        callback: Some(observe_conflict),
+        user_data: core::ptr::null_mut(),
+    };
+    // SAFETY: The callback is static and its unused context is null.
+    let _observer = unsafe { runtime.debug().create_messenger(&observer) }.unwrap();
+    if std::env::var_os(CONFLICT_BATCH).as_deref() == Some(std::ffi::OsStr::new("batch")) {
         // SAFETY: The parent created these trusted independent native fixtures.
-        unsafe { runtime.load_plugin_library(path) };
+        unsafe { runtime.load_plugin_libraries(std::env::split_paths(&paths)) };
+    } else {
+        for path in std::env::split_paths(&paths) {
+            // SAFETY: The parent created these trusted independent native fixtures.
+            unsafe { runtime.load_plugin_library(path) };
+        }
     }
     panic!("a second implementation claiming the same GUID must abort");
+}
+
+/// Reads the issuing catalog inside the fatal identity conflict callback.
+unsafe extern "C" fn observe_conflict(_: u32, _: u32, _: *const NcDebugMessage, _: *mut core::ffi::c_void) {
+    use std::io::Write;
+    let count = crate::host_runtime().plugins().map_or(usize::MAX, |plugins| plugins.len());
+    let mut stdout = std::io::stdout().lock();
+    let _ = writeln!(stdout, "observed {count} registrations");
+    let _ = stdout.flush();
 }
 
 /// Builds this shared library and its `neocogi-com` dependency under the
 /// workspace target directory so `cargo clean` can remove them.
 fn build_library() -> PathBuf {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let target = manifest.join("../../target/plugin-provenance-fixture");
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| manifest.join("../../target/plugin-provenance-fixture"));
     let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
         .args(["build", "--offline", "--locked", "--manifest-path"])
         .arg(manifest.join("integration-tests/fixtures/plugin-provenance/Cargo.toml"))

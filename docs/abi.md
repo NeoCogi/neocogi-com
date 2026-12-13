@@ -1079,12 +1079,13 @@ persistence contexts keep their thread-local and exclusive-borrow restrictions.
 | Runtime operation | Result and purpose |
 | --- | --- |
 | `register_plugin_descriptor` | Validate and atomically register a static descriptor. Write its complete registered view on success. |
-| `load_plugin_library_utf8` | Open a mandatory trusted plugin library, pin its code and register it. Write its complete registered view on success. |
+| `load_plugin_library_utf8` | Load a single mandatory trusted plugin library through the same host publication boundary as a batch. Write its complete registered view on success. |
 | `bind_factory_plugin` | Check the issuing registration and expected IID/digest. On success write an `NcBoundFactory` with a stable context and acquisition function. |
 | `plugin_info` | Write one complete borrowed record, or return `NC_E_NOT_FOUND`. |
 | `plugin_count` | Snapshot number of all registered plugins, including static ones. |
 | `plugin_infos` | Fill complete records in successful registration order under one read guard. |
 | `inspect_plugin_library_utf8` | Open and validate an unregistered library, providing its descriptor to a synchronous callback. |
+| `load_plugin_libraries_utf8` | Open supplied mandatory trusted plugin libraries and publish their new registrations as one batch. Write complete registered views in input order. |
 
 An unknown GUID is distinguishable from a registered plugin with no dependencies:
 lookup returns `NC_E_NOT_FOUND` for the former and a complete zero-dependency
@@ -1156,6 +1157,10 @@ and can report copy or allocation errors. `plugins` returns owned
 complete records in registration order; callers no longer enumerate IDs and then
 perform three extra metadata queries per plugin. Applications can use the factory
 contract to explain what the plugin supplies without creating a factory object.
+`load_plugin_library(path)` and `load_plugin_libraries(paths)` use the issuing host's
+live path operations. The batch returns one `RegisteredPlugin` per input in
+input order. The catalog enumerates new entries in dependency order.
+
 The generated factory example in the COM/IDL documentation tests exercises actual
 typed acquisition; catalog tests exercise these direct methods against C tables.
 
@@ -1223,10 +1228,22 @@ compatibility belongs to factory acquisition and subsequent interface transfers.
 ## Publication, provenance and repeated loading
 
 Native open, symbol lookup, descriptor entry and validation run outside the catalog
-lock. Registration validates the immutable descriptor, then takes one write guard to require
-all plugin dependencies, check identity/capacity and publish descriptor and origin
-together. Failure leaves the catalog unchanged. Plugin code and user callbacks
-never run while a catalog guard is held.
+lock. The live loader opens supplied paths in input order and retains the first
+selected image's descriptor, caller path and optional persistence constructor export
+through publication. Initializers and descriptor entrypoints can use existing host
+registrations. They must work before any new batch record is published and must
+avoid nested plugin loads. Factory acquisition can use the completed batch.
+The platform resolves ordinary native imports under its own loading policy.
+
+The host validates the live batch against one catalog write guard. Every hard
+dependency must already be registered or belong to the batch. The host rejects
+missing dependencies with `NC_E_NOT_FOUND`, conflicts and cycles with
+`NC_E_INVALID_ARG`, and exhausted capacity with `NC_E_OUT_OF_RANGE`. It reserves
+catalog storage, then publishes all new records under that guard in dependency
+order. Among ready plugins the first input position wins. A failed batch adds no
+catalog records. Opened mappings remain pinned and native code may already have
+executed. Plugin code and user callbacks run outside the catalog guard. A static
+registration still requires all of its dependencies to be registered first.
 
 The same GUID and descriptor address reuse the first registration and consume no
 extra capacity. A different descriptor claiming that GUID returns
@@ -1246,7 +1263,8 @@ so the plugin remains callable after its file is removed.
 The host accepts at most **1,024 distinct registered plugins in total**, including
 both static and dynamic registrations. Each published catalog record uses one
 slot. A repeat of an admitted descriptor reuses its record even at capacity.
-Inspection-only opens create no record. Hard dependencies must already be registered.
+Inspection-only opens create no record. Repeated inputs write one result per path.
+The catalog limit counts new plugin identities rather than input paths.
 A new identity with satisfied dependencies fails at capacity with `NC_E_OUT_OF_RANGE`
 under the operation's normal failure policy. A descriptor with
 1,024 dependencies can pass metadata validation, but registering that plugin
@@ -1254,8 +1272,8 @@ would require 1,025 slots including its dependencies.
 
 The Rust dependency planner also accepts at most 1,024 input artifacts per
 plan. `neocogi-inspect plan` checks the number of paths before opening any
-libraries. A dependency order covers only the selected artifacts. Live
-registration still checks the current catalog and its remaining capacity.
+libraries. Its diagnostic dependency order covers only the selected artifacts.
+The live host checks its current catalog and remaining capacity.
 There is no unloading, path discovery, recursive dependency loading or an
 independently initialized runtime.
 
@@ -1283,12 +1301,19 @@ the same revision even when saved snapshots agree.
 | Operation | Failure policy |
 | --- | --- |
 | Static registration | Ordinary validation/dependency/identity status; no partial publication. |
-| Required live loading | Native loading, description, dependency, identity or capacity failures diagnose and abort. |
-| Raw live-load arguments | Invalid null pointers or path shape return statuses before loading. The application facade treats these as fatal. Load and registration write the complete view only on success. |
+| Required live loading | Native loading, description, dependency, cycle, identity or capacity failures diagnose and abort. |
+| Raw live-load arguments | Invalid null pointers, misaligned arrays, oversized array layouts or invalid path shape return statuses before opening any library. The application facade treats these as fatal. Load and registration write complete views on success. |
 | Factory binding | An invalid registration index or incompatible IID/signature fails before bootstrap. GUID lookup reports catalog absence. |
 | Bound factory acquisition | Each invocation returns its bootstrap status, including a plugin's `NC_E_NOT_FOUND`. |
 | Registered metadata | `None` for missing Rust lookup; raw `NC_E_NOT_FOUND`; copy/allocation errors remain statuses. |
 | Unregistered inspection | Recoverable loader/validation/callback status. Callback status is returned unchanged by C; Rust callback errors are normalized. |
+
+The batch slot borrows an aligned, readable array of `NcUtf8View` paths and
+an aligned, writable array of `NcPluginInfo` records, each with the supplied
+element count. The output array must be disjoint from input storage. Every path
+is nonempty UTF-8 without interior NUL. A zero count succeeds without touching
+either pointer. On success, all results have their input positions, even when
+two paths reuse the same registration.
 
 A required native loading failure delivers its typed plugin error event
 synchronously before attempting the console diagnostic. Console writes are best

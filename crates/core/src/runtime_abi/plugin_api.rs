@@ -6,7 +6,7 @@
 
 use core::ffi::c_void;
 use crate::{NcFactoryResult, NcPluginDescriptor, NcGuid, NcInterfaceId, NcStatus};
-use super::{NcInspectPluginDescriptorCallback, NcPluginInfo, NcPluginRegistration};
+use super::{NcInspectPluginDescriptorCallback, NcPluginInfo, NcPluginRegistration, NcUtf8View};
 
 /// Issuer-bound acquisition of a registered exact root. Each call may return a
 /// new owner or fail. Copies retain access to the process-lived context and code.
@@ -92,6 +92,22 @@ pub struct NcPluginApi {
     /// on subsequent failure. Opening may execute platform loader code.
     pub inspect_plugin_library_utf8:
         unsafe extern "C" fn(path: *const u8, path_len: usize, callback: Option<NcInspectPluginDescriptorCallback>, user_data: *mut c_void) -> NcStatus,
+    /// Opens trusted libraries in caller order and atomically publishes their
+    /// new registrations in dependency order. Among ready plugins, earliest
+    /// input comes first. The issuing catalog can supply existing dependencies.
+    ///
+    /// Nonempty calls require aligned readable storage for `count` path views
+    /// and disjoint writable storage for `count` records. Each path has the
+    /// same nonempty UTF-8 requirement as `load_plugin_library_utf8`. A zero
+    /// count succeeds without accessing either pointer. Raw argument failures
+    /// return a status before any library opens and leave all outputs untouched.
+    ///
+    /// After argument validation, native loading or catalog failure diagnoses
+    /// and aborts. Library initializers and descriptor getters can execute
+    /// before any batch registration, and must not start another plugin load.
+    /// On success, complete registered views are written in input order, with
+    /// repeated descriptors reusing the original registration and provenance.
+    pub load_plugin_libraries_utf8: unsafe extern "C" fn(paths: *const NcUtf8View, count: usize, out: *mut NcPluginInfo) -> NcStatus,
 }
 
 #[cfg(test)]
@@ -100,10 +116,11 @@ mod tests {
     #[test]
     #[cfg(target_pointer_width = "64")]
     fn unified_runtime_table_has_explicit_c_layout() {
-        assert_eq!(core::mem::size_of::<NcPluginApi>(), 64);
+        assert_eq!(core::mem::size_of::<NcPluginApi>(), 72);
         assert_eq!(core::mem::offset_of!(NcPluginApi, plugin_info), 32);
         assert_eq!(core::mem::offset_of!(NcPluginApi, plugin_count), 40);
         assert_eq!(core::mem::offset_of!(NcPluginApi, plugin_infos), 48);
         assert_eq!(core::mem::offset_of!(NcPluginApi, inspect_plugin_library_utf8), 56);
+        assert_eq!(core::mem::offset_of!(NcPluginApi, load_plugin_libraries_utf8), 64);
     }
 }

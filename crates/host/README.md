@@ -53,6 +53,16 @@ diagnostics and lets it pin an opened library before the C boundary aborts.
 It is not an application retry policy. The Rust facade also aborts on path
 conversion or raw argument-validation errors.
 
+`RuntimeHandle::load_plugin_libraries` opens supplied native paths in input
+order. Initializers and descriptor getters run before the batch's catalog
+publication. They can use previously registered plugins. Factory acquisition
+can use the completed batch. The host admits all new entries under one catalog
+guard in dependency order and uses first input order among ready plugins.
+The existing catalog can supply dependencies. A rejected batch publishes no
+entries, and opened mappings remain pinned. The returned registrations follow
+input order, including repeated paths that reuse the original registration.
+The single-path operation uses the same publication boundary.
+
 Opened libraries remain pinned for process lifetime. Inspection separately
 validates and borrows metadata without registration or acquisition and can return
 errors. It exposes plugin/factory data, not a runtime inventory of contract
@@ -126,9 +136,9 @@ returns owned metadata without registering or acquiring a plugin root, but it pi
 every successfully opened library for the inspector process lifetime. A
 short-lived process bounds that retention. Inspection does not add plugin
 catalog records, so its pinned handles are outside the 1,024-registration limit.
-The planner sorts up to 1,024 already-inspected descriptions. The resulting
-order covers the supplied artifacts and omits current catalog state. The caller
-selects paths and loads dependencies.
+The diagnostic planner sorts up to 1,024 already-inspected descriptions, using
+only the supplied artifacts. Applications supply their selected paths to the
+issuing host, which orders live batch registrations against its own catalog.
 
 Native loading, owned inspection and synchronous descriptor callbacks share one
 open-and-admit boundary returning the existing validated descriptor wrapper.

@@ -7,8 +7,8 @@
 //! registration and factory acquisition return ordinary statuses.
 
 use neocogi_com::{
-    NC_DEBUG_TYPE_PLUGIN, NC_DEBUG_TYPE_RUNTIME, NC_DEBUG_TYPE_VALIDATION, NC_E_INVALID_ARG, NC_E_LOAD_FAILED, NC_E_POINTER, NC_OK, NcPluginDescriptor,
-    NcInterfaceId, NcPluginInfo, NcPluginRegistration, NcStatus,
+    NC_DEBUG_TYPE_PLUGIN, NC_DEBUG_TYPE_RUNTIME, NC_DEBUG_TYPE_VALIDATION, NC_E_INVALID_ARG, NC_E_LOAD_FAILED, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE,
+    NC_E_POINTER, NC_OK, NcPluginDescriptor, NcInterfaceId, NcPluginInfo, NcPluginRegistration, NcStatus, NcUtf8View,
 };
 
 use crate::factory_acquisition;
@@ -41,36 +41,56 @@ pub(super) unsafe extern "C" fn register_plugin_descriptor(plugin: *const NcPlug
 
 /// Performs required plugin loading and aborts after any load/registration failure.
 pub(super) unsafe extern "C" fn load_plugin_library_utf8(path: *const u8, path_len: usize, out: *mut NcPluginInfo) -> NcStatus {
-    if out.is_null() {
+    // SAFETY: The same caller path and output obligations apply to one view.
+    unsafe { load_plugin_libraries_utf8(&NcUtf8View { data: path, len: path_len }, 1, out) }
+}
+
+/// Checks the complete raw argument set before entering the issuing host's live loader.
+pub(super) unsafe extern "C" fn load_plugin_libraries_utf8(paths: *const NcUtf8View, count: usize, out: *mut NcPluginInfo) -> NcStatus {
+    if count == 0 {
+        return NC_OK;
+    }
+    if paths.is_null() || out.is_null() {
         return NC_E_POINTER;
     }
-    // SAFETY: The caller supplies readable path bytes and a disjoint output.
-    let path = match unsafe { path_from_utf8(path, path_len) } {
-        Ok(path) => path,
-        Err(status) => return status,
-    };
-    let runtime = RuntimeState::global();
-
-    // SAFETY: Loading executes trusted code selected by the caller.
-    match unsafe { runtime.load_plugin_library(path) } {
-        Ok(info) => {
-            // SAFETY: The caller supplies one valid, disjoint output record.
-            unsafe { out.write(info) };
-            NC_OK
-        }
-        Err(error) => {
-            let status = error.status().unwrap_or_else(|| load_error_status(error.kind()));
-            let detail = error.to_string();
-            emit_error(NC_DEBUG_TYPE_PLUGIN, status, &detail);
-            // The callback may use stderr itself. Lock only after delivery and
-            // preserve mandatory abort even when the console refuses the write.
-            let _ = writeln!(std::io::stderr().lock(), "fatal neocogi-com-sdk plugin load failure: {detail}");
-            // Required plugin loading is fail-fatal. An opened library has
-            // already been pinned by the loader, so aborting here cannot race
-            // an unload of code reached by loader hooks or the entrypoint.
-            std::process::abort()
+    if !paths.is_aligned() || !out.is_aligned() {
+        return NC_E_INVALID_ARG;
+    }
+    if core::alloc::Layout::array::<NcUtf8View>(count).is_err() || core::alloc::Layout::array::<NcPluginInfo>(count).is_err() {
+        return NC_E_OUT_OF_RANGE;
+    }
+    // SAFETY: A nonempty input supplies count aligned views and valid backing.
+    let paths = unsafe { core::slice::from_raw_parts(paths, count) };
+    let mut validated = Vec::new();
+    validated
+        .try_reserve_exact(count)
+        .unwrap_or_else(|_| fatal_load(NC_E_OUT_OF_MEMORY, "could not reserve plugin paths"));
+    for path in paths {
+        // SAFETY: Each path view is readable for its declared length.
+        match unsafe { path_from_utf8(path.data, path.len) } {
+            Ok(path) => validated.push(path),
+            Err(status) => return status,
         }
     }
+    // SAFETY: Every validated path selects trusted code under the caller's contract.
+    let registered = unsafe { RuntimeState::global().load_plugin_libraries(&validated) }.unwrap_or_else(|error| {
+        let status = error.status().unwrap_or_else(|| load_error_status(error.kind()));
+        fatal_load(status, &error.to_string())
+    });
+    for (index, info) in registered.into_iter().enumerate() {
+        // SAFETY: The host returns count views and out supplies count disjoint slots.
+        unsafe { out.add(index).write(info) };
+    }
+    NC_OK
+}
+
+/// Delivers a mandatory-load failure before touching the console or aborting.
+fn fatal_load(status: NcStatus, detail: &str) -> ! {
+    emit_error(NC_DEBUG_TYPE_PLUGIN, status, detail);
+    // The callback may use stderr itself. The catalog and console locks both
+    // remain free during callback delivery.
+    let _ = writeln!(std::io::stderr().lock(), "fatal neocogi-com-sdk plugin load failure: {detail}");
+    std::process::abort()
 }
 
 /// Checks the signed request once and returns a process-lived binding without

@@ -84,21 +84,31 @@ fn required_native_loads_share_the_static_catalog_limit() {
             unsafe { runtime.register_plugin_descriptor(description) }.unwrap();
         }
         let first = PathBuf::from(std::env::var_os(FIRST).unwrap());
-        let admitted = load_capacity_fixture(&first);
-        assert_eq!(admitted.registration.index(), NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS - 1);
-        assert_eq!(runtime.plugins().unwrap().len(), NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS);
+        let admitted = if mode == "batch-overflow" {
+            None
+        } else {
+            let admitted = load_capacity_fixture(&first);
+            assert_eq!(admitted.registration.index(), NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS - 1);
+            assert_eq!(runtime.plugins().unwrap().len(), NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS);
+            Some(admitted)
+        };
         if mode == "repeat" {
-            // The same path opens the same descriptor, even with every catalog slot used.
+            let admitted = admitted.unwrap();
             let repeated = load_capacity_fixture(&first);
             assert_eq!(repeated.registration, admitted.registration);
             assert_eq!(repeated.plugin_id, admitted.plugin_id);
+            // SAFETY: Every input repeats the same trusted pinned image.
+            let batch = unsafe {
+                runtime.load_plugin_libraries(std::iter::repeat_n(&first, NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS + 1))
+            };
+            assert_eq!(batch.len(), NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS + 1);
+            assert!(batch.iter().all(|plugin| plugin.plugin_id() == admitted.plugin_id));
             let info = runtime.plugin_info(admitted.plugin_id).unwrap().unwrap();
             assert_eq!(info.origin, PluginOrigin::Dynamic { path: first });
             assert_eq!(runtime.plugins().unwrap().len(), NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS);
             return;
         }
 
-        assert_eq!(mode, "overflow");
         let info = NcDebugMessengerCreateInfo {
             size: core::mem::size_of::<NcDebugMessengerCreateInfo>(),
             severity_mask: NC_DEBUG_SEVERITY_ERROR,
@@ -109,15 +119,24 @@ fn required_native_loads_share_the_static_catalog_limit() {
         // SAFETY: the static observer and its ignored context remain valid through the load.
         let _observer = unsafe { runtime.debug().create_messenger(&info) }.unwrap();
         let next = PathBuf::from(std::env::var_os(NEXT).unwrap());
-        // SAFETY: the parent built and staged this trusted dependency-free plugin.
-        unsafe { runtime.load_plugin_library(next) };
+        match mode.to_str().unwrap() {
+            "overflow" => {
+                // SAFETY: The parent built and staged this trusted dependency-free plugin.
+                unsafe { runtime.load_plugin_library(next) };
+            }
+            "batch-overflow" => {
+                // SAFETY: The parent staged both trusted independent plugins.
+                unsafe { runtime.load_plugin_libraries([&first, &next]) };
+            }
+            _ => unreachable!("unknown capacity mode"),
+        }
         std::process::exit(RETURNED_EXIT_CODE);
     }
 
     let directory = tempfile::tempdir().unwrap();
     let first = build_case(0, directory.path());
     let next = build_case(descriptors::CASES.len() - 1, directory.path());
-    for mode in ["repeat", "overflow"] {
+    for mode in ["repeat", "overflow", "batch-overflow"] {
         let output = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "required_native_loads_share_the_static_catalog_limit", "--nocapture"])
             .env(MODE, mode)
@@ -138,6 +157,8 @@ fn required_native_loads_share_the_static_catalog_limit() {
                 assert_eq!(output.status.signal(), Some(6), "{stdout}\n{stderr}");
             }
             assert!(stdout.contains(&format!("capacity-error {}", NC_E_OUT_OF_RANGE.code())), "{stdout}\n{stderr}");
+            let expected_count = NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS - usize::from(mode == "batch-overflow");
+            assert!(stdout.contains(&format!("catalog-count {expected_count}")), "{stdout}\n{stderr}");
             assert!(stderr.contains(&*next.to_string_lossy()), "{stderr}");
         }
     }
@@ -160,8 +181,11 @@ unsafe extern "C" fn observe_capacity_failure(_: u32, _: u32, message: *const Nc
     use std::io::Write;
     // SAFETY: the admitted observer receives a live message throughout the callback.
     let status = unsafe { (*message).status };
+    // The failed batch must release its write guard before this callback reads.
+    let catalog_count = crate::host_runtime().plugins().map_or(usize::MAX, |plugins| plugins.len());
     let mut stdout = std::io::stdout().lock();
     let _ = writeln!(stdout, "capacity-error {}", status.code());
+    let _ = writeln!(stdout, "catalog-count {catalog_count}");
     let _ = stdout.flush();
 }
 
@@ -186,7 +210,7 @@ fn imports_constructors_only_from_the_registered_native_source() {
             }.unwrap();
         }
         // SAFETY: the parent compiled and staged immutable trusted fixtures.
-        let plugin = unsafe { runtime.load_plugin_library(&path) };
+        let plugin = unsafe { runtime.load_plugin_libraries([&path]) }[0];
         // Reopening through a removed path would now fail. The catalog should
         // keep only the original native provenance and pinned getter.
         #[cfg(unix)]

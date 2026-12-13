@@ -67,6 +67,13 @@ impl PluginRegistry {
         Ok(())
     }
 
+    /// Reserves both sides of the catalog index before any batch record is published.
+    pub(crate) fn reserve_additions(&mut self, count: usize) -> Result<(), neocogi_com::NcStatus> {
+        self.plugins.try_reserve(count).map_err(|_| neocogi_com::NC_E_OUT_OF_MEMORY)?;
+        self.plugin_by_id.try_reserve(count).map_err(|_| neocogi_com::NC_E_OUT_OF_MEMORY)?;
+        Ok(())
+    }
+
     /// Publishes one prevalidated entry at the next stable ordinal.
     pub(crate) fn insert(&mut self, plugin: RegisteredPlugin) -> (NcPluginRegistration, &RegisteredPlugin) {
         debug_assert!(!self.contains_plugin(plugin.descriptor.id()));

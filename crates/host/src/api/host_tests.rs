@@ -112,6 +112,15 @@ fn host_admission_reads_only_available_child_prefixes() {
     }
 }
 
+/// The earlier plugin table lacks the final batch callback, despite advertising ABI v4.
+#[test]
+fn host_admission_rejects_pre_batch_plugin_table() {
+    let prior_size = mem::offset_of!(neocogi_com::NcPluginApi, load_plugin_libraries_utf8);
+    let host = NcHostApi { runtime: ptr::from_ref(&prior_size).cast(), ..HOST_API };
+    // SAFETY: Only the child size prefix is readable and admission rejects it.
+    assert_eq!(unsafe { validate_host_api(&host) }, NC_E_ABI_VERSION);
+}
+
 /// Unmarked layouts need only the first word after the size.
 #[test]
 fn host_admission_rejects_unmarked_prefixes() {

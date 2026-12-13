@@ -14,14 +14,14 @@
 use core::ffi::c_void;
 use std::path::Path;
 
-use neocogi_com::{NC_E_INVALID_ARG, NC_E_POINTER, NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NcGetPluginDescriptor, NcPluginDescriptor, NcPluginInfo, NcStatus};
+use neocogi_com::{NC_E_INVALID_ARG, NC_E_POINTER, NC_GET_PLUGIN_DESCRIPTOR_SYMBOL, NcGetPluginDescriptor, NcPluginDescriptor, NcStatus};
 use neocogi_com::persistence::{NC_GET_PERSISTENCE_CONSTRUCTORS_SYMBOL, NcGetPersistenceConstructors};
 
 use crate::plugin_registry::{PluginOrigin, RegisteredPlugin};
 use crate::descriptor::ValidatedPluginDescriptor;
 use crate::native_library as library;
-use crate::state::RuntimeState;
 
+mod batch;
 mod error;
 mod inspection;
 mod plan;
@@ -105,48 +105,19 @@ impl PinnedLibrary {
     }
 }
 
-impl RuntimeState {
-    /// Loads a factory plugin shared library and registers its description.
-    ///
-    /// Returns the registered view after atomically publishing its descriptor and
-    /// library provenance. The same descriptor reuses the first registration;
-    /// another descriptor claiming its identity is rejected. Static and dynamic
-    /// registrations share [`neocogi_com::NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS`] slots.
-    /// Capacity errors reach the public mandatory-load boundary and abort.
-    ///
-    /// There is intentionally no explicit plugin unload API. Successful loads
-    /// are stored in the process-global runtime and remain mapped until process
-    /// exit. A post-open failure pins the module; the public live-loading ABI
-    /// emits the diagnostic and aborts instead of returning to the host.
-    ///
-    /// # Safety
-    ///
-    /// `path` must identify a trusted neocogi-com-sdk plugin library. Loading a dynamic
-    /// library can run arbitrary platform loader code, and the exported
-    /// descriptor symbol is trusted FFI metadata until validation rejects it.
-    /// That code must not directly or indirectly start nested neocogi-com-sdk loading.
-    pub unsafe fn load_plugin_library(&self, path: impl AsRef<Path>) -> Result<NcPluginInfo, PluginLoadError> {
-        let path = path.as_ref();
-        // SAFETY: The selected library promises process-lived immutable metadata and code.
-        let module = unsafe { PinnedLibrary::open(path) }?;
-        // SAFETY: the trusted image remains pinned after the wrapper is dropped.
-        let descriptor = unsafe { module.descriptor(path) }?;
-        let constructors = unsafe { module.persistence_constructors() };
-        let plugin = RegisteredPlugin {
-            descriptor,
-            origin: PluginOrigin::Dynamic { path: path.to_path_buf(), constructors },
-        };
-        // Descriptor, dependencies and provenance enter the catalog together.
-        // Native loading and metadata validation above invoke no code under this lock.
-        self.write_catalog().commit_factory_plugin_registration(plugin).map_err(|status| {
-            PluginLoadError::new(
-                PluginLoadErrorKind::Registration,
-                path,
-                Some(status),
-                "runtime registration rejected the plugin descriptor",
-            )
-        })
-    }
+/// Prepares the dynamic record from one pinned image without publishing it.
+///
+/// # Safety
+///
+/// The caller selects trusted plugin code with the documented immutable
+/// descriptor backing. Initializers and the getter obey the non-nested load rule.
+unsafe fn prepare_plugin_library(path: &Path) -> Result<RegisteredPlugin, PluginLoadError> {
+    // SAFETY: The selected library promises process-lived immutable metadata and code.
+    let module = unsafe { PinnedLibrary::open(path) }?;
+    // SAFETY: Both lookups use the same selected image, which remains pinned.
+    let descriptor = unsafe { module.descriptor(path) }?;
+    let constructors = unsafe { module.persistence_constructors() };
+    Ok(RegisteredPlugin { descriptor, origin: PluginOrigin::Dynamic { path: path.to_path_buf(), constructors } })
 }
 
 /// Invokes one resolved plugin descriptor entrypoint.

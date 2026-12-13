@@ -75,6 +75,7 @@ typedef struct NcPluginApi {
     size_t (*plugin_count)(void);
     NcStatus (*plugin_infos)(NcPluginInfo *, size_t, size_t *);
     void (*inspect_plugin_library_utf8)(void);
+    NcStatus (*load_plugin_libraries_utf8)(const NcUtf8View *, size_t, NcPluginInfo *);
 } NcPluginApi;
 
 typedef struct NcDebugApiPrefix {
@@ -253,7 +254,7 @@ typedef struct NativeAbiLayouts {
     size_t runtime_plugin_register_offset;
     size_t runtime_plugin_count_offset;
     size_t runtime_plugin_info_offset;
-    size_t runtime_size, runtime_plugin_infos_offset;
+    size_t runtime_size, runtime_plugin_infos_offset, runtime_plugin_batch_offset;
     size_t plugin_info_size, plugin_factory_offset, plugin_dependencies_offset, plugin_dependency_count_offset;
     size_t plugin_registration_offset, factory_result_size;
     size_t debug_first_function_offset;
@@ -325,6 +326,7 @@ int32_t nc_c_validate_abi_layouts(const NativeAbiLayouts *layouts) {
         layouts->runtime_plugin_info_offset == offsetof(NcPluginApi, plugin_info) &&
         layouts->runtime_size == sizeof(NcPluginApi) &&
         layouts->runtime_plugin_infos_offset == offsetof(NcPluginApi, plugin_infos) &&
+        layouts->runtime_plugin_batch_offset == offsetof(NcPluginApi, load_plugin_libraries_utf8) &&
         layouts->plugin_info_size == sizeof(NcPluginInfo) &&
         layouts->plugin_factory_offset == offsetof(NcPluginInfo, factory) &&
         layouts->plugin_dependencies_offset == offsetof(NcPluginInfo, dependencies) &&
@@ -643,6 +645,11 @@ int32_t nc_c_exercise_registration(const NcPluginApi *api, const NcPluginDescrip
         api->plugin_info(linked.plugin_id, &found) != 0) return 0;
     if (linked.registration != 0 || dynamic.registration != linked.registration ||
         found.registration != linked.registration) return 0;
+    const NcUtf8View paths[] = {{path, sizeof(path) - 1}, {path, sizeof(path) - 1}};
+    NcPluginInfo batch[2];
+    if (api->load_plugin_libraries_utf8(NULL, 0, NULL) != 0 ||
+        api->load_plugin_libraries_utf8(paths, 2, batch) != 0 ||
+        batch[0].registration != linked.registration || batch[1].registration != linked.registration) return 0;
     NcBoundFactory binding;
     if (api->bind_factory_plugin(found.registration, found.factory.interface, &binding) != 0) return 0;
     NcFactoryResult result = binding.acquire(binding.context);

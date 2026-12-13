@@ -20,7 +20,7 @@ pub use plugin::{NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS, NcFactoryInfo, NcInspect
 pub use plugin_api::{NcBoundFactory, NcPluginApi};
 pub use host::{NcHostApi, validate_host_api};
 
-/// Borrowed immutable UTF-8 bytes owned by the runtime.
+/// Borrowed immutable UTF-8 bytes.
 ///
 /// When `len` is zero, `data` may be null. Otherwise `data` points to exactly
 /// `len` readable bytes containing valid UTF-8.
