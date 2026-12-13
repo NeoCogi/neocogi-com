@@ -78,33 +78,31 @@ impl Format {
         )
     }
     /// Writes a complete typed document and copies its committed bytes locally.
+    /// On failure, copies matching diagnostics before releasing the writer.
     pub fn serialize<T: crate::ComSerialize + ?Sized>(&self, value: &T) -> Result<crate::__alloc::vec::Vec<u8>, Error> {
-        self.write_document(value, true, |status, writer| match writer {
-            Some(writer) => Error::capture(status, writer),
-            None => Error::from(status),
+        self.write_document(|mut writer| {
+            Serializer::new(writer.as_com_mut())
+                .serialize(value)
+                .map_err(|status| Error::capture(status, &writer))?;
+            Ok(writer)
         })
     }
     /// Writes a complete document for a caller that needs only the status.
     ///
-    /// Failed sessions are discarded without automatic failure reporting or
-    /// copying diagnostics. The value may still report a failure explicitly.
+    /// Drops the session on failure and returns its first status. An explicit
+    /// `Serializer::error` can call `ISerializer::fail` while the writer is active.
     #[doc(hidden)]
     pub fn serialize_status<T: crate::ComSerialize + ?Sized>(&self, value: &T) -> Result<crate::__alloc::vec::Vec<u8>, crate::NcStatus> {
-        self.write_document(value, false, |status, _| status)
+        self.write_document(|writer| neocogi_com::serialization::serialize_owned_status(writer, value))
     }
     /// Owns one session through the write, commit and checked output copy.
-    fn write_document<T: crate::ComSerialize + ?Sized, E>(
+    fn write_document<E: From<crate::NcStatus>>(
         &self,
-        value: &T,
-        report_failure: bool,
-        make_error: impl Fn(crate::NcStatus, Option<&crate::ComBox<ISerializerAbi>>) -> E,
+        write: impl FnOnce(crate::ComBox<ISerializerAbi>) -> Result<crate::ComBox<ISerializerAbi>, E>,
     ) -> Result<crate::__alloc::vec::Vec<u8>, E> {
-        let mut writer = self.serializer().map_err(|status| make_error(status, None))?;
-        Serializer::new(writer.as_com_mut())
-            .write_root(value, report_failure)
-            .map_err(|status| make_error(status, Some(&writer)))?;
-        let output = writer.query_ref::<ISerializationOutputAbi>().map_err(|status| make_error(status, None))?;
-        Self::copy_output(output, self.limits.bytes).map_err(|status| make_error(status, None))
+        let writer = write(self.serializer()?)?;
+        let output = writer.query_ref::<ISerializationOutputAbi>()?;
+        Ok(Self::copy_output(output, self.limits.bytes)?)
     }
     /// Checks both output counts before returning the copied committed bytes.
     pub(crate) fn copy_output(output: crate::ComRef<'_, ISerializationOutputAbi>, maximum: usize) -> Result<crate::__alloc::vec::Vec<u8>, crate::NcStatus> {

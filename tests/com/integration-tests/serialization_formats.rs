@@ -6,6 +6,9 @@ use binary::{NcbSerializer, NcbDeserializer};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+#[path = "serialization_formats/writer_failures.rs"]
+mod writer_failures;
+
 /// One schema deliberately declares fields in a different order from JSON key sorting.
 #[derive(Debug, PartialEq, ComSerialize, ComDeserialize)]
 struct Settings {

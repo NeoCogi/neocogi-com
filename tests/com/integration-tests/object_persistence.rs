@@ -932,6 +932,64 @@ mod shared_traversal {
         }
     }
 
+    /// Its fixture writer deliberately catches a typed field failure and returns success.
+    #[com_object(persist = "nc.tests.ScopedFieldRefusal")]
+    struct ScopedFieldRefusal {
+        first: u8,
+        second: u8,
+        #[com_persist(skip)]
+        failures: Rc<Cell<[Option<NcStatus>; 4]>>,
+    }
+
+    impl ReadObject for ScopedFieldRefusal {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (first, second) = Self::read_fields(reader)?;
+            Ok(Self { first, second, failures: Rc::default() })
+        }
+    }
+
+    impl WriteFixture for ScopedFieldRefusal {
+        fn write_fixture(&self, mut writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            use neocogi_com_sdk::{ComSerialize, NcCopyFromBufferOffset, serialization::Serializer};
+
+            struct RefuseAfterWrite(u8);
+            impl ComSerialize for RefuseAfterWrite {
+                fn com_serialize(&self, writer: &mut Serializer<'_>) -> Result<(), NcStatus> {
+                    writer.serialize_u8(self.0)?;
+                    Err(NC_E_CLOSED)
+                }
+            }
+
+            writer.write_record(2)?;
+            writer.field(NcCopyFromBufferOffset::new(0, b"first"))?;
+            let first = Serializer::for_object(writer.as_com_mut()).write(&RefuseAfterWrite(self.first));
+            let later = Serializer::for_object(writer.as_com_mut()).error("a different failure");
+            let field = writer.field(NcCopyFromBufferOffset::new(0, b"second"));
+            let scalar = writer.serialize_u8(self.second);
+            self.failures.set([first.err(), Some(later), field.err(), scalar.err()]);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn scoped_writer_keeps_first_failure_across_borrows_and_rejects_save() {
+        let runtime = neocogi_com_host::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<ScopedFieldRefusal>().unwrap();
+        let failures = Rc::new(Cell::new([None; 4]));
+        let root = ComArc::<IUnknown>::new(ManualWriter(ScopedFieldRefusal {
+            first: 7,
+            second: 9,
+            failures: failures.clone(),
+        }));
+        let assembly = Format::new(neocogi_com_serialization::json::graph_factory(), Limits::default());
+        for (codec, format) in formats().into_iter().chain([("JSON graph", assembly)]) {
+            failures.set([None; 4]);
+            assert_eq!(save_arc(&format, &registry, &root, GraphLimits::default()), Err(NC_E_CLOSED), "{codec}");
+            assert_eq!(failures.get(), [Some(NC_E_CLOSED); 4], "{codec}");
+        }
+    }
+
     #[test]
     fn discovery_allocation_refusal_releases_queued_and_active_owners() {
         let runtime = neocogi_com_host::initialize_runtime();

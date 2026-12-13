@@ -253,6 +253,22 @@ before each append. NCB remains the direct byte codec; it builds no syntax tree.
 
 ## Failure diagnostics
 
+The Rust `Serializer` records the first error it observes from a write
+operation or a delegated `ComSerialize` implementation. Later operations
+through that facade return the stored status before invoking application code
+or a COM writer method. A closure that catches the error and returns success
+still fails serialization. The owning SDK driver drops a failed writer and
+copies bytes only after a successful finish. A caller retaining a lower-level
+session can inspect its diagnostic before discarding it.
+
+For a Rust-detected write failure, `Format::serialize` and the borrowed
+`Serializer::new` report the first error to the format once.
+`Format::serialize_status` discards its own writer with zero automatic reports
+and omits diagnostic queries. An explicit `Serializer::error` sends one report
+in either mode when the writer is active. Forwarded write and finish failures
+preserve the status and any diagnostic already recorded by the codec. The
+host's scoped object writer preserves its first recorded status across borrows.
+
 When typed construction detects a failure, `ISerializer::fail` and
 `IDeserializer::fail` carry its `Status` separately from the diagnostic text.
 Caller-side bounds report `NC_E_OUT_OF_RANGE`, and typed application errors

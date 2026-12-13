@@ -16,7 +16,7 @@ pub use scoped::{ISerializerVtblFor as ScopedSerializer, IDeserializerVtblFor as
 /// Implementation companions used only by derived scoped core bindings.
 pub(crate) use scoped::{IDeserializerVtblFor, ISerializerVtblFor};
 
-use crate::{ComDeserialize, ComSerialize, ComMut, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
+use crate::{ComBox, ComDeserialize, ComSerialize, ComMut, NcStatus, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE};
 
 /// Finite resource policy shared by format implementations and typed construction.
 #[derive(Clone, Copy, Debug)]
@@ -68,7 +68,21 @@ impl core::ops::DerefMut for SerializerView<'_> {
     }
 }
 
+/// State shared by all typed write scopes within one Rust serializer.
+#[derive(Clone, Copy)]
+enum WriteState {
+    /// The document can accept another operation within its declared shape.
+    Active,
+    /// Every further typed operation returns the first observed failure.
+    Failed(NcStatus),
+    /// The native writer has committed the document.
+    Finished,
+}
+
 /// Typed writing facade over an actual mutable COM format capability.
+///
+/// The first observed failure ends the traversal. Keep the native session only
+/// to inspect its diagnostic, then discard it.
 pub struct Serializer<'a> {
     /// Caller-retained or scoped implementation; no Rust implementation layout crosses COM.
     interface: SerializerView<'a>,
@@ -76,14 +90,20 @@ pub struct Serializer<'a> {
     remaining: usize,
     /// A typed body may write children but cannot commit the document.
     in_body: bool,
+    /// First failure or successful finish of this Rust traversal.
+    state: WriteState,
+    /// The owning status-only driver discards the writer on failure.
+    report_automatic_failures: bool,
 }
 impl<'a> Serializer<'a> {
-    /// Borrows a format object. The caller retains it until this facade is dropped.
+    /// Borrows an active format session. The caller retains it until this facade is dropped.
     pub fn new(interface: ComMut<'a, ISerializerAbi>) -> Self {
         Self {
             interface: SerializerView::Format(interface),
             remaining: 1,
             in_body: false,
+            state: WriteState::Active,
+            report_automatic_failures: true,
         }
     }
 
@@ -94,48 +114,71 @@ impl<'a> Serializer<'a> {
             interface: SerializerView::Object(interface),
             remaining: 1,
             in_body: false,
+            state: WriteState::Active,
+            report_automatic_failures: true,
         }
     }
     /// Writes one root and commits the session only after its complete success.
     pub fn serialize<T: ComSerialize + ?Sized>(&mut self, value: &T) -> Result<(), NcStatus> {
-        self.write_root(value, true)
-    }
-    /// Writes one root for the SDK's owning document driver.
-    ///
-    /// Typed child scopes latch their failures. The owning driver may omit
-    /// the additional root-level report when it discards the failed session.
-    #[doc(hidden)]
-    pub fn write_root<T: ComSerialize + ?Sized>(&mut self, value: &T, report_failure: bool) -> Result<(), NcStatus> {
+        self.require_active()?;
         if self.in_body {
-            return Err(self.error("document finish inside a typed value"));
+            return Err(self.reject(NC_E_INVALID_ARG, "document finish inside a typed value"));
         }
-        if let Err(status) = self.write(value) {
-            return Err(if report_failure {
-                self.fail(status, "invalid persistent value")
-            } else {
-                status.normalize_error()
-            });
-        }
-        self.interface.finish()
+        self.write(value)?;
+        self.call_writer(ISerializerWrapper::finish)?;
+        self.state = WriteState::Finished;
+        Ok(())
     }
-    /// Reports an invalid application value or schema and returns `NC_E_INVALID_ARG`.
+
+    /// Explicitly reports an invalid application value or schema on an active writer.
+    /// A failed writer returns the earlier status before dispatch.
     pub fn error(&mut self, message: &str) -> NcStatus {
-        self.fail(NC_E_INVALID_ARG, message)
+        self.record_failure(NC_E_INVALID_ARG, Some(message))
     }
-    /// Reports a detected error without asking the implementation to choose its status.
-    fn fail(&mut self, status: NcStatus, message: &str) -> NcStatus {
-        let status = status.normalize_error();
-        let scoped = matches!(&self.interface, SerializerView::Object(_));
-        let reported = self.interface.fail(status, text(message));
-        if scoped {
-            reported.err().map_or(status, NcStatus::normalize_error)
-        } else {
-            status
+
+    /// Checks that this traversal may invoke application code or a native method.
+    fn require_active(&self) -> Result<(), NcStatus> {
+        match self.state {
+            WriteState::Active => Ok(()),
+            WriteState::Failed(status) => Err(status),
+            WriteState::Finished => Err(NC_E_INVALID_ARG),
         }
     }
+
+    /// Keeps the first error and sends its diagnostic only when requested.
+    fn record_failure(&mut self, status: NcStatus, message: Option<&str>) -> NcStatus {
+        if let Err(first) = self.require_active() {
+            return first;
+        }
+        let status = status.normalize_error();
+        self.state = WriteState::Failed(status);
+        if let Some(message) = message {
+            let report = self.interface.fail(status, text(message));
+            // A scoped writer can already have failed through an earlier borrow.
+            if matches!(&self.interface, SerializerView::Object(_)) {
+                let first = report.err().map_or(status, NcStatus::normalize_error);
+                self.state = WriteState::Failed(first);
+                return first;
+            }
+        }
+        status
+    }
+
+    /// Records a Rust validation or application error under this traversal's policy.
+    fn reject(&mut self, status: NcStatus, message: &str) -> NcStatus {
+        self.record_failure(status, self.report_automatic_failures.then_some(message))
+    }
+
+    /// Records an error returned by a writer call. The format owns its diagnostic.
+    fn call_writer(&mut self, call: impl FnOnce(&mut ISerializerWrapper) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        self.require_active()?;
+        call(&mut self.interface).map_err(|status| self.record_failure(status, None))
+    }
+
     /// Converts a local count before it crosses the fixed-width COM boundary.
     fn count(&mut self, count: usize) -> Result<u32, NcStatus> {
-        u32::try_from(count).map_err(|_| self.fail(NC_E_OUT_OF_RANGE, "length exceeds u32"))
+        self.require_active()?;
+        u32::try_from(count).map_err(|_| self.reject(NC_E_OUT_OF_RANGE, "length exceeds u32"))
     }
     /// Writes exactly one typed value. A nested provider cannot fill a sibling slot.
     pub fn write<T: ComSerialize + ?Sized>(&mut self, value: &T) -> Result<(), NcStatus> {
@@ -145,7 +188,8 @@ impl<'a> Serializer<'a> {
 
     /// Starts one child within this typed scope before relaying its first operation.
     fn claim(&mut self) -> Result<(), NcStatus> {
-        self.remaining = self.remaining.checked_sub(1).ok_or_else(|| self.error("unexpected child value"))?;
+        self.require_active()?;
+        self.remaining = self.remaining.checked_sub(1).ok_or_else(|| self.reject(NC_E_INVALID_ARG, "unexpected child value"))?;
         Ok(())
     }
 
@@ -159,10 +203,12 @@ impl<'a> Serializer<'a> {
         let parent_body = core::mem::replace(&mut self.in_body, true);
         let result = write(self);
         self.in_body = parent_body;
-        let unread = core::mem::replace(&mut self.remaining, parent);
-        result.map_err(|status| self.fail(status, "invalid persistent value"))?;
-        if unread != 0 {
-            return Err(self.error("incomplete value"));
+        let unwritten = core::mem::replace(&mut self.remaining, parent);
+        // The body may catch a failed write and return success or a different error.
+        self.require_active()?;
+        result.map_err(|status| self.reject(status, "invalid persistent value"))?;
+        if unwritten != 0 {
+            return Err(self.reject(NC_E_INVALID_ARG, "incomplete value"));
         }
         Ok(())
     }
@@ -170,7 +216,7 @@ impl<'a> Serializer<'a> {
     /// Streams optional presence and its statically typed child.
     pub fn serialize_option<T: ComSerialize>(&mut self, value: Option<&T>) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.write_option(value.is_some())?;
+        self.call_writer(|writer| writer.write_option(value.is_some()))?;
         if let Some(value) = value {
             self.children(1, |writer| value.com_serialize(writer))?;
         }
@@ -191,7 +237,7 @@ impl<'a> Serializer<'a> {
     pub fn record(&mut self, count: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         let abi_count = self.count(count)?;
         self.claim()?;
-        self.interface.write_record(abi_count)?;
+        self.call_writer(|writer| writer.write_record(abi_count))?;
         self.children(count, write)
     }
 
@@ -199,16 +245,16 @@ impl<'a> Serializer<'a> {
     pub fn sequence(&mut self, count: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         let abi_count = self.count(count)?;
         self.claim()?;
-        self.interface.write_sequence(abi_count)?;
+        self.call_writer(|writer| writer.write_sequence(abi_count))?;
         self.children(count, write)
     }
 
     /// Writes exactly the declared pairs as alternating keys and values.
     pub fn map(&mut self, count: usize, write: impl FnOnce(&mut Self) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
         let abi_count = self.count(count)?;
-        let children = count.checked_mul(2).ok_or_else(|| self.fail(NC_E_OUT_OF_RANGE, "collection element limit"))?;
+        let children = count.checked_mul(2).ok_or_else(|| self.reject(NC_E_OUT_OF_RANGE, "collection element limit"))?;
         self.claim()?;
-        self.interface.write_map(abi_count)?;
+        self.call_writer(|writer| writer.write_map(abi_count))?;
         self.children(children, write)
     }
 
@@ -221,9 +267,22 @@ impl<'a> Serializer<'a> {
         write: impl FnOnce(&mut Self) -> Result<(), NcStatus>,
     ) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.write_variant(index, text(name), has_payload)?;
+        self.call_writer(|writer| writer.write_variant(index, text(name), has_payload))?;
         self.children(usize::from(has_payload), write)
     }
+}
+
+/// Writes and finishes an owned session with explicit diagnostic reporting only.
+/// Failure drops the writer. Success transfers the finished writer to the SDK.
+#[doc(hidden)]
+pub fn serialize_owned_status<T: ComSerialize + ?Sized>(
+    mut writer: ComBox<ISerializerAbi>,
+    value: &T,
+) -> Result<ComBox<ISerializerAbi>, NcStatus> {
+    let mut serializer = Serializer::new(writer.as_com_mut());
+    serializer.report_automatic_failures = false;
+    serializer.serialize(value)?;
+    Ok(writer)
 }
 
 /// Storage for a full format view or its inherited object-reader view.
@@ -529,74 +588,75 @@ impl Serializer<'_> {
     /// Writes a unit through the COM implementation.
     pub fn serialize_unit(&mut self) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.serialize_unit()
+        self.call_writer(ISerializerWrapper::serialize_unit)
     }
     /// Writes one typed bool through the COM implementation.
     pub fn serialize_bool(&mut self, value: bool) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.serialize_bool(value)
+        self.call_writer(|writer| writer.serialize_bool(value))
     }
     /// Writes one typed u8 through the COM implementation.
     pub fn serialize_u8(&mut self, value: u8) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.serialize_u8(value)
+        self.call_writer(|writer| writer.serialize_u8(value))
     }
     /// Writes one typed u16 through the COM implementation.
     pub fn serialize_u16(&mut self, value: u16) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.serialize_u16(value)
+        self.call_writer(|writer| writer.serialize_u16(value))
     }
     /// Writes one typed u32 through the COM implementation.
     pub fn serialize_u32(&mut self, value: u32) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.serialize_u32(value)
+        self.call_writer(|writer| writer.serialize_u32(value))
     }
     /// Writes one typed u64 through the COM implementation.
     pub fn serialize_u64(&mut self, value: u64) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.serialize_u64(value)
+        self.call_writer(|writer| writer.serialize_u64(value))
     }
     /// Writes one typed i8 through the COM implementation.
     pub fn serialize_i8(&mut self, value: i8) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.serialize_i8(value)
+        self.call_writer(|writer| writer.serialize_i8(value))
     }
     /// Writes one typed i16 through the COM implementation.
     pub fn serialize_i16(&mut self, value: i16) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.serialize_i16(value)
+        self.call_writer(|writer| writer.serialize_i16(value))
     }
     /// Writes one typed i32 through the COM implementation.
     pub fn serialize_i32(&mut self, value: i32) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.serialize_i32(value)
+        self.call_writer(|writer| writer.serialize_i32(value))
     }
     /// Writes one typed i64 through the COM implementation.
     pub fn serialize_i64(&mut self, value: i64) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.serialize_i64(value)
+        self.call_writer(|writer| writer.serialize_i64(value))
     }
     /// Writes one typed f32 through the COM implementation.
     pub fn serialize_f32(&mut self, value: f32) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.serialize_f32(value)
+        self.call_writer(|writer| writer.serialize_f32(value))
     }
     /// Writes one typed f64 through the COM implementation.
     pub fn serialize_f64(&mut self, value: f64) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.serialize_f64(value)
+        self.call_writer(|writer| writer.serialize_f64(value))
     }
     /// Forwards the format-neutral serialize_string operation.
     pub fn serialize_string(&mut self, value: &str) -> Result<(), NcStatus> {
         self.claim()?;
-        self.interface.serialize_string(text(value))
+        self.call_writer(|writer| writer.serialize_string(text(value)))
     }
     /// Selects and writes one typed member in the current record.
     pub fn write_field<T: ComSerialize + ?Sized>(&mut self, name: &str, value: &T) -> Result<(), NcStatus> {
+        self.require_active()?;
         if self.remaining == 0 {
-            return Err(self.error("unexpected child value"));
+            return Err(self.reject(NC_E_INVALID_ARG, "unexpected child value"));
         }
-        self.interface.field(text(name))?;
+        self.call_writer(|writer| writer.field(text(name)))?;
         self.write(value)
     }
 }
