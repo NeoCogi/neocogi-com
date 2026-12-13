@@ -87,19 +87,6 @@ const _: () = {
             __nc_require_inline::<::core::primitive::u64>();
         }
     };
-    const _: () = {
-        /// Requires durable copied identity independently of reflection.
-        fn __nc_require_plain<__NcPlain: crate::AbiPlainValue>() {}
-        /// Checks compiler-bound fields without runtime work.
-        fn __nc_plain_fields() {
-            __nc_require_plain::<crate::NcStatus>();
-            __nc_require_plain::<::core::primitive::u64>();
-            __nc_require_plain::<::core::primitive::u32>();
-            __nc_require_plain::<::core::primitive::u32>();
-            __nc_require_plain::<::core::primitive::u64>();
-            __nc_require_plain::<::core::primitive::u64>();
-        }
-    };
     unsafe impl crate::ComValue for DiagnosticInfo {
         const BORROW_ABI_REPR: ::core::primitive::bool = {
             let mut valid = true;
@@ -2375,7 +2362,7 @@ impl IDeserializerAbi {
                         crate::NcAbiPassing::OutputBuffer,
                     ),
                     ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u8>(),
+                        crate::__nc_abi_type::<::core::primitive::u8>(),
                     ),
                 },
             ] as &'static [crate::NcMethodParamDescriptor])
@@ -2438,9 +2425,7 @@ impl IDeserializerAbi {
                     passing: crate::NcAbiPassingDescriptor::from_abi_passing(
                         crate::NcAbiPassing::CopyFromBufferOffset,
                     ),
-                    ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u8>(),
-                    ),
+                    ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::U8),
                 },
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
@@ -2500,9 +2485,7 @@ impl IDeserializerAbi {
                     passing: crate::NcAbiPassingDescriptor::from_abi_passing(
                         crate::NcAbiPassing::CopyFromBufferOffset,
                     ),
-                    ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u8>(),
-                    ),
+                    ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::U8),
                 },
                 crate::NcMethodParamDescriptor {
                     name: crate::NcStaticUtf8::from_static("has_payload"),
@@ -2543,9 +2526,7 @@ impl IDeserializerAbi {
                     passing: crate::NcAbiPassingDescriptor::from_abi_passing(
                         crate::NcAbiPassing::CopyFromBufferOffset,
                     ),
-                    ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u8>(),
-                    ),
+                    ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::U8),
                 },
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
@@ -2887,7 +2868,11 @@ impl ISerializationDiagnosticsAbi {
                     crate::NcAbiPassing::Out,
                 ),
                 ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                    crate::__nc_abi_type::<self::DiagnosticInfo>(),
+                    crate::NcAbiType::Aggregate(
+                        crate::NcAbiDigest::from_static(
+                            b"\xE8\xD4x8\x97\xA8\xB5\xD1\x85\x03B\x88\xEC\x86\x7F\xECf\x8Fmt\xA3\xBE\x03\x10\xB2U\xF2\xFA\xB1zA\xD3",
+                        ),
+                    ),
                 ),
             },
         },
@@ -2902,7 +2887,7 @@ impl ISerializationDiagnosticsAbi {
                         crate::NcAbiPassing::OutputBuffer,
                     ),
                     ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u8>(),
+                        crate::__nc_abi_type::<::core::primitive::u8>(),
                     ),
                 },
             ] as &'static [crate::NcMethodParamDescriptor])
@@ -2927,7 +2912,7 @@ impl ISerializationDiagnosticsAbi {
                         crate::NcAbiPassing::OutputBuffer,
                     ),
                     ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u8>(),
+                        crate::__nc_abi_type::<::core::primitive::u8>(),
                     ),
                 },
             ] as &'static [crate::NcMethodParamDescriptor])
@@ -3293,7 +3278,7 @@ impl ISerializationFormatAbi {
                         crate::NcAbiPassing::CopyFromBufferOffset,
                     ),
                     ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u8>(),
+                        crate::__nc_abi_type::<::core::primitive::u8>(),
                     ),
                 },
                 crate::NcMethodParamDescriptor {
@@ -3601,7 +3586,7 @@ impl ISerializationOutputAbi {
                         crate::NcAbiPassing::OutputBuffer,
                     ),
                     ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u8>(),
+                        crate::__nc_abi_type::<::core::primitive::u8>(),
                     ),
                 },
             ] as &'static [crate::NcMethodParamDescriptor])
@@ -3872,9 +3857,7 @@ impl ISerializationPluginAbi {
                     passing: crate::NcAbiPassingDescriptor::from_abi_passing(
                         crate::NcAbiPassing::CopyFromBufferOffset,
                     ),
-                    ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u8>(),
-                    ),
+                    ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::U8),
                 },
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
@@ -4275,7 +4258,7 @@ impl ISerializationSequenceAssemblyAbi {
                         crate::NcAbiPassing::CopyFromBufferOffset,
                     ),
                     ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u32>(),
+                        crate::__nc_abi_type::<::core::primitive::u32>(),
                     ),
                 },
                 crate::NcMethodParamDescriptor {
@@ -4284,7 +4267,7 @@ impl ISerializationSequenceAssemblyAbi {
                         crate::NcAbiPassing::CopyFromBufferOffset,
                     ),
                     ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u32>(),
+                        crate::__nc_abi_type::<::core::primitive::u32>(),
                     ),
                 },
             ] as &'static [crate::NcMethodParamDescriptor])
@@ -5843,9 +5826,7 @@ impl ISerializerAbi {
                     passing: crate::NcAbiPassingDescriptor::from_abi_passing(
                         crate::NcAbiPassing::CopyFromBufferOffset,
                     ),
-                    ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u8>(),
-                    ),
+                    ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::U8),
                 },
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
@@ -5912,9 +5893,7 @@ impl ISerializerAbi {
                     passing: crate::NcAbiPassingDescriptor::from_abi_passing(
                         crate::NcAbiPassing::CopyFromBufferOffset,
                     ),
-                    ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u8>(),
-                    ),
+                    ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::U8),
                 },
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),
@@ -5990,9 +5969,7 @@ impl ISerializerAbi {
                     passing: crate::NcAbiPassingDescriptor::from_abi_passing(
                         crate::NcAbiPassing::CopyFromBufferOffset,
                     ),
-                    ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u8>(),
-                    ),
+                    ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::U8),
                 },
                 crate::NcMethodParamDescriptor {
                     name: crate::NcStaticUtf8::from_static("has_payload"),
@@ -6031,9 +6008,7 @@ impl ISerializerAbi {
                     passing: crate::NcAbiPassingDescriptor::from_abi_passing(
                         crate::NcAbiPassing::CopyFromBufferOffset,
                     ),
-                    ty: crate::NcAbiTypeDescriptor::from_abi_type(
-                        crate::__nc_abi_plain_type::<::core::primitive::u8>(),
-                    ),
+                    ty: crate::NcAbiTypeDescriptor::from_abi_type(crate::NcAbiType::U8),
                 },
             ] as &'static [crate::NcMethodParamDescriptor])
                 .as_ptr(),

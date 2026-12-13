@@ -2,3 +2,8 @@
 enum LongCase: u32 {
     ExtendedCalibrationVariantNameThatTheCountedBinaryFormatValidatesAsUtf8BeforeEncodingOnlyTheOrdinalAndIsLongerThanTheCompleteBinaryPersistenceDocumentForThisFixture(u16),
 }
+
+/// Exercises the generated persistence type for a weak field inside two enums.
+struct WeakOutcome {
+    outcome: Result<Option<ComWeak<IUnknown>>, u32>,
+}

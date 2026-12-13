@@ -40,6 +40,7 @@ fn typed_interface_and_value_names_keep_their_supplied_identifier_spans() {
             rust_ty: syn::parse_quote!(u32),
             abi_ty: syn::parse_quote!(<u32 as ::neocogi_com_sdk::ComValue>::AbiRepr),
             kind: AbiReturnKind::Plain,
+            value_abi: Some(quote!(::neocogi_com_sdk::NcAbiType::U32)),
         },
     };
     let plan = crate::codegen::model::InterfacePlan {
@@ -99,7 +100,6 @@ fn typed_interface_and_value_names_keep_their_supplied_identifier_spans() {
         &cases,
         quote! { ::neocogi_com_sdk::NcAbiDigest::from_static(&[3;32]) },
         true,
-        false,
         &syn::parse_quote!(::neocogi_com_sdk),
     );
     assert_origin(expanded, "Track", enumeration.ident.span());

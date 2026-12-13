@@ -77,18 +77,16 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
 
 /// Emits a checked codec from compiler-bound IDL value alternatives.
 /// This internal entrypoint accepts no arbitrary native Rust field syntax.
-/// `copied` requires self-contained wires; `nominal_fields` also requires their
-/// declaration metadata. Native application layout is never a wire substitute.
+/// Copied fields require self-contained checked wires.
 pub(crate) fn emit_value(
     name: &syn::Ident,
     vis: &syn::Visibility,
     cases: &[ValueCase],
     signature: proc_macro2::TokenStream,
     copied: bool,
-    nominal_fields: bool,
     nc: &syn::Path,
 ) -> proc_macro2::TokenStream {
-    value::expand(name, vis, cases, signature, copied, nominal_fields, nc)
+    value::expand(name, vis, cases, signature, copied, nc)
 }
 
 #[cfg(test)]

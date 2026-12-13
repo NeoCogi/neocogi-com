@@ -818,8 +818,9 @@ this development branch.
 
 Generated values and interface markers carry a hidden Rust binding proof. A
 consumer checks the actual selected Rust type, including a type reached through
-a facade reexport. The proof hashes the native module fingerprint and transitive Rust
-binding proofs under the Rust binding encoding domain.
+a facade reexport. The proof hashes the native module fingerprint, transitive
+Rust binding proofs, and the Rust type selections declared by the bundled
+language module.
 Closed specializations use the defining template and exact argument proofs, so
 independent using modules can agree. The proof is used only while compiling
 Rust bindings. Native negotiation continues to use the IID and ABI signature.
@@ -929,9 +930,11 @@ Changing an ABI-significant member sequence still changes the fingerprint.
 - Every call returns `NcStatus` at the ABI. Methods returning unit have no
   output slot. Scoped borrowed results use a synchronous callback.
   Other results initialize an output slot on success.
-- The bundled `neocogi.lang` `Option<T>` follows ordinary enum rules in value
-  positions. At method roots it can declare optional COM slots, as described
-  in [interface borrows and method results](#interface-borrows-and-method-results).
+- The bundled `neocogi.lang` `Option<T>` and `Result<T, E>` map to Rust's
+  standard enums in ordinary value positions. The bound declarations supply
+  their nominal metadata and native value descriptors. At method roots,
+  `Option<T>` can also declare optional COM slots. See
+  [interface borrows and method results](#interface-borrows-and-method-results).
 - `usize`, `isize`, arbitrary Rust references and layouts are not IDL wire types.
   `Vec<T>`, `[T]`, `[T; N]`, and `ComArc<T>` use checked lowering; Rust container layouts never become their foreign representation.
 

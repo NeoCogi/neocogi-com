@@ -1,4 +1,4 @@
-# Generic values, collection ownership, and the standard Option enum
+# Generic values, collection ownership, and standard enums
 
 This is the current contract. It replaces the former special `Option` type and
 the context-dependent interpretation of `&[T]` fields. Backward compatibility
@@ -17,7 +17,8 @@ all consumers.
 | `&[T]` | Readable call-scoped buffer | Elements must support recursively checked copied transport |
 | `&mut [T]` | Fresh output-only call-scoped storage | Checked wire encoding writes directly; the caller validates only the reported prefix. Old values are not input. |
 | `[T; N]` | Inline fixed-length collection | Copied fields when `T` is recursively copied. Live copied slots and buffers also require positive lengths throughout the reachable value. |
-| `Option<T>` | An ordinary enum from `neocogi.lang` | Ordinary value positions follow the generic enum rules. Method-root interface borrows and optional shared-owner results use the optional call-slot contract. |
+| `Option<T>` | An ordinary enum from `neocogi.lang` | The value uses Rust `Option<T>` and the tagged C representation. Method-root interface borrows and optional shared-owner results use the optional call-slot contract. |
+| `Result<T, E>` | An ordinary enum from `neocogi.lang` | The value uses Rust `Result<T, E>` and the tagged C representation. |
 
 `N` is a nonnegative integer literal fitting u32. This does not introduce user
 const parameters or arbitrary const expressions. A generic
@@ -38,23 +39,19 @@ method inputs, copied weak aggregates and implicit weak persistence are
 unsupported. An expired weak token remains valid in a borrow, field or result.
 Its promotion returns `None`.
 
-## Option is library source
+## Standard enums are library source
 
-The compiler ships [this ordinary declaration](../../crates/idl/stdlib/neocogi/lang.ncidl):
+The compiler ships [these ordinary declarations](../../crates/idl/stdlib/neocogi/lang.ncidl):
 
-```rust
-enum Option<T> {
-    None,
-    Some(T),
-}
+```ncidl
+enum Option<T> { None, Some(T) }
+enum Result<T, E> { Ok(T), Err(E) }
 ```
 
-It is implicitly available through the prelude. Explicit
-`extern neocogi.lang; use neocogi.lang::Option;` or a qualified
-`neocogi::lang::Option<u32>` selects the same declaration. Local declarations,
-explicit imports, and template parameters shadow an unqualified prelude name.
-`Option` is not a reserved keyword. The **module path** `neocogi.lang` is owned
-by the compiler and cannot be replaced by a project module.
+The prelude supplies both names. Explicit imports and qualified paths such as
+`neocogi::lang::Result<u32, Status>` select the same declarations. Local
+declarations, explicit imports, and template parameters take precedence over
+unqualified prelude names. The compiler owns the module path `neocogi.lang`.
 
 The library's source revision participates in fingerprints. Closed instances are
 created by the ordinary specialization worklist, with the same depth/instance
@@ -63,10 +60,11 @@ signature without sharing generated Rust definitions. Cargo and module tooling
 recognize bundled source dependencies; no `neocogi-lang-contracts` package or
 `DEP_*` graph is required.
 
-There is no `IdlType::Option`, `ValueType::Optional`, or special optional metadata
-constructor. `Option<u32>` is a named enum definition with `None` and `Some`
-variants. The latter's field references `u32`. The same enum codec validates tags,
-active fields, nesting, and resource use for application and library enums.
+Each closed instance has a declaration GUID, an ABI signature, and the
+reflected enum variants. The generated Rust type is an alias for the matching
+standard-library enum with the same payload types. Method descriptors use the
+resolved declaration even when multiple IDL names share a Rust type. The Rust
+binding proof records the library's Rust type selections.
 
 ```mermaid
 flowchart TD
@@ -125,18 +123,20 @@ The same slot rules apply after substituting `&I` for `T` in a parameter
 generic value argument uses the ordinary enum rules, which require an owned
 payload even in phantom arguments. See the [interface borrow contract](IDL_MODULES.md#interface-borrows-and-method-results).
 
-Generated concrete names retain the deterministic specialization suffix.
-Copied and owned payload enums both use their native generated Rust type.
-Copied methods accept/return that enum directly; no `...Abi` enum wrapper or
-`.into()`/`try_into()` adaptation exists. Only `ComValue::AbiRepr` crosses the
-foreign boundary, with tag and active-field validation in generated calls.
-Neither the native enum's layout nor Rust's built-in `std::option::Option`
-niche/nullable layout is an IDL promise. Native Rust optional helpers used by
-hand-authored COM APIs are separate from this ordinary IDL library definition.
+Generated aliases and authored enum specializations retain deterministic
+specialization names. In ordinary value slots, the C record is
+`ComValue::AbiRepr`, with a signed 64-bit tag and a payload union. The decoder
+checks the tag before reading the active payload. The same rule applies to
+elements in fixed arrays and call buffers.
+
+For `fn read(&self) -> Result<u32, Status>`, the generated Rust method returns
+`Result<Result<u32, NcStatus>, NcStatus>`. A successful call can return
+`Ok(Err(NC_OK))` as data. A failed call returns `Err(status)` and leaves the
+output unread.
 
 The [compiled example](../../crates/idl/examples/generic_values.ncidl) covers
-copied optional results, optional text, optional live capabilities, and readable
-buffers of optional booleans.
+copied optional results, optional text, optional live capabilities, and
+application results in copied slots and readable buffers.
 
 ## Parameter positions and contract signatures
 

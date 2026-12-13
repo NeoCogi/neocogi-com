@@ -2,7 +2,7 @@
 //!
 //! Prelude names are ordinary declarations after lexical lookup. The bundled
 //! source participates in specialization and ABI fingerprints like a dependency.
-//! Object persistence identifies the bound standard Option when encoding its schema.
+//! Saved-field schemas use Rust codecs for the selected standard-library enums.
 use crate::{IdlType, ExternalModule, Import, Module, ModuleGraphError, NamedType, ResolutionError, SourceSpan, specialize::TypeRoot};
 
 #[cfg(test)]
@@ -42,9 +42,74 @@ pub(crate) fn runtime_module(name: &str) -> Option<&'static str> {
         .map(|(_, sdk_module, _, _)| *sdk_module)
 }
 
-/// Recognizes the declaration already selected by lexical binding.
+/// Native Rust backing for the compiler's ordinary generic enum templates.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RustEnum {
+    /// `core::option::Option`.
+    Option,
+    /// `core::result::Result`.
+    Result,
+}
+
+impl RustEnum {
+    /// Exact application type included in the Rust binding proof.
+    pub(crate) fn path(self) -> &'static str {
+        match self {
+            Self::Option => "core::option::Option",
+            Self::Result => "core::result::Result",
+        }
+    }
+    /// Checks the declarations against the order and field types used by the
+    /// SDK's native Rust enum codecs. This also guards their serialized tags.
+    pub(crate) fn matches_template(self, template: &crate::Declaration) -> bool {
+        use crate::{DeclarationKind, VariantFields, binding::Binding};
+        let DeclarationKind::Enum(enumeration) = &template.kind else {
+            return false;
+        };
+        let [first, second] = enumeration.variants.as_slice() else {
+            return false;
+        };
+        let field_uses = |fields: &VariantFields, parameter| {
+            matches!(fields, VariantFields::Tuple(types)
+                if matches!(types.as_slice(), [IdlType::Named(name)]
+                    if matches!(name.binding, Binding::Parameter { position } if position == parameter)))
+        };
+        if first.discriminant.is_some() || second.discriminant.is_some() {
+            return false;
+        }
+        match self {
+            Self::Option => {
+                template.parameters.len() == 1
+                    && first.name == "None"
+                    && matches!(first.fields, VariantFields::Unit)
+                    && second.name == "Some"
+                    && field_uses(&second.fields, 0)
+            }
+            Self::Result => {
+                template.parameters.len() == 2
+                    && first.name == "Ok"
+                    && second.name == "Err"
+                    && field_uses(&first.fields, 0)
+                    && field_uses(&second.fields, 1)
+            }
+        }
+    }
+}
+
+/// Selects a Rust backing by the bound library declaration's provenance.
+pub(crate) fn rust_enum(module: &crate::ModuleName, name: &str) -> Option<RustEnum> {
+    if !module.segments().iter().map(String::as_str).eq(LANGUAGE_MODULE.split('.')) {
+        return None;
+    }
+    match name {
+        "Option" => Some(RustEnum::Option),
+        "Result" => Some(RustEnum::Result),
+        _ => None,
+    }
+}
+
 pub(crate) fn is_optional_declaration(module: &crate::ModuleName, name: &str) -> bool {
-    name == "Option" && module.segments().iter().map(String::as_str).eq(LANGUAGE_MODULE.split('.'))
+    rust_enum(module, name) == Some(RustEnum::Option)
 }
 
 /// Creates the one diagnostic for an authored claim on the bundled module.

@@ -365,7 +365,7 @@ const fn write_fields<const N: usize>(out: &mut Bytes<N>, fields: &[FieldMetadat
     }
 }
 
-/// Closed standard options share the inline payload encoding of Rust Option.
+/// Rust-backed generic enum fields use the corresponding Rust field codec schema.
 const fn normalize(ty: ValueType) -> ValueType {
     if let ValueType::Named(reference) = ty {
         if let Some(definition) = reference.definition() {
@@ -377,11 +377,8 @@ const fn normalize(ty: ValueType) -> ValueType {
                 bytes_eq(reference.abi_signature, definition.abi_signature),
                 "saved value definition signature differs from its reference"
             );
-            if definition.standard_option {
-                let TypeShape::Enum(variants) = definition.shape else {
-                    panic!("standard option must be a tagged sum");
-                };
-                return ValueType::Option(&variants[1].fields[0].ty);
+            if let Some(schema) = definition.inline_schema {
+                return schema;
             }
         }
     }
@@ -621,7 +618,7 @@ mod tests {
             qualified_name: "",
             rust_type: "",
             shape: TypeShape::Struct(fields),
-            standard_option: false,
+            inline_schema: None,
         }
     }
 

@@ -18,9 +18,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    246u8, 162u8, 184u8, 53u8, 29u8, 184u8, 103u8, 152u8, 228u8, 148u8, 235u8, 6u8, 14u8,
-    245u8, 35u8, 209u8, 71u8, 62u8, 8u8, 130u8, 96u8, 61u8, 167u8, 52u8, 30u8, 116u8,
-    49u8, 105u8, 50u8, 179u8, 104u8, 114u8,
+    24u8, 172u8, 58u8, 147u8, 184u8, 234u8, 170u8, 223u8, 4u8, 219u8, 219u8, 162u8,
+    134u8, 94u8, 109u8, 8u8, 7u8, 43u8, 51u8, 196u8, 186u8, 99u8, 83u8, 26u8, 152u8,
+    245u8, 241u8, 109u8, 21u8, 216u8, 22u8, 114u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.persistence";
@@ -329,7 +329,7 @@ const _: () = {
 impl IObjectReaderAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"C\x80U\x8F\xE8\xBA0\xF8\xA7/\x9E;\x1B\xD9\xD3\x11\xE5\x85\x17v\x8D\xBE\xFC\xE6\xAFtn\x8B\xBC\xAF\x1C{",
+        b"\xA0|q\x1E\xB6z\xC7\xE2F\x92\t\x1C)\x84g\xDAb9[\xD8\x1E\x91U\xB5h=\xA5\x8DbF$6",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 4usize] = [
@@ -420,9 +420,9 @@ impl IObjectReaderAbi {
 impl IObjectReaderAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        53u8, 237u8, 93u8, 232u8, 231u8, 15u8, 152u8, 145u8, 145u8, 8u8, 78u8, 189u8,
-        31u8, 251u8, 48u8, 75u8, 48u8, 37u8, 92u8, 93u8, 136u8, 38u8, 125u8, 24u8, 72u8,
-        130u8, 28u8, 58u8, 132u8, 163u8, 31u8, 1u8,
+        147u8, 48u8, 57u8, 71u8, 181u8, 164u8, 248u8, 33u8, 135u8, 136u8, 227u8, 182u8,
+        9u8, 133u8, 21u8, 120u8, 40u8, 227u8, 18u8, 97u8, 30u8, 203u8, 221u8, 69u8,
+        145u8, 189u8, 53u8, 150u8, 93u8, 166u8, 58u8, 139u8,
     ];
 }
 /// One call-scoped object body. Inherited value slots use the same exclusive gate.
@@ -667,7 +667,7 @@ const _: () = {
 impl IObjectWriterAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xE5\x8F\xBCF\xBB\xD8Rm?\xCE\x86\xA7R\x18kA\x9D\xAD\xA1n^\xD5\xD0\x8C\xE9\t:\xB3)\x93\xB4\x06",
+        b"\x10L\x94\x05\xB6\xA9\x11w)<\x0F\x0CO\x85?Lp\0\xD0\xAE\x17\x88\xC1JX\xFC\xDB.\xB7\xB4\xA7\xF7",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
@@ -762,9 +762,9 @@ impl IObjectWriterAbi {
 impl IObjectWriterAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        20u8, 92u8, 114u8, 169u8, 25u8, 181u8, 50u8, 214u8, 179u8, 31u8, 237u8, 246u8,
-        222u8, 142u8, 181u8, 15u8, 207u8, 39u8, 76u8, 89u8, 157u8, 170u8, 236u8, 237u8,
-        115u8, 43u8, 212u8, 76u8, 30u8, 82u8, 25u8, 18u8,
+        220u8, 167u8, 215u8, 233u8, 92u8, 15u8, 170u8, 244u8, 7u8, 30u8, 225u8, 46u8,
+        47u8, 164u8, 61u8, 161u8, 20u8, 3u8, 76u8, 154u8, 224u8, 108u8, 93u8, 13u8, 36u8,
+        119u8, 94u8, 99u8, 165u8, 245u8, 161u8, 208u8,
     ];
 }
 /// Writes a persistable object's fields through a call-scoped object writer.
@@ -894,7 +894,7 @@ const _: () = {
 impl IPersistableAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xEE\xAD\xFB\xD3c\xD6N\xF9\xE5\x17/\xE2\x820y^\xE3\x99I6\x91\xC9\x12\xD7\xB9T\x95\x08\xCC\xA6\x1F\xF1",
+        b"\xBBO\xC2>A\xC2\xC1\xDDq\xE8\xC2hm\x1DE\xC1p\xC3\xB0^\xF5\xEF\x8FuQ\x12\x93~\xF1m3~",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 1usize] = [
@@ -942,9 +942,9 @@ impl IPersistableAbi {
 impl IPersistableAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        95u8, 107u8, 117u8, 91u8, 129u8, 33u8, 106u8, 36u8, 177u8, 82u8, 211u8, 32u8,
-        247u8, 232u8, 56u8, 178u8, 64u8, 253u8, 6u8, 184u8, 182u8, 242u8, 146u8, 165u8,
-        185u8, 186u8, 255u8, 189u8, 251u8, 1u8, 68u8, 44u8,
+        165u8, 117u8, 151u8, 87u8, 82u8, 89u8, 128u8, 24u8, 117u8, 180u8, 2u8, 170u8,
+        241u8, 157u8, 61u8, 68u8, 200u8, 110u8, 126u8, 174u8, 243u8, 80u8, 116u8, 38u8,
+        86u8, 1u8, 95u8, 211u8, 97u8, 53u8, 33u8, 156u8,
     ];
 }
 /// Deferred assignment to an independently retained weak field.
@@ -1065,7 +1065,7 @@ const _: () = {
 impl IWeakAssignmentAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xBBT\xB6\\\xC8\xF8_\xDB\xF2\xF7^\xB8.\x7F\xD5\xF2m\x8F5\x8A\x18\"\xF3\xA5\tQ\xFF;r\xFF\xEF.",
+        b"\x85\x86\x891\xCA\xC1\xCEs\xDA\xC4\xF8\xEE\xF0\xF4Wc\xD4\xE7\x03\xFA -~\xC5,\xE3j1\xDCD\x81Y",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 1usize] = [
@@ -1113,9 +1113,9 @@ impl IWeakAssignmentAbi {
 impl IWeakAssignmentAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        207u8, 56u8, 86u8, 194u8, 63u8, 177u8, 119u8, 65u8, 211u8, 188u8, 68u8, 77u8,
-        236u8, 250u8, 123u8, 18u8, 86u8, 246u8, 252u8, 146u8, 14u8, 58u8, 241u8, 181u8,
-        134u8, 65u8, 123u8, 185u8, 68u8, 78u8, 148u8, 3u8,
+        124u8, 142u8, 6u8, 103u8, 238u8, 92u8, 148u8, 131u8, 180u8, 70u8, 6u8, 91u8, 0u8,
+        104u8, 248u8, 195u8, 156u8, 2u8, 51u8, 57u8, 19u8, 217u8, 152u8, 43u8, 27u8,
+        195u8, 173u8, 106u8, 242u8, 189u8, 232u8, 18u8,
     ];
 }
 const _: () = {

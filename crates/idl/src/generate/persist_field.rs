@@ -43,17 +43,6 @@ pub(super) fn generate_field_support(
     let raw = rust_ident(&declaration.name)?;
     let projected = graph.weak_stream_values.contains(identity.qualified_name.as_str());
     let nc = graph.support.clone();
-    if projected && is_standard_option(graph, declaration) {
-        let option = declaration.specialization.as_ref().expect("bound Option");
-        let payload = field_type(graph, module, &option.arguments[0], true)?;
-        return format_rust(quote! {
-            #nc::__nc_with_alloc! {
-                impl #nc::persistence::__NcWeakField for #raw {
-                    type Field = ::core::option::Option<#payload>;
-                }
-            }
-        });
-    }
     let name = if projected {
         format_ident!("__nc_persist_value_{}", declaration.name)
     } else {
@@ -141,10 +130,19 @@ fn field_type(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType,
         IdlType::Named(name) => {
             let bound = resolve(graph, module, name)?;
             let projected = graph.weak_stream_values.contains(bound.identity.qualified_name.as_str());
-            if projected && is_standard_option(graph, bound.declaration) {
-                let option = bound.declaration.specialization.as_ref().expect("bound Option");
-                let payload = field_type(graph, module, &option.arguments[0], true)?;
-                return Ok(quote! { ::core::option::Option<#payload> });
+            if projected {
+                use crate::standard::RustEnum;
+                if let Some(backing) = rust_enum(graph, bound.declaration) {
+                    let instance = bound.declaration.specialization.as_ref().expect("bound standard enum");
+                    let value = field_type(graph, module, &instance.arguments[0], true)?;
+                    return match backing {
+                        RustEnum::Option => Ok(quote! { ::core::option::Option<#value> }),
+                        RustEnum::Result => {
+                            let error = field_type(graph, module, &instance.arguments[1], true)?;
+                            Ok(quote! { ::core::result::Result<#value, #error> })
+                        }
+                    };
+                }
             }
             let ordinary = named_rust_type(graph, module, bound, false)?;
             if projected {

@@ -1,4 +1,4 @@
-//! The bundled Option is resolved, specialized, inspected and called as an enum.
+//! The bundled enums use the ordinary resolver, reflection and call paths.
 use std::{fs, path::Path, process::Command};
 use neocogi_idl::{Declaration, DeclarationKind, IdlType, Method, ParameterPassing, ReturnPassing, parse_module, resolve_modules};
 
@@ -17,8 +17,8 @@ fn option_metadata_follows_the_bound_template() {
     let graph = resolve_modules(vec![authored]).unwrap();
     let generated = neocogi_idl::generate_rust_with_source_map(&graph, "neocogi.lang.OptionInstanceTools").unwrap();
     let wrapper_at = generated.source.find("qualified_name: \"neocogi.lang.OptionInstanceTools.WrapperInstance").unwrap();
-    assert!(generated.source[wrapper_at..].split_once("standard_option:").unwrap().1.trim_start().starts_with("false"));
-    assert_eq!(generated.source.matches("standard_option: true").count(), 1);
+    assert!(generated.source[wrapper_at..].split_once("inline_schema:").unwrap().1.trim_start().starts_with("::core::option::Option::None"));
+    assert_eq!(generated.source.matches("inline_schema: ::core::option::Option::Some(").count(), 1);
 }
 
 /// Reads callable declarations through the model exposed to downstream tools.
@@ -147,6 +147,30 @@ fn option_is_an_ordinary_shadowable_library_enum() {
     assert!(local.module("neocogi.lang").is_none());
     let named = graph("named", "struct Option { value: u32 } struct Value { value: Option }");
     assert!(named.module("neocogi.lang").is_none());
+}
+
+/// A local Result shadows the prelude while a qualified path still names
+/// the compiler's ordinary two-parameter enum.
+#[test]
+fn result_is_an_ordinary_shadowable_library_enum() {
+    let local = graph("shadow", "enum Result<T> { Custom(T) } struct Local { value: Result<u32> }");
+    assert!(local.module("neocogi.lang").is_none());
+    let source = "enum Result<T> { Custom(T) }
+        struct Both { local: Result<u32>, standard: neocogi::lang::Result<u32, Status> }";
+    let graph = graph("both", source);
+    let module = graph.module("proof.both").unwrap();
+    let variant_names = |declaration: &Declaration| {
+        let DeclarationKind::Enum(enumeration) = &declaration.kind else { panic!("enum expected") };
+        enumeration.variants.iter().map(|variant| variant.name.clone()).collect::<Vec<_>>()
+    };
+    let variants = module
+        .declarations()
+        .iter()
+        .filter(|declaration| declaration.specialization.is_some())
+        .map(variant_names)
+        .collect::<Vec<_>>();
+    assert!(variants.contains(&vec!["Custom".to_owned()]));
+    assert!(variants.contains(&vec!["Ok".to_owned(), "Err".to_owned()]));
 }
 
 /// Generic payloads cannot smuggle borrows, ownership transfer, or infinite layouts into calls.

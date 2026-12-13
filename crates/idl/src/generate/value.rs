@@ -68,6 +68,63 @@ pub(super) fn generate_scalar(graph: &Generation<'_>, declaration: &Declaration,
     format_rust(crate::codegen::emit_scalar(&plan, nc))
 }
 
+/// Emits the application alias and the resolved declaration's reflection.
+/// Standard specializations belong to their using module, which generates the
+/// alias and signs the standard backing through its library dependency proof.
+pub(super) fn generate_rust_enum(
+    graph: &mut Generation<'_>,
+    module: &ResolvedModule,
+    declaration: &Declaration,
+    backing: crate::standard::RustEnum,
+) -> Result<String, GenerateError> {
+    use crate::standard::RustEnum;
+    let instance = declaration.specialization.as_ref().expect("standard enum is specialized");
+    let key = instance.template.binding.declaration().expect("standard enum template is bound");
+    let owner = &graph.graph.modules()[key.module];
+    let template = owner.template(&key.name).expect("standard enum template is retained");
+    if !backing.matches_template(template) {
+        return Err(GenerateError::new(format!("bundled {} disagrees with its Rust value codec", template.name)));
+    }
+    let name = rust_ident(&declaration.name)?;
+    let docs = declaration_docs(graph, declaration);
+    let path: syn::Path = syn::parse_str(&format!("::{}", backing.path())).expect("standard Rust enum path");
+    let alias = match (backing, instance.arguments.as_slice()) {
+        (RustEnum::Option, [value]) => {
+            let value = owned_type(graph, module, value)?;
+            quote! { #path<#value> }
+        }
+        (RustEnum::Result, [value, error]) => {
+            let value = owned_type(graph, module, value)?;
+            let error = owned_type(graph, module, error)?;
+            quote! { #path<#value, #error> }
+        }
+        _ => unreachable!("binding validated the standard enum arguments"),
+    };
+    let definition = metadata_definition_ident(&declaration.name)?;
+    let rust_type = public_rust_path(graph, module, &declaration.name)?;
+    let descriptor = value_metadata(graph, module, declaration, &rust_type, true)?;
+    let nc = &graph.support;
+    format_rust(quote! {
+        #docs
+        pub type #name = #alias;
+
+        /// Resolved declaration for this standard Rust enum alias.
+        #[allow(non_upper_case_globals)]
+        static #definition: #nc::idl_metadata::TypeMetadata = #descriptor;
+    })
+}
+
+/// The library definitions have one tuple field in each payload-bearing arm.
+pub(super) fn rust_enum_payload(declaration: &Declaration, index: usize) -> &IdlType {
+    let DeclarationKind::Enum(enumeration) = &declaration.kind else {
+        unreachable!("standard enum specialization has an enum body");
+    };
+    match &enumeration.variants[index].fields {
+        VariantFields::Tuple(fields) => &fields[0],
+        _ => unreachable!("standard enum variant has one tuple payload"),
+    }
+}
+
 /// Lowers a bound aggregate once into application fields and checked wire cases.
 /// Native record layout is local; only the backend's explicit C wire crosses COM.
 pub(super) fn generate_aggregate(
@@ -150,7 +207,6 @@ pub(super) fn generate_aggregate(
             &cases,
             quote! { #nc::NcAbiDigest::from_static(#signature) },
             copied,
-            copied && matches!(declaration.kind, DeclarationKind::Struct(_)),
             nc,
         )
     } else {

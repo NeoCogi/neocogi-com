@@ -141,7 +141,7 @@ pub use neocogi_com_macros::{ComDeserialize, ComSerialize, com_object, com_main,
 #[cfg(feature = "alloc")]
 pub use neocogi_com::{format_abi_signature, format_method_signature};
 pub use neocogi_com::{
-    __nc_abi_plain_type, __nc_abi_type, AbiPlainValue, AbiType, ComRustInterface, ComDeserialize, ComSerialize, ComInterface, ComMut, ComArc, ComRaw, ComRef,
+    __nc_abi_array_signature, __nc_abi_plain_type, __nc_abi_type, AbiPlainValue, AbiType, ComRustInterface, ComDeserialize, ComSerialize, ComInterface, ComMut, ComArc, ComRaw, ComRef,
     ComInterfacePointer, IID_INC_BYTES, IID_INC_STRING, IID_IUNKNOWN, INcBytesAbi, INcBytesVTable, INcStringAbi, INcStringVTable, IUNKNOWN_INTERFACE_ID,
     IUNKNOWN_QUALIFIED_NAME, IUnknown, IUnknownVTable, NC_ABI_PASSING_COM_REF_OUT, NC_ABI_PASSING_OPTIONAL_COM_REF_OUT, NC_ABI_PASSING_COM_MUT_OUT,
     NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT, NC_ABI_PASSING_OPTIONAL_COM_MUT, NC_ABI_PASSING_SCOPED_COM_MUT_OUT, NC_ABI_PASSING_COM_ARC_OUT,

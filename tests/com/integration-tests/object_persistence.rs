@@ -172,6 +172,42 @@ mod encoded_names {
     }
     extern crate self as fixture_persistence_labels;
     test_contracts::persistence_labels!();
+    use self::__nc_fixture_persistence_labels::__nc_persist_value_WeakOutcome;
+
+    /// Weak references inside both standard enums use the same fixup as direct slots.
+    #[com_object(persist = "nc.tests.StandardEnumWeakRoot")]
+    struct StandardEnumWeakRoot {
+        data: __nc_persist_value_WeakOutcome,
+        owner: ComArc<IUnknown>,
+    }
+
+    impl ReadObject for StandardEnumWeakRoot {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (data, owner) = Self::read_fields(reader)?;
+            Ok(Self { data, owner })
+        }
+    }
+
+    #[test]
+    fn generated_standard_enum_fields_restore_deferred_weak_references() {
+        let runtime = neocogi_com_host::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<Value>().unwrap();
+        registry.register_arc::<StandardEnumWeakRoot>().unwrap();
+        let graph = GraphLimits::default();
+        for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
+            let format = Format::new(factory, Limits::default());
+            let owner = ComArc::<IUnknown>::new(Value { data: 41 });
+            let weak = WeakSlot::try_new(Some(owner.try_downgrade().unwrap())).unwrap();
+            for outcome in [Ok(Some(weak)), Ok(None), Err(23)] {
+                let data = __nc_persist_value_WeakOutcome { outcome };
+                let original = ComArc::<IUnknown>::new(StandardEnumWeakRoot { data, owner: owner.clone() });
+                let bytes = save_arc(&format, &registry, &original, graph).unwrap();
+                let restored = restore_arc::<IUnknown>(&format, &registry, &bytes, graph).unwrap();
+                assert_eq!(save_arc(&format, &registry, &restored, graph).unwrap(), bytes);
+            }
+        }
+    }
 
     /// Exercises the generated record-field selector independently of enum cases.
     #[com_object(persist = "nc.tests.PersistenceLongField")]

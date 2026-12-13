@@ -40,6 +40,16 @@ mod tests {
         }
         /// Input buffer elements have already passed the copied enum decoder.
         fn flags(&self, values: NcCopyFromBufferOffset<'_, MaybeFlag>) -> Result<u32, NcStatus> { Ok(values.len() as u32) }
+        fn outcome(&self, reply: Result<Option<u32>, NcStatus>) -> Result<Result<Option<u32>, NcStatus>, NcStatus> {
+            if reply == Ok(Some(99)) {
+                return Err(neocogi_com_sdk::NC_E_CLOSED);
+            }
+            Ok(reply)
+        }
+        fn outcomes(&self, values: NcCopyFromBufferOffset<'_, [Result<Option<u32>, NcStatus>; 2]>) -> Result<u32, NcStatus> {
+            assert_eq!(values.as_slice(), &[[Ok(None), Err(neocogi_com_sdk::NC_OK)]]);
+            Ok(values.len() as u32)
+        }
     }
 
     /// Both absence and presence survive copied results, owned snapshots, and typed COM storage.
@@ -64,6 +74,39 @@ mod tests {
         assert_eq!(*text.borrow(), ["retained"]);
     }
 
+    /// The generated interface accepts Rust's enums in fields, calls, and arrays.
+    #[test]
+    fn rust_result_round_trips_independently_of_outer_call_status() {
+        use neocogi_com_sdk::{NC_E_CLOSED, NC_OK};
+        let values = OptionalValues { count: Some(7), text: None, capability: None, flag: Some(true), reply: Err(NC_OK) };
+        let interface = ComArc::<IValuesAbi>::new(Values { tokens: Default::default(), text: Default::default() });
+        assert_eq!(interface.outcome(values.reply), Ok(Err(NC_OK)));
+        assert_eq!(interface.outcome(Ok(values.count)), Ok(Ok(Some(7))));
+        assert_eq!(interface.outcome(Ok(Some(99))), Err(NC_E_CLOSED));
+        assert_eq!(interface.outcomes(NcCopyFromBufferOffset::new(0, &[[Ok(None), Err(NC_OK)]])), Ok(1));
+        let idl = IValuesAbi::IDL_INTERFACE;
+        let result = idl.values.iter().find(|value| value.qualified_name.starts_with("neocogi.lang.ResultInstance")).unwrap();
+        let neocogi_com_sdk::idl_metadata::TypeShape::Enum(variants) = result.shape else { panic!("enum declaration expected") };
+        assert_eq!((variants[0].name, variants[0].tag), ("Ok", 0));
+        assert_eq!((variants[1].name, variants[1].tag), ("Err", 1));
+        use neocogi_com_sdk::{NcAbiDigest, NcAbiType, NcAbiTypeDescriptor};
+        let expected = NcAbiType::Aggregate(NcAbiDigest::from_static(result.abi_signature));
+        let native = IValuesAbi::METHOD_DESCRIPTORS;
+        let by_name = |name| native.iter().find(|method| {
+            // SAFETY: generated descriptor names have static backing.
+            (unsafe { method.name.as_str().unwrap() }) == name
+        }).unwrap();
+        let outcome = by_name("outcome");
+        assert_eq!(outcome.returns.ty, NcAbiTypeDescriptor::from_abi_type(expected));
+        // SAFETY: each generated method below has exactly one static parameter.
+        assert_eq!(unsafe { &*outcome.params }.ty, NcAbiTypeDescriptor::from_abi_type(expected));
+        let digest = neocogi_com_sdk::__nc_abi_array_signature(expected, 2);
+        // SAFETY: The generated parameter and its ABI signature have static backing.
+        let array = unsafe { &*by_name("outcomes").params }.ty;
+        assert_eq!(array.tag, neocogi_com_sdk::NC_ABI_TYPE_AGGREGATE);
+        assert_eq!(unsafe { array.aggregate_signature.as_digest().unwrap() }, &digest);
+    }
+
     /// No nullable-pointer shortcut or unchecked active enum payload survives lowering.
     #[test]
     fn invalid_optional_tags_are_rejected_by_generated_thunks() {
@@ -84,7 +127,7 @@ mod tests {
         assert_eq!(unsafe { ((*view.vtable).flags)(view.object, 0, 1, &raw, &mut count) }, NC_E_INVALID_TAG);
         let (mut raw, _storage) = MaybeFlag::Some(true).encode_value(&mut Default::default()).unwrap();
         // A valid Some tag must still validate its recursively lowered boolean.
-        raw.payload.case_1.field_0 = 2;
+        raw.payload.some = 2;
         assert_eq!(unsafe { ((*view.vtable).flags)(view.object, 0, 1, &raw, &mut count) }, NC_E_INVALID_ARG);
         // A unit variant has no active payload at all. The union may therefore
         // remain uninitialized; only the integer tag is initialized and read.

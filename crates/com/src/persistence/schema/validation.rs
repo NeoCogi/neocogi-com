@@ -304,7 +304,7 @@ mod tests {
             // SAFETY: This links the declared recursive node directly by its exact signature.
             ty: ValueType::Sequence(&ValueType::Named(unsafe { NamedValue::__generated(NODE_ID, &SIGNATURE, &NODE) })),
         }]),
-        standard_option: false,
+        inline_schema: None,
     };
 
     #[test]
@@ -384,7 +384,7 @@ mod tests {
             qualified_name: "example.Value",
             rust_type: "example::Value",
             shape: TypeShape::Struct(&[]),
-            standard_option: false,
+            inline_schema: None,
         };
         static FIELDS: [FieldMetadata; 1] = [FieldMetadata {
             name: "value",
@@ -429,7 +429,7 @@ mod tests {
                     fields: &[GAIN],
                 },
             ]),
-            standard_option: false,
+            inline_schema: None,
         };
         static FIELDS: [FieldMetadata; 1] = [FieldMetadata {
             name: "event",

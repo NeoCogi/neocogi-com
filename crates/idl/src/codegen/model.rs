@@ -44,6 +44,8 @@ pub struct AbiArg {
     pub abi_ty: Type,
     /// Ownership and pointer transformation applied during lowering.
     pub kind: AbiArgKind,
+    /// Exact resolved descriptor of a value or buffer element.
+    pub value_abi: Option<proc_macro2::TokenStream>,
 }
 
 /// Ownership/passing rule selected for a method parameter.
@@ -107,6 +109,8 @@ pub struct AbiReturn {
     pub abi_ty: Type,
     /// Ownership and output-slot transformation applied during lowering.
     pub kind: AbiReturnKind,
+    /// Exact resolved descriptor for a copied result.
+    pub value_abi: Option<proc_macro2::TokenStream>,
 }
 
 /// Ownership/passing rule selected for a successful return.

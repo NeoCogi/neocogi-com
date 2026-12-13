@@ -395,7 +395,7 @@ mod metadata_calls {
         assert_eq!(fields[0].name, "value");
         let neocogi_com_sdk::idl_metadata::ValueType::Named(reference) = fields[0].ty else { panic!("Option metadata must retain its named enum") };
         assert!(IDL_NAMES.value_name(reference.id).unwrap().starts_with("neocogi.lang.OptionInstance"));
-        assert!(reference.definition().unwrap().standard_option);
+        assert!(matches!(reference.definition().unwrap().inline_schema, Some(neocogi_com_sdk::idl_metadata::ValueType::Option(_))));
         let neocogi_com_sdk::idl_metadata::TypeShape::Struct(fields) = Diagnostic::IDL_TYPE.shape else { panic!("diagnostic record shape") };
         let neocogi_com_sdk::idl_metadata::ValueType::Named(reference) = fields[0].ty else { panic!("named diagnostics") };
         assert_eq!(reference.definition().unwrap().qualified_name, "neocogi.com.serialization.DiagnosticInfo");
@@ -483,12 +483,12 @@ mod metadata_calls {
             .canonicalize()
             .unwrap()
     );
-    let variant = map
+    let alias = map
         .mappings
         .iter()
-        .find(|entry| entry.kind == SourceMapKind::Variant && entry.name.ends_with("::Some"))
+        .find(|entry| entry.kind == SourceMapKind::Type && entry.name.starts_with("OptionInstance"))
         .unwrap();
-    let file = &map.sources[variant.original.source];
+    let file = &map.sources[alias.original.source];
     assert_eq!(file.module, "neocogi.lang");
     assert!(out_dir.join(file.location.as_ref().unwrap()).starts_with(out_dir));
     assert!(

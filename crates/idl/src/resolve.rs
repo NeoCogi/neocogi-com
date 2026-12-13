@@ -34,7 +34,7 @@ pub struct DeclarationIdentity {
     /// while the declaration ID keeps distinct value types distinguishable in
     /// generated method and field descriptors.
     pub abi_signature: [u8; 32],
-    /// Build-only proof of the actual generated Rust type and method projections.
+    /// Build-only proof of the generated Rust binding.
     pub(crate) rust_binding: [u8; 32],
 }
 
@@ -1888,7 +1888,7 @@ pub(crate) fn scoped_result_shape_error(method: &Method, context: &str) -> Resol
     source_error(
         "EIDL062",
         &method.span,
-        format!("{context}: #[scoped] requires Option<&I> or Option<&mut I>, optionally wrapped in Result"),
+        format!("{context}: #[scoped] requires Option<&I> or Option<&mut I>"),
         "a scoped callback needs an optional borrowed interface",
     )
 }
@@ -2067,6 +2067,14 @@ fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, 
     binding.u32(u32_len(dependencies.len(), &entry.name, "dependency count")?);
     for (_, dependency) in dependencies {
         binding.bytes(&dependency.rust);
+    }
+    // The bundled template module signs the selected application enum
+    // backings; every closed specialization and dependent binding inherits it.
+    for template in &entry.module.templates {
+        if let Some(backing) = crate::standard::rust_enum(&entry.module.name, &template.name) {
+            binding.bytes(backing.path().as_bytes());
+            binding.bytes(b"\0");
+        }
     }
     Ok(ContractDigests { native, rust: digest(&binding.bytes) })
 }

@@ -104,7 +104,8 @@ unsafe impl AbiPlainValue for () {}
 /// Derives an intrinsic array identity from its element contract and fixed length.
 /// The domain, little-endian tag/count and zero-filled digest slot are normative.
 /// This constant-size calculation never hashes a declaration graph or its fields.
-const fn array_signature(element: NcAbiType, len: usize) -> [u8; 32] {
+#[doc(hidden)]
+pub const fn __nc_abi_array_signature(element: NcAbiType, len: usize) -> [u8; 32] {
     use crate::metadata::NcAbiTypeDescriptor;
     let descriptor = NcAbiTypeDescriptor::from_abi_type(element);
     let mut input = [0u8; 60];
@@ -145,7 +146,7 @@ const fn array_signature(element: NcAbiType, len: usize) -> [u8; 32] {
 // application array may contain native enums; calls use ValueArray<T::AbiRepr, N>
 // and validate each element instead of exposing local application layout.
 unsafe impl<T: AbiPlainValue, const N: usize> AbiType for [T; N] {
-    const ABI_TYPE: NcAbiType = NcAbiType::Aggregate(NcAbiDigest::from_static(&array_signature(T::ABI_TYPE, N)));
+    const ABI_TYPE: NcAbiType = NcAbiType::Aggregate(NcAbiDigest::from_static(&__nc_abi_array_signature(T::ABI_TYPE, N)));
 }
 // SAFETY: Arrays introduce no resources or lifetime obligations beyond T.
 unsafe impl<T: AbiPlainValue, const N: usize> AbiPlainValue for [T; N] {}

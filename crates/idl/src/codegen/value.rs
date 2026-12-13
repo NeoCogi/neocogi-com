@@ -29,7 +29,6 @@ pub(crate) fn expand(
     cases: &[ValueCase],
     signature: TokenStream,
     inline: bool,
-    plain_fields: bool,
     nc: &syn::Path,
 ) -> TokenStream {
     let authored_fields = cases.iter().map(|case| &case.fields);
@@ -315,27 +314,13 @@ pub(crate) fn expand(
         let parameter = names.fresh("__NcInline");
         quote! { const _: () = { fn #check<#parameter: #nc::ComInlineValue>() {} fn #fields() { #(#check::<#types>();)* } }; }
     });
-    let plain_checks = plain_fields.then(|| {
-        let types = cases.iter().flat_map(|case| case.fields.iter().map(|field| &field.ty));
-        let check = names.fresh("__nc_require_plain");
-        let fields = names.fresh("__nc_plain_fields");
-        let parameter = names.fresh("__NcPlain");
-        quote! {
-            const _: () = {
-                /// Requires durable copied identity independently of reflection.
-                fn #check<#parameter: #nc::AbiPlainValue>() {}
-                /// Checks compiler-bound fields without runtime work.
-                fn #fields() { #(#check::<#types>();)* }
-            };
-        }
-    });
     let binding_imports = names.binding_imports();
     quote! {
         // No binding imports or helper declarations enter the authored type scope.
         const _: () = {
         // Public associated types locate otherwise anonymous wire/storage helpers.
         #binding_imports
-        #(#wires)* #tagged_wire #storage #inline_checks #plain_checks
+        #(#wires)* #tagged_wire #storage #inline_checks
         // SAFETY: only raw field representations cross COM; recursive conversion
         // validates tags and values before constructing application data.
         unsafe impl #nc::ComValue for #name {

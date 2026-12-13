@@ -482,7 +482,7 @@ fn value_metadata(
     let identity = module.declaration(&declaration.name).expect("resolved declaration");
     let id = guid_literal(nc, identity.id);
     let abi_signature = signature_literal(identity.abi_signature);
-    let standard_option = is_standard_option(graph, declaration);
+    let inline_schema = rust_enum_schema(graph, module, declaration, linked)?;
     let qualified_name = Literal::string(&identity.qualified_name);
     let rust_type = Literal::string(rust_type);
     let shape = match &declaration.kind {
@@ -544,8 +544,35 @@ fn value_metadata(
         DeclarationKind::Interface(_) => unreachable!("interfaces are handled separately"),
     };
     Ok(
-        quote! { #nc::idl_metadata::TypeMetadata { id: #id, abi_signature: #abi_signature, qualified_name: #qualified_name, rust_type: #rust_type, shape: #shape, standard_option: #standard_option } },
+        quote! { #nc::idl_metadata::TypeMetadata { id: #id, abi_signature: #abi_signature, qualified_name: #qualified_name, rust_type: #rust_type, shape: #shape, inline_schema: #inline_schema } },
     )
+}
+
+/// Emits the saved-field schema for a standard Rust-backed alias from its fields.
+fn rust_enum_schema(
+    graph: &Generation<'_>,
+    module: &ResolvedModule,
+    declaration: &Declaration,
+    linked: bool,
+) -> Result<TokenStream, GenerateError> {
+    use crate::standard::RustEnum;
+    let nc = &graph.support;
+    let Some(backing) = rust_enum(graph, declaration) else {
+        return Ok(quote! { ::core::option::Option::None });
+    };
+    let payload = |index| value_type_metadata_with_links(graph, module, value::rust_enum_payload(declaration, index), linked);
+    let schema = match backing {
+        RustEnum::Option => {
+            let value = payload(1)?;
+            quote! { #nc::idl_metadata::ValueType::Option(&#value) }
+        }
+        RustEnum::Result => {
+            let value = payload(0)?;
+            let error = payload(1)?;
+            quote! { #nc::idl_metadata::ValueType::Result(&#value, &#error) }
+        }
+    };
+    Ok(quote! { ::core::option::Option::Some(#schema) })
 }
 
 /// Names one static directly, so local recursive definitions never form a const cycle.
@@ -553,13 +580,10 @@ fn metadata_definition_ident(name: &str) -> Result<Ident, GenerateError> {
     rust_ident(&format!("{}{name}", crate::metadata_names::DEFINITION_PREFIX))
 }
 
-/// The bound source template identifies the compiler-owned Option.
-fn is_standard_option(graph: &Generation<'_>, declaration: &Declaration) -> bool {
-    declaration
-        .specialization
-        .as_ref()
-        .and_then(|instance| instance.template.binding.declaration())
-        .is_some_and(|key| crate::standard::is_optional_declaration(graph.graph.modules()[key.module].name(), &key.name))
+/// Returns the Rust backing only when the closed enum came from the bundled template.
+fn rust_enum(graph: &Generation<'_>, declaration: &Declaration) -> Option<crate::standard::RustEnum> {
+    let key = declaration.specialization.as_ref()?.template.binding.declaration()?;
+    crate::standard::rust_enum(graph.graph.modules()[key.module].name(), &key.name)
 }
 
 fn metadata_enum_scalar(nc: &syn::Path, repr: EnumRepr) -> TokenStream {
@@ -740,6 +764,9 @@ fn generate_declaration<'a>(
         .declaration_identities()
         .get(source_index)
         .ok_or_else(|| GenerateError::new("resolved declaration order does not match its source module"))?;
+    if let Some(backing) = rust_enum(graph, declaration) {
+        return value::generate_rust_enum(graph, module, declaration, backing);
+    }
     let mut output = match &declaration.kind {
         DeclarationKind::Struct(_) => value::generate_aggregate(graph, module, declaration, identity),
         DeclarationKind::Enum(enumeration) if enumeration.has_payload() => value::generate_aggregate(graph, module, declaration, identity),

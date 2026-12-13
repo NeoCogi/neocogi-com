@@ -18,6 +18,8 @@ struct OptionalValues {
     capability: Option<ComArc<IToken>>,
     /// Boolean payload remains checked even inside the generic enum.
     flag: Option<bool>,
+    /// Separate application result and native call status.
+    reply: Result<Option<u32>, Status>,
 }
 
 /// Demonstrates copied and borrowed use sites of the same ordinary enum template.
@@ -30,4 +32,8 @@ interface IValues {
     fn capability(&self, value: &Option<ComArc<IToken>>) -> u32;
     /// Borrows an array of independently checked optional boolean elements.
     fn flags(&self, values: &[Option<bool>]) -> u32;
+    /// An application error is one possible successful output of this call.
+    fn outcome(&self, reply: Result<Option<u32>, Status>) -> Result<Option<u32>, Status>;
+    /// Counted buffers retain the declaration descriptor through fixed arrays.
+    fn outcomes(&self, values: &[[Result<Option<u32>, Status>; 2]]) -> u32;
 }

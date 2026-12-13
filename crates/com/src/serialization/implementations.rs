@@ -53,7 +53,7 @@ static __nc_idl_type_definition_DiagnosticInfo: crate::idl_metadata::TypeMetadat
             },
         ],
     ),
-    standard_option: false,
+    inline_schema: ::core::option::Option::None,
 };
 ///The definition is emitted from this exact bound declaration and signed dependency graph.
 unsafe impl crate::idl_metadata::__NcIdlDefinition for DiagnosticInfo {

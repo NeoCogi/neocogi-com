@@ -61,6 +61,14 @@ metadata, raw tokens and bootstrap names to this development contract.
 
 ## Interface identity and calls
 
+The bundled `Option<T>` and `Result<T, E>` use Rust's standard types in
+generated value bindings. On the C side, the bundled enums use an `i64` tag
+and a union with the active payload. Each closed declaration has its own IDL
+GUID and signature. Copied values, borrowed values, and buffer elements take
+their descriptors from that declaration. Adding `Result<T, E>` to the bundled
+IDL changes the exact fingerprints of its dependent modules, including the
+persistence interface.
+
 A concrete Rust type implements an interface by supplying its methods. A factory is an object that constructs other objects. A plugin is the module that exports a descriptor and a factory entry point. Host code can implement interfaces too.
 
 Every owned COM object implements `IUnknown`, the base interface. Its ID is

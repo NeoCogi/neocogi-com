@@ -1011,22 +1011,9 @@ fn arg_passing_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -
 /// Maps an argument's source type to its canonical ABI type descriptor.
 fn arg_type_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> proc_macro2::TokenStream {
     match &arg.kind {
-        AbiArgKind::BorrowedValue { value_ty } => quote! {
-            #nc::NcAbiTypeDescriptor::from_abi_type(#nc::NcAbiType::Aggregate(
-                <#value_ty as #nc::ComValueType>::VALUE_SIGNATURE
-            ))
-        },
-        AbiArgKind::Plain => {
-            let ty = &arg.rust_ty;
-            quote! {
-                #nc::NcAbiTypeDescriptor::from_abi_type(#nc::__nc_abi_type::<#ty>())
-            }
-        }
-        AbiArgKind::CopyFromBufferOffset { element_ty } | AbiArgKind::OutputBuffer { element_ty } => {
-            let element_ty = element_ty.as_ref();
-            quote! {
-                #nc::NcAbiTypeDescriptor::from_abi_type(#nc::__nc_abi_plain_type::<#element_ty>())
-            }
+        AbiArgKind::BorrowedValue { .. } | AbiArgKind::Plain | AbiArgKind::CopyFromBufferOffset { .. } | AbiArgKind::OutputBuffer { .. } => {
+            let ty = arg.value_abi.as_ref().expect("value argument has a resolved ABI descriptor");
+            quote! { #nc::NcAbiTypeDescriptor::from_abi_type(#ty) }
         }
         AbiArgKind::ComRef { interface_ty, .. } | AbiArgKind::ComBox { interface_ty, .. } | AbiArgKind::OwnerBorrow { interface_ty, .. } => {
             let interface_ty = interface_ty.as_ref();
@@ -1091,10 +1078,8 @@ fn return_type_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::To
             #nc::NcAbiTypeDescriptor::from_abi_type(#nc::NcAbiType::Void)
         },
         AbiReturnKind::Plain => {
-            let ty = &method.ok.rust_ty;
-            quote! {
-                #nc::NcAbiTypeDescriptor::from_abi_type(#nc::__nc_abi_type::<#ty>())
-            }
+            let ty = method.ok.value_abi.as_ref().expect("copied result has a resolved ABI descriptor");
+            quote! { #nc::NcAbiTypeDescriptor::from_abi_type(#ty) }
         }
         AbiReturnKind::Owned { interface_ty, .. } | AbiReturnKind::ScopedBorrow { interface_ty, .. } | AbiReturnKind::BorrowedResult { interface_ty, .. } => {
             let interface_ty = interface_ty.as_ref();

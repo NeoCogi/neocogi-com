@@ -203,8 +203,8 @@ pub struct TypeMetadata {
     pub rust_type: &'static str,
     /// Complete source-level struct, enum, or bit-enum shape.
     pub shape: TypeShape,
-    /// The closed standard-library option, independent of authored enum spellings.
-    pub standard_option: bool,
+    /// Structural saved-field schema when Rust supplies the field codec.
+    pub inline_schema: Option<ValueType>,
 }
 
 /// Source-level ownership and borrowing of one method argument or success result.
