@@ -499,7 +499,7 @@ theorem settle_rejected_factory_transfer (ready : FactoryTransferReady call comm
   exact ⟨_, _, ⟨.settle openCall (by decide), ready, ⟨error, rejected⟩, release⟩, release.release_decrements, release.frame⟩
 
 /-- A generated method returns a typed strong owner. A successful optional
-slot carries its exact pair or two null words. Failure leaves the slot unread. -/
+slot carries a tag and its active payload. Failure leaves the slot unread. -/
 structure TypedSharedCall where
   /-- Whether the declared shared slot permits absence. -/
   optional : Bool

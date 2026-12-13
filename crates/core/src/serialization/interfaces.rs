@@ -10,9 +10,9 @@ pub const MODULE_ID: crate::NcGuid = crate::NcGuid::from_fields(
 );
 /// Transitive canonical ABI fingerprint of this generated module.
 pub const ABI_FINGERPRINT: [::core::primitive::u8; 32] = [
-    194u8, 62u8, 161u8, 229u8, 182u8, 238u8, 59u8, 237u8, 170u8, 108u8, 77u8, 9u8, 84u8,
-    96u8, 175u8, 93u8, 27u8, 42u8, 146u8, 82u8, 197u8, 82u8, 182u8, 114u8, 26u8, 73u8,
-    246u8, 111u8, 114u8, 165u8, 24u8, 172u8,
+    147u8, 213u8, 252u8, 161u8, 165u8, 219u8, 177u8, 246u8, 238u8, 69u8, 196u8, 247u8,
+    7u8, 239u8, 44u8, 8u8, 102u8, 233u8, 254u8, 211u8, 136u8, 195u8, 234u8, 247u8, 208u8,
+    102u8, 5u8, 123u8, 24u8, 175u8, 7u8, 129u8,
 ];
 /// Exact dotted module name derived from the normalized IDL path.
 pub const MODULE_NAME: &::core::primitive::str = "neocogi.com.serialization";
@@ -563,7 +563,7 @@ const _: () = {
     }
     impl crate::ComValueType for DiagnosticInfo {
         const VALUE_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-            b"\r\xBB\x1F]\xEE\xA0Epl[\x9A\xAAq\x1CE\x8Dp\"S\xA2\xE9\xF8w\xE1\xB8\xFB}\xA5=1\x05\xFA",
+            b"%.]j\x9Cy\xF3X\x03\xF7(S&\xC9\x94\xF2\x95\xBBA\xF9w\x97\x9Fq\x87\xE5\xADi\x9E5c,",
         );
     }
     unsafe impl crate::ComInlineValue for DiagnosticInfo {}
@@ -641,9 +641,9 @@ const _: () = {
 impl DiagnosticInfo {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        197u8, 172u8, 194u8, 96u8, 35u8, 42u8, 159u8, 224u8, 243u8, 151u8, 217u8, 0u8,
-        16u8, 38u8, 149u8, 90u8, 171u8, 163u8, 231u8, 78u8, 87u8, 122u8, 170u8, 1u8,
-        107u8, 234u8, 230u8, 146u8, 42u8, 188u8, 121u8, 28u8,
+        193u8, 95u8, 155u8, 244u8, 94u8, 46u8, 211u8, 141u8, 69u8, 196u8, 145u8, 71u8,
+        10u8, 114u8, 0u8, 215u8, 143u8, 238u8, 171u8, 153u8, 62u8, 182u8, 77u8, 50u8,
+        71u8, 239u8, 88u8, 234u8, 77u8, 222u8, 99u8, 46u8,
     ];
 }
 /// A mutable typed source; each value scope constructs one caller-owned value.
@@ -2143,7 +2143,7 @@ const _: () = {
 impl IDeserializerAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"G\xC0\x11\x93\x82\r9\xC4\x0C~\x94\xD5\x04#q\xA4C\x19\x8C[\xBD\xD7\x15fG\xAB\xD9YPz\x90\x8A",
+        b"x\xDEz\xDA\xD6\xBD\xA3\xA9@\xD3I)y\xEC\x86&\x8A\xDB6\xCB\xA6a\x17\xFA\x9D\x94\x9DN\x03\x93x(",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 24usize] = [
@@ -2570,9 +2570,9 @@ impl IDeserializerAbi {
 impl IDeserializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        192u8, 185u8, 229u8, 100u8, 158u8, 169u8, 98u8, 161u8, 197u8, 127u8, 208u8,
-        220u8, 200u8, 99u8, 55u8, 141u8, 73u8, 204u8, 242u8, 138u8, 97u8, 137u8, 39u8,
-        132u8, 145u8, 184u8, 114u8, 151u8, 213u8, 29u8, 31u8, 4u8,
+        15u8, 224u8, 158u8, 255u8, 221u8, 18u8, 194u8, 79u8, 183u8, 162u8, 150u8, 3u8,
+        213u8, 115u8, 87u8, 48u8, 161u8, 185u8, 220u8, 140u8, 147u8, 100u8, 71u8, 100u8,
+        254u8, 186u8, 113u8, 133u8, 122u8, 22u8, 175u8, 134u8,
     ];
 }
 /// Immutable first-failure details on an owning serializer/deserializer session.
@@ -2854,7 +2854,7 @@ const _: () = {
 impl ISerializationDiagnosticsAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x10n#\xE1\x06\x1F\xD2\xAD*2\x91\xCA=\xEC(\xECoK\xC6w\xAE\xAC,\xE0\x96Z\xDB\xEE/s\x0B\xA8",
+        b"\x82\x95:$oE\xBA)\xAE\xCB\xD1\xB46?\xB2\x8A\xD2\xF0}\x08\x8Ca\xA4+\xCC\xFC\xE6\xFBF`\x1AY",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
@@ -2870,7 +2870,7 @@ impl ISerializationDiagnosticsAbi {
                 ty: crate::NcAbiTypeDescriptor::from_abi_type(
                     crate::NcAbiType::Aggregate(
                         crate::NcAbiDigest::from_static(
-                            b"\r\xBB\x1F]\xEE\xA0Epl[\x9A\xAAq\x1CE\x8Dp\"S\xA2\xE9\xF8w\xE1\xB8\xFB}\xA5=1\x05\xFA",
+                            b"%.]j\x9Cy\xF3X\x03\xF7(S&\xC9\x94\xF2\x95\xBBA\xF9w\x97\x9Fq\x87\xE5\xADi\x9E5c,",
                         ),
                     ),
                 ),
@@ -2947,9 +2947,9 @@ impl ISerializationDiagnosticsAbi {
 impl ISerializationDiagnosticsAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        137u8, 241u8, 3u8, 251u8, 175u8, 201u8, 22u8, 140u8, 24u8, 113u8, 22u8, 20u8,
-        148u8, 161u8, 80u8, 226u8, 29u8, 31u8, 78u8, 17u8, 73u8, 223u8, 218u8, 129u8,
-        215u8, 229u8, 30u8, 105u8, 54u8, 215u8, 33u8, 31u8,
+        115u8, 224u8, 207u8, 41u8, 84u8, 252u8, 199u8, 183u8, 112u8, 136u8, 159u8, 78u8,
+        231u8, 87u8, 47u8, 4u8, 201u8, 249u8, 93u8, 2u8, 237u8, 226u8, 70u8, 100u8,
+        184u8, 225u8, 230u8, 111u8, 115u8, 221u8, 186u8, 156u8,
     ];
 }
 /// A format plugin's shared root; each document receives its own exclusive session.
@@ -3211,7 +3211,7 @@ const _: () = {
 impl ISerializationFormatAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x05\x95\xCC%\xB6\x0C]61l\x8DV$\xFA\x0E\xC5) \xC0\xB6L\xB6\x95\x9A\xFD\xB2\xAFhv\x18\xAB\x95",
+        b"T\xBE[\xC8;K\x1303Ob\x07\x88\xAC1_\xA4\xC5\xB8.u2\x02<\x99\n\x96\x90\xDC\xE8&\xA0",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3349,9 +3349,9 @@ impl ISerializationFormatAbi {
 impl ISerializationFormatAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        188u8, 17u8, 230u8, 152u8, 165u8, 225u8, 52u8, 204u8, 94u8, 83u8, 54u8, 188u8,
-        139u8, 148u8, 108u8, 182u8, 91u8, 92u8, 130u8, 128u8, 173u8, 104u8, 222u8, 142u8,
-        174u8, 207u8, 1u8, 242u8, 254u8, 153u8, 222u8, 216u8,
+        141u8, 149u8, 86u8, 227u8, 207u8, 185u8, 235u8, 181u8, 254u8, 82u8, 60u8, 125u8,
+        115u8, 63u8, 145u8, 32u8, 113u8, 44u8, 199u8, 245u8, 130u8, 43u8, 129u8, 223u8,
+        55u8, 93u8, 193u8, 246u8, 63u8, 186u8, 184u8, 93u8,
     ];
 }
 /// Byte output of a completed serializer, independent of its document format.
@@ -3557,7 +3557,7 @@ const _: () = {
 impl ISerializationOutputAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"}\xA0x\xC9\xA4A\xF9\xF2\xF1\xDB\x9EH\x88q\xF5:,;\xB07\x027Z \xFA\xB2\xAF\xA17\x95!k",
+        b"\xB3\x19\x81\xAFw\xE72@\xF9\x97\x03\xD34\xBAOX\xD2#\xB3V\x99\x0F}\x85\xC6\xCF\xCB\xD2\x06K\x7F\xBB",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3621,9 +3621,9 @@ impl ISerializationOutputAbi {
 impl ISerializationOutputAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        252u8, 66u8, 44u8, 68u8, 21u8, 244u8, 150u8, 238u8, 118u8, 71u8, 36u8, 110u8,
-        143u8, 16u8, 76u8, 63u8, 181u8, 138u8, 221u8, 9u8, 208u8, 4u8, 97u8, 52u8, 53u8,
-        128u8, 77u8, 50u8, 171u8, 234u8, 202u8, 138u8,
+        103u8, 90u8, 66u8, 159u8, 8u8, 193u8, 185u8, 93u8, 103u8, 1u8, 186u8, 218u8,
+        141u8, 33u8, 134u8, 28u8, 231u8, 233u8, 89u8, 47u8, 73u8, 198u8, 254u8, 4u8,
+        113u8, 26u8, 243u8, 180u8, 227u8, 217u8, 129u8, 70u8,
     ];
 }
 /// One serialization plugin bundles its enabled codecs, with NCB always available.
@@ -3829,7 +3829,7 @@ const _: () = {
 impl ISerializationPluginAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\x94|]\xB2\xC1\x16\xE1\xF2Z`\x98f\xE3\xD2YS\xFA\x89\xCE|Ig\xC7Q\xA2\x94\xBC\xCA@f\xAE?",
+        b"?Q\xDD\xC2\x943o\xB9\xFB\x9C\xE5<\xFA*;7*\xA1\x900jfi\xC8\x92K\x8DG\xE0\xFF\x8D\x94",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 2usize] = [
@@ -3891,9 +3891,9 @@ impl ISerializationPluginAbi {
 impl ISerializationPluginAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        151u8, 45u8, 71u8, 141u8, 100u8, 203u8, 41u8, 186u8, 28u8, 82u8, 233u8, 141u8,
-        68u8, 34u8, 107u8, 204u8, 247u8, 84u8, 255u8, 174u8, 149u8, 251u8, 33u8, 32u8,
-        124u8, 75u8, 220u8, 186u8, 70u8, 220u8, 2u8, 149u8,
+        53u8, 249u8, 158u8, 42u8, 228u8, 190u8, 235u8, 118u8, 170u8, 80u8, 16u8, 81u8,
+        108u8, 26u8, 215u8, 81u8, 174u8, 157u8, 156u8, 90u8, 180u8, 112u8, 58u8, 136u8,
+        106u8, 110u8, 236u8, 207u8, 33u8, 128u8, 169u8, 96u8,
     ];
 }
 /// An optional serializer capability for producing values before their sequence order is known.
@@ -4186,7 +4186,7 @@ const _: () = {
 impl ISerializationSequenceAssemblyAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"\xEA|\xD8V=k\xBC\xA9M\xF6\xAFq`\x16\x8B\xB7\x9E`\xDA\x9A\xE1*=\xE6\xCDO\x9C\x08\xC4\xADc\x0E",
+        b"\xE0\x80As*\x98g9\xCA\xCC\xDD3v\x08\xBA\x98%\xEF\xCAC\xD9\xDB\x95<x\xF1\x8F\xF6\x9E|\x1F\\",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 3usize] = [
@@ -4300,9 +4300,9 @@ impl ISerializationSequenceAssemblyAbi {
 impl ISerializationSequenceAssemblyAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        110u8, 226u8, 18u8, 82u8, 188u8, 133u8, 53u8, 231u8, 121u8, 18u8, 119u8, 205u8,
-        126u8, 14u8, 236u8, 199u8, 104u8, 161u8, 150u8, 162u8, 157u8, 51u8, 91u8, 114u8,
-        20u8, 227u8, 29u8, 44u8, 211u8, 173u8, 13u8, 99u8,
+        151u8, 8u8, 166u8, 30u8, 35u8, 100u8, 232u8, 67u8, 73u8, 137u8, 235u8, 25u8,
+        86u8, 34u8, 44u8, 239u8, 108u8, 11u8, 54u8, 249u8, 209u8, 144u8, 248u8, 69u8,
+        222u8, 128u8, 32u8, 75u8, 180u8, 88u8, 78u8, 193u8,
     ];
 }
 /// A mutable format session. Failures poison it; finish commits one complete document.
@@ -5547,7 +5547,7 @@ const _: () = {
 impl ISerializerAbi {
     ///Canonical validation form of this interface's typed ABI contract.
     pub const ABI_SIGNATURE: crate::NcAbiDigest = crate::NcAbiDigest::from_static(
-        b"5\xA8\x1C\x90\xB0Jz\"\x8E{\xB0\rL\x05\xE0V\x05<'\xFF!\xDCVN\xE3\x85\xB4\xB5\xE9/T\xB1",
+        b"vZ\xE9\xB4y)\x1E\x9C\x97\x0FX\x0E\xD8\x85\xB0=# \xB2\x19\xBE\x03P\xC9_\xCAto\xBB\xD8\xE7\xA1",
     );
     ///Static descriptors for this interface's ABI methods.
     pub const METHOD_DESCRIPTORS: [crate::NcMethodDescriptor; 21usize] = [
@@ -6052,8 +6052,8 @@ impl ISerializerAbi {
 impl ISerializerAbi {
     #[doc(hidden)]
     pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [
-        14u8, 219u8, 75u8, 44u8, 245u8, 35u8, 187u8, 163u8, 228u8, 175u8, 93u8, 89u8,
-        194u8, 103u8, 116u8, 97u8, 84u8, 163u8, 165u8, 240u8, 51u8, 232u8, 9u8, 170u8,
-        234u8, 74u8, 214u8, 204u8, 245u8, 26u8, 146u8, 42u8,
+        222u8, 121u8, 138u8, 14u8, 116u8, 160u8, 41u8, 105u8, 247u8, 200u8, 210u8, 189u8,
+        246u8, 4u8, 100u8, 106u8, 162u8, 225u8, 128u8, 139u8, 178u8, 101u8, 144u8, 87u8,
+        110u8, 217u8, 23u8, 198u8, 145u8, 251u8, 152u8, 150u8,
     ];
 }

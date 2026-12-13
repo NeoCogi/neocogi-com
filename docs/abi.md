@@ -43,7 +43,7 @@ Opening an image may still execute its initializers and descriptor getter.
 | Native header marker | `NCBA` (`0x4e434241`), fixed from ABI v4 onward |
 | Native getter | `nc_get_plugin_descriptor`, fixed C signature and descriptor header |
 | Interface contract | IID plus exact 32-byte ABI signature; checked for a particular interface |
-| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v25 with tagged shared-owner results |
+| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v26 with tagged optional interface borrows |
 | Inspection JSON | Schema 14, the saved document format. Records the advertised native ABI version. |
 | NCB format | Version 1; independent of live object ownership and lifetime layout |
 
@@ -101,7 +101,13 @@ typedef struct NcRawInterface {
     const IUnknownVTable *vtable;
 } NcRawInterface;
 
-typedef NcRawInterface NcOptionalInterface;
+typedef struct NcOptionalInterface {
+    int64_t tag;
+    union {
+        uint8_t none;
+        NcRawInterface some;
+    } payload;
+} NcOptionalInterface;
 
 struct IUnknownVTable {
     const NcInterfaceId *interface_id;
@@ -127,8 +133,9 @@ no embedded interface headers.
 Every successfully constructed `ComArc<T>`, `ComBox<T>`, `ComRef<'_, T>` and
 `ComMut<'_, T>` holds a non-null object address and a non-null method table in
 `NonNullComRaw<T>`. Typed cloning, reborrowing and encoding a present handle
-preserve both non-null words. Optional borrowed interface slots reserve the two-null
-pair for absence. Rust's `Option` layout stays internal to Rust.
+preserve both non-null words. Optional borrowed interface slots carry an
+`i64` tag and a union. Tag zero selects absence, and tag one selects the
+exact borrowed pair. Rust's `Option` layout stays internal to Rust.
 
 For generated methods the caller supplies a live receiver, writable and
 properly aligned result/count storage where declared, and an actual callback
@@ -145,8 +152,9 @@ initialized words before reading either pointee.
 
 | Input | Outcome | Pointer access and ownership |
 | --- | --- | --- |
-| Optional borrowed pair with both words null | Absence | Carries no borrow or ownership. |
-| Optional borrowed pair with both words non-null | Present | Supplies the declared exact borrow. |
+| Optional borrow tag zero | Absence | Reads no union payload. |
+| Optional borrow tag one | Present | Checks the pair and admits the declared exact borrow. |
+| Unknown optional borrow tag | `NC_E_INVALID_TAG` | Reads no union payload. |
 | Checked raw import with a null word | `NC_E_POINTER` | Zero pointee reads or ownership effects. |
 | Checked raw import with two non-null words | Present pair | Check the exact identity and apply the import's borrow or custody rule. |
 | Negative method or factory status | Return the status | Leave the inactive result unread. Any moved input already transferred at dispatch follows its own slot contract. |
@@ -192,7 +200,7 @@ transfers one ownership credit. Its recipient preserves the selected view.
 For boxes, this includes an exact alternate table supplied by the implementation.
 The checked raw boxed adapter looks up the implementation's vtable for the requested interface.
 
-Optional interface borrows reserve two null words for absence. A result enum
+A result enum
 whose active case transfers a shared owner writes an `i64` tag and the active
 C payload. Its native descriptor uses `NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT`
 with the exact aggregate signature. A single `ComArc<I>` tuple field in that
@@ -201,8 +209,8 @@ Validate the tag before reading the union and take custody of a valid owner
 before checking companion output buffers. On a negative call status, the caller
 leaves the entire output unread.
 
-Successful method status initializes both words of an optional borrowed
-interface result. In a tagged shared-owner result, the absent case also
+Successful method status initializes the tag and active payload of an
+optional borrowed interface result. In a tagged shared-owner result, the absent case also
 completes companion output buffers.
 
 A bound factory transfers one exact shared owner on any nonnegative status.
@@ -224,22 +232,25 @@ A shared or mutable input provides a live object/table pair for the call. A
 mutable pair grants exclusive access to the target across all its projections.
 The receiver and all arguments must jointly obey their declared borrowing
 rules. The generated caller provides the pair from its typed `ComRef` or `ComMut`.
-A nullable object word selects the optional case. Present borrows are formed
-under the established contract, without checking shape or identity again.
+A required borrow uses the producer's established typed pair. An optional
+borrow checks the tag before reading the present pair, then checks both
+pointer words and the exact interface identity.
 
-An ordinary borrowed result writes a pair on success. The receiver borrow
+An ordinary borrowed result initializes its required pair or tagged optional borrow on success. The receiver borrow
 bounds the caller's use. The owner or guard behind the result supplies the
 signed slot permissions and keeps the target live for that lifetime. A read result from a
 mutable receiver still retains that mutable receiver borrow. The successful
-implementation provides the exact required pair or the optional pair. Borrowed results
+implementation provides the exact required pair or the tagged optional borrow. Borrowed results
 transfer no ownership.
 
 An explicitly scoped result gives a Rust `FnOnce` callback a `ComRef` or
 `ComMut` for the duration of that callback. The implementation keeps the owner
 or field guard that the result borrows live until the ABI callback returns. The
 native method takes an opaque context pointer and
-`void (*callback)(void *context, NcOptionalInterface borrowed)`.
-It passes the optional pair by value. On the invoking thread, the implementation
+`void (*callback)(void *context, NcOptionalInterface borrowed)`. The
+second argument is a tagged value with the same C layout as an optional
+interface borrow.
+It passes the tagged borrow by value. On the invoking thread, the implementation
 calls the ABI callback once on success, including for absence, and zero times
 on error. The Rust wrapper
 runs the Rust callback only for a present borrow. The generated implementation

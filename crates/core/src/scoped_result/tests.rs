@@ -19,8 +19,8 @@ fn view(scoped_object: &scope::ScopedComObject<u8>) -> ComRaw<IUnknown> {
 /// Tests one native outcome and optional delivery without adopting an owner.
 fn deliver(scoped_object: Option<&scope::ScopedComObject<u8>>, status: NcStatus, calls: &Cell<usize>) -> Result<Option<ComRaw<IUnknown>>, NcStatus> {
     assert!(status.is_ok());
-    let raw = scoped_object.map_or_else(ComRaw::null, view);
-    // SAFETY: The stand-in supplies a live exact borrow or the absent pair on
+    let raw = scoped_object.map(view);
+    // SAFETY: The stand-in supplies a live exact borrow or the absent tag on
     // this thread. Every success calls back exactly once.
     unsafe {
         __nc_with_scoped_result::<IUnknown, _>(
@@ -29,7 +29,7 @@ fn deliver(scoped_object: Option<&scope::ScopedComObject<u8>>, status: NcStatus,
                 borrow.as_raw()
             },
             |context, abi_callback| {
-                abi_callback(context, raw);
+                abi_callback(context, ValueOption::from_option(raw));
                 status
             },
         )
@@ -60,7 +60,7 @@ fn exclusive_callback_preserves_the_optional_pair() {
         __nc_with_scoped_mut_result::<IUnknown, _>(
             |mut borrow| borrow.as_com_mut().as_raw(),
             |context, abi_callback| {
-                abi_callback(context, raw);
+                abi_callback(context, ValueOption::from_option(Some(raw)));
                 NC_OK
             },
         )
@@ -71,12 +71,35 @@ fn exclusive_callback_preserves_the_optional_pair() {
         __nc_with_scoped_mut_result::<IUnknown, ()>(
             |_| panic!("unexpected callback entry"),
             |context, abi_callback| {
-                abi_callback(context, ComRaw::null());
+                abi_callback(context, ValueOption::from_option(None));
                 NC_OK
             },
         )
     };
     assert_eq!(absent, Ok(None));
+}
+
+/// An invalid tag or malformed present pair reaches the caller as an error.
+#[test]
+fn invalid_delivered_borrow_never_calls_rust_closure() {
+    let mut unknown = ValueOption::from_option(None);
+    unknown.tag = 7;
+    for (wire, error) in [
+        (unknown, crate::NC_E_INVALID_TAG),
+        (ValueOption::from_option(Some(ComRaw::null())), crate::NC_E_POINTER),
+    ] {
+        // SAFETY: the fixture calls once with a readable tagged C record.
+        let result = unsafe {
+            __nc_with_scoped_result::<IUnknown, ()>(
+                |_| panic!("an invalid wire cannot deliver a borrow"),
+                |context, callback| {
+                    callback(context, wire);
+                    NC_OK
+                },
+            )
+        };
+        assert_eq!(result, Err(error));
+    }
 }
 
 /// Returning an application Result preserves it as caller-owned data.
@@ -88,7 +111,7 @@ fn callback_result_is_independent_of_native_status() {
         __nc_with_scoped_result::<IUnknown, _>(
             |_| Err::<(), _>(NC_E_BUSY),
             |context, abi_callback| {
-                abi_callback(context, view(&scoped_object));
+                abi_callback(context, ValueOption::from_option(Some(view(&scoped_object))));
                 NC_OK
             },
         )
@@ -126,7 +149,7 @@ fn unused_callback_drops_after_native_return() {
                 |context, abi_callback| {
                     in_call.set(true);
                     if status.is_ok() {
-                        abi_callback(context, ComRaw::null());
+                        abi_callback(context, ValueOption::from_option(None));
                     }
                     assert_eq!(drops.get(), 0);
                     in_call.set(false);
@@ -154,7 +177,7 @@ fn nested_calls_keep_independent_results() {
                     |_| DropProbe { in_call: &in_call, drops: &drops },
                     |context, callback| {
                         __nc_scoped_implementation(|call| {
-                            callback(context, view(&scoped_object));
+                            callback(context, ValueOption::from_option(Some(view(&scoped_object))));
                             call.finish(NC_OK)
                         })
                     },
@@ -163,7 +186,7 @@ fn nested_calls_keep_independent_results() {
             |context, callback| {
                 __nc_scoped_implementation(|call| {
                     in_call.set(true);
-                    callback(context, view(&scoped_object));
+                    callback(context, ValueOption::from_option(Some(view(&scoped_object))));
                     assert_eq!(drops.get(), 0);
                     in_call.set(false);
                     call.finish(NC_OK)
@@ -193,7 +216,7 @@ fn local_invoker_unwind_drops_the_live_value() {
                     move |_| probe,
                     |context, callback| {
                         if delivered {
-                            callback(context, view(&scoped_object));
+                            callback(context, ValueOption::from_option(Some(view(&scoped_object))));
                         }
                         panic!("local Rust invoker unwinds");
                     },
@@ -218,7 +241,7 @@ fn panicking_callback_stops_at_the_c_boundary() {
                 __nc_with_scoped_result::<IUnknown, ()>(
                     |_| panic!("scoped callback entered"),
                     |context, callback| {
-                        callback(context, view(&scoped_object));
+                        callback(context, ValueOption::from_option(Some(view(&scoped_object))));
                         NC_OK
                     },
                 )

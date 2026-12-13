@@ -164,9 +164,14 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
                 }
                 _ => unreachable!("filtered interface borrows"),
             };
+            let abi_ty = if matches!(access, InterfaceBorrow::OptionalShared | InterfaceBorrow::OptionalMutable) {
+                syn::parse_quote!(#nc::ValueOption<#nc::ComRaw<#interface>>)
+            } else {
+                syn::parse_quote!(#nc::ComRaw<#interface>)
+            };
             (
                 rust_type(rust_ty)?,
-                syn::parse_quote!(#nc::ComRaw<#interface>),
+                abi_ty,
                 AbiArgKind::ComRef {
                     interface_ty: Box::new(interface),
                     access,
@@ -259,7 +264,11 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
             } else {
                 borrow
             };
-            let abi_ty = syn::parse_quote!(#nc::ComRaw<#interface_ty>);
+            let abi_ty = if optional {
+                syn::parse_quote!(#nc::ValueOption<#nc::ComRaw<#interface_ty>>)
+            } else {
+                syn::parse_quote!(#nc::ComRaw<#interface_ty>)
+            };
             let interface_ty = Box::new(interface_ty);
             let kind = if matches!(passing, ReturnPassing::ScopedBorrow { .. }) {
                 AbiReturnKind::ScopedBorrow { interface_ty, mutable }

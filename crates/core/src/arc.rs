@@ -448,15 +448,17 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
         unsafe { Self::from_present_borrowed(raw) }
     }
 
-    /// Constructs a shared borrow from a present pair, or returns `None` for absence.
+    /// Validates the active case of a tagged optional shared interface borrow.
     ///
     /// # Safety
-    /// Absence is two null words. A present pair satisfies the exact interface,
-    /// lifetime, and shared access obligations of [`Self::from_raw`].
+    /// The selected case is initialized. A present pair supplies readable
+    /// metadata and a live borrow under the requirements of [`Self::try_from_raw`].
     #[doc(hidden)]
-    pub unsafe fn from_optional_raw(raw: ComRaw<T>) -> Option<Self> {
-        // SAFETY: The slot supplies absence or one established shared borrow.
-        unsafe { NonNullComRaw::from_optional(raw) }.map(|raw| unsafe { Self::from_present_borrowed(raw) })
+    pub unsafe fn try_from_tagged(wire: crate::ValueOption<ComRaw<T>>) -> Result<Option<Self>, NcStatus> {
+        // SAFETY: the caller establishes the active union storage and its borrow.
+        unsafe { wire.into_option() }?
+            .map(|pair| unsafe { Self::try_from_raw(pair) })
+            .transpose()
     }
 
     /// Wraps an established borrow whose pair is already present.
@@ -510,15 +512,17 @@ impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
         unsafe { Self::from_present_borrowed(NonNullComRaw::from_present(raw)) }
     }
 
-    /// Constructs an exclusive borrow from a present pair, or returns `None` for absence.
+    /// Validates the active case of a tagged optional exclusive interface borrow.
     ///
     /// # Safety
-    /// Absence is two null words. A present pair satisfies the exact interface,
-    /// lifetime, and exclusive access obligations of [`Self::from_raw`].
+    /// The selected case is initialized. A present pair supplies readable
+    /// metadata and a live borrow under the requirements of [`Self::try_from_raw`].
     #[doc(hidden)]
-    pub unsafe fn from_optional_raw(raw: ComRaw<T>) -> Option<Self> {
-        // SAFETY: The slot supplies absence or one established exclusive borrow.
-        unsafe { NonNullComRaw::from_optional(raw) }.map(|raw| unsafe { Self::from_present_borrowed(raw) })
+    pub unsafe fn try_from_tagged(wire: crate::ValueOption<ComRaw<T>>) -> Result<Option<Self>, NcStatus> {
+        // SAFETY: the caller establishes the active union storage and its borrow.
+        unsafe { wire.into_option() }?
+            .map(|pair| unsafe { Self::try_from_raw(pair) })
+            .transpose()
     }
 
     /// Wraps an established borrow whose pair is already present.
@@ -628,8 +632,8 @@ mod tests {
     fn nullable_slots_and_header_free_borrows() {
         // SAFETY: Two null words denote absence for each optional interface slot.
         unsafe {
-            assert!(ComRef::<IUnknown>::from_optional_raw(ComRaw::null()).is_none());
-            assert!(ComMut::<IUnknown>::from_optional_raw(ComRaw::null()).is_none());
+            assert!(ComRef::<IUnknown>::try_from_tagged(crate::ValueOption::from_option(None)).unwrap().is_none());
+            assert!(ComMut::<IUnknown>::try_from_tagged(crate::ValueOption::from_option(None)).unwrap().is_none());
             assert!(ComArc::<IUnknown>::from_optional_raw(NcRawSharedOwner::null()).is_none());
         }
         for view in [
@@ -666,7 +670,7 @@ mod tests {
         let borrow = unsafe { ComRef::try_from_raw(view) }.unwrap();
         assert_eq!(borrow.as_raw(), view);
         // SAFETY: The same live stack borrow source also grants the optional read borrow.
-        assert_eq!(unsafe { ComRef::from_optional_raw(view) }.unwrap().as_raw(), view);
+        assert_eq!(unsafe { ComRef::try_from_tagged(crate::ValueOption::from_option(Some(view))) }.unwrap().unwrap().as_raw(), view);
         let missing = IUnknownVTable { interface_id: core::ptr::null() };
         // SAFETY: The stack pair and missing identity prefix are both readable.
         let failed = unsafe { ComRef::<IUnknown>::try_from_raw(ComRaw { vtable: &missing, ..view }) };
@@ -680,6 +684,6 @@ mod tests {
         // SAFETY: The stack storage grants each borrow exclusive access until
         // that borrow's last use. The exact dispatch table stays live for both.
         assert_eq!(unsafe { ComMut::from_raw(view) }.as_raw(), view);
-        assert_eq!(unsafe { ComMut::from_optional_raw(view) }.unwrap().as_raw(), view);
+        assert_eq!(unsafe { ComMut::try_from_tagged(crate::ValueOption::from_option(Some(view))) }.unwrap().unwrap().as_raw(), view);
     }
 }

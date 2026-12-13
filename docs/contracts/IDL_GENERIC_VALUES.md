@@ -17,7 +17,7 @@ all consumers.
 | `&[T]` | Readable call-scoped buffer | Elements must support recursively checked copied transport |
 | `&mut [T]` | Fresh output-only call-scoped storage | Checked wire encoding writes directly; the caller validates only the reported prefix. Old values are not input. |
 | `[T; N]` | Inline fixed-length collection | Copied fields when `T` is recursively copied. Live copied slots and buffers also require positive lengths throughout the reachable value. |
-| `Option<T>` | An ordinary enum from `neocogi.lang` | The value uses Rust `Option<T>` and the tagged C representation. Method-root interface borrows use the optional borrow contract. A shared-owner result uses the tagged enum transfer contract. |
+| `Option<T>` | An ordinary enum from `neocogi.lang` | The value uses Rust `Option<T>` and the tagged C representation. An optional interface borrow uses a signed tag and a borrowed pair in the present case. A shared-owner result uses the tagged enum transfer contract. |
 | `Result<T, E>` | An ordinary enum from `neocogi.lang` | The value uses Rust `Result<T, E>` and the tagged C representation. |
 
 `N` is a nonnegative integer literal fitting u32. This does not introduce user
@@ -105,7 +105,7 @@ ordinary results, and scoped results. An ordinary result borrows the receiver
 after the call. An ordinary mutable result requires `&mut self`. A `#[scoped]`
 result is delivered to a synchronous callback, so the implementation can keep a
 local owner or guard alive while the callback uses the borrow. In all three
-positions, absence uses two null pointer words.
+positions, tag zero selects absence and tag one selects the borrowed pair.
 
 <!-- checked-example: optional-interface-results -->
 ```ncidl

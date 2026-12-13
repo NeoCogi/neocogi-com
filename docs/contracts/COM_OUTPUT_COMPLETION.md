@@ -158,7 +158,7 @@ its own allocation's boxed backing.
 group publication, the first failing element and buffer, and the private count
 for a single forwarded output. It records the cleanup obligation for transferred boxed, strong shared, and
 weak shared returns. Negative status leaves the entire out slot unread. The
-null optional pair carries no cleanup. The raw import proofs cover rejection
+absent enum case carries no cleanup. The raw import proofs cover rejection
 before a typed owner can be constructed.
 [SharedCustody.lean](../../proof/ComProof/SharedCustody.lean) composes the typed
 shared result with grouped completion and one count decrement at the original

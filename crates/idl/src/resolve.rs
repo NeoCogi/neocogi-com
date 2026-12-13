@@ -2130,8 +2130,8 @@ fn fingerprint_modules(entries: &[ModuleEntry]) -> Result<Vec<ContractDigests>, 
 /// This compiler/build-time encoding revision is independent of runtime and
 /// the native ABI version. Documentation checks use this same prefix;
 /// changing source provenance or Cargo name mangling must not change its bytes.
-/// Revision 25 gives shared-owner enum results a signed tag and active payload.
-pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v25\0";
+/// Revision 26 gives optional interface borrows a signed tag and active payload.
+pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v26\0";
 
 /// Encodes the native contract and its Rust-only projection in canonical order.
 fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, ContractDigests)]) -> Result<ContractDigests, ResolutionError> {

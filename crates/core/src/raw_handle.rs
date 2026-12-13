@@ -10,8 +10,8 @@ use crate::ComInterface;
 
 /// Two-word C ABI record for an object address and an interface dispatch table.
 ///
-/// A present borrow or owner requires both fields non-null. Optional interface
-/// slots use two null words for absence. A present pair supplies the matching
+/// A present borrow or owner requires both fields non-null. Generated optional
+/// slots select a present pair by tag. A present pair supplies the matching
 /// live object and readable exact table under the declaring slot's contract.
 /// Copying the record acquires no strong credit. Public fields support foreign
 /// adapters. Dereferencing either pointer requires the slot's safety contract.
@@ -84,8 +84,8 @@ impl<T: ComInterface + ?Sized> Eq for ComRaw<T> {}
 /// A complete record transfers exactly one credit on a common shared header at
 /// the original object address. The declared slot and producer supply this authority.
 /// A checked conversion from raw treats an incomplete record as carrying no owner.
-/// A typed optional owner uses two null words for absence and requires both
-/// words to be non-null for a transfer.
+/// The raw record's null constructor carries no credit. A generated optional
+/// owner result uses its enum tag to determine whether to read a transfer.
 ///
 /// ```compile_fail
 /// use neocogi_com::{IUnknown, NcRawSharedOwner};

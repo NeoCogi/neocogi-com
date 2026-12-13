@@ -17,7 +17,7 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
     let arg_docs = method.args.iter().flat_map(raw_vtable_arg_docs);
     let status_doc = match &method.ok.kind {
         AbiReturnKind::ScopedBorrow { .. } => quote! {
-            #[doc = "On success the caller's callback receives a borrowed interface or two null words exactly once. A negative status requires zero calls."]
+            #[doc = "On success the native callback receives the tagged borrow exactly once. A negative status requires zero calls."]
         },
         AbiReturnKind::Void => quote! {
             #[doc = "Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer."]
@@ -85,11 +85,11 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
         AbiArgKind::ComRef { access, .. } => match access {
             InterfaceBorrow::Shared => "Supply two non-null pointers to the exact interface with live shared access through the call.",
             InterfaceBorrow::OptionalShared => {
-                "Supply two null pointers for absence or two non-null pointers to the exact interface with live shared access through the call."
+                "Use tag zero for absence or tag one with a live exact shared borrow through the call."
             }
             InterfaceBorrow::Mutable => "Supply two non-null pointers to the exact interface with exclusive target access through the call.",
             InterfaceBorrow::OptionalMutable => {
-                "Supply two null pointers for absence or two non-null pointers to the exact interface with exclusive target access through the call."
+                "Use tag zero for absence or tag one with a live exact exclusive borrow through the call."
             }
         },
         AbiArgKind::CopyFromBufferOffset { .. } => {
@@ -122,7 +122,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
             let access = borrow_access(*mutable);
             vec![literal_doc(
                 format!(
-                    "Two null pointers denote successful absence. A present pair has two non-null pointers to the exact interface and provides {access} for the complete callback without transferring ownership."
+                    "Tag zero denotes successful absence. A present pair has two non-null pointers to the exact interface and provides {access} for the complete callback without transferring ownership."
                 ),
                 ok.rust_ty.span(),
             )]
@@ -142,7 +142,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
         AbiReturnKind::BorrowedResult { mutable, optional, .. } => {
             let access = borrow_access(*mutable);
             let presence = if *optional {
-                "Two null pointers denote successful absence."
+                "Tag zero denotes successful absence."
             } else {
                 "A successful required result has two non-null pointers."
             };

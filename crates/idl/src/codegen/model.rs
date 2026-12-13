@@ -128,7 +128,7 @@ pub enum AbiReturnKind {
         interface_ty: Box<Type>,
         /// Whether the borrow source supplies an exclusive reborrow.
         mutable: bool,
-        /// Whether a two-null pair denotes absence.
+        /// Whether a tag selects absence or the borrowed pair.
         optional: bool,
     },
     /// Optional interface borrow delivered while its borrow source is active.

@@ -307,7 +307,7 @@ interface Catalog {
 ```
 
 Shared `&I` and exclusive `&mut I` lower to `ComRef` and `ComMut` in
-generated Rust. Optional borrows carry two null words for absence or the complete
+generated Rust. Optional borrows use tag zero for absence or tag one for the complete
 declared object/table pair. An ordinary borrowed
 return carries the borrow of its receiver after native return. A mutable
 receiver that returns a shared borrow still stays mutably borrowed. A shared
@@ -354,7 +354,7 @@ and buffers; their wire byte must be zero. A unit return has no output slot, and
 [recursive value contract](RECURSIVE_VALUE_CONTRACT.md) defines conversion and budgets.
 
 Templates and concrete declarations share the explicit binary declaration
-encoder under `neocogi-idl:module-abi:v25`. The former separate template string
+encoder under `neocogi-idl:module-abi:v26`. The former separate template string
 encoding and its Debug-formatted policy values are removed. Both paths encode
 parameter positions, resolved free identities, member order, authored enum
 assignment presence, and declaration policies. Regenerate bindings and rebuild
@@ -377,7 +377,7 @@ followed by its element type. Base slots retain the explicit bound/free grammar
 described above.
 
 Interfaces have no implementation-role discriminator in their canonical encoding.
-Canonical encoding v25 covers ordinary value and callable-interface contracts,
+Canonical encoding v26 covers ordinary value and callable-interface contracts,
 including argument and result types, passing modes, and threading requirements.
 The three required owning-handle borrows use distinct tags 29, 30 and 31.
 Tag 32 signs an enum result whose active case can move one shared owner.
@@ -814,8 +814,8 @@ enter generated contract data. Malformed attribute syntax and duplicate explicit
 UUID overrides remain errors.
 
 Generated nominal IDs and signatures change: rebuild contracts, implementations and
-hosts together. Compiler encoding v25 records the versionless contract with
-two-word shared owner and borrow records. COM discovery uses ABI v2 for SDK 0.3.0,
+hosts together. Compiler encoding v26 records the versionless contract with
+shared owner records and tagged optional interface borrow records. COM discovery uses ABI v2 for SDK 0.3.0,
 ABI v3 for SDK 0.4.0, and ABI v4 on
 this development branch.
 
@@ -1242,8 +1242,8 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | --- | --- | --- |
 | `&self` receiver | The thunk forms `&T` from the live target. The implementation can mutate a guarded field. | Original `object` address and selected method slot. The caller keeps the borrow source live. |
 | `&mut self` receiver | The thunk forms `&mut T` under a sole owner or live exclusive borrow. | Original `object` address and selected mutable method slot. Other projections cannot overlap this writer. |
-| `&I` or `Option<&I>` input | `ComRef` grants read access for the call. | Required uses the pair directly. Optional reserves two null words for absence. |
-| `&mut I` or `Option<&mut I>` input | `ComMut` grants a writer for the call. | Required uses the pair directly. Optional reserves two null words for absence. Receiver and arguments jointly obey the alias rules. |
+| `&I` or `Option<&I>` input | `ComRef` grants read access for the call. | Required uses the pair directly. Optional uses tag zero for absence and tag one for a borrow. |
+| `&mut I` or `Option<&mut I>` input | `ComMut` grants a writer for the call. | Required uses the pair directly. Optional uses tag zero for absence and tag one for a borrow. Receiver and arguments jointly obey the alias rules. |
 | `&ComArc<I>` input | `SharedBorrow` provides read-only target access and checked retention. | Required exact pair. The original strong credit stays live for the call. Its table and code also outlive retained owners. |
 | `&ComWeak<I>` input | `WeakBorrow` borrows a weak credit without promotion. | Required control pointer. Exact interface selection uses the shared catalog. |
 | `&ComBox<I>` input | `BoxBorrow` provides read-only access from a boxed owner. | Required exact pair backed by a live box. The call borrows that owner. |
@@ -1251,8 +1251,8 @@ slots. Each slot lowers to the corresponding Rust authority and native wire.
 | `ComArc<I>` or `Option<ComArc<I>>` result | One independent strong owner when present. | Required returns the typed owner. The optional result tag selects absence or one owning pair. |
 | Shared field in a checked borrowed aggregate | The field borrows a live shared owner and permits retention during decode. | `NcSharedBorrow` with both words present and exact identity before any typed wire read. Decode acquires one owner. |
 | `ComWeak<I>` result or weak field in a checked borrowed aggregate | A weak owner holds shared bookkeeping. Calling the target needs a successful promotion. | One non-null header word. A direct result transfers `ComWeak`; a borrowed aggregate carries `NcSharedWeakBorrow`. |
-| Receiver-bound `&I` or `&mut I` result | Actual borrow source stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Required uses the pair directly. Optional reserves two null words for absence. The result borrows its target. |
-| `#[scoped]` `Option<&I>` or `Option<&mut I>` result | A real borrow source, such as a field guard, stays live through the callback and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Synchronous callback receives the optional pair once on success, including absence. Failure makes no delivery. |
+| Receiver-bound `&I` or `&mut I` result | Actual borrow source stays valid for the receiver borrow. A mutable result requires `&mut self`. A read result from `&mut self` still reserves that receiver borrow. | Required uses the pair directly. Optional uses tag zero for absence and tag one for a borrow. The result borrows its target. |
+| `#[scoped]` `Option<&I>` or `Option<&mut I>` result | A real borrow source, such as a field guard, stays live through the callback and its joined workers. An exclusive child can come from a guarded field of a shared receiver. | Synchronous callback receives the tagged optional borrow once on success, including absence. Failure makes no delivery. |
 
 An NCIDL record or enum can own `ComBox<I>` directly or through sequences,
 arrays, named values and closed generics. The generated Rust aggregate is

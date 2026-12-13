@@ -375,12 +375,12 @@ pub enum ParameterPassing {
     OutputBuffer,
     /// A shared interface borrow.
     SharedBorrow {
-        /// Whether two null pointer words denote absence.
+        /// Whether the slot uses a tag for presence.
         optional: bool,
     },
     /// An exclusive borrow of the whole target for the call.
     MutableBorrow {
-        /// Whether two null pointer words denote absence.
+        /// Whether the slot uses a tag for presence.
         optional: bool,
     },
     /// A required call-scoped borrow of an owning handle.
@@ -439,7 +439,7 @@ pub enum ReturnPassing {
     BorrowedResult {
         /// The result grants whole-value exclusive access.
         mutable: bool,
-        /// Whether two null pointer words denote absence.
+        /// Whether the slot uses a tag for presence.
         optional: bool,
     },
     /// An optional interface borrow delivered by a synchronous callback.

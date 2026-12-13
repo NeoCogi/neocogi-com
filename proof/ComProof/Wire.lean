@@ -197,8 +197,7 @@ theorem checkRequiredPair_ok_iff (pair : PresentPair) :
     have signed := (checkPresent_ok_iff identityAt expected pair).mpr exactId
     simp [checkRequiredPair, signed, Except.map]
 
-/-- The two-word representation of an optional typed pair. The producer
-initializes both words, with two nulls for absence. -/
+/-- A nullable raw helper pair, separate from generated optional borrow slots. -/
 def encodeOptional : Option PresentPair → RawPair
   | none => .null
   | some pair => pair.toRaw
@@ -216,8 +215,24 @@ theorem optional_wire_shape (pair : Option PresentPair) :
       | some present => .present present) := by
   cases pair <;> rfl
 
-/-- Generated required and optional borrows use the producer's typed pair.
-An optional borrow arrives as exactly one of the two forms of `encodeOptional`. -/
+/-- Tag zero leaves the union unread. Tag one checks the live borrowed
+pair. No branch acquires ownership. -/
+def checkTaggedBorrow (identityAt : Nat → Option Identity) (expected : Identity)
+    (tag : Int) (read : Unit → RawPair) : Except Error (Option PresentPair) :=
+  if tag = 0 then .ok none
+  else if tag = 1 then (checkRequiredPair identityAt expected (read ())).map some
+  else .error .invalidTag
+
+theorem absent_tagged_borrow (identityAt : Nat → Option Identity) (expected : Identity)
+    (read : Unit → RawPair) :
+    checkTaggedBorrow identityAt expected 0 read = .ok none := rfl
+
+theorem invalid_tagged_borrow (identityAt : Nat → Option Identity) (expected : Identity)
+    (tag : Int) (invalid : tag ≠ 0 ∧ tag ≠ 1) (read : Unit → RawPair) :
+    checkTaggedBorrow identityAt expected tag read = .error .invalidTag := by
+  simp [checkTaggedBorrow, invalid.1, invalid.2]
+
+/-- Typed pairs selected by a required or tagged optional borrow slot. -/
 inductive BorrowedSlot where
   | required (pair : PresentPair)
   | optional (pair : Option PresentPair)
@@ -226,8 +241,8 @@ def BorrowedSlot.select : BorrowedSlot → Option PresentPair
   | .required pair => some pair
   | .optional pair => pair
 
-/-- The required borrow writes its exact pair. The optional borrow uses the two
-word absence encoding. -/
+/-- Projects the selected view to the nullable raw pair used in word-level
+proofs. The tagged native slot carries only the active payload. -/
 def BorrowedSlot.toRaw : BorrowedSlot → RawPair
   | .required pair => pair.toRaw
   | .optional pair => encodeOptional pair
@@ -288,6 +303,23 @@ def readResult (status : NativeStatus) (read : Unit → α)
 theorem failed_status_skips_result_reader (code : Nat) (read : Unit → α)
     (decode : α → ResultCompletion) :
     readResult (.failure code) read decode = .rejected (.native code) none := rfl
+
+/-- A successful optional borrow result validates the tag before reading
+the pair. This path grants the chosen view without transferring ownership. -/
+def completeTaggedBorrow (identityAt : Nat → Option Identity) (expected : Identity)
+    (access : Access) (status : Int32) (readTag : Unit → Int) (readPair : Unit → RawPair) :
+    ResultCompletion :=
+  readResult (classifyNativeStatus status) readTag fun tag =>
+    match checkTaggedBorrow identityAt expected tag readPair with
+    | .ok selected => .accepted (selected.map (fun pair => .borrowed access pair))
+    | .error error => .rejected error none
+
+theorem invalid_tagged_borrow_result (identityAt : Nat → Option Identity) (expected : Identity)
+    (access : Access) (status : Int32) (success : classifyNativeStatus status = .success)
+    (tag : Int) (invalid : tag ≠ 0 ∧ tag ≠ 1) (readPair : Unit → RawPair) :
+    completeTaggedBorrow identityAt expected access status (fun () => tag) readPair =
+      .rejected .invalidTag none := by
+  simp [completeTaggedBorrow, success, readResult, invalid_tagged_borrow, invalid]
 
 /-- The result slot carries a typed owner. The optional shared case models
 the absence or owner selected by a checked enum tag. -/
@@ -469,7 +501,7 @@ def completeResult (access : Access) (status : NativeStatus) (read : Unit → Bo
 theorem failed_result_ignores_output (access : Access) (code : Nat) (read : Unit → BorrowedSlot) :
     completeResult access (.failure code) read = .rejected (.native code) none := rfl
 
-/-- Successful absence uses the optional shape with both words null. -/
+/-- After decoding, absence projects to the nullable helper's null pair. -/
 theorem borrowed_absence_iff_successful_null_pair
     (access : Access) (status : NativeStatus) (read : Unit → BorrowedSlot) :
     completeResult access status read = .accepted none ↔
@@ -803,7 +835,7 @@ example : checkOwnerBorrow tables expected (.arc firstOwner.toRaw) = .ok (.arc f
 ## Completing a declared borrowed result
 
 The caller checks native status before reading the initialized pair. A typed
-optional output writes two null words for absence. A present result carries
+optional output uses tag zero for absence. A present result carries
 the implementation's exact view and borrows the actual borrow source.
 
 [`safe_wrapper_method_body`](../../crates/idl/src/codegen/interface.rs).

@@ -1011,7 +1011,7 @@ impl ISharedRelay for RefusingRelay {
 #[test]
 fn scoped_refusal_keeps_inner_execution_and_releases_the_argument() {
     /// Counts native deliveries, including absence, which does not run the Rust closure.
-    unsafe extern "C" fn count_delivery(context: *mut c_void, _: neocogi_com_sdk::ComRaw<IValueAbi>) {
+    unsafe extern "C" fn count_delivery(context: *mut c_void, _: neocogi_com_sdk::ValueOption<neocogi_com_sdk::ComRaw<IValueAbi>>) {
         // SAFETY: Both calls supply exclusive access to the counter for this callback.
         unsafe { *context.cast::<usize>() += 1 };
     }

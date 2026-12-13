@@ -127,8 +127,14 @@ module Wire =
         | WeakInput raw -> lookup raw.ControlWord expected |> Result.map (fun _ -> WeakView raw.ControlWord)
         | BoxInput raw -> checkRequiredPair identityAt expected raw |> Result.map BoxView
 
-    /// An optional typed pair occupies two words. The producer initializes
-    /// both words and uses two zeros for absence.
+    /// The tag selects the borrowed payload before pair validation.
+    let checkTaggedBorrow identityAt expected tag read =
+        match tag with
+        | 0L -> Ok None
+        | 1L -> checkRequiredPair identityAt expected (read ()) |> Result.map Some
+        | _ -> Error InvalidTag
+
+    /// A nullable helper pair uses two null words for absence.
     let encodeOptional = function
         | None -> { ObjectWord = 0n; TableWord = 0n }
         | Some pair -> toRaw pair
@@ -1527,14 +1533,17 @@ module WireExamples =
         // The generated slot supplies a present receiver and can refuse actual access.
         check "receiver recovery sees the original address" (Wire.withReceiver pair Ok = Ok 7n)
 
-        // Rust in crates/idl/src/codegen/interface.rs (optional borrow publication).
-        //     value.as_ref().map(|borrow| borrow.as_raw()).unwrap_or_default()
-        // ComRaw::default() supplies the null pair.
-        // F# constraint (Lean Wire.optional_wire_shape and
-        // Wire.optional_absence_iff_null_object). Both words are written.
-        // Only the zero object word is needed to select absence.
-        check "optional absence writes both null words"
+        // The generated optional slot selects its payload by tag.
+        // Legacy raw helper conversion still preserves a nullable pair.
+        check "nullable helper produces both null words for absence"
             (Wire.encodeOptional None = empty && Wire.selectBorrowed (Wire.Optional None) = None)
+        let unreadBorrow () = failwith "inactive borrow payload was read"
+        check "absent borrow tag never reads payload"
+            (Wire.checkTaggedBorrow unread identity 0L unreadBorrow = Ok None)
+        check "invalid borrow tag never reads payload"
+            (Wire.checkTaggedBorrow unread identity 19L unreadBorrow = Error Wire.InvalidTag)
+        check "present borrow tag checks the exact interface"
+            (Wire.checkTaggedBorrow identityAt identity 1L (fun () -> raw) = Ok (Some pair))
         check "optional present encoding preserves an alternate exact view"
             (Wire.encodeOptional (Some alternate) = Wire.toRaw alternate
              && Wire.selectBorrowed (Wire.Optional (Some alternate)) = Some alternate)

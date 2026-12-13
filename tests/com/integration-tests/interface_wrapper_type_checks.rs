@@ -159,8 +159,8 @@ fn interface_wrappers_cannot_replace_pointer_pair() {
             fn main() {
                 let implementation = ComArc::<ISameAllocationBorrowAbi>::new(Implementation);
                 let raw = implementation.as_raw();
-                unsafe extern "C" fn observed(context: *mut core::ffi::c_void, pair: neocogi_com_sdk::ComRaw<ISharedReadAbi>) {
-                    assert!(pair.object.is_null() && pair.vtable.is_null());
+                unsafe extern "C" fn observed(context: *mut core::ffi::c_void, pair: neocogi_com_sdk::ValueOption<neocogi_com_sdk::ComRaw<ISharedReadAbi>>) {
+                    assert_eq!(pair.tag, 0);
                     unsafe { *context.cast::<usize>() += 1 };
                 }
                 let mut called = 0usize;

@@ -401,16 +401,24 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             AbiArgKind::ComRef { interface_ty, access } => {
                 let ident = &arg.binding;
                 let interface_ty = interface_ty.as_ref();
-                let (handle, decode) = match access {
-                    InterfaceBorrow::Shared => (quote! { ComRef }, quote! { from_raw }),
-                    InterfaceBorrow::OptionalShared => (quote! { ComRef }, quote! { from_optional_raw }),
-                    InterfaceBorrow::Mutable => (quote! { ComMut }, quote! { from_raw }),
-                    InterfaceBorrow::OptionalMutable => (quote! { ComMut }, quote! { from_optional_raw }),
+                let handle = match access {
+                    InterfaceBorrow::Shared | InterfaceBorrow::OptionalShared => quote! { ComRef },
+                    InterfaceBorrow::Mutable | InterfaceBorrow::OptionalMutable => quote! { ComMut },
+                };
+                let decode = if matches!(access, InterfaceBorrow::OptionalShared | InterfaceBorrow::OptionalMutable) {
+                    quote! {
+                        match unsafe { #nc::#handle::<#interface_ty>::try_from_tagged(#ident) } {
+                            ::core::result::Result::Ok(#value_local) => #value_local,
+                            ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
+                        }
+                    }
+                } else {
+                    quote! { unsafe { #nc::#handle::<#interface_ty>::from_raw(#ident) } }
                 };
                 quote! {
-                    // SAFETY: The caller supplies this slot's exact live
-                    // view and declared access for the entire call.
-                    let #ident = unsafe { #nc::#handle::<#interface_ty>::#decode(#ident) };
+                    // SAFETY: A present pair stays live with the exact declared
+                    // access for the entire duration of this call.
+                    let #ident = #decode;
                 }
             }
         });
@@ -455,7 +463,7 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
             },
             AbiReturnKind::BorrowedResult { optional, .. } => {
                 let pair = if *optional {
-                    quote! { #value_local.as_ref().map(|#value_local| #value_local.as_raw()).unwrap_or_default() }
+                    quote! { #nc::ValueOption::from_option(#value_local.as_ref().map(|#value_local| #value_local.as_raw())) }
                 } else {
                     quote! { #value_local.as_raw() }
                 };
@@ -846,7 +854,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
         }
     });
     let arg_preparations = method.args.iter().filter_map(|arg| safe_arg_preparation(nc, arg));
-    let arg_names = method.args.iter().flat_map(safe_vtable_call_args).collect::<Vec<_>>();
+    let arg_names = method.args.iter().flat_map(|arg| safe_vtable_call_args(nc, arg)).collect::<Vec<_>>();
     let buffer_acquisition = method
         .args
         .iter()
@@ -897,15 +905,16 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                     } else {
                         quote! { ComRef }
                     };
-                    let decode = if *optional {
-                        quote! { from_optional_raw }
+                    if *optional {
+                        quote! {
+                            // SAFETY: success initialized the tagged borrow for this receiver lifetime.
+                            (unsafe { #nc::#handle::<#interface_ty>::try_from_tagged(#output_local.assume_init()) })?
+                        }
                     } else {
-                        quote! { from_raw }
-                    };
-                    quote! {
-                        // SAFETY: native success supplies a borrow of the exact interface
-                        // for the receiver-bounded lifetime under the signed slot.
-                        unsafe { #nc::#handle::<#interface_ty>::#decode(#output_local.assume_init()) }
+                        quote! {
+                            // SAFETY: success returned the exact borrow for this receiver lifetime.
+                            unsafe { #nc::#handle::<#interface_ty>::from_raw(#output_local.assume_init()) }
+                        }
                     }
                 }
                 AbiReturnKind::Void | AbiReturnKind::ScopedBorrow { .. } => unreachable!(),
@@ -1169,7 +1178,7 @@ fn safe_arg_preparation(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> 
 }
 
 /// Emits the raw values passed for one source-level safe argument.
-fn safe_vtable_call_args(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
+fn safe_vtable_call_args(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.binding;
     match &arg.kind {
         AbiArgKind::ComBox { .. } => vec![quote! { #ident }],
@@ -1179,7 +1188,7 @@ fn safe_vtable_call_args(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2
             access: InterfaceBorrow::OptionalShared | InterfaceBorrow::OptionalMutable,
             ..
         } => {
-            vec![quote! { #ident.as_ref().map(|#ident| #ident.as_raw()).unwrap_or_default() }]
+            vec![quote! { #nc::ValueOption::from_option(#ident.as_ref().map(|#ident| #ident.as_raw())) }]
         }
         AbiArgKind::ComRef { .. } | AbiArgKind::OwnerBorrow { .. } => vec![quote! { #ident.as_raw() }],
         AbiArgKind::CopyFromBufferOffset { .. } => vec![quote! { #ident.offset() }, quote! { #ident.len() }, quote! { #ident.as_ptr() }],

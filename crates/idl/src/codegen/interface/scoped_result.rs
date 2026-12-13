@@ -14,11 +14,11 @@ pub(super) fn raw_parameters(nc: &Path, interface: &Type, context: &Ident, abi_c
     }
 }
 
-/// Delivers a two-word optional interface borrow while the receiver guard lives.
+/// Delivers the tagged borrowed result while the source guard stays live.
 pub(super) fn success_arm(nc: &Path, value: &Ident, context: &Ident, abi_callback: &Ident, raw: &Ident) -> TokenStream {
     quote! {
         ::core::result::Result::Ok(#value) => {
-            let #raw = #value.as_ref().map(|#value| #value.as_raw()).unwrap_or_default();
+            let #raw = #nc::ValueOption::from_option(#value.as_ref().map(|#value| #value.as_raw()));
             // SAFETY: The caller supplies the ABI callback and opaque context. The
             // implementation's source borrow and the receiver guard cover its complete use.
             unsafe { #abi_callback(#context, #raw) };
@@ -61,7 +61,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         quote! { #binding: #ty }
     });
     let preparation = method.args.iter().filter_map(|argument| safe_arg_preparation(nc, argument)).collect::<Vec<_>>();
-    let wire_arguments = method.args.iter().flat_map(safe_vtable_call_args);
+    let wire_arguments = method.args.iter().flat_map(|argument| safe_vtable_call_args(nc, argument));
     let docs = &method.doc_attrs;
     let moves = method
         .args

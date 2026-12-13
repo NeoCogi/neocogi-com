@@ -283,14 +283,14 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             "borrowed_mut",
             "exclusive target access across all projections for the call",
             "provides exclusive target access without transferring ownership",
-            "Two null pointers denote successful absence",
+            "Tag zero denotes successful absence",
         ),
         (
             "ExclusiveLoansVTable",
             "scoped_mut",
             "shared target access for the call",
             "provides exclusive target access for the complete callback",
-            "Two null pointers denote successful absence",
+            "Tag zero denotes successful absence",
         ),
     ] {
         let slot = file
@@ -331,11 +331,20 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         };
         let docs = definition_docs(&slot.attrs);
         for parameter in parameters {
-            let physical = signature.inputs[parameter].ty.to_token_stream().to_string();
+            let mut ty = signature.inputs[parameter].ty.clone();
+            // Pretty-printing may add a trailing comma to a generic type.
+            if let syn::Type::Path(path) = &mut ty {
+                for segment in &mut path.path.segments {
+                    if let syn::PathArguments::AngleBracketed(arguments) = &mut segment.arguments {
+                        arguments.args.pop_punct();
+                    }
+                }
+            }
+            let physical = ty.to_token_stream().to_string();
             assert!(docs.contains(&format!("ABI storage `{physical}`")), "{method}: {physical}: {docs}");
             if method == "borrow_optional" {
-                assert_eq!(signature.inputs[parameter].ty, syn::parse_quote!(::neocogi_com_sdk::ComRaw<self::OwnedAbi>));
-                assert!(docs.contains("two null pointers for absence"));
+                assert_eq!(ty, syn::parse_quote!(::neocogi_com_sdk::ValueOption<::neocogi_com_sdk::ComRaw<self::OwnedAbi>>));
+                assert!(docs.contains("tag zero for absence"));
             }
         }
     }

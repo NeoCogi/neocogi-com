@@ -648,19 +648,19 @@ mod callable_slots {
     }
 
     /// Uses the stable live borrow source for a successful present result.
-    unsafe extern "C" fn native_borrowed_result(object: *mut c_void, mode: u32, out: *mut ComRaw<INativeValueAbi>) -> NcStatus {
+    unsafe extern "C" fn native_borrowed_result(object: *mut c_void, mode: u32, out: *mut neocogi_com_sdk::ValueOption<ComRaw<INativeValueAbi>>) -> NcStatus {
         if mode == 2 {
             return NC_E_DROPPED;
         }
         let borrow = if mode == 6 {
             // SAFETY: This table is paired with a live Capability receiver.
-            unsafe { nc_rust_optional_borrow(object) }
+            Some(unsafe { nc_rust_optional_borrow(object) })
         } else {
-            ComRaw::null()
+            None
         };
         // SAFETY: The caller provides aligned writable pair storage. The stable
         // field keeps the present borrow live for the full receiver borrow.
-        unsafe { out.write(borrow) };
+        unsafe { out.write(neocogi_com_sdk::ValueOption::from_option(borrow)) };
         NcStatus::from_code(1)
     }
 
@@ -866,6 +866,10 @@ mod callable_slots {
         assert_eq!(
             INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 2, unexpected_callback),
             Err(NC_E_DROPPED)
+        );
+        assert_eq!(
+            INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 5, unexpected_callback),
+            Err(neocogi_com_sdk::NC_E_INVALID_TAG),
         );
         assert_eq!(
             INativeCapabilityAbi::with_observed(receiver.as_com_ref(), 7, |borrow| borrow.value()),
