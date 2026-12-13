@@ -26,6 +26,14 @@ fn mandatory_plugin_load_failures_abort() {
     }
 }
 
+/// A malformed later path is rejected before trying to open a valid earlier path.
+#[test]
+fn linked_batch_checks_all_paths_before_opening_any_library() {
+    for case in ["batch_empty", "batch_interior_nul", "batch_invalid_utf8"] {
+        assert_load_aborts(case, None, false);
+    }
+}
+
 /// Refused console output still delivers native events and cannot unwind past abort.
 #[cfg(target_os = "linux")]
 #[test]
@@ -51,6 +59,7 @@ fn assert_load_aborts(case: &str, library: Option<&Path>, refuse_stderr: bool) {
     // Check SIGABRT specifically: a segmentation fault, Rust test panic, or a
     // missing shared runtime must not masquerade as the intended fatal policy.
     assert_eq!(output.status.signal(), Some(6), "{case} did not abort: {:?}: {stderr}", output.status);
+    let case = case.trim_start_matches("batch_");
     let detail = match case {
         "missing" => "OpenLibrary",
         "missing_export" => "FindSymbol",
@@ -95,12 +104,14 @@ fn mandatory_load_child() {
     let Ok(case) = std::env::var(FAILURE_CASE) else {
         return;
     };
-    let path = match case.as_str() {
-        "missing" => {
-            let path = std::env::temp_dir().join(format!("neocogi-missing-plugin-{}.so", std::process::id()));
-            assert!(!path.exists(), "missing-path fixture must not execute an existing library");
-            path
-        }
+    let missing = || {
+        let path = std::env::temp_dir().join(format!("neocogi-missing-plugin-{}.so", std::process::id()));
+        assert!(!path.exists(), "missing-path fixture must not execute an existing library");
+        path
+    };
+    let batch_case = case.strip_prefix("batch_");
+    let path = match batch_case.unwrap_or(&case) {
+        "missing" => missing(),
         "empty" => PathBuf::new(),
         "interior_nul" => PathBuf::from("plugin\0suffix"),
         "invalid_utf8" => PathBuf::from(std::ffi::OsString::from_vec(vec![0xff])),
@@ -119,7 +130,13 @@ fn mandatory_load_child() {
     let _observer = unsafe { runtime.debug().create_messenger(&info) }.unwrap();
     // SAFETY: paths either cannot identify a library or select the parent's
     // trusted fixture. All callable exports use the declared plugin C ABI.
-    let _result = std::panic::catch_unwind(|| unsafe { runtime.load_plugin_library(path) });
+    let _result = std::panic::catch_unwind(|| unsafe {
+        if batch_case.is_some() {
+            neocogi_com_host::load_plugin_libraries([missing(), path]);
+        } else {
+            runtime.load_plugin_library(path);
+        }
+    });
     std::process::exit(RETURNED_EXIT_CODE);
 }
 

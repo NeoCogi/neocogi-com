@@ -5,8 +5,8 @@
 //! diagnostic path and borrow metadata/code from process-pinned native mappings. Static
 //! records borrow process-lifetime code and metadata. No module identity,
 //! module registry, class registry or runtime contract graph exists.
-//! Registration validates metadata before the catalog write lock, then publishes
-//! one complete record after checking dependencies, identity and capacity.
+//! Registration validates metadata before the catalog write lock, then checks
+//! dependencies, identity and capacity before publishing complete records.
 //! Repeated descriptors reuse the first registration; distinct descriptors
 //! claiming the same plugin GUID are rejected. Plugin code never runs under
 //! the catalog lock. Inspection derives views from the authoritative records.
@@ -49,7 +49,7 @@ mod state;
 
 pub use loader::{
     FactoryInspection, NC_COM_MAX_PLUGIN_PLAN_ARTIFACTS, PluginDependencyPlanError, PluginInspection, PluginLoadError, PluginLoadErrorKind,
-    inspect_plugin_library, plan_plugin_load_order,
+    inspect_plugin_library, load_plugin_libraries, plan_plugin_load_order,
 };
 
 /// Initializes this linked host image and returns admitted, copyable service access.

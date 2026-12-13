@@ -136,58 +136,6 @@ impl RuntimeHandle {
         // SAFETY: NC_OK initializes the complete record from the admitted table.
         RegisteredPlugin::issued(api, unsafe { out.assume_init() })
     }
-
-    /// Loads trusted plugin libraries and returns one registration per path in input order.
-    ///
-    /// The host opens the supplied paths in input order, then atomically publishes
-    /// new registrations in dependency order. The existing catalog can supply
-    /// dependencies, and ties among ready plugins follow first input position.
-    /// Repeated descriptors reuse their first registration and provenance.
-    ///
-    /// Failures diagnose and abort. Native mappings already opened remain pinned,
-    /// and a rejected batch adds no catalog records. Native initializers and
-    /// descriptor entrypoints run before batch publication. Factory acquisition
-    /// can use the completed batch. The host performs no path discovery or
-    /// recursive plugin loading.
-    ///
-    /// # Safety
-    ///
-    /// Every path must identify trusted neocogi-com-sdk plugin code. Initializers
-    /// and descriptor entrypoints must not start another plugin load.
-    pub unsafe fn load_plugin_libraries<I, P>(&self, paths: I) -> Vec<RegisteredPlugin>
-    where
-        I: IntoIterator<Item = P>,
-        P: AsRef<Path>,
-    {
-        let mut inputs = Vec::new();
-        for path in paths {
-            inputs.try_reserve(1).unwrap_or_else(|_| fatal_plugin_load(NC_E_OUT_OF_MEMORY));
-            inputs.push(path);
-        }
-        let mut views = try_vec_with_capacity(inputs.len()).unwrap_or_else(|status| fatal_plugin_load(status));
-        for path in &inputs {
-            let path = path.as_ref();
-            let text = path
-                .to_str()
-                .unwrap_or_else(|| fatal_plugin_load(format_args!("path is not valid UTF-8: {}", path.display())));
-            views.push(NcUtf8View { data: text.as_ptr(), len: text.len() });
-        }
-        let mut records = try_vec_with_capacity(views.len()).unwrap_or_else(|status| fatal_plugin_load(status));
-        let mut loaded = try_vec_with_capacity(views.len()).unwrap_or_else(|status| fatal_plugin_load(status));
-        let api = self.runtime_api();
-        // SAFETY: The views, their path backing and disjoint output capacity
-        // remain live through the call. The caller selects trusted libraries.
-        let status = unsafe { (api.load_plugin_libraries_utf8)(views.as_ptr(), views.len(), records.as_mut_ptr()) };
-        if status != NC_OK {
-            fatal_plugin_load(status);
-        }
-        // SAFETY: Success initializes exactly one complete record per input.
-        unsafe { records.set_len(views.len()) };
-        for info in records {
-            loaded.push(RegisteredPlugin::issued(api, info));
-        }
-        loaded
-    }
 }
 
 /// Reports an unrecoverable plugin-loading failure and aborts the process.

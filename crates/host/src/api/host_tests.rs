@@ -112,10 +112,10 @@ fn host_admission_reads_only_available_child_prefixes() {
     }
 }
 
-/// The earlier plugin table lacks the final batch callback, despite advertising ABI v4.
+/// The earlier ABI v4 draft included one more function pointer in the plugin table.
 #[test]
-fn host_admission_rejects_pre_batch_plugin_table() {
-    let prior_size = mem::offset_of!(neocogi_com::NcPluginApi, load_plugin_libraries_utf8);
+fn host_admission_rejects_larger_plugin_table() {
+    let prior_size = mem::size_of::<neocogi_com::NcPluginApi>() + mem::size_of::<unsafe extern "C" fn()>();
     let host = NcHostApi { runtime: ptr::from_ref(&prior_size).cast(), ..HOST_API };
     // SAFETY: Only the child size prefix is readable and admission rejects it.
     assert_eq!(unsafe { validate_host_api(&host) }, NC_E_ABI_VERSION);

@@ -9,6 +9,7 @@ use core::{mem, slice, str};
 use std::path::Path;
 
 use crate::debug;
+use crate::loader::checked_plugin_path;
 use neocogi_com::{
     NC_COM_ABI_MAGIC, NC_COM_ABI_VERSION, NC_DEBUG_SEVERITY_ERROR, NC_E_INSUFFICIENT_BUFFER, NC_E_INVALID_ARG, NC_E_OUT_OF_RANGE, NC_E_POINTER, NC_OK,
     NcDebugApi, NcDebugMessage, NcPluginApi, NcStatus, NcUtf8View,
@@ -22,7 +23,7 @@ mod runtime;
 use persistence::PERSISTENCE_API;
 
 use inspection::{inspect_plugin_library_utf8, plugin_count, plugin_info, plugin_infos};
-use runtime::{bind_factory_plugin, load_plugin_libraries_utf8, load_plugin_library_utf8, register_plugin_descriptor};
+use runtime::{bind_factory_plugin, load_plugin_library_utf8, register_plugin_descriptor};
 
 /// Immutable runtime-operation table supplied by the host API description.
 pub(super) static RUNTIME_API: NcPluginApi = NcPluginApi {
@@ -35,7 +36,6 @@ pub(super) static RUNTIME_API: NcPluginApi = NcPluginApi {
     plugin_count,
     plugin_infos,
     inspect_plugin_library_utf8,
-    load_plugin_libraries_utf8,
 };
 
 /// Immutable debug-messenger table supplied by the host API description.
@@ -72,11 +72,8 @@ unsafe fn path_from_utf8<'a>(path: *const u8, path_len: usize) -> Result<&'a Pat
     }
     // SAFETY: The caller guarantees `path` is readable for `path_len` bytes.
     let bytes = unsafe { slice::from_raw_parts(path, path_len) };
-    if bytes.contains(&0) {
-        return Err(NC_E_INVALID_ARG);
-    }
     let path = str::from_utf8(bytes).map_err(|_| NC_E_INVALID_ARG)?;
-    Ok(Path::new(path))
+    checked_plugin_path(path)
 }
 
 /// Fills from an exact-size record projection without a parallel ID collection.
@@ -262,26 +259,15 @@ mod tests {
         assert_eq!(unsafe { load_plugin_library_utf8(ptr::null(), 1, &mut info) }, NC_E_POINTER);
         assert_eq!(info, sentinel);
 
-        // Validate the entire raw batch before any library can open. The first
-        // path is valid UTF-8 and names a missing library that would abort.
+        // A valid path to a missing file would abort if argument rejection
+        // failed to run before native loading.
         let path = b"./not-a-plugin";
-        let views = [NcUtf8View { data: path.as_ptr(), len: path.len() }, NcUtf8View::EMPTY];
-        let mut batch = [sentinel; 2];
-        assert_eq!(unsafe { load_plugin_libraries_utf8(ptr::null(), 0, ptr::null_mut()) }, NC_OK);
-        assert_eq!(unsafe { load_plugin_libraries_utf8(ptr::null(), 2, batch.as_mut_ptr()) }, NC_E_POINTER);
-        assert_eq!(unsafe { load_plugin_libraries_utf8(views.as_ptr(), 2, ptr::null_mut()) }, NC_E_POINTER);
-        let unaligned_views = views.as_ptr().cast::<u8>().wrapping_add(1).cast();
-        let unaligned_out = batch.as_mut_ptr().cast::<u8>().wrapping_add(1).cast();
-        assert_eq!(unsafe { load_plugin_libraries_utf8(unaligned_views, 2, batch.as_mut_ptr()) }, NC_E_INVALID_ARG);
-        assert_eq!(unsafe { load_plugin_libraries_utf8(views.as_ptr(), 2, unaligned_out) }, NC_E_INVALID_ARG);
-        assert_eq!(
-            unsafe { load_plugin_libraries_utf8(views.as_ptr(), usize::MAX, batch.as_mut_ptr()) },
-            NC_E_OUT_OF_RANGE
-        );
-        assert_eq!(unsafe { load_plugin_libraries_utf8(views.as_ptr(), 2, batch.as_mut_ptr()) }, NC_E_INVALID_ARG);
-        let overlong = NcUtf8View { data: path.as_ptr(), len: usize::MAX };
-        assert_eq!(unsafe { load_plugin_libraries_utf8(&overlong, 1, batch.as_mut_ptr()) }, NC_E_OUT_OF_RANGE);
-        assert_eq!(batch, [sentinel; 2]);
+        let mut outputs = [sentinel; 2];
+        let unaligned_out = outputs.as_mut_ptr().cast::<u8>().wrapping_add(1).cast();
+        assert_eq!(unsafe { load_plugin_library_utf8(path.as_ptr(), path.len(), unaligned_out) }, NC_E_INVALID_ARG);
+        assert_eq!(unsafe { load_plugin_library_utf8(path.as_ptr(), usize::MAX, &mut info) }, NC_E_OUT_OF_RANGE);
+        assert_eq!(info, sentinel);
+        assert_eq!(outputs, [sentinel; 2]);
     }
 
     #[test]

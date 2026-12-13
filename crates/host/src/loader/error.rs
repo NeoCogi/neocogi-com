@@ -2,18 +2,17 @@
 //!
 //! Errors preserve the failing trusted path, a stable phase category, an
 //! optional neocogi-com-sdk status for metadata/registration failures, and detailed
-//! platform text. Public C adapters later reduce these records to standardized
-//! status categories while sending the full text to debug messengers.
+//! platform text. The host reduces these records to standardized status
+//! categories while sending the full text to debug messengers.
 //!
 //! Errors retain both a broad machine-readable phase and the platform or
 //! validation detail. `NcStatus` is optional because operating-system loader
-//! failures do not naturally map to a core status code until the C adapter
-//! deliberately reduces them to `NC_E_LOAD_FAILED`.
+//! failures receive the `NC_E_LOAD_FAILED` status when the host reports them.
 
 use std::path::{Path, PathBuf};
 use std::string::String;
 
-use neocogi_com::NcStatus;
+use neocogi_com::{NC_E_INVALID_ARG, NC_E_LOAD_FAILED, NcStatus};
 
 /// Error category returned while loading a plugin shared library.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -84,6 +83,16 @@ impl PluginLoadError {
     /// including the descriptor dependency and host catalog limits.
     pub fn status(&self) -> Option<NcStatus> {
         self.status
+    }
+
+    /// Preserves an explicit status or maps the loader phase to an ABI category.
+    pub(crate) fn abi_status(&self) -> NcStatus {
+        self.status.unwrap_or_else(|| match self.kind {
+            PluginLoadErrorKind::OpenLibrary | PluginLoadErrorKind::FindSymbol | PluginLoadErrorKind::Entrypoint | PluginLoadErrorKind::UnsupportedPlatform => {
+                NC_E_LOAD_FAILED
+            }
+            PluginLoadErrorKind::Metadata | PluginLoadErrorKind::Registration => NC_E_INVALID_ARG,
+        })
     }
 
     /// Returns the loader or validation detail message.

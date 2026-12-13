@@ -98,9 +98,7 @@ fn required_native_loads_share_the_static_catalog_limit() {
             assert_eq!(repeated.registration, admitted.registration);
             assert_eq!(repeated.plugin_id, admitted.plugin_id);
             // SAFETY: Every input repeats the same trusted pinned image.
-            let batch = unsafe {
-                runtime.load_plugin_libraries(std::iter::repeat_n(&first, NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS + 1))
-            };
+            let batch = unsafe { neocogi_com_host::load_plugin_libraries(std::iter::repeat_n(&first, NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS + 1)) };
             assert_eq!(batch.len(), NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS + 1);
             assert!(batch.iter().all(|plugin| plugin.plugin_id() == admitted.plugin_id));
             let info = runtime.plugin_info(admitted.plugin_id).unwrap().unwrap();
@@ -126,7 +124,7 @@ fn required_native_loads_share_the_static_catalog_limit() {
             }
             "batch-overflow" => {
                 // SAFETY: The parent staged both trusted independent plugins.
-                unsafe { runtime.load_plugin_libraries([&first, &next]) };
+                unsafe { neocogi_com_host::load_plugin_libraries([&first, &next]) };
             }
             _ => unreachable!("unknown capacity mode"),
         }
@@ -210,7 +208,7 @@ fn imports_constructors_only_from_the_registered_native_source() {
             }.unwrap();
         }
         // SAFETY: the parent compiled and staged immutable trusted fixtures.
-        let plugin = unsafe { runtime.load_plugin_libraries([&path]) }[0];
+        let plugin = unsafe { neocogi_com_host::load_plugin_libraries([&path]) }[0];
         // Reopening through a removed path would now fail. The catalog should
         // keep only the original native provenance and pinned getter.
         #[cfg(unix)]

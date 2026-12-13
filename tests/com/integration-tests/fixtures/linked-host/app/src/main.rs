@@ -33,7 +33,7 @@ fn main() {
         };
         // SAFETY: The observer's function is static, and A is the trusted fixture.
         let _observer = unsafe { runtime.debug().create_messenger(&observer) }.unwrap();
-        unsafe { runtime.load_plugin_libraries([&a]) };
+        unsafe { neocogi_com_host::load_plugin_libraries([&a]) };
         panic!("the required load returned despite its missing prerequisite");
     }
     if mode.as_deref() == Some(std::ffi::OsStr::new("existing")) {
@@ -41,11 +41,14 @@ fn main() {
         let registered = unsafe { runtime.load_plugin_library(&b) };
         assert_eq!(registered.plugin_id(), b_id);
         // SAFETY: Existing B supplies the dependency without a repeated input.
-        let loaded = unsafe { runtime.load_plugin_libraries([&a]) };
+        let loaded = unsafe { neocogi_com_host::load_plugin_libraries([&a]) };
         assert_eq!(loaded[0].plugin_id(), a_id);
     }
     let plugins = load_observed(runtime, [a.as_ref(), b.as_ref(), b.as_ref()]);
     assert_eq!(plugins.iter().map(|plugin| plugin.plugin_id()).collect::<Vec<_>>(), [a_id, b_id, b_id]);
+    // SAFETY: An empty batch selects no native images.
+    let empty = unsafe { neocogi_com_host::load_plugin_libraries(std::iter::empty::<&Path>()) };
+    assert!(empty.is_empty());
     assert_eq!(
         runtime.plugins().unwrap().iter().map(|plugin| plugin.plugin_id).collect::<Vec<_>>(),
         [b_id, a_id]
@@ -83,7 +86,7 @@ fn load_observed(runtime: RuntimeHandle, paths: [&Path; 3]) -> Vec<RegisteredPlu
         });
         start.wait();
         // SAFETY: These paths come from the fixture's trusted independent builds.
-        let plugins = unsafe { runtime.load_plugin_libraries(paths) };
+        let plugins = unsafe { neocogi_com_host::load_plugin_libraries(paths) };
         finished.store(true, Ordering::Release);
         reader.join().unwrap();
         plugins

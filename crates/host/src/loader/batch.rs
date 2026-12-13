@@ -2,15 +2,101 @@
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
+use std::fmt;
+use std::io::Write;
 use std::path::Path;
 
-use neocogi_com::{NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcGuid, NcPluginInfo, NcStatus};
+use neocogi_com::{
+    NC_COM_RUNTIME_MAX_REGISTERED_PLUGINS, NC_DEBUG_TYPE_PLUGIN, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NC_E_OUT_OF_MEMORY, NC_E_OUT_OF_RANGE, NcGuid,
+    NcPluginInfo, NcStatus,
+};
 
+use crate::api::emit_error;
 use crate::inspection::plugin_info;
 use crate::plugin_registry::{PluginRegistry, RegisteredPlugin};
 use crate::state::RuntimeState;
 
 use super::{PluginLoadError, PluginLoadErrorKind, prepare_plugin_library};
+
+/// Loads trusted plugin libraries through the linked host.
+///
+/// The host validates all paths before opening any library. Paths must have a
+/// nonempty UTF-8 spelling without NUL bytes. The host opens the paths in input
+/// order. Native initialization and descriptor getters can run before any new
+/// catalog entry is published.
+///
+/// The host publishes all new entries together in dependency order. The existing
+/// catalog can supply dependencies. Among ready plugins, the first input position
+/// wins. The result has one registration per input, in input order, with repeats
+/// using the first registration and provenance. An empty input returns an empty
+/// vector. A failure diagnoses and aborts the process.
+///
+/// # Safety
+///
+/// Every path must identify trusted NeoCogi plugin code. Native initializers and
+/// descriptor getters must complete without requiring new entries from this batch
+/// or starting another plugin load.
+pub unsafe fn load_plugin_libraries<I, P>(paths: I) -> Vec<neocogi_com_sdk::RegisteredPlugin>
+where
+    I: IntoIterator<Item = P>,
+    P: AsRef<Path>,
+{
+    let mut inputs = Vec::new();
+    for path in paths {
+        inputs.try_reserve(1).unwrap_or_else(|_| abort_load(NC_E_OUT_OF_MEMORY));
+        inputs.push(path);
+    }
+
+    let mut paths = Vec::new();
+    let mut loaded = Vec::new();
+    if paths.try_reserve_exact(inputs.len()).is_err() || loaded.try_reserve_exact(inputs.len()).is_err() {
+        abort_load(NC_E_OUT_OF_MEMORY);
+    }
+    for input in &inputs {
+        let path = input.as_ref();
+        let text = path.to_str().unwrap_or_else(|| abort_load(format_args!("path is not valid UTF-8: {}", path.display())));
+        paths.push(checked_plugin_path(text).unwrap_or_else(|status| abort_load(status)));
+    }
+
+    // SAFETY: The caller selects trusted libraries. The entire path list has
+    // been checked before native code runs.
+    let records = unsafe { load_required_plugin_libraries(&paths) };
+    let runtime = crate::initialize_runtime();
+    // The catalog is append-only. Each GUID still selects the same registration
+    // and issuing host after the commit guard has been released.
+    loaded.extend(records.into_iter().map(|info| runtime.find_plugin(info.plugin_id).expect("the linked host just registered this plugin")));
+    loaded
+}
+
+/// Validates the UTF-8 spelling retained as diagnostic provenance in the catalog.
+pub(crate) fn checked_plugin_path(path: &str) -> Result<&Path, NcStatus> {
+    if path.is_empty() || path.as_bytes().contains(&0) {
+        return Err(NC_E_INVALID_ARG);
+    }
+    Ok(Path::new(path))
+}
+
+/// Uses the same mandatory transaction for the linked host and the C single load.
+///
+/// # Safety
+///
+/// Paths have passed argument validation and select trusted libraries under the
+/// contract of [`load_plugin_libraries`].
+pub(crate) unsafe fn load_required_plugin_libraries(paths: &[&Path]) -> Vec<NcPluginInfo> {
+    // SAFETY: Argument validation and trusted library selection are guaranteed.
+    unsafe { RuntimeState::global().load_plugin_libraries(paths) }.unwrap_or_else(|error| {
+        let detail = error.to_string();
+        // The transaction releases the catalog guard before calling observers.
+        emit_error(NC_DEBUG_TYPE_PLUGIN, error.abi_status(), &detail);
+        abort_load(detail)
+    })
+}
+
+/// Writes the mandatory-load diagnostic and aborts even if stderr refuses output.
+fn abort_load(detail: impl fmt::Display) -> ! {
+    let _ = writeln!(std::io::stderr().lock(), "fatal neocogi-com-sdk plugin load failure: {detail}");
+    std::process::abort()
+}
 
 /// One new descriptor at its first input position, with its captured origin.
 struct PendingPlugin {
@@ -32,7 +118,7 @@ impl RuntimeState {
     /// Every path selects trusted native code and provides process-lived
     /// immutable descriptor backing. Initialization and descriptor entry
     /// obey the non-nested load rule and run before catalog publication.
-    pub(crate) unsafe fn load_plugin_libraries(&self, paths: &[&Path]) -> Result<Vec<NcPluginInfo>, PluginLoadError> {
+    unsafe fn load_plugin_libraries(&self, paths: &[&Path]) -> Result<Vec<NcPluginInfo>, PluginLoadError> {
         let Some(&first) = paths.first() else {
             return Ok(Vec::new());
         };

@@ -126,7 +126,7 @@ fn conflicting_plugin_child() {
     let _observer = unsafe { runtime.debug().create_messenger(&observer) }.unwrap();
     if std::env::var_os(CONFLICT_BATCH).as_deref() == Some(std::ffi::OsStr::new("batch")) {
         // SAFETY: The parent created these trusted independent native fixtures.
-        unsafe { runtime.load_plugin_libraries(std::env::split_paths(&paths)) };
+        unsafe { neocogi_com_host::load_plugin_libraries(std::env::split_paths(&paths)) };
     } else {
         for path in std::env::split_paths(&paths) {
             // SAFETY: The parent created these trusted independent native fixtures.

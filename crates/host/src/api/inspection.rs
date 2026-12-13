@@ -9,7 +9,6 @@ use crate::inspection as runtime_inspection;
 use crate::loader::open_plugin_descriptor;
 use crate::state::RuntimeState;
 
-use super::runtime::load_error_status;
 use super::{copy_to_out, emit_error, path_from_utf8};
 
 /// Opens and validates a trusted plugin, then invokes a synchronous plugin-descriptor callback.
@@ -31,7 +30,7 @@ pub(super) unsafe extern "C" fn inspect_plugin_library_utf8(
     let plugin = match unsafe { open_plugin_descriptor(path) } {
         Ok(plugin) => plugin,
         Err(error) => {
-            let status = error.status().unwrap_or_else(|| load_error_status(error.kind()));
+            let status = error.abi_status();
             emit_error(NC_DEBUG_TYPE_PLUGIN, status, &error.to_string());
             return status;
         }

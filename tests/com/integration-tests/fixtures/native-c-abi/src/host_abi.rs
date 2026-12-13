@@ -114,32 +114,6 @@ unsafe extern "C" fn load(path: *const u8, len: usize, out: *mut NcPluginInfo) -
     unsafe { published(out) }
 }
 
-/// The independent C peer sends two counted views to the new batch slot.
-unsafe extern "C" fn load_batch(paths: *const NcUtf8View, count: usize, out: *mut NcPluginInfo) -> NcStatus {
-    if count == 0 {
-        return NC_OK;
-    }
-    if count != 2 || paths.is_null() || out.is_null() {
-        return NC_E_INVALID_ARG;
-    }
-    // SAFETY: The peer supplies two readable views and disjoint record slots.
-    let views = unsafe { core::slice::from_raw_parts(paths, count) };
-    for view in views {
-        if view.data.is_null() || view.len != 7 {
-            return NC_E_INVALID_ARG;
-        }
-        // SAFETY: The peer provides this complete input view.
-        if unsafe { core::slice::from_raw_parts(view.data, view.len) } != b"fixture" {
-            return NC_E_INVALID_ARG;
-        }
-    }
-    for i in 0..count {
-        // SAFETY: The output array contains both writable records.
-        unsafe { published(out.add(i)) };
-    }
-    NC_OK
-}
-
 /// Returns the issued index and exact root for a known GUID.
 unsafe extern "C" fn info(id: NcGuid, out: *mut NcPluginInfo) -> NcStatus {
     if out.is_null() {
@@ -245,7 +219,6 @@ static RUNTIME: NcPluginApi = NcPluginApi {
     plugin_count: count,
     plugin_infos: infos,
     inspect_plugin_library_utf8: inspect,
-    load_plugin_libraries_utf8: load_batch,
 };
 static DEBUG: NcDebugApi = NcDebugApi {
     size: size_of::<NcDebugApi>(),

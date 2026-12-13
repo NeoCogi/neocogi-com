@@ -49,19 +49,19 @@ Library loading, getters, factory calls, and debug callbacks run outside the
 catalog write lock. Every application plugin load is mandatory.
 Load failure diagnoses and aborts the process;
 there is no recoverable loading facade. The internal loader's `Result` carries
-diagnostics and lets it pin an opened library before the C boundary aborts.
-It is not an application retry policy. The Rust facade also aborts on path
-conversion or raw argument-validation errors.
+diagnostics and lets it pin an opened library before the host aborts.
+The Rust entry points also abort on invalid paths and failed raw argument
+validation.
 
-`RuntimeHandle::load_plugin_libraries` opens supplied native paths in input
-order. Initializers and descriptor getters run before the batch's catalog
-publication. They can use previously registered plugins. Factory acquisition
-can use the completed batch. The host admits all new entries under one catalog
-guard in dependency order and uses first input order among ready plugins.
-The existing catalog can supply dependencies. A rejected batch publishes no
-entries, and opened mappings remain pinned. The returned registrations follow
-input order, including repeated paths that reuse the original registration.
-The single-path operation uses the same publication boundary.
+The executable calls `neocogi_com_host::load_plugin_libraries` to load a batch.
+The function takes nonempty UTF-8 paths without NUL bytes and opens them in input
+order. Initializers and descriptor getters can use previously registered
+plugins. Factory acquisition can use the completed batch. The host admits all
+new entries under one catalog guard in dependency order and uses first input
+order among ready plugins. A rejected batch publishes no entries, and opened
+mappings remain pinned. The returned registrations follow input order, including
+repeated paths that reuse the original registration. The single-path
+`RuntimeHandle::load_plugin_library` operation uses the same publication boundary.
 
 Opened libraries remain pinned for process lifetime. Inspection separately
 validates and borrows metadata without registration or acquisition and can return

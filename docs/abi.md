@@ -1085,7 +1085,6 @@ persistence contexts keep their thread-local and exclusive-borrow restrictions.
 | `plugin_count` | Snapshot number of all registered plugins, including static ones. |
 | `plugin_infos` | Fill complete records in successful registration order under one read guard. |
 | `inspect_plugin_library_utf8` | Open and validate an unregistered library, providing its descriptor to a synchronous callback. |
-| `load_plugin_libraries_utf8` | Open supplied mandatory trusted plugin libraries and publish their new registrations as one batch. Write complete registered views in input order. |
 
 An unknown GUID is distinguishable from a registered plugin with no dependencies:
 lookup returns `NC_E_NOT_FOUND` for the former and a complete zero-dependency
@@ -1157,9 +1156,11 @@ and can report copy or allocation errors. `plugins` returns owned
 complete records in registration order; callers no longer enumerate IDs and then
 perform three extra metadata queries per plugin. Applications can use the factory
 contract to explain what the plugin supplies without creating a factory object.
-`load_plugin_library(path)` and `load_plugin_libraries(paths)` use the issuing host's
-live path operations. The batch returns one `RegisteredPlugin` per input in
-input order. The catalog enumerates new entries in dependency order.
+`RuntimeHandle::load_plugin_library(path)` uses the issuing host's single-library
+operation. The application can call the linked Rust function
+`neocogi_com_host::load_plugin_libraries(paths)` to load a batch. It returns one
+`RegisteredPlugin` per input, in input order. The catalog enumerates new entries
+in dependency order.
 
 The generated factory example in the COM/IDL documentation tests exercises actual
 typed acquisition; catalog tests exercise these direct methods against C tables.
@@ -1235,6 +1236,10 @@ registrations. They must work before any new batch record is published and must
 avoid nested plugin loads. Factory acquisition can use the completed batch.
 The platform resolves ordinary native imports under its own loading policy.
 
+The linked Rust batch function validates every path before opening a library.
+Each path must have a nonempty UTF-8 spelling without NUL bytes. An empty
+input returns an empty vector.
+
 The host validates the live batch against one catalog write guard. Every hard
 dependency must already be registered or belong to the batch. The host rejects
 missing dependencies with `NC_E_NOT_FOUND`, conflicts and cycles with
@@ -1302,24 +1307,18 @@ the same revision even when saved snapshots agree.
 | --- | --- |
 | Static registration | Ordinary validation/dependency/identity status; no partial publication. |
 | Required live loading | Native loading, description, dependency, cycle, identity or capacity failures diagnose and abort. |
-| Raw live-load arguments | Invalid null pointers, misaligned arrays, oversized array layouts or invalid path shape return statuses before opening any library. The application facade treats these as fatal. Load and registration write complete views on success. |
+| Raw single-load arguments | Invalid null pointers, a misaligned output, an unrepresentable path length or an invalid path return statuses before opening the library. The SDK treats these statuses as fatal. Successful load and registration write complete views. |
 | Factory binding | An invalid registration index or incompatible IID/signature fails before bootstrap. GUID lookup reports catalog absence. |
 | Bound factory acquisition | Each invocation returns its bootstrap status, including a plugin's `NC_E_NOT_FOUND`. |
 | Registered metadata | `None` for missing Rust lookup; raw `NC_E_NOT_FOUND`; copy/allocation errors remain statuses. |
 | Unregistered inspection | Recoverable loader/validation/callback status. Callback status is returned unchanged by C; Rust callback errors are normalized. |
 
-The batch slot borrows an aligned, readable array of `NcUtf8View` paths and
-an aligned, writable array of `NcPluginInfo` records, each with the supplied
-element count. The output array must be disjoint from input storage. Every path
-is nonempty UTF-8 without interior NUL. A zero count succeeds without touching
-either pointer. On success, all results have their input positions, even when
-two paths reuse the same registration.
-
 A required native loading failure delivers its typed plugin error event
 synchronously before attempting the console diagnostic. Console writes are best
 effort and the process explicitly aborts even if stderr refuses output. The SDK
 applies the same console and abort policy to local path conversion and failed
-raw argument statuses. The host takes its stderr lock after the debug callback.
+raw argument statuses. The linked Rust batch reports invalid paths at that same
+preflight boundary. The host takes its stderr lock after the debug callback.
 
 ## Verification boundaries
 

@@ -22,6 +22,8 @@ use crate::descriptor::ValidatedPluginDescriptor;
 use crate::native_library as library;
 
 mod batch;
+pub use batch::load_plugin_libraries;
+pub(crate) use batch::{checked_plugin_path, load_required_plugin_libraries};
 mod error;
 mod inspection;
 mod plan;
