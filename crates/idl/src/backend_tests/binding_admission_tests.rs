@@ -264,7 +264,10 @@ fn imported_generic_options_keep_value_and_borrow_slots_distinct() {
             .unwrap()
             .name
     };
-    let (probe, option) = (closed("Probe"), closed("Option"));
+    let probe = closed("Probe");
+    let crate::DeclarationKind::Interface(contract) = &module.declaration_model(probe).unwrap().kind else { panic!("probe interface") };
+    let crate::IdlType::Named(option) = &contract.methods[0].parameters[0].ty else { panic!("copied enum") };
+    let option = &option.segments[0];
     let fixture = Fixture::new("binding-generic-option", value, value);
     fixture.select("");
     fixture.implementation(
@@ -300,7 +303,7 @@ fn imported_generic_options_keep_value_and_borrow_slots_distinct() {
         extern crate self as binding_admission_host;
         pub mod value; pub mod service;
         #[test] fn real_call() {{
-            use neocogi_com_sdk::{{ComInterface, ComArc, NcStatus, NC_ABI_PASSING_VALUE, NC_ABI_PASSING_OPTIONAL_COM_REF}};
+            use neocogi_com_sdk::{{ComInterface, ComArc, NcStatus, NC_ABI_PASSING_VALUE, NC_ABI_PASSING_TAGGED_BORROW_IN}};
             #[neocogi_com_sdk::com_object(value::Item)] struct Item;
             impl value::Item for Item {{
                 fn value(&self) -> Result<u32, NcStatus> {{ Ok(37) }}
@@ -314,8 +317,17 @@ fn imported_generic_options_keep_value_and_borrow_slots_distinct() {
             // SAFETY: the two parameters are in the generated static table.
             let parameters = unsafe {{ std::slice::from_raw_parts(descriptor.params, 2) }};
             assert_eq!(parameters[0].passing.tag, NC_ABI_PASSING_VALUE);
-            assert_eq!(parameters[1].passing.tag, NC_ABI_PASSING_OPTIONAL_COM_REF);
-            assert_eq!(parameters[1].ty.interface, value::ItemAbi::INTERFACE_ID);
+            assert_eq!(parameters[1].passing.tag, NC_ABI_PASSING_TAGGED_BORROW_IN);
+            let service_type = service::{probe}Abi::IDL_INTERFACE;
+            let neocogi_com_sdk::idl_metadata::MethodType::TaggedBorrow(neocogi_com_sdk::idl_metadata::ValueType::Named(reference)) =
+                service_type.methods[0].parameters[1].ty else {{ panic!("tagged borrow enum metadata") }};
+            let ty = service_type.value(reference.id).unwrap();
+            assert_eq!(parameters[1].ty, neocogi_com_sdk::NcAbiTypeDescriptor::from_abi_type(
+                neocogi_com_sdk::NcAbiType::Aggregate(neocogi_com_sdk::NcAbiDigest::from_static(reference.abi_signature))));
+            let neocogi_com_sdk::idl_metadata::TypeShape::Enum(variants) = ty.shape else {{ panic!("enum") }};
+            let [field] = variants[1].fields else {{ panic!("borrow case") }};
+            let neocogi_com_sdk::idl_metadata::ValueType::BorrowedObject {{ interface, mutable: false }} = field.ty else {{ panic!("shared borrow") }};
+            assert_eq!(interface.iid, value::ItemAbi::IID);
         }}
     "#
         ),

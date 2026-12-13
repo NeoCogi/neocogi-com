@@ -22,7 +22,7 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
         AbiReturnKind::Void => quote! {
             #[doc = "Returns `NcStatus`; success is represented by the returned status and there is no `out` pointer."]
         },
-        AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "Returns `NcStatus`; the `out` pointer is initialized only when the returned status is successful."]
         },
     };
@@ -35,7 +35,7 @@ pub(crate) fn raw_vtable_method_docs(trait_ident: &Ident, method: &AbiMethod) ->
             #[doc = "The callback must be non-null and accept the caller's context. Delivery is synchronous on the calling thread. The callback must finish all uses of the borrowed interface before returning and must never unwind."]
         },
         AbiReturnKind::Void => quote! {},
-        AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "`out` must be valid writable storage that satisfies the call's aliasing rules."]
         },
     };
@@ -82,15 +82,10 @@ fn raw_vtable_arg_docs(arg: &AbiArg) -> Vec<proc_macro2::TokenStream> {
             "Supply a non-null, aligned pointer to an initialized wire record. Keep the record and its active pointees live through the call."
         }
         AbiArgKind::Plain => "Passed by value.",
+        AbiArgKind::TaggedBorrow { .. } => "Supply the signed variant tag and its initialized fields. Keep the exact interface in a borrowed case alive with the required access through the call.",
         AbiArgKind::ComRef { access, .. } => match access {
             InterfaceBorrow::Shared => "Supply two non-null pointers to the exact interface with live shared access through the call.",
-            InterfaceBorrow::OptionalShared => {
-                "Use tag zero for absence or tag one with a live exact shared borrow through the call."
-            }
             InterfaceBorrow::Mutable => "Supply two non-null pointers to the exact interface with exclusive target access through the call.",
-            InterfaceBorrow::OptionalMutable => {
-                "Use tag zero for absence or tag one with a live exact exclusive borrow through the call."
-            }
         },
         AbiArgKind::CopyFromBufferOffset { .. } => {
             "Supply the offset, length and pointer to aligned, initialized wire elements readable through the call. An empty buffer may use a null pointer."
@@ -122,7 +117,7 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
             let access = borrow_access(*mutable);
             vec![literal_doc(
                 format!(
-                    "Tag zero denotes successful absence. A present pair has two non-null pointers to the exact interface and provides {access} for the complete callback without transferring ownership."
+                    "The ordinal tag selects the active enum case. A borrowed case supplies the exact interface with its declared access until the callback returns. The cases can require {access}."
                 ),
                 ok.rust_ty.span(),
             )]
@@ -139,20 +134,19 @@ fn raw_vtable_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
                 ok.rust_ty.span(),
             )]
         }
-        AbiReturnKind::BorrowedResult { mutable, optional, .. } => {
+        AbiReturnKind::BorrowedResult { mutable, .. } => {
             let access = borrow_access(*mutable);
-            let presence = if *optional {
-                "Tag zero denotes successful absence."
-            } else {
-                "A successful required result has two non-null pointers."
-            };
             vec![literal_doc(
                 format!(
-                    "A present pair supplies the exact interface and provides {access} without transferring ownership. Keep the receiver borrow active until the last use of the returned reference. {presence}"
+                    "A present pair supplies the exact interface and provides {access} without transferring ownership. Keep the receiver borrow active until the last use of the returned reference. A successful required result has two non-null pointers."
                 ),
                 ok.rust_ty.span(),
             )]
         }
+        AbiReturnKind::TaggedBorrow { mutable, .. } => vec![literal_doc(
+            format!("The ordinal tag selects the active enum case. A borrowed case keeps its declared access for the lifetime of the receiver borrow. The cases can require {}.", borrow_access(*mutable)),
+            ok.rust_ty.span(),
+        )],
         AbiReturnKind::TaggedSharedOwner { .. } => vec![literal_doc(
             format!(
                 "On success, `out` receives `{}`, a signed tag and its active payload. An owning case transfers one shared credit.",
@@ -186,7 +180,7 @@ pub(crate) fn safe_method_docs(trait_ident: &Ident, method: &AbiMethod, nc: &syn
         AbiReturnKind::Void => quote! {
             #[doc = "This safe wrapper invokes the status-only raw vtable function."]
         },
-        AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
+        AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => quote! {
             #[doc = "This safe wrapper creates an uninitialized ABI out slot, invokes the raw vtable function, and reads the out value only when the returned status is successful."]
         },
     };
@@ -231,7 +225,7 @@ pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path) -> Vec<proc_macro2::To
             format!("- `{ident}` borrows its exact generated message representation; the receiver acquires owned fields before retaining data."),
             ident.span(),
         )],
-        AbiArgKind::Plain => {
+        AbiArgKind::Plain | AbiArgKind::TaggedBorrow { .. } => {
             let rust_ty = &arg.rust_ty;
             vec![literal_doc(
                 format!("- `{ident}` is passed by value as `{rust_ty}`.", rust_ty = rust_ty.to_token_stream()),
@@ -242,9 +236,7 @@ pub(super) fn safe_arg_docs(arg: &AbiArg, nc: &syn::Path) -> Vec<proc_macro2::To
             let interface_ty = interface_ty.as_ref();
             let borrow = match access {
                 InterfaceBorrow::Shared => "a required shared borrow",
-                InterfaceBorrow::OptionalShared => "an optional shared borrow",
                 InterfaceBorrow::Mutable => "a required mutable borrow",
-                InterfaceBorrow::OptionalMutable => "an optional mutable borrow",
             };
             vec![literal_doc(
                 format!(
@@ -294,14 +286,17 @@ fn safe_return_docs(ok: &AbiReturn) -> Vec<proc_macro2::TokenStream> {
                 ok.rust_ty.span(),
             )]
         }
-        AbiReturnKind::BorrowedResult { mutable, optional, .. } => {
+        AbiReturnKind::BorrowedResult { mutable, .. } => {
             let access = borrow_access(*mutable);
-            let presence = if *optional { " Returns `None` for successful absence." } else { "" };
             vec![literal_doc(
-                format!("The returned view provides {access} for the lifetime of the receiver borrow.{presence}"),
+                format!("The returned view provides {access} for the lifetime of the receiver borrow."),
                 ok.rust_ty.span(),
             )]
         }
+        AbiReturnKind::TaggedBorrow { mutable, .. } => vec![literal_doc(
+            format!("The ordinal tag selects the active enum case. A borrowed case keeps its declared access for the lifetime of the receiver borrow. The cases can require {}.", borrow_access(*mutable)),
+            ok.rust_ty.span(),
+        )],
         AbiReturnKind::TaggedSharedOwner { .. } => vec![literal_doc(
             "Returns the active enum variant and takes ownership of its shared credit when present.".to_owned(),
             ok.rust_ty.span(),

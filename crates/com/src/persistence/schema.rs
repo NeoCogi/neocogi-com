@@ -419,6 +419,7 @@ const fn write_type<const N: usize>(out: &mut Bytes<N>, mut ty: ValueType) {
                 out.append(&interface.iid.to_uuid_bytes());
                 out.append(interface.abi_signature);
             }
+            ValueType::BorrowedObject { .. } => panic!("an interface borrow cannot occur in a saved value"),
             ValueType::Option(element) => {
                 out.tag(0x19);
                 ty = *element;

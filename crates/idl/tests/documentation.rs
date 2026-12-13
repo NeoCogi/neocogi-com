@@ -86,7 +86,7 @@ fn readme_factory_contract_and_bootstrap_execute_as_documented() {
     let neocogi_idl::DeclarationKind::Interface(catalog) = &catalog.kind else {
         panic!("expected catalog interface")
     };
-    use neocogi_idl::ReturnPassing::{BorrowedResult, ScopedBorrow};
+    use neocogi_idl::ReturnPassing::TaggedBorrow;
     assert_eq!(
         catalog
             .methods
@@ -94,9 +94,9 @@ fn readme_factory_contract_and_bootstrap_execute_as_documented() {
             .map(|method| (method.name.as_str(), method.return_passing().unwrap()))
             .collect::<Vec<_>>(),
         [
-            ("item", BorrowedResult { mutable: false, optional: true }),
-            ("item_mut", BorrowedResult { mutable: true, optional: true }),
-            ("visit_item", ScopedBorrow { mutable: false }),
+            ("item", TaggedBorrow { mutable: false, scoped: false }),
+            ("item_mut", TaggedBorrow { mutable: true, scoped: false }),
+            ("visit_item", TaggedBorrow { mutable: false, scoped: true }),
         ]
     );
     let generated = neocogi_idl::generate_rust(&graph, "example.optional").unwrap();

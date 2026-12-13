@@ -380,7 +380,18 @@ fn resolve_ordered_modules(modules: Vec<Module>, limits: crate::specialize::budg
                 }
             }
             for field in stored_fields(declaration) {
-                collect_diagnostics(&mut diagnostics, validate_field_form(field.ty, &field.context, field.span));
+                if !field.interface_loan {
+                    collect_diagnostics(&mut diagnostics, validate_field_form(field.ty, &field.context, field.span));
+                } else if !declaration.parameters.is_empty() {
+                    let (IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = field.ty else { unreachable!() };
+                    let possible = matches!(&**target, IdlType::Named(name)
+                        if matches!(name.binding, Binding::Parameter { .. }) || builtin_object(name).is_some()
+                            || name.binding.declaration().is_some_and(|key| authored[key.module].local_symbols.get(&key.name).is_some_and(|symbol| symbol.is_interface())));
+                    if !possible {
+                        diagnostics.push(Diagnostic::new("EIDL060", format!("{} requires an interface borrow", field.context))
+                            .primary(field.span, "invalid interface target"));
+                    }
+                }
             }
         }
     }
@@ -393,10 +404,11 @@ fn resolve_ordered_modules(modules: Vec<Module>, limits: crate::specialize::budg
     let admitted = admit_canonical_origins(&entries)?;
     let values = resolve_value_graph(&entries, &admitted)?;
     let values_with_empty_arrays = values.values_with_empty_arrays();
+    let borrow_values = values.values_reaching(|value| matches!(value, crate::ValueType::BorrowedObject));
     let mut diagnostics = Vec::new();
-    classify_tagged_owner_results(&mut entries, &values, &values_with_empty_arrays, &mut diagnostics);
+    classify_callable_enums(&mut entries, &values, &values_with_empty_arrays, &mut diagnostics);
     for index in 0..entries.len() {
-        if let Err(error) = validate_module(index, &entries, &values, &values_with_empty_arrays) {
+        if let Err(error) = validate_module(index, &entries, &values, &values_with_empty_arrays, &borrow_values) {
             diagnostics.extend(error.diagnostics);
         }
     }
@@ -836,22 +848,34 @@ fn validate_module(
     entries: &[ModuleEntry],
     values: &crate::ValueGraph,
     values_with_empty_arrays: &BTreeSet<&str>,
+    borrow_values: &BTreeSet<&str>,
 ) -> Result<(), ResolutionError> {
     let entry = &entries[index];
     let mut diagnostics = Vec::new();
     for declaration in &entry.module.declarations {
+        if let Some(specialization) = &declaration.specialization {
+            if !matches!(declaration.kind, DeclarationKind::Interface(_))
+                && specialization.arguments.iter().enumerate().any(|(index, argument)| {
+                    reaches_interface_loan(argument, entries, borrow_values)
+                        && !is_direct_borrow_argument(specialization, index, argument, entries)
+                })
+            {
+                let name = crate::type_display::application(specialization, None, true);
+                diagnostics.push(Diagnostic::new("EIDL060", format!("{name} requires an owned field type argument"))
+                    .primary(&declaration.span, "an interface loan can only be passed at a method root"));
+            }
+        }
         for field in stored_fields(declaration) {
             let span = declaration.specialization.as_ref().map_or(field.span, |_| &declaration.span);
-            if let Err(error) = validate_field_type(field.ty, entries, &field.context, span) {
-                diagnostics.extend(error.diagnostics.into_iter().map(|mut diagnostic| {
-                    if let Some(instance) = &declaration.specialization {
-                        let name = crate::type_display::application(instance, None, true);
-                        diagnostic.message = diagnostic.message.replacen(&declaration.name, &name, 1);
-                        diagnostic = diagnostic.secondary(field.span, "field declared here");
-                    }
-                    diagnostic
-                }));
-            }
+            let validation = if field.interface_loan {
+                let (IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = field.ty else { unreachable!() };
+                validate_object_target(target, entries, &field.context, span)
+            } else if reaches_interface_loan(field.ty, entries, borrow_values) {
+                Err(source_error("EIDL060", span, format!("{} requires an owned field", field.context), "an interface loan can only be passed at a method root"))
+            } else {
+                validate_field_type(field.ty, entries, &field.context, span)
+            };
+            collect_field_diagnostics(&mut diagnostics, validation, declaration, field.span);
         }
         match &declaration.kind {
             DeclarationKind::Struct(record) => {
@@ -894,6 +918,26 @@ fn validate_module(
         Ok(())
     } else {
         Err(ResolutionError { diagnostics })
+    }
+}
+
+/// Reports the specialized type at its request while retaining the original
+/// field location. Generated Rust declaration names stay out of diagnostics.
+fn collect_field_diagnostics(
+    diagnostics: &mut Vec<Diagnostic>,
+    validation: Result<(), ResolutionError>,
+    declaration: &Declaration,
+    field: &SourceSpan,
+) {
+    if let Err(error) = validation {
+        diagnostics.extend(error.diagnostics.into_iter().map(|mut diagnostic| {
+            if let Some(instance) = &declaration.specialization {
+                let name = crate::type_display::application(instance, None, true);
+                diagnostic.message = diagnostic.message.replacen(&declaration.name, &name, 1);
+                diagnostic = diagnostic.secondary(field, "field declared here");
+            }
+            diagnostic
+        }));
     }
 }
 
@@ -1426,7 +1470,7 @@ fn validate_methods(
             continue;
         }
         let (message, label) = match method.return_passing() {
-            Some(ReturnPassing::BorrowedResult { .. } | ReturnPassing::ScopedBorrow { .. }) => {
+            Some(ReturnPassing::BorrowedResult { .. } | ReturnPassing::TaggedBorrow { .. }) => {
                 ("a borrowed result cannot accompany writable buffers", "unsupported borrowed result")
             }
             _ => continue,
@@ -1463,6 +1507,10 @@ pub(crate) fn value_fields(declaration: &Declaration) -> Vec<&IdlType> {
 
 /// One stored field use retains source context independently of its type binding.
 struct StoredField<'a> {
+    /// A sole tuple field can borrow an interface at a method root.
+    interface_loan: bool,
+    /// A direct shared owner can move when this case is returned.
+    shared_owner: bool,
     /// Authored or substituted value type under this field's storage rules.
     ty: &'a IdlType,
     /// Original field/tuple location, including template provenance.
@@ -1478,6 +1526,8 @@ fn stored_fields(declaration: &Declaration) -> Vec<StoredField<'_>> {
             .fields
             .iter()
             .map(|field| StoredField {
+                interface_loan: false,
+                shared_owner: false,
                 ty: &field.ty,
                 span: &field.span,
                 context: format!("struct {} field {}", declaration.name, field.name),
@@ -1494,6 +1544,8 @@ fn stored_fields(declaration: &Declaration) -> Vec<StoredField<'_>> {
                         .iter()
                         .enumerate()
                         .map(|(index, ty)| StoredField {
+                            interface_loan: matches!(fields.as_slice(), [IdlType::Borrowed(_) | IdlType::BorrowedMut(_)]),
+                            shared_owner: matches!(fields.as_slice(), [IdlType::ComArc(_)]),
                             ty,
                             span: &variant.span,
                             context: format!("{prefix} {index}"),
@@ -1502,6 +1554,8 @@ fn stored_fields(declaration: &Declaration) -> Vec<StoredField<'_>> {
                     VariantFields::Named(fields) => fields
                         .iter()
                         .map(|field| StoredField {
+                            interface_loan: false,
+                            shared_owner: false,
                             ty: &field.ty,
                             span: &field.span,
                             context: format!("{prefix} {}", field.name),
@@ -1512,6 +1566,67 @@ fn stored_fields(declaration: &Declaration) -> Vec<StoredField<'_>> {
             .collect(),
         DeclarationKind::BitEnum(_) | DeclarationKind::Interface(_) => Vec::new(),
     }
+}
+
+/// Tests the resolved enum's own cases without allocating field diagnostics.
+pub(crate) fn borrowed_enum(declaration: &Declaration) -> bool {
+    matches!(&declaration.kind, DeclarationKind::Enum(enumeration) if enumeration.variants.iter().any(|variant|
+        matches!(&variant.fields, VariantFields::Tuple(fields) if matches!(fields.as_slice(), [IdlType::Borrowed(_) | IdlType::BorrowedMut(_)]))))
+}
+
+/// A value template can substitute a direct borrow for a parameter used as
+/// the sole tuple field of a variant. A nested loan is never a value argument.
+fn is_direct_borrow_argument(
+    specialization: &crate::Specialization,
+    index: usize,
+    argument: &IdlType,
+    entries: &[ModuleEntry],
+) -> bool {
+    if !matches!(argument, IdlType::Borrowed(_) | IdlType::BorrowedMut(_)) {
+        return false;
+    }
+    let key = specialization.template.binding.declaration().expect("bound specialization");
+    let templates = &entries[key.module].module.templates;
+    let template = &templates[crate::declaration_index(templates, &key.name).expect("bound template")];
+    matches!(&template.kind, DeclarationKind::Enum(enumeration) if enumeration.variants.iter().any(|variant|
+        matches!(&variant.fields, VariantFields::Tuple(fields)
+            if matches!(fields.as_slice(), [IdlType::Named(name)]
+                if matches!(name.binding, Binding::Parameter { position } if position as usize == index)))))
+}
+
+/// Storage carries the declaration's generic arguments even when a field does
+/// not use its parameter. Interface handles keep their separate call contracts.
+fn reaches_interface_loan(ty: &IdlType, entries: &[ModuleEntry], borrowed_values: &BTreeSet<&str>) -> bool {
+    match ty {
+        IdlType::Borrowed(_) | IdlType::BorrowedMut(_) => return true,
+        IdlType::Named(_) | IdlType::Array { .. } | IdlType::Vector(_) => {}
+        _ => return false,
+    }
+    let mut work = vec![ty];
+    let mut seen = BTreeSet::new();
+    while let Some(ty) = work.pop() {
+        match ty {
+            IdlType::Named(name) => {
+                if let Ok(symbol) = resolve_named(name, entries) {
+                    let entry = &entries[symbol.module];
+                    let declaration = &entry.module.declarations[symbol.declaration];
+                    if matches!(declaration.kind, DeclarationKind::Interface(_)) || !seen.insert((symbol.module, symbol.declaration)) {
+                        continue;
+                    }
+                    if borrowed_values.contains(entry.declaration_identities[symbol.declaration].qualified_name.as_str()) {
+                        return true;
+                    }
+                    if let Some(specialization) = &declaration.specialization {
+                        work.extend(&specialization.arguments);
+                    }
+                }
+            }
+            IdlType::Array { element, .. } | IdlType::Vector(element) => work.push(element),
+            IdlType::Borrowed(_) | IdlType::BorrowedMut(_) => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Storage ownership form is independent of declaration lookup and specialization.
@@ -1722,7 +1837,8 @@ fn resolve_value_graph(entries: &[ModuleEntry], admitted: &HashMap<String, Canon
             }
             IdlType::Vector(value) => V::Sequence(Box::new(field(value, entries)?)),
             IdlType::Array { element, len } => V::Array(Box::new(field(element, entries)?), *len),
-            IdlType::Borrowed(_) | IdlType::BorrowedMut(_) | IdlType::Slice(_) | IdlType::OutputSlice(_) | IdlType::UnsizedSlice(_) => V::Unit,
+            IdlType::Borrowed(_) | IdlType::BorrowedMut(_) => V::BorrowedObject,
+            IdlType::Slice(_) | IdlType::OutputSlice(_) | IdlType::UnsizedSlice(_) => V::Unit,
         })
     }
     let mut graph = crate::ValueGraph::default();
@@ -1839,14 +1955,22 @@ fn validate_parameter(
     let payload = parameter.payload();
     let span = type_span(ty).unwrap_or(&parameter.span);
     match parameter.passing() {
+        Some(ParameterPassing::TaggedBorrow) => Ok(()),
         Some(
-            ParameterPassing::SharedBorrow { optional: true }
-            | ParameterPassing::MutableBorrow { .. }
+            ParameterPassing::MutableBorrow
             | ParameterPassing::OwnerBorrow(_)
             | ParameterPassing::ConsumingBox,
         ) => validate_object_target(payload, entries, context, span),
-        Some(ParameterPassing::SharedBorrow { optional: false } | ParameterPassing::BorrowedText) => Ok(()),
+        Some(ParameterPassing::SharedBorrow | ParameterPassing::BorrowedText) => Ok(()),
         Some(ParameterPassing::BorrowedValue) => {
+            if let IdlType::Named(name) = payload {
+                if let Ok(symbol) = resolve_named(name, entries) {
+                    let declaration = &entries[symbol.module].module.declarations[symbol.declaration];
+                    if borrowed_enum(declaration) {
+                        return Err(source_error("EIDL061", span, format!("{context} must pass an enum with an interface borrow by value"), "extra reference to a borrowed enum"));
+                    }
+                }
+            }
             if contains_boxed_owner(payload, entries, values) {
                 return Err(boxed_field_in_wire(context, span));
             }
@@ -1899,14 +2023,23 @@ pub(crate) fn scoped_result_shape_error(method: &Method, context: &str) -> Resol
     source_error(
         "EIDL062",
         &method.span,
-        format!("{context}: #[scoped] requires Option<&I> or Option<&mut I>"),
-        "a scoped callback needs an optional borrowed interface",
+        format!("{context}: #[scoped] requires an enum with a borrowed interface case"),
+        "a case needs one interface borrow as its sole tuple field",
     )
 }
 
-/// Selects shared transfer from the closed enum's fields once all declarations
-/// are available. A direct tuple field is the sole owner in its active case.
-fn classify_tagged_owner_results(
+/// Capabilities selected by the enum's own cases, before method direction.
+#[derive(Clone, Copy, Default)]
+struct EnumCases {
+    /// A borrow case exists and at least one such case may need exclusive access.
+    borrow: Option<bool>,
+    /// A case can transfer one independent strong owner.
+    shared_owner: bool,
+}
+
+/// Classifies a bound enum once. Each variant can contain one direct
+/// interface capability or the copied fields of an ordinary enum case.
+fn classify_callable_enums(
     entries: &mut [ModuleEntry],
     values: &crate::ValueGraph,
     values_with_empty_arrays: &BTreeSet<&str>,
@@ -1915,86 +2048,83 @@ fn classify_tagged_owner_results(
     let mut checked = HashMap::new();
     for module in 0..entries.len() {
         for declaration in 0..entries[module].module.declarations.len() {
-            let DeclarationKind::Interface(interface) = &entries[module].module.declarations[declaration].kind else {
-                continue;
-            };
-            for index in 0..interface.methods.len() {
-                let owner_result = {
-                    let DeclarationKind::Interface(interface) = &entries[module].module.declarations[declaration].kind else {
-                        unreachable!();
-                    };
-                    let method = &interface.methods[index];
-                    if method.return_passing() != Some(ReturnPassing::Copied) {
-                        continue;
-                    }
-                    let IdlType::Named(name) = &method.output else { continue };
-                    if name.is_str() || builtin_object(name).is_some() {
-                        continue;
-                    }
-                    let Ok(symbol) = resolve_named(name, entries) else { continue };
-                    let key = (symbol.module, symbol.declaration);
-                    if let Some(&owner) = checked.get(&key) {
-                        owner
-                    } else {
-                        let definition = &entries[symbol.module].module.declarations[symbol.declaration];
-                        let owner = matches!(&definition.kind, DeclarationKind::Enum(enumeration) if enumeration.variants.iter()
-                            .any(|variant| matches!(&variant.fields, VariantFields::Tuple(fields) if matches!(fields.as_slice(), [IdlType::ComArc(_)]))));
-                        if owner {
-                            let context = format!("{}::{} result", entries[module].module.declarations[declaration].name, method.name);
-                            collect_diagnostics(
-                                diagnostics,
-                                validate_tagged_owner_result(&method.output, entries, values, values_with_empty_arrays, &context, &name.span),
-                            );
-                        }
-                        checked.insert(key, owner);
-                        owner
-                    }
+            let DeclarationKind::Interface(interface) = &entries[module].module.declarations[declaration].kind else { continue };
+            for method in 0..interface.methods.len() {
+                let DeclarationKind::Interface(interface) = &entries[module].module.declarations[declaration].kind else {
+                    unreachable!()
                 };
-                if owner_result {
-                    let DeclarationKind::Interface(interface) = &mut entries[module].module.declarations[declaration].kind else {
-                        unreachable!();
-                    };
-                    interface.methods[index].return_passing = Some(ReturnPassing::TaggedSharedOwner);
+                let signature = &interface.methods[method];
+                let mut inputs = Vec::new();
+                for (index, parameter) in signature.parameters.iter().enumerate() {
+                    if parameter.passing() != Some(ParameterPassing::Copied) {
+                        continue;
+                    }
+                    let cases = callable_enum_cases(&parameter.ty, entries, values, values_with_empty_arrays, &mut checked, diagnostics);
+                    if !cases.shared_owner && cases.borrow.is_some() {
+                        inputs.push(index);
+                    }
+                }
+                let mut result = None;
+                if signature.return_passing() == Some(ReturnPassing::Copied) {
+                    let cases = callable_enum_cases(&signature.output, entries, values, values_with_empty_arrays, &mut checked, diagnostics);
+                    if let Some(mutable) = cases.borrow {
+                        if !signature.is_scoped() || !cases.shared_owner {
+                            result = Some(ReturnPassing::TaggedBorrow { mutable, scoped: signature.is_scoped() });
+                        }
+                    } else if cases.shared_owner {
+                        result = Some(ReturnPassing::TaggedSharedOwner);
+                    }
+                }
+                let DeclarationKind::Interface(interface) = &mut entries[module].module.declarations[declaration].kind else { unreachable!() };
+                let signature = &mut interface.methods[method];
+                for index in inputs {
+                    signature.parameters[index].passing = Some(ParameterPassing::TaggedBorrow);
+                }
+                if let Some(passing) = result {
+                    signature.return_passing = Some(passing);
                 }
             }
         }
     }
 }
 
-/// Checks each possible active case of a shared owner result. Other cases use
-/// the ordinary copied value rules, including validation of array elements.
-fn validate_tagged_owner_result(
+/// Checks the fields of a bound callable enum without using the template name.
+fn callable_enum_cases(
     ty: &IdlType,
     entries: &[ModuleEntry],
     values: &crate::ValueGraph,
     values_with_empty_arrays: &BTreeSet<&str>,
-    context: &str,
-    span: &SourceSpan,
-) -> Result<(), ResolutionError> {
-    let IdlType::Named(name) = ty else { unreachable!("tagged owner result has a closed declaration") };
-    let symbol = resolve_named(name, entries)?;
-    let definition = &entries[symbol.module].module.declarations[symbol.declaration];
-    let DeclarationKind::Enum(enumeration) = &definition.kind else { unreachable!("tagged owner result is an enum") };
-    for variant in &enumeration.variants {
-        let fields = match &variant.fields {
-            VariantFields::Unit => continue,
-            VariantFields::Tuple(fields) => {
-                if let [IdlType::ComArc(target)] = fields.as_slice() {
-                    validate_object_target(target, entries, context, span)?;
-                    continue;
-                }
-                for field in fields {
-                    validate_value_type(field, entries, values, values_with_empty_arrays, context, span)?;
-                }
-                continue;
-            }
-            VariantFields::Named(fields) => fields,
-        };
-        for field in fields {
-            validate_value_type(&field.ty, entries, values, values_with_empty_arrays, context, span)?;
-        }
+    checked: &mut HashMap<(usize, usize), EnumCases>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> EnumCases {
+    let IdlType::Named(name) = ty else { return EnumCases::default() };
+    if name.binding.projection().is_none() {
+        return EnumCases::default();
     }
-    Ok(())
+    let Ok(symbol) = resolve_named(name, entries) else { return EnumCases::default() };
+    *checked.entry((symbol.module, symbol.declaration)).or_insert_with(|| {
+        let definition = &entries[symbol.module].module.declarations[symbol.declaration];
+        let DeclarationKind::Enum(enumeration) = &definition.kind else { return EnumCases::default() };
+        let mut cases = EnumCases::default();
+        for variant in &enumeration.variants {
+            match &variant.fields {
+                VariantFields::Tuple(fields) if matches!(fields.as_slice(), [IdlType::BorrowedMut(_)]) => cases.borrow = Some(true),
+                VariantFields::Tuple(fields) if matches!(fields.as_slice(), [IdlType::Borrowed(_)]) => { cases.borrow.get_or_insert(false); }
+                VariantFields::Tuple(fields) if matches!(fields.as_slice(), [IdlType::ComArc(_)]) => cases.shared_owner = true,
+                _ => {}
+            }
+        }
+        if cases.borrow.is_some() || cases.shared_owner {
+            for field in stored_fields(definition) {
+                if !field.interface_loan && !field.shared_owner {
+                    let span = definition.specialization.as_ref().map_or(field.span, |_| &definition.span);
+                    let validation = validate_value_type(field.ty, entries, values, values_with_empty_arrays, &field.context, span);
+                    collect_field_diagnostics(diagnostics, validation, definition, field.span);
+                }
+            }
+        }
+        cases
+    })
 }
 
 /// Validates result payload and distinguishes receiver-bound borrows from scoped callbacks.
@@ -2008,10 +2138,10 @@ fn validate_result(
     let ty = &method.output;
     let passing = method.return_passing();
     let span = type_span(ty).unwrap_or(&method.span);
-    if method.is_scoped() && !matches!(passing, Some(ReturnPassing::ScopedBorrow { .. })) {
+    if method.is_scoped() && !matches!(passing, Some(ReturnPassing::TaggedBorrow { scoped: true, .. })) {
         return Err(scoped_result_shape_error(method, context));
     }
-    if matches!(passing, Some(ReturnPassing::BorrowedResult { mutable: true, .. })) && method.receiver != crate::Receiver::Mutable {
+    if matches!(passing, Some(ReturnPassing::BorrowedResult { mutable: true, .. } | ReturnPassing::TaggedBorrow { mutable: true, scoped: false })) && method.receiver != crate::Receiver::Mutable {
         return Err(source_error(
             "EIDL062",
             span,
@@ -2022,13 +2152,12 @@ fn validate_result(
     match passing {
         Some(ReturnPassing::Unit) => Ok(()),
         Some(ReturnPassing::Copied) => validate_value_type(ty, entries, values, values_with_empty_arrays, context, span),
-        Some(ReturnPassing::TaggedSharedOwner) => Ok(()),
+        Some(ReturnPassing::TaggedSharedOwner | ReturnPassing::TaggedBorrow { .. }) => Ok(()),
         Some(
             ReturnPassing::SharedOwner
             | ReturnPassing::BoxOwner
             | ReturnPassing::SharedObserver
-            | ReturnPassing::BorrowedResult { .. }
-            | ReturnPassing::ScopedBorrow { .. },
+            | ReturnPassing::BorrowedResult { .. },
         ) => validate_object_target(method.return_payload(), entries, context, span),
         None => {
             let (message, label) = match ty {
@@ -2130,8 +2259,8 @@ fn fingerprint_modules(entries: &[ModuleEntry]) -> Result<Vec<ContractDigests>, 
 /// This compiler/build-time encoding revision is independent of runtime and
 /// the native ABI version. Documentation checks use this same prefix;
 /// changing source provenance or Cargo name mangling must not change its bytes.
-/// Revision 26 gives optional interface borrows a signed tag and active payload.
-pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v26\0";
+/// Revision 27 uses resolved enum declarations for all tagged interface borrows.
+pub const MODULE_ABI_ENCODING_DOMAIN: &[u8] = b"neocogi-idl:module-abi:v27\0";
 
 /// Encodes the native contract and its Rust-only projection in canonical order.
 fn encode_module(index: usize, entries: &[ModuleEntry], dependencies: &[(usize, ContractDigests)]) -> Result<ContractDigests, ResolutionError> {
@@ -2360,10 +2489,9 @@ fn encode_methods(
         for parameter in &method.parameters {
             encoder.text(&parameter.name, &entries[scope.module].name)?;
             let passing = match parameter.passing() {
-                Some(ParameterPassing::SharedBorrow { optional: false }) => Some(TypeTag::SharedBorrow),
-                Some(ParameterPassing::SharedBorrow { optional: true }) => Some(TypeTag::OptionalSharedBorrow),
-                Some(ParameterPassing::MutableBorrow { optional: false }) => Some(TypeTag::MutableBorrow),
-                Some(ParameterPassing::MutableBorrow { optional: true }) => Some(TypeTag::OptionalMutableBorrow),
+                Some(ParameterPassing::SharedBorrow) => Some(TypeTag::SharedBorrow),
+                Some(ParameterPassing::TaggedBorrow) => Some(TypeTag::TaggedBorrowIn),
+                Some(ParameterPassing::MutableBorrow) => Some(TypeTag::MutableBorrow),
                 Some(ParameterPassing::OwnerBorrow(crate::model::OwnerBorrowKind::Shared)) => Some(TypeTag::SharedOwnerBorrow),
                 Some(ParameterPassing::OwnerBorrow(crate::model::OwnerBorrowKind::Weak)) => Some(TypeTag::WeakOwnerBorrow),
                 Some(ParameterPassing::OwnerBorrow(crate::model::OwnerBorrowKind::Boxed)) => Some(TypeTag::BoxedOwnerBorrow),
@@ -2378,12 +2506,10 @@ fn encode_methods(
         }
         let passing = match method.return_passing() {
             Some(ReturnPassing::TaggedSharedOwner) => Some(TypeTag::TaggedSharedOwner),
-            Some(ReturnPassing::BorrowedResult { mutable: false, optional: false }) => Some(TypeTag::SharedBorrowOut),
-            Some(ReturnPassing::BorrowedResult { mutable: false, optional: true }) => Some(TypeTag::OptionalSharedBorrowOut),
-            Some(ReturnPassing::BorrowedResult { mutable: true, optional: false }) => Some(TypeTag::MutableBorrowOut),
-            Some(ReturnPassing::BorrowedResult { mutable: true, optional: true }) => Some(TypeTag::OptionalMutableBorrowOut),
-            Some(ReturnPassing::ScopedBorrow { mutable: false }) => Some(TypeTag::ScopedBorrow),
-            Some(ReturnPassing::ScopedBorrow { mutable: true }) => Some(TypeTag::ScopedMutableBorrow),
+            Some(ReturnPassing::BorrowedResult { mutable: false }) => Some(TypeTag::SharedBorrowOut),
+            Some(ReturnPassing::BorrowedResult { mutable: true }) => Some(TypeTag::MutableBorrowOut),
+            Some(ReturnPassing::TaggedBorrow { scoped: false, .. }) => Some(TypeTag::TaggedBorrowOut),
+            Some(ReturnPassing::TaggedBorrow { scoped: true, .. }) => Some(TypeTag::ScopedTaggedBorrow),
             _ => None,
         };
         if let Some(passing) = passing {
@@ -2435,24 +2561,12 @@ enum TypeTag {
     BorrowedMut = 17,
     /// A required, shared-only interface input.
     SharedBorrow = 18,
-    /// An optional, shared-only interface input.
-    OptionalSharedBorrow = 19,
     /// A required, mutable interface input.
     MutableBorrow = 20,
-    /// An optional shared borrow delivered by a synchronous callback.
-    ScopedBorrow = 22,
     /// A required shared result borrowed from the receiver.
     SharedBorrowOut = 23,
-    /// An optional shared result borrowed from the receiver.
-    OptionalSharedBorrowOut = 24,
     /// A required whole-value exclusive result borrowed from the receiver.
     MutableBorrowOut = 25,
-    /// An optional whole-value exclusive result borrowed from the receiver.
-    OptionalMutableBorrowOut = 26,
-    /// An optional whole-value exclusive input borrow.
-    OptionalMutableBorrow = 27,
-    /// An optional whole-value exclusive borrow delivered by a synchronous callback.
-    ScopedMutableBorrow = 28,
     /// A required borrow retaining an existing Arc credit.
     SharedOwnerBorrow = 29,
     /// A required borrow retaining an existing weak credit.
@@ -2461,6 +2575,12 @@ enum TypeTag {
     BoxedOwnerBorrow = 31,
     /// A tagged result with shared ownership transferred by its active case.
     TaggedSharedOwner = 32,
+    /// A tagged enum whose active case can lend an interface through a call.
+    TaggedBorrowIn = 33,
+    /// A tagged enum whose borrow carries the receiver's lifetime.
+    TaggedBorrowOut = 34,
+    /// A tagged enum delivered with a callback-bounded lifetime.
+    ScopedTaggedBorrow = 35,
 }
 
 /// Encodes one recursively structured ABI type.

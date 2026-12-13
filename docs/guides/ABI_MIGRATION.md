@@ -88,8 +88,8 @@ Generated methods and native restore each transfer an owner on success.
 The host puts a raw owner in the native restore output slot and the SDK adopts
 and projects it to the requested interface. A shared-owner enum result writes the enum tag and the active case. An
 owning case contains the two-word owner.
-Optional borrowed inputs, ordinary outputs, and scoped callback arguments use
-the tagged optional borrow record. Bind the factory once with `bind_root::<T>()`
+Borrowed enum inputs, ordinary outputs, and scoped callback arguments use
+the signed ordinal tag and the active union case of the declared enum. Bind the factory once with `bind_root::<T>()`
 and call `acquire()` on that handle for each independent factory reference.
 Shared fields in borrowed aggregate wires use `NcSharedBorrow` from an exact
 owner. The fixtures can also check explicitly authored `NcRawSharedBorrow`

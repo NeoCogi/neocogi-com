@@ -28,9 +28,8 @@ pub(crate) fn expand(bound: Vec<(Module, HashMap<String, Symbol>)>, limits: Limi
         let mut items = Vec::with_capacity(declarations.len());
         for declaration in declarations {
             if declaration.parameters.is_empty() {
-                items.push(AuthoredWork::Ordinary(declaration));
+                items.push(declaration);
             } else {
-                items.push(AuthoredWork::Template(module.templates.len()));
                 module.templates.push(declaration);
             }
         }
@@ -46,18 +45,18 @@ pub(crate) fn expand(bound: Vec<(Module, HashMap<String, Symbol>)>, limits: Limi
         budget: Budget::new(limits),
     };
     for (index, items) in work.into_iter().enumerate() {
-        for item in items {
-            match item {
-                AuthoredWork::Template(row) => {
-                    let template = &expansion.modules[index].templates[row];
-                    expansion.validate_scoped_template_methods(template)?;
-                }
-                AuthoredWork::Ordinary(mut declaration) => {
-                    normalize_declaration(&mut declaration)?;
-                    expansion.lower_declaration(index, &mut declaration, 0, Descent::default(), false)?;
-                    expansion.modules[index].declarations.push(declaration);
-                }
-            }
+        for mut declaration in items {
+            normalize_declaration(&mut declaration)?;
+            expansion.lower_declaration(index, &mut declaration, 0, Descent::default(), false)?;
+            expansion.modules[index].declarations.push(declaration);
+        }
+    }
+    let declarations = expansion.modules.iter().enumerate()
+        .flat_map(|(index, module)| module.declarations.iter().chain(&module.templates).map(move |declaration| ((index, declaration.name.as_str()), declaration)))
+        .collect::<HashMap<_, _>>();
+    for module in &expansion.modules {
+        for template in &module.templates {
+            validate_scoped_template_methods(template, &declarations)?;
         }
     }
     // Template names do not denote runtime interfaces. Closed references have
@@ -86,14 +85,6 @@ pub(crate) fn expand(bound: Vec<(Module, HashMap<String, Symbol>)>, limits: Limi
     Ok(expansion.modules)
 }
 
-/// Visits authored declarations in their original diagnostic order.
-enum AuthoredWork {
-    /// Body to normalize, lower and move into the concrete output.
-    Ordinary(Declaration),
-    /// Row of a newly bound raw template kept available for generated copies.
-    Template(usize),
-}
-
 /// Mutable compiler worklist; raw templates stay immutable during substitution.
 struct Expansion {
     /// Authored names and identities by bound module index.
@@ -117,33 +108,45 @@ struct Instance {
     span: SourceSpan,
 }
 
-impl Expansion {
-    /// Rejects impossible scoped callback result shapes while leaving target checking
-    /// and parameter-dependent shapes to the closed method validator.
-    fn validate_scoped_template_methods(&self, declaration: &Declaration) -> Result<(), ResolutionError> {
-        let DeclarationKind::Interface(interface) = &declaration.kind else {
-            return Ok(());
-        };
-        let is_parameter = |ty: &IdlType| matches!(ty, IdlType::Named(name) if matches!(name.binding, Binding::Parameter { .. }));
-        // The eventual normalization turns a borrow of an unsized slice into
-        // a buffer. It cannot be an interface loan even in an open template.
-        let is_loan = |ty: &IdlType| matches!(
-            ty, IdlType::Borrowed(target) | IdlType::BorrowedMut(target)
-                if !matches!(target.as_ref(), IdlType::UnsizedSlice(_))
-        );
-        for method in interface.methods.iter().filter(|method| method.is_scoped()) {
-            let possible = is_parameter(&method.output)
-                || self.standard_option_payload(&method.output).is_some_and(|payload| {
-                    is_parameter(payload) || is_loan(payload)
-                });
-            if !possible {
-                let context = format!("{}::{} result", declaration.name, method.name);
-                return Err(crate::resolve::scoped_result_shape_error(method, &context));
+/// Rejects impossible scoped callback result shapes while leaving target checking
+/// and parameter-dependent shapes to the closed method validator.
+fn validate_scoped_template_methods(declaration: &Declaration, declarations: &HashMap<(usize, &str), &Declaration>) -> Result<(), ResolutionError> {
+    let DeclarationKind::Interface(interface) = &declaration.kind else {
+        return Ok(());
+    };
+    let is_parameter = |ty: &IdlType| matches!(ty, IdlType::Named(name) if matches!(name.binding, Binding::Parameter { .. }));
+    let possible_borrow = |ty: &IdlType| {
+        is_parameter(ty) || matches!(ty, IdlType::Borrowed(target) | IdlType::BorrowedMut(target)
+            if !matches!(target.as_ref(), IdlType::UnsizedSlice(_)))
+    };
+    let enum_application = |ty: &IdlType| {
+        let IdlType::Named(name) = ty else { return false };
+        let Some(key) = name.binding.declaration() else { return false };
+        let Some(template) = declarations.get(&(key.module, key.name.as_str())) else { return false };
+        let DeclarationKind::Enum(enumeration) = &template.kind else { return false };
+        let cases = enumeration.variants.iter().filter_map(|variant| {
+            let VariantFields::Tuple(fields) = &variant.fields else { return None };
+            let [field] = fields.as_slice() else { return None };
+            if let IdlType::Named(parameter) = field {
+                if let Binding::Parameter { position } = parameter.binding {
+                    return name.arguments.get(position as usize);
+                }
             }
+            Some(field)
+        });
+        cases.clone().any(possible_borrow) && !cases.into_iter().any(|field| matches!(field, IdlType::ComArc(_)))
+    };
+    for method in interface.methods.iter().filter(|method| method.is_scoped()) {
+        let possible = is_parameter(&method.output) || enum_application(&method.output);
+        if !possible {
+            let context = format!("{}::{} result", declaration.name, method.name);
+            return Err(crate::resolve::scoped_result_shape_error(method, &context));
         }
-        Ok(())
     }
+    Ok(())
+}
 
+impl Expansion {
     /// Reads the identity and interface kind of a bound declaration.
     fn declaration_facts(&self, name: &NamedType) -> Result<(NcGuid, bool), ResolutionError> {
         let key = name.binding.declaration().ok_or_else(|| failure(&name.span, "expected a bound declaration"))?;
@@ -211,20 +214,7 @@ impl Expansion {
     fn lower_declaration(&mut self, target: usize, declaration: &mut Declaration, depth: usize, at: Descent, generated: bool) -> Result<(), ResolutionError> {
         let span = std::mem::replace(&mut declaration.span, SourceSpan::placeholder());
         self.classify_methods(declaration)?;
-        let mut lower = |ty: &mut IdlType| self.lower_type(target, ty, depth, at, generated, &span);
-        if let DeclarationKind::Interface(interface) = &mut declaration.kind {
-            for base in &mut interface.bases {
-                visit_named(base, &mut lower)?;
-            }
-            for method in &mut interface.methods {
-                for parameter in &mut method.parameters {
-                    lower(parameter.call_type_mut())?;
-                }
-                lower(method.call_result_type_mut())?;
-            }
-        } else {
-            visit_types(declaration, &mut lower)?;
-        }
+        visit_types(declaration, &mut |ty| self.lower_type(target, ty, depth, at, generated, &span))?;
         declaration.span = span;
         Ok(())
     }
@@ -236,15 +226,9 @@ impl Expansion {
         };
         for method in &mut interface.methods {
             for parameter in &mut method.parameters {
-                let payload = self.standard_option_payload(&parameter.ty)
-                    .filter(|ty| matches!(ty, IdlType::Borrowed(_) | IdlType::BorrowedMut(_)));
-                parameter.passing = self.parameter_passing(payload.unwrap_or(&parameter.ty), payload.is_some())?;
+                parameter.passing = self.parameter_passing(&parameter.ty)?;
             }
-            let payload = self.standard_option_payload(&method.output).filter(|ty| {
-                matches!(ty, IdlType::Borrowed(_) | IdlType::BorrowedMut(_))
-            });
-            let optional = payload.is_some();
-            let ty = payload.unwrap_or(&method.output);
+            let ty = &method.output;
             method.return_passing = match ty {
                 IdlType::Unit => Some(ReturnPassing::Unit),
                 IdlType::Scalar(_) | IdlType::Named(_) | IdlType::Array { .. } => Some(ReturnPassing::Copied),
@@ -253,31 +237,12 @@ impl Expansion {
                 IdlType::ComWeak(_) => Some(ReturnPassing::SharedObserver),
                 IdlType::Borrowed(_) | IdlType::BorrowedMut(_) => {
                     let mutable = matches!(ty, IdlType::BorrowedMut(_));
-                    Some(if method.is_scoped() && optional {
-                        ReturnPassing::ScopedBorrow { mutable }
-                    } else {
-                        ReturnPassing::BorrowedResult { mutable, optional }
-                    })
+                    Some(ReturnPassing::BorrowedResult { mutable })
                 }
                 _ => None,
             };
         }
         Ok(())
-    }
-
-    /// Reads the payload of the bundled Option application chosen by binding.
-    fn standard_option_payload<'a>(&self, ty: &'a IdlType) -> Option<&'a IdlType> {
-        let IdlType::Named(named) = ty else { return None };
-        let Binding::Application { template, .. } = &named.binding else {
-            return None;
-        };
-        if !crate::standard::is_optional_declaration(&self.modules[template.module].name, &template.name) {
-            return None;
-        }
-        let [payload] = named.arguments.as_slice() else {
-            unreachable!("binding checked standard Option arity");
-        };
-        Some(payload)
     }
 
     /// Identifies the interface contract selected for a borrowed target.
@@ -287,12 +252,11 @@ impl Expansion {
 
     /// Selects the semantic input from its bound source owner. Closed validation
     /// diagnoses unsupported shapes that have no passing rule.
-    fn parameter_passing(&self, ty: &IdlType, optional: bool) -> Result<Option<ParameterPassing>, ResolutionError> {
+    fn parameter_passing(&self, ty: &IdlType) -> Result<Option<ParameterPassing>, ResolutionError> {
         let passing = match ty {
             IdlType::Scalar(_) | IdlType::Named(_) | IdlType::Array { .. } => ParameterPassing::Copied,
             IdlType::Slice(_) => ParameterPassing::InputBuffer,
             IdlType::OutputSlice(_) => ParameterPassing::OutputBuffer,
-            IdlType::Borrowed(_) if optional => ParameterPassing::SharedBorrow { optional },
             IdlType::Borrowed(target) => match target.as_ref() {
                 IdlType::ComArc(_) => ParameterPassing::OwnerBorrow(crate::model::OwnerBorrowKind::Shared),
                 IdlType::ComWeak(_) => ParameterPassing::OwnerBorrow(crate::model::OwnerBorrowKind::Weak),
@@ -300,14 +264,14 @@ impl Expansion {
                 IdlType::Named(name) if name.is_str() => ParameterPassing::BorrowedText,
                 IdlType::Named(name) => {
                     if self.is_interface_target(name)? {
-                        ParameterPassing::SharedBorrow { optional: false }
+                        ParameterPassing::SharedBorrow
                     } else {
                         ParameterPassing::BorrowedValue
                     }
                 }
                 _ => return Ok(None),
             },
-            IdlType::BorrowedMut(_) => ParameterPassing::MutableBorrow { optional },
+            IdlType::BorrowedMut(_) => ParameterPassing::MutableBorrow,
             IdlType::ComBox(_) => ParameterPassing::ConsumingBox,
             _ => return Ok(None),
         };

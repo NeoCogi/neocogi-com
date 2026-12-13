@@ -157,11 +157,6 @@ pub enum NcAbiPassing {
         /// Threading capability preserved by ownership transfer.
         mode: NcAbiThreadingMode,
     },
-    /// Optional borrowed COM interface valid for the current call.
-    OptionalComRef {
-        /// Threading capability of a present borrowed pointer.
-        mode: NcAbiThreadingMode,
-    },
     /// Required live interface borrow allowing mutable receiver calls.
     ComMut {
         /// Threading capability of the mutable borrow source.
@@ -169,38 +164,19 @@ pub enum NcAbiPassing {
     },
     /// A tagged enum result whose active case can transfer a shared owner.
     TaggedSharedOwnerOut,
-    /// Optional live shared borrow delivered to a synchronous callback.
-    ScopedComRefOut {
-        /// Threading capability of a present borrow during delivery.
-        mode: NcAbiThreadingMode,
-    },
+    /// Tagged input whose active case can borrow an interface for the call.
+    TaggedBorrowIn,
+    /// Tagged output whose active case borrows from the receiver.
+    TaggedBorrowOut,
+    /// Tagged output delivered through a synchronous callback.
+    ScopedTaggedBorrow,
     /// Required shared target borrow tied to the receiver borrow.
     ComRefOut {
         /// Threading capability of the borrow.
         mode: NcAbiThreadingMode,
     },
-    /// Optional shared target borrow tied to the receiver borrow.
-    OptionalComRefOut {
-        /// Threading capability of the borrow.
-        mode: NcAbiThreadingMode,
-    },
     /// Required exclusive target borrow tied to the receiver borrow.
     ComMutOut {
-        /// Threading capability of the borrow.
-        mode: NcAbiThreadingMode,
-    },
-    /// Optional exclusive target borrow tied to the receiver borrow.
-    OptionalComMutOut {
-        /// Threading capability of the borrow.
-        mode: NcAbiThreadingMode,
-    },
-    /// Optional exclusive target borrow supplied for the call.
-    OptionalComMut {
-        /// Threading capability of the borrow.
-        mode: NcAbiThreadingMode,
-    },
-    /// Optional exclusive target borrow delivered to a synchronous callback.
-    ScopedComMutOut {
         /// Threading capability of the borrow.
         mode: NcAbiThreadingMode,
     },
@@ -364,8 +340,7 @@ pub const NC_ABI_PASSING_COM_REF: u32 = 0x05;
 pub const NC_ABI_PASSING_COM_ARC_OUT: u32 = 0x06;
 /// Call-scoped pointer to a recursively lowered raw value representation.
 pub const NC_ABI_PASSING_BORROWED_VALUE: u32 = 0x07;
-/// Optional borrowed interface input.
-pub const NC_ABI_PASSING_OPTIONAL_COM_REF: u32 = 0x08;
+// Passing tag 0x08 is reserved.
 // Passing tag 0x09 is reserved for the retired writable boxed input slot.
 /// Exclusive owner output transferred through an out slot.
 pub const NC_ABI_PASSING_COM_BOX_OUT: u32 = 0x0a;
@@ -378,21 +353,16 @@ pub const NC_ABI_PASSING_OUTPUT_BUFFER: u32 = 0x0c;
 pub const NC_ABI_PASSING_COM_MUT: u32 = 0x0e;
 /// Tagged enum output with a transferred shared credit in each owning case.
 pub const NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT: u32 = 0x0f;
-/// Optional shared borrow delivered once through a synchronous callback.
-pub const NC_ABI_PASSING_SCOPED_COM_REF_OUT: u32 = 0x10;
+// Passing tag 0x10 is reserved.
 
 /// Required shared target borrow tied to the receiver borrow.
 pub const NC_ABI_PASSING_COM_REF_OUT: u32 = 0x11;
-/// Optional shared target borrow tied to the receiver borrow.
-pub const NC_ABI_PASSING_OPTIONAL_COM_REF_OUT: u32 = 0x12;
+// Passing tag 0x12 is reserved.
 /// Required exclusive target borrow tied to the receiver borrow.
 pub const NC_ABI_PASSING_COM_MUT_OUT: u32 = 0x13;
-/// Optional exclusive target borrow tied to the receiver borrow.
-pub const NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT: u32 = 0x14;
-/// Optional exclusive target borrow supplied for the call.
-pub const NC_ABI_PASSING_OPTIONAL_COM_MUT: u32 = 0x15;
-/// Optional exclusive target borrow delivered to a synchronous callback.
-pub const NC_ABI_PASSING_SCOPED_COM_MUT_OUT: u32 = 0x16;
+// Passing tag 0x14 is reserved.
+// Passing tag 0x15 is reserved.
+// Passing tag 0x16 is reserved.
 /// Exclusive owner input transferred as a by-value raw object/table pair.
 pub const NC_ABI_PASSING_COM_BOX_IN: u32 = 0x17;
 /// Required borrowed Arc owner pair.
@@ -401,6 +371,13 @@ pub const NC_ABI_PASSING_SHARED_OWNER_BORROW: u32 = 0x18;
 pub const NC_ABI_PASSING_WEAK_OWNER_BORROW: u32 = 0x19;
 /// Required borrowed boxed owner pair.
 pub const NC_ABI_PASSING_BOXED_OWNER_BORROW: u32 = 0x1a;
+
+/// Tagged input whose active case can borrow an interface for the call.
+pub const NC_ABI_PASSING_TAGGED_BORROW_IN: u32 = 0x1b;
+/// Tagged output whose active case borrows from the receiver.
+pub const NC_ABI_PASSING_TAGGED_BORROW_OUT: u32 = 0x1c;
+/// Tagged enum output delivered through a synchronous callback.
+pub const NC_ABI_PASSING_SCOPED_TAGGED_BORROW: u32 = 0x1d;
 
 /// C-stable threading value requiring calls and final release on one thread.
 pub const NC_ABI_THREADING_THREAD_LOCAL: u32 = 0x00;
@@ -535,44 +512,32 @@ impl NcAbiPassingDescriptor {
                 tag: NC_ABI_PASSING_COM_BOX_OUT,
                 threading: threading_descriptor(mode),
             },
-            NcAbiPassing::OptionalComRef { mode } => Self {
-                tag: NC_ABI_PASSING_OPTIONAL_COM_REF,
-                threading: threading_descriptor(mode),
-            },
             NcAbiPassing::ComMut { mode } => Self {
                 tag: NC_ABI_PASSING_COM_MUT,
                 threading: threading_descriptor(mode),
+            },
+            NcAbiPassing::TaggedBorrowIn => Self {
+                tag: NC_ABI_PASSING_TAGGED_BORROW_IN,
+                threading: NC_ABI_THREADING_THREAD_LOCAL,
+            },
+            NcAbiPassing::TaggedBorrowOut => Self {
+                tag: NC_ABI_PASSING_TAGGED_BORROW_OUT,
+                threading: NC_ABI_THREADING_THREAD_LOCAL,
+            },
+            NcAbiPassing::ScopedTaggedBorrow => Self {
+                tag: NC_ABI_PASSING_SCOPED_TAGGED_BORROW,
+                threading: NC_ABI_THREADING_THREAD_LOCAL,
             },
             NcAbiPassing::TaggedSharedOwnerOut => Self {
                 tag: NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT,
                 threading: NC_ABI_THREADING_THREAD_LOCAL,
             },
-            NcAbiPassing::ScopedComRefOut { mode } => Self {
-                tag: NC_ABI_PASSING_SCOPED_COM_REF_OUT,
-                threading: threading_descriptor(mode),
-            },
             NcAbiPassing::ComRefOut { mode } => Self {
                 tag: NC_ABI_PASSING_COM_REF_OUT,
                 threading: threading_descriptor(mode),
             },
-            NcAbiPassing::OptionalComRefOut { mode } => Self {
-                tag: NC_ABI_PASSING_OPTIONAL_COM_REF_OUT,
-                threading: threading_descriptor(mode),
-            },
             NcAbiPassing::ComMutOut { mode } => Self {
                 tag: NC_ABI_PASSING_COM_MUT_OUT,
-                threading: threading_descriptor(mode),
-            },
-            NcAbiPassing::OptionalComMutOut { mode } => Self {
-                tag: NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT,
-                threading: threading_descriptor(mode),
-            },
-            NcAbiPassing::OptionalComMut { mode } => Self {
-                tag: NC_ABI_PASSING_OPTIONAL_COM_MUT,
-                threading: threading_descriptor(mode),
-            },
-            NcAbiPassing::ScopedComMutOut { mode } => Self {
-                tag: NC_ABI_PASSING_SCOPED_COM_MUT_OUT,
                 threading: threading_descriptor(mode),
             },
             NcAbiPassing::BorrowedValue => Self {

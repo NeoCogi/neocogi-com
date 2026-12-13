@@ -55,6 +55,13 @@ interface INativeChoice {
     fn checked_copied(&self, mode: u32) -> NativeChoice;
 }
 
+/// An application enum selecting an interface borrow or copied data.
+enum NativeLoan<T> {
+    Missing,
+    View(T),
+    Number(i32),
+}
+
 /// Independent C code exercises optional ownership and scoped borrowing of one value.
 interface INativeCapability {
     fn find(&self, mode: u32) -> Option<ComArc<INativeValue>>;
@@ -66,6 +73,17 @@ interface INativeCapability {
     fn invalidate_borrowed(&self, target: &mut INativeBoxedActions);
     fn stable(&self, mode: u32) -> Option<&INativeValue>;
     fn direct_loan(&self, mode: u32) -> Option<&INativeValue>;
+    fn read_loan(&self, loan: NativeLoan<&INativeValue>) -> i32;
+    fn find_loan(&self, mode: u32) -> NativeLoan<&INativeValue>;
+    #[scoped]
+    fn visit_loan(&self, mode: u32) -> Result<&INativeValue, i32>;
+}
+
+/// Each case selects its own interface and access or transfers a shared owner.
+enum NativeAccess {
+    Read(&INativeValue),
+    Edit(&mut INativeBoxedActions),
+    Own(ComArc<INativeValue>),
 }
 
 /// Required borrows from a unique receiver, with optional scoped mutation.
@@ -78,6 +96,7 @@ interface INativeBoxedActions {
     fn visit_child(&mut self) -> Option<&mut INativeBoxedActions>;
     /// Moves the argument by value and stores it at the selected position.
     fn replace_child(&mut self, child: ComBox<INativeBoxedActions>, position: u32);
+    fn access(&mut self, mode: u32) -> NativeAccess;
 }
 
 interface INativeOwnerBorrows {

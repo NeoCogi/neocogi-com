@@ -18,16 +18,19 @@ fn methods<'a>(graph: &'a ResolvedModules, name: &str) -> &'a [Method] {
     &interface.methods
 }
 
-/// A scoped callback requires the bundled option of a possible borrowed interface.
+/// A scoped callback requires an enum capable of borrowing an interface.
 #[test]
 fn unused_scoped_templates_reject_impossible_result_shapes() {
     for (prefix, result) in [
         ("", "u32"),
-        ("", "u32"),
+        ("struct Record { value: u32 }", "Record"),
+        ("enum Plain { Empty, Number(u32) }", "Plain"),
+        ("enum Mixed { View(&IItem), Own(ComArc<IItem>) }", "Mixed"),
+        ("enum Mixed<U> { View(&IItem), Other(U) }", "Mixed<ComArc<IItem>>"),
         ("", "&IItem"),
         ("", "Option<u32>"),
         ("", "Option<&[T]>"),
-        ("enum Option<U> { Missing, Present(U) }", "Option<&T>"),
+        ("enum Payload<U> { Missing, Present { value: U } }", "Payload<&T>"),
     ] {
         let source = format!("{prefix}\ninterface IItem {{}}\ninterface IUnused<T> {{\n    #[scoped] fn get(&self) -> {result};\n}}");
         let ModuleGraphError::Resolution(error) = resolve(&source).unwrap_err() else {
@@ -39,14 +42,14 @@ fn unused_scoped_templates_reject_impossible_result_shapes() {
         assert_eq!(diagnostic.code, "EIDL062", "{error}");
         assert_eq!(diagnostic.labels[0].span.path(), "proof/loans.ncidl");
         assert_eq!(diagnostic.labels[0].span.start().line, 4);
-        assert!(error.to_string().contains("IUnused::get result: #[scoped] requires Option<&I>"), "{error}");
+        assert!(error.to_string().contains("IUnused::get result: #[scoped] requires an enum with a borrowed interface case"), "{error}");
     }
 }
 
 /// Dependent shapes come through open admission and get checked after substitution.
 #[test]
 fn scoped_templates_defer_bound_parameters_and_interface_targets() {
-    for result in ["T", "Option<T>", "Option<&T>", "neocogi::lang::Option<&T>"] {
+    for result in ["T", "Option<T>", "Option<&T>", "neocogi::lang::Option<&T>", "Result<&mut T, u32>"] {
         let source = format!("interface IVisitor<T> {{ #[scoped] fn get(&self) -> {result}; }}");
         let graph = resolve(&source).unwrap();
         let template = &graph.module("proof.loans").unwrap().templates()[0];
@@ -71,11 +74,11 @@ fn scoped_templates_defer_bound_parameters_and_interface_targets() {
             .unwrap()
             .declarations()
             .iter()
-            .find(|item| item.specialization.is_some())
+            .find(|item| matches!(item.kind, DeclarationKind::Interface(_)) && item.specialization.is_some())
             .unwrap();
         assert_eq!(
             methods(&graph, &declaration.name)[0].return_passing(),
-            Some(ReturnPassing::ScopedBorrow { mutable })
+            Some(ReturnPassing::TaggedBorrow { mutable, scoped: true })
         );
     }
     let scalar = "interface IVisitor<T> { #[scoped] fn get(&self) -> Option<T>; } struct Use { visitor: ComArc<IVisitor<u32>> }";
@@ -124,10 +127,10 @@ fn standard_optional_root_uses_directional_passing() {
     assert_eq!(
         receive.parameters.iter().map(|parameter| parameter.passing().unwrap()).collect::<Vec<_>>(),
         [
-            ParameterPassing::SharedBorrow { optional: false },
-            ParameterPassing::MutableBorrow { optional: false },
-            ParameterPassing::SharedBorrow { optional: true },
-            ParameterPassing::MutableBorrow { optional: true },
+            ParameterPassing::SharedBorrow,
+            ParameterPassing::MutableBorrow,
+            ParameterPassing::TaggedBorrow,
+            ParameterPassing::TaggedBorrow,
             ParameterPassing::BorrowedText,
         ]
     );
@@ -144,22 +147,22 @@ fn standard_optional_root_uses_directional_passing() {
     );
     assert_eq!(
         borrowed.return_passing().unwrap(),
-        ReturnPassing::BorrowedResult { mutable: false, optional: true }
+        ReturnPassing::TaggedBorrow { mutable: false, scoped: false }
     );
     assert_eq!(
         required.return_passing().unwrap(),
-        ReturnPassing::BorrowedResult { mutable: false, optional: false }
+        ReturnPassing::BorrowedResult { mutable: false }
     );
     assert_eq!(
         required_edit.return_passing().unwrap(),
-        ReturnPassing::BorrowedResult { mutable: true, optional: false }
+        ReturnPassing::BorrowedResult { mutable: true }
     );
     assert_eq!(
         optional_edit.return_passing().unwrap(),
-        ReturnPassing::BorrowedResult { mutable: true, optional: true }
+        ReturnPassing::TaggedBorrow { mutable: true, scoped: false }
     );
-    assert_eq!(visit.return_passing().unwrap(), ReturnPassing::ScopedBorrow { mutable: false });
-    assert_eq!(visit_edit.return_passing().unwrap(), ReturnPassing::ScopedBorrow { mutable: true });
+    assert_eq!(visit.return_passing().unwrap(), ReturnPassing::TaggedBorrow { mutable: false, scoped: true });
+    assert_eq!(visit_edit.return_passing().unwrap(), ReturnPassing::TaggedBorrow { mutable: true, scoped: true });
     assert_eq!(
         cursor.return_passing().unwrap(),
         ReturnPassing::Copied
@@ -172,8 +175,8 @@ fn standard_optional_root_uses_directional_passing() {
             .iter()
             .filter(|declaration| declaration.specialization.is_some())
             .count(),
-        3,
-        "only ordinary scalar, unit and stored-owner Option values specialize"
+        5,
+        "scalars, unit, loan types and shared owners all use enum specialization"
     );
 }
 
@@ -211,7 +214,7 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
     assert_eq!(lookup.len(), 3);
     for expected in [
         ReturnPassing::TaggedSharedOwner,
-        ReturnPassing::BorrowedResult { mutable: false, optional: true },
+        ReturnPassing::TaggedBorrow { mutable: false, scoped: false },
         ReturnPassing::Copied,
     ] {
         let index = lookup.iter().position(|passing| *passing == expected).unwrap();
@@ -293,7 +296,6 @@ fn imported_writable_buffer_admission_identifies_the_template_and_request() {
 #[test]
 fn wrapped_generic_borrows_require_owned_value_fields() {
     for (import, argument) in [
-        ("", "ComArc<ILookup<Option<&INcString>>>"),
         ("use neocogi.lang::Option;", "Phantom<Option<&ILoan>>"),
         ("use neocogi.lang::Option;", "Phantom<Option<&mut ILoan>>"),
         ("", "Phantom<Vec<neocogi::lang::Option<&ILoan>>>"),
@@ -312,8 +314,17 @@ fn wrapped_generic_borrows_require_owned_value_fields() {
             .unwrap_or_else(|| panic!("{source}: {error}"));
         assert_eq!(diagnostic.labels[0].span.path(), "proof/loans.ncidl");
         assert_eq!(diagnostic.labels[0].span.start().line, 5);
-        assert_eq!(diagnostic.labels.last().unwrap().message, "field declared here");
         assert!(!diagnostic.message.contains("OptionInstance"), "{diagnostic:?}");
+    }
+    for callable_phantom in [
+        "interface ILoan {} struct Phantom<T> { n: u32 }
+         interface IUse { fn inspect(&self, value: Phantom<Option<&ILoan>>); }",
+        "interface ILoan {} enum Loan<T> { Present(&ILoan) }
+         interface IUse { fn get(&self) -> Loan<Option<&ILoan>>; }",
+        "interface ILoan {} enum Loan<T> { Present(&ILoan) }
+         interface IUse { fn get(&self) -> Loan<&ILoan>; }",
+    ] {
+        assert!(resolve(callable_phantom).unwrap_err().to_string().contains("requires an owned field type argument"));
     }
     let boxed = "interface ILoan {} struct Phantom<T> { n: u32 }
         struct Use { field: Phantom<Option<ComBox<ILoan>>> }";
@@ -330,6 +341,22 @@ fn tagged_owner_field_errors_do_not_hide_other_invalid_methods() {
     assert_eq!(error.diagnostics.len(), 2, "{error}");
     assert!(error.to_string().contains("has no copied ABI lowering"), "{error}");
     assert!(error.to_string().contains("return ComArc<INcString>"), "{error}");
+}
+
+/// Rejected library cases keep the caller's request and template field.
+#[test]
+fn invalid_tagged_enum_case_preserves_specialization_provenance() {
+    for payload in ["&IItem", "ComArc<IItem>"] {
+        let source = format!("interface IItem {{}}
+interface IService {{ fn read(&self) -> Result<{payload}, String>; }}");
+        let ModuleGraphError::Resolution(error) = resolve(&source).unwrap_err() else { panic!("invalid enum case") };
+        let [diagnostic] = error.diagnostics.as_slice() else { panic!("{error}") };
+        assert!(diagnostic.message.contains("Result<") && diagnostic.message.contains("has no copied ABI lowering"), "{error}");
+        assert!(!diagnostic.message.contains("ResultInstance"), "{error}");
+        assert_eq!(diagnostic.labels[0].span.path(), "proof/loans.ncidl");
+        assert_eq!(diagnostic.labels[0].span.start().line, 2);
+        assert_eq!(diagnostic.labels[1].span.path(), "neocogi/lang.ncidl");
+    }
 }
 
 /// Imported templates still resolve the bundled option after transitive substitution.
@@ -362,10 +389,10 @@ fn transitive_specialization_keeps_optional_borrow_slots() {
         .find(|decl| decl.specialization.as_ref().is_some_and(|origin| origin.template.segments == ["ILookup"]))
         .unwrap();
     let method = &methods(&graph, &instance.name)[0];
-    assert_eq!(method.parameters[0].passing().unwrap(), ParameterPassing::MutableBorrow { optional: true });
+    assert_eq!(method.parameters[0].passing().unwrap(), ParameterPassing::TaggedBorrow);
     assert_eq!(
         method.return_passing().unwrap(),
-        ReturnPassing::BorrowedResult { mutable: true, optional: true }
+        ReturnPassing::TaggedBorrow { mutable: true, scoped: false }
     );
 }
 
@@ -411,11 +438,43 @@ fn invalid_scoped_forms_reject_before_generation() {
         "interface IService { fn get(&self) -> Option<&str>; }",
         "struct Data { n: u32 } interface IService { fn accept(&self, child: Option<&Data>); }",
         "interface IService { fn accept(&self, child: ComArc<INcString>); }",
-        "enum Option<T> { Empty, Some(T) } interface IService { fn get(&self) -> Option<&INcString>; }",
         "struct Store { value: Option<&INcString> }",
     ] {
         let error = resolve(source).expect_err(source).to_string();
         assert!(!error.contains("EIDL099"), "{source}: {error}");
+    }
+}
+
+/// An inactive case cannot grant authority or make unsupported storage valid.
+#[test]
+fn interface_borrow_cases_follow_their_declared_positions() {
+    let declarations = "interface IRead {} interface IEdit {}
+        enum View { Read(&IRead), Edit(&mut IEdit), Count(u32) }
+        enum WithOwner { View(&IRead), Own(ComArc<IRead>) }";
+    let valid = format!("{declarations}
+        interface IService {{
+            fn read(&self, item: View);
+            fn result(&mut self) -> View;
+            fn result_or_owner(&self) -> WithOwner;
+            #[scoped] fn visit(&self) -> View;
+        }}");
+    resolve(&valid).unwrap();
+    for invalid in [
+        "enum Loan<T> { View(&str) }",
+        "enum Loan<T> { View(&[T]) }",
+        "struct Data { n: u32 } enum Loan<T> { View(&mut Data) }",
+        "enum Loan { Read(&IRead, u32) }",
+        "enum Loan { Read { item: &IRead } }",
+        "interface IService { fn result(&self) -> View; }",
+        "interface IService { fn input(&self, input: WithOwner); }",
+        "interface IService { #[scoped] fn visit(&self) -> WithOwner; }",
+        "interface IService { fn input(&self, input: &View); }",
+        "interface IService { fn input(&self, input: &[View]); }",
+        "struct Data { nested: Result<View, u32> }",
+    ] {
+        let source = format!("{declarations}
+{invalid}");
+        assert!(resolve(&source).is_err(), "{source}");
     }
 }
 
@@ -429,7 +488,7 @@ fn scoped_getter_coexists_with_inherited_with_prefix_method() {
     .unwrap();
     assert_eq!(
         methods(&graph, "IDerived")[0].return_passing().unwrap(),
-        ReturnPassing::ScopedBorrow { mutable: false }
+        ReturnPassing::TaggedBorrow { mutable: false, scoped: true }
     );
 }
 

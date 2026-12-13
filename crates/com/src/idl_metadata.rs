@@ -35,6 +35,13 @@ pub enum ValueType {
     Option(&'static ValueType),
     /// Success and error payloads of a Rust Result, in declaration order.
     Result(&'static ValueType, &'static ValueType),
+    /// Call-only view of an interface in an enum case.
+    BorrowedObject {
+        /// Exact interface identity promised by the declared case.
+        interface: InterfaceIdentity,
+        /// True for a whole-object exclusive borrow.
+        mutable: bool,
+    },
     /// Canonical identity of an explicitly retained COM capability.
     Object(InterfaceIdentity),
     /// Canonical interface identity of shared weak bookkeeping, without a value owner.
@@ -227,24 +234,18 @@ pub enum MethodType {
     BorrowedText,
     /// Required read-only interface borrow in an input slot.
     BorrowedInterface(NcGuid),
-    /// Optional read-only interface borrow in an input slot.
-    OptionalBorrowedInterface(NcGuid),
     /// Live interface borrow permitting mutable dispatch in an input slot.
     MutableBorrowedInterface(NcGuid),
-    /// Optional mutable interface borrow in an input slot.
-    OptionalMutableBorrowedInterface(NcGuid),
     /// Shared target borrow tied to the receiver borrow.
     BorrowedInterfaceResult(NcGuid),
-    /// Optional shared target borrow tied to the receiver borrow.
-    OptionalBorrowedInterfaceResult(NcGuid),
     /// Exclusive target borrow tied to the receiver borrow.
     MutableBorrowedInterfaceResult(NcGuid),
-    /// Optional exclusive target borrow tied to the receiver borrow.
-    OptionalMutableBorrowedInterfaceResult(NcGuid),
-    /// Optional read-only interface borrow delivered through a synchronous callback.
-    ScopedBorrowedInterface(NcGuid),
-    /// Optional exclusive target borrow delivered through a synchronous callback.
-    ScopedMutableBorrowedInterface(NcGuid),
+    /// Tagged enum with a call-scoped borrow in at least one case.
+    TaggedBorrow(ValueType),
+    /// Tagged enum with a borrowed case tied to the receiver.
+    TaggedBorrowResult(ValueType),
+    /// Tagged enum delivered during a synchronous callback.
+    ScopedTaggedBorrow(ValueType),
     /// Read-only caller-provided element sequence.
     InputBuffer(ValueType),
     /// Caller-provided storage initialized through checked output completion.

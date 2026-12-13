@@ -108,10 +108,6 @@ pub(crate) fn rust_enum(module: &crate::ModuleName, name: &str) -> Option<RustEn
     }
 }
 
-pub(crate) fn is_optional_declaration(module: &crate::ModuleName, name: &str) -> bool {
-    rust_enum(module, name) == Some(RustEnum::Option)
-}
-
 /// Creates the one diagnostic for an authored claim on the bundled module.
 pub(crate) fn reserved_owner_diagnostic(module: &str) -> crate::Diagnostic {
     crate::Diagnostic::new("EIDL067", format!("{module} is reserved for the bundled IDL library"))

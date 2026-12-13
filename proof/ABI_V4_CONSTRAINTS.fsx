@@ -127,12 +127,19 @@ module Wire =
         | WeakInput raw -> lookup raw.ControlWord expected |> Result.map (fun _ -> WeakView raw.ControlWord)
         | BoxInput raw -> checkRequiredPair identityAt expected raw |> Result.map BoxView
 
-    /// The tag selects the borrowed payload before pair validation.
+    /// The selected case supplies its own interface identity or has no borrow.
+    let checkTaggedBorrowCase identityAt cases tag read =
+        match cases tag with
+        | None -> Error InvalidTag
+        | Some None -> Ok None
+        | Some (Some expected) -> checkRequiredPair identityAt expected (read ()) |> Result.map Some
+
     let checkTaggedBorrow identityAt expected tag read =
-        match tag with
-        | 0L -> Ok None
-        | 1L -> checkRequiredPair identityAt expected (read ()) |> Result.map Some
-        | _ -> Error InvalidTag
+        let cases = function
+            | 0L -> Some None
+            | 1L -> Some (Some expected)
+            | _ -> None
+        checkTaggedBorrowCase identityAt cases tag read
 
     /// A nullable helper pair uses two null words for absence.
     let encodeOptional = function
@@ -1545,6 +1552,16 @@ module WireExamples =
             (Wire.checkTaggedBorrow unread identity 19L unreadBorrow = Error Wire.InvalidTag)
         check "present borrow tag checks the exact interface"
             (Wire.checkTaggedBorrow identityAt identity 1L (fun () -> raw) = Ok (Some pair))
+        let cases = function
+            | 0L -> Some (Some identity)
+            | 1L -> Some None
+            | 2L -> Some (Some wrong)
+            | _ -> None
+        check "each tagged case selects its own interface or carries copied data"
+            (Wire.checkTaggedBorrowCase identityAt cases 0L (fun () -> raw) = Ok (Some pair)
+             && Wire.checkTaggedBorrowCase identityAt cases 1L unreadBorrow = Ok None
+             && Wire.checkTaggedBorrowCase identityAt cases 2L (fun () -> raw) = Error Wire.WrongIdentity
+             && Wire.checkTaggedBorrowCase identityAt cases -1L unreadBorrow = Error Wire.InvalidTag)
         check "optional present encoding preserves an alternate exact view"
             (Wire.encodeOptional (Some alternate) = Wire.toRaw alternate
              && Wire.selectBorrowed (Wire.Optional (Some alternate)) = Some alternate)

@@ -3,7 +3,93 @@
 use super::*;
 use core::cell::Cell;
 use crate::serialization::scope;
-use crate::{IUnknown, IUnknownVTable, NC_E_BUSY, NC_OK};
+use crate::{ComInterface, ComMut, ComRaw, ComRef, IUnknown, IUnknownVTable, NC_E_BUSY, NC_OK, ValueOption};
+
+/// C callback for delivering a scoped interface borrow.
+///
+/// The implementation passes the caller's context unchanged and invokes the callback
+/// on the calling thread before returning. The tag selects absence or a borrow.
+/// A present pair supplies the exact declared interface and remains live under
+/// its declared access and threading capability until the callback returns.
+/// Any workers using the borrow must also finish before the callback returns.
+/// The callback must not unwind.
+#[doc(hidden)]
+pub type NcScopedResultCallback<I> = NcScopedCallback<ValueOption<ComRaw<I>>>;
+
+unsafe fn __nc_with_scoped_result<I, R>(
+    callback: impl for<'borrow> FnOnce(Option<ComRef<'borrow, I>>) -> R,
+    invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
+) -> Result<R, NcStatus>
+where
+    I: ComInterface,
+{
+    let state = __NcScopedCallbackState::new(callback);
+    let abi_callback = state.shared_callback::<I>();
+    unsafe { __nc_run_scoped_callback(state, abi_callback, invoke) }
+}
+
+unsafe fn __nc_with_scoped_mut_result<I, R>(
+    callback: impl for<'borrow> FnOnce(Option<ComMut<'borrow, I>>) -> R,
+    invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
+) -> Result<R, NcStatus>
+where
+    I: ComInterface,
+{
+    let state = __NcScopedCallbackState::new(callback);
+    let abi_callback = state.mutable_callback::<I>();
+    unsafe { __nc_run_scoped_callback(state, abi_callback, invoke) }
+}
+
+impl<F, R> __NcScopedCallbackState<F, R> {
+    /// Selects the ABI entry point for a shared borrow and this Rust callback type.
+    fn shared_callback<I: ComInterface>(&self) -> NcScopedResultCallback<I>
+    where
+        F: for<'borrow> FnOnce(Option<ComRef<'borrow, I>>) -> R,
+    {
+        Self::receive::<I>
+    }
+
+    /// Selects the ABI entry point for an exclusive borrow and this Rust callback type.
+    fn mutable_callback<I: ComInterface>(&self) -> NcScopedResultCallback<I>
+    where
+        F: for<'borrow> FnOnce(Option<ComMut<'borrow, I>>) -> R,
+    {
+        Self::receive_mut::<I>
+    }
+
+    /// Provides a present pair for the duration of the shared callback.
+    ///
+    /// # Safety
+    ///
+    /// The context is the unique pointer to this invocation's live state.
+    /// The raw pair and calling thread satisfy the enclosing invocation contract.
+    unsafe extern "C" fn receive<I>(context: *mut c_void, raw: ValueOption<ComRaw<I>>)
+    where
+        I: ComInterface,
+        F: for<'borrow> FnOnce(Option<ComRef<'borrow, I>>) -> R,
+    {
+        // SAFETY: The invocation supplies this exact state for one synchronous call.
+        let state = unsafe { &mut *context.cast::<Self>() };
+        // SAFETY: The native call supplies the live declared borrow source.
+        unsafe { state.deliver(ComRef::<'_, I>::try_from_tagged(raw)) };
+    }
+
+    /// Passes a present pair as an exclusive reference to the Rust callback.
+    ///
+    /// # Safety
+    /// The context, pair, and thread satisfy the enclosing exclusive invocation contract.
+    unsafe extern "C" fn receive_mut<I>(context: *mut c_void, raw: ValueOption<ComRaw<I>>)
+    where
+        I: ComInterface,
+        F: for<'borrow> FnOnce(Option<ComMut<'borrow, I>>) -> R,
+    {
+        // SAFETY: The synchronous caller supplied this exact context.
+        let state = unsafe { &mut *context.cast::<Self>() };
+        // SAFETY: The native call supplies a live exclusive target borrow.
+        unsafe { state.deliver(ComMut::<'_, I>::try_from_tagged(raw)) };
+    }
+
+}
 
 /// One valid thread-local scoped table. The borrow source supplies a live stack object.
 static SCOPED: IUnknownVTable = IUnknownVTable { interface_id: &IUnknown::INTERFACE_ID };

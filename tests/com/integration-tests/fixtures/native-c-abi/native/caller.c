@@ -994,6 +994,15 @@ typedef struct NativeOptionalValueOwner {
     } payload;
 } NativeOptionalValueOwner;
 typedef void (*NativeValueCallback)(void *context, NativeOptionalValueBorrow borrow);
+typedef struct NativeLoan {
+    int64_t tag;
+    union { uint8_t missing; INativeValueAbi view; int32_t number; } payload;
+} NativeLoan;
+typedef struct NativeResultLoan {
+    int64_t tag;
+    union { INativeValueAbi ok; int32_t err; } payload;
+} NativeResultLoan;
+typedef void (*NativeResultLoanCallback)(void *, NativeResultLoan);
 typedef struct NativeCapability NativeCapability;
 typedef struct NativeBoxedActionsTable NativeBoxedActionsTable;
 typedef struct NativeBoxedActions {
@@ -1005,6 +1014,10 @@ typedef struct NativeOptionalBoxedBorrow {
     union { uint8_t none; NativeBoxedActions some; } payload;
 } NativeOptionalBoxedBorrow;
 typedef void (*NativeBoxedCallback)(void *context, NativeOptionalBoxedBorrow borrow);
+typedef struct NativeAccess {
+    int64_t tag;
+    union { INativeValueAbi read; NativeBoxedActions edit; NativeValueOwner own; } payload;
+} NativeAccess;
 struct NativeBoxedActionsTable {
     IUnknownVTable unknown;
     NcStatus (*find)(void *, NativeOptionalValueOwner *);
@@ -1013,6 +1026,7 @@ struct NativeBoxedActionsTable {
     NcStatus (*child_mut)(void *, NativeBoxedActions *);
     NcStatus (*visit_child)(void *, void *, NativeBoxedCallback);
     NcStatus (*replace_child)(void *, NativeBoxedActions, uint32_t);
+    NcStatus (*access)(void *, uint32_t, NativeAccess *);
 };
 typedef struct NativeCapabilityTable {
     IUnknownVTable unknown;
@@ -1024,6 +1038,9 @@ typedef struct NativeCapabilityTable {
     NcStatus (*invalidate_borrowed)(void *, NativeBoxedActions);
     NcStatus (*stable)(void *, uint32_t, NativeOptionalValueBorrow *);
     NcStatus (*direct_loan)(void *, uint32_t, NativeOptionalValueBorrow *);
+    NcStatus (*read_loan)(void *, NativeLoan, int32_t *);
+    NcStatus (*find_loan)(void *, uint32_t, NativeLoan *);
+    NcStatus (*visit_loan)(void *, uint32_t, void *, NativeResultLoanCallback);
 } NativeCapabilityTable;
 struct NativeCapability {
     void *object;
@@ -1074,6 +1091,17 @@ static void on_native_value(void *context, NativeOptionalValueBorrow borrow) {
     }
 }
 
+/* Both Result alternatives are data delivered on successful dispatch. */
+static void on_result_loan(void *context, NativeResultLoan loan) {
+    NativeCallbackState *state = context;
+    if (!record_native_callback(state)) return;
+    if (loan.tag == 1) {
+        state->value = loan.payload.err;
+    } else if (loan.tag != 0 || loan.payload.ok.vtable->value(loan.payload.ok.object, &state->value) != NC_OK) {
+        state->value = -2;
+    }
+}
+
 /* Use the exclusive result only inside the callback. The pair owns nothing. */
 static void on_native_boxed_actions(void *context, NativeOptionalBoxedBorrow borrow) {
     NativeCallbackState *state = context;
@@ -1116,6 +1144,19 @@ int32_t nc_c_exercise_callable_slots(NativeCapability receiver, NativeThreadProb
     if (table->stable(object, 2, &other_borrow) != NC_E_DROPPED ||
         other_borrow.tag != 1 || other_borrow.payload.some.object != borrow.payload.some.object || other_borrow.payload.some.vtable != borrow.payload.some.vtable) return 15;
     if (table->stable(object, 1, &other_borrow) != NC_OK || other_borrow.tag != 0) return 16;
+    NativeLoan loan;
+    if (table->find_loan(object, 0, &loan) != NC_OK || loan.tag != 1 ||
+        loan.payload.view.object != owned.object || loan.payload.view.vtable != owned.vtable) return 20;
+    if (table->read_loan(object, loan, &value) != NC_OK || value != 42) return 21;
+    if (table->find_loan(object, 1, &loan) != NC_OK || loan.tag != 2 || loan.payload.number != 17) return 22;
+    if (table->read_loan(object, loan, &value) != NC_OK || value != 17) return 23;
+    if (table->read_loan(object, (NativeLoan){.tag = -1}, &value) != NC_E_INVALID_TAG) return 24;
+    if (table->visit_loan(object, 0, &callback_state, on_result_loan) != NC_OK ||
+        callback_state.calls != 3 || callback_state.value != 42) return 25;
+    if (table->visit_loan(object, 1, &callback_state, on_result_loan) != NC_OK ||
+        callback_state.calls != 4 || callback_state.value != 17) return 26;
+    if (table->visit_loan(object, 2, &callback_state, on_result_loan) != NC_E_DROPPED ||
+        callback_state.calls != 4) return 27;
     if (nc_test_shared_release((NcRawSharedOwner){ { owned.object, &owned.vtable->unknown } }) != 1) return 17;
     return 0;
 }
@@ -1155,6 +1196,21 @@ int32_t nc_c_exercise_boxed_borrow_slots(NativeCapability receiver, NativeBoxedA
     if (table->child_mut(root.object, &edit) != NC_OK) return 11;
     if (edit.vtable->visit_child(edit.object, &callback_state, on_native_boxed_actions) != NC_OK ||
         callback_state.calls != 2 || callback_state.value != -1) return 12;
+    return 0;
+}
+
+/* Different arms keep their own interface identity and ownership rule. */
+int32_t nc_c_exercise_mixed_result(NativeBoxedActions receiver) {
+    const NativeBoxedActionsTable *table = receiver.vtable;
+    NativeAccess result;
+    int32_t number = 0;
+    if (table->access(receiver.object, 0, &result) != NC_OK || result.tag != 0 ||
+        result.payload.read.vtable->value(result.payload.read.object, &number) != NC_OK || number != 73) return 1;
+    if (table->access(receiver.object, 2, &result) != NC_OK || result.tag != 2 ||
+        result.payload.own.view.vtable->value(result.payload.own.view.object, &number) != NC_OK || number != 73) return 2;
+    if (nc_test_shared_release((NcRawSharedOwner){{result.payload.own.view.object, &result.payload.own.view.vtable->unknown}}) != 1) return 3;
+    if (table->access(receiver.object, 1, &result) != NC_OK || result.tag != 1 ||
+        result.payload.edit.vtable->invalidate(result.payload.edit.object) != NC_OK) return 4;
     return 0;
 }
 

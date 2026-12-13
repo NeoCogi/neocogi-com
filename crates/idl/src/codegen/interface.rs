@@ -295,11 +295,11 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         let abi_args = method.args.iter().flat_map(raw_vtable_arg_params);
         let out_param = match &method.ok.kind {
             AbiReturnKind::Void => quote! {},
-            AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => {
+            AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => {
                 let ret = &method.ok.abi_ty;
                 quote! { #output_local: *mut #ret, }
             }
-            AbiReturnKind::ScopedBorrow { interface_ty, .. } => scoped_result::raw_parameters(nc, interface_ty, &scoped_context, &scoped_abi_callback),
+            AbiReturnKind::ScopedBorrow { .. } => scoped_result::raw_parameters(nc, &method.ok.abi_ty, &scoped_context, &scoped_abi_callback),
         };
         quote! {
             #(#source_docs)*
@@ -362,6 +362,16 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                     };
                 }
             }
+            AbiArgKind::TaggedBorrow { .. } => {
+                let ident = &arg.binding;
+                quote! {
+                    // SAFETY: The caller keeps the active interface borrow live through dispatch.
+                    let #ident = match unsafe { #ident.__nc_decode() } {
+                        ::core::result::Result::Ok(#value_local) => #value_local,
+                        ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
+                    };
+                }
+            }
             AbiArgKind::CopyFromBufferOffset { element_ty } => {
                 let ident = &arg.binding;
                 let offset = buffer_offset_ident(ident);
@@ -402,23 +412,13 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                 let ident = &arg.binding;
                 let interface_ty = interface_ty.as_ref();
                 let handle = match access {
-                    InterfaceBorrow::Shared | InterfaceBorrow::OptionalShared => quote! { ComRef },
-                    InterfaceBorrow::Mutable | InterfaceBorrow::OptionalMutable => quote! { ComMut },
-                };
-                let decode = if matches!(access, InterfaceBorrow::OptionalShared | InterfaceBorrow::OptionalMutable) {
-                    quote! {
-                        match unsafe { #nc::#handle::<#interface_ty>::try_from_tagged(#ident) } {
-                            ::core::result::Result::Ok(#value_local) => #value_local,
-                            ::core::result::Result::Err(#status_local) => return #status_local.normalize_error(),
-                        }
-                    }
-                } else {
-                    quote! { unsafe { #nc::#handle::<#interface_ty>::from_raw(#ident) } }
+                    InterfaceBorrow::Shared => quote! { ComRef },
+                    InterfaceBorrow::Mutable => quote! { ComMut },
                 };
                 quote! {
                     // SAFETY: A present pair stays live with the exact declared
                     // access for the entire duration of this call.
-                    let #ident = #decode;
+                    let #ident = unsafe { #nc::#handle::<#interface_ty>::from_raw(#ident) };
                 }
             }
         });
@@ -434,17 +434,17 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
         let arg_names = method.args.iter().map(|arg| &arg.binding);
         let out_param = match &method.ok.kind {
             AbiReturnKind::Void => quote! {},
-            AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => {
+            AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::Owned { .. } | AbiReturnKind::BorrowedResult { .. } => {
                 let ret = &method.ok.abi_ty;
                 quote! { #output_local: *mut #ret, }
             }
-            AbiReturnKind::ScopedBorrow { interface_ty, .. } => {
-                scoped_result::raw_parameters(nc, interface_ty, &scoped_context, &scoped_abi_callback)
+            AbiReturnKind::ScopedBorrow { .. } => {
+                scoped_result::raw_parameters(nc, &method.ok.abi_ty, &scoped_context, &scoped_abi_callback)
             }
         };
         let success_arm = match &method.ok.kind {
             AbiReturnKind::ScopedBorrow { .. } => {
-                scoped_result::success_arm(nc, &value_local, &scoped_context, &scoped_abi_callback, &raw_local)
+                scoped_result::success_arm(nc, &method.ok.abi_ty, &status_local, &value_local, &scoped_context, &scoped_abi_callback, &raw_local)
             }
             AbiReturnKind::Void => quote! {
                 ::core::result::Result::Ok(()) => {
@@ -461,22 +461,17 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
                     #nc::NC_OK
                 }
             },
-            AbiReturnKind::BorrowedResult { optional, .. } => {
-                let pair = if *optional {
-                    quote! { #nc::ValueOption::from_option(#value_local.as_ref().map(|#value_local| #value_local.as_raw())) }
-                } else {
-                    quote! { #value_local.as_raw() }
-                };
+            AbiReturnKind::BorrowedResult { .. } => {
                 quote! {
                     ::core::result::Result::Ok(#value_local) => {
                         // The source of the borrow grants the slot permissions for the
                         // receiver-bounded lifetime, including after return.
-                        unsafe { #output_local.write(#pair); }
+                        unsafe { #output_local.write(#value_local.as_raw()); }
                         #nc::NC_OK
                     }
                 }
             },
-            AbiReturnKind::TaggedSharedOwner { .. } => {
+            AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } => {
                 let wire = &method.ok.abi_ty;
                 quote! {
                     ::core::result::Result::Ok(#value_local) => {
@@ -644,12 +639,19 @@ fn expand_parts(plan: InterfacePlan, dispatch: ReceiverStorage, nc: &syn::Path) 
     );
     let table_doc = literal_doc(format!("C-compatible vtable for [`{trait_ident}`]."), trait_ident.span());
     let wrapper_doc = literal_doc(format!("Borrowed Rust method wrapper for [`{trait_ident}`]."), trait_ident.span());
-    let tagged_outputs = methods.iter().filter_map(|method| match &method.ok.kind {
-        AbiReturnKind::TaggedSharedOwner { wire } => Some(wire),
-        _ => None,
+    let tagged_wires = methods.iter().flat_map(|method| {
+        let arguments = method.args.iter().filter_map(|arg| match &arg.kind {
+            AbiArgKind::TaggedBorrow { wire } => Some(wire),
+            _ => None,
+        });
+        let result = match &method.ok.kind {
+            AbiReturnKind::TaggedSharedOwner { wire } | AbiReturnKind::TaggedBorrow { wire, .. } | AbiReturnKind::ScopedBorrow { wire, .. } => Some(wire),
+            _ => None,
+        };
+        arguments.chain(result)
     });
     let abi = quote! {
-        #(#tagged_outputs)*
+        #(#tagged_wires)*
         #input
 
         // The marker gives ComRaw/ComArc their static interface contract.
@@ -854,7 +856,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
         }
     });
     let arg_preparations = method.args.iter().filter_map(|arg| safe_arg_preparation(nc, arg));
-    let arg_names = method.args.iter().flat_map(|arg| safe_vtable_call_args(nc, arg)).collect::<Vec<_>>();
+    let arg_names = method.args.iter().flat_map(|arg| safe_vtable_call_args(arg)).collect::<Vec<_>>();
     let buffer_acquisition = method
         .args
         .iter()
@@ -889,7 +891,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                 AbiReturnKind::Plain => quote! {
                     (unsafe { #nc::decode_inline::<#rust_ret>(#output_local.assume_init_ref()) })?
                 },
-                AbiReturnKind::TaggedSharedOwner { .. } => quote! {
+                AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } => quote! {
                     // SAFETY: successful status initializes the tagged out record.
                     // The decoder takes the selected owner before buffer validation.
                     (unsafe { #output_local.assume_init().__nc_decode() })?
@@ -897,7 +899,7 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                 AbiReturnKind::Owned { .. } => quote! {
                     unsafe { #output_local.assume_init() }
                 },
-                AbiReturnKind::BorrowedResult { interface_ty, mutable, optional } => {
+                AbiReturnKind::BorrowedResult { interface_ty, mutable } => {
                     // Borrow.exclusive_source_suspends_source_access in proof/ComProof/Borrow.lean
                     // describes the receiver borrow held by the returned handle.
                     let handle = if *mutable {
@@ -905,16 +907,9 @@ fn safe_wrapper_method_body(nc: &syn::Path, method: &AbiMethod, names: &mut Priv
                     } else {
                         quote! { ComRef }
                     };
-                    if *optional {
-                        quote! {
-                            // SAFETY: success initialized the tagged borrow for this receiver lifetime.
-                            (unsafe { #nc::#handle::<#interface_ty>::try_from_tagged(#output_local.assume_init()) })?
-                        }
-                    } else {
-                        quote! {
-                            // SAFETY: success returned the exact borrow for this receiver lifetime.
-                            unsafe { #nc::#handle::<#interface_ty>::from_raw(#output_local.assume_init()) }
-                        }
+                    quote! {
+                        // SAFETY: success returned the exact borrow for this receiver lifetime.
+                        unsafe { #nc::#handle::<#interface_ty>::from_raw(#output_local.assume_init()) }
                     }
                 }
                 AbiReturnKind::Void | AbiReturnKind::ScopedBorrow { .. } => unreachable!(),
@@ -1008,6 +1003,9 @@ fn arg_passing_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -
         AbiArgKind::Plain => quote! {
             #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::Value)
         },
+        AbiArgKind::TaggedBorrow { .. } => quote! {
+            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::TaggedBorrowIn)
+        },
         AbiArgKind::CopyFromBufferOffset { .. } => quote! {
             #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::CopyFromBufferOffset)
         },
@@ -1018,9 +1016,7 @@ fn arg_passing_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -
             let mode = threading_mode_expr(nc, interface_ty);
             let passing = match access {
                 InterfaceBorrow::Shared => quote! { ComRef },
-                InterfaceBorrow::OptionalShared => quote! { OptionalComRef },
                 InterfaceBorrow::Mutable => quote! { ComMut },
-                InterfaceBorrow::OptionalMutable => quote! { OptionalComMut },
             };
             quote! {
                 #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing {
@@ -1034,7 +1030,7 @@ fn arg_passing_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -
 /// Maps an argument's source type to its canonical ABI type descriptor.
 fn arg_type_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> proc_macro2::TokenStream {
     match &arg.kind {
-        AbiArgKind::BorrowedValue { .. } | AbiArgKind::Plain | AbiArgKind::CopyFromBufferOffset { .. } | AbiArgKind::OutputBuffer { .. } => {
+        AbiArgKind::BorrowedValue { .. } | AbiArgKind::Plain | AbiArgKind::TaggedBorrow { .. } | AbiArgKind::CopyFromBufferOffset { .. } | AbiArgKind::OutputBuffer { .. } => {
             let ty = arg.value_abi.as_ref().expect("value argument has a resolved ABI descriptor");
             quote! { #nc::NcAbiTypeDescriptor::from_abi_type(#ty) }
         }
@@ -1052,23 +1048,15 @@ fn arg_type_descriptor(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> p
 /// Maps a return kind to its C-shaped output passing descriptor.
 fn return_passing_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::TokenStream {
     match &method.ok.kind {
-        AbiReturnKind::ScopedBorrow { interface_ty, mutable, .. } => {
+        AbiReturnKind::ScopedBorrow { .. } => quote! {
+            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::ScopedTaggedBorrow)
+        },
+        AbiReturnKind::TaggedBorrow { .. } => quote! {
+            #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::TaggedBorrowOut)
+        },
+        AbiReturnKind::BorrowedResult { interface_ty, mutable } => {
             let mode = threading_mode_expr(nc, interface_ty);
-            let passing = if *mutable {
-                quote! { ScopedComMutOut }
-            } else {
-                quote! { ScopedComRefOut }
-            };
-            quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing { mode: #mode }) }
-        }
-        AbiReturnKind::BorrowedResult { interface_ty, mutable, optional, .. } => {
-            let mode = threading_mode_expr(nc, interface_ty);
-            let passing = match (mutable, optional) {
-                (false, false) => quote! { ComRefOut },
-                (false, true) => quote! { OptionalComRefOut },
-                (true, false) => quote! { ComMutOut },
-                (true, true) => quote! { OptionalComMutOut },
-            };
+            let passing = if *mutable { quote! { ComMutOut } } else { quote! { ComRefOut } };
             quote! { #nc::NcAbiPassingDescriptor::from_abi_passing(#nc::NcAbiPassing::#passing { mode: #mode }) }
         }
         AbiReturnKind::Void => quote! {
@@ -1102,11 +1090,11 @@ fn return_type_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::To
         AbiReturnKind::Void => quote! {
             #nc::NcAbiTypeDescriptor::from_abi_type(#nc::NcAbiType::Void)
         },
-        AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } => {
+        AbiReturnKind::Plain | AbiReturnKind::TaggedSharedOwner { .. } | AbiReturnKind::TaggedBorrow { .. } | AbiReturnKind::ScopedBorrow { .. } => {
             let ty = method.ok.value_abi.as_ref().expect("copied result has a resolved ABI descriptor");
             quote! { #nc::NcAbiTypeDescriptor::from_abi_type(#ty) }
         }
-        AbiReturnKind::Owned { interface_ty, .. } | AbiReturnKind::ScopedBorrow { interface_ty, .. } | AbiReturnKind::BorrowedResult { interface_ty, .. } => {
+        AbiReturnKind::Owned { interface_ty, .. } | AbiReturnKind::BorrowedResult { interface_ty, .. } => {
             let interface_ty = interface_ty.as_ref();
             quote! {
                 #nc::NcAbiTypeDescriptor::from_interface(
@@ -1122,7 +1110,7 @@ fn return_type_descriptor(nc: &syn::Path, method: &AbiMethod) -> proc_macro2::To
 fn raw_vtable_arg_params(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.binding;
     match &arg.kind {
-        AbiArgKind::Plain | AbiArgKind::BorrowedValue { .. } | AbiArgKind::ComRef { .. } | AbiArgKind::ComBox { .. } | AbiArgKind::OwnerBorrow { .. } => {
+        AbiArgKind::Plain | AbiArgKind::TaggedBorrow { .. } | AbiArgKind::BorrowedValue { .. } | AbiArgKind::ComRef { .. } | AbiArgKind::ComBox { .. } | AbiArgKind::OwnerBorrow { .. } => {
             let ty = &arg.abi_ty;
             vec![quote! { #ident: #ty }]
         }
@@ -1165,6 +1153,11 @@ fn safe_arg_preparation(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> 
             let ident = &arg.binding;
             Some(quote! { let #ident = #nc::encode_inline(&#ident)?; })
         }
+        AbiArgKind::TaggedBorrow { .. } => {
+            let ident = &arg.binding;
+            let ty = &arg.abi_ty;
+            Some(quote! { let #ident = #ty::__nc_encode(#ident)?; })
+        }
         AbiArgKind::OutputBuffer { .. } => {
             let ident = &arg.binding;
             Some(quote! { let mut #ident = #ident.prepare()?; })
@@ -1178,18 +1171,12 @@ fn safe_arg_preparation(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> 
 }
 
 /// Emits the raw values passed for one source-level safe argument.
-fn safe_vtable_call_args(nc: &syn::Path, arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
+fn safe_vtable_call_args(arg: &crate::codegen::model::AbiArg) -> Vec<proc_macro2::TokenStream> {
     let ident = &arg.binding;
     match &arg.kind {
         AbiArgKind::ComBox { .. } => vec![quote! { #ident }],
         AbiArgKind::BorrowedValue { .. } => vec![quote! { #ident.as_ptr() }],
-        AbiArgKind::Plain => vec![quote! { #ident }],
-        AbiArgKind::ComRef {
-            access: InterfaceBorrow::OptionalShared | InterfaceBorrow::OptionalMutable,
-            ..
-        } => {
-            vec![quote! { #nc::ValueOption::from_option(#ident.as_ref().map(|#ident| #ident.as_raw())) }]
-        }
+        AbiArgKind::Plain | AbiArgKind::TaggedBorrow { .. } => vec![quote! { #ident }],
         AbiArgKind::ComRef { .. } | AbiArgKind::OwnerBorrow { .. } => vec![quote! { #ident.as_raw() }],
         AbiArgKind::CopyFromBufferOffset { .. } => vec![quote! { #ident.offset() }, quote! { #ident.len() }, quote! { #ident.as_ptr() }],
         AbiArgKind::OutputBuffer { .. } => vec![

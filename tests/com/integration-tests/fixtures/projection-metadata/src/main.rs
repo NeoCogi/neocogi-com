@@ -60,12 +60,11 @@ fn print_inspection() {
 /// Both compiled descriptor formats must describe each authored borrow.
 #[cfg(feature = "inspect")]
 fn check_borrow_metadata() {
-    use neocogi_com_sdk::idl_metadata::MethodType;
+    use neocogi_com_sdk::idl_metadata::{MethodType, TypeShape, ValueType};
     use neocogi_com_sdk::{
-        NcAbiPassingDescriptor, NcAbiReceiver, NcAbiTypeDescriptor, NcInterfaceDescriptor, NC_ABI_PASSING_COM_MUT, NC_ABI_PASSING_COM_MUT_OUT,
-        NC_ABI_PASSING_COM_REF, NC_ABI_PASSING_COM_REF_OUT, NC_ABI_PASSING_OPTIONAL_COM_MUT, NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT,
-        NC_ABI_PASSING_OPTIONAL_COM_REF, NC_ABI_PASSING_OPTIONAL_COM_REF_OUT, NC_ABI_PASSING_SCOPED_COM_MUT_OUT, NC_ABI_PASSING_SCOPED_COM_REF_OUT,
-        NC_ABI_THREADING_THREAD_SAFE, NC_ABI_THREADING_THREAD_SEND, NC_ABI_THREADING_THREAD_SYNC,
+        NcAbiDigest, NcAbiPassingDescriptor, NcAbiReceiver, NcAbiType, NcAbiTypeDescriptor, NcInterfaceDescriptor, NC_ABI_PASSING_COM_MUT, NC_ABI_PASSING_COM_MUT_OUT,
+        NC_ABI_PASSING_COM_REF, NC_ABI_PASSING_COM_REF_OUT, NC_ABI_PASSING_TAGGED_BORROW_IN, NC_ABI_PASSING_TAGGED_BORROW_OUT, NC_ABI_PASSING_SCOPED_TAGGED_BORROW,
+        NC_ABI_THREADING_THREAD_SAFE, NC_ABI_THREADING_THREAD_SEND, NC_ABI_THREADING_THREAD_SYNC, NC_ABI_THREADING_THREAD_LOCAL,
     };
 
     let sync_slot = (NC_ABI_THREADING_THREAD_SYNC, NcAbiTypeDescriptor::from_interface(ILoanAbi::INTERFACE_ID));
@@ -82,9 +81,9 @@ fn check_borrow_metadata() {
         (
             "loan_optional_mut",
             NcAbiReceiver::Mutable,
-            Some((NC_ABI_PASSING_OPTIONAL_COM_MUT, MethodType::OptionalMutableBorrowedInterface(borrow))),
-            NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT,
-            MethodType::OptionalMutableBorrowedInterfaceResult(borrow),
+            Some((NC_ABI_PASSING_TAGGED_BORROW_IN, Err((borrow, true)))),
+            NC_ABI_PASSING_TAGGED_BORROW_OUT,
+            Err((borrow, true)),
             sync_slot,
         ),
         (
@@ -92,39 +91,39 @@ fn check_borrow_metadata() {
             NcAbiReceiver::Shared,
             None,
             NC_ABI_PASSING_COM_REF_OUT,
-            MethodType::BorrowedInterfaceResult(borrow),
+            Ok(MethodType::BorrowedInterfaceResult(borrow)),
             sync_slot,
         ),
         (
             "loan_find",
             NcAbiReceiver::Shared,
-            Some((NC_ABI_PASSING_COM_REF, MethodType::BorrowedInterface(borrow))),
-            NC_ABI_PASSING_OPTIONAL_COM_REF_OUT,
-            MethodType::OptionalBorrowedInterfaceResult(borrow),
+            Some((NC_ABI_PASSING_COM_REF, Ok(MethodType::BorrowedInterface(borrow)))),
+            NC_ABI_PASSING_TAGGED_BORROW_OUT,
+            Err((borrow, false)),
             sync_slot,
         ),
         (
             "loan_write",
             NcAbiReceiver::Mutable,
-            Some((NC_ABI_PASSING_COM_MUT, MethodType::MutableBorrowedInterface(borrow))),
+            Some((NC_ABI_PASSING_COM_MUT, Ok(MethodType::MutableBorrowedInterface(borrow)))),
             NC_ABI_PASSING_COM_MUT_OUT,
-            MethodType::MutableBorrowedInterfaceResult(borrow),
+            Ok(MethodType::MutableBorrowedInterfaceResult(borrow)),
             sync_slot,
         ),
         (
             "loan_visit",
             NcAbiReceiver::Shared,
-            Some((NC_ABI_PASSING_OPTIONAL_COM_REF, MethodType::OptionalBorrowedInterface(borrow))),
-            NC_ABI_PASSING_SCOPED_COM_REF_OUT,
-            MethodType::ScopedBorrowedInterface(borrow),
+            Some((NC_ABI_PASSING_TAGGED_BORROW_IN, Err((borrow, false)))),
+            NC_ABI_PASSING_SCOPED_TAGGED_BORROW,
+            Err((borrow, false)),
             sync_slot,
         ),
         (
             "loan_visit_mut",
             NcAbiReceiver::Shared,
             None,
-            NC_ABI_PASSING_SCOPED_COM_MUT_OUT,
-            MethodType::ScopedMutableBorrowedInterface(borrow),
+            NC_ABI_PASSING_SCOPED_TAGGED_BORROW,
+            Err((borrow, true)),
             sync_slot,
         ),
         (
@@ -132,15 +131,15 @@ fn check_borrow_metadata() {
             NcAbiReceiver::Shared,
             None,
             NC_ABI_PASSING_COM_REF_OUT,
-            MethodType::BorrowedInterfaceResult(transfer),
+            Ok(MethodType::BorrowedInterfaceResult(transfer)),
             send_slot,
         ),
         (
             "transfer_visit",
             NcAbiReceiver::Shared,
             None,
-            NC_ABI_PASSING_SCOPED_COM_REF_OUT,
-            MethodType::ScopedBorrowedInterface(transfer),
+            NC_ABI_PASSING_SCOPED_TAGGED_BORROW,
+            Err((transfer, false)),
             send_slot,
         ),
     ];
@@ -162,18 +161,38 @@ fn check_borrow_metadata() {
     assert_eq!(rust.names.interface(borrow), Some((ILoanAbi::IDL_INTERFACE.identity, "test.projection.ILoan")));
     assert_eq!(rust.names.interface(transfer), Some((ITransferLoanAbi::IDL_INTERFACE.identity, "test.projection.ITransferLoan")));
 
-    for ((native, rust), (name, receiver, input, native_result, rust_result, (threading, identity))) in
+    let check_slot = |ty, abi, tag, (threading, identity), expected| match expected {
+        Ok(expected) => {
+            assert_eq!(ty, expected);
+            assert_eq!(abi, identity);
+            NcAbiPassingDescriptor { tag, threading }
+        }
+        Err((iid, exclusive)) => {
+            let reference = match (tag, ty) {
+                (NC_ABI_PASSING_TAGGED_BORROW_IN, MethodType::TaggedBorrow(ValueType::Named(reference)))
+                | (NC_ABI_PASSING_TAGGED_BORROW_OUT, MethodType::TaggedBorrowResult(ValueType::Named(reference)))
+                | (NC_ABI_PASSING_SCOPED_TAGGED_BORROW, MethodType::ScopedTaggedBorrow(ValueType::Named(reference))) => reference,
+                _ => panic!("unexpected tagged enum reflection {ty:?}"),
+            };
+            assert_eq!(abi, NcAbiTypeDescriptor::from_abi_type(NcAbiType::Aggregate(NcAbiDigest::from_static(reference.abi_signature))));
+            let TypeShape::Enum(cases) = rust.value(reference.id).unwrap().shape else { panic!("enum reflection") };
+            assert!(cases[0].fields.is_empty());
+            let [loan] = cases[1].fields else { panic!("one field in borrow case") };
+            let ValueType::BorrowedObject { interface, mutable } = loan.ty else { panic!("borrow field reflection") };
+            assert_eq!(interface.iid, iid);
+            assert_eq!(mutable, exclusive);
+            NcAbiPassingDescriptor { tag, threading: NC_ABI_THREADING_THREAD_LOCAL }
+        }
+    };
+    for ((native, rust), (name, receiver, input, native_result, rust_result, direct_slot)) in
         inherited.iter().chain(own).zip(rust.methods).zip(expected)
     {
-        let passing = |tag| NcAbiPassingDescriptor { tag, threading };
         // SAFETY: Names are backed by the generated static descriptors.
         assert_eq!(unsafe { native.name.as_str() }.unwrap(), name);
         assert_eq!(native.receiver, receiver.as_raw(), "{name}");
-        assert_eq!(native.returns.passing, passing(native_result), "{name}");
-        assert_eq!(native.returns.ty, identity, "{name}");
+        assert_eq!(native.returns.passing, check_slot(rust.returns, native.returns.ty, native_result, direct_slot, rust_result), "{name}");
         assert_eq!(rust.name, name);
         assert_eq!(rust.receiver, receiver, "{name}");
-        assert_eq!(rust.returns, rust_result, "{name}");
         let count = usize::from(input.is_some());
         assert_eq!(native.param_count as usize, count, "{name}");
         assert_eq!(rust.parameters.len(), count, "{name}");
@@ -183,10 +202,8 @@ fn check_borrow_metadata() {
             let parameter = unsafe { &*native.params };
             // SAFETY: The parameter name has permanent generated backing.
             assert_eq!(unsafe { parameter.name.as_str() }.unwrap(), "arg", "{name}");
-            assert_eq!(parameter.passing, passing(native_input), "{name}");
-            assert_eq!(parameter.ty, identity, "{name}");
+            assert_eq!(parameter.passing, check_slot(rust.parameters[0].ty, parameter.ty, native_input, direct_slot, rust_input), "{name}");
             assert_eq!(rust.parameters[0].name, "arg", "{name}");
-            assert_eq!(rust.parameters[0].ty, rust_input, "{name}");
         }
     }
 }

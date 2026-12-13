@@ -50,12 +50,12 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         struct Use { lookup: ComArc<ILookup<&mut IItem>> }
     "#;
     let expected = [
-        ReturnPassing::BorrowedResult { mutable: false, optional: false },
-        ReturnPassing::BorrowedResult { mutable: false, optional: true },
-        ReturnPassing::BorrowedResult { mutable: true, optional: false },
-        ReturnPassing::BorrowedResult { mutable: true, optional: true },
-        ReturnPassing::ScopedBorrow { mutable: false },
-        ReturnPassing::ScopedBorrow { mutable: true },
+        ReturnPassing::BorrowedResult { mutable: false },
+        ReturnPassing::TaggedBorrow { mutable: false, scoped: false },
+        ReturnPassing::BorrowedResult { mutable: true },
+        ReturnPassing::TaggedBorrow { mutable: true, scoped: false },
+        ReturnPassing::TaggedBorrow { mutable: false, scoped: true },
+        ReturnPassing::TaggedBorrow { mutable: true, scoped: true },
     ];
     for (import, name) in [
         ("", "Option"),
@@ -79,9 +79,12 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         assert_eq!(closed.iter().map(Method::return_passing).collect::<Vec<_>>(), expected.map(Some));
         assert!(closed[4].is_scoped());
         let IdlType::Named(output) = &closed[1].output else { panic!("optional result must keep its bound enum") };
-        assert!(matches!(output.arguments.as_slice(), [IdlType::Borrowed(_)]));
+        let bound = module.declaration_model(output.segments.last().unwrap()).unwrap();
+        let DeclarationKind::Enum(enumeration) = &bound.kind else { panic!("resolved enum") };
+        let neocogi_idl::VariantFields::Tuple(fields) = &enumeration.variants[1].fields else { panic!("present case") };
+        assert!(matches!(fields.as_slice(), [IdlType::Borrowed(_)]));
         let IdlType::Named(input) = &closed[1].parameters[0].ty else { panic!("optional input must keep its bound enum") };
-        assert!(matches!(input.arguments.as_slice(), [IdlType::Borrowed(_)]));
+        assert_eq!(input.segments, output.segments);
         assert_eq!(
             closed
                 .iter()
@@ -89,10 +92,10 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
                 .map(|input| input.passing())
                 .collect::<Vec<_>>(),
             [
-                Some(ParameterPassing::SharedBorrow { optional: false }),
-                Some(ParameterPassing::SharedBorrow { optional: true }),
-                Some(ParameterPassing::MutableBorrow { optional: false }),
-                Some(ParameterPassing::MutableBorrow { optional: true }),
+                Some(ParameterPassing::SharedBorrow),
+                Some(ParameterPassing::TaggedBorrow),
+                Some(ParameterPassing::MutableBorrow),
+                Some(ParameterPassing::TaggedBorrow),
             ]
         );
 
@@ -102,10 +105,10 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         };
         assert_eq!(template.methods[0].parameters[0].passing(), None);
         assert_eq!(template.methods[0].return_passing(), None);
-        let specialization = module.declarations().iter().find(|declaration| declaration.specialization.is_some()).unwrap();
+        let specialization = module.declarations().iter().find(|declaration| declaration.specialization.is_some() && matches!(declaration.kind, DeclarationKind::Interface(_))).unwrap();
         let lookup = &methods(specialization)[0];
-        assert_eq!(lookup.parameters[0].passing(), Some(ParameterPassing::MutableBorrow { optional: true }));
-        assert_eq!(lookup.return_passing(), Some(ReturnPassing::BorrowedResult { mutable: true, optional: true }));
+        assert_eq!(lookup.parameters[0].passing(), Some(ParameterPassing::TaggedBorrow));
+        assert_eq!(lookup.return_passing(), Some(ReturnPassing::TaggedBorrow { mutable: true, scoped: false }));
     }
 
     let local = graph(

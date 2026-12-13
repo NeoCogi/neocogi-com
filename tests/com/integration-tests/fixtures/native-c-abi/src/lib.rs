@@ -498,9 +498,12 @@ mod callable_slots {
         cell::{Cell, RefCell},
     };
     use neocogi_com_sdk::{
-        ComBox, ComInterface, ComMut, ComRaw, ComValue, NcScopedResultCallback, NC_E_BUSY, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_POINTER,
+        ComBox, ComInterface, ComMut, ComRaw, ComValue, NcScopedCallback, NC_E_BUSY, NC_E_DROPPED, NC_E_INVALID_ARG, NC_E_INVALID_TAG, NC_E_POINTER,
         NC_OK, NcRawSharedOwner,
     };
+
+    use super::bindings::NativeLoanInstancee7809f038b235f97846581c73a5b5cf5 as NativeLoan;
+    use super::bindings::__nc_idl_type_definition_0_9411ccad4e3555ccb362bb6fa8d4748e_wire as OptionalValueBorrow;
 
     /// Real generated implementation with a replaceable field and a stable borrow source.
     #[com_object(INativeCapability)]
@@ -561,6 +564,35 @@ mod callable_slots {
         fn direct_loan(&self, mode: u32) -> Result<Option<ComRef<'_, INativeValueAbi>>, NcStatus> {
             self.stable(mode)
         }
+
+        fn read_loan(&self, loan: NativeLoan<'_>) -> Result<i32, NcStatus> {
+            match loan {
+                NativeLoan::Missing => Ok(-1),
+                NativeLoan::View(value) => value.value(),
+                NativeLoan::Number(value) => Ok(value),
+            }
+        }
+
+        fn find_loan(&self, mode: u32) -> Result<NativeLoan<'_>, NcStatus> {
+            match mode {
+                0 => Ok(NativeLoan::View(self.stable.as_com_ref())),
+                1 => Ok(NativeLoan::Number(17)),
+                2 => Err(NC_E_DROPPED),
+                _ => Ok(NativeLoan::Missing),
+            }
+        }
+
+        fn visit_loan<R>(
+            &self,
+            mode: u32,
+            callback: impl for<'borrow> FnOnce(Result<Result<ComRef<'borrow, INativeValueAbi>, i32>, NcStatus>) -> R,
+        ) -> R {
+            match mode {
+                0 => callback(Ok(Ok(self.stable.as_com_ref()))),
+                2 => callback(Err(NC_E_DROPPED)),
+                _ => callback(Ok(Err(17))),
+            }
+        }
     }
 
     /// A uniquely owned target with ordinary mutable receiver access.
@@ -601,6 +633,15 @@ mod callable_slots {
             self.child = Some(child);
             Ok(())
         }
+
+        fn access(&mut self, mode: u32) -> Result<NativeAccess<'_>, NcStatus> {
+            match mode {
+                0 => Ok(NativeAccess::Read(self.value.as_ref().ok_or(NC_E_DROPPED)?.as_com_ref())),
+                1 => Ok(NativeAccess::Edit(self.child.as_mut().ok_or(NC_E_DROPPED)?.as_com_mut())),
+                2 => Ok(NativeAccess::Own(self.value.as_ref().ok_or(NC_E_DROPPED)?.clone())),
+                _ => Err(NC_E_DROPPED),
+            }
+        }
     }
 
     #[test]
@@ -627,13 +668,14 @@ mod callable_slots {
             root: ComRaw<INativeBoxedActionsAbi>,
             thread: extern "C" fn() -> *const c_void,
         ) -> i32;
+        fn nc_c_exercise_mixed_result(receiver: ComRaw<INativeBoxedActionsAbi>) -> i32;
         fn nc_c_move_boxed_child(root: ComRaw<INativeBoxedActionsAbi>, child: ComBox<INativeBoxedActionsAbi>) -> NcStatus;
         fn nc_c_adverse_optional_result(object: *mut c_void, mode: u32, out: *mut c_void) -> NcStatus;
         fn nc_c_scoped_result(
             object: *mut c_void,
             mode: u32,
             context: *mut c_void,
-            callback: NcScopedResultCallback<INativeValueAbi>,
+            callback: NcScopedCallback<OptionalValueBorrow>,
         ) -> NcStatus;
     }
 
@@ -648,19 +690,19 @@ mod callable_slots {
     }
 
     /// Uses the stable live borrow source for a successful present result.
-    unsafe extern "C" fn native_borrowed_result(object: *mut c_void, mode: u32, out: *mut neocogi_com_sdk::ValueOption<ComRaw<INativeValueAbi>>) -> NcStatus {
+    unsafe extern "C" fn native_borrowed_result(object: *mut c_void, mode: u32, out: *mut OptionalValueBorrow) -> NcStatus {
         if mode == 2 {
             return NC_E_DROPPED;
         }
         let borrow = if mode == 6 {
             // SAFETY: This table is paired with a live Capability receiver.
-            Some(unsafe { nc_rust_optional_borrow(object) })
+            Some(unsafe { ComRef::from_raw(nc_rust_optional_borrow(object)) })
         } else {
             None
         };
         // SAFETY: The caller provides aligned writable pair storage. The stable
         // field keeps the present borrow live for the full receiver borrow.
-        unsafe { out.write(neocogi_com_sdk::ValueOption::from_option(borrow)) };
+        unsafe { out.write(OptionalValueBorrow::__nc_encode(borrow).unwrap()) };
         NcStatus::from_code(1)
     }
 
@@ -809,6 +851,19 @@ mod callable_slots {
     }
 
     #[test]
+    fn native_c_checks_each_access_mode_and_releases_the_owned_case() {
+        let mut receiver = ComBox::<INativeBoxedActionsAbi>::new(BoxedActions {
+            value: Some(ComArc::new(NativeValue { value: 73 })),
+            child: Some(ComBox::new(BoxedActions { value: None, child: None })),
+        });
+        // SAFETY: C uses each returned child only before the next receiver call.
+        assert_eq!(unsafe { nc_c_exercise_mixed_result(receiver.as_com_mut().as_raw()) }, 0);
+        let NativeAccess::Own(owner) = receiver.access(2).unwrap() else { panic!("expected a shared owner") };
+        drop(receiver);
+        assert_eq!(owner.value(), Ok(73));
+    }
+
+    #[test]
     fn generated_callers_validate_native_c_result_protocols() {
         let receiver = capability();
         let mut raw = receiver.into_raw();
@@ -816,6 +871,15 @@ mod callable_slots {
         // SAFETY: The shared allocation transfers one reference. This exact
         // table uses the same lifecycle functions and implementation storage.
         let receiver = unsafe { ComArc::<INativeCapabilityAbi>::from_raw(raw) };
+        let view = match receiver.find_loan(0).unwrap() {
+            NativeLoan::View(view) => view,
+            _ => panic!("expected the borrowed variant"),
+        };
+        assert_eq!(receiver.read_loan(NativeLoan::View(view)), Ok(42));
+        assert_eq!(receiver.read_loan(NativeLoan::Number(17)), Ok(17));
+        assert_eq!(INativeCapabilityAbi::with_visit_loan(receiver.as_com_ref(), 0, |reply| reply.unwrap().value()), Ok(Ok(42)));
+        assert_eq!(INativeCapabilityAbi::with_visit_loan(receiver.as_com_ref(), 1, |reply| reply.unwrap_err()), Ok(17));
+        assert_eq!(INativeCapabilityAbi::with_visit_loan(receiver.as_com_ref(), 2, |_| panic!("outer failure must not call Rust")), Err(NC_E_DROPPED));
         assert!(receiver.find(0).unwrap().is_none());
         assert!(receiver.load(0).unwrap().is_none());
         assert!(receiver.stable(0).unwrap().is_none());

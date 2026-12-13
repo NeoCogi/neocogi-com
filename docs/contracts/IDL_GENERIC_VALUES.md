@@ -100,12 +100,14 @@ A stored option holds an owned value such as `Option<ComArc<I>>`. In
 call. `None` is the enum's absence tag. A malformed tag is rejected before
 reading a payload, and `Some` requires a valid present capability.
 
-At a method root, `Option<&I>` and `Option<&mut I>` support optional inputs,
-ordinary results, and scoped results. An ordinary result borrows the receiver
+At a method root, `Option<&I>`, `Result<&I, E>`, and authored enums can
+select a shared or mutable interface borrow in a variant with one positional
+field. Pass the complete enum as an input, ordinary result, or scoped result. An ordinary result borrows the receiver
 after the call. An ordinary mutable result requires `&mut self`. A `#[scoped]`
 result is delivered to a synchronous callback, so the implementation can keep a
 local owner or guard alive while the callback uses the borrow. In all three
-positions, tag zero selects absence and tag one selects the borrowed pair.
+positions, the tag is the variant ordinal. For `Option<&I>` it selects
+`None` (zero) or `Some` (one).
 
 <!-- checked-example: optional-interface-results -->
 ```ncidl

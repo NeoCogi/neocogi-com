@@ -215,13 +215,35 @@ theorem optional_wire_shape (pair : Option PresentPair) :
       | some present => .present present) := by
   cases pair <;> rfl
 
-/-- Tag zero leaves the union unread. Tag one checks the live borrowed
-pair. No branch acquires ownership. -/
+/-- The signed case table selects an interface or a case with no borrow.
+An invalid tag never reads the payload. A copied case never reads a borrow pair. -/
+def checkTaggedBorrowCase (identityAt : Nat → Option Identity)
+    (cases : Int → Option (Option Identity)) (tag : Int) (read : Unit → RawPair) :
+    Except Error (Option PresentPair) :=
+  match cases tag with
+  | none => .error .invalidTag
+  | some none => .ok none
+  | some (some expected) => (checkRequiredPair identityAt expected (read ())).map some
+
+theorem invalid_tagged_borrow_case (identityAt : Nat → Option Identity)
+    (cases : Int → Option (Option Identity)) (tag : Int) (invalid : cases tag = none)
+    (read : Unit → RawPair) :
+    checkTaggedBorrowCase identityAt cases tag read = .error .invalidTag := by
+  simp [checkTaggedBorrowCase, invalid]
+
+theorem selected_borrow_case_checks_its_own_identity (identityAt : Nat → Option Identity)
+    (cases : Int → Option (Option Identity)) (tag : Int) (expected : Identity)
+    (selected : cases tag = some (some expected)) (read : Unit → RawPair) :
+    checkTaggedBorrowCase identityAt cases tag read =
+      (checkRequiredPair identityAt expected (read ())).map some := by
+  simp [checkTaggedBorrowCase, selected]
+
+/-- `Option` is the two-case instance of the same tagged borrow check. -/
 def checkTaggedBorrow (identityAt : Nat → Option Identity) (expected : Identity)
     (tag : Int) (read : Unit → RawPair) : Except Error (Option PresentPair) :=
-  if tag = 0 then .ok none
-  else if tag = 1 then (checkRequiredPair identityAt expected (read ())).map some
-  else .error .invalidTag
+  checkTaggedBorrowCase identityAt
+    (fun ordinal => if ordinal = 0 then some none else if ordinal = 1 then some (some expected) else none)
+    tag read
 
 theorem absent_tagged_borrow (identityAt : Nat → Option Identity) (expected : Identity)
     (read : Unit → RawPair) :
@@ -230,7 +252,7 @@ theorem absent_tagged_borrow (identityAt : Nat → Option Identity) (expected : 
 theorem invalid_tagged_borrow (identityAt : Nat → Option Identity) (expected : Identity)
     (tag : Int) (invalid : tag ≠ 0 ∧ tag ≠ 1) (read : Unit → RawPair) :
     checkTaggedBorrow identityAt expected tag read = .error .invalidTag := by
-  simp [checkTaggedBorrow, invalid.1, invalid.2]
+  simp [checkTaggedBorrow, checkTaggedBorrowCase, invalid.1, invalid.2]
 
 /-- Typed pairs selected by a required or tagged optional borrow slot. -/
 inductive BorrowedSlot where

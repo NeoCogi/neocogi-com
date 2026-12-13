@@ -7,22 +7,26 @@ use syn::{Ident, Lifetime, Path, Type, ext::IdentExt};
 use super::{AbiMethod, AbiReceiver, AbiReturnKind, PrivateNames, safe_arg_preparation, safe_vtable_call_args};
 
 /// Appends the same two native arguments to the vtable slot and its thunk.
-pub(super) fn raw_parameters(nc: &Path, interface: &Type, context: &Ident, abi_callback: &Ident) -> TokenStream {
+pub(super) fn raw_parameters(nc: &Path, wire: &Type, context: &Ident, abi_callback: &Ident) -> TokenStream {
     quote! {
         #context: *mut ::core::ffi::c_void,
-        #abi_callback: #nc::NcScopedResultCallback<#interface>,
+        #abi_callback: #nc::NcScopedCallback<#wire>,
     }
 }
 
 /// Delivers the tagged borrowed result while the source guard stays live.
-pub(super) fn success_arm(nc: &Path, value: &Ident, context: &Ident, abi_callback: &Ident, raw: &Ident) -> TokenStream {
+pub(super) fn success_arm(nc: &Path, wire: &Type, status: &Ident, value: &Ident, context: &Ident, abi_callback: &Ident, raw: &Ident) -> TokenStream {
     quote! {
         ::core::result::Result::Ok(#value) => {
-            let #raw = #nc::ValueOption::from_option(#value.as_ref().map(|#value| #value.as_raw()));
-            // SAFETY: The caller supplies the ABI callback and opaque context. The
-            // implementation's source borrow and the receiver guard cover its complete use.
-            unsafe { #abi_callback(#context, #raw) };
-            #nc::NC_OK
+            match #wire::__nc_encode(#value) {
+                ::core::result::Result::Ok(#raw) => {
+                    // SAFETY: The native caller supplies the callback and its context.
+                    // The receiver and implementation's guard cover its complete use.
+                    unsafe { #abi_callback(#context, #raw) };
+                    #nc::NC_OK
+                }
+                ::core::result::Result::Err(#status) => #status.normalize_error(),
+            }
         },
     }
 }
@@ -31,14 +35,10 @@ pub(super) fn success_arm(nc: &Path, value: &Ident, context: &Ident, abi_callbac
 /// `ending_exclusive` and `finishing_with_live_read_child` in
 /// `proof/ComProof/Borrow.lean` describe the callback's dependent borrows.
 pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi_com::NcGuid, names: &mut PrivateNames) -> Option<TokenStream> {
-    let AbiReturnKind::ScopedBorrow { interface_ty, mutable } = &method.ok.kind else {
+    if !matches!(&method.ok.kind, AbiReturnKind::ScopedBorrow { .. }) {
         return None;
-    };
-    let (output_handle, runtime_helper) = if *mutable {
-        (quote! { ComMut }, quote! { __nc_with_scoped_mut_result })
-    } else {
-        (quote! { ComRef }, quote! { __nc_with_scoped_result })
-    };
+    }
+    let wire = &method.ok.abi_ty;
     let source_handle = match method.receiver {
         AbiReceiver::Shared => quote! { ComRef },
         AbiReceiver::Mutable => quote! { ComMut },
@@ -48,6 +48,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
     let result = names.fresh("__NcScopedResult");
     let borrow = names.fresh("__nc_scoped_borrow");
     let borrow = Lifetime::new(&format!("'{borrow}"), borrow.span());
+    let output = super::super::scoped_type(&method.ok.rust_ty, &borrow);
     let source = names.binding("__nc_scoped_source");
     let callback = names.binding("__nc_scoped_callback");
     let context = names.binding("__nc_scoped_context");
@@ -61,7 +62,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         quote! { #binding: #ty }
     });
     let preparation = method.args.iter().filter_map(|argument| safe_arg_preparation(nc, argument)).collect::<Vec<_>>();
-    let wire_arguments = method.args.iter().flat_map(|argument| safe_vtable_call_args(nc, argument));
+    let wire_arguments = method.args.iter().flat_map(|argument| safe_vtable_call_args(argument));
     let docs = &method.doc_attrs;
     let moves = method
         .args
@@ -76,7 +77,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         // last through this synchronous call. The implementation borrows the receiver and
         // passes its borrowed result to the ABI callback on the calling thread.
         unsafe {
-            #nc::#runtime_helper::<#interface_ty, #result>(
+            #wire::__nc_with_callback(
                 #callback,
                 |#context, #abi_callback| {
                     ((*#table).#method_ident)(
@@ -93,7 +94,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
     let status_doc = "Returns the callback result on success and an error on failed preparation, dispatch or delivery.";
     Some(quote! {
         #(#docs)*
-        /// Invokes the Rust callback once with the optional borrow, including absence.
+        /// Invokes the Rust callback once with the delivered enum.
         /// The implementation keeps the result's owner or guard alive through the entire callback.
         /// The callback's return value is independent of that borrow.
         #[doc = #status_doc]
@@ -108,7 +109,7 @@ pub(super) fn marker_method(nc: &Path, method: &AbiMethod, declaring_id: neocogi
         pub fn #helper<#result>(
             #source: #nc::#source_handle<'_, impl #nc::__NcScopedPrefix<#iid, Base = Self>>,
             #(#arguments,)*
-            #callback: impl for<#borrow> ::core::ops::FnOnce(::core::option::Option<#nc::#output_handle<#borrow, #interface_ty>>) -> #result,
+            #callback: impl for<#borrow> ::core::ops::FnOnce(#output) -> #result,
         ) -> #return_ty {
             #checked
         }

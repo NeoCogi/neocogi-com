@@ -453,8 +453,8 @@ impl<'a, T: ComInterface + ?Sized> ComRef<'a, T> {
     /// # Safety
     /// The selected case is initialized. A present pair supplies readable
     /// metadata and a live borrow under the requirements of [`Self::try_from_raw`].
-    #[doc(hidden)]
-    pub unsafe fn try_from_tagged(wire: crate::ValueOption<ComRaw<T>>) -> Result<Option<Self>, NcStatus> {
+    #[cfg(test)]
+    pub(crate) unsafe fn try_from_tagged(wire: crate::ValueOption<ComRaw<T>>) -> Result<Option<Self>, NcStatus> {
         // SAFETY: the caller establishes the active union storage and its borrow.
         unsafe { wire.into_option() }?
             .map(|pair| unsafe { Self::try_from_raw(pair) })
@@ -517,8 +517,8 @@ impl<'a, T: ComInterface + ?Sized> ComMut<'a, T> {
     /// # Safety
     /// The selected case is initialized. A present pair supplies readable
     /// metadata and a live borrow under the requirements of [`Self::try_from_raw`].
-    #[doc(hidden)]
-    pub unsafe fn try_from_tagged(wire: crate::ValueOption<ComRaw<T>>) -> Result<Option<Self>, NcStatus> {
+    #[cfg(test)]
+    pub(crate) unsafe fn try_from_tagged(wire: crate::ValueOption<ComRaw<T>>) -> Result<Option<Self>, NcStatus> {
         // SAFETY: the caller establishes the active union storage and its borrow.
         unsafe { wire.into_option() }?
             .map(|pair| unsafe { Self::try_from_raw(pair) })

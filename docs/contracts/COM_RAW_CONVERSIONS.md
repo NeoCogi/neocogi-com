@@ -27,8 +27,8 @@ receiver rejects the proposed method table's identity.
 Wrong-policy tokens violate the producer contract. Do not classify them using
 metadata or function addresses. A checked raw import with a null word
 returns `NC_E_POINTER` without dereferencing its pointers or changing ownership.
-An optional borrowed slot checks its tag before reading the exact borrowed
-pair. An owning result checks its tag before taking the active shared owner.
+A borrowed enum slot checks its tag before reading the selected case. A
+borrowed case then checks the two pointer words and exact interface. An owning result checks its tag before taking the active shared owner.
 Successful typed handles keep both pointer words
 non-null through cloning, reborrowing and encoding. At a checked raw boundary,
 check both words once, then use the non-null pair for the exact identity check

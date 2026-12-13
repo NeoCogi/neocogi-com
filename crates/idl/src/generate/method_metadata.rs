@@ -79,6 +79,7 @@ fn parameter_type(graph: &Generation<'_>, module: &ResolvedModule, parameter: &c
         .ok_or_else(|| GenerateError::new("input slot lacks its resolved passing rule"))?;
     let kind = match passing {
         ParameterPassing::Copied => return value_slot(graph, module, quote! { Value }, ty),
+        ParameterPassing::TaggedBorrow => return value_slot(graph, module, quote! { TaggedBorrow }, ty),
         ParameterPassing::InputBuffer => return value_slot(graph, module, quote! { InputBuffer }, ty),
         ParameterPassing::OutputBuffer => return value_slot(graph, module, quote! { OutputBuffer }, ty),
         ParameterPassing::BorrowedText => return Ok(quote! { #nc::idl_metadata::MethodType::BorrowedText }),
@@ -93,10 +94,8 @@ fn parameter_type(graph: &Generation<'_>, module: &ResolvedModule, parameter: &c
             let id = guid_literal(nc, value.identity.id);
             return Ok(quote! { #nc::idl_metadata::MethodType::BorrowedValue(#id) });
         }
-        ParameterPassing::SharedBorrow { optional: false } => quote! { BorrowedInterface },
-        ParameterPassing::SharedBorrow { optional: true } => quote! { OptionalBorrowedInterface },
-        ParameterPassing::MutableBorrow { optional: false } => quote! { MutableBorrowedInterface },
-        ParameterPassing::MutableBorrow { optional: true } => quote! { OptionalMutableBorrowedInterface },
+        ParameterPassing::SharedBorrow => quote! { BorrowedInterface },
+        ParameterPassing::MutableBorrow => quote! { MutableBorrowedInterface },
         ParameterPassing::ConsumingBox => quote! { ExclusiveObject },
         ParameterPassing::OwnerBorrow(source) => {
             let kind = format_ident!("{}", source.descriptor());
@@ -114,15 +113,13 @@ fn return_type(graph: &Generation<'_>, module: &ResolvedModule, method: &Method)
     let ty = method.return_payload();
     let kind = match passing {
         ReturnPassing::Unit | ReturnPassing::Copied | ReturnPassing::TaggedSharedOwner => return value_slot(graph, module, quote! { Value }, ty),
+        ReturnPassing::TaggedBorrow { scoped: false, .. } => return value_slot(graph, module, quote! { TaggedBorrowResult }, ty),
+        ReturnPassing::TaggedBorrow { scoped: true, .. } => return value_slot(graph, module, quote! { ScopedTaggedBorrow }, ty),
         ReturnPassing::SharedOwner | ReturnPassing::SharedObserver => {
             return value_slot(graph, module, quote! { Value }, &method.output);
         }
-        ReturnPassing::BorrowedResult { mutable: false, optional: false } => quote! { BorrowedInterfaceResult },
-        ReturnPassing::BorrowedResult { mutable: false, optional: true } => quote! { OptionalBorrowedInterfaceResult },
-        ReturnPassing::BorrowedResult { mutable: true, optional: false } => quote! { MutableBorrowedInterfaceResult },
-        ReturnPassing::BorrowedResult { mutable: true, optional: true } => quote! { OptionalMutableBorrowedInterfaceResult },
-        ReturnPassing::ScopedBorrow { mutable: false } => quote! { ScopedBorrowedInterface },
-        ReturnPassing::ScopedBorrow { mutable: true } => quote! { ScopedMutableBorrowedInterface },
+        ReturnPassing::BorrowedResult { mutable: false } => quote! { BorrowedInterfaceResult },
+        ReturnPassing::BorrowedResult { mutable: true } => quote! { MutableBorrowedInterfaceResult },
         ReturnPassing::BoxOwner => quote! { ExclusiveObject },
     };
     interface_slot(graph, module, kind, ty)

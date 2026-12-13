@@ -2,18 +2,11 @@
 
 use core::{ffi::c_void, marker::PhantomData, ptr};
 
-use crate::{ComInterface, ComMut, ComRaw, ComRef, NcStatus, ValueOption};
+use crate::NcStatus;
 
-/// C callback for delivering a scoped interface borrow.
-///
-/// The implementation passes the caller's context unchanged and invokes the callback
-/// on the calling thread before returning. The tag selects absence or a borrow.
-/// A present pair supplies the exact declared interface and remains live under
-/// its declared access and threading capability until the callback returns.
-/// Any workers using the borrow must also finish before the callback returns.
-/// The callback must not unwind.
+/// C callback for delivering an initialized enum during a scoped call.
 #[doc(hidden)]
-pub type NcScopedResultCallback<I> = unsafe extern "C" fn(context: *mut c_void, borrow: ValueOption<ComRaw<I>>);
+pub type NcScopedCallback<W> = unsafe extern "C" fn(context: *mut c_void, value: W);
 
 /// Affine permission to complete one generated implementation invocation. Invariance
 /// prevents substituting a completion obtained from a nested invocation.
@@ -55,70 +48,20 @@ pub fn __nc_scoped_implementation(run: impl for<'id> FnOnce(__NcScopedCall<'id>)
     run(__NcScopedCall(PhantomData)).status
 }
 
-/// Invokes a scoped getter and returns the Rust callback's result.
-///
-/// The callback runs once on a valid delivery, including absence. The native status and the
-/// callback's return value remain independent. The borrow cannot escape the callback.
-///
-/// ```compile_fail
-/// use neocogi_com::{ComRef, IUnknown, NC_OK, NcStatus, __nc_with_scoped_result};
-///
-/// fn escape() -> Result<ComRef<'static, IUnknown>, NcStatus> {
-///     unsafe { __nc_with_scoped_result::<IUnknown, _>(|borrow| borrow.unwrap(), |_, _| NC_OK) }
-/// }
-/// ```
-///
-/// # Safety
-///
-/// `invoke` may use the ABI callback and context only synchronously on this thread.
-/// It must pass the context unchanged and call the ABI callback exactly once
-/// on a successful return (including absence), or zero times on error.
-/// Native calls and their callbacks must not unwind across the C boundary.
-/// When the tag selects a payload, its pair storage is initialized. A pair with
-/// both words present has readable interface metadata. On an exact match, its
-/// borrow source supplies the declared access and threading permissions of
-/// `I` for the callback's entire execution.
-/// An inherited operation uses the base interface's signed permissions. The
-/// ABI callback, context and borrows must not be used after their respective scopes.
-#[doc(hidden)]
-pub unsafe fn __nc_with_scoped_result<I, R>(
-    callback: impl for<'borrow> FnOnce(Option<ComRef<'borrow, I>>) -> R,
-    invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
-) -> Result<R, NcStatus>
-where
-    I: ComInterface,
-{
-    let state = CallbackState::new(callback);
-    let abi_callback = state.shared_callback::<I>();
-    run_callback(state, abi_callback, invoke)
-}
-
-/// Invokes a scoped getter that supplies an exclusive borrow to the Rust callback.
-///
-/// # Safety
-///
-/// `invoke` follows the same synchronous context and pair obligations as
-/// [`__nc_with_scoped_result`]. A present pair must additionally carry an
-/// exclusive target reborrow until the callback returns.
-#[doc(hidden)]
-pub unsafe fn __nc_with_scoped_mut_result<I, R>(
-    callback: impl for<'borrow> FnOnce(Option<ComMut<'borrow, I>>) -> R,
-    invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
-) -> Result<R, NcStatus>
-where
-    I: ComInterface,
-{
-    let state = CallbackState::new(callback);
-    let abi_callback = state.mutable_callback::<I>();
-    run_callback(state, abi_callback, invoke)
-}
-
 /// A negative native status wins over any result. A successful status needs
 /// one checked delivery before the callback result can leave this frame.
-fn run_callback<I: ComInterface, F, R>(
-    mut state: CallbackState<F, R>,
-    abi_callback: NcScopedResultCallback<I>,
-    invoke: impl FnOnce(*mut c_void, NcScopedResultCallback<I>) -> NcStatus,
+///
+/// # Safety
+///
+/// The native call invokes the callback exactly once on success and zero
+/// times on failure. It uses the calling thread, the original context and
+/// an initialized active case with the declared access for the whole callback.
+/// The callback uses the exact state type and may not unwind.
+#[doc(hidden)]
+pub unsafe fn __nc_run_scoped_callback<W, F, R>(
+    mut state: __NcScopedCallbackState<F, R>,
+    abi_callback: NcScopedCallback<W>,
+    invoke: impl FnOnce(*mut c_void, NcScopedCallback<W>) -> NcStatus,
 ) -> Result<R, NcStatus> {
     let status = invoke(ptr::from_mut(&mut state).cast(), abi_callback);
     if status.is_err() { Err(status) } else { state.result.unwrap_or(Err(crate::NC_E_INVALID_ARG)) }
@@ -126,67 +69,23 @@ fn run_callback<I: ComInterface, F, R>(
 
 /// Both Rust types stay in this caller's stack frame. Each valid delivery
 /// consumes the closure and stores its result.
-struct CallbackState<F, R> {
+#[doc(hidden)]
+pub struct __NcScopedCallbackState<F, R> {
     callback: Option<F>,
     result: Option<Result<R, NcStatus>>,
 }
 
-impl<F, R> CallbackState<F, R> {
-    fn new(callback: F) -> Self {
+impl<F, R> __NcScopedCallbackState<F, R> {
+    /// Starts one delivery frame for this closure.
+    pub fn new(callback: F) -> Self {
         Self { callback: Some(callback), result: None }
     }
 
-    /// Selects the ABI entry point for a shared borrow and this Rust callback type.
-    fn shared_callback<I: ComInterface>(&self) -> NcScopedResultCallback<I>
-    where
-        F: for<'borrow> FnOnce(Option<ComRef<'borrow, I>>) -> R,
-    {
-        Self::receive::<I>
-    }
-
-    /// Selects the ABI entry point for an exclusive borrow and this Rust callback type.
-    fn mutable_callback<I: ComInterface>(&self) -> NcScopedResultCallback<I>
-    where
-        F: for<'borrow> FnOnce(Option<ComMut<'borrow, I>>) -> R,
-    {
-        Self::receive_mut::<I>
-    }
-
-    /// Provides a present pair for the duration of the shared callback.
+    /// Completes one delivery with the checked enum from the native call.
     ///
-    /// # Safety
-    ///
-    /// The context is the unique pointer to this invocation's live state.
-    /// The raw pair and calling thread satisfy the enclosing invocation contract.
-    unsafe extern "C" fn receive<I>(context: *mut c_void, raw: ValueOption<ComRaw<I>>)
-    where
-        I: ComInterface,
-        F: for<'borrow> FnOnce(Option<ComRef<'borrow, I>>) -> R,
-    {
-        // SAFETY: The invocation supplies this exact state for one synchronous call.
-        let state = unsafe { &mut *context.cast::<Self>() };
-        // SAFETY: The native call supplies the live declared borrow source.
-        unsafe { state.deliver(ComRef::<'_, I>::try_from_tagged(raw)) };
-    }
-
-    /// Passes a present pair as an exclusive reference to the Rust callback.
-    ///
-    /// # Safety
-    /// The context, pair, and thread satisfy the enclosing exclusive invocation contract.
-    unsafe extern "C" fn receive_mut<I>(context: *mut c_void, raw: ValueOption<ComRaw<I>>)
-    where
-        I: ComInterface,
-        F: for<'borrow> FnOnce(Option<ComMut<'borrow, I>>) -> R,
-    {
-        // SAFETY: The synchronous caller supplied this exact context.
-        let state = unsafe { &mut *context.cast::<Self>() };
-        // SAFETY: The native call supplies a live exclusive target borrow.
-        unsafe { state.deliver(ComMut::<'_, I>::try_from_tagged(raw)) };
-    }
-
     /// # Safety
     /// This is the sole synchronous delivery for this context.
-    unsafe fn deliver<L>(&mut self, borrow: Result<L, NcStatus>)
+    pub unsafe fn deliver<L>(&mut self, borrow: Result<L, NcStatus>)
     where
         F: FnOnce(L) -> R,
     {

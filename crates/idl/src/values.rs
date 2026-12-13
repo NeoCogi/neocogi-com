@@ -18,6 +18,8 @@ pub enum ValueType {
     Named(String),
     /// Explicit owned COM capability.
     Object(String),
+    /// Interface view whose ownership stays with its source.
+    BorrowedObject,
     /// Inline exclusive COM owner. Values containing it are move-only.
     BoxedObject(String),
     /// Shared weak COM capability; neither transport nor persistence owns its value.
@@ -91,7 +93,7 @@ impl Capability {
                     Self::Persistent | Self::Repeatable => ty = element,
                 },
                 ValueType::Object(_) | ValueType::WeakObject(_) => return Requirement::Local(matches!(self, Self::Repeatable)),
-                ValueType::BoxedObject(_) => return Requirement::Local(false),
+                ValueType::BoxedObject(_) | ValueType::BorrowedObject => return Requirement::Local(false),
             }
         }
     }
@@ -165,7 +167,7 @@ impl ValueGraph {
                     ValueType::Array(_, 0) => break Requirement::Local(false),
                     ValueType::Array(child, _) | ValueType::Sequence(child) => ty = child,
                     ValueType::Named(name) => break Requirement::Named(name),
-                    ValueType::Unit | ValueType::Scalar(_) | ValueType::Text | ValueType::Object(_) | ValueType::WeakObject(_) | ValueType::BoxedObject(_) => {
+                    ValueType::Unit | ValueType::Scalar(_) | ValueType::Text | ValueType::Object(_) | ValueType::WeakObject(_) | ValueType::BoxedObject(_) | ValueType::BorrowedObject => {
                         break Requirement::Local(true);
                     }
                 }
@@ -306,6 +308,7 @@ impl ValueGraph {
                             "ComWeak<{name}> transports lifetime bookkeeping; persistence requires an explicit object reconstruction contract"
                         ));
                     }
+                    ValueType::BorrowedObject => return Some("an interface borrow is confined to its call".into()),
                     ValueType::Named(name) => {
                         let Some(value) = self.definitions.get(name) else {
                             return Some(format!("{name} has no resolved value definition"));

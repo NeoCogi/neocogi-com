@@ -67,6 +67,11 @@ pub enum AbiArgKind {
         /// Concrete application value whose checked wire is borrowed.
         value_ty: Box<Type>,
     },
+    /// Tagged enum containing a borrowed case.
+    TaggedBorrow {
+        /// C tagged union and checked conversions, emitted once per enum.
+        wire: proc_macro2::TokenStream,
+    },
     /// ABI-safe scalar or aggregate passed directly by value.
     Plain,
     /// Call-scoped source buffer lowered to a const element pointer plus bounds.
@@ -93,12 +98,8 @@ pub enum AbiArgKind {
 pub enum InterfaceBorrow {
     /// Required shared access.
     Shared,
-    /// Shared access or canonical absence.
-    OptionalShared,
     /// Required exclusive access, supplied by a live mutable borrow source.
     Mutable,
-    /// Exclusive access or canonical absence.
-    OptionalMutable,
 }
 
 /// Successful method return and its ABI lowering.
@@ -128,14 +129,19 @@ pub enum AbiReturnKind {
         interface_ty: Box<Type>,
         /// Whether the borrow source supplies an exclusive reborrow.
         mutable: bool,
-        /// Whether a tag selects absence or the borrowed pair.
-        optional: bool,
     },
-    /// Optional interface borrow delivered while its borrow source is active.
+    /// Enum with a borrowed case and a receiver-bound lifetime.
+    TaggedBorrow {
+        /// C tagged union and checked conversions, emitted once per enum.
+        wire: proc_macro2::TokenStream,
+        /// At least one borrowed case requires exclusive access.
+        mutable: bool,
+    },
+    /// Enum with a borrowed case delivered through a synchronous callback.
     ScopedBorrow {
-        /// Exact generated interface marker passed to the scoped callback.
-        interface_ty: Box<Type>,
-        /// Whether the delivered child has exclusive access.
+        /// C tagged union and checked conversions, emitted once per enum.
+        wire: proc_macro2::TokenStream,
+        /// At least one borrowed case requires exclusive access.
         mutable: bool,
     },
     /// Owned interface reference transferred through an output pointer.

@@ -43,7 +43,7 @@ Opening an image may still execute its initializers and descriptor getter.
 | Native header marker | `NCBA` (`0x4e434241`), fixed from ABI v4 onward |
 | Native getter | `nc_get_plugin_descriptor`, fixed C signature and descriptor header |
 | Interface contract | IID plus exact 32-byte ABI signature; checked for a particular interface |
-| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v26 with tagged optional interface borrows |
+| IDL fingerprint encoding | MODULE_ABI_ENCODING_DOMAIN, canonical encoding v27 with tagged interface borrow enums |
 | Inspection JSON | Schema 14, the saved document format. Records the advertised native ABI version. |
 | NCB format | Version 1; independent of live object ownership and lifetime layout |
 
@@ -154,7 +154,7 @@ initialized words before reading either pointee.
 | --- | --- | --- |
 | Optional borrow tag zero | Absence | Reads no union payload. |
 | Optional borrow tag one | Present | Checks the pair and admits the declared exact borrow. |
-| Unknown optional borrow tag | `NC_E_INVALID_TAG` | Reads no union payload. |
+| Unknown borrowed enum tag | `NC_E_INVALID_TAG` | Reads no union payload. |
 | Checked raw import with a null word | `NC_E_POINTER` | Zero pointee reads or ownership effects. |
 | Checked raw import with two non-null words | Present pair | Check the exact identity and apply the import's borrow or custody rule. |
 | Negative method or factory status | Return the status | Leave the inactive result unread. Any moved input already transferred at dispatch follows its own slot contract. |
@@ -200,18 +200,15 @@ transfers one ownership credit. Its recipient preserves the selected view.
 For boxes, this includes an exact alternate table supplied by the implementation.
 The checked raw boxed adapter looks up the implementation's vtable for the requested interface.
 
-A result enum
-whose active case transfers a shared owner writes an `i64` tag and the active
-C payload. Its native descriptor uses `NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT`
-with the exact aggregate signature. A single `ComArc<I>` tuple field in that
+An enum result with an owning case writes an `i64` tag and the active
+C payload. An enum with only owning, unit, and copied cases uses
+`NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT` with the exact aggregate signature.
+A result enum containing a borrowed case uses `NC_ABI_PASSING_TAGGED_BORROW_OUT`
+for every case, including its owning cases. A single `ComArc<I>` tuple field in that
 case transfers a strong credit. Unit and copied cases transfer no credit.
 Validate the tag before reading the union and take custody of a valid owner
 before checking companion output buffers. On a negative call status, the caller
 leaves the entire output unread.
-
-Successful method status initializes the tag and active payload of an
-optional borrowed interface result. In a tagged shared-owner result, the absent case also
-completes companion output buffers.
 
 A bound factory transfers one exact shared owner on any nonnegative status.
 The stock host forwards that status and owner directly. Binding checks the
@@ -228,35 +225,44 @@ carry already admitted `NcSharedBorrow` and `NcSharedWeakBorrow` representations
 Field decoding to an owner acquires an independent credit from the admitted
 pair or weak control pointer.
 
-A shared or mutable input provides a live object/table pair for the call. A
-mutable pair grants exclusive access to the target across all its projections.
-The receiver and all arguments must jointly obey their declared borrowing
-rules. The generated caller provides the pair from its typed `ComRef` or `ComMut`.
-A required borrow uses the producer's established typed pair. An optional
-borrow checks the tag before reading the present pair, then checks both
-pointer words and the exact interface identity.
+A direct shared or mutable input provides a live object/table pair for the
+call. A mutable pair grants exclusive access across all of the target's
+projections. Receiver and argument borrows must jointly obey Rust's aliasing
+rules. A direct borrowed result initializes the exact interface pair on
+success. The receiver borrow bounds the result. A read result obtained
+through a mutable receiver still retains the mutable receiver borrow.
 
-An ordinary borrowed result initializes its required pair or tagged optional borrow on success. The receiver borrow
-bounds the caller's use. The owner or guard behind the result supplies the
-signed slot permissions and keeps the target live for that lifetime. A read result from a
-mutable receiver still retains that mutable receiver borrow. The successful
-implementation provides the exact required pair or the tagged optional borrow. Borrowed results
-transfer no ownership.
+A callable enum with a borrowed case follows the same signed `int64_t` tag
+and union layout as other callable enums. The variant's zero-based ordinal
+selects its active fields. A borrowed case has one tuple field with a live
+object/table pair. Its declared interface signs the access and threading
+permissions. A copied case uses the ordinary checked representation. The
+decoder rejects an unknown tag before reading any payload. It checks both
+pointer words and the exact interface in a borrowed case. Borrowed cases
+transfer no ownership. An ordinary result can also transfer one strong
+`ComArc<I>` in a separate case.
 
-An explicitly scoped result gives a Rust `FnOnce` callback the complete
-`Option<ComRef<…>>` or `Option<ComMut<…>>` for that callback's duration. The implementation keeps the owner
-or field guard that the result borrows live until the ABI callback returns. The
-native method takes an opaque context pointer and
-`void (*callback)(void *context, NcOptionalInterface borrowed)`. The
-second argument is a tagged value with the same C layout as an optional
-interface borrow.
-It passes the tagged borrow by value. On the invoking thread, the implementation
-calls the ABI callback once on success, including for absence, and zero times
-on error. The Rust callback receives either `None` or the live borrow and
-returns its own result within the call's `Result<R, NcStatus>`. The generated implementation
-instantiates its generic continuation with a private completion value scoped
-to that invocation. Only its single-use continuation can return that value. The borrow cannot escape the callback, and any workers using it must
-join before it returns. Neither callback may unwind across the ABI.
+| Passing tag | Native slot | Lifetime |
+| --- | --- | --- |
+| `NC_ABI_PASSING_TAGGED_BORROW_IN` (`0x1b`) | Enum passed by value | For the call |
+| `NC_ABI_PASSING_TAGGED_BORROW_OUT` (`0x1c`) | Pointer to enum written on success | Tied to the receiver |
+| `NC_ABI_PASSING_SCOPED_TAGGED_BORROW` (`0x1d`) | Opaque context and `void (*callback)(void *context, EnumWire value)` | For the callback |
+
+Each passing tag carries the exact aggregate signature. The aggregate
+descriptor's threading field is zero. Each selected borrowed interface has
+its own signed threading permission. In `Option<&I>`, ordinal zero selects
+`None` and ordinal one selects the borrowed pair in `Some`. In
+`Result<&I, Status>`, either variant is a successful delivery. The native
+return status independently reports whether the call succeeded.
+
+A scoped implementation keeps the owner or field guard live through one
+synchronous ABI callback on the calling thread. It delivers the whole enum
+once on success, including when the case contains only copied data, and zero
+times on failure. Rust receives that enum with a fresh lifetime and returns
+its own value through `Result<R, NcStatus>`. The generated implementation
+instantiates its generic continuation with a private completion value from
+the same invocation. The borrow cannot escape the callback, and any workers
+using it must join before it returns. Neither callback may unwind across the ABI.
 
 Generated Rust methods expose the native call status as `Result<T, NcStatus>`.
 The NCIDL return type declares the successful value `T`. Successful optional
@@ -717,8 +723,8 @@ Named borrowed inputs use `NcValueRef<'_, T>`; passing tag
 validates/acquires retained contents. The receiver's Rust declaration uses the
 anonymous call lifetime for borrowed COM/value/buffer wrappers. Static application
 data does not make temporary encoded arrays static. Retain acquired owners,
-never the borrowed pointers. An optional borrowed interface argument occupies
-two pointer words as specified under [directional interface slots](#directional-interface-slots).
+never the borrowed pointers. An active borrowed enum case carries the same two
+pointer words under [directional interface slots](#directional-interface-slots).
 The `ValueOption` carrier represents an optional copied value.
 
 One shared conversion budget bounds temporary/acquired storage to 8 MiB,

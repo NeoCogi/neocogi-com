@@ -48,19 +48,15 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
         let ty = &arg.rust_ty;
         quote! { #name: #ty }
     });
-    if let model::AbiReturnKind::ScopedBorrow { interface_ty, mutable } = &method.ok.kind {
+    if matches!(&method.ok.kind, model::AbiReturnKind::ScopedBorrow { .. }) {
         let parameters = parameters.collect::<Vec<_>>();
-        let mut private = util::PrivateNames::new(quote! { #name #(#parameters)* #interface_ty #nc });
+        let output = &method.ok.rust_ty;
+        let mut private = util::PrivateNames::new(quote! { #name #(#parameters)* #output #nc });
         let result = private.fresh("__NcCallbackResult");
         let callback = private.binding("__nc_callback");
         let lifetime = private.fresh("__nc_borrow");
         let lifetime = syn::Lifetime::new(&format!("'{lifetime}"), lifetime.span());
-        let handle = if *mutable {
-            quote! { ComMut }
-        } else {
-            quote! { ComRef }
-        };
-        let borrow = quote! { ::core::option::Option<#nc::#handle<#lifetime, #interface_ty>> };
+        let borrow = scoped_type(output, &lifetime);
         let delivery = quote! { ::core::result::Result<#borrow, #nc::NcStatus> };
         return quote! {
             #(#docs)*
@@ -73,6 +69,14 @@ fn method_declaration_with_path(method: &model::AbiMethod, nc: &syn::Path) -> pr
     let output = &method.ok.rust_ty;
     let returns = quote! { -> ::core::result::Result<#output, #nc::NcStatus> };
     quote! { #(#docs)* fn #name (#receiver, #(#parameters),*) #returns; }
+}
+
+/// Substitutes the callback's bound lifetime into the closed enum type.
+fn scoped_type(ty: &syn::Type, lifetime: &syn::Lifetime) -> syn::Type {
+    let mut ty = ty.clone();
+    let syn::Type::Path(path) = &mut ty else { unreachable!("scoped result is a named enum") };
+    path.path.segments.last_mut().expect("named enum path").arguments = syn::PathArguments::AngleBracketed(syn::parse_quote!(<#lifetime>));
+    ty
 }
 
 /// Emits a checked codec from compiler-bound IDL value alternatives.

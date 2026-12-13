@@ -282,15 +282,15 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             "ExclusiveLoansVTable",
             "borrowed_mut",
             "exclusive target access across all projections for the call",
-            "provides exclusive target access without transferring ownership",
-            "Tag zero denotes successful absence",
+            "for the lifetime of the receiver borrow",
+            "ordinal tag selects",
         ),
         (
             "ExclusiveLoansVTable",
             "scoped_mut",
             "shared target access for the call",
-            "provides exclusive target access for the complete callback",
-            "Tag zero denotes successful absence",
+            "declared access until the callback returns",
+            "ordinal tag selects",
         ),
     ] {
         let slot = file
@@ -306,7 +306,7 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
         for contract in [receiver, borrow, presence, "must jointly obey their borrowing and threading rules"] {
             assert!(safety.contains(contract), "{method}: {contract}: {docs}");
         }
-        if method != "scoped_mut" {
+        if method == "borrowed" {
             assert!(
                 safety.contains("Keep the receiver borrow active until the last use of the returned reference"),
                 "{docs}"
@@ -343,8 +343,14 @@ fn raw_documentation_matches_physical_slots_and_returned_ownership() {
             let physical = ty.to_token_stream().to_string();
             assert!(docs.contains(&format!("ABI storage `{physical}`")), "{method}: {physical}: {docs}");
             if method == "borrow_optional" {
-                assert_eq!(ty, syn::parse_quote!(::neocogi_com_sdk::ValueOption<::neocogi_com_sdk::ComRaw<self::OwnedAbi>>));
-                assert!(docs.contains("tag zero for absence"));
+                let syn::Type::Path(path) = &ty else { panic!("tagged input struct") };
+                let ident = &path.path.segments.last().unwrap().ident;
+                let carrier = file.items.iter().find_map(|item| match item {
+                    syn::Item::Struct(value) if value.ident == *ident => Some(value),
+                    _ => None,
+                }).expect("generated tagged carrier");
+                assert_eq!(carrier.fields.iter().next().unwrap().ty, syn::parse_quote!(::core::primitive::i64));
+                assert!(docs.contains("variant tag and its initialized fields"));
             }
         }
     }

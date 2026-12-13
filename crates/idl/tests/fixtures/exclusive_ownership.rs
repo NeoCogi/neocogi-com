@@ -102,9 +102,9 @@ mod exclusive_tests {
         for (descriptor, expected) in [
             (&FactoryAbi::METHOD_DESCRIPTORS[0], "com_box_out"),
             (&IContainerAbi::METHOD_DESCRIPTORS[0], "com_box_in"),
-            (&IContainerAbi::METHOD_DESCRIPTORS[1], "optional_com_ref_out"),
-            (&IContainerAbi::METHOD_DESCRIPTORS[2], "optional_com_mut_out"),
-            (&IContainerAbi::METHOD_DESCRIPTORS[3], "optional_com_mut"),
+            (&IContainerAbi::METHOD_DESCRIPTORS[1], "tagged_borrow_out"),
+            (&IContainerAbi::METHOD_DESCRIPTORS[2], "tagged_borrow_out"),
+            (&IContainerAbi::METHOD_DESCRIPTORS[3], "tagged_borrow_in"),
         ] {
             // SAFETY: generated static descriptors have readable nested metadata.
             let printed = unsafe { neocogi_com_sdk::format_method_signature(descriptor) }.unwrap();

@@ -116,12 +116,16 @@ fn write_return(out: &mut String, returns: &NcMethodReturnDescriptor) -> Result<
             write_type(out, &returns.ty)?;
             out.push('>');
         }
-        crate::NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT => {
+        crate::NC_ABI_PASSING_TAGGED_SHARED_OWNER_OUT | crate::NC_ABI_PASSING_TAGGED_BORROW_OUT | crate::NC_ABI_PASSING_SCOPED_TAGGED_BORROW => {
             validate_threading_local(returns.passing.threading)?;
             if returns.ty.tag != NC_ABI_TYPE_AGGREGATE {
                 return Err(NC_E_INVALID_ARG);
             }
-            out.push_str("tagged_shared_owner_out<");
+            out.push_str(match returns.passing.tag {
+                crate::NC_ABI_PASSING_TAGGED_BORROW_OUT => "tagged_borrow_out<",
+                crate::NC_ABI_PASSING_SCOPED_TAGGED_BORROW => "scoped_tagged_borrow<",
+                _ => "tagged_shared_owner_out<",
+            });
             write_type(out, &returns.ty)?;
             out.push('>');
         }
@@ -129,21 +133,14 @@ fn write_return(out: &mut String, returns: &NcMethodReturnDescriptor) -> Result<
         | crate::NC_ABI_PASSING_COM_BOX_OUT
         | crate::NC_ABI_PASSING_COM_WEAK_OUT
         | crate::NC_ABI_PASSING_COM_REF_OUT
-        | crate::NC_ABI_PASSING_OPTIONAL_COM_REF_OUT
         | crate::NC_ABI_PASSING_COM_MUT_OUT
-        | crate::NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT
-        | crate::NC_ABI_PASSING_SCOPED_COM_MUT_OUT
-        | crate::NC_ABI_PASSING_SCOPED_COM_REF_OUT => {
+        => {
             validate_interface_type(&returns.ty)?;
             out.push_str(match returns.passing.tag {
                 crate::NC_ABI_PASSING_COM_BOX_OUT => "com_box_out<",
                 crate::NC_ABI_PASSING_COM_WEAK_OUT => "com_weak_out<",
-                crate::NC_ABI_PASSING_SCOPED_COM_REF_OUT => "scoped_com_ref_out<",
                 crate::NC_ABI_PASSING_COM_REF_OUT => "com_ref_out<",
-                crate::NC_ABI_PASSING_OPTIONAL_COM_REF_OUT => "optional_com_ref_out<",
                 crate::NC_ABI_PASSING_COM_MUT_OUT => "com_mut_out<",
-                crate::NC_ABI_PASSING_OPTIONAL_COM_MUT_OUT => "optional_com_mut_out<",
-                crate::NC_ABI_PASSING_SCOPED_COM_MUT_OUT => "scoped_com_mut_out<",
                 _ => "com_arc_out<",
             });
             write_threading(out, returns.passing.threading)?;
@@ -159,12 +156,12 @@ fn write_return(out: &mut String, returns: &NcMethodReturnDescriptor) -> Result<
 /// Appends one supported parameter passing mode and its nested type.
 fn write_passing_type(out: &mut String, passing: NcAbiPassingDescriptor, ty: &NcAbiTypeDescriptor) -> Result<(), NcStatus> {
     match passing.tag {
-        NC_ABI_PASSING_BORROWED_VALUE => {
+        NC_ABI_PASSING_BORROWED_VALUE | crate::NC_ABI_PASSING_TAGGED_BORROW_IN => {
             validate_threading_local(passing.threading)?;
             if ty.tag != NC_ABI_TYPE_AGGREGATE {
                 return Err(NC_E_INVALID_ARG);
             }
-            out.push_str("value_ref<");
+            out.push_str(if passing.tag == NC_ABI_PASSING_BORROWED_VALUE { "value_ref<" } else { "tagged_borrow_in<" });
             write_type(out, ty)?;
             out.push('>');
         }
@@ -197,13 +194,12 @@ fn write_passing_type(out: &mut String, passing: NcAbiPassingDescriptor, ty: &Nc
             out.push('>');
         }
         NC_ABI_PASSING_COM_REF
-        | crate::NC_ABI_PASSING_OPTIONAL_COM_REF
         | crate::NC_ABI_PASSING_COM_BOX_IN
         | crate::NC_ABI_PASSING_SHARED_OWNER_BORROW
         | crate::NC_ABI_PASSING_WEAK_OWNER_BORROW
         | crate::NC_ABI_PASSING_BOXED_OWNER_BORROW
         | crate::NC_ABI_PASSING_COM_MUT
-        | crate::NC_ABI_PASSING_OPTIONAL_COM_MUT => {
+        => {
             validate_interface_type(ty)?;
             out.push_str(match passing.tag {
                 NC_ABI_PASSING_COM_REF => "com_ref<",
@@ -211,9 +207,7 @@ fn write_passing_type(out: &mut String, passing: NcAbiPassingDescriptor, ty: &Nc
                 crate::NC_ABI_PASSING_SHARED_OWNER_BORROW => "borrowed_com_arc<",
                 crate::NC_ABI_PASSING_WEAK_OWNER_BORROW => "borrowed_com_weak<",
                 crate::NC_ABI_PASSING_BOXED_OWNER_BORROW => "borrowed_com_box<",
-                crate::NC_ABI_PASSING_COM_MUT => "com_mut<",
-                crate::NC_ABI_PASSING_OPTIONAL_COM_MUT => "optional_com_mut<",
-                _ => "optional_com_ref<",
+                _ => "com_mut<",
             });
             write_threading(out, passing.threading)?;
             out.push_str(", ");

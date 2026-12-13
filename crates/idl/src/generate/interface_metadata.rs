@@ -151,7 +151,7 @@ pub(super) fn scoped_prefixes(graph: &Generation<'_>, module: &ResolvedModule, d
         if interface
             .methods
             .iter()
-            .any(|method| matches!(method.return_passing(), Some(crate::model::ReturnPassing::ScopedBorrow { .. })))
+            .any(|method| matches!(method.return_passing(), Some(crate::model::ReturnPassing::TaggedBorrow { scoped: true, .. })))
         {
             prefixes.push(parent.identity.id);
         }

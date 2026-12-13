@@ -17,6 +17,7 @@ mod method_metadata;
 mod paths;
 mod persist_field;
 mod reachable_metadata;
+use crate::resolve::borrowed_enum;
 mod selection;
 mod unlinked_metadata;
 mod value;
@@ -172,7 +173,7 @@ struct Generation<'a> {
     /// Actual selected external declarations, deduplicated for this emission.
     bindings: selection::ExternalBindings<'a>,
     /// Completed shared-owner result wires in the current using module.
-    owner_result_wires: BTreeSet<[u8; 16]>,
+    enum_call_wires: BTreeSet<[u8; 16]>,
     /// Values that require an alternate Rust representation during restore.
     weak_stream_values: BTreeSet<&'a str>,
     /// Values whose signed interface fields cannot be acquired from Local IUnknown.
@@ -187,7 +188,7 @@ impl<'a> Generation<'a> {
             paths,
             support,
             bindings: Default::default(),
-            owner_result_wires: BTreeSet::new(),
+            enum_call_wires: BTreeSet::new(),
             weak_stream_values: BTreeSet::new(),
             nonlocal_stream_values: BTreeSet::new(),
         }
@@ -567,6 +568,9 @@ fn rust_enum_schema(
     let Some(backing) = rust_enum(graph, declaration) else {
         return Ok(quote! { ::core::option::Option::None });
     };
+    if borrowed_enum(declaration) {
+        return Ok(quote! { ::core::option::Option::None });
+    }
     let payload = |index| value_type_metadata_with_links(graph, module, value::rust_enum_payload(declaration, index), linked);
     let schema = match backing {
         RustEnum::Option => {
@@ -699,7 +703,12 @@ fn value_type_metadata_with_links(graph: &Generation<'_>, module: &ResolvedModul
             let len = Literal::u32_unsuffixed(*len);
             Ok(quote! { #nc::idl_metadata::ValueType::Array(&#element, #len) })
         }
-        IdlType::Borrowed(_) | IdlType::BorrowedMut(_) | IdlType::UnsizedSlice(_) | IdlType::Slice(_) | IdlType::OutputSlice(_) => {
+        IdlType::Borrowed(value) | IdlType::BorrowedMut(value) => {
+            let mutable = matches!(ty, IdlType::BorrowedMut(_));
+            let interface = interface_metadata::target(graph, module, value)?.identity_tokens(nc);
+            Ok(quote! { #nc::idl_metadata::ValueType::BorrowedObject { interface: #interface, mutable: #mutable } })
+        }
+        IdlType::UnsizedSlice(_) | IdlType::Slice(_) | IdlType::OutputSlice(_) => {
             Err(GenerateError::new("call-only type requires explicit method ownership metadata"))
         }
     }
@@ -773,6 +782,9 @@ fn generate_declaration<'a>(
         .ok_or_else(|| GenerateError::new("resolved declaration order does not match its source module"))?;
     if let Some(backing) = rust_enum(graph, declaration) {
         return value::generate_rust_enum(graph, module, declaration, backing);
+    }
+    if borrowed_enum(declaration) {
+        return value::generate_borrowed_enum(graph, module, declaration, identity);
     }
     let mut output = match &declaration.kind {
         DeclarationKind::Struct(_) => value::generate_aggregate(graph, module, declaration, identity),

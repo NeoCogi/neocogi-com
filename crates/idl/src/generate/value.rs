@@ -108,19 +108,22 @@ pub(super) fn rust_enum_alias(
     let name = rust_ident(&declaration.name)?;
     let docs = declaration_docs(graph, declaration);
     let path: syn::Path = syn::parse_str(&format!("::{}", backing.path())).expect("standard Rust enum path");
+    let borrowed = borrowed_enum(declaration);
+    let lifetime = syn::Lifetime::new("'__nc_borrow", proc_macro2::Span::call_site());
+    let parameters = borrowed.then(|| quote! { <#lifetime> });
     let alias = match (backing, instance.arguments.as_slice()) {
         (RustEnum::Option, [value]) => {
-            let value = owned_type(graph, module, value)?;
+            let value = enum_field_type(graph, module, value, &lifetime)?;
             quote! { #path<#value> }
         }
         (RustEnum::Result, [value, error]) => {
-            let value = owned_type(graph, module, value)?;
-            let error = owned_type(graph, module, error)?;
+            let value = enum_field_type(graph, module, value, &lifetime)?;
+            let error = enum_field_type(graph, module, error, &lifetime)?;
             quote! { #path<#value, #error> }
         }
         _ => unreachable!("binding validated the standard enum arguments"),
     };
-    Ok(quote! { #docs pub type #name = #alias; })
+    Ok(quote! { #docs pub type #name #parameters = #alias; })
 }
 
 /// The library definitions have one tuple field in each payload-bearing arm.
@@ -132,6 +135,77 @@ pub(super) fn rust_enum_payload(declaration: &Declaration, index: usize) -> &Idl
         VariantFields::Tuple(fields) => &fields[0],
         _ => unreachable!("standard enum variant has one tuple payload"),
     }
+}
+
+/// A callable enum uses lifetime-bound interface handles for borrowed fields.
+fn enum_field_type(graph: &mut Generation<'_>, module: &ResolvedModule, ty: &IdlType, lifetime: &syn::Lifetime) -> Result<TokenStream, GenerateError> {
+    let handle = match ty {
+        IdlType::Borrowed(_) => quote! { ComRef },
+        IdlType::BorrowedMut(_) => quote! { ComMut },
+        _ => return owned_type(graph, module, ty),
+    };
+    let (IdlType::Borrowed(target) | IdlType::BorrowedMut(target)) = ty else { unreachable!() };
+    let interface = lower::object(graph, module, target)?;
+    let nc = &graph.support;
+    Ok(quote! { #nc::#handle<#lifetime, #interface> })
+}
+
+/// Emits the lifetime-bound Rust type and declaration for a callable borrow enum.
+pub(super) fn generate_borrowed_enum(
+    graph: &mut Generation<'_>,
+    module: &ResolvedModule,
+    declaration: &Declaration,
+    identity: &crate::DeclarationIdentity,
+) -> Result<String, GenerateError> {
+    let DeclarationKind::Enum(enumeration) = &declaration.kind else { unreachable!() };
+    let nc = graph.support.clone();
+    let lifetime = syn::Lifetime::new("'__nc_borrow", proc_macro2::Span::call_site());
+    let name = rust_ident(&declaration.name)?;
+    let docs = declaration_docs(graph, declaration);
+    let mut variants = Vec::new();
+    for variant in &enumeration.variants {
+        let ident = rust_ident(&variant.name)?;
+        let docs = origin_docs(&variant.docs, &variant.span);
+        let fields = match &variant.fields {
+            VariantFields::Unit => TokenStream::new(),
+            VariantFields::Tuple(types) => {
+                let fields = types.iter().map(|ty| enum_field_type(graph, module, ty, &lifetime)).collect::<Result<Vec<_>, _>>()?;
+                quote! { (#(#fields),*) }
+            }
+            VariantFields::Named(fields) => {
+                let fields = named_fields(graph, module, fields, false)?;
+                quote! { #fields }
+            }
+        };
+        variants.push(quote! { #docs #ident #fields });
+    }
+    let definition = metadata_definition_ident(&declaration.name)?;
+    let rust_path = public_rust_path(graph, module, &declaration.name)?;
+    let metadata = value_metadata(graph, module, declaration, &rust_path, true)?;
+    let signature = signature_literal(identity.abi_signature);
+    let binding = identity.rust_binding;
+    format_rust(quote! {
+        #docs
+        pub enum #name<#lifetime> { #(#variants,)* }
+
+        #[allow(non_upper_case_globals)]
+        static #definition: #nc::idl_metadata::TypeMetadata = #metadata;
+
+        impl<#lifetime> #name<#lifetime> {
+            #[doc(hidden)]
+            pub const __NC_RUST_BINDING: [::core::primitive::u8; 32] = [#(#binding),*];
+
+            /// Source-level declaration, including the interface borrowed by each case.
+            pub const IDL_TYPE: #nc::idl_metadata::TypeMetadata = #definition;
+        }
+
+        impl<#lifetime> #nc::ComValueType for #name<#lifetime> {
+            const VALUE_SIGNATURE: #nc::NcAbiDigest = #nc::NcAbiDigest::from_static(#signature);
+        }
+        unsafe impl<#lifetime> #nc::idl_metadata::__NcIdlDefinition for #name<#lifetime> {
+            const DEFINITION: &'static #nc::idl_metadata::TypeMetadata = &#definition;
+        }
+    })
 }
 
 /// Lowers a bound aggregate once into application fields and checked wire cases.

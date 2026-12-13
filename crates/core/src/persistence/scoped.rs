@@ -192,7 +192,7 @@ const _: () = {
         /// Each by-value boxed argument transfers a unique owner with its exact live method table.
         unsafe extern "C" fn construction_context_thunk(
             __nc_this: *mut ::core::ffi::c_void,
-            __nc_out: *mut self::__nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out,
+            __nc_out: *mut self::__nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_wire,
         ) -> crate::NcStatus {
             let __nc_this = unsafe { ::core::ptr::NonNull::new_unchecked(__nc_this) };
             let mut __nc_dispatch_value = match unsafe {
@@ -211,7 +211,7 @@ const _: () = {
             ::core::mem::drop(__nc_dispatch_value);
             match __nc_result {
                 ::core::result::Result::Ok(__nc_value) => {
-                    let __nc_raw = match self::__nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_out::__nc_encode(
+                    let __nc_raw = match self::__nc_idl_type_definition_0_a055a5d718295259a4f3151ba49826eb_wire::__nc_encode(
                         __nc_value,
                     ) {
                         ::core::result::Result::Ok(__nc_raw) => __nc_raw,

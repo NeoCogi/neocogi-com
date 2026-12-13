@@ -126,7 +126,7 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
         .ok_or_else(|| GenerateError::new("input slot lacks its resolved passing rule"))?;
     let nc = &graph.support;
     let value_abi = match passing {
-        ParameterPassing::Copied | ParameterPassing::InputBuffer | ParameterPassing::OutputBuffer => Some(value_abi(graph, module, ty, false)?),
+        ParameterPassing::Copied | ParameterPassing::TaggedBorrow | ParameterPassing::InputBuffer | ParameterPassing::OutputBuffer => Some(value_abi(graph, module, ty, false)?),
         ParameterPassing::BorrowedText => Some(quote! { #nc::NcAbiType::U8 }),
         ParameterPassing::BorrowedValue => Some(value_abi(graph, module, ty, true)?),
         _ => None,
@@ -136,6 +136,10 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
             let ty = rust_type(value_type(graph, module, ty)?)?;
             let nc = &graph.support;
             (ty.clone(), syn::parse_quote!(<#ty as #nc::ComValue>::AbiRepr), AbiArgKind::Plain)
+        }
+        ParameterPassing::TaggedBorrow => {
+            let (rust_ty, abi_ty, wire) = tagged_enum(graph, module, ty)?;
+            (rust_ty, abi_ty, AbiArgKind::TaggedBorrow { wire })
         }
         ParameterPassing::InputBuffer => buffer(rust_type(value_type(graph, module, ty)?)?, false, &graph.support),
         ParameterPassing::OutputBuffer => buffer(rust_type(value_type(graph, module, ty)?)?, true, &graph.support),
@@ -149,26 +153,16 @@ fn argument(graph: &mut Generation<'_>, module: &ResolvedModule, parameter: &Par
                 AbiArgKind::BorrowedValue { value_ty: Box::new(value_ty) },
             )
         }
-        ParameterPassing::SharedBorrow { .. } | ParameterPassing::MutableBorrow { .. } => {
+        ParameterPassing::SharedBorrow | ParameterPassing::MutableBorrow => {
             let interface = object(graph, module, ty)?;
             let nc = &graph.support;
 
             let (access, rust_ty) = match passing {
-                ParameterPassing::SharedBorrow { optional: false } => (InterfaceBorrow::Shared, quote! { #nc::ComRef<'_, #interface> }),
-                ParameterPassing::SharedBorrow { optional: true } => {
-                    (InterfaceBorrow::OptionalShared, quote! { ::core::option::Option<#nc::ComRef<'_, #interface>> })
-                }
-                ParameterPassing::MutableBorrow { optional: false } => (InterfaceBorrow::Mutable, quote! { #nc::ComMut<'_, #interface> }),
-                ParameterPassing::MutableBorrow { optional: true } => {
-                    (InterfaceBorrow::OptionalMutable, quote! { ::core::option::Option<#nc::ComMut<'_, #interface>> })
-                }
+                ParameterPassing::SharedBorrow => (InterfaceBorrow::Shared, quote! { #nc::ComRef<'_, #interface> }),
+                ParameterPassing::MutableBorrow => (InterfaceBorrow::Mutable, quote! { #nc::ComMut<'_, #interface> }),
                 _ => unreachable!("filtered interface borrows"),
             };
-            let abi_ty = if matches!(access, InterfaceBorrow::OptionalShared | InterfaceBorrow::OptionalMutable) {
-                syn::parse_quote!(#nc::ValueOption<#nc::ComRaw<#interface>>)
-            } else {
-                syn::parse_quote!(#nc::ComRaw<#interface>)
-            };
+            let abi_ty = syn::parse_quote!(#nc::ComRaw<#interface>);
             (
                 rust_type(rust_ty)?,
                 abi_ty,
@@ -244,11 +238,20 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
                 value_abi: Some(value_abi),
             });
         }
-        ReturnPassing::TaggedSharedOwner => return tagged_shared_owner(graph, module, method),
+        ReturnPassing::TaggedSharedOwner | ReturnPassing::TaggedBorrow { .. } => {
+            let (rust_ty, abi_ty, wire) = tagged_enum(graph, module, ty)?;
+            let kind = match passing {
+                ReturnPassing::TaggedBorrow { mutable, scoped: true } => AbiReturnKind::ScopedBorrow { wire, mutable },
+                ReturnPassing::TaggedBorrow { mutable, scoped: false } => AbiReturnKind::TaggedBorrow { wire, mutable },
+                _ => AbiReturnKind::TaggedSharedOwner { wire },
+            };
+            let value_abi = Some(value_abi(graph, module, ty, false)?);
+            return Ok(AbiReturn { rust_ty, abi_ty, kind, value_abi });
+        }
         ReturnPassing::SharedOwner => OwnerReturnKind::Arc,
         ReturnPassing::BoxOwner => OwnerReturnKind::Box,
         ReturnPassing::SharedObserver => OwnerReturnKind::Weak,
-        ReturnPassing::BorrowedResult { mutable, .. } | ReturnPassing::ScopedBorrow { mutable } => {
+        ReturnPassing::BorrowedResult { mutable } => {
             let interface_ty = object(graph, module, ty)?;
             let nc = &graph.support;
 
@@ -257,24 +260,9 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
             } else {
                 quote! { ComRef }
             };
-            let borrow = quote! { #nc::#wrapper<'_, #interface_ty> };
-            let optional = !matches!(passing, ReturnPassing::BorrowedResult { optional: false, .. });
-            let rust_ty = if optional {
-                quote! { ::core::option::Option<#borrow> }
-            } else {
-                borrow
-            };
-            let abi_ty = if optional {
-                syn::parse_quote!(#nc::ValueOption<#nc::ComRaw<#interface_ty>>)
-            } else {
-                syn::parse_quote!(#nc::ComRaw<#interface_ty>)
-            };
-            let interface_ty = Box::new(interface_ty);
-            let kind = if matches!(passing, ReturnPassing::ScopedBorrow { .. }) {
-                AbiReturnKind::ScopedBorrow { interface_ty, mutable }
-            } else {
-                AbiReturnKind::BorrowedResult { interface_ty, mutable, optional }
-            };
+            let rust_ty = quote! { #nc::#wrapper<'_, #interface_ty> };
+            let abi_ty = syn::parse_quote!(#nc::ComRaw<#interface_ty>);
+            let kind = AbiReturnKind::BorrowedResult { interface_ty: Box::new(interface_ty), mutable };
             return Ok(AbiReturn {
                 rust_ty: rust_type(rust_ty)?,
                 abi_ty,
@@ -303,31 +291,25 @@ fn result(graph: &mut Generation<'_>, module: &ResolvedModule, method: &Method) 
     })
 }
 
-/// Lowers an enum result in which each owner-bearing case transfers one credit.
-/// Copy descriptions and wire shapes come from the ordinary variant fields.
-fn tagged_shared_owner(
+/// Emits a tagged C record from the same cases as the Rust enum.
+fn tagged_enum(
     graph: &mut Generation<'_>,
     module: &ResolvedModule,
-    method: &Method,
-) -> Result<AbiReturn, GenerateError> {
-    let ty = &method.output;
-    let IdlType::Named(name) = ty else { unreachable!("tagged owner result has an enum declaration") };
+    ty: &IdlType,
+) -> Result<(syn::Type, syn::Type, TokenStream), GenerateError> {
+    let IdlType::Named(name) = ty else { unreachable!("tagged callable type has an enum declaration") };
     let definition = resolve(graph, module, name)?;
-    let DeclarationKind::Enum(enumeration) = &definition.declaration.kind else { unreachable!("tagged owner result is an enum") };
-    let rust_ty = value_type(graph, module, ty)?;
-    let descriptor = value_abi(graph, module, ty, false)?;
+    let DeclarationKind::Enum(enumeration) = &definition.declaration.kind else { unreachable!("tagged callable type is an enum") };
+    let enum_path = value_type(graph, module, ty)?;
+    let borrowed = borrowed_enum(definition.declaration);
+    let generic = borrowed.then(|| quote! { <'__nc_borrow> });
+    let argument = borrowed.then(|| quote! { <'_> });
     let id = definition.identity.id;
-    let wire_name = format_ident!("{}0_{}_out", crate::metadata_names::DEFINITION_PREFIX, id.to_string().replace('-', ""));
+    let wire_name = format_ident!("{}0_{}_wire", crate::metadata_names::DEFINITION_PREFIX, id.to_string().replace('-', ""));
     let abi_ty = syn::parse_quote!(self::#wire_name);
-    let rust_return = rust_type(rust_ty.clone())?;
-    let mut result = AbiReturn {
-        rust_ty: rust_return,
-        abi_ty,
-        kind: AbiReturnKind::TaggedSharedOwner { wire: TokenStream::new() },
-        value_abi: Some(descriptor),
-    };
-    if !graph.owner_result_wires.insert(id.to_uuid_bytes()) {
-        return Ok(result);
+    let rust_slot = rust_type(quote! { #enum_path #argument })?;
+    if !graph.enum_call_wires.insert(id.to_uuid_bytes()) {
+        return Ok((rust_slot, abi_ty, TokenStream::new()));
     }
     let union_name = format_ident!("{wire_name}_union");
     let nc = graph.support.clone();
@@ -341,7 +323,7 @@ fn tagged_shared_owner(
         let case_name = format_ident!("{wire_name}_case_{index}");
         let member = format_ident!("case_{index}");
         let variant_name = rust_ident(&variant.name)?;
-        let constructor = quote! { #rust_ty::#variant_name };
+        let constructor = quote! { #enum_path::#variant_name };
         let mut raw_fields = Vec::new();
         let mut raw_values = Vec::new();
         let mut bindings = Vec::new();
@@ -362,6 +344,17 @@ fn tagged_shared_owner(
                     quote! {
                         // SAFETY: this tag supplies one live shared transfer.
                         unsafe { #nc::ComArc::<#interface>::try_from_raw(__nc_payload.#field) }?
+                    },
+                )
+            } else if let IdlType::Borrowed(target) | IdlType::BorrowedMut(target) = ty {
+                let interface = object(graph, module, target)?;
+                let handle = if matches!(ty, IdlType::BorrowedMut(_)) { quote! { ComMut } } else { quote! { ComRef } };
+                (
+                    quote! { #nc::ComRaw<#interface> },
+                    quote! { #binding.as_raw() },
+                    quote! {
+                        // SAFETY: the active case supplies a live borrow for the declared lifetime.
+                        unsafe { #nc::#handle::<#interface>::try_from_raw(__nc_payload.#field) }?
                     },
                 )
             } else {
@@ -397,7 +390,7 @@ fn tagged_shared_owner(
         cases.push(quote! {
             #[doc(hidden)] #[allow(non_camel_case_types)]
             #[repr(C)]
-            /// Raw fields in this alternative of a COM result.
+            /// Raw fields in this alternative of a COM enum.
             pub struct #case_name { #(#raw_fields,)* }
         });
         members.push(quote! { pub #member: ::core::mem::ManuallyDrop<#case_name> });
@@ -422,14 +415,41 @@ fn tagged_shared_owner(
             value.encode_value(budget).map(|(wire, _storage)| wire)
         }
     });
+    let callback = borrowed.then(|| quote! {
+        /// Supplies the enum to the Rust closure for one fresh lifetime.
+        ///
+        /// # Safety
+        /// The call and its callback obey the signed synchronous delivery contract.
+        #[doc(hidden)]
+        pub unsafe fn __nc_with_callback<F, R>(
+            callback: F,
+            invoke: impl ::core::ops::FnOnce(*mut ::core::ffi::c_void, #nc::NcScopedCallback<Self>) -> #nc::NcStatus,
+        ) -> ::core::result::Result<R, #nc::NcStatus>
+        where
+            F: for<'__nc_borrow> ::core::ops::FnOnce(#enum_path<'__nc_borrow>) -> R,
+        {
+            unsafe extern "C" fn receive<F, R>(context: *mut ::core::ffi::c_void, value: #wire_name)
+            where
+                F: for<'__nc_borrow> ::core::ops::FnOnce(#enum_path<'__nc_borrow>) -> R,
+            {
+                // SAFETY: only the synchronous call can deliver once with this context.
+                let state = unsafe { &mut *context.cast::<#nc::__NcScopedCallbackState<F, R>>() };
+                // SAFETY: this call supplies a live borrow until the callback returns.
+                unsafe { state.deliver(value.__nc_decode()) };
+            }
+            let state = #nc::__NcScopedCallbackState::new(callback);
+            // SAFETY: the caller supplies the synchronous delivery contract.
+            unsafe { #nc::__nc_run_scoped_callback(state, receive::<F, R>, invoke) }
+        }
+    });
     let wire = quote! {
         #(#cases)*
         #[doc(hidden)] #[allow(non_camel_case_types)] #[repr(C)]
-        /// The active COM result fields selected by a signed enum tag.
+        /// Active fields selected by the signed enum tag.
         pub union #union_name { #(#members,)* }
 
         #[doc(hidden)] #[allow(non_camel_case_types)] #[repr(C)]
-        /// Tagged return value, with one shared credit in each owner case.
+        /// C representation of a callable enum with interface references.
         pub struct #wire_name {
             pub tag: ::core::primitive::i64,
             pub payload: #union_name,
@@ -437,20 +457,21 @@ fn tagged_shared_owner(
 
         impl #wire_name {
             #encode_copied
-            /// Writes the active tag and transfers the selected shared credit.
+            #callback
+            /// Writes the active tag and its fields.
             #[doc(hidden)]
-            pub fn __nc_encode(__nc_value: #rust_ty) -> ::core::result::Result<Self, #nc::NcStatus> {
+            pub fn __nc_encode #generic (__nc_value: #enum_path #generic) -> ::core::result::Result<Self, #nc::NcStatus> {
                 #nc::ValueBudget::default().value(|__nc_budget| { match __nc_value { #(#encode,)* } })
             }
 
-            /// Takes custody of the active shared credit before the caller checks
-            /// any companion output. An unknown tag transfers no payload.
+            /// Converts the active fields. An unknown tag reads no payload.
             ///
             /// # Safety
-            /// The native callee returned success and initialized the selected
-            /// arm according to this vtable's signed contract.
+            /// The producer initialized the selected arm according to the method
+            /// contract. It provides any selected borrow for the requested lifetime
+            /// or transfers the single shared credit selected by the tag.
             #[doc(hidden)]
-            pub unsafe fn __nc_decode(self) -> ::core::result::Result<#rust_ty, #nc::NcStatus> {
+            pub unsafe fn __nc_decode #generic (self) -> ::core::result::Result<#enum_path #generic, #nc::NcStatus> {
                 #nc::ValueBudget::default().value(|__nc_budget| {
                     match self.tag {
                         #(#decode,)*
@@ -460,6 +481,5 @@ fn tagged_shared_owner(
             }
         }
     };
-    result.kind = AbiReturnKind::TaggedSharedOwner { wire };
-    Ok(result)
+    Ok((rust_slot, abi_ty, wire))
 }
