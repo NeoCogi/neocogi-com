@@ -57,8 +57,8 @@ fn original(span: &SourceSpan, map: &mut RustSourceMap) -> SourceMapOrigin {
 pub(super) fn new_map(module: &ResolvedModule) -> RustSourceMap {
     RustSourceMap {
         schema: 2,
-        module: module.source.name.to_string(),
-        generated_file: format!("{}.rs", module.source.name.segments().join("_")),
+        module: module.name().to_string(),
+        generated_file: format!("{}.rs", module.name().segments().join("_")),
         sources: Vec::new(),
         mappings: Vec::new(),
     }
@@ -67,8 +67,7 @@ pub(super) fn new_map(module: &ResolvedModule) -> RustSourceMap {
 /// Records source-backed imports while leaving synthetic module metadata unmapped.
 pub(super) fn map_header(source: &str, module: &ResolvedModule, map: &mut RustSourceMap) -> Result<(), GenerateError> {
     let origins = module
-        .source
-        .imports
+        .imports()
         .iter()
         .map(|import| (origin_label(&import.span), original(&import.span, map)))
         .collect();

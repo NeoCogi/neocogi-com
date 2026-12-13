@@ -16,7 +16,7 @@ pub(super) fn resolve_locations(map: &mut RustSourceMap, output: &Path, roots: &
         let source = if crate::is_bundled_module(&file.module) {
             let source = graph
                 .module(&file.module)
-                .and_then(|module| module.source.sources.iter().find(|source| source.path() == file.path))
+                .and_then(|module| module.sources().iter().find(|source| source.path() == file.path))
                 .ok_or_else(|| BuildError::Idl(format!("missing bundled source {}:{}", file.module, file.path)))?;
             let path = output.join("idl-sources").join(&file.path);
             let directory = path.parent().expect("bundled source path has a directory");

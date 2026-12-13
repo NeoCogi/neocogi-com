@@ -98,7 +98,7 @@ fn later_map_failure_preserves_all_main_artifacts() {
         assert_eq!(main_snapshot(&output), before);
         // The first map reached bundled materialization before the later error.
         // Those exact navigation bytes are allowed, unlike main publication.
-        let bundled = &resolved.module("neocogi.lang").unwrap().source.sources[0];
+        let bundled = &resolved.module("neocogi.lang").unwrap().sources()[0];
         assert_eq!(fs::read(output.join("idl-sources").join(bundled.path())).unwrap(), bundled.text().as_bytes());
     }
 }
@@ -136,7 +136,7 @@ fn unchanged_publication_preserves_bytes_and_timestamps() {
             relative.display()
         );
     }
-    let bundled = &resolved.module("neocogi.lang").unwrap().source.sources[0];
+    let bundled = &resolved.module("neocogi.lang").unwrap().sources()[0];
     assert_eq!(fs::read(output.join("idl-sources").join(bundled.path())).unwrap(), bundled.text().as_bytes());
     for generated in second {
         let map: crate::RustSourceMap = serde_json::from_slice(&fs::read(&generated.source_map).unwrap()).unwrap();

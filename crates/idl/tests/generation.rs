@@ -161,7 +161,7 @@ fn generates_rust_bindings_for_a_module_graph() {
     assert!(!generated_render.contains("extern crate alloc"));
     assert!(!generated.contains("extern crate alloc"));
     for (module, source) in [("neocogi.ui", &generated), ("neocogi.render", &generated_render)] {
-        for declaration in &graph.module(module).unwrap().declarations {
+        for declaration in graph.module(module).unwrap().declaration_identities() {
             assert!(source.contains(&proc_macro2::Literal::byte_string(&declaration.abi_signature).to_string()));
         }
         for retired in ["com_interface", "com_struct", "com_enum", "com_value"] {

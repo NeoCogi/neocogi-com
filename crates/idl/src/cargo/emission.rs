@@ -61,7 +61,7 @@ pub(super) fn generate_module_emission(
     // re-exports. In particular, another contract's module metadata must not
     // make this contract's identity, name table or dependency routes ambiguous.
     let mut explicit_exports = vec!["MODULE_ID, ABI_FINGERPRINT, MODULE_NAME".to_owned(), crate::metadata_names::MODULE_NAMES_MEMBER.to_owned()];
-    for import in &resolved_module.source.imports {
+    for import in resolved_module.imports() {
         let imported = resolved
             .resolve_import(import)
             .ok_or_else(|| BuildError::Idl("resolved import lost its declaration".to_owned()))?;

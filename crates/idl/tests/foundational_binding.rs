@@ -279,7 +279,6 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
             graph
                 .module("demo.mid")
                 .unwrap()
-                .source
                 .declarations()
                 .iter()
                 .find(|declaration| {
@@ -362,7 +361,7 @@ fn inherited_value_metadata_keeps_the_supplying_projection_without_bystander_dep
         );
         assert!(String::from_utf8_lossy(&output.stdout).contains("supplying_metadata_and_real_calls ... ok"));
         assert!(matches!(
-            graph.module("demo.leaf").unwrap().source.declaration("IChild").unwrap().kind,
+            graph.module("demo.leaf").unwrap().declaration_model("IChild").unwrap().kind,
             DeclarationKind::Interface(_)
         ));
     }

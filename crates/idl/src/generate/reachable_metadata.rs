@@ -35,8 +35,7 @@ pub(super) fn definitions<'a>(graph: &Generation<'a>, requested: ResolvedDeclara
 /// Emits a display catalog rooted in this ordinary module's declared metadata.
 pub(super) fn module_names(graph: &Generation<'_>, module: &ResolvedModule) -> Result<TokenStream, GenerateError> {
     let work = module
-        .source
-        .declarations
+        .declarations()
         .iter()
         .rev()
         .map(|declaration| {
@@ -110,7 +109,7 @@ fn walk<'a>(
             Work::Base { module, name } => work.push(Work::Declaration(resolve(graph, module, name)?)),
             Work::Declaration(value) => {
                 if let DeclarationKind::Interface(interface) = &value.declaration.kind {
-                    if !visited.insert(value.module.source.name.qualify(&value.declaration.name)) {
+                    if !visited.insert(value.module.name().qualify(&value.declaration.name)) {
                         continue;
                     }
                     record_interface(&mut interfaces, value.identity.into())?;

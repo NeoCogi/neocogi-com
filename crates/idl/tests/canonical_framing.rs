@@ -31,7 +31,6 @@ fn projection(graph: &ResolvedModules, template: &str) -> String {
     graph
         .module("proof.consumer")
         .unwrap()
-        .source
         .declarations()
         .iter()
         .find(|declaration| {

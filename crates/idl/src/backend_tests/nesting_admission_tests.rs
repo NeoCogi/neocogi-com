@@ -22,7 +22,7 @@ fn recursive_model_installation_is_private_to_the_compiler() {
             .unwrap()
     };
     let positive = run(
-        "pub fn inspect() { let module = source(); let _detached = module.declarations().to_vec(); let _templates = module.templates().to_vec(); let graph = resolve_modules(vec![module.clone()]).unwrap(); let _values = graph.values().clone(); assert!(graph.module(\"proof.owner\").unwrap().source.declaration(\"Item\").is_some()); }",
+        "pub fn inspect() { let module = source(); let _detached = module.declarations().to_vec(); let graph = resolve_modules(vec![module.clone()]).unwrap(); let _values = graph.values().clone(); let resolved = graph.module(\"proof.owner\").unwrap(); let _templates = resolved.templates().to_vec(); assert!(resolved.declaration_model(\"Item\").is_some()); }",
     );
     assert!(positive.status.success(), "{}", String::from_utf8_lossy(&positive.stderr));
     for (body, code) in [
@@ -34,6 +34,10 @@ fn recursive_model_installation_is_private_to_the_compiler() {
             "E0451",
         ),
         ("pub fn bad() { let m = source(); let _ = Module { name: m.name.clone(), ..m }; }", "E0451"),
+        (
+            "pub fn bad() { let graph = resolve_modules(vec![source()]).unwrap(); let module = graph.module(\"proof.owner\").unwrap(); let _ = resolve_modules(vec![module.clone()]); }",
+            "E0308",
+        ),
         ("pub fn bad() { resolve_modules(vec![source()]).unwrap().values.definitions.clear(); }", "E0616"),
         ("pub fn bad() { let mut m = source(); m.declarations()[0].name.clear(); }", "E0596"),
         (
@@ -54,6 +58,50 @@ fn recursive_model_installation_is_private_to_the_compiler() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+/// Reparse original inputs and call across independent graphs with different module indexes.
+#[test]
+fn reparsed_optional_owner_contract_negotiates_and_calls() {
+    let path = Path::new("proof/store.ncidl");
+    let text = "struct Slot<T> { item: T } struct Record { item: Slot<u32> }\n\
+        interface Item {} interface Store { fn get(&self) -> Result<Option<ComArc<Item>>>; }";
+    let first = crate::resolve_modules(vec![crate::parse_module(path, text).unwrap()]).unwrap();
+    let part = &first.module("proof.store").unwrap().sources()[0];
+    let second = crate::resolve_modules(vec![
+        crate::parse_module(Path::new(part.path()), part.text()).unwrap(),
+        crate::parse_module(Path::new("proof/alpha.ncidl"), "interface Alpha {}").unwrap(),
+    ]).unwrap();
+    let consumer = Consumer::new("reparsed-owner");
+    let root = consumer.directory.path();
+    for (name, graph) in [("provider", first), ("caller", second)] {
+        fs::write(root.join(format!("src/{name}.rs")), crate::generate_rust(&graph, "proof.store").unwrap()).unwrap();
+    }
+    fs::write(root.join("src/lib.rs"), r#"
+        mod provider;
+        mod caller;
+        use neocogi_com_sdk::{ComArc, ComInterface, IUnknown, NcStatus};
+
+        #[neocogi_com_sdk::com_object(provider::Store)]
+        struct Object;
+
+        impl provider::Store for Object {
+            fn get(&self) -> Result<Option<ComArc<provider::ItemAbi>>, NcStatus> {
+                Ok(None)
+            }
+        }
+
+        #[test]
+        fn optional_call() {
+            assert_eq!(provider::StoreAbi::INTERFACE_ID, caller::StoreAbi::INTERFACE_ID);
+            let owner = ComArc::<IUnknown>::new(Object);
+            let caller = owner.query::<caller::StoreAbi>().unwrap();
+            assert!(caller.get().unwrap().is_none());
+        }
+    "#).unwrap();
+    let output = Command::new("cargo").args(["test", "--offline", "--manifest-path"]).arg(root.join("Cargo.toml")).output().unwrap();
+    assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("test optional_call ... ok"));
 }
 
 /// Flat field breadth must stay flat in the emitted borrowed-layout proof. Two

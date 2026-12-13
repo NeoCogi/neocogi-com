@@ -30,7 +30,7 @@ fn array_and_slice_shorthands_have_identical_fingerprints() {
 fn generic_slice_referents_normalize_after_substitution() {
     let resolved = graph("interface IInput<T> { fn read(&self, values: &T) -> Result<()>; } interface Reader: IInput<Slice<u32>> {}");
     let module = &resolved.modules()[0];
-    let instance = module.source.declarations().iter().find(|value| value.specialization.is_some()).unwrap();
+    let instance = module.declarations().iter().find(|value| value.specialization.is_some()).unwrap();
     let DeclarationKind::Interface(interface) = &instance.kind else {
         panic!("interface instance expected")
     };

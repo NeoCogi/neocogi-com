@@ -12,7 +12,7 @@ fn resolve(source: &str) -> Result<ResolvedModules, ModuleGraphError> {
 
 /// Gets the actual methods of the named closed declaration.
 fn methods<'a>(graph: &'a ResolvedModules, name: &str) -> &'a [Method] {
-    let DeclarationKind::Interface(interface) = &graph.module("proof.loans").unwrap().source.declaration(name).unwrap().kind else {
+    let DeclarationKind::Interface(interface) = &graph.module("proof.loans").unwrap().declaration_model(name).unwrap().kind else {
         panic!("interface");
     };
     &interface.methods
@@ -49,7 +49,7 @@ fn scoped_templates_defer_bound_parameters_and_interface_targets() {
     for result in ["T", "Option<T>", "Option<&T>", "neocogi::lang::Option<&T>"] {
         let source = format!("interface IVisitor<T> {{ #[scoped] fn get(&self) -> {result}; }}");
         let graph = resolve(&source).unwrap();
-        let template = &graph.module("proof.loans").unwrap().source.templates()[0];
+        let template = &graph.module("proof.loans").unwrap().templates()[0];
         let DeclarationKind::Interface(template) = &template.kind else {
             unreachable!()
         };
@@ -69,7 +69,6 @@ fn scoped_templates_defer_bound_parameters_and_interface_targets() {
         let declaration = graph
             .module("proof.loans")
             .unwrap()
-            .source
             .declarations()
             .iter()
             .find(|item| item.specialization.is_some())
@@ -169,8 +168,7 @@ fn standard_optional_root_uses_directional_passing() {
         graph
             .module("proof.loans")
             .unwrap()
-            .source
-            .declarations
+            .declarations()
             .iter()
             .filter(|declaration| declaration.specialization.is_some())
             .count(),
@@ -198,7 +196,7 @@ fn optional_slot_resolution_preserves_shadowing_and_closes_after_substitution() 
     )
     .unwrap();
     assert_eq!(methods(&graph, "ILocal")[0].return_passing().unwrap(), ReturnPassing::Copied);
-    let actual = graph.module("proof.loans").unwrap().source.declarations.iter().filter_map(|declaration| {
+    let actual = graph.module("proof.loans").unwrap().declarations().iter().filter_map(|declaration| {
         let DeclarationKind::Interface(interface) = &declaration.kind else {
             return None;
         };
@@ -289,7 +287,6 @@ fn imported_writable_buffer_admission_identifies_the_template_and_request() {
     let instance = graph
         .module("consumer.call")
         .unwrap()
-        .source
         .declarations()
         .iter()
         .find(|declaration| declaration.specialization.is_some())
@@ -362,7 +359,6 @@ fn transitive_specialization_keeps_optional_borrow_slots() {
     let instance = graph
         .module("proof.loans")
         .unwrap()
-        .source
         .declarations()
         .iter()
         .find(|decl| decl.specialization.as_ref().is_some_and(|origin| origin.template.segments == ["ILookup"]))
@@ -499,8 +495,7 @@ fn native_identity_distinguishes_slots_but_ignores_rust_status_projection() {
     let closed = |graph: &ResolvedModules| {
         let module = graph.module("proof.loans").unwrap();
         let instance = module
-            .source
-            .declarations
+            .declarations()
             .iter()
             .find(|declaration| matches!(declaration.kind, DeclarationKind::Interface(_)))
             .unwrap();

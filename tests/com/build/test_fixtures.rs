@@ -48,11 +48,11 @@ pub fn generate(root: &Path) {
         let graph = resolve_modules(selected.iter().map(|name| modules[name].clone()).collect()).unwrap_or_else(|error| panic!("{error}"));
         let mut paths = neocogi_idl::generate::RustModulePaths::default();
         for dependency in graph.modules() {
-            let logical = dependency.source.name.to_string();
+            let logical = dependency.name().to_string();
             if neocogi_idl::is_bundled_module(&logical) {
                 continue;
             }
-            let segments = dependency.source.name.segments();
+            let segments = dependency.name().segments();
             assert_eq!(&segments[..2], ["nc", "tests"]);
             let mut rust = format!("fixture_{}", segments[2]);
             for scope in &segments[3..] {
@@ -65,7 +65,7 @@ pub fn generate(root: &Path) {
         let fixture = module.name.segments()[2..].join("__");
         // Independent revisions share one test's local namespace through
         // explicit type exports; each retains its own module constants/alloc scope.
-        let declarations = graph.module(name).unwrap().source.declarations();
+        let declarations = graph.module(name).unwrap().declarations();
         let mut exports = Vec::new();
         for declaration in declarations {
             exports.push(declaration.name.clone());

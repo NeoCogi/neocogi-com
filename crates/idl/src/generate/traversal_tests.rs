@@ -40,7 +40,7 @@ fn nominal_metadata_collectors_fit_a_small_stack() {
                 }
                 let graph = crate::resolve_modules(vec![crate::parse_module(Path::new("proof/metadata.ncidl"), &source).unwrap()]).unwrap();
                 let module = graph.module("proof.metadata").unwrap();
-                let declaration = module.source.declaration("I0").unwrap();
+                let declaration = module.declaration_model("I0").unwrap();
                 let paths = RustModulePaths::default();
                 let generation = Generation::new(&graph, &paths, crate::codegen::sdk_crate_path(None));
                 match case.as_str() {
@@ -146,7 +146,7 @@ fn reachable_values_graphs_fit_a_small_stack() {
             let paths = RustModulePaths::default();
             let generation = Generation::new(&graph, &paths, crate::codegen::sdk_crate_path(None));
             let root = ResolvedDeclaration {
-                module, declaration: module.source.declaration("Root").unwrap(), identity: module.declaration("Root").unwrap(),
+                module, declaration: module.declaration_model("Root").unwrap(), identity: module.declaration("Root").unwrap(),
             };
             let definitions = reachable_metadata::definitions(&generation,root).unwrap();
             let names = definitions.iter().map(|value| value.identity.qualified_name.as_str()).collect::<Vec<_>>();

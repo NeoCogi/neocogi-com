@@ -89,7 +89,6 @@ fn accepted_generic_deserializers_compile_and_reconstruct_values() {
     let option = graph
         .module("proof.operations")
         .unwrap()
-        .source
         .declarations()
         .iter()
         .find(|declaration| {

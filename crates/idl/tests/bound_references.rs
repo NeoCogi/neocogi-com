@@ -38,10 +38,10 @@ fn direct_bound_interface_references_resolve_and_ignore_parameter_spelling() {
         let first = graph(("B", "E"), "B", "E", instantiate).unwrap();
         let renamed = graph(("Base", "Event"), "Base", "Event", instantiate).unwrap();
         for left in first.modules() {
-            let right = renamed.module(&left.source.name.to_string()).unwrap();
+            let right = renamed.module(&left.name().to_string()).unwrap();
             assert_eq!(left.module_id, right.module_id);
             assert_eq!(left.abi_fingerprint, right.abi_fingerprint);
-            assert_eq!(left.declarations, right.declarations);
+            assert_eq!(left.declaration_identities(), right.declaration_identities());
         }
     }
 }
@@ -63,8 +63,8 @@ fn qualified_references_remain_free_in_base_and_method_positions() {
             renamed.module("proof.templates").unwrap().abi_fingerprint
         );
         assert_eq!(
-            first.module("proof.consumer").unwrap().declarations,
-            renamed.module("proof.consumer").unwrap().declarations
+            first.module("proof.consumer").unwrap().declaration_identities(),
+            renamed.module("proof.consumer").unwrap().declaration_identities()
         );
     }
 }
@@ -96,7 +96,7 @@ fn switching_base_or_method_parameter_changes_revision_without_changing_nominal_
         let left = first.module("proof.selection").unwrap();
         let right = changed.module("proof.selection").unwrap();
         assert_ne!(left.abi_fingerprint, right.abi_fingerprint);
-        for (a, b) in left.declarations.iter().zip(&right.declarations) {
+        for (a, b) in left.declaration_identities().iter().zip(right.declaration_identities()) {
             assert_eq!(a.id, b.id);
             assert_ne!(a.abi_signature, b.abi_signature);
         }
@@ -129,7 +129,6 @@ fn instance(graph: &ResolvedModules, template: &str) -> String {
     graph
         .module("proof.consumer")
         .unwrap()
-        .source
         .declarations()
         .iter()
         .find(|d| d.specialization.as_ref().is_some_and(|s| s.template.segments.last().unwrap() == template))

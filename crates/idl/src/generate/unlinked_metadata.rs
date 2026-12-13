@@ -23,13 +23,13 @@ impl<'a> Definitions<'a> {
         let name = value.declaration.name.as_str();
         let rust_path = public_rust_path(graph, value.module, name)?;
         let next = self.values.len();
-        let (index, _) = self.values.entry((&value.module.source.name, name, rust_path)).or_insert((next, value));
+        let (index, _) = self.values.entry((value.module.name(), name, rust_path)).or_insert((next, value));
         metadata_definition_ident(&format!("{index}_unlinked"))
     }
 
     /// Refers to a supplying interface's static rows in its authored method order.
     pub(super) fn methods(&mut self, owner: ResolvedDeclaration<'a>, count: usize) -> Result<impl Iterator<Item = TokenStream>, GenerateError> {
-        let projection = (&owner.module.source.name, owner.declaration.name.as_str());
+        let projection = (owner.module.name(), owner.declaration.name.as_str());
         let next = self.methods.len();
         let (index, _) = self.methods.entry(projection).or_insert((next, owner));
         let name = method_definition_name(*index)?;

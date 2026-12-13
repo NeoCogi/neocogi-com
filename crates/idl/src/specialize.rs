@@ -24,7 +24,6 @@ pub(crate) fn expand(bound: Vec<(Module, HashMap<String, Symbol>)>, limits: Limi
     let mut authored = Vec::with_capacity(bound.len());
     let mut work = Vec::with_capacity(bound.len());
     for (mut module, symbols) in bound {
-        let first_template = module.templates.len();
         let declarations = std::mem::take(&mut module.declarations);
         let mut items = Vec::with_capacity(declarations.len());
         for declaration in declarations {
@@ -35,7 +34,7 @@ pub(crate) fn expand(bound: Vec<(Module, HashMap<String, Symbol>)>, limits: Limi
                 module.templates.push(declaration);
             }
         }
-        authored.push(AuthoredModule { symbols, first_template });
+        authored.push(symbols);
         modules.push(module);
         work.push(items);
     }
@@ -70,14 +69,14 @@ pub(crate) fn expand(bound: Vec<(Module, HashMap<String, Symbol>)>, limits: Limi
                 .modules
                 .iter()
                 .position(|module| module.name.to_string() == import.module)
-                .and_then(|owner| expansion.authored[owner].symbols.get(&import.name).copied())
+                .and_then(|owner| expansion.authored[owner].get(&import.name).copied())
                 .is_some_and(Symbol::is_template)
         });
         let module = &mut expansion.modules[index];
         module.imports = imports;
         // Generated copies spend their allowance against the raw authored
         // shape. Normalize the retained bodies once those copies are done.
-        for template in &mut module.templates[expansion.authored[index].first_template..] {
+        for template in &mut module.templates {
             normalize_declaration(template)?;
         }
         module.declarations.sort_by(|left, right| left.name.cmp(&right.name));
@@ -95,18 +94,10 @@ enum AuthoredWork {
     Template(usize),
 }
 
-/// Bound lookup data remains available after declaration bodies move.
-struct AuthoredModule {
-    /// Name-to-symbol bindings from resolution, including authored identities.
-    symbols: HashMap<String, Symbol>,
-    /// Start of this resolution's templates, after any already retained ones.
-    first_template: usize,
-}
-
 /// Mutable compiler worklist; raw templates stay immutable during substitution.
 struct Expansion {
-    /// Authored names, identities and template ranges by bound module index.
-    authored: Vec<AuthoredModule>,
+    /// Authored names and identities by bound module index.
+    authored: Vec<HashMap<String, Symbol>>,
     /// Concrete modules accumulated for ordinary ABI validation.
     modules: Vec<Module>,
     /// One local projection per canonical specialization, including active recursion.
@@ -157,7 +148,7 @@ impl Expansion {
     /// Reads the identity and interface kind of a bound declaration.
     fn declaration_facts(&self, name: &NamedType) -> Result<(NcGuid, bool), ResolutionError> {
         let key = name.binding.declaration().ok_or_else(|| failure(&name.span, "expected a bound declaration"))?;
-        if let Some(symbol) = self.authored[key.module].symbols.get(&key.name) {
+        if let Some(symbol) = self.authored[key.module].get(&key.name) {
             return Ok((symbol.nominal_id(), symbol.is_interface()));
         }
         // Generated projections can be emitted in a different order from their
@@ -384,9 +375,7 @@ impl Expansion {
         let key = name.binding.declaration().ok_or_else(|| failure(&name.span, "expected a bound declaration"))?;
         let owner = key.module;
         let module = &self.modules[owner];
-        // Binding selects a freshly authored template. A re-resolved module
-        // can also carry older retained templates that do not supply bindings.
-        let templates = &module.templates[self.authored[owner].first_template..];
+        let templates = &module.templates;
         let template = crate::declaration_index(templates, &key.name)
             .ok_or_else(|| failure(&name.span, "bound declaration is absent"))?;
         let source = &templates[template];
@@ -413,7 +402,7 @@ impl Expansion {
         }
         let suffix = identity.to_uuid_bytes().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
         let local = format!("{}Instance{suffix}", declaration.name);
-        if self.authored[target].symbols.contains_key(&local) {
+        if self.authored[target].contains_key(&local) {
             return Err(failure(&name.span, "generated specialization name collides with an authored declaration"));
         }
         let key = DeclarationKey { module: target, name: local.clone() };
@@ -809,10 +798,10 @@ fn named_signature(graph: &crate::ResolvedModules, name: &NamedType, arguments: 
             })
             .ok_or_else(|| failure(&name.span, "generic argument declaration is absent"));
     }
-    let template = module.source.template(local).ok_or_else(|| failure(&name.span, "declaration template is absent"))?;
+    let template = module.template(local).ok_or_else(|| failure(&name.span, "declaration template is absent"))?;
     let id = template
         .explicit_id
-        .unwrap_or_else(|| crate::resolve::derive_declaration_id(&module.source.name.qualify(local)));
+        .unwrap_or_else(|| crate::resolve::derive_declaration_id(&module.name().qualify(local)));
     let (mut native, mut rust) = specialization_preimages();
     native.extend_from_slice(&module.abi_fingerprint);
     rust.extend_from_slice(&module.rust_fingerprint);

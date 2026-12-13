@@ -1,6 +1,6 @@
 //! The bundled Option is resolved, specialized, inspected and called as an enum.
 use std::{fs, path::Path, process::Command};
-use neocogi_idl::{DeclarationKind, IdlType, Method, Module, ParameterPassing, ReturnPassing, ReturnProjection, parse_module, resolve_modules};
+use neocogi_idl::{Declaration, DeclarationKind, IdlType, Method, ParameterPassing, ReturnPassing, ReturnProjection, parse_module, resolve_modules};
 
 /// Builds a source under a chosen module name without explicit standard imports.
 fn graph(name: &str, source: &str) -> neocogi_idl::ResolvedModules {
@@ -22,8 +22,8 @@ fn option_metadata_follows_the_bound_template() {
 }
 
 /// Reads callable declarations through the model exposed to downstream tools.
-fn methods<'a>(module: &'a Module, interface: &str) -> &'a [Method] {
-    let DeclarationKind::Interface(interface) = &module.declaration(interface).unwrap().kind else {
+fn methods(declaration: &Declaration) -> &[Method] {
+    let DeclarationKind::Interface(interface) = &declaration.kind else {
         panic!("interface expected")
     };
     &interface.methods
@@ -64,7 +64,7 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
     ] {
         let source = format!("{import}\n{}", source.replace("OPTIONAL", name));
         let parsed = parse_module(Path::new("proof/slots.ncidl"), &source).unwrap();
-        let authored = methods(&parsed, "ICatalog");
+        let authored = methods(parsed.declaration("ICatalog").unwrap());
         assert_eq!(
             authored.iter().map(Method::is_scoped).collect::<Vec<_>>(),
             [false, false, false, false, true, true]
@@ -74,8 +74,8 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         assert!(authored.iter().flat_map(|method| &method.parameters).all(|input| input.passing().is_none()));
 
         let graph = resolve_modules(vec![parsed]).unwrap();
-        let module = &graph.module("proof.slots").unwrap().source;
-        let closed = methods(module, "ICatalog");
+        let module = graph.module("proof.slots").unwrap();
+        let closed = methods(module.declaration_model("ICatalog").unwrap());
         assert_eq!(closed.iter().map(Method::return_passing).collect::<Vec<_>>(), expected.map(Some));
         assert_eq!(closed[1].return_projection, ReturnProjection::Fallible);
         assert_eq!(closed[4].return_projection, ReturnProjection::Direct);
@@ -102,7 +102,7 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         assert_eq!(template.methods[0].parameters[0].passing(), None);
         assert_eq!(template.methods[0].return_passing(), None);
         let specialization = module.declarations().iter().find(|declaration| declaration.specialization.is_some()).unwrap();
-        let lookup = &methods(module, &specialization.name)[0];
+        let lookup = &methods(specialization)[0];
         assert_eq!(lookup.parameters[0].passing(), Some(ParameterPassing::MutableBorrow { optional: true }));
         assert_eq!(lookup.return_passing(), Some(ReturnPassing::BorrowedResult { mutable: true, optional: true }));
     }
@@ -111,7 +111,7 @@ fn public_model_exposes_authored_delivery_and_resolved_passing() {
         "local_slots",
         "enum Option<T> { Missing, Present(T) } interface ICatalog { fn value(&self) -> Option<u32>; }",
     );
-    let value = &methods(&local.module("proof.local_slots").unwrap().source, "ICatalog")[0];
+    let value = &methods(local.module("proof.local_slots").unwrap().declaration_model("ICatalog").unwrap())[0];
     assert_eq!(value.return_passing(), Some(ReturnPassing::Copied));
     assert!(matches!(value.output, IdlType::Named(_)));
 }
@@ -130,7 +130,6 @@ fn option_is_an_ordinary_shadowable_library_enum() {
     let instance = |graph: &neocogi_idl::ResolvedModules, owner| {
         let module = graph.module(owner).unwrap();
         let declaration = module
-            .source
             .declarations()
             .iter()
             .find(|declaration| declaration.specialization.is_some())
@@ -178,7 +177,7 @@ fn optional_copied_values_and_borrowed_owned_values_cross_com() {
     let source = include_str!("../examples/generic_values.ncidl");
     let resolved = graph("options", source);
     let module = resolved.module("proof.options").unwrap();
-    let DeclarationKind::Struct(names) = &module.source.declaration("OptionalValues").unwrap().kind else {
+    let DeclarationKind::Struct(names) = &module.declaration_model("OptionalValues").unwrap().kind else {
         unreachable!()
     };
     let mut generated = String::from(r#"include!(concat!(env!("OUT_DIR"), "/ncidl.include.rs"));"#);

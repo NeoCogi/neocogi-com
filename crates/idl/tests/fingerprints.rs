@@ -74,7 +74,7 @@ fn deprecated_versions_do_not_enter_module_or_closed_contract_signatures() {
             let current = if explicit { format!("#[id(\"{uuid}\")] {source}") } else { source.to_owned() };
             let expected = graph(&current);
             let expected = expected.module("proof.fingerprints").unwrap();
-            assert!(expected.source.warnings.is_empty());
+            assert!(expected.warnings().is_empty());
             for version in [0, 1, 2, u32::MAX] {
                 let old = if explicit {
                     format!("#[version({version})] #[id({version}, \"{uuid}\")] {source}")
@@ -84,8 +84,8 @@ fn deprecated_versions_do_not_enter_module_or_closed_contract_signatures() {
                 let actual = graph(&old);
                 let actual = actual.module("proof.fingerprints").unwrap();
                 assert_eq!(expected.abi_fingerprint, actual.abi_fingerprint, "{old}");
-                assert_eq!(expected.declarations, actual.declarations, "{old}");
-                assert_eq!(actual.source.warnings.len(), if explicit { 2 } else { 1 });
+                assert_eq!(expected.declaration_identities(), actual.declaration_identities(), "{old}");
+                assert_eq!(actual.warnings().len(), if explicit { 2 } else { 1 });
             }
         }
     }
@@ -148,7 +148,7 @@ fn canonical_interfaces_keep_exact_identities() {
     let declaration = graph
         .module("proof.base")
         .unwrap()
-        .declarations
+        .declaration_identities()
         .iter()
         .find(|declaration| declaration.qualified_name == "proof.base.Value")
         .unwrap();
@@ -162,7 +162,7 @@ fn canonical_interfaces_keep_exact_identities() {
     let declaration = graph
         .module("proof.derived")
         .unwrap()
-        .declarations
+        .declaration_identities()
         .iter()
         .find(|declaration| declaration.qualified_name == "proof.base.BaseInstance3d933e6484685ca6993bfb6bd7a4aedb")
         .unwrap();
@@ -176,7 +176,7 @@ fn canonical_interfaces_keep_exact_identities() {
     let declaration = graph
         .module("proof.derived")
         .unwrap()
-        .declarations
+        .declaration_identities()
         .iter()
         .find(|declaration| declaration.qualified_name == "proof.derived.Client")
         .unwrap();
@@ -190,7 +190,7 @@ fn canonical_interfaces_keep_exact_identities() {
     let declaration = graph
         .module("proof.derived")
         .unwrap()
-        .declarations
+        .declaration_identities()
         .iter()
         .find(|declaration| declaration.qualified_name == "proof.derived.Derived")
         .unwrap();

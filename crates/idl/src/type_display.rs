@@ -71,7 +71,7 @@ fn segments(text: &mut impl Write, values: &[String]) -> fmt::Result {
 /// keys remain unchanged and nominal declarations are never unfolded.
 fn named(text: &mut impl Write, name: &NamedType, arguments: &[IdlType], graph: Option<&ResolvedModules>) -> fmt::Result {
     if let Some((graph, key)) = graph.zip(name.binding.declaration()) {
-        segments(text, graph.modules()[key.module].source.name.segments())?;
+        segments(text, graph.modules()[key.module].name().segments())?;
         text.write_str("::")?;
         text.write_str(&key.name)?;
     } else {
@@ -191,7 +191,7 @@ mod tests {
         let graph = crate::resolve_modules(vec![base, user]).unwrap();
         let module = graph.module("proof.spelling").unwrap();
         let name = "WrapperInstance99c3e9a676a759be9cb322193fca168b";
-        let instance = module.source.declaration(name).unwrap().specialization.as_ref().unwrap();
+        let instance = module.declaration_model(name).unwrap().specialization.as_ref().unwrap();
         assert_eq!(application(instance, None, true), "Wrapper<Option<[[Atom; 2]; 3]>>");
         assert_eq!(
             application(instance, Some(&graph), false),

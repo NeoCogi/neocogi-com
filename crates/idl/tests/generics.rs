@@ -46,10 +46,9 @@ fn consumer(name: &str, extra: &str) -> Module {
 fn instances(graph: &ResolvedModules, owner: &str) -> Vec<(String, neocogi_com::NcGuid, [u8; 32])> {
     let module = graph.module(owner).unwrap();
     module
-        .source
         .declarations()
         .iter()
-        .zip(&module.declarations)
+        .zip(module.declaration_identities())
         .filter(|(source, _)| source.specialization.is_some())
         .map(|(_, identity)| (identity.qualified_name.clone(), identity.id, identity.abi_signature))
         .collect()
@@ -68,7 +67,7 @@ fn independent_consumers_share_specialization_identity_and_signature() {
         let rust = generate_rust(&together, owner).unwrap();
         syn::parse_file(&rust).expect("closed bindings are ordinary Rust interfaces");
     }
-    let object = first.module("test.first").unwrap().source.declaration("Object").unwrap();
+    let object = first.module("test.first").unwrap().declaration_model("Object").unwrap();
     assert!(matches!(&object.kind, DeclarationKind::Interface(_)));
 }
 
@@ -129,7 +128,7 @@ fn closed_generic_calls_cross_generated_module_boundaries() {
     let source = "extern proof.contracts; use proof.contracts::IValue; interface Counter: IValue<u32> {}";
     let graph = resolve_modules(vec![template, module("proof/producer.ncidl", source), module("proof/consumer.ncidl", source)]).unwrap();
     let owner = graph.module("proof.producer").unwrap();
-    let contract = &owner.source.declarations().iter().find(|source| source.specialization.is_some()).unwrap().name;
+    let contract = &owner.declarations().iter().find(|source| source.specialization.is_some()).unwrap().name;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
     let project = tempfile::tempdir().unwrap();
     fs::create_dir(project.path().join("src")).unwrap();
@@ -284,7 +283,6 @@ fn parameter_renames_preserve_cross_module_calls_and_event_adapters() {
     let owner = producer.module("proof.contract").unwrap();
     let instance = |template: &str| {
         owner
-            .source
             .declarations()
             .iter()
             .find(|declaration| {

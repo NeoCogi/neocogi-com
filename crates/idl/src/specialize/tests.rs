@@ -187,7 +187,7 @@ fn authored_slice_template_copy_uses_raw_descent() {
         let error = resolve(4).unwrap_err();
         assert!(error.to_string().contains("compiler nesting limit"), "{error}");
         let graph = resolve(5).unwrap();
-        let retained = &graph.module("proof.budget").unwrap().source.templates()[0];
+        let retained = &graph.module("proof.budget").unwrap().templates()[0];
         let crate::DeclarationKind::Interface(retained) = &retained.kind else {
             panic!("expected the retained interface template");
         };
@@ -195,15 +195,27 @@ fn authored_slice_template_copy_uses_raw_descent() {
     }
 }
 
-/// A public resolved source retains its existing templates when used as input.
+/// Reparse even a single-part directory module using its original source topology.
 #[test]
-fn reresolving_source_preserves_retained_templates() {
-    let graph = resolve("/// Retained template.\ninterface Buffer<T> { fn put(&self, values: &[u8]) -> Result<()>; }", Limits::default()).unwrap();
-    let original = graph.module("proof.budget").unwrap();
-    let rerun = crate::resolve_modules(vec![original.source.clone()]).unwrap();
-    let resolved = rerun.module("proof.budget").unwrap();
-    assert_eq!(resolved.source.templates(), original.source.templates());
-    assert_eq!(resolved.abi_fingerprint, original.abi_fingerprint);
+fn reparsing_directory_module_preserves_specializations_and_optional_results() {
+    let directory = Path::new("proof/service");
+    let path = Path::new("proof/service/objects.ncidl");
+    let text = "struct Slot<T> { item: T } struct Record { item: Slot<u32> }\n\
+        interface Item {} interface Store { fn get(&self) -> Result<Option<ComArc<Item>>>; }";
+    let parse = |path, text| crate::parse_module_parts(directory, &[crate::ModuleSource { path, text }]).unwrap();
+    let first = crate::resolve_modules(vec![parse(path, text)]).unwrap();
+    let original = first.module("proof.service").unwrap();
+    let part = &original.sources()[0];
+    assert_eq!(part.module(), "proof.service");
+    assert_eq!(part.path(), path.to_str().unwrap());
+    let second = crate::resolve_modules(vec![parse(Path::new(part.path()), part.text()), source("proof/alpha.ncidl", "interface Alpha {}")]).unwrap();
+    let reparsed = second.module("proof.service").unwrap();
+    assert_eq!(reparsed.abi_fingerprint, original.abi_fingerprint);
+    assert_eq!(reparsed.declaration_identities(), original.declaration_identities());
+    let crate::DeclarationKind::Interface(store) = &reparsed.declaration_model("Store").unwrap().kind else {
+        panic!("expected Store interface");
+    };
+    assert_eq!(store.methods[0].return_passing(), Some(crate::ReturnPassing::SharedOwner { optional: true }));
 }
 
 /// Finite duplicate/phantom constructors proceed through exact origins,

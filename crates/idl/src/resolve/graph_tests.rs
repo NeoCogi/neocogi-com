@@ -52,7 +52,7 @@ fn assert_same_identities(first: &ResolvedModules, second: &ResolvedModules) {
     for (first, second) in first.modules().iter().zip(second.modules()) {
         assert_eq!(first.module_id, second.module_id);
         assert_eq!(first.abi_fingerprint, second.abi_fingerprint);
-        assert_eq!(first.declarations, second.declarations);
+        assert_eq!(first.declaration_identities(), second.declaration_identities());
         assert_eq!(first.dependencies, second.dependencies);
     }
 }
@@ -119,7 +119,7 @@ fn authored_graphs_resolve_on_a_small_caller_stack() {
                 "records" | "interfaces" => {
                     let interface = case == "interfaces";
                     let first = resolve_modules(vec![layout_module(interface, false, false)]).unwrap();
-                    assert_eq!(first.module("proof.layout").unwrap().declarations.len(), EDGES + 1);
+                    assert_eq!(first.module("proof.layout").unwrap().declarations().len(), EDGES + 1);
                     let reverse = resolve_modules(vec![layout_module(interface, false, true)]).unwrap();
                     assert_same_identities(&first, &reverse);
                 }

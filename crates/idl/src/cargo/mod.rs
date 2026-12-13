@@ -33,7 +33,7 @@ pub use shared_sources::SharedSources;
 /// and migration help; pure parsing/generation leave reporting to their caller.
 fn emit_warnings(resolved: &crate::ResolvedModules) {
     for module in resolved.modules() {
-        for warning in &module.source.warnings {
+        for warning in module.warnings() {
             for line in warning.to_string().lines() {
                 println!("cargo::warning={line}");
             }

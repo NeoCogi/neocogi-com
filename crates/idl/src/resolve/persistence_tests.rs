@@ -78,7 +78,7 @@ fn persistence_graph_diagnostics_fit_a_small_caller_stack() {
                 let result = resolve_modules(vec![module]);
                 if supported {
                     let graph = result.unwrap();
-                    assert_eq!(graph.module("proof.persistence").unwrap().declarations.len(), records + 1);
+                    assert_eq!(graph.module("proof.persistence").unwrap().declarations().len(), records + 1);
                     drop(graph.clone());
                     // Stream Debug output without retaining a second large representation.
                     /// Counts streamed formatting without retaining another model/string.

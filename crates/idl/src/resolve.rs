@@ -61,8 +61,20 @@ pub struct ResolvedDependency {
 /// One semantically valid IDL module with canonical ABI identities.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedModule {
-    /// Normalized closed declarations and retained open templates for generation and inspection.
-    pub source: Module,
+    /// Logical name shared by all source parts and bound declarations.
+    name: crate::ModuleName,
+    /// Original source parts with their logical module and exact paths.
+    sources: Vec<SourceFile>,
+    /// Nonfatal diagnostics retained for build integrations.
+    warnings: Vec<Diagnostic>,
+    /// External module declarations retained from the compiler's source inventory.
+    externals: Vec<crate::ExternalModule>,
+    /// Imports that still name declarations after specialization.
+    imports: Vec<crate::Import>,
+    /// Bound declarations in the same order as the identity rows.
+    definitions: Vec<Declaration>,
+    /// Bound open templates, ordered by name.
+    templates: Vec<Declaration>,
     /// Stable identity derived from the normalized module name.
     pub module_id: NcGuid,
     /// SHA-256 of the canonical ABI model and exact dependencies.
@@ -72,10 +84,60 @@ pub struct ResolvedModule {
     /// Direct dependencies in canonical module-name order.
     pub dependencies: Vec<ResolvedDependency>,
     /// Declaration identities in canonical top-level name order.
-    pub declarations: Vec<DeclarationIdentity>,
+    declarations: Vec<DeclarationIdentity>,
 }
 
 impl ResolvedModule {
+    /// Returns the logical name assigned during parsing.
+    pub fn name(&self) -> &crate::ModuleName {
+        &self.name
+    }
+
+    /// Borrows the original source parts in normalized path order.
+    pub fn sources(&self) -> &[SourceFile] {
+        &self.sources
+    }
+
+    /// Borrows the nonfatal source diagnostics preserved by the compiler.
+    pub fn warnings(&self) -> &[Diagnostic] {
+        &self.warnings
+    }
+
+    /// Borrows external module declarations in canonical module-name order.
+    pub fn externals(&self) -> &[crate::ExternalModule] {
+        &self.externals
+    }
+
+    /// Borrows imports that still name declarations after specialization.
+    pub fn imports(&self) -> &[crate::Import] {
+        &self.imports
+    }
+
+    /// Borrows the bound closed declarations in canonical order.
+    pub fn declarations(&self) -> &[Declaration] {
+        &self.definitions
+    }
+
+    /// Borrows the retained open declarations in canonical order.
+    pub fn templates(&self) -> &[Declaration] {
+        &self.templates
+    }
+
+    /// Borrows the identity rows in the same order as the closed declarations.
+    pub fn declaration_identities(&self) -> &[DeclarationIdentity] {
+        &self.declarations
+    }
+
+    /// Borrows a bound declaration by its exact name.
+    pub fn declaration_model(&self, name: &str) -> Option<&Declaration> {
+        Some(&self.definitions[crate::declaration_index(&self.definitions, name)?])
+    }
+
+    /// Borrows a retained open template by its exact name.
+    pub(crate) fn template(&self, name: &str) -> Option<&Declaration> {
+        Some(&self.templates[crate::declaration_index(&self.templates, name)?])
+    }
+
     /// Renders the complete ABI fingerprint as lowercase hexadecimal text.
     pub fn fingerprint_hex(&self) -> String {
         // A fixed-size digest always produces exactly sixty-four hexadecimal
@@ -95,10 +157,10 @@ impl ResolvedModule {
 
     /// Borrows paired rows in the declaration-name order established by expansion.
     fn project(&self, name: &str) -> Option<ResolvedDeclaration<'_>> {
-        let index = self.source.declaration_index(name)?;
+        let index = crate::declaration_index(&self.definitions, name)?;
         Some(ResolvedDeclaration {
             module: self,
-            declaration: &self.source.declarations[index],
+            declaration: &self.definitions[index],
             identity: &self.declarations[index],
         })
     }
@@ -127,9 +189,9 @@ pub struct ResolvedModules {
 pub struct ResolvedDeclaration<'a> {
     /// Module that owns the selected declaration.
     pub module: &'a ResolvedModule,
-    /// Parsed declaration retained for kind-specific code generation.
+    /// Bound declaration retained for kind-specific code generation.
     pub declaration: &'a Declaration,
-    /// Stable identity paired with the parsed declaration.
+    /// Stable identity paired with the bound declaration.
     pub identity: &'a DeclarationIdentity,
 }
 
@@ -147,7 +209,7 @@ impl ResolvedModules {
     /// Returns one module by its exact dotted logical name.
     pub fn module(&self, name: &str) -> Option<&ResolvedModule> {
         // Graph admission sorts unique logical names by their segments.
-        let index = self.modules.binary_search_by(|module| module.source.name.segments().iter().map(String::as_str).cmp(name.split('.'))).ok()?;
+        let index = self.modules.binary_search_by(|module| module.name.segments().iter().map(String::as_str).cmp(name.split('.'))).ok()?;
         self.modules.get(index)
     }
 
@@ -377,7 +439,13 @@ fn resolve_ordered_modules(modules: Vec<Module>, limits: crate::specialize::budg
                 })
                 .collect();
             ResolvedModule {
-                source: entry.module,
+                name: entry.module.name,
+                sources: entry.module.sources,
+                warnings: entry.module.warnings,
+                externals: entry.module.externals,
+                imports: entry.module.imports,
+                definitions: entry.module.declarations,
+                templates: entry.module.templates,
                 module_id: entry.module_id,
                 abi_fingerprint: module_fingerprint.native,
                 rust_fingerprint: module_fingerprint.rust,
@@ -389,7 +457,7 @@ fn resolve_ordered_modules(modules: Vec<Module>, limits: crate::specialize::budg
     let mut graph = ResolvedModules { modules, values };
     let mut signatures = Vec::new();
     for (module_index, module) in graph.modules.iter().enumerate() {
-        for (declaration_index, declaration) in module.source.declarations.iter().enumerate() {
+        for (declaration_index, declaration) in module.definitions.iter().enumerate() {
             if let Some(specialization) = &declaration.specialization {
                 signatures.push((module_index, declaration_index, crate::specialize::signature(&graph, specialization)?));
             }
@@ -403,7 +471,7 @@ fn resolve_ordered_modules(modules: Vec<Module>, limits: crate::specialize::budg
     // Library adapters add constraints to their ordinary closed interfaces.
     // Report unsupported instantiations at the IDL type argument, not generation.
     for module in &graph.modules {
-        for declaration in &module.source.declarations {
+        for declaration in &module.definitions {
             if let Some(specialization) = &declaration.specialization {
                 for argument in &specialization.arguments {
                     validate_closed_argument(&graph, argument, &declaration.span)?;
@@ -825,14 +893,13 @@ fn validate_module(
 /// Reject collisions at the declaration/import origin before generation or output
 /// publication. The final graph already excludes open-template Rust surfaces.
 fn validate_generated_names(graph: &ResolvedModules, module: &ResolvedModule) -> Result<(), ResolutionError> {
-    let source = &module.source;
     let mut occupied = HashMap::<String, (SourceSpan, String)>::new();
-    for declaration in &source.declarations {
+    for declaration in module.declarations() {
         occupied
             .entry(declaration.name.clone())
             .or_insert_with(|| (declaration.span.clone(), format!("declaration {}", declaration.name)));
     }
-    for import in &source.imports {
+    for import in module.imports() {
         occupied
             .entry(import.name.clone())
             .or_insert_with(|| (import.span.clone(), format!("imported name {}", import.name)));
@@ -856,8 +923,8 @@ fn validate_generated_names(graph: &ResolvedModules, module: &ResolvedModule) ->
                 .primary(origin, "this declaration or import exposes the conflicting name"),
         );
     }
-    let local = source.declarations.iter().map(|declaration| Ok((declaration, &declaration.span)));
-    let imported = source.imports.iter().map(|import| {
+    let local = module.declarations().iter().map(|declaration| Ok((declaration, &declaration.span)));
+    let imported = module.imports().iter().map(|import| {
         graph
             .resolve_import(import)
             .map(|resolved| (resolved.declaration, &import.span))

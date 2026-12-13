@@ -436,7 +436,7 @@ fn syntax_normalization_preserves_valid_contracts() {
         assert!(argument.attrs.is_empty());
         assert!(method.sig.generics.params.is_empty());
     }
-    let documented = punctuation.module("proof.admission").unwrap().source.declaration("Probe").unwrap();
+    let documented = punctuation.module("proof.admission").unwrap().declaration_model("Probe").unwrap();
     let DeclarationKind::Interface(interface) = &documented.kind else {
         panic!("expected interface")
     };

@@ -61,7 +61,7 @@ pub struct Module {
     pub imports: Vec<Import>,
     /// ABI declarations in canonical top-level name order.
     pub(crate) declarations: Vec<Declaration>,
-    /// Generic value and interface definitions retained for canonical ABI fingerprints.
+    /// Internal specialization storage. Public parsed modules have no retained templates.
     pub(crate) templates: Vec<Declaration>,
 }
 
@@ -69,11 +69,6 @@ impl Module {
     /// Inspects admitted declarations without permitting recursive type installation.
     pub fn declarations(&self) -> &[Declaration] {
         &self.declarations
-    }
-
-    /// Inspects retained templates under the same source-admission invariant.
-    pub fn templates(&self) -> &[Declaration] {
-        &self.templates
     }
 
     /// Returns one declaration by its exact source identifier.
@@ -86,7 +81,7 @@ impl Module {
         declaration_index(&self.declarations, name)
     }
 
-    /// Borrows one retained open template in declaration-name order.
+    /// Borrows an open template retained by internal ABI encoding.
     pub(crate) fn template(&self, name: &str) -> Option<&Declaration> {
         Some(&self.templates[declaration_index(&self.templates, name)?])
     }

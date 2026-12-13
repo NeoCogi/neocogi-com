@@ -253,7 +253,6 @@ fn imported_generic_options_keep_value_and_borrow_slots_distinct() {
     let module = graph.module("proof.service").unwrap();
     let closed = |name| {
         &module
-            .source
             .declarations()
             .iter()
             .find(|definition| {
@@ -1009,8 +1008,7 @@ fn transitive_template_free_types_require_the_selected_leaf_identity() {
     let forward = &graph
         .module("proof.service")
         .unwrap()
-        .source
-        .declarations
+        .declarations()
         .iter()
         .find(|value| value.specialization.is_some())
         .unwrap()

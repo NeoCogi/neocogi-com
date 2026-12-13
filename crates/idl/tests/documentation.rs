@@ -82,7 +82,7 @@ fn readme_factory_contract_and_bootstrap_execute_as_documented() {
     let generic_values = include_str!("../../../docs/contracts/IDL_GENERIC_VALUES.md");
     let source = neocogi_idl::parse_module(Path::new("example/optional.ncidl"), example(generic_values, "optional-interface-results")).unwrap();
     let graph = neocogi_idl::resolve_modules(vec![source]).unwrap();
-    let catalog = graph.module("example.optional").unwrap().source.declaration("ICatalog").unwrap();
+    let catalog = graph.module("example.optional").unwrap().declaration_model("ICatalog").unwrap();
     let neocogi_idl::DeclarationKind::Interface(catalog) = &catalog.kind else {
         panic!("expected catalog interface")
     };

@@ -244,7 +244,6 @@ fn imported_generics_use_typed_routes_through_direct_implementations() {
     // generated UUID spellings are deliberately not duplicated by this test.
     let closed = |template: &str| {
         module
-            .source
             .declarations()
             .iter()
             .find(|declaration| {

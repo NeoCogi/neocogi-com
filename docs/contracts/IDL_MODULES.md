@@ -71,13 +71,14 @@ and location. These are compiler complexity limits, independent of runtime COM
 value budgets and specialization work/materialization limits. They preserve the
 existing 65-level output-type regression and do not impose a nominal graph cap.
 
-`Module` owns admitted declaration/template trees. The public `declarations()`
-and `templates()` accessors expose immutable slices; `ResolvedModules::values()`
-likewise exposes the resolved value graph by shared borrow. Detached model clones
-remain inspectable/editable, but there is no unchecked constructor, mutable
-accessor or reinsertion path into these owners. This invariant applies before
-bundled-source attachment, binding, specialization and generation. Migrate direct
-field readers to these accessors.
+`Module` is the parser's output and the input to `resolve_modules`.
+`ResolvedModule` owns bound declarations, retained templates and their identity
+rows. Its `declarations()`, `templates()` and `declaration_identities()` methods
+return immutable slices. The resolved value graph is also available by shared
+borrow. To resolve a new batch, reuse the original parsed inputs or reparse the
+original source parts with the same file or directory module root. A retained
+source part supplies its exact path and text, including for a directory module
+with just one source file. Binding indexes belong to one compilation.
 
 Use `Method::is_scoped()` to read the authored delivery annotation.
 `Method::return_passing()` and `Parameter::passing()` return the normalized

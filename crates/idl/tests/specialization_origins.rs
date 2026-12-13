@@ -104,10 +104,9 @@ fn authored_names_cannot_impersonate_a_closed_canonical_definition() {
             .unwrap();
             let concrete = control.module("proof.middle").unwrap();
             let (source, identity) = concrete
-                .source
                 .declarations()
                 .iter()
-                .zip(&concrete.declarations)
+                .zip(concrete.declaration_identities())
                 .find(|(source, _)| source.specialization.is_some())
                 .unwrap();
             for same_id in [false, true] {
@@ -149,7 +148,7 @@ fn repeated_recursive_nested_and_phantom_projections_remain_legal() {
         graph
             .module(name)
             .unwrap()
-            .declarations
+            .declaration_identities()
             .iter()
             .filter(|value| value.qualified_name.starts_with("proof.templates."))
             .map(|value| (value.qualified_name.clone(), value.id, value.abi_signature))

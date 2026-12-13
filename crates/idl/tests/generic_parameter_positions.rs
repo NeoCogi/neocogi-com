@@ -22,9 +22,9 @@ fn graph(templates: &str, consumer: &str) -> ResolvedModules {
 /// Source spans and parameter names deliberately remain different in these graphs.
 fn assert_same_contract(before: &ResolvedModules, after: &ResolvedModules) {
     for left in before.modules() {
-        let right = after.module(&left.source.name.to_string()).unwrap();
-        assert_eq!(left.abi_fingerprint, right.abi_fingerprint, "module {}", left.source.name);
-        assert_eq!(left.declarations, right.declarations, "declarations in {}", left.source.name);
+        let right = after.module(&left.name().to_string()).unwrap();
+        assert_eq!(left.abi_fingerprint, right.abi_fingerprint, "module {}", left.name());
+        assert_eq!(left.declaration_identities(), right.declaration_identities(), "declarations in {}", left.name());
     }
     assert_eq!(before.modules().len(), after.modules().len());
     assert_eq!(before.values(), after.values(), "resolved value metadata must remain identical");
@@ -103,8 +103,8 @@ fn parameter_renames_preserve_lexical_binding_and_source_names() {
     let second = graph(after, consumer);
     assert_same_contract(&first, &second);
     // Fingerprint normalization must not rewrite the source model used for diagnostics.
-    assert_eq!(first.module("positions.library").unwrap().source.templates()[0].parameters, ["T"]);
-    assert_eq!(second.module("positions.library").unwrap().source.templates()[0].parameters, ["Local"]);
+    assert_eq!(first.module("positions.library").unwrap().templates()[0].parameters, ["T"]);
+    assert_eq!(second.module("positions.library").unwrap().templates()[0].parameters, ["Local"]);
 }
 
 /// Unused/open templates still contribute parameter arity, but never parameter spelling.
@@ -155,7 +155,6 @@ fn parameter_positions_remain_significant_with_identical_concrete_arguments() {
         let first = first.module("positions.consumer").unwrap();
         let changed = changed.module("positions.consumer").unwrap();
         let index = first
-            .source
             .declarations()
             .iter()
             .position(|value| {
@@ -165,8 +164,8 @@ fn parameter_positions_remain_significant_with_identical_concrete_arguments() {
                     .is_some_and(|origin| matches!(origin.template.segments.last().map(String::as_str), Some("Pair" | "Choice" | "IValue")))
             })
             .unwrap();
-        assert_eq!(first.declarations[index].id, changed.declarations[index].id, "nominal type is unchanged");
-        assert_ne!(first.declarations[index].abi_signature, changed.declarations[index].abi_signature, "{before}");
+        assert_eq!(first.declaration_identities()[index].id, changed.declaration_identities()[index].id, "nominal type is unchanged");
+        assert_ne!(first.declaration_identities()[index].abi_signature, changed.declaration_identities()[index].abi_signature, "{before}");
     }
 }
 

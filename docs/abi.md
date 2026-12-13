@@ -5,10 +5,15 @@
 `NC_COM_ABI_VERSION` is the sole native compatibility version. It covers shared
 layouts, callback signatures, and ownership contracts. It stays at 4 during WIP,
 including through incompatible development changes. Matching headers alone
-cannot distinguish such drafts. Rebuild hosts, plugins, and generated consumers
-from the same source revision. A version change or release freeze requires
+cannot distinguish such drafts. After every ABI change, rebuild the host, all
+plugins and implementations, and all generated consumers from the same source
+revision. A version change or release freeze requires
 explicit maintainer direction. After freeze, incompatible ABI changes advance
 the version.
+
+Report every ABI change in the task conversation under **🟥 ABI v4 WIP change**.
+List each changed layout, signature, or contract and state what must be
+regenerated and rebuilt.
 
 This is an ABI between Rust binaries. The host can be built with Rust compiler
 version X and the plugin with version Y. X and Y may match or differ. The C
