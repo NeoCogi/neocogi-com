@@ -155,11 +155,13 @@ fn fallible_generated_constructors_drop_values_on_allocation_refusal() {
 
     #[crate::com_object(interfaces(), neocogi_com = crate)]
     struct Shared {
+        #[com_persist(skip)]
         _observe: ObserveDrop,
     }
 
     #[crate::com_object(interfaces(), ownership = exclusive, neocogi_com = crate)]
     struct Exclusive {
+        #[com_persist(skip)]
         _observe: ObserveDrop,
     }
 

@@ -134,7 +134,7 @@ fn wide_interface_compiles_and_dispatches_through_compact_tables() {
             assert_eq!(wide.query::<ExtraAbi>().unwrap().as_raw().object, wide.as_raw().object);
         }}
         "#,
-        count = PARENTS + 3,
+        count = PARENTS + 4,
         wide = PARENTS + 1,
     );
     let consumer = Consumer::new("wide-interface-projection");

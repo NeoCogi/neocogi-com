@@ -9,6 +9,7 @@ mod tests {
     #[com_object(IArrays)]
     struct Arrays {
         /// Calls whose inputs passed the generated wire decoder.
+        #[com_persist(skip)]
         accepted: std::rc::Rc<Cell<usize>>,
     }
     impl IArrays for Arrays {

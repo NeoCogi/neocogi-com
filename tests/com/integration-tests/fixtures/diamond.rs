@@ -235,7 +235,7 @@ fn distinct_qualified_interfaces_can_share_a_final_name() {
     let first = object.query::<first::IValueAbi>().unwrap();
     let second = first.query::<second::IValueAbi>().unwrap();
     assert_eq!(second.query::<IUnknown>().unwrap().as_raw(), object.as_raw());
-    assert_eq!(Namespaced::COM_INTERFACE_COUNT, 3);
+    assert_eq!(Namespaced::COM_INTERFACE_COUNT, 4);
 }
 
 /// The ABI conflict must be diagnosed by compilation before publication is possible.
@@ -266,6 +266,7 @@ fn unknown_only_generic_owner_has_no_interface_storage() {
 /// Explicit roots can overlap ancestors of another explicitly listed interface.
 struct OverlappingRoots {
     /// Shared counter proves the selected implementations use this exact implementation.
+    #[com_persist(skip)]
     value: std::cell::RefCell<u32>,
 }
 impl IA0 for OverlappingRoots {
@@ -291,7 +292,7 @@ fn explicit_roots_reuse_their_inherited_contracts() {
     let child = object.query::<IA1Abi>().unwrap();
     assert_eq!(child.query::<IA0Abi>().unwrap().as_raw(), root.as_raw());
     assert_eq!(child.value(), Ok(7));
-    assert_eq!(OverlappingRoots::COM_INTERFACE_COUNT, 4);
+    assert_eq!(OverlappingRoots::COM_INTERFACE_COUNT, 5);
     assert_eq!(
         payload_offset(OverlappingRoots { value: std::cell::RefCell::new(0) }),
         core::mem::size_of::<neocogi_com_sdk::lifetime::NcSharedLifetimeState>()

@@ -2,18 +2,34 @@
 #[allow(dead_code)]
 mod peer;
 
+use core::{ffi::c_void, ptr::NonNull};
 use neocogi_com_sdk::{
-    BoxBorrow, ComArc, ComInterface, ComMut, ComRaw, IUnknown, NC_E_INVALID_ARG, NcCopyFromBufferOffset, NcStatus,
-    SharedBorrow, WeakBorrow, com_object,
+    BoxBorrow, ComArc, ComInterface, ComMut, ComObject, ComRaw, IUnknown, IUnknownVTable, NC_E_INVALID_ARG,
+    NcCopyFromBufferOffset, NcObjectUnknownVTable, NcStatus, SharedBorrow, WeakBorrow, __ComSharedInner, com_object,
     persistence as builtin,
     serialization::{ISerializer, scope::ScopedComObject},
 };
 
-/// Checks the object/body calls and captures one scalar through the codec prefix.
-#[derive(Default)]
+/// Checks a complete object record through the exact inherited codec prefix.
 struct Writer {
-    open: bool,
-    value: Option<u16>,
+    expected: &'static [(&'static [u8], u16)],
+    record_started: bool,
+    field_ready: bool,
+    written: usize,
+}
+
+impl Writer {
+    /// Creates a fresh scoped writer that admits this sequence of fields.
+    fn new(expected: &'static [(&'static [u8], u16)]) -> Self {
+        Self { expected, record_started: false, field_ready: false, written: 0 }
+    }
+
+    /// Verifies the announced record and all of its field writes completed.
+    fn assert_complete(self) {
+        assert!(self.record_started);
+        assert!(!self.field_ready);
+        assert_eq!(self.written, self.expected.len());
+    }
 }
 
 macro_rules! unsupported {
@@ -24,23 +40,27 @@ macro_rules! unsupported {
 
 impl ISerializer for Writer {
     fn serialize_u16(&mut self, value: u16) -> Result<(), NcStatus> {
-        if !self.open || self.value.is_some() {
+        if !self.field_ready || self.expected.get(self.written).is_none_or(|&(_, expected)| value != expected) {
             return Err(NC_E_INVALID_ARG);
         }
-        self.value = Some(value);
-        self.open = false;
+        self.field_ready = false;
+        self.written += 1;
         Ok(())
     }
 
     fn field(&mut self, name: NcCopyFromBufferOffset<'_, u8>) -> Result<(), NcStatus> {
-        if self.open && name.as_slice() == b"value" { Ok(()) } else { Err(NC_E_INVALID_ARG) }
+        if !self.record_started || self.field_ready || self.expected.get(self.written).is_none_or(|&(expected, _)| name.as_slice() != expected) {
+            return Err(NC_E_INVALID_ARG);
+        }
+        self.field_ready = true;
+        Ok(())
     }
 
     fn write_record(&mut self, fields: u32) -> Result<(), NcStatus> {
-        if self.open || self.value.is_some() || fields != 1 {
+        if self.record_started || fields as usize != self.expected.len() {
             return Err(NC_E_INVALID_ARG);
         }
-        self.open = true;
+        self.record_started = true;
         Ok(())
     }
 
@@ -74,48 +94,80 @@ impl builtin::IObjectWriter for Writer {
     }
 }
 
-macro_rules! implementation {
-    ($name:ident, $api:ident) => {
-        #[com_object($api::IPersistable)]
-        struct $name(u16);
-
-        impl $api::IPersistable for $name {
-            fn write(&self, mut writer: ComMut<'_, $api::IObjectWriterAbi>) -> Result<(), NcStatus> {
-                writer.write_record(1)?;
-                writer.field(NcCopyFromBufferOffset::new(0, b"value"))?;
-                writer.serialize_u16(self.0)
-            }
-        }
-    };
+#[com_object(persist = "proof.PersistencePeer")]
+struct Builtin {
+    value: u16,
 }
-implementation!(Builtin, builtin);
-implementation!(Fresh, peer);
+
+/// Supplies the same class and a signed persistence table from the fresh bindings.
+struct Fresh(u16);
+
+impl peer::IPersistable for Fresh {
+    fn write(&self, mut writer: ComMut<'_, peer::IObjectWriterAbi>) -> Result<(), NcStatus> {
+        writer.write_record(1)?;
+        writer.field(NcCopyFromBufferOffset::new(0, b"value"))?;
+        writer.serialize_u16(self.0)
+    }
+}
+
+// SAFETY: the fresh vtable uses this exact concrete storage, and both entries
+// expose local interfaces. The generated class and manual provider save the same field.
+unsafe impl ComObject for Fresh {
+    const UNKNOWN_VTABLE: &'static NcObjectUnknownVTable = Builtin::UNKNOWN_VTABLE;
+    const VTABLES: &'static [*const IUnknownVTable] = &[
+        Self::UNKNOWN_VTABLE.as_unknown_ptr(),
+        (&peer::IPersistableVtblFor::<Self>::VTABLE as *const peer::IPersistableVTable).cast(),
+    ];
+
+    unsafe fn borrow_abi_ref<'a>(object: NonNull<c_void>) -> Result<&'a Self, NcStatus> {
+        // SAFETY: the exact vtable is installed only in the shared storage below.
+        unsafe { __ComSharedInner::<Self>::borrow_ref(object) }
+    }
+}
 
 macro_rules! exercise {
-    ($implementation:ident, $api:ident) => {{
+    ($root:expr, $api:ident, $fields:expr) => {{
         assert_eq!(builtin::IObjectWriterAbi::INTERFACE_ID, $api::IObjectWriterAbi::INTERFACE_ID);
         assert_eq!(builtin::IObjectReaderAbi::INTERFACE_ID, $api::IObjectReaderAbi::INTERFACE_ID);
         assert_eq!(builtin::IWeakAssignmentAbi::INTERFACE_ID, $api::IWeakAssignmentAbi::INTERFACE_ID);
-        let root = ComArc::<IUnknown>::new($implementation(42));
+        let root = $root;
         let persistable = root.query::<$api::IPersistableAbi>().unwrap();
-        let mut scope = ScopedComObject::new(Writer::default());
+        let mut scope = ScopedComObject::new(Writer::new($fields));
         let raw = builtin::ScopedObjectWriter::borrow_mut(&mut scope).as_raw();
         // SAFETY: Both peers publish the exact signed writer identity, and the
         // scoped implementation remains live and exclusively borrowed for this call.
         let writer = unsafe { ComMut::try_from_raw(ComRaw { object: raw.object, vtable: raw.vtable.cast() }) }.unwrap();
         persistable.write(writer).unwrap();
-        let written = scope.into_inner();
-        assert!(!written.open);
-        assert_eq!(written.value, Some(42));
+        scope.into_inner().assert_complete();
     }};
 }
 
 #[test]
 fn fresh_wrappers_call_builtin_implementations() {
-    exercise!(Builtin, peer);
+    exercise!(ComArc::<IUnknown>::new(Builtin { value: 42 }), peer, &[(b"value", 42)]);
 }
 
 #[test]
 fn builtin_wrappers_call_fresh_implementations() {
-    exercise!(Fresh, builtin);
+    // SAFETY: Fresh's type info and callback agree on this exact shared backing.
+    exercise!(unsafe { __ComSharedInner::<Fresh>::into_shared::<IUnknown>(Fresh(42)) }, builtin, &[(b"value", 42)]);
+}
+
+#[test]
+fn generated_unit_and_tuple_writers_keep_their_record_shape() {
+    #[com_object]
+    struct Unit;
+
+    #[com_object]
+    struct Tuple(
+        u16,
+        #[com_persist(skip)] std::rc::Rc<u16>,
+        u16,
+        #[cfg(any())] #[com_persist(skip)] u8,
+    );
+
+    exercise!(ComArc::<IUnknown>::new(Unit), peer, &[]);
+    let tuple = Tuple(7, std::rc::Rc::new(99), 11);
+    assert_eq!(*tuple.1, 99);
+    exercise!(ComArc::<IUnknown>::new(tuple), peer, &[(b"0", 7), (b"2", 11)]);
 }

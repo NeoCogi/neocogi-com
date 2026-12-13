@@ -1391,7 +1391,9 @@ context. The application selects a live shared format for each operation.
 The host owns every copy of its registry and its traversal storage.
 `IPersistable` has one native method, a shared call to `write` with a mutable
 `IObjectWriter` borrow. The class has a separate receiver-free reader.
-Both use call-scoped interfaces. See the
+Both use call-scoped interfaces. NCIDL supplies the interfaces. In Rust,
+`#[com_object]` generates the concrete class's facet and field operations.
+Application construction registers a receiver-free reader. See the
 [graph document and provider contract](../crates/host/PERSISTENCE.md).
 
 ### Class constructor admission

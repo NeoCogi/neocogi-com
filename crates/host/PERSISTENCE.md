@@ -6,30 +6,33 @@ format from a loaded serialization plugin. NCB and JSON both support this
 contract. Their codec framing follows the
 [serialization specification](../../docs/contracts/SERIALIZATION_FORMATS.md).
 
-A class declares its saved fields through the concrete Rust struct and its
-NCIDL field types. The `persist = "app.Class"` option attaches the built-in
-`IPersistable` interface, generates `write_fields` and `read_fields`, and
-writes the saved type GUID in the allocation's class metadata. Generic fields
-use their resolved concrete field types. `#[com_persist(skip)]` excludes fields
+A concrete `#[com_object]` struct declares its saved fields. The macro adds
+`IPersistable::write`, generates `read_fields`, and writes the saved type
+GUID in the allocation's class metadata. `#[com_persist(skip)]` excludes fields
 the constructor initializes from live services, such as an observer.
+Unit structs write an empty record. Tuple fields use their zero-based Rust
+positions as field names, including gaps left by skipped fields. A field
+that is conditional across Cargo builds must be skipped. Conditional tuple
+fields follow all saved fields so their positions stay stable.
+
+`persist = "app.Class"` gives the concrete class a saved name that survives
+moving or renaming the Rust type. An open Rust generic remains a live COM class.
+To save different specializations, give each a concrete COM struct with an
+explicit stable name and register its reader. For example, `Counter7` and
+`Counter9` can both declare a `value: u32` and use the same generic Rust
+implementation with different const arguments. Each generated class has a
+different saved GUID and selects its own constructor.
 
 ```rust,ignore
-use neocogi_com_sdk::{ComArc, ComMut, IUnknown, NcStatus, com_object};
+use neocogi_com_sdk::{ComArc, IUnknown, NcStatus, com_object};
 use neocogi_com_sdk::persistence::{
-    GraphLimits, IObjectWriterAbi, IPersistable, ObjectFactoryRegistry,
-    ObjectReader, ObjectWriter, ReadObject, restore_arc, save_arc,
+    GraphLimits, ObjectFactoryRegistry, ObjectReader, ReadObject, restore_arc, save_arc,
 };
 use neocogi_com_sdk::serialization::Limits;
 
 #[com_object(persist = "app.Gain")]
 struct Gain {
     value: u16,
-}
-
-impl IPersistable for Gain {
-    fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-        self.write_fields(&mut ObjectWriter::new(writer))
-    }
 }
 
 impl ReadObject for Gain {
@@ -50,7 +53,10 @@ assert_eq!(root.com_typeid(), restored.com_typeid());
 ```
 
 For a boxed class use `ownership = exclusive`, `register_box`, `save_box`
-and `restore_box`. A linked provider can import a native constructor table.
+and `restore_box`. `ReadObject::read` invokes application construction after
+decoding the fields. A current or historical native constructor can also
+complete private setup that needs the allocated owner, such as installing a
+weak pointer to itself. A linked provider can import a native constructor table.
 A loaded provider can expose the optional `nc_get_persistence_constructors`
 function described in the [native ABI](../../docs/abi.md#class-constructor-admission).
 Import is explicit and is atomic for the complete table. Each registration
@@ -117,10 +123,18 @@ different native table addresses and orders.
 
 ### Canonical class schema
 
-The class name consists of at least two dot-separated ASCII identifiers. An
-identifier starts with a letter or underscore and may then include digits.
-The class's nominal GUID is UUIDv5 in `NC_COM_GUID_NAMESPACE` over the ASCII
-string `neocogi.persisted-class.v1`, one zero byte, and the class name as bytes.
+An explicit class name consists of at least two dot-separated ASCII
+identifiers. An identifier starts with a letter or underscore and may then
+include digits. Its nominal GUID is UUIDv5 in `NC_COM_GUID_NAMESPACE` over
+`neocogi.persisted-class.v1`, one zero byte, and the class name as bytes.
+
+The default Rust class name is the exact UTF-8 module path followed by
+`::` and the struct identifier with any `r#` prefix removed. Its namespace is
+UUIDv5 in `NC_COM_GUID_NAMESPACE` over `neocogi.persisted-rust-class.v1`.
+Its nominal GUID is UUIDv5 in that derived namespace over the default name.
+Same-named function-local structs in one module need distinct explicit names
+when they represent different saved classes.
+
 The saved type GUID is UUIDv5 in that nominal GUID over the 32 SHA-256 digest
 bytes of the canonical schema.
 

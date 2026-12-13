@@ -21,10 +21,12 @@ test_contracts::weak_com!();
 /// Stores a weak self reference to prove no self-retention cycle is introduced.
 struct Value {
     /// Destruction observations remain valid independently of the COM value.
+    #[com_persist(skip)]
     drops: Arc<AtomicUsize>,
     /// A closed object can still be successfully promoted while strongly retained.
     closed: Cell<bool>,
     /// Optional self origin connected after allocation, before the factory returns.
+    #[com_persist(skip)]
     _origin: Rc<OnceCell<ComWeak<IDerivedAbi>>>,
 }
 impl IValue for Value {
@@ -130,8 +132,10 @@ fn weak_self_connection_after_allocation_drops_without_a_cycle() {
 /// Shared implementation contains only synchronized destruction observations.
 struct SharedValue {
     /// Ordinary initialized data observed only after successful promotion.
+    #[com_persist(skip)]
     published: AtomicU32,
     /// Incremented exactly once when the last successful promotion/owner disappears.
+    #[com_persist(skip)]
     drops: Arc<AtomicUsize>,
 }
 impl IShared for SharedValue {
@@ -328,6 +332,7 @@ fn typed_promotion_balances_owners_and_expiration() {
 /// Overaligned payload ensures shared lifetime helpers respect the concrete allocation layout.
 struct AlignedValue {
     /// Domain behavior and destruction observations owned by this allocation.
+    #[com_persist(skip)]
     value: Value,
 }
 impl IValue for AlignedValue {

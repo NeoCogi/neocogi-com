@@ -1504,10 +1504,11 @@ use neocogi_com_sdk::persistence::__NcWeakField;
 type SavedSelection = <Selection as __NcWeakField>::Field;
 ```
 
-The Rust class attribute `persist = "example.Panel"` derives the saved GUID
-from the stable class name and the declared fields. The generated
-`write_fields` method writes the class's record in declaration order and
-`read_fields` returns its decoded fields as constructor arguments. Mark
+On a concrete Rust class, `#[com_object]` generates the
+`IPersistable::write` method, which writes the class's record in declaration
+order. `read_fields` returns its decoded fields as constructor arguments.
+The macro derives the saved GUID from the Rust class name and the declared
+fields. Use `persist = "example.Panel"` for an explicit stable name. Mark
 runtime-only fields with `#[com_persist(skip)]`. Fields whose presence depends
 on build flags must be skipped so the saved field list stays stable.
 

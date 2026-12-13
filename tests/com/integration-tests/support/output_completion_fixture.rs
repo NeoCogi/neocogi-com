@@ -18,6 +18,7 @@ pub(super) fn excessive_payload() -> Excessive {
 /// Exclusive input with independently observable destruction.
 struct Item {
     /// Shared only with the test, never passed over the ABI.
+    #[com_persist(skip)]
     drops: Arc<AtomicUsize>,
 }
 impl IItem for Item {
@@ -38,6 +39,7 @@ struct Receiver {
     /// Holds the owners retained by successful operations.
     children: [Option<ComBox<IItemAbi>>; 2],
     /// Counts actual dispatch independently of preparation and receiver queries.
+    #[com_persist(skip)]
     calls: Arc<AtomicUsize>,
 }
 

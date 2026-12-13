@@ -8,6 +8,7 @@ test_contracts::ui_shared_implementation_requires_send_sync!();
 
 #[com_object(interfaces(ISharedRequiresSendSync))]
 pub struct LocalImplementation {
+    #[com_persist(skip)]
     value: Rc<u32>,
 }
 

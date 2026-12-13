@@ -6,6 +6,7 @@ use neocogi_example_com_host::contracts::{ExtentNotification, IExtentObserver, I
 /// Retains the sending endpoint, never the producer or application state.
 struct Observer {
     /// Owned facts survive source destruction.
+    #[com_persist(skip)]
     sender: std::sync::mpsc::Sender<ExtentNotification>,
 }
 impl IExtentObserver for Observer {

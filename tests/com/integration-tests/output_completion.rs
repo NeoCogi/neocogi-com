@@ -236,6 +236,7 @@ struct Forwarded {
     /// Owning shared handle keeps only the implementation alive, not caller storage.
     source: ComArc<IOneWayAbi>,
     /// Controls the fixture's handling of the inner result and destinations.
+    #[com_persist(skip)]
     mode: Forwarding,
 }
 impl IOneWay for Forwarded {

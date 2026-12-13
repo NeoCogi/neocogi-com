@@ -19,6 +19,7 @@ test_contracts::foundation_values!();
 /// Entry counting distinguishes producer rejection from implementation acquisition.
 struct Receiver {
     /// Shared observation only; the receiver records only its invocation count.
+    #[com_persist(skip)]
     entries: Arc<AtomicUsize>,
 }
 impl IReceiver for Receiver {
@@ -150,6 +151,7 @@ fn deep() -> Deep {
 /// Exclusive transfer fixture observed independently of its box.
 struct Item {
     /// Counts concrete value destruction even after the owner is consumed.
+    #[com_persist(skip)]
     drops: Arc<AtomicUsize>,
 }
 impl IItem for Item {

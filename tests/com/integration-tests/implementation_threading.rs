@@ -87,7 +87,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         let body = format!(
             r#"
             #[com_object({attribute})]
-            struct Implementation {{ state: Arc<u32> }}
+            struct Implementation {{ #[com_persist(skip)] state: Arc<u32> }}
             impl Shared for Implementation {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(*self.state) }} }}
             fn main() {{
                 let pointer = ComArc::<SharedAbi>::new(Implementation {{ state: Arc::new(42) }});
@@ -111,7 +111,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         "run",
         r#"
         #[com_object(interfaces(Local))]
-        struct Implementation { state: Rc<u32> }
+        struct Implementation { #[com_persist(skip)] state: Rc<u32> }
         impl Local for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(*self.state) } }
         fn main() {
             // Establish each independent marker fixture before using it negatively.
@@ -259,7 +259,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         impl Transfer for TransferImplementation {}
 
         #[com_object(interfaces(Share))]
-        struct ShareImplementation(MutexGuard<'static, u32>);
+        struct ShareImplementation(#[com_persist(skip)] MutexGuard<'static, u32>);
         impl Share for ShareImplementation { fn value(&self) -> Result<u32, NcStatus> { Ok(*self.0) } }
 
         #[com_object(LoanSlots)]
@@ -449,7 +449,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
             "check",
             &format!(
                 r#"
-            #[com_object({attribute})] struct Implementation {{ state: {state} }}
+            #[com_object({attribute})] struct Implementation {{ #[com_persist(skip)] state: {state} }}
             impl Shared for Implementation {{ fn value(&self) -> Result<u32, NcStatus> {{ Ok(42) }} }}
             fn main() {{}}
         "#
@@ -474,7 +474,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         (
             "required sibling",
             r#"
-            #[com_object(interfaces(Combined))] struct Implementation { state: Rc<u32> }
+            #[com_object(interfaces(Combined))] struct Implementation { #[com_persist(skip)] state: Rc<u32> }
             impl Local for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
             impl Shared for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
             impl Combined for Implementation {}
@@ -484,7 +484,7 @@ fn signed_interfaces_determine_shared_owner_permissions() {
         (
             "inherited prefix",
             r#"
-            #[com_object(interfaces(Derived))] struct Implementation { state: Rc<u32> }
+            #[com_object(interfaces(Derived))] struct Implementation { #[com_persist(skip)] state: Rc<u32> }
             impl Shared for Implementation { fn value(&self) -> Result<u32, NcStatus> { Ok(42) } }
             impl Derived for Implementation {}
             fn main() {}

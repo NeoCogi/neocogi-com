@@ -556,14 +556,17 @@ impl Reader {
 #[neocogi_com_sdk::com_object(interfaces(ISerializer, ISerializationOutput, ISerializationDiagnostics, ISerializationSequenceAssembly), ownership = exclusive)]
 struct JsonSerializer {
     /// Implementation-owned syntax construction, budgets and committed output.
+    #[com_persist(skip)]
     writer: Writer,
     /// Selection is explicit so applications can still use counted JSON.
+    #[com_persist(skip)]
     sequence_assembly: bool,
 }
 /// One exclusive deserializer owns its complete parsed input.
 #[neocogi_com_sdk::com_object(interfaces(IDeserializer, ISerializationDiagnostics), ownership = exclusive)]
 struct JsonDeserializer {
     /// Parsed input, typed scopes and the immutable first failure.
+    #[com_persist(skip)]
     reader: Reader,
 }
 /// Shared immutable format selection; every method creates an independent session.

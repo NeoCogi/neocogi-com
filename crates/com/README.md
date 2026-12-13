@@ -296,12 +296,13 @@ linkage modes with ordinary Cargo.
 
 ## Object persistence
 
-The `persist = "app.Class"` option on `#[com_object]` supplies the
-`IPersistable` interface, the saved class GUID, and typed field helpers.
-Implement the interface's `write` method and the separate associated
-`ReadObject::read` method. Fields marked `#[com_persist(skip)]` are initialized
-by the application constructor. With `runtime`, the host can register class
-readers and save or restore using an explicit format.
+On a concrete struct, `#[com_object]` supplies the `IPersistable` interface,
+its writer, the saved class GUID, and `read_fields`. Implement the separate
+associated `ReadObject::read` method to construct a value from the fields.
+Initialize fields marked `#[com_persist(skip)]` in the application constructor.
+Use `persist = "app.Class"` for an identity independent of the Rust path,
+including named concrete wrappers for generic specializations. With
+`runtime`, register the class reader and save or restore with an explicit format.
 
 ```rust,ignore
 use neocogi_com_sdk::{IUnknown, persistence::{

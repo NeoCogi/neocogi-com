@@ -11,7 +11,7 @@ use neocogi_com_sdk::{
 };
 use neocogi_com_sdk::persistence::{
     GraphLimits, IObjectReaderAbi, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectFactoryRegistry, ObjectReader,
-    ObjectWriter, ReadObject, WeakSlot, read_arc_for, restore_arc, save_arc,
+    ObjectWriter, ReadObject, WeakSlot, read_arc_for, restore_arc, save_arc, test_support::{ManualWriter, WriteFixture},
 };
 use neocogi_com_sdk::serialization::Limits;
 use std::{cell::Cell, rc::Rc};
@@ -21,16 +21,112 @@ struct Value {
     data: u32,
 }
 
-impl IPersistable for Value {
-    fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-        self.write_fields(&mut ObjectWriter::new(writer))
-    }
-}
-
 impl ReadObject for Value {
     fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
         let (data,) = Self::read_fields(reader)?;
         Ok(Self { data })
+    }
+}
+
+mod graph_option_codec {
+    use super::*;
+    use neocogi_com_sdk::serialization::Format;
+
+    thread_local! {
+        /// Only the named format allows fields to be visited out of order.
+        static REVERSE_FIELDS: Cell<bool> = const { Cell::new(false) };
+    }
+
+    #[com_object(persist = "nc.tests.GraphOptions")]
+    struct Generated {
+        option: Option<Option<u16>>,
+        sequence: [u16; 2],
+    }
+
+    impl ReadObject for Generated {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            let (option, sequence) = Self::read_fields(reader)?;
+            Ok(Self { option, sequence })
+        }
+    }
+
+    #[com_object(persist = "nc.tests.GraphOptions")]
+    struct Independent {
+        option: Option<Option<u16>>,
+        sequence: [u16; 2],
+    }
+
+    impl WriteFixture for Independent {
+        fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+            ObjectWriter::new(writer).object(2, |writer| {
+                let option = |writer: &mut ObjectWriter<'_>| writer.field("option", |writer| writer.write_value(&self.option));
+                let sequence = |writer: &mut ObjectWriter<'_>| writer.field("sequence", |writer| writer.write_value(&self.sequence));
+                if REVERSE_FIELDS.get() {
+                    sequence(writer)?;
+                    option(writer)
+                } else {
+                    option(writer)?;
+                    sequence(writer)
+                }
+            })
+        }
+    }
+
+    impl ReadObject for Independent {
+        fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+            reader.record(2, |reader| {
+                let (option, sequence) = if REVERSE_FIELDS.get() {
+                    let sequence = reader.required("sequence", ObjectReader::read_value)?;
+                    let option = reader.required("option", ObjectReader::read_value)?;
+                    (option, sequence)
+                } else {
+                    let option = reader.required("option", ObjectReader::read_value)?;
+                    let sequence = reader.required("sequence", ObjectReader::read_value)?;
+                    (option, sequence)
+                };
+                Ok(Self { option, sequence })
+            })
+        }
+    }
+
+    #[test]
+    fn object_helpers_and_generated_fields_read_each_others_options_and_sequences() {
+        let runtime = neocogi_com_host::initialize_runtime();
+        let mut generated = ObjectFactoryRegistry::new(&runtime).unwrap();
+        let mut independent = ObjectFactoryRegistry::new(&runtime).unwrap();
+        generated.register_arc::<Generated>().unwrap();
+        independent.register_arc::<ManualWriter<Independent, false>>().unwrap();
+        let graph = GraphLimits::default();
+        for (can_reorder, factory) in [
+            (false, neocogi_com_serialization::ncb::factory()),
+            (true, neocogi_com_serialization::json::factory()),
+            (true, neocogi_com_serialization::json::graph_factory()),
+        ] {
+            let format = Format::new(factory, Limits::default());
+            for option in [None, Some(None), Some(Some(17))] {
+                let prepare = |sequence| (
+                    ComArc::<IUnknown>::new(Generated { option, sequence }),
+                    ComArc::<IUnknown>::new(ManualWriter(Independent { option, sequence })),
+                );
+                let (source, other) = prepare([3, 8]);
+                let canonical = save_arc(&format, &generated, &source, graph).unwrap();
+                assert_eq!(save_arc(&format, &independent, &other, graph).unwrap(), canonical);
+
+                REVERSE_FIELDS.set(can_reorder);
+                let written = save_arc(&format, &independent, &other, graph).unwrap();
+                let restored = restore_arc::<IUnknown>(&format, &generated, &written, graph).unwrap();
+                assert_eq!(save_arc(&format, &generated, &restored, graph).unwrap(), canonical);
+                let restored = restore_arc::<IUnknown>(&format, &independent, &canonical, graph).unwrap();
+                assert_eq!(save_arc(&format, &independent, &restored, graph).unwrap(), written);
+                REVERSE_FIELDS.set(false);
+
+                let (_, reversed_sequence) = prepare([8, 3]);
+                let written = save_arc(&format, &independent, &reversed_sequence, graph).unwrap();
+                assert_ne!(written, canonical);
+                let restored = restore_arc::<IUnknown>(&format, &generated, &written, graph).unwrap();
+                assert_eq!(save_arc(&format, &generated, &restored, graph).unwrap(), written);
+            }
+        }
     }
 }
 
@@ -51,12 +147,6 @@ mod encoded_names {
         calibration_field_whose_name_is_longer_than_the_complete_binary_persistence_document_and_is_only_encoded_in_the_text_format: u16,
     }
 
-    impl IPersistable for LongField {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-            self.write_fields(&mut ObjectWriter::new(writer))
-        }
-    }
-
     impl ReadObject for LongField {
         fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
             let (calibration_field_whose_name_is_longer_than_the_complete_binary_persistence_document_and_is_only_encoded_in_the_text_format,) =
@@ -71,12 +161,6 @@ mod encoded_names {
     #[com_object(persist = "nc.tests.PersistenceLongCase")]
     struct CaseValue {
         data: LongCase,
-    }
-
-    impl IPersistable for CaseValue {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-            self.write_fields(&mut ObjectWriter::new(writer))
-        }
     }
 
     impl ReadObject for CaseValue {
@@ -300,14 +384,14 @@ struct ChangedReferences {
     calls: Rc<Cell<u32>>,
 }
 
-impl IPersistable for ChangedReferences {
-    fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+impl WriteFixture for ChangedReferences {
+    fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
         let calls = self.calls.get();
         self.calls.set(calls + 1);
-        let mut writer = ObjectWriter::new(writer);
         if calls == 0 {
-            return self.write_fields(&mut writer);
+            return IPersistable::write(self, writer);
         }
+        let mut writer = ObjectWriter::new(writer);
         // The scoped adapter must retain the first failure even if the
         // provider ignores it and returns success.
         let _ = writer.object(2, |writer| {
@@ -331,11 +415,11 @@ fn changed_owning_reference_order_fails_even_if_the_writer_returns_success() {
     registry.register_arc::<ChangedReferences>().unwrap();
     registry.register_arc::<Value>().unwrap();
     let calls = Rc::new(Cell::new(0));
-    let root = ComArc::<IUnknown>::new(ChangedReferences {
+    let root = ComArc::<IUnknown>::new(ManualWriter(ChangedReferences {
         first: ComArc::new(Value { data: 1 }),
         second: ComArc::new(Value { data: 2 }),
         calls: Rc::clone(&calls),
-    });
+    }));
     let format = neocogi_com_serialization::ncb::format(Limits::default());
     assert_eq!(save_arc(&format, &registry, &root, GraphLimits::default()), Err(NC_E_INVALID_ARG));
     assert_eq!(calls.get(), 2);
@@ -345,12 +429,6 @@ fn changed_owning_reference_order_fails_even_if_the_writer_returns_success() {
 #[com_object(ownership = exclusive, persist = "nc.tests.InlineChange")]
 struct BoxedValue {
     nested: Option<ComBox<IUnknown>>,
-}
-
-impl IPersistable for BoxedValue {
-    fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-        self.write_fields(&mut ObjectWriter::new(writer))
-    }
 }
 
 impl ReadObject for BoxedValue {
@@ -380,13 +458,13 @@ struct SecondPassChange {
     written: Cell<bool>,
 }
 
-impl IPersistable for SecondPassChange {
-    fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-        let mut writer = ObjectWriter::new(writer);
+impl WriteFixture for SecondPassChange {
+    fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
         if !self.written.replace(true) {
-            return self.write_fields(&mut writer);
+            return IPersistable::write(self, writer);
         }
 
+        let mut writer = ObjectWriter::new(writer);
         writer.object(3, |writer| {
             writer.field("target", |writer| writer.write_arc(&self.target))?;
             let inline = match self.change {
@@ -429,7 +507,7 @@ fn second_pass_enforces_box_counts_weak_counts_and_owning_paths() {
         (MoreBoxes, defaults, NC_E_INVALID_ARG),
         (MoreWeakReferences, GraphLimits { pending_weaks: 1, ..defaults }, NC_E_OUT_OF_RANGE),
     ] {
-        let root = ComArc::<IUnknown>::new(SecondPassChange {
+        let root = ComArc::<IUnknown>::new(ManualWriter(SecondPassChange {
             target: ComArc::new(Value { data: 42 }),
             inline: ComBox::new(BoxedValue { nested: None }),
             weak: Vec::new(),
@@ -438,7 +516,7 @@ fn second_pass_enforces_box_counts_weak_counts_and_owning_paths() {
                 nested: Some(ComBox::new(BoxedValue { nested: None })),
             }),
             written: Cell::new(false),
-        });
+        }));
         assert_eq!(save_arc(&format, &registry, &root, limits), Err(expected));
     }
 }
@@ -460,6 +538,7 @@ mod graph_entry_limits {
 
     #[com_object(ISerializationFormat)]
     struct CountingFormat {
+        #[com_persist(skip)]
         opens: Rc<Opens>,
     }
 
@@ -478,12 +557,6 @@ mod graph_entry_limits {
     /// An empty root exercises boxed admission independently of field limits.
     #[com_object(ownership = exclusive, persist = "nc.tests.GraphEntryBox")]
     struct InlineRoot {}
-
-    impl IPersistable for InlineRoot {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-            self.write_fields(&mut ObjectWriter::new(writer))
-        }
-    }
 
     impl ReadObject for InlineRoot {
         fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
@@ -557,10 +630,10 @@ mod shared_traversal {
         refuse: Option<NcStatus>,
     }
 
-    impl IPersistable for Link {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+    impl WriteFixture for Link {
+        fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             WRITES.set(WRITES.get() + 1);
-            self.write_fields(&mut ObjectWriter::new(writer))?;
+            IPersistable::write(self, writer)?;
             if FAIL_AFTER_WRITE.replace(false) {
                 PROBE.with(|probe| *probe.borrow_mut() = Some(allocation_probe::Probe::start(Some(1))));
             }
@@ -586,10 +659,10 @@ mod shared_traversal {
     #[com_object(persist = "nc.tests.TraversalLeaf")]
     struct Leaf {}
 
-    impl IPersistable for Leaf {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+    impl WriteFixture for Leaf {
+        fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             WRITES.set(WRITES.get() + 1);
-            self.write_fields(&mut ObjectWriter::new(writer))
+            IPersistable::write(self, writer)
         }
     }
 
@@ -615,10 +688,10 @@ mod shared_traversal {
         refuse: Option<NcStatus>,
     }
 
-    impl IPersistable for InlineRoot {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+    impl WriteFixture for InlineRoot {
+        fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             WRITES.set(WRITES.get() + 1);
-            self.write_fields(&mut ObjectWriter::new(writer))?;
+            IPersistable::write(self, writer)?;
             self.refuse.map_or(Ok(()), Err)
         }
     }
@@ -645,10 +718,10 @@ mod shared_traversal {
         inline: ComBox<IUnknown>,
     }
 
-    impl IPersistable for AliasedRoot {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+    impl WriteFixture for AliasedRoot {
+        fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             WRITES.set(WRITES.get() + 1);
-            self.write_fields(&mut ObjectWriter::new(writer))
+            IPersistable::write(self, writer)
         }
     }
 
@@ -667,8 +740,8 @@ mod shared_traversal {
         link: Rc<std::cell::RefCell<Option<ComArc<IUnknown>>>>,
     }
 
-    impl IPersistable for CyclicRoot {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+    impl WriteFixture for CyclicRoot {
+        fn write_fixture(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
             let link = self.link.borrow();
             let child = link.as_ref().unwrap_or(&self.child);
             ObjectWriter::new(writer).object(1, |writer| writer.field("child", |writer| writer.write_arc(child)))
@@ -693,9 +766,9 @@ mod shared_traversal {
 
     /// A chain has at least one shared object, which may be the leaf itself.
     fn chain(depth: usize) -> ComArc<IUnknown> {
-        let mut owner = ComArc::new(Leaf {});
+        let mut owner = ComArc::new(ManualWriter(Leaf {}));
         for _ in 1..depth {
-            owner = ComArc::new(Link { child: owner, refuse: None });
+            owner = ComArc::new(ManualWriter(Link { child: owner, refuse: None }));
         }
         owner
     }
@@ -720,7 +793,7 @@ mod shared_traversal {
 
                 for (codec, format) in formats() {
                     for depth in [48, 49] {
-                        let boxed = ComBox::new(InlineRoot { child: chain(depth - 1), refuse: None });
+                        let boxed = ComBox::new(ManualWriter(InlineRoot { child: chain(depth - 1), refuse: None }));
                         for root in [Root::Shared(chain(depth)), Root::Boxed(boxed)] {
                             WRITES.set(0);
                             READS.set(0);
@@ -766,11 +839,11 @@ mod shared_traversal {
             for (refuse, status, writes) in [(Some(NC_E_CLOSED), NC_E_CLOSED, 1), (None, NC_E_INVALID_ARG, 2)] {
                 WRITES.set(0);
                 DROPS.set(0);
-                let child = ComArc::new(Link {
+                let child = ComArc::new(ManualWriter(Link {
                     child: chain(1),
                     refuse: Some(NC_E_INVALID_ARG),
-                });
-                let root = ComArc::<IUnknown>::new(Link { child, refuse });
+                }));
+                let root = ComArc::<IUnknown>::new(ManualWriter(Link { child, refuse }));
                 assert_eq!(save_arc(&format, &registry, &root, GraphLimits::default()), Err(status), "{codec}");
                 // A refusing provider leaves its independently owned children uncalled.
                 assert_eq!(WRITES.get(), writes, "{codec}");
@@ -779,11 +852,11 @@ mod shared_traversal {
             }
             WRITES.set(0);
             DROPS.set(0);
-            let child = ComArc::new(Link {
+            let child = ComArc::new(ManualWriter(Link {
                 child: chain(1),
                 refuse: Some(NC_E_INVALID_ARG),
-            });
-            let root = ComBox::<IUnknown>::new(InlineRoot { child, refuse: Some(NC_E_CLOSED) });
+            }));
+            let root = ComBox::<IUnknown>::new(ManualWriter(InlineRoot { child, refuse: Some(NC_E_CLOSED) }));
             assert_eq!(save_box(&format, &registry, &root, GraphLimits::default()), Err(NC_E_CLOSED), "{codec}");
             assert_eq!(WRITES.get(), 1, "{codec} skips the child queued by the inline writer");
             drop(root);
@@ -823,14 +896,14 @@ mod shared_traversal {
         registry.register_box::<InlineRoot>().unwrap();
         for (codec, format) in formats() {
             let target = chain(2);
-            let root = ComArc::<IUnknown>::new(AliasedRoot {
+            let root = ComArc::<IUnknown>::new(ManualWriter(AliasedRoot {
                 weak: WeakSlot::try_new(Some(target.try_downgrade().unwrap())).unwrap(),
                 direct: target.try_clone().unwrap(),
-                inline: ComBox::new(InlineRoot {
+                inline: ComBox::new(ManualWriter(InlineRoot {
                     child: target.try_clone().unwrap(),
                     refuse: None,
-                }),
-            });
+                })),
+            }));
             let limits = GraphLimits {
                 object_depth: 3,
                 ..GraphLimits::default()
@@ -857,12 +930,12 @@ mod shared_traversal {
             assert_eq!(inline.child.as_raw(), restored.direct.as_raw());
             assert_eq!(weak.as_raw(), restored.direct.as_raw());
 
-            let orphan = ComArc::<IUnknown>::new(Leaf {});
-            let incomplete = ComArc::<IUnknown>::new(AliasedRoot {
+            let orphan = ComArc::<IUnknown>::new(ManualWriter(Leaf {}));
+            let incomplete = ComArc::<IUnknown>::new(ManualWriter(AliasedRoot {
                 weak: WeakSlot::try_new(Some(orphan.try_downgrade().unwrap())).unwrap(),
                 direct: target.try_clone().unwrap(),
-                inline: ComBox::new(InlineRoot { child: target, refuse: None }),
-            });
+                inline: ComBox::new(ManualWriter(InlineRoot { child: target, refuse: None })),
+            }));
             assert_eq!(save_arc(&format, &registry, &incomplete, limits), Err(NC_E_INVALID_ARG), "{codec} orphan weak");
         }
     }
@@ -880,12 +953,12 @@ mod shared_traversal {
         let required = registry();
         let mut extended = registry();
         extended.register_arc::<super::Value>().unwrap();
-        let leaf = ComArc::<IUnknown>::new(Leaf {});
-        let root = ComArc::<IUnknown>::new(AliasedRoot {
+        let leaf = ComArc::<IUnknown>::new(ManualWriter(Leaf {}));
+        let root = ComArc::<IUnknown>::new(ManualWriter(AliasedRoot {
             weak: WeakSlot::try_new(Some(leaf.try_downgrade().unwrap())).unwrap(),
             direct: leaf.try_clone().unwrap(),
-            inline: ComBox::new(InlineRoot { child: leaf, refuse: None }),
-        });
+            inline: ComBox::new(ManualWriter(InlineRoot { child: leaf, refuse: None })),
+        }));
         let limits = GraphLimits { types: 3, ..GraphLimits::default() };
         for factory in [
             neocogi_com_serialization::ncb::factory(),
@@ -917,14 +990,14 @@ mod shared_traversal {
         let limits = GraphLimits::default();
 
         let shared = chain(3);
-        let root = ComArc::<IUnknown>::new(AliasedRoot {
+        let root = ComArc::<IUnknown>::new(ManualWriter(AliasedRoot {
             weak: WeakSlot::try_new(Some(shared.try_downgrade().unwrap())).unwrap(),
             direct: shared.try_clone().unwrap(),
-            inline: ComBox::new(InlineRoot {
+            inline: ComBox::new(ManualWriter(InlineRoot {
                 child: shared.try_clone().unwrap(),
                 refuse: None,
-            }),
-        });
+            })),
+        }));
         let expected = save_arc(&counted, &registry, &root, limits).unwrap();
         WRITES.set(0);
         let bytes = save_arc(&assembly, &registry, &root, limits).unwrap();
@@ -933,7 +1006,7 @@ mod shared_traversal {
         let restored = restore_arc::<IUnknown>(&counted, &registry, &bytes, limits).unwrap();
         assert_eq!(save_arc(&counted, &registry, &restored, limits).unwrap(), expected);
 
-        let boxed = ComBox::<IUnknown>::new(InlineRoot { child: shared, refuse: None });
+        let boxed = ComBox::<IUnknown>::new(ManualWriter(InlineRoot { child: shared, refuse: None }));
         let expected = save_box(&counted, &registry, &boxed, limits).unwrap();
         WRITES.set(0);
         let bytes = save_box(&assembly, &registry, &boxed, limits).unwrap();
@@ -962,7 +1035,7 @@ mod shared_traversal {
         registry.register_arc::<Leaf>().unwrap();
         for (codec, format) in formats() {
             let link = Rc::new(std::cell::RefCell::new(None));
-            let root = ComArc::<IUnknown>::new(CyclicRoot { child: chain(1), link: link.clone() });
+            let root = ComArc::<IUnknown>::new(ManualWriter(CyclicRoot { child: chain(1), link: link.clone() }));
             let child = root.try_clone().unwrap();
             link.replace(Some(child));
             let life = root.try_downgrade().unwrap();

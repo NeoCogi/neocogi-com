@@ -30,12 +30,14 @@ impl Drop for State {
 /// Shared ownership provides the same unsized wrapper as an ordinary call borrow.
 #[com_object(IDerived)]
 struct SharedValue {
+    #[com_persist(skip)]
     state: State,
 }
 
 /// A unique box exposes the same shared receiver methods.
 #[com_object(IDerived, ownership = exclusive)]
 struct ExclusiveValue {
+    #[com_persist(skip)]
     state: State,
 }
 

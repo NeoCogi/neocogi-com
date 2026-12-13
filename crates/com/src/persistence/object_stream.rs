@@ -433,9 +433,13 @@ mod tests {
     }
 
     #[crate::com_object(interfaces(), neocogi_com = crate)]
-    struct Shared;
+    struct Shared {
+        gain: u16,
+    }
     #[crate::com_object(interfaces(), ownership = exclusive, neocogi_com = crate)]
-    struct Boxed;
+    struct Boxed {
+        gain: u16,
+    }
 
     #[crate::com_object(interfaces(), persist = "example.Gain", neocogi_com = crate)]
     struct PersistedGain {
@@ -474,18 +478,6 @@ mod tests {
         const __NC_PERSISTED_ROOT: usize = 3;
     }
 
-    impl crate::persistence::IPersistable for PersistedGain {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-            self.write_fields(&mut ObjectWriter::new(writer))
-        }
-    }
-
-    impl crate::persistence::IPersistable for PersistedBuffer {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-            self.write_fields(&mut ObjectWriter::new(writer))
-        }
-    }
-
     impl ReadObject for PersistedGain {
         fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
             let (gain,) = Self::read_fields(reader)?;
@@ -493,12 +485,8 @@ mod tests {
         }
     }
 
-    fn read_gain(reader: &mut ObjectReader<'_>) -> Result<(), NcStatus> {
-        if reader.construction_context::<IUnknown>()?.is_some() {
-            return Err(NC_E_INVALID_ARG);
-        }
-        let gain: u16 = reader.record(1, |reader| reader.required("gain", ObjectReader::read_value))?;
-        if gain != 7 {
+    fn validate_gain(reader: &mut ObjectReader<'_>, gain: u16) -> Result<(), NcStatus> {
+        if gain != 7 || reader.construction_context::<IUnknown>()?.is_some() {
             return Err(NC_E_INVALID_ARG);
         }
         Ok(())
@@ -506,14 +494,16 @@ mod tests {
 
     impl ReadObject for Shared {
         fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            read_gain(reader)?;
-            Ok(Self)
+            let (gain,) = Self::read_fields(reader)?;
+            validate_gain(reader, gain)?;
+            Ok(Self { gain })
         }
     }
     impl ReadObject for Boxed {
         fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
-            read_gain(reader)?;
-            Ok(Self)
+            let (gain,) = Self::read_fields(reader)?;
+            validate_gain(reader, gain)?;
+            Ok(Self { gain })
         }
     }
 
@@ -617,7 +607,7 @@ mod tests {
         assert_eq!(gain.gain, 37);
         assert_eq!(PersistedGain::__nc_persist_root, 19);
         assert!(gain.cache.get().is_none());
-        let _write_fields = PersistedGain::write_fields;
+        assert!(owner.query::<IPersistableAbi>().is_ok());
         assert!(<PersistedBuffer as crate::ComObject>::UNKNOWN_VTABLE.schema_len > 0);
         assert_eq!(PersistedBuffer { data: [1, 2, 3] }.data, [1, 2, 3]);
     }

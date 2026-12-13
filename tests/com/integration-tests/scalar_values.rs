@@ -17,6 +17,7 @@ test_contracts::scalar_values!();
 /// Counts actual generated implementation entry separately from caller-side validation.
 struct Scalars {
     /// Shared only with the test observer; no state or allocator crosses the ABI.
+    #[com_persist(skip)]
     calls: Arc<AtomicUsize>,
 }
 impl IScalars for Scalars {

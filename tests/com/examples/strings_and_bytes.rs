@@ -16,6 +16,7 @@ pub struct MemoryByteStream {
     /// Immutable source copied into independently owned byte chunks.
     bytes: Vec<u8>,
     /// Next unread byte, always at most bytes.len(); equality is terminal EOF.
+    #[com_persist(skip)]
     offset: std::cell::Cell<usize>,
 }
 

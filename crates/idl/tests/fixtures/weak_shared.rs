@@ -20,6 +20,7 @@ mod tests {
         /// Independently mutable state exposed through the shared receiver.
         value: Cell<u32>,
         /// Independent observation of exactly-once final value destruction.
+        #[com_persist(skip)]
         drops: Arc<AtomicUsize>,
     }
     impl Counter for CounterObject {
@@ -39,10 +40,13 @@ mod tests {
     /// Copies weak facts without owning their producers.
     struct StoreObject {
         /// The entire recursive value remains weak after acquisition.
+        #[com_persist(skip)]
         values: References,
         /// Shared producer's thread permission must survive lowering and transport.
+        #[com_persist(skip)]
         shared: ComWeak<SharedAbi>,
         /// A separate token transferred once by the output completion fixture.
+        #[com_persist(skip)]
         pending: Option<ComWeak<CounterAbi>>,
     }
     impl Store for StoreObject {

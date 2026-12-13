@@ -58,6 +58,30 @@ interface method.
 Mutable interface methods require an exclusive borrow of the target. Shared implementations use
 `&self` and choose field-level synchronization for the state they need to change.
 
+### Saved objects
+
+Each concrete `#[com_object]` implements `IPersistable::write` and generates
+`read_fields`. The macro supplies the `IPersistable` facet. Both generated
+operations use the declared Rust field types. Named fields keep their
+names and tuple fields use their zero-based source positions as decimal names.
+A unit struct or an object with no saved fields writes an empty record. Mark
+runtime-only fields with `#[com_persist(skip)]`. A conditional field must be
+skipped, and a conditional tuple field must follow all saved fields so Rust
+cannot move a saved field to another position.
+
+The default class identity comes from the exact Rust module and struct path
+and the saved field schema. Moving or renaming the declaration changes this
+identity. Use `persist = "example.Button"` for a stable qualified name shared
+with another implementation or preserved across a Rust move or rename. Use
+distinct explicit names for same-named local declarations with different
+restore behavior. An open Rust generic keeps its ordinary COM identity. A
+persisted specialization is a named concrete COM struct.
+
+The application selects and registers constructors. `read_fields` returns the
+saved values as a tuple in declaration order. A constructor uses them to build
+the Rust value, initialize skipped fields, and finish any setup that needs the
+allocated owner before transferring it to the host.
+
 ## Factory implementations and plugin roots
 
 A plugin root is an ordinary interface. `#[com_object(Interface)]` owns the Rust
@@ -92,7 +116,7 @@ implementation declares a `dynamic-plugin = []` feature to enable the generated
 `nc_get_plugin_descriptor` export in a DLL. Static compositions leave that
 feature disabled and register the accessor directly. Define one root per plugin
 crate. Implementation methods perform parameterized construction with ordinary typed
-arguments. No bootstrap traits, object role markers or constructor tables exist.
+arguments.
 
 ## Contract and persistence ownership
 

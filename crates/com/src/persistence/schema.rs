@@ -21,6 +21,7 @@ const MAX_SCHEMA_SUPPLIERS: usize = 4096;
 
 const DOMAIN: &[u8] = b"neocogi.persisted-stream.v1\0";
 const CLASS_DOMAIN: &[u8] = b"neocogi.persisted-class.v1\0";
+const RUST_CLASS_NAMESPACE: NcGuid = guid_from_name(NC_COM_GUID_NAMESPACE, b"neocogi.persisted-rust-class.v1");
 
 /// Field declaration of a concrete persisted Rust or native class.
 #[derive(Clone, Copy)]
@@ -35,6 +36,17 @@ impl ClassSchema {
     /// Builds the root description from the application's stable qualified name.
     pub const fn record(name: &str, fields: &'static [FieldMetadata]) -> Self {
         Self { nominal: nominal_guid(name), fields }
+    }
+
+    /// Builds the root description from the exact UTF-8 Rust module and type path.
+    ///
+    /// The domain keeps generated Rust names distinct from portable explicit names.
+    /// Moving or renaming the declaration changes the saved class identity.
+    pub const fn rust_record(path: &str, fields: &'static [FieldMetadata]) -> Self {
+        Self {
+            nominal: guid_from_name(RUST_CLASS_NAMESPACE, path.as_bytes()),
+            fields,
+        }
     }
 }
 

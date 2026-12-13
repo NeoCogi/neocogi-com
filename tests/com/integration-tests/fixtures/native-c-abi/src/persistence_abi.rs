@@ -2,10 +2,10 @@
 
 use core::{mem::MaybeUninit, ptr::NonNull};
 use neocogi_com_sdk::{
-    ComArc, ComMut, ComObject, IUnknown, NC_OK, NcHostApi, NcObjectUnknownVTable, NcRawSharedBorrow, NcRawSharedOwner, NcStatus, SharedBorrow,
-    __ComSharedInner, com_object,
+    ComArc, ComObject, IUnknown, NC_OK, NcHostApi, NcObjectUnknownVTable, NcRawSharedBorrow, NcRawSharedOwner, NcStatus, SharedBorrow, __ComSharedInner,
+    com_object,
     lifetime::NcObjectTypeInfo,
-    persistence::{IObjectWriterAbi, IPersistable, NcReadArc, ObjectReader, ObjectWriter, ReadObject, read_arc_for},
+    persistence::{NcReadArc, ObjectReader, ReadObject, read_arc_for},
     serialization::ISerializationFormatAbi,
 };
 
@@ -14,12 +14,6 @@ use neocogi_com_sdk::{
 struct Node {
     value: u8,
     child: Option<ComArc<IUnknown>>,
-}
-
-impl IPersistable for Node {
-    fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-        self.write_fields(&mut ObjectWriter::new(writer))
-    }
 }
 
 impl ReadObject for Node {
@@ -37,12 +31,6 @@ struct Wrong;
 #[com_object(persist = "example.Gain")]
 struct Gain {
     gain: u16,
-}
-
-impl IPersistable for Gain {
-    fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-        self.write_fields(&mut ObjectWriter::new(writer))
-    }
 }
 
 unsafe extern "C" {

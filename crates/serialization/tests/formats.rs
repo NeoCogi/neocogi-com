@@ -324,7 +324,9 @@ fn foreign_diagnostic_text_and_coordinates_are_checked_independently() {
 
     #[neocogi_com_sdk::com_object(ISerializationDiagnostics, ownership = exclusive)]
     struct Foreign {
+        #[com_persist(skip)]
         info: Result<DiagnosticInfo, NcStatus>,
+        #[com_persist(skip)]
         message: (&'static [u8], u32),
     }
     impl ISerializationDiagnostics for Foreign {

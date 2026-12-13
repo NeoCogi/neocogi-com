@@ -70,6 +70,7 @@ pub mod producer {
     /// Tracks exactly-once final release of an incompatible owned return.
     pub struct Value {
         /// Shared test observation; stays inside this binary.
+        #[com_persist(skip)]
         pub drops: Rc<Cell<u32>>,
     }
 
@@ -91,8 +92,10 @@ pub mod producer {
     /// Exchange tracks dispatch and transferred-object destruction separately.
     pub struct Exchange {
         /// Number of calls entering the implementation after pointer validation.
+        #[com_persist(skip)]
         pub calls: Rc<Cell<u32>>,
         /// Number of returned value allocations finally released.
+        #[com_persist(skip)]
         pub drops: Rc<Cell<u32>>,
     }
 

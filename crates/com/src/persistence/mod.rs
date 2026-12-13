@@ -1,9 +1,8 @@
 //! Typed persistence for shared and boxed COM objects.
 //!
-//! Classes implement `IPersistable::write` and the associated
-//! `ReadObject::read`. The runtime operations accept an explicit format and
-//! constructor registry. Implementations can use the scoped field helpers
-//! without owning a runtime.
+//! Concrete Rust classes receive `IPersistable::write` from `com_object`.
+//! Applications implement the associated `ReadObject::read` for construction.
+//! Runtime operations accept an explicit format and constructor registry.
 
 pub use neocogi_com::persistence::*;
 #[rustfmt::skip]
@@ -30,6 +29,10 @@ pub use object_stream::{ObjectReader, ObjectWriter, ReadObject, read_arc_for, re
 mod weak_slot;
 #[cfg(feature = "alloc")]
 pub use weak_slot::WeakSlot;
+
+#[cfg(all(feature = "alloc", feature = "test-support"))]
+#[doc(hidden)]
+pub mod test_support;
 
 #[doc(hidden)]
 pub mod schema;

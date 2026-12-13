@@ -25,5 +25,5 @@ neocogi-com-sdk = { workspace = true, default-features = false, features = ["std
 
 [dev-dependencies]
 neocogi-com = { workspace = true, features = ["test-support"] }
-neocogi-com-sdk = { workspace = true, features = ["macros"] }
+neocogi-com-sdk = { workspace = true, features = ["macros", "test-support"] }
 neocogi-com-serialization = { workspace = true, features = ["plugin", "json", "std"] }

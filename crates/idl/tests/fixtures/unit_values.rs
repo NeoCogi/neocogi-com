@@ -8,10 +8,18 @@ mod unit_tests {
 
     /// Concrete state counts dispatch after validation and returned owner cleanup.
     #[com_object(IUnits)]
-    struct Units { accepted: std::rc::Rc<Cell<usize>>, drops: Arc<AtomicUsize> }
+    struct Units {
+        #[com_persist(skip)]
+        accepted: std::rc::Rc<Cell<usize>>,
+        #[com_persist(skip)]
+        drops: Arc<AtomicUsize>,
+    }
     /// A real returned owner must be released if another output is malformed.
     #[com_object]
-    struct Item { drops: Arc<AtomicUsize> }
+    struct Item {
+        #[com_persist(skip)]
+        drops: Arc<AtomicUsize>,
+    }
     impl Drop for Item { fn drop(&mut self) { self.drops.fetch_add(1,Ordering::SeqCst); } }
     impl IUnits for Units {
         fn status(&self)->Result<(),NcStatus> { Ok(()) }

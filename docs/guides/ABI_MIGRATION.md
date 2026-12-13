@@ -39,9 +39,11 @@ declaration order and can forward it through an ordinary call. A native
 implementation receives the two-word `NcRawInterface` by value. Update manual vtables
 to the [current boxed argument contract](../abi.md#by-value-boxed-arguments).
 
-For persistence, add `persist = "app.Class"` to the concrete Rust class.
-Implement `IPersistable::write` using the generated field writer and
-`ReadObject::read` as a receiver-free constructor. Register the reader using
+For persistence, `#[com_object]` supplies the concrete Rust class's writer.
+Use `persist = "app.Class"` to keep a stable class name across Rust refactors.
+Replace a forwarding `IPersistable::write` implementation with the generated
+writer. Implement `ReadObject::read` as a receiver-free constructor using
+`Self::read_fields`. Register the reader using
 `ObjectFactoryRegistry::register_arc`, `register_box`, or an explicit provider
 table. Supply the same selected format to `save_arc` or `save_box` and the
 corresponding restore function. Native callers pass the format and live owner

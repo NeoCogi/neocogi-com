@@ -11,6 +11,7 @@ test_contracts::ui_interface_value_ref_escape!();
 #[com_object(IValueReceiver, ownership = exclusive)]
 struct Receiver {
     /// This field must never accept a guard reconstructed for a single call.
+    #[com_persist(skip)]
     saved: Option<NcValueRef<'static, Message>>,
 }
 

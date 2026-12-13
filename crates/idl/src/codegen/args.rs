@@ -20,7 +20,7 @@ pub struct ObjectArgs {
     pub(crate) ownership: ObjectOwnership,
     /// Optional path overriding automatic `neocogi-com-sdk` crate discovery.
     pub(crate) runtime_crate: Option<Path>,
-    /// Stable qualified class name for its saved field contract.
+    /// Explicit stable qualified name overriding the concrete Rust class path.
     pub(crate) persist: Option<LitStr>,
 }
 

@@ -17,22 +17,6 @@ use crate::codegen::util::{PrivateNames, sdk_crate_path};
 /// Generates compact interface bindings, typed borrow adapters and legal constructors.
 pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_macro2::TokenStream {
     let nc = sdk_crate_path(args.runtime_crate.as_ref());
-    if args.persist.is_some() {
-        args.interfaces.push(ObjectInterface {
-            abi_path: syn::parse_quote!(#nc::persistence::IPersistableAbi),
-            vtable_for_path: syn::parse_quote!(#nc::persistence::IPersistableVtblFor),
-        });
-    }
-    let declared_paths = args.interfaces.iter().map(|interface| &interface.abi_path);
-    let mut names = PrivateNames::new(quote! { #input #nc #(#declared_paths)* });
-    let persisted = match args.persist.as_ref().map(|name| super::object_persistence::lower(&mut input, name, &nc, &mut names)).transpose() {
-        Ok(persisted) => persisted,
-        Err(error) => return error.to_compile_error(),
-    };
-    let object_pointer = names.binding("__nc_object_pointer");
-    let target_interface = names.fresh("__NcTargetInterface");
-    let object_ident = &input.ident;
-    let class_name = object_ident.unraw().to_string();
     // Rust implementation generics stay inside the allocating binary, and COM
     // pointers cannot carry the lifetime of borrowed application storage.
     let generic = !input.generics.params.is_empty();
@@ -43,6 +27,29 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
         )
         .to_compile_error();
     }
+    if generic && args.persist.is_some() {
+        return syn::Error::new_spanned(&input.generics, "give the persisted specialization a named concrete COM struct").to_compile_error();
+    }
+    let authored_roots = args.interfaces.len();
+    if !generic {
+        args.interfaces.push(ObjectInterface {
+            abi_path: syn::parse_quote!(#nc::persistence::IPersistableAbi),
+            vtable_for_path: syn::parse_quote!(#nc::persistence::IPersistableVtblFor),
+        });
+    }
+    let declared_paths = args.interfaces.iter().map(|interface| &interface.abi_path);
+    let mut names = PrivateNames::new(quote! { #input #nc #(#declared_paths)* });
+    let persisted = match (!generic)
+        .then(|| super::object_persistence::lower(&mut input, args.persist.as_ref(), &nc, &mut names))
+        .transpose()
+    {
+        Ok(persisted) => persisted,
+        Err(error) => return error.to_compile_error(),
+    };
+    let object_pointer = names.binding("__nc_object_pointer");
+    let target_interface = names.fresh("__NcTargetInterface");
+    let object_ident = &input.ident;
+    let class_name = object_ident.unraw().to_string();
     let mut generics = input.generics.clone();
     if generic {
         let (_, types, _) = input.generics.split_for_impl();
@@ -65,6 +72,22 @@ pub fn expand_com_object(mut args: ObjectArgs, mut input: ItemStruct) -> proc_ma
     // This expression contains contract types only, never implementation type
     // parameters. Fixed-size arrays therefore also work for generic Rust owners.
     let interface_count = quote! { #nc::__nc_count_object_interfaces(#interface_chains) };
+    let interface_count = if generic || authored_roots == 0 {
+        interface_count
+    } else {
+        let authored = &declared_chains[..authored_roots];
+        let count = names.binding("__nc_object_interface_count");
+        // The catalog keeps the first root claiming an IID. Its persistence
+        // facet must come from the generated root, after the authored roots.
+        quote! {{
+            let #count = #interface_count;
+            ::core::assert!(
+                #count == #nc::__nc_count_object_interfaces(&[#(#authored,)*]) + 1,
+                "concrete #[com_object] supplies IPersistable automatically. Remove it from the declared interfaces.",
+            );
+            #count
+        }}
+    };
     let implementations = args.interfaces.iter().map(|iface| &iface.vtable_for_path).collect::<Vec<_>>();
     let abis = args.interfaces.iter().map(|iface| &iface.abi_path).collect::<Vec<_>>();
     // Generate the concrete storage type once. Method thunks borrow the

@@ -23,8 +23,10 @@ struct ExampleObjectImplementation {
     /// Current dimensions returned by both callable projections.
     extent: Cell<Extent>,
     /// The constructor supplies the sole receiver, retained as private producer state.
+    #[com_persist(skip)]
     events: example::notifications::ExtentDelivery,
     /// Caption owned by the implementation, excluded from persistent dimensions.
+    #[com_persist(skip)]
     caption: RefCell<Option<ComArc<INcStringAbi>>>,
 }
 
@@ -109,7 +111,9 @@ fn observed_factory_wires_source_before_publication() {
 
     #[com_object(example::IExtentObserver)]
     struct Observer {
+        #[com_persist(skip)]
         source: Rc<RefCell<Option<ComWeak<ExampleObjectAbi>>>>,
+        #[com_persist(skip)]
         deliveries: Rc<Cell<u32>>,
     }
 

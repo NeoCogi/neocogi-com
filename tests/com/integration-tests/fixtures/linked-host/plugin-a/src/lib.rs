@@ -11,6 +11,7 @@ const B_ID: neocogi_com_sdk::NcGuid = guid_from_qualified_name("nc.tests.linked_
 /// Service retains the registration for its hard dependency.
 struct Nested {
     /// Each method acquires B from the same catalog that admitted A.
+    #[com_persist(skip)]
     dependency: RegisteredPlugin,
 }
 impl contracts::ICounter for Nested {

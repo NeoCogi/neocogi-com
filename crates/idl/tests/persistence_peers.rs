@@ -1,7 +1,7 @@
 //! Fresh IDL peers must negotiate the checked-in allocation-free persistence contracts.
 use std::{fs, path::Path, process::Command};
 
-/// Exercises the writer and saves in both directions, rather than comparing only digest text.
+/// Exercises the persistence slot in both directions and observes generated record shapes.
 #[test]
 fn current_generated_persistence_peers_call_builtin_implementations() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
@@ -35,8 +35,12 @@ fn current_generated_persistence_peers_call_builtin_implementations() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(
-        String::from_utf8_lossy(&output.stdout).contains("2 passed"),
-        "both generated/built-in call directions must execute"
-    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for case in [
+        "fresh_wrappers_call_builtin_implementations",
+        "builtin_wrappers_call_fresh_implementations",
+        "generated_unit_and_tuple_writers_keep_their_record_shape",
+    ] {
+        assert!(stdout.contains(&format!("test {case} ... ok")), "{stdout}");
+    }
 }

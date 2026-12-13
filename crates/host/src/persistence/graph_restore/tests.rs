@@ -6,7 +6,7 @@ use neocogi_com_sdk::{ComObject, INcBytesAbi, NC_E_NOT_FOUND, NcBytes, NcOutputB
 use neocogi_com_sdk::persistence::{
     GraphLimits, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectFactoryRegistry, ObjectReader, ObjectWriter,
     ReadObject, WeakSlot, read_arc_for, restore_arc,
-    restore_arc_with_context, restore_box, save_arc, save_box,
+    restore_arc_with_context, restore_box, save_arc, save_box, test_support::{ManualWriter, WriteFixture},
 };
 use neocogi_com_sdk::serialization::{ISerializationFormat, ISerializationOutputAbi, ISerializerAbi, Limits, Serializer};
 
@@ -79,8 +79,8 @@ fn nested_arc(owner: ComArc<IUnknown>) -> NestedArc {
 
 macro_rules! persistence_facet {
     ($($ty:ty $(=> $inspect_drop:expr)?),*) => {$(
-        impl IPersistable for $ty {
-                fn write(&self, mut writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
+        impl WriteFixture for $ty {
+                fn write_fixture(&self, mut writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
                     WRITES.fetch_add(1, Ordering::Relaxed);
                     match WRITE_FAULT.load(Ordering::Relaxed) {
                         1 => {
@@ -104,7 +104,7 @@ macro_rules! persistence_facet {
                             let _ = writer.write_record(0);
                             Ok(())
                         }
-                        _ => self.write_fields(&mut ObjectWriter::new(writer)),
+                        _ => IPersistable::write(self, writer),
                     }
                 }
         }
@@ -254,7 +254,7 @@ fn inline_box(out: &mut ComMut<'_, ISerializerAbi>, type_index: u32, gain: u16) 
 
 /// A foreign format can accept the caller's limits and open a more permissive session.
 #[com_object(neocogi_com_sdk::serialization::ISerializationFormat)]
-struct UnboundedFormat(ComArc<ISerializationFormatAbi>);
+struct UnboundedFormat(#[com_persist(skip)] ComArc<ISerializationFormatAbi>);
 
 impl ISerializationFormat for UnboundedFormat {
     fn create_serializer(&self, _: u64, _: u32, _: u32, _: u64) -> Result<ComBox<ISerializerAbi>, NcStatus> {
@@ -297,18 +297,18 @@ fn encode_document(
 fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() {
     let create_registry = || {
         let mut registry = ObjectFactoryRegistry::new(&crate::initialize_runtime()).unwrap();
-        registry.register_arc::<Root>().unwrap();
-        registry.register_arc::<Leaf>().unwrap();
-        registry.register_box::<Boxed>().unwrap();
+        registry.register_arc::<ManualWriter<Root, false>>().unwrap();
+        registry.register_arc::<ManualWriter<Leaf, false>>().unwrap();
+        registry.register_box::<ManualWriter<Boxed, true>>().unwrap();
         registry
     };
     let registry = create_registry();
     let mut extended = create_registry();
     extended.register_arc::<EmptyLeaf>().unwrap();
     let alias = NcArcReadEntry {
-        type_info: __ComSharedInner::<Leaf>::type_info(),
+        type_info: __ComSharedInner::<ManualWriter<Leaf, false>>::type_info(),
         saved_alias: LEAF_ALIAS,
-        read: Some(read_arc_for::<Leaf>),
+        read: Some(read_arc_for::<ManualWriter<Leaf, false>>),
     };
     let provider = NcPersistenceConstructors {
         size: core::mem::size_of::<NcPersistenceConstructors>(),
@@ -333,10 +333,10 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         let owner = restore_arc_with_context::<IUnknown>(&codec, &registry, &good, Some(&context), GraphLimits::default()).unwrap();
         let allocation = |object: *mut core::ffi::c_void| core::ptr::NonNull::new(object).unwrap();
         // SAFETY: these owners were privately constructed by the exact registered class readers.
-        let root = unsafe { Root::borrow_abi_ref(allocation(owner.as_raw().object)) }.unwrap();
+        let root = unsafe { ManualWriter::<Root, false>::borrow_value(allocation(owner.as_raw().object)) }.unwrap();
         assert_eq!(root.first.as_raw().object, root.second.as_raw().object);
-        let leaf = unsafe { Leaf::borrow_abi_ref(allocation(root.first.as_raw().object)) }.unwrap();
-        let boxed = unsafe { Boxed::borrow_abi_ref(allocation(root.inline.as_raw().object)) }.unwrap();
+        let leaf = unsafe { ManualWriter::<Leaf, false>::borrow_value(allocation(root.first.as_raw().object)) }.unwrap();
+        let boxed = unsafe { ManualWriter::<Boxed, true>::borrow_value(allocation(root.inline.as_raw().object)) }.unwrap();
         assert_eq!(leaf.context.as_ref().unwrap().as_raw().object, context.as_raw().object);
         assert_eq!(leaf.parent.get().unwrap().upgrade().unwrap().unwrap().as_raw().object, owner.as_raw().object);
         assert_eq!(boxed.gain, 37);
@@ -345,7 +345,7 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         assert_eq!(WRITES.load(Ordering::Relaxed), 6);
         let copy = restore_arc::<IUnknown>(&codec, &registry, &saved, GraphLimits::default()).unwrap();
         // SAFETY: The root was constructed by the registered Root constructor.
-        let copied = unsafe { Root::borrow_abi_ref(allocation(copy.as_raw().object)) }.unwrap();
+        let copied = unsafe { ManualWriter::<Root, false>::borrow_value(allocation(copy.as_raw().object)) }.unwrap();
         assert_eq!(copied.first.as_raw().object, copied.second.as_raw().object);
         assert_ne!(copied.first.as_raw().object, root.first.as_raw().object);
         drop(copy);
@@ -372,7 +372,7 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
         let boxed = restore_box::<IUnknown>(&codec, &registry, &bytes, GraphLimits::default()).unwrap();
         assert_eq!(boxed.com_typeid(), Boxed::com_typeid());
         // SAFETY: The registered boxed constructor is the sole producer of this fixture.
-        let value = unsafe { Boxed::borrow_abi_ref(allocation(boxed.as_raw().object)) }.unwrap();
+        let value = unsafe { ManualWriter::<Boxed, true>::borrow_value(allocation(boxed.as_raw().object)) }.unwrap();
         assert_eq!(value.gain, 42);
         WRITES.store(0, Ordering::Relaxed);
         let saved_box = save_box(&codec, &registry, &boxed, GraphLimits::default()).unwrap();
@@ -449,12 +449,12 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
     nested_registry.register_arc::<NestedRoot>().unwrap();
     for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
         let codec = Format::new(factory.try_clone().unwrap(), Limits { depth: 64, ..Limits::default() });
-        let first = ComArc::<IUnknown>::new(EmptyLeaf {});
-        let legal = ComArc::<IUnknown>::new(NestedRoot {
+        let first = ComArc::<IUnknown>::new(ManualWriter(EmptyLeaf {}));
+        let legal = ComArc::<IUnknown>::new(ManualWriter(NestedRoot {
             first: first.try_clone().unwrap(),
             nested: nested_arc(first.try_clone().unwrap()),
             too_deep: Vec::new(),
-        });
+        }));
         let bytes = save_arc(&codec, &nested_registry, &legal, GraphLimits::default()).unwrap();
         restore_arc::<IUnknown>(&codec, &nested_registry, &bytes, GraphLimits::default()).unwrap();
         // Discovery charges the root's class before opening its body. Its
@@ -466,11 +466,11 @@ fn restores_postorder_aliases_inline_boxes_and_deferred_weaks_in_both_formats() 
             assert_eq!(save_arc(&bounded, &nested_registry, &legal, GraphLimits::default()), Err(NC_E_OUT_OF_RANGE));
             assert_eq!(WRITES.load(Ordering::Relaxed), writers);
         }
-        let illegal = ComArc::<IUnknown>::new(NestedRoot {
+        let illegal = ComArc::<IUnknown>::new(ManualWriter(NestedRoot {
             first: first.try_clone().unwrap(),
             nested: Vec::new(),
             too_deep: vec![nested_arc(first)],
-        });
+        }));
         assert_eq!(save_arc(&codec, &nested_registry, &illegal, GraphLimits::default()), Err(NC_E_OUT_OF_RANGE));
     }
 
@@ -512,12 +512,6 @@ mod string_scratch {
             if self.value.is_empty() {
                 EARLY_OWNER_DROPS.fetch_add(1, Ordering::Relaxed);
             }
-        }
-    }
-
-    impl IPersistable for ScratchString {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-            self.write_fields(&mut ObjectWriter::new(writer))
         }
     }
 
@@ -645,11 +639,6 @@ mod class_catalog {
 
     macro_rules! empty_classes {
         ($($class:ty),+) => {$ (
-            impl IPersistable for $class {
-                fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-                    self.write_fields(&mut ObjectWriter::new(writer))
-                }
-            }
             impl ReadObject for $class {
                 fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
                     Self::read_fields(reader)?;
@@ -681,12 +670,6 @@ mod class_catalog {
     struct AliasRoot {
         erased: ComArc<IUnknown>,
         typed: ComArc<IWeakAssignmentAbi>,
-    }
-
-    impl IPersistable for AliasRoot {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-            self.write_fields(&mut ObjectWriter::new(writer))
-        }
     }
 
     impl ReadObject for AliasRoot {

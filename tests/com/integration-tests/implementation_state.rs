@@ -14,9 +14,10 @@ use std::{
 extern crate self as fixture_implementation_state;
 test_contracts::implementation_state!();
 
-/// Ordinary IDs use module and struct names even for distinct lexical declarations.
+/// Generated identities for unit classes use module and struct names even for
+/// distinct lexical declarations.
 #[test]
-fn ordinary_class_identity_uses_module_and_struct_name() {
+fn unit_class_identity_uses_module_and_struct_name() {
     use neocogi_com_sdk::{ComBox, IUnknown};
 
     fn first() -> ComArc<IUnknown> {
@@ -45,7 +46,9 @@ fn ordinary_class_identity_uses_module_and_struct_name() {
 #[com_object(interfaces(ICounter))]
 /// One shared owner may mutate the value through the same field used by COM.
 struct Counter {
+    #[com_persist(skip)]
     value: Rc<RefCell<u32>>,
+    #[com_persist(skip)]
     drops: Rc<AtomicUsize>,
 }
 
@@ -117,8 +120,10 @@ fn field_guard_releases_on_unwind() {
 /// Plain state can be borrowed through a promoted Shared owner on another thread.
 struct Shared {
     /// Published atomically across concurrent owners.
+    #[com_persist(skip)]
     value: std::sync::atomic::AtomicU32,
     /// Observes final release without participating in object ownership.
+    #[com_persist(skip)]
     drops: std::sync::Arc<AtomicUsize>,
 }
 impl IShared for Shared {
@@ -172,6 +177,11 @@ mod generic_constructor_names {
     use neocogi_com_sdk::{com_object, ComBox, ComArc};
     use core::marker::PhantomData;
 
+    /// The const argument affects behavior even when the stored value is identical.
+    fn with_offset<const OFFSET: u32>(value: u32) -> u32 {
+        value + OFFSET
+    }
+
     #[com_object(interfaces(ICounter))]
     /// Shared storage accepts private-looking names and an ordinary interface-like `I`.
     struct __NcInterface2<I, r#__NcInterface0 = (), const __NcInterface1: u32 = 7>
@@ -188,7 +198,7 @@ mod generic_constructor_names {
         I: Copy + From<u32> + Into<u32>,
     {
         fn value(&self) -> Result<u32, NcStatus> {
-            Ok(self.value.get().into() + SCALE)
+            Ok(with_offset::<SCALE>(self.value.get().into()))
         }
         fn set_value(&self, value: u32) -> Result<(), NcStatus> {
             self.value.set(value.into());
@@ -212,7 +222,7 @@ mod generic_constructor_names {
         I: Copy + From<u32> + Into<u32>,
     {
         fn value(&self) -> Result<u32, NcStatus> {
-            Ok(self.value.get().into() + SCALE)
+            Ok(with_offset::<SCALE>(self.value.get().into()))
         }
         fn set_value(&self, value: u32) -> Result<(), NcStatus> {
             self.value.set(value.into());
@@ -256,6 +266,60 @@ mod generic_constructor_names {
         assert_eq!(owner.as_com_ref().value(), Ok(42));
         owner.set_value(36).unwrap();
         assert_eq!(owner.value(), Ok(43));
+    }
+
+    /// Each concrete specialization retains its behavior through the saved class registry.
+    #[cfg(feature = "runtime")]
+    #[test]
+    fn named_concrete_specializations_restore_their_own_behavior() {
+        use neocogi_com_sdk::persistence::{GraphLimits, ObjectFactoryRegistry, ObjectReader, ReadObject, restore_arc, save_arc};
+        use neocogi_com_sdk::serialization::Limits;
+
+        macro_rules! saved_counter {
+            ($class:ident, $name:literal, $offset:literal) => {
+                #[com_object(ICounter, persist = $name)]
+                struct $class {
+                    value: Cell<u32>,
+                }
+
+                impl ICounter for $class {
+                    fn value(&self) -> Result<u32, NcStatus> {
+                        Ok(with_offset::<$offset>(self.value.get()))
+                    }
+
+                    fn set_value(&self, value: u32) -> Result<(), NcStatus> {
+                        self.value.set(value);
+                        Ok(())
+                    }
+                }
+
+                impl ReadObject for $class {
+                    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+                        let (value,) = Self::read_fields(reader)?;
+                        Ok(Self { value })
+                    }
+                }
+            };
+        }
+        saved_counter!(CounterSeven, "nc.tests.specialization.CounterSeven", 7);
+        saved_counter!(CounterNine, "nc.tests.specialization.CounterNine", 9);
+
+        let runtime = neocogi_com_host::initialize_runtime();
+        let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+        registry.register_arc::<CounterSeven>().unwrap();
+        registry.register_arc::<CounterNine>().unwrap();
+        let format = neocogi_com_serialization::ncb::format(Limits::default());
+        let limits = GraphLimits::default();
+        let seven = ComArc::<ICounterAbi>::new(CounterSeven { value: Cell::new(0) });
+        let nine = ComArc::<ICounterAbi>::new(CounterNine { value: Cell::new(0) });
+        assert_ne!(seven.com_typeid(), nine.com_typeid());
+
+        for (original, expected) in [(seven, 7), (nine, 9)] {
+            let bytes = save_arc(&format, &registry, &original, limits).unwrap();
+            let restored = restore_arc::<ICounterAbi>(&format, &registry, &bytes, limits).unwrap();
+            assert_eq!(restored.com_typeid(), original.com_typeid());
+            assert_eq!(restored.value(), Ok(expected));
+        }
     }
 }
 

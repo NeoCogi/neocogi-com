@@ -67,8 +67,8 @@ mod mixed_persistence {
         process::Command,
     };
     use neocogi_com_sdk::{
-        ComArc, ComBox, ComMut, ComObject, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NcStatus, NcValueRef, com_object,
-        persistence::{GraphLimits, IObjectWriterAbi, IPersistable, ObjectFactoryRegistry, ObjectReader, ObjectWriter, ReadObject, restore_arc, save_arc},
+        ComArc, ComBox, ComObject, IUnknown, NC_E_INVALID_ARG, NC_E_NOT_FOUND, NcStatus, NcValueRef, com_object,
+        persistence::{GraphLimits, ObjectFactoryRegistry, ObjectReader, ReadObject, restore_arc, save_arc},
         serialization::{Format, Limits},
     };
     use neocogi_example_com_host::contracts::{ExampleFactoryAbi, ExampleObjectAbi, Extent, ExtentBinding};
@@ -93,12 +93,6 @@ mod mixed_persistence {
         value: u16,
     }
 
-    impl IPersistable for LinkedPeerValue {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-            self.write_fields(&mut ObjectWriter::new(writer))
-        }
-    }
-
     impl ReadObject for LinkedPeerValue {
         fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
             let (value,) = Self::read_fields(reader)?;
@@ -106,22 +100,10 @@ mod mixed_persistence {
         }
     }
 
-    impl IPersistable for Mixed {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-            self.write_fields(&mut ObjectWriter::new(writer))
-        }
-    }
-
     impl ReadObject for Mixed {
         fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
             let (example, inline, peer_alias) = Self::read_fields(reader)?;
             Ok(Self { example, inline, peer_alias })
-        }
-    }
-
-    impl IPersistable for InlinePeer {
-        fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-            self.write_fields(&mut ObjectWriter::new(writer))
         }
     }
 

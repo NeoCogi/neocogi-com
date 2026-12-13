@@ -221,7 +221,7 @@ mod tests {
     use super::*;
     use neocogi_com_sdk::{NcAbiDigest, NcInterfaceId, SharedBorrow, com_object, __ComBoxedInner, __ComSharedInner};
     use neocogi_com_sdk::persistence::{
-        IWeakAssignment, IWeakAssignmentAbi, IWeakAssignmentVtblFor, IPersistable, IObjectWriterAbi, ObjectReader, ReadObject, read_arc_for,
+        IPersistable, IWeakAssignment, IWeakAssignmentAbi, IWeakAssignmentVtblFor, ObjectReader, ReadObject, read_arc_for,
         read_box_for,
     };
 
@@ -236,11 +236,6 @@ mod tests {
 
     macro_rules! providers {
         ($($ty:ty),*) => {$(
-            impl IPersistable for $ty {
-                fn write(&self, _: neocogi_com_sdk::ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-                    panic!("registration never calls an object")
-                }
-            }
             impl ReadObject for $ty {
                 fn read(_: &mut ObjectReader<'_>) -> Result<Self, NcStatus> { panic!("registration never calls a constructor") }
             }

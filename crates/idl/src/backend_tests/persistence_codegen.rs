@@ -277,7 +277,7 @@ fn generated_thunks_normalize_value_conversion_errors() {
         use neocogi_com_sdk::{{ComBox, NcStatus}};
 
         #[neocogi_com_sdk::com_object(IItem, ownership = exclusive)]
-        struct Item(Arc<AtomicUsize>);
+        struct Item(#[com_persist(skip)] Arc<AtomicUsize>);
         impl IItem for Item {{}}
         impl Drop for Item {{
             fn drop(&mut self) {{
@@ -286,7 +286,7 @@ fn generated_thunks_normalize_value_conversion_errors() {
         }}
 
         #[neocogi_com_sdk::com_object(IService, ownership = exclusive)]
-        struct Service(Arc<AtomicUsize>);
+        struct Service(#[com_persist(skip)] Arc<AtomicUsize>);
         impl IService for Service {{
             fn round_trip(&mut self, _item: ComBox<IItemAbi>, input: codec::CustomCodec) -> Result<codec::CustomCodec, NcStatus> {{
                 self.0.fetch_add(1, Ordering::SeqCst);

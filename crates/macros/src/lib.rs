@@ -62,9 +62,18 @@ pub fn derive_com_serialize(item: TokenStream) -> TokenStream {
 /// The storage policy controls ownership and method admission. Each interface
 /// defines its own ABI signature and thread permissions.
 ///
-/// `persist = "example.Class"` adds the persistence interface and derives a saved class GUID and field helpers
-/// from a concrete Rust struct's named fields. Use `#[com_persist(skip)]` on
-/// runtime-only fields.
+/// Concrete structs supply `IPersistable::write` and `read_fields` for their
+/// declared saved state. Named fields use their Rust names, tuple fields use
+/// their original decimal positions, and a unit struct writes an empty record.
+/// Mark runtime-only fields with `#[com_persist(skip)]`. Conditional tuple
+/// fields must follow all saved fields. Application constructors use the tuple
+/// from `read_fields` to rebuild the value and initialize skipped state.
+///
+/// The Rust module and struct path supplies the implicit saved class name. Use
+/// `persist = "example.Class"` to give the class a stable qualified name across
+/// a Rust move or rename, and to distinguish same-named local declarations.
+/// An open generic object keeps its ordinary COM identity. Declare a named
+/// concrete object for a specialization that will be registered for restore.
 #[proc_macro_attribute]
 pub fn com_object(attr: TokenStream, item: TokenStream) -> TokenStream {
     let args = parse_macro_input!(attr as neocogi_idl::codegen::ObjectArgs);

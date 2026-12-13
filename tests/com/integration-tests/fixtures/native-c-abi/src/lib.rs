@@ -509,6 +509,7 @@ mod callable_slots {
     #[com_object(INativeCapability)]
     struct Capability {
         /// The field is borrowed until the callback returns.
+        #[com_persist(skip)]
         value: RefCell<Option<ComArc<INativeValueAbi>>>,
         /// Direct borrows from this owner survive the call while the receiver lives.
         stable: ComArc<INativeValueAbi>,

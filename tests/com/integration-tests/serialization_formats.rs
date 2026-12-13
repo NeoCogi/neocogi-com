@@ -168,6 +168,7 @@ enum JsonWrite {
 /// Independent format storage with ordinary exclusive COM ownership.
 #[neocogi_com_sdk::com_object(interfaces(ISerializer, ISerializationOutput), ownership=exclusive)]
 struct JsonWriter {
+    #[com_persist(skip)]
     state: JsonWrite,
 }
 impl JsonWriter {
@@ -210,6 +211,7 @@ enum JsonRead {
 #[neocogi_com_sdk::com_object(IDeserializer, ownership=exclusive)]
 struct JsonReader {
     /// Root and field-acquisition state.
+    #[com_persist(skip)]
     state: JsonRead,
     /// Zero outside a value, one at the root, two inside its scalar field.
     depth: u32,

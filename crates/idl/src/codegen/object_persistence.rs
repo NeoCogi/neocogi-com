@@ -2,7 +2,7 @@
 
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{Field, Fields, ItemStruct, LitStr, Meta, Path, Result, Token, ext::IdentExt, punctuated::Punctuated};
+use syn::{Field, Index, ItemStruct, LitStr, Member, Meta, Path, Result, Token, ext::IdentExt, punctuated::Punctuated, spanned::Spanned};
 
 use super::util::PrivateNames;
 
@@ -14,32 +14,45 @@ pub(super) struct PersistedClass {
     pub(super) definitions: TokenStream,
 }
 
-/// Emits persistence from a concrete named Rust struct. Skipped state remains
+/// Emits persistence from a concrete Rust struct. Skipped state remains
 /// available to the ordinary constructor but never affects the saved schema.
-pub(super) fn lower(input: &mut ItemStruct, stable_name: &LitStr, nc: &Path, names: &mut PrivateNames) -> Result<PersistedClass> {
-    if !input.generics.params.is_empty() {
-        return Err(syn::Error::new_spanned(&input.generics, "persisted classes must be concrete"));
-    }
-    let Fields::Named(fields) = &mut input.fields else {
-        return Err(syn::Error::new_spanned(&input.fields, "persisted classes must declare named fields"));
-    };
+pub(super) fn lower(input: &mut ItemStruct, stable_name: Option<&LitStr>, nc: &Path, names: &mut PrivateNames) -> Result<PersistedClass> {
     let mut members = Vec::new();
-    for field in &mut fields.named {
+    let mut conditional_tuple_field = None;
+    for (index, field) in input.fields.iter_mut().enumerate() {
         let skip = take_skip(field)?;
         for attribute in &field.attrs {
             if expands_to(&attribute.meta, "com_persist")? {
                 return Err(syn::Error::new_spanned(attribute, "use an unconditional #[com_persist(skip)] annotation"));
             }
-            if !skip && expands_to(&attribute.meta, "cfg")? {
-                return Err(syn::Error::new_spanned(
-                    attribute,
-                    "conditional fields must use #[com_persist(skip)] to preserve the saved class schema",
-                ));
+            if expands_to(&attribute.meta, "cfg")? {
+                if !skip {
+                    return Err(syn::Error::new_spanned(
+                        attribute,
+                        "conditional fields must use #[com_persist(skip)] to preserve the saved class schema",
+                    ));
+                }
+                if field.ident.is_none() {
+                    conditional_tuple_field.get_or_insert(attribute.span());
+                }
             }
         }
-        if !skip {
-            members.push((field.ident.as_ref().expect("named field"), &field.ty));
+        if skip {
+            continue;
         }
+        // Removing a tuple field would move every subsequent Rust position.
+        // A saved position must identify the same field in each build.
+        if let Some(span) = conditional_tuple_field {
+            return Err(syn::Error::new(
+                span,
+                "conditional tuple fields must follow all saved fields. Use named fields to interleave them.",
+            ));
+        }
+        let (member, name) = match &field.ident {
+            Some(ident) => (Member::Named(ident.clone()), ident.unraw().to_string()),
+            None => (Member::Unnamed(Index::from(index)), index.to_string()),
+        };
+        members.push((member, name, &field.ty));
     }
 
     let scope = &input.ident;
@@ -52,17 +65,26 @@ pub(super) fn lower(input: &mut ItemStruct, stable_name: &LitStr, nc: &Path, nam
     let size = names.fresh("__nc_persist_schema_size");
     let schema = names.fresh("__nc_persist_schema_bytes");
     let id = names.fresh("__nc_persist_type_id");
-    let types = members.iter().map(|(_, ty)| ty);
-    let metadata = members.iter().map(|(member, ty)| {
-        let name = member.unraw().to_string();
+    let types = members.iter().map(|(_, _, ty)| ty);
+    let metadata = members.iter().map(|(_, name, ty)| {
         quote! { #nc::idl_metadata::FieldMetadata { name: #name, ty: <#ty as #nc::persistence::PersistField>::TYPE } }
     });
-    let reads = members.iter().map(|(member, ty)| {
-        let name = member.unraw().to_string();
+    let records = quote! { &[#(#metadata,)*] };
+    let class = if let Some(name) = stable_name {
+        quote! { #nc::persistence::schema::ClassSchema::record(#name, #records) }
+    } else {
+        let name = scope.unraw().to_string();
+        quote! {
+            #nc::persistence::schema::ClassSchema::rust_record(
+                ::core::concat!(::core::module_path!(), "::", #name),
+                #records,
+            )
+        }
+    };
+    let reads = members.iter().map(|(_, name, ty)| {
         quote! { #reader.required(#name, <#ty as #nc::persistence::PersistField>::read_field)? }
     });
-    let writes = members.iter().map(|(member, ty)| {
-        let name = member.unraw().to_string();
+    let writes = members.iter().map(|(member, name, ty)| {
         quote! { #writer.field(#name, |#writer| <#ty as #nc::persistence::PersistField>::write_field(&self.#member, #writer))?; }
     });
     Ok(PersistedClass {
@@ -81,9 +103,7 @@ pub(super) fn lower(input: &mut ItemStruct, stable_name: &LitStr, nc: &Path, nam
                 const #root_member: #nc::persistence::schema::ClassSchema;
             }
             impl #definition for #scope {
-                const #root_member: #nc::persistence::schema::ClassSchema = #nc::persistence::schema::ClassSchema::record(
-                    #stable_name, &[#(#metadata,)*],
-                );
+                const #root_member: #nc::persistence::schema::ClassSchema = #class;
             }
 
             // The bounded schema may require more steps than rustc's default
@@ -95,15 +115,17 @@ pub(super) fn lower(input: &mut ItemStruct, stable_name: &LitStr, nc: &Path, nam
             #[allow(long_running_const_eval, non_upper_case_globals)]
             const #id: #nc::TypeId = #nc::persistence::schema::saved_type_id(#root.nominal, &#schema);
 
-            impl #scope {
-                /// Writes the declared saved fields in their source order.
-                fn write_fields(&self, #writer: &mut #nc::persistence::ObjectWriter<'_>) -> ::core::result::Result<(), #nc::NcStatus> {
+            impl #nc::persistence::IPersistable for #scope {
+                fn write(&self, #writer: #nc::ComMut<'_, #nc::persistence::IObjectWriterAbi>) -> ::core::result::Result<(), #nc::NcStatus> {
+                    let mut #writer = #nc::persistence::ObjectWriter::new(#writer);
                     #writer.object(#count, |#writer| {
                         #(#writes)*
                         ::core::result::Result::Ok(())
                     })
                 }
+            }
 
+            impl #scope {
                 /// Reads every saved field before the caller constructs this class.
                 fn read_fields(#reader: &mut #nc::persistence::ObjectReader<'_>) -> ::core::result::Result<(#(#types,)*), #nc::NcStatus> {
                     #reader.record(#count, |#reader| ::core::result::Result::Ok((#(#reads,)*)))

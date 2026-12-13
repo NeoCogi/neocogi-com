@@ -58,6 +58,7 @@ struct Toggle {
     /// Authoritative state shared by every COM projection.
     value: Cell<u32>,
     /// Observation retained after the one allocation is finally released.
+    #[com_persist(skip)]
     drops: Rc<Cell<u32>>,
 }
 
@@ -123,7 +124,7 @@ fn inherited_methods_and_queries_share_one_allocation() {
     assert_eq!(widget.query::<IUnknown>().unwrap().as_raw(), unknown.as_raw());
     assert_eq!(button.query::<IUnknown>().unwrap().as_raw(), unknown.as_raw());
     assert_eq!(widget.as_raw(), button.query::<contract::IWidgetAbi>().unwrap().as_raw());
-    assert_eq!(Toggle::COM_INTERFACE_COUNT, 5);
+    assert_eq!(Toggle::COM_INTERFACE_COUNT, 6);
     let audit = toggle.query::<IAuditAbi>().unwrap();
     assert_eq!(audit.active(), Ok(true));
     assert_eq!(audit.query::<IUnknown>().unwrap().as_raw(), unknown.as_raw());
@@ -146,17 +147,22 @@ fn inherited_methods_and_queries_share_one_allocation() {
 /// The assembled object tables use their concrete implementation in real C queries and calls.
 #[test]
 fn interface_table_entries_dispatch_to_their_concrete_implementation() {
-    use neocogi_com_sdk::ComObject;
+    use neocogi_com_sdk::{ComObject, persistence::IPersistableAbi};
 
-    // The generated base interface tables follow the implementation's IUnknown vtable.
-    let tables = &<Toggle as ComObject>::VTABLES[1..];
-    assert_eq!(tables.len(), IToggleAbi::INTERFACE_CHAIN.len());
+    // The authored projections follow IUnknown, then the generated persistence facet.
+    let (tables, persistence_tables) = <Toggle as ComObject>::VTABLES[1..].split_at(IToggleAbi::INTERFACE_CHAIN.len());
+    let &[persistence_table] = persistence_tables else { panic!("expected one generated persistence table") };
+    // SAFETY: The generated catalog entry has a live vtable with a signed identity.
+    assert_eq!(unsafe { *(*persistence_table).interface_id }, IPersistableAbi::INTERFACE_ID);
 
     let drops = Rc::new(Cell::new(0));
     let owner = ComArc::<IUnknown>::new(Toggle {
         value: Cell::new(0),
         drops: drops.clone(),
     });
+    let persistence = owner.query::<IPersistableAbi>().unwrap();
+    assert_eq!(persistence.as_raw().object, owner.as_raw().object);
+    drop(persistence);
     for (index, (&table, descriptor)) in tables.iter().zip(IToggleAbi::INTERFACE_CHAIN).enumerate() {
         let selected;
         // SAFETY: these permanent compiler-generated tables have readable exact identities.
@@ -260,8 +266,10 @@ mod pair_inputs {
     /// Observes which borrow reached the typed implementation.
     struct Receiver {
         /// Pair supplied by the test's separate live borrow source.
+        #[com_persist(skip)]
         expected: ComRaw<IUnknown>,
         /// Calls that reached the implementation.
+        #[com_persist(skip)]
         calls: Rc<Cell<usize>>,
     }
     impl IAcceptPair for Receiver {

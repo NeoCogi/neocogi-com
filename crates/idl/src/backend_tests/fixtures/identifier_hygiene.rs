@@ -54,11 +54,13 @@ mod capability_dispatch {
     /// Shared implementation with externally observable ABI-entry instrumentation.
     #[com_object(ICapability)]
     struct Capability {
+        #[com_persist(skip)]
         calls: Arc<AtomicUsize>,
     }
     /// Exclusive implementation uses the same legal callable contract.
     #[com_object(ICapability, ownership = exclusive)]
     struct ExclusiveCapability {
+        #[com_persist(skip)]
         calls: Arc<AtomicUsize>,
     }
 

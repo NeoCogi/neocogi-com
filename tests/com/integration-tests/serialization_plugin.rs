@@ -148,12 +148,6 @@ struct Persistent {
     values: [u8; 3],
 }
 
-impl neocogi_com_sdk::persistence::IPersistable for Persistent {
-    fn write(&self, writer: neocogi_com_sdk::ComMut<'_, neocogi_com_sdk::persistence::IObjectWriterAbi>) -> Result<(), neocogi_com_sdk::NcStatus> {
-        self.write_fields(&mut neocogi_com_sdk::persistence::ObjectWriter::new(writer))
-    }
-}
-
 impl neocogi_com_sdk::persistence::ReadObject for Persistent {
     fn read(reader: &mut neocogi_com_sdk::persistence::ObjectReader<'_>) -> Result<Self, neocogi_com_sdk::NcStatus> {
         let (values,) = Self::read_fields(reader)?;

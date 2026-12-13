@@ -27,6 +27,7 @@ struct Value {
     /// Plain state exposed through the owner's shared and exclusive borrows.
     value: u32,
     /// Counts concrete value destruction without owning the value.
+    #[com_persist(skip)]
     drops: Arc<AtomicUsize>,
 }
 impl IValue for Value {
@@ -154,6 +155,7 @@ fn owner_and_borrowed_handles_are_two_words() {
 /// The receiver's borrow governs its ordinary owned state.
 struct Container {
     /// The only strong owner, transferred into this field by insert.
+    #[com_persist(skip)]
     child: Option<ComBox<IValueAbi>>,
 }
 impl IContainer for Container {
@@ -250,6 +252,7 @@ fn copied_child_borrow_retains_identity() {
 /// Stores one child reachable from either view of the same receiver.
 struct DerivedExclusiveChild {
     /// The borrow source's sole owned child.
+    #[com_persist(skip)]
     child: ComBox<IValueAbi>,
 }
 
@@ -672,6 +675,7 @@ impl ITransferCell for TransferCell {
 #[com_object(ISharedParent, ownership = exclusive)]
 /// The parent keeps the signed Shared owner while providing a Send-only view.
 struct SharedParent {
+    #[com_persist(skip)]
     child: ComBox<IValueAbi>,
 }
 
@@ -727,7 +731,7 @@ fn shared_boxed_slots_keep_exact_owners_and_signed_threading() {
 
 #[com_object(ILocalLock, ownership = exclusive)]
 /// The owner keeps a non-Send lock guard on its acquiring thread.
-struct LocalLock(std::sync::MutexGuard<'static, u32>);
+struct LocalLock(#[com_persist(skip)] std::sync::MutexGuard<'static, u32>);
 
 impl ILocalLock for LocalLock {
     fn value(&self) -> Result<u32, NcStatus> {
@@ -757,6 +761,7 @@ fn boxed_transfer_and_sharing_follow_independent_implementation_evidence() {
 #[com_object(IGuardedCell)]
 /// The local implementation borrows the state that owns its replaceable child.
 struct GuardedCell {
+    #[com_persist(skip)]
     state: RefCell<GuardedState>,
 }
 
@@ -842,6 +847,7 @@ fn scoped_mutable_result_holds_field_guard_through_joined_worker() {
 
 #[com_object(interfaces(ISameAllocationBorrow, ISharedRead))]
 struct SameAllocation {
+    #[com_persist(skip)]
     owner: Arc<Mutex<Option<ComArc<ISharedReadAbi>>>>,
     value: u32,
 }
@@ -896,7 +902,7 @@ fn local_receiver_returns_a_borrow_of_an_independently_owned_facet() {
 }
 
 #[com_object(IChildFacets)]
-struct ChildFacets(ComBox<IValueAbi>);
+struct ChildFacets(#[com_persist(skip)] ComBox<IValueAbi>);
 impl IChildFacets for ChildFacets {
     fn shared_child(&self) -> ComRef<'_, IValueAbi> {
         self.0.as_com_ref()
@@ -930,6 +936,7 @@ fn local_shared_owner_borrows_two_interfaces_from_one_boxed_child() {
 #[derive(Default)]
 struct Relay {
     /// Borrowed throughout each shared delivery so its caller can observe the callback's extent.
+    #[com_persist(skip)]
     delivery: Rc<RefCell<()>>,
 }
 
@@ -985,6 +992,7 @@ struct RefusingRelay {
     /// Optional inner relay whose continuation reads the view before refusal.
     inner: Option<ComArc<ISharedRelayAbi>>,
     /// The input read performed before the implementation reports its error.
+    #[com_persist(skip)]
     observed: Rc<Cell<Option<u32>>>,
 }
 
@@ -1116,6 +1124,7 @@ fn relay_preserves_live_ordinary_scoped_and_worker_ancestry() {
 #[com_object(ISiblings, ownership = exclusive)]
 struct Siblings {
     relay: ComArc<ISharedRelayAbi>,
+    #[com_persist(skip)]
     value: ComBox<IValueAbi>,
 }
 
@@ -1191,7 +1200,9 @@ fn read_whole_guard(state: &GuardState) -> u32 {
 
 #[com_object(ISameAllocationBorrow)]
 struct SharedProjection {
+    #[com_persist(skip)]
     state: RefCell<GuardState>,
+    #[com_persist(skip)]
     signal: Arc<std::sync::Barrier>,
 }
 

@@ -18,6 +18,7 @@ mod watchdog;
 #[com_object(interfaces(IArrays))]
 struct Arrays {
     /// Counts only calls admitted past complete input validation.
+    #[com_persist(skip)]
     calls: Arc<AtomicUsize>,
 }
 impl IArrays for Arrays {
@@ -31,6 +32,7 @@ impl IArrays for Arrays {
 #[com_object(IProbe)]
 struct Probe {
     /// Survives the object so final ownership release is independently visible.
+    #[com_persist(skip)]
     drops: Arc<AtomicUsize>,
 }
 impl IProbe for Probe {

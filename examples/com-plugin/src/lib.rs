@@ -13,7 +13,7 @@ use neocogi_com_sdk::{
     NcRawSharedOwner, NcStatus, NC_E_BUSY, NC_E_INVALID_ARG, NC_E_POINTER, NC_GUID_NIL, NC_OK, com_object,
 };
 use neocogi_com_sdk::persistence::{
-    IObjectReaderAbi, IObjectWriterAbi, IPersistable, NcArcReadEntry, NcPersistenceConstructors, ObjectReader, ObjectWriter, ReadObject,
+    IObjectReaderAbi, NcArcReadEntry, NcPersistenceConstructors, ObjectReader, ReadObject,
 };
 use crate::contracts::{
     ExampleFactory, ExampleObject, ExampleObjectAbi, Extent, ExtentBinding, ExtentNotification, ExtentReport, ICompositionFactory, IEditableWidget,
@@ -121,6 +121,7 @@ impl ExampleObject for DynamicExampleObject {
 #[com_object(interfaces(crate::contracts::ExampleFactory, crate::contracts::ICompositionFactory))]
 struct DynamicExampleFactory {
     /// The factory and each widget retain this count independently.
+    #[com_persist(skip)]
     destroyed_widgets: Rc<Cell<u32>>,
 }
 
@@ -173,6 +174,7 @@ struct EditableWidget {
     /// Dimensions managed by the widget's sole owner.
     extent: Extent,
     /// Shared with the factory so the host can observe implementation-side drop.
+    #[com_persist(skip)]
     destroyed_widgets: Rc<Cell<u32>>,
 }
 
@@ -196,13 +198,6 @@ impl Drop for EditableWidget {
 #[neocogi_com_sdk::plugin(name = "nc.examples.factory_plugin_component")]
 fn acquire_root(_runtime: ::neocogi_com_sdk::RuntimeHandle) -> Result<neocogi_com_sdk::ComArc<crate::contracts::ExampleFactoryAbi>, neocogi_com_sdk::NcStatus> {
     Ok(ComArc::new(DynamicExampleFactory { destroyed_widgets: Rc::new(Cell::new(0)) }))
-}
-
-impl IPersistable for DynamicExampleObject {
-    fn write(&self, writer: ComMut<'_, IObjectWriterAbi>) -> Result<(), NcStatus> {
-        self.write_fields(&mut ObjectWriter::new(writer))
-    }
-
 }
 
 /// Constructs an extent object and completes its private weak source before publication.

@@ -17,8 +17,10 @@ mod tests {
     #[com_object(IValues)]
     struct Values {
         /// Independently retained optional capabilities, surviving the producer call.
+        #[com_persist(skip)]
         tokens: std::rc::Rc<RefCell<Vec<ComArc<ITokenAbi>>>>,
         /// Complete text snapshots decoded from ordinary active variants.
+        #[com_persist(skip)]
         text: std::rc::Rc<RefCell<Vec<String>>>,
     }
     impl IValues for Values {
