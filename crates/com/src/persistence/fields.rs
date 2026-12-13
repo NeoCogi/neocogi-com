@@ -81,6 +81,25 @@ impl<T: PersistField> PersistField for Option<T> {
     }
 }
 
+impl<T: PersistField, E: PersistField> PersistField for Result<T, E> {
+    const TYPE: ValueType = ValueType::Result(&T::TYPE, &E::TYPE);
+
+    fn write_field(&self, writer: &mut ObjectWriter<'_>) -> Result<(), NcStatus> {
+        match self {
+            Ok(value) => writer.variant(0, "Ok", true, |writer| value.write_field(writer)),
+            Err(error) => writer.variant(1, "Err", true, |writer| error.write_field(writer)),
+        }
+    }
+
+    fn read_field(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        match reader.variant(&[("Ok", true), ("Err", true)])? {
+            0 => reader.with_value(T::read_field).map(Ok),
+            1 => reader.with_value(E::read_field).map(Err),
+            _ => Err(crate::NC_E_INVALID_TAG),
+        }
+    }
+}
+
 impl<T: PersistField> PersistField for Vec<T> {
     const TYPE: ValueType = ValueType::Sequence(&T::TYPE);
 

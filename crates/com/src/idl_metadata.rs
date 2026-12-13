@@ -33,6 +33,8 @@ pub enum ValueType {
     Named(NamedValue),
     /// The ordinary Rust or standard NCIDL option's payload.
     Option(&'static ValueType),
+    /// Success and error payloads of a Rust Result, in declaration order.
+    Result(&'static ValueType, &'static ValueType),
     /// Canonical identity of an explicitly retained COM capability.
     Object(InterfaceIdentity),
     /// Canonical interface identity of shared weak bookkeeping, without a value owner.

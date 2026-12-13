@@ -28,6 +28,38 @@ impl ReadObject for Value {
     }
 }
 
+#[com_object(persist = "nc.tests.Outcome")]
+struct Outcome {
+    result: Result<Option<u32>, bool>,
+}
+
+impl ReadObject for Outcome {
+    fn read(reader: &mut ObjectReader<'_>) -> Result<Self, NcStatus> {
+        let (result,) = Self::read_fields(reader)?;
+        Ok(Self { result })
+    }
+}
+
+#[test]
+fn result_fields_round_trip_in_canonical_graph_formats() {
+    let runtime = neocogi_com_host::initialize_runtime();
+    let mut registry = ObjectFactoryRegistry::new(&runtime).unwrap();
+    registry.register_arc::<Outcome>().unwrap();
+    let limits = GraphLimits::default();
+    for factory in [neocogi_com_serialization::ncb::factory(), neocogi_com_serialization::json::factory()] {
+        let format = neocogi_com_sdk::serialization::Format::new(factory, Limits::default());
+        let mut documents = Vec::new();
+        for result in [Ok(Some(19)), Ok(None), Err(true)] {
+            let original = ComArc::<IUnknown>::new(Outcome { result });
+            let bytes = save_arc(&format, &registry, &original, limits).unwrap();
+            let restored = restore_arc::<IUnknown>(&format, &registry, &bytes, limits).unwrap();
+            assert_eq!(save_arc(&format, &registry, &restored, limits).unwrap(), bytes);
+            assert!(!documents.contains(&bytes));
+            documents.push(bytes);
+        }
+    }
+}
+
 mod graph_option_codec {
     use super::*;
     use neocogi_com_sdk::serialization::Format;

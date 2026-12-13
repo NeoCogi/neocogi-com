@@ -154,6 +154,11 @@ root and 64 levels of inline type descriptors. It rejects an incomplete or
 unreachable named definition, reserved or unknown tags, malformed fields and
 trailing bytes. Shape tag `0x05` is reserved.
 
+The schema compiler caps expansion and equality checks of structural Result
+payloads at 1,048,576 type occurrences each. Repeated references to the same
+payload count at each occurrence. The encoded byte, nesting and named
+definition limits also apply.
+
 | Shape tag | Encoding after the tag |
 | --- | --- |
 | `0x01` Record | Field count, then each field's length-prefixed name and type in declaration order |
@@ -168,6 +173,11 @@ trailing bytes. Shape tag `0x05` is reserved.
 | `0x14` Sequence, `0x19` standard option | Element or payload type |
 | `0x15` Array | Length and element type |
 | `0x16` Arc, `0x17` weak, `0x18` box | Interface IID followed by the 32-byte ABI signature |
+| `0x1a` Rust Result | Success payload type followed by error payload type |
+
+A saved Rust `Result<T, E>` includes both declared payload types in its class
+schema. Its record data contains the selected `Ok` or `Err` variant and
+that variant's payload.
 
 `example.Gain` with the field `gain: u16` has nominal GUID
 `08633bb3-438a-551f-88e6-1c122534b12c` and saved GUID

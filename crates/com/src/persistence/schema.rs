@@ -160,6 +160,10 @@ struct Definitions {
     output: [Option<&'static TypeMetadata>; MAX_SCHEMA_DEFINITIONS],
     sources_len: usize,
     output_len: usize,
+    /// Remaining visits to structural Result types and expanded descendants.
+    type_visits: usize,
+    /// Remaining Result type comparisons when checking repeated metadata suppliers.
+    type_comparisons: usize,
 }
 
 impl Definitions {
@@ -169,6 +173,8 @@ impl Definitions {
             output: [None; MAX_SCHEMA_DEFINITIONS],
             sources_len: 0,
             output_len: 0,
+            type_visits: MAX_SCHEMA_BYTES,
+            type_comparisons: MAX_SCHEMA_BYTES,
         }
     }
 
@@ -181,7 +187,7 @@ impl Definitions {
             let previous = self.sources[next].unwrap();
             if guid_cmp(previous.id, value.id) == 0 && bytes_eq(previous.abi_signature, value.abi_signature) {
                 assert!(
-                    same_shape(previous.shape, value.shape),
+                    same_shape(previous.shape, value.shape, &mut self.type_comparisons),
                     "conflicting saved value definitions for one nominal GUID"
                 );
                 return;
@@ -198,7 +204,7 @@ impl Definitions {
                 -1 => output += 1,
                 0 => {
                     assert!(
-                        same_shape(previous.shape, value.shape),
+                        same_shape(previous.shape, value.shape, &mut self.type_comparisons),
                         "conflicting saved value definitions for one nominal GUID"
                     );
                     return;
@@ -219,22 +225,36 @@ impl Definitions {
     const fn visit_fields(&mut self, fields: &[FieldMetadata]) {
         let mut index = 0;
         while index < fields.len() {
-            let mut ty = fields[index].ty;
-            let mut depth = 1;
-            loop {
-                assert!(depth <= MAX_SCHEMA_TYPE_DEPTH, "saved field type exceeds inline nesting limit");
-                match normalize(ty) {
-                    ValueType::Sequence(element) | ValueType::Array(element, _) | ValueType::Option(element) => ty = *element,
-                    ValueType::Named(named) => {
-                        let definition = named.definition().expect("saved named field requires its resolved declaration");
-                        self.include(definition);
-                        break;
-                    }
-                    _ => break,
-                }
-                depth += 1;
-            }
+            self.visit_type(fields[index].ty, 1, false);
             index += 1;
+        }
+    }
+
+    /// Walks structural fields, with one stack frame per pending Result arm.
+    const fn visit_type(&mut self, mut ty: ValueType, mut depth: usize, mut result: bool) {
+        loop {
+            assert!(depth <= MAX_SCHEMA_TYPE_DEPTH, "saved field type exceeds inline nesting limit");
+            let shape = normalize(ty);
+            result |= matches!(shape, ValueType::Result(..));
+            if result {
+                // Count an occurrence even when two arms share the same metadata.
+                assert!(self.type_visits > 0, "saved schema exceeds type work limit");
+                self.type_visits -= 1;
+            }
+            match shape {
+                ValueType::Sequence(element) | ValueType::Array(element, _) | ValueType::Option(element) => ty = *element,
+                ValueType::Result(ok, err) => {
+                    self.visit_type(*ok, depth + 1, true);
+                    ty = *err;
+                }
+                ValueType::Named(named) => {
+                    let definition = named.definition().expect("saved named field requires its resolved declaration");
+                    self.include(definition);
+                    return;
+                }
+                _ => return,
+            }
+            depth += 1;
         }
     }
 }
@@ -407,6 +427,12 @@ const fn write_type<const N: usize>(out: &mut Bytes<N>, mut ty: ValueType) {
                 ty = *element;
                 continue;
             }
+            ValueType::Result(ok, err) => {
+                out.tag(0x1a);
+                write_type(out, *ok);
+                ty = *err;
+                continue;
+            }
         }
         break;
     }
@@ -461,12 +487,12 @@ const fn bytes_eq(left: &[u8], right: &[u8]) -> bool {
     true
 }
 
-const fn same_shape(left: TypeShape, right: TypeShape) -> bool {
+const fn same_shape(left: TypeShape, right: TypeShape, work: &mut usize) -> bool {
     match (left, right) {
-        (TypeShape::Struct(a), TypeShape::Struct(b)) => same_fields(a, b, true),
-        (TypeShape::Enum(a), TypeShape::Enum(b)) => same_variants(a, b),
+        (TypeShape::Struct(a), TypeShape::Struct(b)) => same_fields(a, b, true, work),
+        (TypeShape::Enum(a), TypeShape::Enum(b)) => same_variants(a, b, work),
         (TypeShape::NumericEnum { repr: ra, variants: a }, TypeShape::NumericEnum { repr: rb, variants: b }) => {
-            scalar_tag(ra) == scalar_tag(rb) && same_variants(a, b)
+            scalar_tag(ra) == scalar_tag(rb) && same_variants(a, b, work)
         }
         (TypeShape::BitEnum { repr: ra, flags: a }, TypeShape::BitEnum { repr: rb, flags: b }) => {
             if scalar_tag(ra) != scalar_tag(rb) || a.len() != b.len() {
@@ -485,7 +511,7 @@ const fn same_shape(left: TypeShape, right: TypeShape) -> bool {
     }
 }
 
-const fn same_variants(left: &[crate::idl_metadata::VariantMetadata], right: &[crate::idl_metadata::VariantMetadata]) -> bool {
+const fn same_variants(left: &[crate::idl_metadata::VariantMetadata], right: &[crate::idl_metadata::VariantMetadata], work: &mut usize) -> bool {
     if left.len() != right.len() {
         return false;
     }
@@ -498,8 +524,8 @@ const fn same_variants(left: &[crate::idl_metadata::VariantMetadata], right: &[c
         }
         match (a.payload, b.payload) {
             (VariantPayload::Unit, VariantPayload::Unit) => {}
-            (VariantPayload::Tuple, VariantPayload::Tuple) if same_fields(a.fields, b.fields, false) => {}
-            (VariantPayload::Named, VariantPayload::Named) if same_fields(a.fields, b.fields, true) => {}
+            (VariantPayload::Tuple, VariantPayload::Tuple) if same_fields(a.fields, b.fields, false, work) => {}
+            (VariantPayload::Named, VariantPayload::Named) if same_fields(a.fields, b.fields, true, work) => {}
             _ => return false,
         }
         index += 1;
@@ -507,7 +533,7 @@ const fn same_variants(left: &[crate::idl_metadata::VariantMetadata], right: &[c
     true
 }
 
-const fn same_fields(left: &[FieldMetadata], right: &[FieldMetadata], named: bool) -> bool {
+const fn same_fields(left: &[FieldMetadata], right: &[FieldMetadata], named: bool, work: &mut usize) -> bool {
     if left.len() != right.len() {
         return false;
     }
@@ -515,7 +541,7 @@ const fn same_fields(left: &[FieldMetadata], right: &[FieldMetadata], named: boo
     while index < left.len() {
         let a = left[index];
         let b = right[index];
-        if (named && !bytes_eq(a.name.as_bytes(), b.name.as_bytes())) || !same_type(a.ty, b.ty) {
+        if (named && !bytes_eq(a.name.as_bytes(), b.name.as_bytes())) || !same_type(a.ty, b.ty, 1, false, work) {
             return false;
         }
         index += 1;
@@ -523,11 +549,17 @@ const fn same_fields(left: &[FieldMetadata], right: &[FieldMetadata], named: boo
     true
 }
 
-const fn same_type(mut a: ValueType, mut b: ValueType) -> bool {
-    let mut depth = 1;
+const fn same_type(mut a: ValueType, mut b: ValueType, mut depth: usize, mut result: bool, work: &mut usize) -> bool {
     loop {
         assert!(depth <= MAX_SCHEMA_TYPE_DEPTH, "saved field type exceeds inline nesting limit");
-        match (normalize(a), normalize(b)) {
+        let a_shape = normalize(a);
+        let b_shape = normalize(b);
+        result |= matches!((a_shape, b_shape), (ValueType::Result(..), ValueType::Result(..)));
+        if result {
+            assert!(*work > 0, "saved schema exceeds type comparison limit");
+            *work -= 1;
+        }
+        match (a_shape, b_shape) {
             (ValueType::Unit, ValueType::Unit) | (ValueType::Text, ValueType::Text) => return true,
             (ValueType::Scalar(a), ValueType::Scalar(b)) => return scalar_tag(a) == scalar_tag(b),
             (ValueType::Named(a), ValueType::Named(b)) => return guid_cmp(a.id, b.id) == 0,
@@ -537,6 +569,13 @@ const fn same_type(mut a: ValueType, mut b: ValueType) -> bool {
             (ValueType::Sequence(x), ValueType::Sequence(y)) | (ValueType::Option(x), ValueType::Option(y)) => {
                 a = *x;
                 b = *y;
+            }
+            (ValueType::Result(a_ok, a_err), ValueType::Result(b_ok, b_err)) => {
+                if !same_type(*a_ok, *b_ok, depth + 1, true, work) {
+                    return false;
+                }
+                a = *a_err;
+                b = *b_err;
             }
             (ValueType::Array(x, na), ValueType::Array(y, nb)) if na == nb => {
                 a = *x;
@@ -552,6 +591,25 @@ const fn same_type(mut a: ValueType, mut b: ValueType) -> bool {
 mod tests {
     use super::*;
     use crate::idl_metadata::NamedValue;
+
+    #[test]
+    #[should_panic(expected = "saved schema exceeds type work limit")]
+    fn structural_result_charges_repeated_payload_occurrences() {
+        static PAYLOAD: ValueType = ValueType::Unit;
+        let mut definitions = Definitions::new();
+        definitions.type_visits = 2;
+        definitions.visit_type(ValueType::Result(&PAYLOAD, &PAYLOAD), 1, false);
+    }
+
+    #[test]
+    fn unary_types_do_not_spend_the_branching_work_allowance() {
+        static PAYLOAD: ValueType = ValueType::Scalar(ScalarType::U32);
+        let mut definitions = Definitions::new();
+        definitions.type_visits = 0;
+        definitions.visit_type(ValueType::Option(&PAYLOAD), 1, false);
+        let mut work = 0;
+        assert!(same_type(ValueType::Option(&PAYLOAD), ValueType::Option(&PAYLOAD), 1, false, &mut work));
+    }
 
     const PARENT: NcGuid = nominal_guid("test.Parent");
     const CHILD: NcGuid = nominal_guid("test.Child");

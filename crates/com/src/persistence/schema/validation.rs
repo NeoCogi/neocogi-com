@@ -233,20 +233,21 @@ impl<'a> Cursor<'a> {
             if has_names {
                 names.add(self.name()?)?;
             }
-            self.field_type(visit)?;
+            self.field_type(1, visit)?;
         }
         names.finish()
     }
 
-    /// Peels inline wrappers without recursion. Nominal references end the
-    /// descriptor and are later checked against the complete sorted table.
-    fn field_type(&mut self, visit: &mut impl FnMut(NcGuid) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
-        for _ in 0..MAX_SCHEMA_TYPE_DEPTH {
+    /// Reads one structural field. Only a Result's pending error arm needs
+    /// another stack frame. Each expanded occurrence consumes a byte.
+    fn field_type(&mut self, mut depth: usize, visit: &mut impl FnMut(NcGuid) -> Result<(), NcStatus>) -> Result<(), NcStatus> {
+        while depth <= MAX_SCHEMA_TYPE_DEPTH {
             match self.tag()? {
                 0x10 | 0x12 => return Ok(()),
                 0x11 if self.tag()? <= 0x0c => return Ok(()),
                 0x13 => return visit(self.guid()?),
                 0x14 | 0x19 => {}
+                0x1a => self.field_type(depth + 1, visit)?,
                 0x15 => {
                     self.count()?;
                 }
@@ -259,6 +260,7 @@ impl<'a> Cursor<'a> {
                 }
                 _ => return Err(NC_E_INVALID_ARG),
             }
+            depth += 1;
         }
         Err(NC_E_OUT_OF_RANGE)
     }
@@ -304,6 +306,30 @@ mod tests {
         }]),
         standard_option: false,
     };
+
+    #[test]
+    fn result_schema_visits_both_payload_definitions() {
+        const ROOT: ClassSchema = ClassSchema::record("example.Outcome", &[FieldMetadata {
+            name: "outcome",
+            ty: ValueType::Result(&ValueType::Scalar(ScalarType::U32), &ValueType::Named(LINK)),
+        }]);
+        const BYTES: [u8; schema_len(ROOT)] = encode_schema(ROOT);
+        const REVERSED: ClassSchema = ClassSchema::record("example.Outcome", &[FieldMetadata {
+            name: "outcome",
+            ty: ValueType::Result(&ValueType::Named(LINK), &ValueType::Scalar(ScalarType::U32)),
+        }]);
+        const REVERSED_BYTES: [u8; schema_len(REVERSED)] = encode_schema(REVERSED);
+
+        let field = DOMAIN.len() + 4 + 16 + 1 + 4 + 4 + "outcome".len();
+        assert_eq!(&BYTES[field..field + 4], &[0x1a, 0x11, 7, 0x13]);
+        assert_eq!(&REVERSED_BYTES[field..field + 2], &[0x1a, 0x13]);
+        assert_ne!(saved_type_id(ROOT.nominal, &BYTES), saved_type_id(REVERSED.nominal, &REVERSED_BYTES));
+        for (mut bytes, reference) in [(BYTES, field + 4), (REVERSED_BYTES, field + 2)] {
+            assert!(RegisteredSchema::validate(&bytes, saved_type_id(ROOT.nominal, &bytes)).is_ok());
+            bytes[reference] ^= 1;
+            assert!(RegisteredSchema::validate(&bytes, saved_type_id(ROOT.nominal, &bytes)).is_err());
+        }
+    }
 
     #[test]
     fn reachability_accepts_recursion_and_rejects_missing_or_unused_definitions() {
